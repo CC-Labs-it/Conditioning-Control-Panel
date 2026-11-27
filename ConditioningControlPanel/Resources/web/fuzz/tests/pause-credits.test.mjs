@@ -13,7 +13,7 @@ const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 function creditsRoot() {
   const html = read('index.html');
   /* The version span (caps.update only, tests/options-version.test.mjs) is hidden on every host modelled here. */
-  const VERSION = '<span id="made-version" hidden><span aria-hidden="true">·</span> <span id="made-version-text"></span> </span>';
+  const VERSION = '<span id="made-version" hidden> <span aria-hidden="true">·</span> <span id="made-version-text"></span></span>';
   assert.ok(html.includes(VERSION), 'the made-by line carries the hidden version span');
   const block = html.slice(html.indexOf('<p class="made-by">'), html.indexOf('</p>', html.indexOf('made-by inspired-by'))).replace(VERSION, '');
   const els = [];

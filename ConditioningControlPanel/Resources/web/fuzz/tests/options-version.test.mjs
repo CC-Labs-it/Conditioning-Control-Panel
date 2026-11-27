@@ -70,8 +70,8 @@ test('no cap: no row, no version on the pause card, nothing asked', () => {
   const html = read('index.html');
   assert.ok(html.includes('<div id="version-row" hidden>'), 'the row starts hidden');
   assert.ok(html.includes('<span id="made-version" hidden>'), 'the made-by version starts hidden');
-  const madeBy = html.slice(html.indexOf('<p class="made-by">'), html.indexOf('</p>', html.indexOf('<p class="made-by">')));
-  assert.ok(madeBy.includes('id="made-version-text"'), 'the version sits on the made-by line');
+  const madeBy = html.slice(html.indexOf('<p class="made-by inspired-by">'), html.indexOf('</p>', html.indexOf('<p class="made-by inspired-by">')));
+  assert.ok(madeBy.includes('id="made-version-text"'), 'the version sits on the second made-by line');
 });
 
 test('the cap at start: the version, the switch, and the made-by line', () => {
