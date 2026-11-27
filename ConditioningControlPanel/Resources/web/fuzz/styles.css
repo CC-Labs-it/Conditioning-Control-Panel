@@ -239,6 +239,11 @@ body.gentle .dk-chip.dk-new .dk-i { animation: none; }
 #options > h2 { margin-top: 0; }
 #folder-now { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 #folder-row button { flex: none; }
+/* The Version row (ui/options.js, caps.update): the version, its state on a line of its own, then the switch. */
+#version-now { min-width: 0; overflow-wrap: anywhere; }
+#version-state { display: block; font-size: 13px; }
+#version-row .version-buttons { display: flex; flex: none; gap: 6px; }
+#version-row .version-sub { margin: -4px 0 4px 28px; font-size: 12.5px; color: #444; }
 .check input { width: 20px; height: 20px; }
 .card textarea { width: 100%; margin-top: 10px; font: 12px/1.2 Consolas, "Courier New", monospace; }
 .card.guard button { pointer-events: none; }
@@ -403,6 +408,7 @@ body.niched .dm-btn:not(.bubble) { background: var(--btn-fill); color: var(--btn
 :where(body.niched) .card.fork .card-buttons { background: var(--panel); }
 :where(body.niched) .card-buttons.small, :where(body.niched) #l-credits { border-top-color: var(--line); }
 :where(body.niched) #pause .made-by { color: var(--ink-soft); }
+:where(body.niched) #version-row .version-sub { color: var(--ink-soft); }
 :where(body.niched) #pause .made-by button { background: none; border: 0; color: var(--niche-text); }
 
 /* The bought button looks carry their own paint, so they take the theme here. */
