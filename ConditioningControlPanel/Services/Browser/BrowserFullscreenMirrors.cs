@@ -92,6 +92,7 @@ namespace ConditioningControlPanel.Services.Browser
                 try
                 {
                     mirror.Show();
+                    mirror.Adopt();   // Shown can arrive late: take the owner back at once
                     int hr = DwmRegisterThumbnail(mirror.Handle, _source, out var thumb);
                     if (hr == 0 && thumb == IntPtr.Zero) hr = unchecked((int)0x80004005);
                     SIZE size = default;
@@ -184,6 +185,22 @@ namespace ConditioningControlPanel.Services.Browser
                 }
             }
 
+            /// <summary>WinForms puts its own hidden taskbar owner back over <c>cp.Parent</c> once the handle
+            /// exists (a top-level form with ShowInTaskbar off and no Owner), so the copy was NOT owned by the
+            /// host and kept its topmost when the host dropped its own (desk run 2026-11-27). Hand the owner back
+            /// each time the form is shown: an owned window follows its owner's z-order and topmost.</summary>
+            protected override void OnShown(EventArgs e)
+            {
+                base.OnShown(e);
+                Adopt();
+            }
+
+            public void Adopt()
+            {
+                if (!IsHandleCreated || IsDisposed || _ownerHwnd == IntPtr.Zero) return;
+                try { SetWindowLongPtr(Handle, GWL_HWNDPARENT, _ownerHwnd); } catch { }
+            }
+
             /// <summary>The copy stays exactly on its monitor: no DPI rescale moves or shrinks it.</summary>
             protected override void OnDpiChanged(WF.DpiChangedEventArgs e)
             {
@@ -265,6 +282,11 @@ namespace ConditioningControlPanel.Services.Browser
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out SIZE size);
+
+        private const int GWL_HWNDPARENT = -8;
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
 
         [DllImport("user32.dll")]
         private static extern bool IsWindow(IntPtr hWnd);

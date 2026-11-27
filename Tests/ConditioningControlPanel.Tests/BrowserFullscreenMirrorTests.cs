@@ -91,6 +91,8 @@ public class BrowserFullscreenMirrorTests
     {
         var mirrors = Source("Services", "Browser", "BrowserFullscreenMirrors.cs");
         Assert.Contains("cp.Parent = _ownerHwnd;", mirrors);
+        // WinForms re-parents a taskbar-less form after the handle exists: the owner is handed back on show.
+        Assert.Contains("SetWindowLongPtr(Handle, GWL_HWNDPARENT, _ownerHwnd)", mirrors);
         Assert.Contains("WS_EX_NOACTIVATE", mirrors);
         Assert.Contains("ShowWithoutActivation => true", mirrors);
         // A GDI window: no WPF render target the size of a monitor (#1504 #1510 #1513).
