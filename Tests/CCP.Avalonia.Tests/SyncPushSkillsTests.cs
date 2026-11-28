@@ -73,7 +73,9 @@ public sealed partial class AccountSeedTests
             Assert.Equal(7, s.SkillPoints); Assert.Equal(90, s.WalletNetSeen["u1"]); Assert.Equal(11, s.WalletNetSeen["other"]);
             wire.SyncReply = """{"success":true,"skill_points":5,"unlocked_skills":[]}""";
             sync.UtcNow = () => T0.AddSeconds(62); Assert.True(await sync.PushAsync("after spend"));
-            Assert.Equal(7, (int)wire.Syncs.Last()["skill_points"]!); Assert.Equal(7, s.SkillPoints); Assert.Equal(90, s.WalletNetSeen["u1"]);
+            // ccp-bugs #1680: sent 7, wallet still 7, so the reply is the booked balance, down included
+            // (WPF ProfileSyncService.cs:1837-1839 passes sentSkillPoints; V2WalletNet.cs:53).
+            Assert.Equal(7, (int)wire.Syncs.Last()["skill_points"]!); Assert.Equal(5, s.SkillPoints); Assert.Equal(90, s.WalletNetSeen["u1"]);
         }
         finally { s.WalletNetSeen = old; }
     });
@@ -102,7 +104,7 @@ public sealed partial class AccountSeedTests
         Assert.Equal(9, (int)next["skill_points"]!);
         Assert.Equal(new[] { "server_a", "server_b", "local_c" }, next["unlocked_skills"]!.Values<string>());
         Assert.Null(next["force_skills_reset"]);
-        Assert.Equal(9, s.SkillPoints);                          // a lower server echo never lowers it
+        Assert.Equal(8, s.SkillPoints);                          // sent 9, no credit since: the reply is adopted (#1680, WPF ProfileSyncService.cs:1837-1839)
         Assert.Equal(3, s.UnlockedSkills.Count);                 // nor drops a skill
 
         await AccountSeed.Logout();                              // a logout disarms it until the next adopt
