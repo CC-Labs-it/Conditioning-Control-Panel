@@ -102,6 +102,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         // DWM keeps composing it. Never alpha or click-through on the feed: WebView2 goes black.
                         _fypMirrored = true;
                         Position = _fypPark = new PixelPoint(Screens.All.Select(s => s.Bounds.Right).Append(home.Right).Max() + 200, home.Y);
+                        // WPF :543: a minimized main can wedge the WebView2 controller invisible; wake it so the
+                        // mirror starts from a feed that is drawing, not a frozen frame.
+                        ResyncWebRender();
                         (_fypMirror, why) = open(this, home, ClampFypGhostOpacity(CoreSettings.Current.FypWindowOpacity));
                         if (why == null && _fypMirror == null) why = "mirror-failed";
                         if (why == null)
