@@ -469,7 +469,7 @@ internal sealed class KeywordAudioRuntime
             confirmed.RemoveRange(count, confirmed.Count - count);
         }
         _ocrFired.UnionWith(confirmed);
-        // WPF KeywordTriggerService.cs:1117-1136: only owners of new highlights fire.
+        // WPF KeywordTriggerService.cs:954-959, :1105-1122: only owners of new highlights fire.
         var keys = confirmed.ToHashSet();
         var fired = triggerHits.Where(hit => hit.Words.Any(word => keys.Contains(OcrPositionKey(word))))
             .Select(hit => hit.Trigger).ToList();
