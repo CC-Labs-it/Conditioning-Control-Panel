@@ -70,11 +70,40 @@ public sealed class BlinkStopTests
         // (StopEngine -> Sessions.Pause), lock cards close (App.xaml.cs:1778), the tube is silenced.
         // Plus keyword-triggers (hard rule 6, restack fixkwstop): the panic pass switches them off, so this stop does too.
         // dares-cards: the Dares cards close on the 6-blink stop, stricter than WPF StopAllForRecalibration (decisions 2026-11-28).
-        Assert.Equal(new[] { "dares-cards", "dares", "blink-trainer", "mantra-chant", "audio-playlist", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "tube-speech", "lock-cards" }, stopped);
+        Assert.Equal(new[] { "dares-cards", "dares", "leash-task", "blink-trainer", "mantra-chant", "audio-playlist", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "tube-speech", "lock-cards", "gaze-refine" }, stopped);
         // A recalibration stop, not a panic: today's program run is paused by the engine stop, never ended,
         // and the camera, mic, AI and toys are left alone.
         foreach (var kept in new[] { "program-session", "camera", "voice-capture", "ai-followups", "haptics", "remote-haptics", "intake", "chaos" })
             Assert.DoesNotContain(kept, stopped);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task BlinkStopStopsFocusGazeThroughThePanicSurface() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var gaze = GazeFocus.Instance;
+        var previous = PanicSurfaces.All;
+        var oldCanRun = gaze.CanRun;
+        var oldMaster = gaze.MasterEnabled;
+        try
+        {
+            gaze.Stop();
+            gaze.CanRun = () => true;
+            gaze.MasterEnabled = true;
+            gaze.EvaluateDesiredState();
+            Assert.True(gaze.IsActive);
+            PanicSurfaces.All = previous.Where(x => x.Id == "gaze-refine").ToArray();
+            MainShellWindow.StopAllForRecalibration(null);
+            Assert.False(gaze.IsActive);
+        }
+        finally
+        {
+            gaze.Stop();
+            gaze.CanRun = oldCanRun;
+            gaze.MasterEnabled = oldMaster;
+            PanicSurfaces.All = previous;
+        }
         return Task.CompletedTask;
     });
 
