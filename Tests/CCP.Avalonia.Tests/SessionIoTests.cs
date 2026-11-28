@@ -305,6 +305,49 @@ public sealed class SessionIoTests
         return Task.CompletedTask;
     });
 
+    // WPF MainWindow.SessionIO.cs:1816-1853 (#614): a .session.json written behind the manager's back
+    // (a Graded Intake draft whose registration failed) joins the rack the next time the tab shows.
+    [Fact]
+    public Task SessionWrittenWhileHiddenJoinsTheRackOnShow() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        BubbleMotionPickerTests.Setup();
+        var root = Path.Combine(Path.GetTempPath(), "ccp-rack-sync-" + Guid.NewGuid().ToString("N"));
+        var custom = Path.Combine(root, "custom");
+        Directory.CreateDirectory(custom);
+        Directory.CreateDirectory(Path.Combine(root, "builtin"));
+        var settings = ConditioningControlPanel.CoreSettings.Current;
+        var saved = settings.SessionRackSourceFilter;
+        settings.SessionRackSourceFilter = "all";
+        Window? host = null;
+        try
+        {
+            var files = new SessionFileService(custom, Path.Combine(root, "builtin"));
+            var manager = new SessionManager(files);
+            manager.LoadAllSessions();
+            var view = new PresetsTabView();
+            host = new Window { Content = view, Width = 1100, Height = 760 };
+            host.Show();
+            view.UseSessionManager(manager);
+            view.IsVisible = false;
+            var session = SessionDefinition.FromSession(Session.MorningDrift).ToSession();
+            session.Id = Guid.NewGuid().ToString();
+            session.Name = "Written Behind";
+            files.ExportSession(session, Path.Combine(custom, "behind.session.json"));
+            Assert.DoesNotContain(manager.AllSessions, s => s.Id == session.Id);
+            view.IsVisible = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(manager.AllSessions, s => s.Id == session.Id);
+            Assert.Contains(view.FindControl<StackPanel>("SessionRackPanel")!.Children.OfType<Border>(), b => (b.Tag as Session)?.Id == session.Id);
+        }
+        finally
+        {
+            settings.SessionRackSourceFilter = saved;
+            host?.Close();
+            try { Directory.Delete(root, true); } catch { }
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task EditorSaveWithExistingIdWritesAndSelectsANewSession() => AvaloniaTestDispatcher.RunAsync(() =>
     {
