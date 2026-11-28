@@ -389,8 +389,11 @@ namespace ConditioningControlPanel.Services
                     body = JsonConvert.SerializeObject(recovery);
                 }
                 else body = SerializeBody(s, server?.Concat(_localAchievements() ?? Array.Empty<string>()), cosmetics, ConsentFields(s), _adopted, _knownProgress, StatsPayload(s));
-                // Capture only a balance actually carried by this request.
-                var sentSp = JObject.Parse(body)["skill_points"]?.Value<int>();
+                // The server books level and bubble credits from this same request.
+                var sent = JObject.Parse(body);
+                var sentSp = sent["level"]?.Type == JTokenType.Integer
+                    && sent["stats"]?["total_bubbles_popped"]?.Type == JTokenType.Integer
+                    ? sent["skill_points"]?.Value<int>() : null;
                 var tokenUsed = s.AuthToken;
                 HttpRequestMessage NewRequest()
                 {
