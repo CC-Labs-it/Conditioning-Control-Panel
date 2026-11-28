@@ -26,7 +26,7 @@ public partial class MainShellWindow
         if (CoreSettings.Service == null || CoreSettings.Current.StartHereShown || !CoreSettings.Current.HasAcceptedAgeVerification) return;
         Dispatcher.UIThread.Post(() => Platform.StartupLadder.PresentOrInbox(new InboxItem
         {
-            Key = "intro:starthere", Glyph = "🧭", Title = Loc.Get("starthere_title"), Summary = Loc.Get("starthere_intro"),
+            Key = "intro:starthere", Glyph = IconMap.StartHere, Title = Loc.Get("starthere_title"), Summary = Loc.Get("starthere_intro"),
             Open = () =>
             {
                 if (CoreSettings.Service != null && !CoreSettings.Current.StartHereShown)
@@ -75,14 +75,16 @@ public sealed partial class StartHereCard : Window, IPassiveStartupSurface
         var body = this.FindControl<StackPanel>("Rows")!;
         this.FindControl<Button>("BtnX")!.Click += (_, _) => Close();
         this.FindControl<Button>("BtnDone")!.Click += (_, _) => Close();
-        foreach (var (id, glyph) in new[] { ("packs", "📦"), ("first", "🌀"), ("settings", "⚙️"), ("panic", "🛑") })
+        // WPF StartHereCard.xaml.cs:42-45 row glyphs 📦 🌀 ⚙️ 🛑, as Fluent icons.
+        foreach (var (id, glyph) in new (string, IconEntry)[] { ("packs", new(IconKind.Box, IconVariant.Regular)), ("first", new(IconKind.Circle, IconVariant.Regular, null, IconBrand.Spiral)),
+                     ("settings", new(IconKind.Settings, IconVariant.Regular)), ("panic", new(IconKind.Prohibited, IconVariant.Filled, IconBrushes.Danger)) })
         {
             var key = "starthere_row_" + id;
             var stored = CoreSettings.Current?.PanicKey;
             var panic = string.IsNullOrWhiteSpace(stored) || stored == "Escape" ? "Esc" : stored == "Scroll" ? "Scroll Lock" : stored;
             var text = id == "panic" ? Loc.GetF(key, panic!) : Loc.Get(key);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-            var icon = new IconGlyph { Emoji = glyph, Size = 16, Width = 22, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+            var icon = IconGlyph.Of(glyph.Kind, glyph.Variant, glyph.Brush); icon.Brand = glyph.Brand; icon.Width = 22; icon.Margin = new Thickness(0, 0, 12, 0);
             var label = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
             var button = new Button { Tag = id, Margin = new Thickness(12, 0, 0, 0), Content = Loc.Get(id == "packs" ? "starthere_open" : "starthere_show"), Theme = this.FindResource("PinkButton") as ControlTheme, Padding = new Thickness(12, 5), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(button, button.Content + ": " + text);

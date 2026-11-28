@@ -6,7 +6,8 @@
         Title="Start here" Width="540" SizeToContent="Height"
         SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
         ShowInTaskbar="False" CanResize="False" WindowStartupLocation="CenterOwner">
-    <Border x:Name="CardRoot" CornerRadius="16" BorderThickness="1" Margin="18" BorderBrush="{DynamicResource PinkBrush}">
+    <Border x:Name="CardRoot" CornerRadius="16" BorderThickness="1" Margin="18" BorderBrush="{DynamicResource PinkBrush}"
+            BoxShadow="2.8 2.8 28 0 #99000000">
         <Border.Background>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="40%,100%">
                 <GradientStop Color="#FF2C1450" Offset="0"/>
@@ -14,7 +15,6 @@
                 <GradientStop Color="#FF100A1E" Offset="1"/>
             </LinearGradientBrush>
         </Border.Background>
-        <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="28" OffsetX="2.8" OffsetY="2.8" Opacity="0.6"/></Border.Effect>
         <StackPanel Margin="26,22,26,22">
             <Grid>
                 <TextBlock Text="{loc:Str starthere_title}" FontSize="24" FontWeight="ExtraBold" Foreground="{DynamicResource PinkBrush}"/>
