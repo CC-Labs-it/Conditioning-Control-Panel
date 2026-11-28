@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -138,7 +139,7 @@ public sealed class NavRailPaintTests
     }
 
     [Fact]
-    public void ShellHoldsItsOwnLobbyLeaseForTheSocialBadgeAfterTheLauncherHides()
+    public void ShellLeasesTheLaunchersLobbyPollForTheSocialBadgeAfterTheLauncherHides()
     {
         var timer = new BadgeTimer();
         var seats = 1;
@@ -151,16 +152,17 @@ public sealed class NavRailPaintTests
             () => System.Threading.Tasks.Task.FromResult(((System.Collections.Generic.IReadOnlyList<ConditioningControlPanel.Services.Lobby.RemoteSeat>)
                 Array.Empty<ConditioningControlPanel.Services.Lobby.RemoteSeat>(), true)));
         var poll = Poll(timer);
-        var oldPoll = MainShellWindow.CreateLobbyBadgePoll;
-        MainShellWindow.CreateLobbyBadgePoll = () => poll;
+        var oldShared = AvailableSubjectsTabView.Shared;
+        AvailableSubjectsTabView.Shared = poll;
         try
         {
             Run(MotionLevel.Off, w =>
             {
-                // Same servers as the shell's poll, like WPF's one shared App.Lobby.
-                var launcher = new LauncherWindow { CreateLobby = () => Poll(new BadgeTimer()) };
+                var launcher = new LauncherWindow();
                 try
                 {
+                    // One poll for launcher and badge, like WPF's App.Lobby (App.xaml.cs:3373).
+                    Assert.Same(poll, launcher.CreateLobby());
                     var social = Row(w, NavSections.Social);
                     Assert.True(timer.Running);   // the visible panel holds the badge lease
                     seats = 3; timer.Fire(); Dispatcher.UIThread.RunJobs();
@@ -171,7 +173,11 @@ public sealed class NavRailPaintTests
                     launcher.Show(); Dispatcher.UIThread.RunJobs();
                     Assert.Equal("3", social.BadgeText.Text);
                     Assert.False(NavBadges.IsFresh(NavSections.Social));
-                    launcher.Hide(); Dispatcher.UIThread.RunJobs();   // the launcher's poll stops here
+                    launcher.Hide(); Dispatcher.UIThread.RunJobs();   // the launcher's own refresh timer stops here
+                    Assert.True(timer.Running);
+                    seats = 2; timer.Fire(); Dispatcher.UIThread.RunJobs();
+                    Assert.Equal("2", social.BadgeText.Text);
+                    launcher.Close(); Dispatcher.UIThread.RunJobs();   // must not dispose the shared poll
                     Assert.True(timer.Running);
                     w.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
                     Assert.False(timer.Running);
@@ -184,12 +190,12 @@ public sealed class NavRailPaintTests
                     seats = 0; timer.Fire(); Dispatcher.UIThread.RunJobs();
                     Assert.False(social.Badge.IsVisible);
                     w.Close(); Dispatcher.UIThread.RunJobs();
-                    Assert.False(timer.Running);   // closed: the poll is disposed
+                    Assert.False(timer.Running);   // closed: the badge lease is released
                 }
                 finally { launcher.Close(); }
             });
         }
-        finally { MainShellWindow.CreateLobbyBadgePoll = oldPoll; }
+        finally { AvailableSubjectsTabView.Shared = oldShared; }
     }
 
     [Fact]

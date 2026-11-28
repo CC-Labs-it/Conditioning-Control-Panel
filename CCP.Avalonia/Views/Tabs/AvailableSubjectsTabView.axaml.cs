@@ -72,6 +72,9 @@ public partial class AvailableSubjectsTabView : UserControl
             SubjectsAmbientFx.Stop();
         };
     }
+    // One poll per head for the launcher chip and the Social badge, like WPF App.Lobby (App.xaml.cs:3373).
+    internal static LobbyPoll? Shared;
+    internal static LobbyPoll SharedLobby() => Shared ??= BuildLobby();
     internal static LobbyPoll BuildLobby()
     {
         var remote = new RemoteLobbyApi();

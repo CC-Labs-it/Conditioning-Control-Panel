@@ -22,7 +22,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
 public partial class LauncherWindow
 {
-    internal Func<LobbyPoll> CreateLobby = AvailableSubjectsTabView.BuildLobby;
+    internal Func<LobbyPoll> CreateLobby = AvailableSubjectsTabView.SharedLobby;
     internal Func<LobbyGates> ReadLobbyGates = () => LobbyGates.From(Platform.FriendsHead.Identity() != null,
         TierGate.HasPremium, TierGate.RequiresPremium(Loc.Get("tab_remote_control"), "remote").Allowed);
     internal Func<LobbyRow, Window?> OpenLobbyGame = row => row.Game == LobbyGame.Chess
@@ -40,11 +40,9 @@ public partial class LauncherWindow
 
     private void StartLobby()
     {
-        if (_lobby == null)
-        {
-            _lobby = CreateLobby();
-            _lobby.Changed += OnLobbyChanged;
-        }
+        _lobby ??= CreateLobby();
+        _lobby.Changed -= OnLobbyChanged;
+        _lobby.Changed += OnLobbyChanged;   // WPF LauncherWindow.Lobby.cs:93, unhooked on hide (:100)
         PaintLobby(_lobby.Snapshot);
         _ = _lobby.RefreshAsync();
         _lobbyTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
@@ -57,12 +55,13 @@ public partial class LauncherWindow
     private void StopLobby()
     {
         _lobbyTimer?.Stop();
+        if (_lobby != null) _lobby.Changed -= OnLobbyChanged;
         _lobbyDrop?.Close();
         _lobbyLease?.Dispose();
         _lobbyLease = null;
     }
-    // Only a fresh round writes the badge (WPF LauncherWindow.Lobby.cs:122): the cached repaint in StartLobby
-    // carries an old or empty count, and writing 0 would reset the seen mark the panel's poll keeps.
+    // Only a fresh round writes the badge (WPF LauncherWindow.Lobby.cs:122 writes on every paint): the cached
+    // repaint in StartLobby can carry an empty count, and writing 0 would reset the seen mark.
     internal void OnLobbyChanged(LobbySnapshot snapshot)
     {
         try { NavBadges.Set(NavSections.Social, snapshot.OpenCount); } catch { }

@@ -1,6 +1,6 @@
-// The Social rail badge's own lobby lease (WPF ConditioningControlPanel/MainWindow/MainWindow.Lobby.cs:30-71):
+// The Social rail badge's own lease on the shared lobby poll (WPF ConditioningControlPanel/MainWindow/MainWindow.Lobby.cs:30-71):
 // held while the panel is on screen, released when it hides to the tray, minimises or closes, so the
-// "N open" pill keeps moving after the launcher hides and stops its own poll.
+// "N open" pill keeps moving after the launcher hides and stops its refresh timer.
 
 using System;
 using Avalonia;
@@ -14,8 +14,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
-        /// <summary>Builds the badge's poll on first show (the same wire set as the Lobby page).</summary>
-        internal static Func<LobbyPoll> CreateLobbyBadgePoll = AvailableSubjectsTabView.BuildLobby;
         private LobbyPoll? _lobbyBadgePoll;
         private IDisposable? _lobbyBadgeLease;
 
@@ -34,9 +32,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _lobbyBadgeLease?.Dispose();
                 _lobbyBadgeLease = null;
-                if (_lobbyBadgePoll == null) return;
-                _lobbyBadgePoll.Changed -= OnLobbyBadgeChanged;
-                _lobbyBadgePoll.Dispose();
+                // Shared with the launcher, so unhook only (WPF never disposes App.Lobby).
+                if (_lobbyBadgePoll != null) _lobbyBadgePoll.Changed -= OnLobbyBadgeChanged;
                 _lobbyBadgePoll = null;
             };
             SyncLobbyBadgeLease();
@@ -50,7 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     if (_lobbyBadgePoll == null)
                     {
-                        _lobbyBadgePoll = CreateLobbyBadgePoll();
+                        _lobbyBadgePoll = AvailableSubjectsTabView.SharedLobby();
                         _lobbyBadgePoll.Changed += OnLobbyBadgeChanged;
                     }
                     _lobbyBadgeLease ??= _lobbyBadgePoll.Watch();
