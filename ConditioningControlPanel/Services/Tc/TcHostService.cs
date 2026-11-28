@@ -301,6 +301,11 @@ internal static partial class TcHostService
                 case "expo-cancel":
                     StopExpo();
                     break;
+                case "tab":
+                    // The Disguised Tab and the away titles ask a browser host to rename its tab, about once a
+                    // minute. CONTRACT.md lets the desktop host ignore it (the window title is its own), so it
+                    // is dropped here on purpose instead of logging "not handled" every minute (ccp-bugs #1770).
+                    break;
                 default:
                     App.Logger?.Debug("Tc: {Type} not handled by this build yet", f.Type);
                     break;
