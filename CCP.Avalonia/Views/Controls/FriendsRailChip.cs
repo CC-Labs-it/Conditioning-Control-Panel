@@ -2,7 +2,6 @@
 // foot of the rail with a mint pill for friends online; a click opens the drawer upward over the rail.
 // The pink unread badge counts the friends feed (WPF UpdateBadge).
 // Count bumps run on Helpers/TransformTween (never Animation.RunAsync on a transform). The shell rail is fixed open.
-// Face/pill border and glow remain to be ported.
 using System;
 using Avalonia;
 using Avalonia.Animation;
@@ -36,6 +35,7 @@ public sealed partial class FriendsRailChip : Grid
     private DateTime _closedAt = DateTime.MinValue;
     private readonly Grid _nameLine = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
     private int _lastOnline = -1;
+    private ConditioningControlPanel.Services.PlayerLook? _look;
     public FriendsRailChip() : this(null) { }
     internal FriendsRailChip(IFriendsService? service)
     {
@@ -68,7 +68,8 @@ public sealed partial class FriendsRailChip : Grid
             (_badgeText, FriendsDrawer.Pink, new CornerRadius(999), new Thickness(5, 0), 18, false, "friends-chip-unread");
         (_badge.BorderThickness, _badge.BorderBrush) = (new Thickness(2), new SolidColorBrush(Color.FromRgb(0x0E, 0x09, 0x19)));
         (_badge.HorizontalAlignment, _badge.VerticalAlignment, _badge.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, -4, -2));
-        _face.Child = new Grid { Children = { FriendsDrawer.Avatar(Drawer.MeName(), 40, null), _pill, _badge } };
+        _look = Drawer.MeLook();
+        _face.Child = new Grid { Children = { FriendsDrawer.Avatar(Drawer.MeName(), 40, null, _look), _pill, _badge } };
         // The name column is 0 px wide while the rail is shut, so nothing in it may wrap.
         _name = FriendsDrawer.Label(Drawer.MeName(), 14, FriendsDrawer.Text, FriendsDrawer.Display, FontWeight.SemiBold);
         // WPF e9242c3d0: the name already sits in a star column and Label trims with an ellipsis; the tooltip carries it whole.
@@ -109,11 +110,13 @@ public sealed partial class FriendsRailChip : Grid
             if (e.Source is Visual s && (ReferenceEquals(s, Drawer) || Drawer.IsVisualAncestorOf(s))) return;
             if (e.InitialPressMouseButton == MouseButton.Left) { Toggle(); e.Handled = true; }
         };
-        AttachedToVisualTree += (_, _) => { BindHost(); Rebind(); RefreshFace(); LocalizationManager.Instance.LanguageChanged += OnLanguage; };
-        DetachedFromVisualTree += (_, _) => { _popup.IsOpen = false; UnbindHost(); CancelBumps(); Unwire(); Drawer.Unsubscribe(); LocalizationManager.Instance.LanguageChanged -= OnLanguage; };
+        AttachedToVisualTree += (_, _) => { BindHost(); Rebind(); RefreshFace(); LocalizationManager.Instance.LanguageChanged += OnLanguage; Platform.ProfileEquipSync.OwnLookChanged += OnOwnLook; };
+        DetachedFromVisualTree += (_, _) => { _popup.IsOpen = false; UnbindHost(); CancelBumps(); Unwire(); Drawer.Unsubscribe(); LocalizationManager.Instance.LanguageChanged -= OnLanguage; Platform.ProfileEquipSync.OwnLookChanged -= OnOwnLook; };
         Rebind();
     }
     internal FriendsDrawer Drawer { get; }
+    // WPF FriendsRailChip.cs:210-214: the chip and an open drawer wear a new frame or picture at once.
+    private void OnOwnLook() { RefreshFace(); if (IsOpen) Drawer.Render(); }
     internal bool IsOpen => _popup.IsOpen;
     internal void CloseDrawer() => _popup.IsOpen = false;
 
@@ -270,10 +273,12 @@ public sealed partial class FriendsRailChip : Grid
     {
         if (!global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) { global::Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdatePill(animate)); return; }
         var name = Drawer.MeName();
-        if (_name.Text != name)
+        var look = Drawer.MeLook();
+        if (_name.Text != name || look != _look)
         {
-            _name.Text = name;
-            ((Grid)_face.Child!).Children[0] = FriendsDrawer.Avatar(name, 40, null);
+            (_name.Text, _look) = (name, look);
+            // WPF FriendsRailChip.cs:297: your own frame and picture.
+            ((Grid)_face.Child!).Children[0] = FriendsDrawer.Avatar(name, 40, null, look);
         }
         int n = 0;
         try { if (_svc?.Available == true) n = _svc.Snapshot?.OnlineCount ?? 0; } catch { }
