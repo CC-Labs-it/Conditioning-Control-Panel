@@ -6,6 +6,7 @@ using Avalonia.Media;
 using ConditioningControlPanel.Controls.Dares;
 using ConditioningControlPanel.Avalonia.Views.Controls.Dares;
 using Xunit;
+using IconKind = FluentIcons.Common.Symbol;
 
 namespace CCP.Avalonia.Tests;
 
@@ -50,18 +51,18 @@ public class DareLookTests
     [InlineData(DareTone.Who, "envelope")]
     public void RedesignedToneIconsFollowWpf(DareTone tone, string icon)
     {
-        Assert.Equal(icon, DareLook.ToneIcon(tone));
+        Assert.Equal(icon, DareLook.ToneIconName(tone));
     }
 
     [Theory]
-    [InlineData(DareTone.Pics, "\uE8B9")]
-    [InlineData(DareTone.Lockdown, "\uEA18")]
-    [InlineData(DareTone.CameraOff, "\uED1A")]
-    [InlineData(DareTone.Who, "\uE77B")]
-    [InlineData(DareTone.When, "\uE787")]
-    public void OriginalToneGlyphMappingsRemainAvailable(DareTone tone, string glyph)
+    [InlineData(DareTone.Pics, IconKind.Image)]
+    [InlineData(DareTone.Lockdown, IconKind.Shield)]
+    [InlineData(DareTone.CameraOff, IconKind.EyeOff)]
+    [InlineData(DareTone.Who, IconKind.Person)]
+    [InlineData(DareTone.When, IconKind.Calendar)]
+    public void OriginalToneIconsFollowWpf(DareTone tone, IconKind icon)
     {
-        Assert.Equal(glyph, DareLook.ToneGlyph(tone));
+        Assert.Equal(icon, DareLook.ToneIcon(tone));
     }
 
     [Fact]

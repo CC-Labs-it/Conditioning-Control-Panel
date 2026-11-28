@@ -85,7 +85,7 @@ internal static class DaresLanding
                 Key = OfferKey(id),
                 Title = Loc.GetF("dares_offer_title", bet.Friend.Name),
                 Summary = DareSlipRules.Sentence(bet, Loc.Get).FirstOrDefault()?.Plain ?? "",
-                Glyph = "\U0001F3B2",
+                IconKey = nameof(IconKind.ArrowShuffle),   // WPF Controls/Dares/DaresLanding.cs:95 dice, IconMap's kind for it
                 Open = () => DareOfferCard.Present(MainShellWindow.Current, id),
             });
         }
