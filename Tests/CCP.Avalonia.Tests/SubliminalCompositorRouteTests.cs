@@ -70,6 +70,8 @@ public sealed class SubliminalCompositorRouteTests
         }
     });
 
+    private sealed class NoTimer : IDisposable { public void Dispose() { } }
+
     public static IEnumerable<object[]> Routes() =>
         from unified in new[] { false, true }
         from solid in new[] { false, true }
@@ -167,8 +169,8 @@ public sealed class SubliminalCompositorRouteTests
     {
         var s = env.Service.Current;
         (s.UnifiedOverlayHost, s.PinkFilterEnabled, s.PinkFilterUnderEffects) = (true, true, tintUnder);
-        var (effects, raiseWindow, skip, present, stageRaise) = (PinkFilterOverlay.EffectWindows, PinkFilterOverlay.RaiseWindow,
-            PinkFilterOverlay.SkipPlatformChecksForTests, FlashOverlay.Present, SharedOverlayHost.Raise);
+        var (effects, raiseWindow, skip, present, stageRaise, hostedTimer) = (PinkFilterOverlay.EffectWindows, PinkFilterOverlay.RaiseWindow,
+            PinkFilterOverlay.SkipPlatformChecksForTests, FlashOverlay.Present, SharedOverlayHost.Raise, FlashOverlay.HostedTimer);
         var spiral = new SpiralOverlayWindow();
         var raised = new List<Window>();
         try
@@ -180,6 +182,7 @@ public sealed class SubliminalCompositorRouteTests
             PinkFilterOverlay.RaiseWindow = w => { raised.Add(w); return true; };
             SharedOverlayHost.Raise = w => { raised.Add(w); return true; };
             FlashOverlay.Present = (_, _, _) => true;
+            FlashOverlay.HostedTimer = (_, _) => new NoTimer();
             var expected = (Window stage) => tintUnder ? new Window[] { tint, stage, spiral } : new Window[] { stage, spiral, tint };
 
             SubliminalOverlay.Show(env.Owner, "CARD");
@@ -192,6 +195,18 @@ public sealed class SubliminalCompositorRouteTests
                 new PixelRect(10, 10, 50, 50), "flash.png", env.Owner.Screens.All[0], 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), true, false, 0));
             Assert.Equal(expected(stage), raised);
+
+            // A passive flash joins the card's stage (WPF FlashLayer.cs:139, Flash 30, under SubliminalLayer.cs:161,
+            // Subliminal 40, under SpiralLayer.cs:29, Spiral 60): its stage raise (with an over tint's re-sort)
+            // must not bury the spiral or an over tint, so the full compositor order follows it.
+            raised.Clear();
+            Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::Avalonia.Platform.AssetLoader.Open(
+                    new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))),
+                new PixelRect(10, 10, 50, 50), "flash-hosted.png", ScreenList.Enumerate(env.Owner)[0], 1, TimeSpan.Zero,
+                TimeSpan.FromSeconds(6), false, false, 0));
+            Assert.Single(FlashOverlay.Hosted);
+            Assert.Same(stage, Assert.Single(env.Stages));
+            Assert.Equal((tintUnder ? new Window[] { stage } : new Window[] { stage, tint }).Concat(expected(stage)), raised);
 
             env.Videos = 1; // a video starts between the card and a flash: the stage, spiral and tint stay under it (WPF #497)
             raised.Clear();
@@ -216,7 +231,7 @@ public sealed class SubliminalCompositorRouteTests
             PinkFilterOverlay.CloseAll();
             spiral.Close();
             (PinkFilterOverlay.EffectWindows, PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests,
-                FlashOverlay.Present, SharedOverlayHost.Raise) = (effects, raiseWindow, skip, present, stageRaise);
+                FlashOverlay.Present, SharedOverlayHost.Raise, FlashOverlay.HostedTimer) = (effects, raiseWindow, skip, present, stageRaise, hostedTimer);
         }
     });
 }

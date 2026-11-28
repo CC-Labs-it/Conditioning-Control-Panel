@@ -486,6 +486,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             lease.Canvas.Children.Add(item);
             Hosted.Add(entry);
             lease.Raise();
+            SubliminalOverlay.RestackStages(); // the stage raise buried the spiral (60) and an over tint (70)
             tick = HostedTimer(Tick, HostedFrame);
             timing?.Track(life => { if (!stopped && !fadingOut) expiresAt = ExpiresAt(life); });
             return true;
