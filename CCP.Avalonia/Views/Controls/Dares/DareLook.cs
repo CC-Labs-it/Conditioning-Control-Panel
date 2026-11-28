@@ -41,7 +41,7 @@ internal static class DareLook
         _ => Color.FromRgb(0x3A, 0x1D, 0x78),
     };
 
-    public static string ToneIcon(DareTone tone) => tone switch
+    public static string ToneIconName(DareTone tone) => tone switch
     {
         DareTone.Pics => "picture",
         DareTone.Minutes or DareTone.When => "clock",
@@ -58,13 +58,14 @@ internal static class DareLook
         _ => "envelope",
     };
 
-    public static string ToneGlyph(DareTone tone) => tone switch
+    // WPF c2cf10de4d DareLook.cs:52-69 MDL2 glyphs, as Fluent kinds (IconMap D5 where it has the codepoint).
+    public static IconKind ToneIcon(DareTone tone) => tone switch
     {
-        DareTone.Pics => "\uE8B9", DareTone.Minutes => "\uE823", DareTone.Video => "\uE714",
-        DareTone.Session => "\uE768", DareTone.Bubbles => "\uEA3A", DareTone.Dare => "\uE715",
-        DareTone.Sp => "\uE734", DareTone.Lock => "\uE72E", DareTone.Lockdown => "\uEA18",
-        DareTone.When => "\uE787", DareTone.CameraOn => "\uE7B3", DareTone.CameraOff => "\uED1A",
-        DareTone.Cant => "\uE711", DareTone.Duel => "\uE8AB", _ => "\uE77B",
+        DareTone.Pics => IconKind.Image, DareTone.Minutes => IconKind.Clock, DareTone.Video => IconKind.Video,
+        DareTone.Session => IconKind.Play, DareTone.Bubbles => IconKind.BubbleMultiple, DareTone.Dare => IconKind.Mail,
+        DareTone.Sp => IconKind.Star, DareTone.Lock => IconKind.Key, DareTone.Lockdown => IconKind.Shield,
+        DareTone.When => IconKind.Calendar, DareTone.CameraOn => IconKind.Eye, DareTone.CameraOff => IconKind.EyeOff,
+        DareTone.Cant => IconKind.Dismiss, DareTone.Duel => IconKind.ArrowSwap, _ => IconKind.Person,
     };
 
     /// <summary>WPF e0065f6b76 DareLook.cs:783: a compact choice's word size before any shrink to fit.</summary>
@@ -205,8 +206,8 @@ internal static class DareLook
     public static Control Icon(IconKind kind, double size, IBrush fg) =>
         new IconGlyph { Kind = kind, Size = size, Foreground = fg, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
-    /// <summary>WPF :183 <see cref="ToneIcon"/> as a Fluent icon ("ldn" is a lock, as IconMap's lockdown).</summary>
-    public static IconKind ToneKind(DareTone tone) => ToneIcon(tone) switch
+    /// <summary>WPF :183 <see cref="ToneIconName"/> as a Fluent icon ("ldn" is a lock, as IconMap's lockdown).</summary>
+    public static IconKind ToneKind(DareTone tone) => ToneIconName(tone) switch
     {
         "picture" => IconKind.Image, "clock" => IconKind.Clock, "video" => IconKind.Video, "play" => IconKind.Play,
         "bubble" => IconKind.BubbleMultiple, "star" => IconKind.Star, "lock" or "ldn" => IconKind.LockClosed,
