@@ -16,17 +16,20 @@ export const TAG = 40;
 export const OPEN_BOX = Object.freeze({ w: 230, h: 254 });
 
 const r = (x, y, w, h) => Object.freeze([x, y, w, h]);
-/** The mockup's table (BRIEF.md "Layout"), reference px [x, y, w, h]. */
+/** The mockup's table (BRIEF.md "Layout"), reference px [x, y, w, h]. Round five (2026-11-29, BRIEF.md "Layout after
+ *  round five"): the power-up strip `ups` takes the first row under the counter, the second banner moves under it, and
+ *  the two rows of slots and the popup spot give up its 58 px evenly; the main button zone and the tag homes stay. */
 export const LAYOUT = Object.freeze({
   ctl: r(12, 11, 404, 44),
   counter: r(12, 65, 404, 56),
-  ban2: r(54, 131, 320, 50),
-  L1: r(12, 191, 124, 150),
-  L2: r(12, 351, 124, 108),
-  C1: r(146, 191, 136, 116),
-  pop: r(146, 317, 136, 142),
-  R1: r(292, 191, 124, 130),
-  R2: r(292, 331, 124, 128),
+  ups: r(12, 131, 404, 48),
+  ban2: r(54, 189, 320, 50),
+  L1: r(12, 249, 124, 116),
+  L2: r(12, 375, 124, 84),
+  C1: r(146, 249, 136, 90),
+  pop: r(146, 349, 136, 110),
+  R1: r(292, 249, 124, 101),
+  R2: r(292, 360, 124, 99),
   BL: r(12, 469, 100, 96),
   BR1: r(316, 469, 100, 52),
   BR2: r(316, 531, 100, 78),
@@ -34,6 +37,14 @@ export const LAYOUT = Object.freeze({
   ban1: r(54, 669, 320, 50),
   strip: r(0, 729, 428, 52),
 });
+/** The round four table's rows that moved (BRIEF.md "Layout"), kept for the record and the tests that compare. */
+export const LAYOUT_R4 = Object.freeze({
+  ban2: r(54, 131, 320, 50), L1: r(12, 191, 124, 150), L2: r(12, 351, 124, 108), C1: r(146, 191, 136, 116),
+  pop: r(146, 317, 136, 142), R1: r(292, 191, 124, 130), R2: r(292, 331, 124, 128),
+});
+/** The power-up strip holds at most this many entries, each a tap target of at least UPS_MIN px. */
+export const UPS_MAX = 5;
+export const UPS_MIN = 44;
 /** Tag homes: the centres of five 40 px circles (the table gives their top-left corners). */
 export const TAG_HOMES = Object.freeze([[16, 573], [62, 573], [39, 619], [324, 619], [370, 619]].map(([x, y]) => Object.freeze([x + 20, y + 20])));
 /** The prop slots in the order a newcomer fills them, then the small slot, then the passive spots. */
@@ -50,7 +61,7 @@ export const kindOf = (phone) => (phone && KINDS.includes(phone.kind) ? phone.ki
 export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' || state === 'small' || state === 'grown' || state === 'big');
 
 /** The layout for a W x H viewport. inset = safe areas { top, bottom, left, right }. secondBanner: the top banner shows,
- *  so the top slots start under it; without it they start at y 131 and grow. hud: the real bottom of the counter block
+ *  so the top slots start under it; without it they start at y 189, under the power-up strip, and grow. hud: the real bottom of the counter block
  *  (CSS px); when it reaches lower than the table's, the top banner starts 10 px under it and the two rows of slots and
  *  the popup spot share the loss (the band down to the main button is squeezed evenly, never one row crushed). Answers
  *  rects { x, y, w, h } in CSS px, tag centres, and the scale. */
@@ -64,12 +75,14 @@ export function layoutFor({ W = REF.W, H = REF.H, inset = {}, secondBanner = fal
     if (!secondBanner && TOP_SLOTS.includes(k)) { y -= 60; h += 60; }
     out.rects[k] = box([x, y, w, h]);
   }
-  const first = secondBanner ? out.rects.ban2 : out.rects.L1;
-  const push = Math.max(0, Math.round(hud + 10 - first.y));
+  // round five: the power-up strip keeps its tap height on a short screen, and a tall counter block pushes it first
+  out.rects.ups = { ...out.rects.ups, h: Math.max(UPS_MIN + 2, out.rects.ups.h) };
+  const push = Math.max(0, Math.round(hud + 10 - out.rects.ups.y));
   if (push) {
     const gap = Math.round(10 * sy), end = out.rects.main.y - gap;
     let y0 = out.rects.L1.y, n0 = y0 + push;
-    if (secondBanner) { out.rects.ban2 = { ...out.rects.ban2, y: out.rects.ban2.y + push }; }
+    out.rects.ups = { ...out.rects.ups, y: out.rects.ups.y + push };
+    out.rects.ban2 = { ...out.rects.ban2, y: out.rects.ban2.y + push };
     const f = Math.max(0.3, (end - n0) / Math.max(1, end - y0));
     for (const k of [...TOP_SLOTS, 'L2', 'R2', 'pop']) {
       const r0 = out.rects[k];
@@ -350,4 +363,55 @@ export function bigBox({ W, top, bottom, side = 12 }, aspect, big = null, { sx =
   if (big?.w > 0 && big?.h > 0) w = Math.min(w, big.w * sx, big.h * sy * a);
   const h = w / a;
   return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), w: Math.round(w), h: Math.round(h) };
+}
+
+/* ---- fix round five (2026-11-29, handoff-1129/tc-phone-cockpit/FIX5-BRIEF.md) ---- */
+
+/** The power-up strip's pick from the shop's own tiles, in shop order ({ key, buyable, ghost }): the buyable ones first,
+ *  then one place for the next one coming (the first tile not buyable yet, else the first Next up ghost). With nothing
+ *  coming, every place goes to buyable tiles. At most `max`. */
+export function pickUps(tiles, max = UPS_MAX) {
+  const list = (tiles || []).filter(Boolean);
+  const buy = list.filter((t) => t.buyable && !t.ghost);
+  const coming = list.find((t) => !t.buyable && !t.ghost) || list.find((t) => t.ghost) || null;
+  const out = buy.slice(0, coming ? max - 1 : max);
+  if (coming && out.length < max) out.push(coming);
+  return out;
+}
+
+/** The popup count's spot: its centre on the card's top right corner, so it sits half outside the card, kept inside
+ *  the screen (`side` px from every edge). card and the badge in CSS px. */
+export function countCorner(card, badge, { W, H = Infinity, side = 4 }) {
+  const x = card.x + card.w - badge.w / 2, y = card.y - badge.h / 2;
+  return {
+    x: Math.round(Math.max(side, Math.min(W - side - badge.w, x))),
+    y: Math.round(Math.max(side, Math.min(H - side - badge.h, y))),
+  };
+}
+
+/** How far an expanded object must move so all of it (its drawn rectangle grown by `m` for the glass edge and the X)
+ *  is on screen between `top` and `bottom`. A rectangle wider or taller than the room keeps its left or top edge in. */
+export function onScreenShift(rect, { W, top = 0, bottom = Infinity, m = 0 }) {
+  const l = rect.x - m, r = rect.x + rect.w + m, t = rect.y - m, b = rect.y + rect.h + m;
+  let dx = 0, dy = 0;
+  if (r > W) dx = W - r;
+  if (l + dx < 0) dx = -l;
+  if (b > bottom) dy = bottom - b;
+  if (t + dy < top) dy = top - t;
+  return { dx: Math.round(dx), dy: Math.round(dy) };
+}
+
+/** EMI's speech bubble on the phone: above her, centred on her and inside the screen; when that covers the main
+ *  button zone it moves sideways off it if it can, else above the zone; with no room above, under her. Screen px. */
+export function emiBubbleAt({ emi, w, h, W, main = null, gap = 6, side = 6, top = 0 }) {
+  const clampX = (x) => Math.round(Math.max(side, Math.min(W - side - w, x)));
+  const hits = (x, y) => !!main && x < main.x + main.w && x + w > main.x && y < main.y + main.h && y + h > main.y;
+  let x = clampX(emi.x + emi.w / 2 - w / 2), y = Math.round(emi.y - gap - h);
+  if (hits(x, y)) {
+    if (main.x - gap - w >= side) x = clampX(Math.min(x, main.x - gap - w));
+    else if (main.x + main.w + gap + w <= W - side) x = clampX(Math.max(x, main.x + main.w + gap));
+    else y = Math.round(Math.min(y, main.y - gap - h));
+  }
+  if (y < top) y = Math.round(emi.y + emi.h + gap);
+  return { x, y };
 }
