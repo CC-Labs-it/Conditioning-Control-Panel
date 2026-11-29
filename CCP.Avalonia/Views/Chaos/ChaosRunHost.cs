@@ -425,7 +425,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal static void OnDarterCaught(bool quick)
         {
             if (_state == null) return;
-            _state.Score += (ChaosBubbleVariants.DARTER_BASE_POINTS + (quick ? ChaosBubbleVariants.DARTER_QUICK_BONUS : 0)) * _state.TotalMult;
+            int pts = ChaosBubbleVariants.DARTER_BASE_POINTS + (quick ? ChaosBubbleVariants.DARTER_QUICK_BONUS : 0);
+            _state.Score += pts * _state.TotalMult;
             _state.Focus += ChaosTuning.FOCUS_PER_RABBIT;
             _state.Combo++;
             _state.Heat = Math.Min(1.0, _state.Heat + 0.05);
@@ -435,6 +436,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (extended) { _slowMoRemainingSec += 0.8; _pendulumSlowActive = false; }
             else ActivateSlowMo(SlowMoDurationSec + _state.SlowMoBonusSec, pendulum: false, Loc.Get("chaos_slowmo_banner"));
             Pulse(Color.FromRgb(120, 200, 255), quick ? 0.32 : 0.24);
+            RunBark("ChaosDarterCaught", c => c.Set("points", (double)pts).Set("combo", (double)_state.Combo).Set("quick", quick));   // WPF :2373
             _state.PushEvent(Loc.Get(extended ? "chaos_darter_event_extended" : quick ? "chaos_darter_event_quick" : "chaos_darter_event"));
             CheckComboMilestone();
         }
@@ -563,12 +565,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             var spec = b.Spec;
             if (_state == null || spec == null || _manualPaused || _lessonCardPaused || _draftPaused) return;
-            if (spec.IsDarter)   // WPF BubbleService.cs:4712-4716: the catch label, then the slow-mo
+            if (spec.IsDarter)   // WPF BubbleService.cs:4877-4882: the catch label, then the slow-mo
             {
+                if (spec.IsSweeper) return;   // WPF BubbleService.cs:4838: GG sweepers are never catchable
                 Label(b, Loc.Get("chaos_slowmo_banner").ToUpperInvariant(), Color.FromUInt32(spec.Tint));
-                // ponytail: the quick-catch bonus needs the darter's active clock (WPF BubbleService.cs:3875,
-                // :4714), part of the darter motion in #3986; until it lands every catch is a normal catch.
-                OnDarterCaught(quick: false);
+                OnDarterCaught(quick: b.WasQuickCatch);
                 return;
             }
             EffectLabel(b);   // WPF BubbleService.cs:4710-4712: label before the pickup or treat callback
@@ -642,7 +643,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (spec.PayMult > 1) _state.PushEvent("🪨 heavy drop! x3");
             RollCamGirlTip();
             BodyBuzz(b);
-            // ponytail: GG make more GG (WPF ChaosModeService.cs:1879-1888) waits for darter spawn and movement (lane s10-chaos-darters); spawning now would give catchable, paying floaters.
+            // WPF ChaosModeService.cs:1879-1889: GG make more GG bursts 3 wild sweeper rabbits at the pop.
+            if (_state.GgRabbitChance > 0 && Rng.NextDouble() < _state.GgRabbitChance)
+            {
+                var center = BubbleOverlay.CenterPx(b);
+                ChaosMeta.MarkDiscovered("bubble:darter");
+                for (int i = 0; i < 3; i++)
+                {
+                    var sweeper = ChaosBubbleVariants.BuildDarter(_state.RunIntensity, spotlight: false,
+                        center.X + Rng.Next(-40, 41), center.Y + Rng.Next(-40, 41), sweeper: true);
+                    BubbleOverlay.SpawnChaos(sweeper, motion: sweeper.Motion);
+                }
+                ChaosOverlayWindow.ChaosSfx.Play("rabbit_spawn", 0.5f);
+                _state.PushEvent(Loc.Get("chaos_gg_multiply"));
+            }
             RunBark("ChaosBenignPopped", c => c.Set("variant_id", spec.VariantId).Set("payload", spec.Payload.DisplayName).Set("combo", (double)_state.Combo));   // WPF :1890
             CheckComboMilestone();
         }
