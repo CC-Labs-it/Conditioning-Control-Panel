@@ -25,6 +25,7 @@ const STRAY_CSS = `
   40% { clip-path: inset(8% 0 52% 0); translate: -2px 0; } 60% { clip-path: inset(62% 0 0 0); translate: 2px 0; } 80% { clip-path: inset(0 0 30% 0); translate: -1px 0; } 100% { clip-path: inset(0); translate: 0 0; } }
 [data-stray].stray-fade strong { animation: stray-fade .3s ease-out 1; }
 @keyframes stray-fade { from { opacity: 0; } to { opacity: 1; } }
+body.phone-cockpit [data-stray]::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 `;
 const GLYPHS = '#%&@$*?!/<>=+01';
 /** The run's themes (picked, plus a Second Theme), as keys of THEME_STRAY_WORDS. */
@@ -34,6 +35,10 @@ function strayThemes(ctx) {
 }
 
 const CORNER_NEAR = 6;
+/** The phone cockpit draws its one Bouncing Button copy at this share of its size (fix round three, 2026-11-29: the
+ *  owner found it too big on a phone). Its press area never drops under 44 px (STRAY_CSS). Desktop and iPad: 1. */
+export const PHONE_COPY_SIZE = 0.67;
+const onCockpit = (ctx) => !!ctx.world?.ownerDocument?.body?.classList?.contains('phone-cockpit');
 
 /** One bouncing button. Speed is set from the page size so every screen gets the same wall hits per second. */
 function bouncer(ctx,index,share=null) {
@@ -51,7 +56,7 @@ function bouncer(ctx,index,share=null) {
   /* `shown` is the theme set the words follow: a fresh pick waits for its turn below, so the glitch is never under the reveal. */
   let shown = strayThemes(ctx), key = shown.join(), hits = 0, wordAt = index * 5, scrambleTimer = 0, clearTimer = 0;
   const pickWord = () => { const list = shown.length ? shown.flatMap((t) => THEME_STRAY_WORDS[t]) : STRAY_WORDS; wordAt = (wordAt + 1 + Math.floor(Math.random() * 3)) % list.length; return list[wordAt]; };
-  const art = bindBounce(ctx,el,{index,caption:pickWord()});
+  const art = bindBounce(ctx,el,{index,caption:pickWord(),shrink:()=>(onCockpit(ctx)?PHONE_COPY_SIZE:1)});
   /** Swap the word. Crossing into a theme (or adding a second) scrambles and glitches; later theme words blip; Gentle fades. */
   const swap = () => {
     const live = strayThemes(ctx);
@@ -217,7 +222,7 @@ export default {
       if (caps) ctx.css(STAND_IN_CSS);
       const grow = (n) => {
         // the phone cockpit draws ONE copy (it stands for all of them, badge and pay share as the cap already does)
-        const cockpit = ctx.world?.ownerDocument?.body?.classList?.contains('phone-cockpit');
+        const cockpit = onCockpit(ctx);
         const plan = capPlan(n, caps ? (cockpit ? Math.min(1, caps.bouncingButtons) : caps.bouncingButtons) : undefined);
         share.times = plan.times;
         while (list.length < plan.drawn) list.push(bouncer(ctx,list.length,share));

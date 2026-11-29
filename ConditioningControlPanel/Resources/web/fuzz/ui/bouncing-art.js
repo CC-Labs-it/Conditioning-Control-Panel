@@ -150,7 +150,7 @@ function mirrorPairs(live, copy) {
 const RECLONE_MS = 150;
 
 // Apply only on a preference, size or skin change. Wall hits use the same painted bounds.
-export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption = ''} = {}) {
+export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption = '', shrink = null} = {}) {
   let kind, mood, skin, width, height, k0, measured = false;
   let textLayout = bounceTextLayout(word || caption || 'T&C');
   let live = null, watch = null, seen = 0, clonedAt = -1e9, pairs = [];
@@ -193,7 +193,8 @@ export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption 
       if (kind === 'face') follow(); else { live = watch = null; pairs = []; }
     } else if (kind === 'face') mirror();
     const base = word ? Math.max(20,Math.min(46,ctx.bounds().w * .05))*scale : 1;
-    const k = word ? 1 : copyScale(prefs);
+    // shrink(): the phone cockpit draws the little copies smaller (ui/unlocks/basics.js PHONE_COPY_SIZE); 1 everywhere else
+    const k = word ? 1 : copyScale(prefs) * (typeof shrink === 'function' ? shrink() || 1 : 1);
     if (k !== k0) { k0 = k; measured = false; }
     let w, h, fontSize = word ? base : 16 * k;
     if (kind === 'face') {
