@@ -42,7 +42,8 @@ export function mountToyBox(ctx) {
   const phone = toyBoxPhone(() => state);
   /* One play = the open window, packed or missed, and the lid's flip played out. */
   const latch = playLatch({ played: phone.played, settleMs: 0 });
-  const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, phone: phone.phone, onMin(hidden) { if (hidden) clearDrag(); } });
+  let live = false;
+  const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, phone: phone.phone, onMin(hidden) { if (hidden && live) clearDrag(); } });   // the phone cockpit can fold it inside this very call, before drag exists
   const root = ctx.el('div', 'width:100%;max-width:282px;margin:auto;pointer-events:auto;', null, dock);
   root.dataset.dockSurface = '';
   root.dataset.arcade = 'toy_box';
@@ -77,7 +78,7 @@ export function mountToyBox(ctx) {
     parent.appendChild(e); return e;
   };
   state = restoreBox(ctx.store.get('box')) || createToyBox(ctx.rng);
-  let selected = null, drag = null, boxAnimation = null;
+  let selected = null, drag = null, boxAnimation = null; live = true;
   let lastClock = ctx.state.clock, shownClock = '', shownFill = '';
   const save = () => ctx.store.set('box', state);
   const clock = make('p', 'tb-clock', root), windowMeter = make('div', 'tb-window', root), windowFill = make('i', '', windowMeter);
