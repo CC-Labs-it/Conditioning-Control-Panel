@@ -119,7 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         internal void BoostLifetime(int extraMs)
         {
-            if (extraMs <= 0 || IsFadingOut || Exit != null || _lifetimeTimer == null) return;
+            if (extraMs <= 0 || IsFadingOut || NatashaDodged || Exit != null || _lifetimeTimer == null) return;
             var deadline = FlashOverlay.Clock.GetTimestamp() + (long)(extraMs / 1000.0 * FlashOverlay.Clock.TimestampFrequency);
             _gazeExpiresAt = Math.Max(_gazeExpiresAt, deadline);
             if (deadline <= _expiresAt) return; // WPF: never shorten a stay-until-popped lifetime
@@ -128,9 +128,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         internal void SetVoiceLifetime(TimeSpan lifetime)
         {
-            if (IsFadingOut || Exit != null || _lifetimeTimer == null) return;
+            if (IsFadingOut || NatashaDodged || Exit != null || _lifetimeTimer == null) return;
             Lifetime = lifetime;
             _expiresAt = Math.Max(_gazeExpiresAt, SpawnedAt + (long)(lifetime.TotalSeconds * FlashOverlay.Clock.TimestampFrequency));
+            ScheduleExpiry();
+        }
+        internal void ExpireAfter(int ms)
+        {
+            if (_closed || IsFadingOut || Exit != null || Shatter != null || DeckShatter != null) return;
+            _expiresAt = FlashOverlay.Clock.GetTimestamp() + (long)(ms / 1000.0 * FlashOverlay.Clock.TimestampFrequency);
             ScheduleExpiry();
         }
         private void ScheduleExpiry()
@@ -198,7 +204,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var outcome = FlashDrag.Release(m, NowMs(), CoreSettings.Current.MotionLevel);
                 e.Pointer.Capture(null);
                 e.Handled = true;
-                if (outcome == FlashDragOutcome.Tap) onTap();   // WPF FlashService.cs:3062-3066
+                if (outcome == FlashDragOutcome.Tap) onTap();   // WPF FlashService.cs:3152-3157
+                else if (outcome == FlashDragOutcome.Fling && IsNatasha && !NatashaDodged && !IsFadingOut)
+                {
+                    // WPF FlashService.cs:3158-3167: flung away in time, walls open and fades in 700 ms; nothing books.
+                    NatashaDodged = true;
+                    HideDodgeRing();
+                    m.BoundsX -= m.BoundsW; m.BoundsY -= m.BoundsH;
+                    m.BoundsW *= 3; m.BoundsH *= 3;
+                    ExpireAfter(700);
+                }
             };
             PointerCaptureLost += (_, _) =>
             {
@@ -534,8 +549,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Panel? _dodgeRing;
         private global::Avalonia.Controls.Shapes.Arc? _dodgeArc;
         internal bool IsNatasha { get; set; }
-        /// <summary>FlashOverlay.Clock timestamp when the 4 s dodge ring empties (Row 2 booking seam).</summary>
+        /// <summary>FlashOverlay.Clock timestamp when the 4 s dodge ring empties.</summary>
         internal long NatashaDodgeUntil { get; private set; }
+        /// <summary>WPF FlashService.cs:6016: a fling threw the red flash away before its ring emptied.</summary>
+        internal bool NatashaDodged { get; private set; }
         internal Panel? NatashaDodgeRing => _dodgeRing;
 
         /// <summary>WPF FlashService.cs:1887, 2042-2047, 3205-3234: top-right 34 DIP red dial draining over DodgeMs.</summary>
