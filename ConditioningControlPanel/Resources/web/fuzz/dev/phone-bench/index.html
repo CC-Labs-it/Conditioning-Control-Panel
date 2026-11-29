@@ -39,6 +39,13 @@
     #strip button { min-height: 30px; padding: 2px 10px; border-radius: 8px; background: #ffffff22; color: #fff; border-color: #fff6; font-size: 12px; }
     #strip.hidden span, #strip.hidden .stop { display: none; }
     #strip.hidden { background: none; justify-content: flex-end; }
+    /* run 0 (free play): one small pill at the bottom right, above the game's own strip and clear of its controls row;
+       a tap opens the strip with Stop, Hide folds it back */
+    #pill { display: none; }
+    #strip.pill:not(.open) { left: auto; top: auto; right: 4px; bottom: calc(60px + env(safe-area-inset-bottom, 0px)); padding: 0; background: none; }
+    #strip.pill:not(.open) > :not(#pill) { display: none; }
+    #strip.pill #pill { display: block; min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: 20px; background: #000a; color: #fff; border-color: #fff8; font-size: 14px; text-align: center; }
+    #strip.pill.open #pill { min-height: 30px; min-width: 30px; }
     #ask { position: fixed; inset: 0; background: #0008; display: none; align-items: center; justify-content: center; z-index: 9; padding: 16px; }
     #ask.on { display: flex; }
     #ask .box { background: #fff; border-radius: 16px; padding: 18px; width: 100%; max-width: 380px; }
@@ -75,7 +82,7 @@
   </main>
 
   <div id="runview">
-    <div id="strip"><span id="strip-text"></span><button type="button" class="stop" id="stop">Stop</button><button type="button" id="hide">Hide</button></div>
+    <div id="strip"><button type="button" id="pill" aria-label="Bench">0</button><span id="strip-text"></span><button type="button" class="stop" id="stop">Stop</button><button type="button" id="hide">Hide</button></div>
   </div>
 
   <div id="ask" role="dialog" aria-modal="true"><div class="box">

@@ -15,6 +15,10 @@
 
 import { ROUTES, RUNS, ROBOT_TAPS_PER_S, SETTLE_MID_MS, SETTLE_LATE_MS, PICS_MAX_AGE_MS } from './presets.js';
 import { crumbText, pushTrail, diedLines, probeLine } from './crumbs.js';
+import { ZERO_KEY, ZERO_KEEP_MS, zeroStart, zeroKeep, zeroEnd, zeroRecover } from './zero.js';
+
+/** Run 0 (fix round five): a brand new game in the phone cockpit, free play, nothing measured, its own save. */
+const ZERO_RUN = Object.freeze({ id: '0', label: 'Play from zero: a new game in the phone cockpit, free play, kept between visits', edition: 'small', qs: Object.freeze({ 'phone-shell': 1 }) });
 
 const RESULTS_KEY = 'tcbench.results.v1';
 const CRUMB_KEY = 'tcbench.live.v1';
@@ -366,6 +370,46 @@ async function runOne(def) {
   document.getElementById('results')?.firstElementChild?.scrollIntoView({ block: 'center' });
 }
 
+/* ---- run 0: a new game, free play, its own save (zero.js, fix round five) ---- */
+async function gameSaveKey() {
+  const save = await import(new URL('sim/save.js', new URL(config.game, location.href)).href);
+  return save.SAVE_KEY;
+}
+async function playZero(fresh) {
+  const key = await gameSaveKey();
+  const view = $('runview'), strip = $('strip');
+  live = { def: ZERO_RUN, route: '-', startedAt: Date.now(), stopped: false, measureWall: 0, text: 'play', zero: true };
+  let frame = null, keep = null;
+  try {
+    host.edition = ZERO_RUN.edition; host.frames = {}; host.feeds = 0; host.gw = null; host.fuzzUp = 0;
+    const how = zeroStart(localStorage, key, { fresh });
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(ZERO_RUN.qs)) params.set(k, String(v));
+    frame = document.createElement('iframe');
+    frame.setAttribute('allow', 'autoplay; fullscreen');
+    frame.src = new URL(config.game, location.href).href + '?' + params;
+    view.appendChild(frame);
+    view.classList.add('on');
+    document.body.style.overflow = 'hidden';
+    // free play: the bench's strip starts as one small pill that never covers the game's controls row
+    strip.classList.add('pill');
+    $('strip-text').textContent = `Run 0 · ${how === 'new' ? 'a new game' : 'your game from where you left it'} · free play, nothing measured`;
+    keep = setInterval(() => zeroKeep(localStorage, key), ZERO_KEEP_MS);
+    while (!live.stopped) await sleep(250);
+  } finally {
+    clearInterval(keep);
+    // the game copy saves on its way out: the frame goes first, then run 0's game is kept and the other save goes back
+    if (frame) { try { frame.src = 'about:blank'; } catch { /* gone */ } frame.remove(); }
+    await sleep(100);
+    zeroEnd(localStorage, key);
+    strip.classList.remove('pill', 'open');
+    view.classList.remove('on');
+    document.body.style.overflow = '';
+    live = null;
+    render();
+  }
+}
+
 function envFacts() {
   const mm = (s) => !!matchMedia?.(s).matches;
   return {
@@ -447,6 +491,17 @@ function render() {
   $('route-note').textContent = ROUTES[prefs.route].note;
   $('robot').checked = !!prefs.robot;
   const rl = $('runs'); rl.textContent = '';
+  /* run 0 first: free play from zero, kept between visits; a second entry starts it over (zero.js) */
+  let hasZero = false; try { hasZero = localStorage.getItem(ZERO_KEY) != null; } catch { /* private mode */ }
+  for (const [fresh, text, note] of [[false, `0. ${ZERO_RUN.label}`, hasZero ? 'continues your game from where you left it' : 'starts a new game'], [true, '0 again. Start from zero over', 'drops the run 0 game and starts a new one']]) {
+    if (fresh && !hasZero) continue;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'run'; b.dataset.run = fresh ? '0new' : '0';
+    b.textContent = text;
+    const s = document.createElement('small'); s.textContent = note + ' · stop it from the small 0 pill'; b.appendChild(s);
+    b.disabled = !ok;
+    b.onclick = () => { if (!live) playZero(fresh); };
+    rl.appendChild(b);
+  }
   for (const def of RUNS) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'run'; b.dataset.run = def.id;
     b.textContent = `${def.id}. ${def.label}`;
@@ -482,6 +537,8 @@ async function boot() {
     store.del(CRUMB_KEY);
   }
   try { config = await loadJson('bench.json'); } catch { config = null; }
+  /* a run 0 that died mid-play put its save aside: its game is kept and the save goes back (zero.js) */
+  if (config) { try { zeroRecover(localStorage, await gameSaveKey()); } catch { /* no game copy */ } }
   try {
     pics = await loadJson('pics.json');
     const age = Date.now() - Date.parse(pics.at);
@@ -495,7 +552,9 @@ async function boot() {
   $('copy').onclick = copyAll;
   $('clear').onclick = () => { if (confirm('Clear every result?')) { store.del(RESULTS_KEY); render(); } };
   $('stop').onclick = () => { if (live) live.stopped = true; };
-  $('hide').onclick = () => { const s = $('strip'); s.classList.toggle('hidden'); $('hide').textContent = s.classList.contains('hidden') ? 'Show' : 'Hide'; };
+  $('pill').onclick = () => $('strip').classList.toggle('open');
+  $('hide').onclick = () => {
+    if ($('strip').classList.contains('pill')) { $('strip').classList.remove('open'); return; }   // run 0: back to the pill const s = $('strip'); s.classList.toggle('hidden'); $('hide').textContent = s.classList.contains('hidden') ? 'Show' : 'Hide'; };
   render();
 }
 window.__bench = { results, textBlock, get live() { return live; } };
