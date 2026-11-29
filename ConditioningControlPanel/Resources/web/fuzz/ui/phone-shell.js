@@ -101,7 +101,14 @@ html[data-phone-shell] #stage { z-index: 64; }
 html[data-phone-shell] #counter { white-space: nowrap; font-size: calc(34px * var(--ps-count, 1)); }
 html[data-phone-shell] #btn-zone { position: fixed; left: 0; right: 0; bottom: calc(var(--ps-tabs-h) + env(safe-area-inset-bottom, 0px) + 6px); }
 html[data-phone-shell] #game-controls { flex-wrap: nowrap; gap: 4px; }
-html[data-phone-shell] #audio-toggle { display: none !important; }
+html[data-phone-shell]:not([data-phone-cockpit]) #audio-toggle { display: none !important; }
+/* the cockpit (owner 2026-11-29: "the mute button should have the v button next that opens the drop down scrollable audio
+   manager"): the desktop's own arrow beside mute (44 px wide on touch) opens the desktop's own mixer as a drop-down under
+   the controls row, whole inside the screen, scrolling inside itself, and short enough to leave the main button and the
+   strip below it free, so a tap outside closes it; #game-controls sits above every cockpit object */
+html[data-phone-cockpit] #audio-controls > #audio-toggle { display: grid !important; min-width: 44px; }
+html[data-phone-cockpit] #audio-controls > .audio-mixer { position: fixed; top: calc(var(--ps-top0, 56px) + 4px); left: 10px; right: 10px; width: auto;
+  max-height: min(440px, calc(100dvh - var(--ps-top0, 56px) - 180px - env(safe-area-inset-bottom, 0px))); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
 html[data-phone-shell] .dk-resize { display: none !important; }
 html[data-phone-shell] #shop { position: fixed; left: 10px; right: 10px; top: var(--ps-body, 200px); bottom: var(--ps-bottom, 180px); max-width: none; min-height: 0;
   margin: 0; visibility: hidden; pointer-events: none !important; }

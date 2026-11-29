@@ -41,7 +41,7 @@ test('every tip has a phone target (or none), and a note avoids the controls row
   const tips = src('../ui/tips.js');
   assert.match(tips, /const phoneAvoid = cockpitOn\(\) \? PHONE_TIP_AVOID\.map/);
   assert.match(tips, /\(cockpitOn\(\) && PHONE_TIP_TARGETS\[id\] === null\)/);
-  assert.equal(TIP_COPY.soundPhone, 'Tap to mute.', 'draft: the phone has no mixer arrow');
+  assert.equal(TIP_COPY.soundPhone, undefined, 'the mixer arrow is back on the phone (2026-11-29): one Sound tip everywhere');
   // the pile moved and shrank the whole-screen tip layer: on the cockpit tips stay out of it
   assert.ok(PILE_SOURCES.some((s) => s.sel === '#tc-tips > *'));
   assert.match(src('../ui/app.js'), /skip: \['#l-banner > \*', '#tc-tips > \*'\], hold:/);
