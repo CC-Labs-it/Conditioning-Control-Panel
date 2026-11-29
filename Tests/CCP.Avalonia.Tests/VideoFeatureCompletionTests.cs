@@ -216,4 +216,21 @@ public sealed class VideoFeatureCompletionTests
             foreach (var w in window.OwnedWindows.ToArray()) w.Close(); window.Close();
         }
     });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task Test_reset_keeps_a_strict_or_Lockdown_lock_card_open(bool strict, bool lockdown) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup(); var prev = LockdownService.Current; var ld = LockdownService.Current = new LockdownService();
+        try
+        {
+            if (lockdown) ld.Activate(TimeSpan.FromMinutes(30));
+            LockCardWindow.ShowOnAllMonitors("obey", 1, strictMode: strict, isTest: true);
+            LockCardWindow.ForceResetInteractionQueue(); Dispatcher.UIThread.RunJobs();
+            Assert.True(LockCardWindow.IsAnyOpen());
+        }
+        finally { ld.Deactivate(); LockdownService.Current = prev; LockCardWindow.ForceCloseAll(); }
+        return Task.CompletedTask;
+    });
 }
