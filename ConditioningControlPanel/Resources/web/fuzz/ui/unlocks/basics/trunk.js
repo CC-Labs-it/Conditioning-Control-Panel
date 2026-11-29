@@ -10,6 +10,7 @@ import { FORKS } from '../../../data/items.js';
 import { SECOND_THEME } from './copy.js';
 import { THEME_PALETTES } from '../../palette.js';
 import { burst, btnCenter, chip, docOf, fresh, pop, sfx, spiralCanvas, squish } from './fx.js';
+import { seatOff } from '../../live-budget.js';
 import { THEME_TASTES } from '../theme-skins.js';
 import { buttonImpulse, contactSparks } from './tap-feel.js';
 import { setIconSet } from '../../icons.js';
@@ -455,6 +456,7 @@ export default {
       if (gl) {
         ctx.after(30, () => { cv.style.opacity = '1'; });
         ctx.frame((dt) => {
+          if (seatOff(cv)) return;   // phone budget (ui/live-budget.js): no seat, no paint; it starts again where it is
           size();
           if (still()) {
             st.rings.length = 0;

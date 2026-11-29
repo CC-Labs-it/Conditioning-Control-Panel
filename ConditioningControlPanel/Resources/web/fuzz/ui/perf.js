@@ -83,7 +83,66 @@ function heatTune() {
   return out;
 }
 
+/* ---- the phone shell (2026-11-29, handoff-1129/tc-phone-ux direction A, step 1) ----
+ * ONE reading of "this is a phone" for the shell and the live budget: a touch-only screen (coarse pointer, no fine
+ * pointer, no hover) whose short side is under 600 CSS px, in either orientation. Every iPad (short side 744 and up) and
+ * every desktop keeps today's layout exactly. LITE, CAPS and TABLET keep their meaning: this is a third reading beside
+ * them. `?phone-shell=1` / `?phone-shell=0` force it, only on the tune hosts below (the live site ignores it). */
+export const PHONE_SIDE = 600;
+/** Pure: the phone reading from media facts. */
+export const phoneReading = ({ coarse = false, fine = false, hover = false, side = Infinity } = {}) =>
+  !!coarse && !fine && !hover && Number(side) < PHONE_SIDE;
+
+/** The live budget on a phone: the most alive at one moment (ui/live-budget.js hands out the seats). 0 = no limit.
+ *  Each one is tunable as `heat-<name>=<n>` on the tune hosts, like the heat numbers. */
+export const BUDGET_DEFAULTS = Object.freeze({
+  canvases: 2,        // canvases painting; the rest hold their place hidden and paint again when they get a seat
+  anims: 12,          // endless loops (CSS or WAAPI) running; the rest hold still until it is their turn
+  videos: 1,          // videos playing; the rest hold their frame
+  turnS: 20,          // seconds each ambient effect plays before the next one takes its turn
+  seatMs: 1000,       // how often the seats are handed out again
+});
+
 const tune = heatTune();
+
+/** Pure: the shell switch for one page. `query` is the page's search string; it counts only on a tune host. */
+export function phoneShellFor({ hostname = '', search = '', media = {} } = {}) {
+  if (tuneHost(hostname)) {
+    let q = null;
+    try { q = new URLSearchParams(search).get('phone-shell'); } catch { /* an odd query changes nothing */ }
+    if (q === '1') return true;
+    if (q === '0') return false;
+  }
+  return phoneReading(media);
+}
+function detectPhone() {
+  if (!win) return false;
+  try {
+    const mm = (s) => !!win.matchMedia?.(s).matches;
+    const side = Math.min(win.screen?.width || win.innerWidth, win.screen?.height || win.innerHeight);
+    return phoneShellFor({ hostname: win.location.hostname || '', search: win.location.search || '',
+      media: { coarse: mm('(pointer: coarse)'), fine: mm('(any-pointer: fine)'), hover: mm('(any-hover: hover)'), side } });
+  } catch { return false; }
+}
+/** The phone shell is on: the frame (ui/phone-shell.js) and the live budget (ui/live-budget.js). */
+export const PHONE_SHELL = detectPhone();
+/** Pure: the budget numbers for a page, tuned by `heat-<name>` on a tune host; all zero (no limit) without the shell. */
+export function budgetFor({ shell = false, hostname = '', search = '' } = {}) {
+  const out = { ...BUDGET_DEFAULTS };
+  if (tuneHost(hostname)) {
+    try {
+      const p = new URLSearchParams(search);
+      for (const k of Object.keys(out)) {
+        const v = p.get('heat-' + k);
+        if (v !== null && v !== '' && Number.isFinite(Number(v))) out[k] = Math.max(0, Number(v));
+      }
+    } catch { /* defaults */ }
+  }
+  return Object.freeze(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, shell ? v : 0])));
+}
+/** The budget in force: the tuned numbers with the shell on, all zero without it. */
+export const BUDGET = budgetFor({ shell: PHONE_SHELL, hostname: win?.location?.hostname || '', search: win?.location?.search || '' });
+
 export const TABLET = !!tune.tablet && detectTablet();
 export const CAPS = LITE || TABLET;
 /** The heat numbers in force: the tuned ones under CAPS, all zero on a desktop. */

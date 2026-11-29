@@ -1,4 +1,5 @@
 import { LITE, canvasDpr, paintEvery } from '../../perf.js';
+import { seatOff } from '../../live-budget.js';
 
 // Fixed canvas padding leaves room for flame tips above the score.
 const MARGIN_X = 60;
@@ -396,7 +397,7 @@ export function mountScoreHeat(ctx) {
     counter.style.setProperty('--score-lift',pose.lift.toFixed(3)+'px');
     setLevel(pose.heat>.70?'blaze':pose.heat>.23?'hot':'warm');
     if (pose.heat>.13 && now>=paintTime) {
-      paintScoreHeat(g,width,height,pose.heat,now/1000,ctx.palette(),pose.impact,SCORE_FIRE_HEADROOM);
+      if (!seatOff(canvas)) paintScoreHeat(g,width,height,pose.heat,now/1000,ctx.palette(),pose.impact,SCORE_FIRE_HEADROOM);   // phone budget: no seat, no paint
       paintTime=now+paintEvery(60);flaming=true;
     } else if (pose.heat<=.13 && flaming) {
       g.clearRect(0,0,width,height);flaming=false;

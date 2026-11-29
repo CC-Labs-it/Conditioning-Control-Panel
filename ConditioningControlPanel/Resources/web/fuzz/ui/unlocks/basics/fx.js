@@ -7,6 +7,7 @@ import { THEME_PAGES } from '../../palette.js';
 import { drawSpiral, normalizeParams } from '../../../../arcademy/engine/loom/loomSpiral.js';
 import { spiralBus } from '../../../fx/spiral-bus.js';
 import { frameRect, LITE } from '../../perf.js';
+import { seatOff } from '../../live-budget.js';
 
 export const docOf = (ctx) => ctx.button.el.ownerDocument;
 
@@ -173,7 +174,7 @@ export function spiralCanvas(ctx, css, parent, { px = 512, arms = 4, turns = 2, 
     ground: bg || 'clear',
     rates,
     liveMax,
-    visible: () => c.style.display !== 'none' && (!visible || visible()),
+    visible: () => c.style.display !== 'none' && !seatOff(c) && (!visible || visible()),   // phone budget: no seat, no paint
     paintStill: (at) => stillFrame(at),
   });
   const stillFrame = (at = 0) => {
@@ -188,7 +189,7 @@ export function spiralCanvas(ctx, css, parent, { px = 512, arms = 4, turns = 2, 
   stillFrame();
   ctx.frame((dt) => site.frame(dt));
   const turn = ctx.anim(c, [{ rotate: '0deg' }, { rotate: '360deg' }], { duration: turnMs, iterations: Infinity });
-  const hold = () => { if (ctx.gentle) turn.pause(); else if (turn.playState === 'paused' && !paused) turn.play(); };
+  const hold = () => { if (ctx.gentle || seatOff(c)) turn.pause(); else if (turn.playState === 'paused' && !paused) turn.play(); };
   let paused = false;
   ctx.on('pause', () => { paused = true; });
   ctx.on('resume', () => { paused = false; hold(); });
