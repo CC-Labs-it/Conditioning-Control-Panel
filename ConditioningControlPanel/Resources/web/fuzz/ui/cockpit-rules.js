@@ -419,3 +419,12 @@ export function emiBubbleAt({ emi, w, h, W, main = null, gap = 6, side = 6, top 
   if (y < top) y = Math.round(emi.y + emi.h + gap);
   return { x, y };
 }
+
+/* ---- round five follow-up (2026-11-29): the two banners take turns in the bottom spot ---- */
+
+/** How long each banner shows before the other takes its turn, and the cross-fade between them (ms). The turn length
+ *  is the coordinator's guess for the owner to confirm (fix5/NOTES.md "Follow-up"). */
+export const BANNER_TURN_MS = 20000;
+export const BANNER_FADE_MS = 400;
+/** Which of n shown banners (0 or 1) stands in the bottom spot at time t: one alone always stays. */
+export const bannerTurn = (n, t, turnMs = BANNER_TURN_MS) => (n >= 2 && turnMs > 0 ? Math.floor(Math.max(0, t) / turnMs) % 2 : 0);

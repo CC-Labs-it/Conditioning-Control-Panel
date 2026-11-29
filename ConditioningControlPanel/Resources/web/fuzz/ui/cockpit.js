@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -69,6 +69,12 @@ html body.phone-cockpit #btn-zone { position: fixed !important; left: var(--ck-m
 body.phone-cockpit #l-banner { position: fixed; left: 0; top: 0; width: 0; height: 0; max-height: none; overflow: visible; z-index: 30; }
 body.phone-cockpit #l-banner > [data-ck-ban] { position: fixed !important; left: 0 !important; top: 0 !important; margin: 0 !important; transform-origin: 0 0 !important; }
 body.phone-cockpit #l-banner > [data-ck-ban-wait] { display: none !important; }
+/* round five follow-up: the two banners take turns in the bottom spot, a short cross-fade on opacity */
+body.phone-cockpit #l-banner > [data-ck-ban] { transition: opacity ${BANNER_FADE_MS}ms ease-in-out; }
+body.phone-cockpit #l-banner > [data-ck-ban-off] { opacity: 0 !important; }
+body.phone-cockpit #l-banner > [data-ck-ban-off], body.phone-cockpit #l-banner > [data-ck-ban-off] * { pointer-events: none !important; }
+body.gentle.phone-cockpit #l-banner > [data-ck-ban] { transition: none; }
+@media (prefers-reduced-motion: reduce) { body.phone-cockpit #l-banner > [data-ck-ban] { transition: none; } }
 body.phone-cockpit .dk[data-phone-state] > .dk-b { overflow: visible; }
 body.phone-cockpit .dk[data-phone-state=tag] > .dk-b { display: none !important; }
 body.phone-cockpit .dk > .dk-resize { display: none !important; }
@@ -197,7 +203,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     // the counter block's real bottom: the counter and the HUD lines under it (per second, Level and Collect)
     let hud = 0;
     for (const id of ['counter', 'l-meters']) { const r = $(id)?.getBoundingClientRect?.(); if (r && r.height) hud = Math.max(hud, r.bottom); }
-    const next = layoutFor({ W: win.innerWidth, H: win.innerHeight, inset, secondBanner: banners >= 2, hud });
+    // round five follow-up: the second banner has no row of its own (it takes turns with the first in the bottom spot,
+    // placeBanners), so the slots always start right under the power-up strip and keep the props whole
+    const next = layoutFor({ W: win.innerWidth, H: win.innerHeight, inset, secondBanner: false, hud });
     const changed = JSON.stringify(next.rects) !== JSON.stringify(lay.rects);
     lay = next;
     const m = lay.rects.main;
@@ -699,20 +707,24 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (!host) return;
     const shown = [...host.children].filter((el) => !el.hidden && el.style.display !== 'none' && el.childElementCount > 0);
     const n = Math.min(2, shown.length);
-    if ((n >= 2) !== (banners >= 2)) { banners = n; if (measure()) for (const s of list) paint(s); }
     banners = n;
+    // round five follow-up: both banners stand in the bottom spot and take turns (bannerTurn); the one waiting is
+    // transparent and takes no touch, and keeps its own code, pay and badge running
+    const on = bannerTurn(n, now());
     shown.forEach((el, i) => {
-      if (i >= 2) { el.setAttribute('data-ck-ban-wait', ''); el.removeAttribute('data-ck-ban'); return; }
+      if (i >= 2) { el.setAttribute('data-ck-ban-wait', ''); el.removeAttribute('data-ck-ban'); el.removeAttribute('data-ck-ban-off'); return; }
       el.removeAttribute('data-ck-ban-wait');
       el.setAttribute('data-ck-ban', String(i + 1));
-      const spot = lay.rects[i === 0 ? 'ban1' : 'ban2'];
+      el.toggleAttribute('data-ck-ban-off', i !== on);
+      el.setAttribute('aria-hidden', String(i !== on));
+      const spot = lay.rects.ban1;
       el.style.setProperty('transform', 'none', 'important');
       const w = Math.max(el.offsetWidth, el.scrollWidth || 0) || spot.w, h = Math.max(el.offsetHeight, el.scrollHeight || 0) || spot.h;
       const k = Math.min(1.4, spot.w / w, spot.h / h);
       const x = Math.round(spot.x + (spot.w - w * k) / 2), y = Math.round(spot.y + (spot.h - h * k) / 2);
       el.style.setProperty('transform', `translate(${x}px, ${y}px) scale(${k.toFixed(3)})`, 'important');
     });
-    for (const el of host.children) if (!shown.includes(el)) { el.removeAttribute('data-ck-ban'); el.removeAttribute('data-ck-ban-wait'); }
+    for (const el of host.children) if (!shown.includes(el)) { el.removeAttribute('data-ck-ban'); el.removeAttribute('data-ck-ban-wait'); el.removeAttribute('data-ck-ban-off'); }
   }
   /* a spiral, a tunnel or a wall of pictures behind the cockpit: a soft dark scrim and a dark edge on what stands on it */
   function busyBackground() {

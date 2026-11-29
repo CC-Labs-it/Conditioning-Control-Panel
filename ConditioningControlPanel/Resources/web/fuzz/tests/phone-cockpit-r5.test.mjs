@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { REF, LAYOUT, LAYOUT_R4, UPS_MAX, UPS_MIN, layoutFor, fitWhole, pickUps, countCorner, onScreenShift, emiBubbleAt, PROP_SLOTS, SMALL_SLOT } from '../ui/cockpit-rules.js';
+import { REF, LAYOUT, LAYOUT_R4, UPS_MAX, UPS_MIN, layoutFor, fitWhole, pickUps, countCorner, onScreenShift, emiBubbleAt, PROP_SLOTS, SMALL_SLOT, bannerTurn, BANNER_TURN_MS } from '../ui/cockpit-rules.js';
 import { ZERO_KEY, PRIOR_KEY, zeroStart, zeroKeep, zeroEnd, zeroRecover } from '../dev/phone-bench/zero.js';
 
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -41,6 +41,32 @@ test('Lo-fi Radio and Racing Thoughts at their measured proportions: whole at mi
   assert.equal(whole('R1', race, true), true, 'the race needs 93, R1 is 101 high');
   const f = fitWhole(layoutFor({ secondBanner: true }).rects.L1, 82, 100, { minW: 110 });
   assert.ok(f.h <= 116 && f.w < 110, 'it stays whole, smaller than its min width');
+});
+
+test('follow-up: on the phone the slots never make room for a second banner, so radio and race stay whole at min width', () => {
+  const src = readFileSync(new URL('../ui/cockpit.js', import.meta.url), 'utf8');
+  assert.match(src, /layoutFor\(\{[^}]*secondBanner: false/, 'the cockpit lays out without a banner row');
+  const radio = { aspect: 0.82, minW: 110 }, race = { aspect: 1.18, minW: 110 };
+  for (const hud of [0, 154, 170]) {   // the table, run R's measured counter block, a taller one
+    const r = layoutFor({ secondBanner: false, hud }).rects;
+    const a = fitWhole(r.L1, radio.minW, radio.minW / radio.aspect, { minW: radio.minW }), b = fitWhole(r.R1, race.minW, race.minW / race.aspect, { minW: race.minW });
+    assert.ok(r.L1.h >= radio.minW / radio.aspect, `hud ${hud}: L1 ${r.L1.h} high holds the radio's 134`);
+    assert.ok(r.R1.h >= race.minW / race.aspect, `hud ${hud}: R1 ${r.R1.h} high holds the race's 93`);
+    assert.ok(a.w >= radio.minW && b.w >= race.minW);
+  }
+});
+
+test('follow-up: the two banners take turns in the bottom spot, one alone stays', () => {
+  assert.equal(BANNER_TURN_MS, 20000);
+  assert.equal(bannerTurn(0, 99999), 0);
+  assert.equal(bannerTurn(1, 45000), 0, 'one banner never leaves');
+  assert.equal(bannerTurn(2, 0), 0);
+  assert.equal(bannerTurn(2, 19999), 0);
+  assert.equal(bannerTurn(2, 20000), 1);
+  assert.equal(bannerTurn(2, 40000), 0);
+  const css = readFileSync(new URL('../ui/cockpit.js', import.meta.url), 'utf8');
+  assert.match(css, /\[data-ck-ban-off\] \* \{ pointer-events: none !important; \}/, 'the waiting one takes no touch');
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ body\.phone-cockpit #l-banner > \[data-ck-ban\] \{ transition: none; \}/, 'instant under reduced motion');
 });
 
 test('the strip picks the buyable tiles first in shop order, then one coming, five at most', () => {
