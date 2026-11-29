@@ -187,6 +187,8 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     const tries = [
       { x: cx, y: r.bottom + GAP }, { x: r.left - GAP - w, y: cy }, { x: r.right + GAP, y: cy }, { x: cx, y: r.top - GAP - h },
       { x: r.right - w, y: r.bottom + GAP }, { x: r.left, y: r.bottom + GAP }, { x: r.left - GAP - w, y: r.bottom + GAP * 0.6 },
+      // the phone: under the counter block or the power-up strip, the arrow reaching up to a target in the controls row
+      ...phoneAvoid.filter((a) => a.bottom < r.top + 200).map((a) => ({ x: Math.min(Math.max(M, cx), W - w - M), y: a.bottom + 16 })),
     ];
     const clampX = (x) => Math.min(Math.max(M, x), W - w - M), clampY = (y) => Math.min(Math.max(M, y), H - h - M);
     for (const p of tries) {

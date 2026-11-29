@@ -37,7 +37,7 @@ test('every tip has a phone target (or none), and a note avoids the controls row
   for (const id of ALL_TIP_IDS) assert.ok(id in PHONE_TIP_TARGETS, id);
   assert.deepEqual(Object.keys(PHONE_TIP_TARGETS).filter((id) => PHONE_TIP_TARGETS[id] === null).sort(), ['keep', 'map', 'move', 'resize']);
   assert.equal(PHONE_TIP_TARGETS.sound, '#audio-mute', 'the Sound button in the controls row');
-  assert.deepEqual([...PHONE_TIP_AVOID], ['#game-controls', '#ck-ups', '#btn-zone', '#ck-strip']);
+  assert.deepEqual([...PHONE_TIP_AVOID], ['#game-controls', '#counter', '#l-meters', '#ck-ups', '#btn-zone', '#ck-strip']);
   const tips = src('../ui/tips.js');
   assert.match(tips, /const phoneAvoid = cockpitOn\(\) \? PHONE_TIP_AVOID\.map/);
   assert.match(tips, /\(cockpitOn\(\) && PHONE_TIP_TARGETS\[id\] === null\)/);

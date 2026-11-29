@@ -447,4 +447,4 @@ export const PHONE_TIP_TARGETS = Object.freeze({
   sound: '#audio-mute', wake: '#wake', active: '#btn', choices: '#cards .card.fork',
 });
 /** What a tip's note never covers on the phone cockpit, besides its own target. */
-export const PHONE_TIP_AVOID = Object.freeze(['#game-controls', '#ck-ups', '#btn-zone', '#ck-strip']);
+export const PHONE_TIP_AVOID = Object.freeze(['#game-controls', '#counter', '#l-meters', '#ck-ups', '#btn-zone', '#ck-strip']);

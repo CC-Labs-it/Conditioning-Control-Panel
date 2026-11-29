@@ -118,6 +118,9 @@ body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
 #ck-shop[hidden] { display: none; }
 #ck-shop .ck-shop-dot { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 #ck-shop .ck-shop-dot[hidden] { display: none; }
+/* round six: the iPhone home-screen tip (ui/phone.js) stands just above the bottom strip, clear of the popup spot, and steps aside while a sheet or card is up */
+html[data-phone-cockpit] #home-tip { bottom: calc(60px + env(safe-area-inset-bottom, 0px)) !important; }
+html[data-phone-cockpit][data-phone-sheet] #home-tip, html[data-phone-cockpit] body:has(#cards .backdrop) #home-tip { visibility: hidden; }
 #ck-pills { flex: 1; min-width: 0; display: flex; gap: 6px; height: 52px; align-items: center; padding: 0 12px 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
   touch-action: pan-x; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); }
 #ck-pills::-webkit-scrollbar { display: none; }
