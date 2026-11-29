@@ -81,7 +81,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     startBeat();
                 }
                 function onEnded(e) {
-                    if (!active || e.target !== active) return;
+                    if (active && e.target !== active) return;
                     report('ended');
                 }
                 // A pause must last 2 s before it counts: seeks, buffering and ad breaks pause too.
@@ -114,7 +114,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
                 else init();
-                window.addEventListener('pagehide', function() { if (isTop || active) report('navigated'); });
+                window.addEventListener('pagehide', function() { report('navigated'); });
             })();
             """;
 

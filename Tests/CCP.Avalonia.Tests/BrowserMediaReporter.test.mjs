@@ -119,25 +119,25 @@ test('iframe playback relays playing, progress, pause, ended and active pagehide
     assert.deepEqual(env.posted.at(-1), { type: 'ccpMedia', state: 'stopped', reason: 'navigated' });
 });
 
-test('idle iframe pagehide, muted ended and unrelated messages do not stop active playback', () => {
+test('idle iframe ended and pagehide report stopped like WPF; unrelated messages do not', () => {
     const player = element({ tagName: 'VIDEO', duration: 300 });
     const mutedAd = element({ tagName: 'VIDEO', muted: true, duration: 15 });
     const env = multiFramePage([], [[player], [mutedAd]]);
-    const [playerFrame, adFrame] = env.frames;
+    const [, adFrame] = env.frames;
 
     player.paused = false;
     player.listeners.playing({ target: player });
     assert.equal(env.posted.length, 1);
 
-    // Idle ad iframe navigating away and muted ad ending must not emit stopped.
-    mutedAd.listeners.ended({ target: mutedAd });
-    for (const h of adFrame.listeners.pagehide ?? []) h();
     for (const h of env.topListeners.message ?? []) h({ source: adFrame.child, data: { type: 'ccpMedia', state: 'stopped' } });
     assert.equal(env.posted.length, 1);
 
-    // Top-frame pagehide still stops the active iframe session.
-    for (const h of env.topListeners.pagehide ?? []) h();
+    // WPF BrowserService.cs:404,460: a frame with no active element reports ended, and every frame reports pagehide.
+    mutedAd.listeners.ended({ target: mutedAd });
+    assert.deepEqual(env.posted.at(-1), { type: 'ccpMedia', state: 'stopped', reason: 'ended' });
+    for (const h of adFrame.listeners.pagehide ?? []) h();
     assert.deepEqual(env.posted.at(-1), { type: 'ccpMedia', state: 'stopped', reason: 'navigated' });
+    assert.equal(env.posted.length, 3);
 });
 
 test('iframe falls back to native webview bridge only when top postMessage throws', () => {
