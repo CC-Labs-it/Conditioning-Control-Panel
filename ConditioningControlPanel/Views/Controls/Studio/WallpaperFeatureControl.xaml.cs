@@ -471,6 +471,8 @@ namespace ConditioningControlPanel.Views.Controls.Studio
             RowWpInterval.Visibility = (!own && rotate) ? Visibility.Visible : Visibility.Collapsed;
             // Dynamic draws each monitor at its own size, so a fit has nothing to do there.
             RowWpFit.Visibility = _mode != Models.WallpaperMode.Dynamic ? Visibility.Visible : Visibility.Collapsed;
+            // Dynamic is drawn live, so Save stays greyed: say why on screen (ccp-bugs #1775).
+            TxtWpSaveDynamic.Visibility = _mode == Models.WallpaperMode.Dynamic ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>Apply an on/off or mode change. Outside a session nothing runs; the next session start
