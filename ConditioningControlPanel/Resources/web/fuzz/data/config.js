@@ -53,7 +53,7 @@ export const CONFIG = Object.freeze({
   BOUNCE_TUNES: Object.freeze({
     off: Object.freeze({ growth: 0, rally: 0, rallyStep: 0, price: 1 }),
     gentle: Object.freeze({ growth: 0.06, rally: 0, rallyStep: 0, price: 1 }),
-    rally: Object.freeze({ growth: 0, rally: 0.25, journeyRally: 0, rallyStep: 0.25, price: 1.07 }),
+    rally: Object.freeze({ growth: 0, rally: 0.25, journeyRally: 0, rallyStep: 0.25, price: 1.07, copyPayback: 400 }),
     bold: Object.freeze({ growth: 0.15, rally: 0.25, rallyStep: 0.25, price: 1.4 }),
   }),
   RALLY_PRESENT_S: 3,
