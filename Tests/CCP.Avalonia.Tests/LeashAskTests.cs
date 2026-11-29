@@ -129,11 +129,18 @@ public sealed class LeashAskTests
             Assert.Equal(0, glow.BoxShadow[0].OffsetX);
             Assert.Equal(0, glow.BoxShadow[0].OffsetY);
             // WPF reserves the disc for a supplied photo, even if it has not loaded.
-            payload["offers"]![0]!["from"]!["avatar"] = "/picture.png";
-            svc.ApplyBlock(payload);
-            row = Tagged<Border>(page, "leash-offer-row:u_juno");
-            Assert.Contains(row.GetLogicalDescendants().OfType<Image>(), image => image.Tag as string == "friends-frame");
-            Assert.DoesNotContain(row.GetLogicalDescendants().OfType<Border>(), disc => disc.Background is ImageBrush);
+            var oldFetch = ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture;
+            ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture =
+                _ => Task.FromException<byte[]>(new InvalidOperationException("offline"));
+            try
+            {
+                payload["offers"]![0]!["from"]!["avatar"] = "/picture.png";
+                svc.ApplyBlock(payload);
+                row = Tagged<Border>(page, "leash-offer-row:u_juno");
+                Assert.Contains(row.GetLogicalDescendants().OfType<Image>(), image => image.Tag as string == "friends-frame");
+                Assert.DoesNotContain(row.GetLogicalDescendants().OfType<Border>(), disc => disc.Background is ImageBrush);
+            }
+            finally { ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture = oldFetch; }
         });
 
     [Fact]
