@@ -24,6 +24,7 @@ export const PASSIVE_POP = Object.freeze({
   gapDesk: 1000,      // the whole screen: at most one pop this often on a desktop
   gapPhone: 1500,     // and on the phone cockpit
   tickMs: 250,        // how often the banks fill (and a pop may go)
+  edge: 40,           // px a pop's centre keeps from the left and right screen edges
   maxScreen: 0.6,     // an element wider and taller than this share of the screen is a page-wide effect, not an object
 });
 
@@ -114,7 +115,8 @@ export function mountPassivePops(ctx) {
     const pop = sched.next(now, (id) => !!(at = objectRect(doc, id, view)));
     if (!pop || !at) return;
     const size = Math.min(30, 15 + Math.log10(Math.max(1, pop.amount)) * 3) * PASSIVE_POP.scale;
-    const x = Math.max(8, Math.min(view.w - 8, at.left + at.width / 2)), y = Math.max(8, at.top + Math.min(20, at.height / 2));
+    // centred on the object, kept far enough from the screen's edges that the number is never cut in half
+    const x = Math.max(PASSIVE_POP.edge, Math.min(view.w - PASSIVE_POP.edge, at.left + at.width / 2)), y = Math.max(8, at.top + Math.min(20, at.height / 2));
     ctx.float(x, y, `+${ctx.fmt(pop.amount)}`, `color:var(--stamp);font-weight:700;font-size:${size.toFixed(1)}px;`, { opacity: PASSIVE_POP.opacity, rise: PASSIVE_POP.rise, ms: PASSIVE_POP.ms });
   });
 }
