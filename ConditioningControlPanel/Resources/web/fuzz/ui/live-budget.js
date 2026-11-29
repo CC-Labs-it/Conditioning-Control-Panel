@@ -184,7 +184,7 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     let anims = [];
     try { anims = doc.getAnimations(); } catch { anims = []; }
     for (const a of [...mineLoops]) if (a.playState !== 'paused' || !a.effect?.target?.isConnected) mineLoops.delete(a);
-    const loops = anims.filter((a) => holdable(a) && (a.playState === 'running' || mineLoops.has(a)) && a.effect?.target && !seatFree(a.effect.target));
+    const loops = anims.filter((a) => holdable(a) && (a.playState === 'running' || mineLoops.has(a)) && a.effect?.target && !seatFree(a.effect.target) && !a.effect.target.closest?.(`[${SEAT_FREE}]`));
     const lItems = loops.map((a) => ({ a, cls: classOf(where(a.effect.target, sh)), owner: ownerOf(a.effect.target) }));
     // touch and turn loops fill what the frame and the sheet leave, never past the cap
     const lSeat = planSeats(lItems, { cap: budget.anims, turn, sheetOpen: sh.open });

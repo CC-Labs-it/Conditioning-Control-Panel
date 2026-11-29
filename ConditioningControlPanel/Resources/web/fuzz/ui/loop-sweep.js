@@ -12,15 +12,23 @@ export const boxSeen = (r, w, h) => !!r && r.width > 0 && r.height > 0 && r.righ
 /** Pure: an animation this sweep may pause: it loops for ever. */
 export const sweepable = (a) => !!a && a.effect?.getTiming?.().iterations === Infinity;
 
+/** Round seven (the golden button "almost invisible most of the time (we see the shadow tho)"): a loop that drives its
+ *  element's own opacity reads opacity 0 in its dark frames, so judging it by that opacity paused it there, and a
+ *  line boil (four layers taking turns, ui/unlocks/basics/gold-fx.js) stuck with every layer dark. Such a loop is judged
+ *  by its box only. Pure. */
+export const drivesOpacity = (a) => { try { return (a?.effect?.getKeyframes?.() || []).some((k) => k.opacity != null); } catch { return false; } };
+/** A thing marked data-seat-free (the golden button: a thing to catch now) is never swept, nor anything inside it. */
+export const sweepFree = (el) => !!el?.closest?.('[data-seat-free]');
+
 export function startLoopSweep({ doc, win = doc.defaultView, every = 1000, held = () => false }) {
   if (!(every > 0) || typeof doc?.getAnimations !== 'function') return null;
   const mine = new Set(), contested = new WeakSet();
-  const seen = (el) => {
+  const seen = (el, a = null) => {
     if (!el?.isConnected) return false;
     const r = el.getBoundingClientRect();
     if (!boxSeen(r, win.innerWidth, win.innerHeight)) return false;
     const s = win.getComputedStyle(el);
-    return s.visibility !== 'hidden' && s.opacity !== '0';
+    return s.visibility !== 'hidden' && (s.opacity !== '0' || drivesOpacity(a));
   };
   function sweep() {
     if (doc.hidden || held()) return;
@@ -28,11 +36,11 @@ export function startLoopSweep({ doc, win = doc.defaultView, every = 1000, held 
       if (a.playState !== 'paused') { mine.delete(a); if (a.playState === 'running') contested.add(a); continue; }   // the game moved it on: its own from now
       const el = a.effect?.target;
       if (!el?.isConnected) { mine.delete(a); continue; }
-      if (seen(el)) { mine.delete(a); a.play(); }
+      if (seen(el, a)) { mine.delete(a); a.play(); }
     }
     for (const a of doc.getAnimations()) {
-      if (a.playState !== 'running' || mine.has(a) || contested.has(a) || !sweepable(a)) continue;
-      if (!seen(a.effect?.target)) { a.pause(); mine.add(a); }
+      if (a.playState !== 'running' || mine.has(a) || contested.has(a) || !sweepable(a) || sweepFree(a.effect?.target)) continue;
+      if (!seen(a.effect?.target, a)) { a.pause(); mine.add(a); }
     }
   }
   const id = win.setInterval(sweep, every);

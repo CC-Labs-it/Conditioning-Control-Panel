@@ -251,6 +251,8 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
     b.type = 'button';
     b.className = 'fz-gold';
     b.setAttribute('aria-label', 'Golden Button');
+    // round seven: a thing to catch now is drawn whole while it is on screen: the live budget never holds its star's loops
+    b.setAttribute('data-seat-free', '');
     const shade = doc.createElement('span'); shade.className = 'shade';
     const face = doc.createElement('span'); face.className = 'face';
     const star = doc.createElement('span'); star.className = 'star';

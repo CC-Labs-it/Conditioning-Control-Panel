@@ -3,7 +3,7 @@
  * iPad never run a line of it.
  *
  * Everything that interrupts the main screen comes through ONE slot above the button zone, one at a time: EMI's quiz
- * and her speech, pop-up and video ads, the ad strip, mystery boxes, the golden button, toasts, sticker cards, tips,
+ * and her speech, pop-up and video ads, the ad strip, mystery boxes, toasts, sticker cards, tips,
  * thought lines. A surface keeps its own code, its own timers and its own pay; the pile only decides where it shows:
  *   - waiting: it is a row in this list, and its element is display:none (no layout, no paint, no CSS animation);
  *   - in the slot: it is placed (scaled down to fit if it must) inside the slot rectangle;
@@ -16,6 +16,11 @@
  * Pure rules first, so tests need no page. */
 
 import { countCorner, pileCounts } from './cockpit-rules.js';
+
+/* Round seven (owner on his iPhone: the gold buttons "fliker and sre almost invisible most of the time (we see the shadow
+ * tho)"): the golden button no longer comes through the pile. Waiting in the line it was display:none while its glint and
+ * trail flew on (the shadow he saw), and its short flight often ended before its turn; placed, its own flight wrote its
+ * transform every frame over the pile's. It is caught on the fly, so it flies over the page as on a desktop. */
 
 export const PILE_BREATH_MS = 650;
 /** A passive item's turn in the slot before it goes to the back of the line (only when something else waits). */
@@ -31,7 +36,6 @@ export const PILE_SOURCES = Object.freeze([
   { sel: '.xq-dock', kind: 'card', ready: (el) => !!el.querySelector('.xq') },
   { sel: '.xe > .xe-s', kind: 'pass', inline: true },
   { sel: '#l-over > .fz-box', kind: 'card' },
-  { sel: '#l-over > .fz-gold', kind: 'card' },
   { sel: '#l-over > [data-fz-owner^="o_"]', kind: 'card' },
   { sel: '#l-banner > *', kind: 'pass', ready: (el) => shown(el) && el.childElementCount > 0 },
   { sel: '#l-toast > .toast', kind: 'pass' },

@@ -88,7 +88,7 @@ test('an item is placed inside the slot, scaled down only, never past its edges'
 });
 
 test('the pile knows the surfaces that interrupt, and the cards of ui/cards.js are not among them', () => {
-  for (const want of ['.xq-dock', '#l-banner', '#l-toast', '#stk-notes', '.fz-box', '.fz-gold', '.fz-line']) assert.ok(PILE_SELECTOR.includes(want), want);
+  for (const want of ['.xq-dock', '#l-banner', '#l-toast', '#stk-notes', '.fz-box', '.fz-line']) assert.ok(PILE_SELECTOR.includes(want), want);
   assert.ok(!/#cards|\.backdrop/.test(PILE_SELECTOR), 'a card the player must answer keeps its own rules');
   for (const s of PILE_SOURCES) assert.ok(s.kind === 'card' || s.kind === 'pass', s.sel);
 });
