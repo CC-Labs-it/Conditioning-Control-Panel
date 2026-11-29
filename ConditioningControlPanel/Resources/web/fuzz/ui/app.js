@@ -36,7 +36,9 @@ import { handFor, copyHandFor } from './hands.js';
 import { createTapWindow, emiBell } from '../sim/tap-rate.js';
 import { createAwayClock } from './away.js';
 import { runThemes, themed } from './theme-text.js';
-import { nextFrame, frameRect, HEAT } from './perf.js';
+import { nextFrame, frameRect, HEAT, PHONE_SHELL, BUDGET } from './perf.js';
+import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phone-shell.js';
+import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startLoopSweep } from './loop-sweep.js';
 import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
@@ -49,7 +51,10 @@ import { expoAllowed, editionState } from './edition.js';
 export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   const $ = (id) => doc.getElementById(id);
   const win = doc.defaultView;
-  const layouts = windowPreferences(extras);
+  /* The phone shell (ui/phone-shell.js, ui/perf.js PHONE_SHELL): its layouts live in extras.phoneLayouts, so a desktop
+     run's window layout is never overwritten by a visit on the phone. Off the shell nothing here changes. */
+  const shell = PHONE_SHELL ? createPhoneShell({ doc }) : null;
+  const layouts = windowPreferences(extras, shell ? 'phoneLayouts' : 'windowLayouts');
   const el = {
     world: $('world'), page: $('page'), stage: $('stage'), counter: $('counter'), count: $('count'), cur: $('cur'), btn: $('btn'),
     wrap: $('btn-wrap'), lock: $('btn-lock'), pause: $('pause'), wake: $('wake'), resume: $('resume'), gentle: $('gentle'),
@@ -58,7 +63,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   const sideRails = $('l-side').children;
   // The layout lock sits in the HUD row and keeps its state with the dock layouts (ui/dock.js LOCK_COPY).
   const dock = createDock({ doc, rails: { left: sideRails[0], right: sideRails[1] }, strip: $('dock-strip'), onStrip: () => shop?.fit(),
-    lock: { host: $('game-controls'), read: () => layouts.get('dock:lock').on === true, write(on) { layouts.set('dock:lock', { on }); engine?.save(); } } });
+    lock: { host: $('game-controls'), read: () => layouts.get('dock:lock').on === true, write(on) { layouts.set('dock:lock', { on }); engine?.save(); } }, shell });
   const LAYERS = { back: 'l-back', wash: 'l-wash', screens: 'l-screens', floaters: 'l-floaters', ticker: 'l-ticker', meters: 'l-meters', banner: 'l-banner', side: 'l-side', over: 'l-over', fx: 'l-fx', toast: 'l-toast', ending: 'l-ending' };
   const cards = createCards(doc, el.cards);
   const motionQuery = win.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -540,7 +545,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   let shown = -1, lastDraw = 0, lastSave = 0, last = 0;
   function drawCounter() {
     const n = Math.floor(engine.run.fuzz);
-    if (n !== shown) { shown = n; writeScore(el.count, whole(n), el.counter.hasAttribute('data-et-score')); }
+    if (n !== shown) { shown = n; writeScore(el.count, whole(n), el.counter.hasAttribute('data-et-score')); shell?.fitCounter(); }
   }
   let refreshCursorShop = null;
   function draw(force) {
@@ -591,7 +596,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   }
 
   const ui = {
-    doc, win, world: el.world, layer, gentle, reduced, cards, dock,
+    doc, win, world: el.world, layer, gentle, reduced, cards, dock, phoneShell: shell,
     parts: Object.freeze({ shop: $('shop'), buttonWrap: el.wrap, counter: el.counter, stage: el.stage }),
     bounds: () => dims,
     buttonFor, buttonLocked: () => lockUntil > 0, inPress,
@@ -670,6 +675,15 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         else if (!rafId) rafId = win.requestAnimationFrame(frame);
       });
       if (HEAT.sweepMs) startLoopSweep({ doc, win, every: HEAT.sweepMs, held: () => engine.paused || engine.suspended });
+      if (shell) {
+        /* The live budget (ui/live-budget.js): seats for canvases, loops and videos, the sheet's object first. */
+        const st = doc.createElement('style'); st.id = 'live-budget-css'; st.textContent = LIVE_BUDGET_CSS; doc.head.appendChild(st);
+        ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
+        /* Once per device, a little after the run starts: one card in the queue, one button. Options can show it again. */
+        const storage = (() => { try { return win.localStorage; } catch { return null; } })();
+        shell.mountNoticeRow({ cards, storage });
+        win.setTimeout(() => showPhoneNotice({ cards, storage }), PHONE_NOTICE_DELAY_MS);
+      }
     },
     items: ITEMS,
   };

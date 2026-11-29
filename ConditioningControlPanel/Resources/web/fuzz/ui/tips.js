@@ -120,7 +120,10 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   };
 
   /* ---- targets: what each tip points at, or null ---- */
+  /* The phone shell (ui/phone-shell.js): objects open in a sheet and never move or resize, so those tips have nothing to show. */
+  const shellOff = (id) => (id === 'move' || id === 'resize' || id === 'keep') && doc.documentElement.hasAttribute('data-phone-shell');
   function target(id) {
+    if (shellOff(id)) return null;
     const objs = objects();
     switch (id) {
       case 'move': {
@@ -275,7 +278,7 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     for (const id of ALL_TIP_IDS) {
       if (id === 'resize') {   // read without touching the grip class
         const el = objs[objs.length - 1];
-        has.resize = !!el?.querySelector(':scope > .dk-resize');
+        has.resize = !shellOff(id) && !!el?.querySelector(':scope > .dk-resize');
       } else has[id] = !!target(id);
     }
     const out = {

@@ -165,13 +165,17 @@ const overlapsRect = (a, b) => !!a && !!b && a.width > 0 && a.height > 0 && b.wi
 
 /* lock: { host, read(), write(on) } puts the layout lock in the HUD row (host, before #audio-controls) and keeps its
  * state with the dock layout preferences. Without it the dock simply never locks. */
-export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null }) {
+/* shell: the phone shell (ui/phone-shell.js), only where ui/perf.js PHONE_SHELL is on. Without it every line below runs
+ * exactly as before. With it the tabs live in the shell's sheet lists, an object opens in the sheet (one at a time) or,
+ * for a theme screen, in the picture strip, nothing is dragged or resized, and #dock-strip stays as the invisible spacer
+ * the shell sizes over the button zone. */
+export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null, shell = null }) {
   const win = doc.defaultView;
   const slots = new Set();
   let topZ = 0, queued = false, active = null, serial = 0;
   let locked = false;
   try { locked = !!lockPrefs?.read?.(); } catch { locked = false; }
-  const isRail = () => dockIsRail(win.innerWidth);
+  const isRail = () => !shell && dockIsRail(win.innerWidth);
   const paused = () => doc.getElementById('pause')?.hidden === false;
   const timer = (fn, ms) => win.setTimeout(fn, ms);
   const untimer = id => { if (id != null) win.clearTimeout(id); };
@@ -193,7 +197,31 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
   const moved = s => {
     if (win.CustomEvent) doc.dispatchEvent(new win.CustomEvent('fz-dock-move', { detail: { root: s.root, x: s.x, y: s.y } }));
   };
+  /* The shell places an open object itself: in the sheet body, or in its strip cell. Nothing is saved as a position. */
+  function shellPaint(s, notify) {
+    const strip = s.strip && !s.inSheet;
+    const open = !s.min && !s.door;
+    if (open && !s.anchor) {
+      const spot = s.inSheet ? shell.sheetSpot(width(s)) : shell.stripCell(stripIndex(s));
+      const w = spot.w, scale = spot.scale ?? w / width(s);
+      s.scale = scale;
+      s.root.style.width = `${w}px`;
+      s.body.style.width = `${width(s)}px`;
+      s.body.style.zoom = String(scale);
+      Object.assign(s.root.style, { left: `${spot.x}px`, top: `${spot.y}px`, height: '', maxHeight: spot.maxH ? `${spot.maxH}px` : '', zIndex: String(s.z) });
+    }
+    s.root.classList.toggle('min', s.min);
+    s.root.classList.toggle('open', open);
+    s.root.classList.toggle('ps-in', !!s.inSheet);
+    s.root.classList.toggle('ps-strip', !!s.strip);
+    s.root.setAttribute('aria-hidden', String(s.min || s.door));
+    s.chip?.classList.toggle('on', !!s.inSheet || (strip && open));
+    s.chip?.setAttribute('aria-expanded', String(!!s.inSheet));
+    if (notify) moved(s);
+  }
+  const stripIndex = s => [...slots].filter(o => o.strip).sort((a, b) => a.tabOrder - b.tabOrder || a.serial - b.serial).indexOf(s);
   function paint(s, notify = false) {
+    if (shell) { shellPaint(s, notify); return; }
     const size = windowSize(s, { W: win.innerWidth, defaultW: width(s) });
     s.root.style.width = `${size.w}px`;
     // Scale the complete feature, including fixed-size art and its hit targets.
@@ -284,6 +312,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     paint(s, true); save(s); s.onMin?.(value);
   }
   function drawStrip() {
+    if (shell) return;   // the shell keeps the strip as its spacer; the tabs live in the sheet lists
     const any = strip.childElementCount > 0;
     if (strip.hidden === any) { strip.hidden = !any; onStrip?.(); }
     for (const [i, s] of ordered().entries()) s.chip.style.order = String(i);
@@ -292,6 +321,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
   }
   /** Full tabs, compact tabs, then icon pills on up to three rows: the strip never scrolls. */
   function fitStrip() {
+    if (shell) return;
     const root = doc.documentElement, st = strip.style;
     const before = `${strip.dataset.fit || 'full'}/${rows}`;
     // A chip's max-width transition would let over() read the old widths and pick a mode that overflows once they grow.
@@ -363,6 +393,11 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     if (paused()) return;
     const placed = [...slots].filter(s => !s.fresh && !s.min && !s.door);
     for (const s of slots) {
+      if (s.fresh && shell) {
+        // On the phone shell nothing looks for free room: a theme screen stands in the strip, everything else waits in its tab.
+        if (!s.anchor && !s.strip && !s.door && s.wantOpen && s.seen !== true) { s.seen = false; paintNew(s); }
+        s.fresh = false;
+      }
       if (s.fresh) {
         if (!s.min && !s.door) {
           const spot = firstSpot(s, placed, true);
@@ -410,6 +445,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
   function cancel(s) { finish(s, {}, true); }
   function begin(s, ev, kind) {
     if (paused() || s.gesture || ev.button > 0 || ev.isPrimary === false) return;
+    if (shell && (kind === 'tab' || !s.anchor)) return;   // the phone shell: objects keep their place, tabs their order
     // A new physical press may hit a button just after a drag suppressed its own release click.
     s.suppressClick = false;
     if (kind === 'object' && (locked || s.anchor || s.min || !canMoveFrom(ev.target, s.root))) return;
@@ -536,8 +572,22 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     if (s.seen !== false) { s.seen = false; paintNew(s); save(s); }
     return true;
   }
+  /* The phone shell: a tab press opens the object in its sheet (folding the one open there) or folds it again. */
+  function sheetFold(s) {
+    if (!s.inSheet) return;
+    s.inSheet = false; shell.folded(s);
+    if (s.strip) paint(s, true); else minimize(s, true);
+  }
+  function sheetToggle(s) {
+    if (s.inSheet) { sheetFold(s); return; }
+    for (const o of shell.inSheet) sheetFold(o);
+    s.inSheet = true;
+    shell.shown(s);
+    if (s.min) minimize(s, false); else { raise(s); paint(s, true); }
+  }
+  if (shell) shell.attach({ sheetFold, repaint() { for (const s of slots) paint(s); } });
   function add({ edge, anchor = null, title = '', icon = '', order = 100000, chip = true, onChip = null, door = null,
-    min, onMin = null, width: defaultWidth = null, reserveHeight = 0, allowUnderStrip = false, layout: original = {}, onLayout = null }) {
+    min, onMin = null, width: defaultWidth = null, reserveHeight = 0, allowUnderStrip = false, layout: original = {}, onLayout = null, owner = '', lane = '' }) {
     const saved = migrateLayout(original);
     const counts = [...slots].reduce((n, s) => { if (!s.min && !s.door) n[s.side]++; return n; }, { left: 0, right: 0 });
     const side = edge === 'left' || edge === 'right' ? edge : emptierEdge(counts.left, counts.right);
@@ -554,6 +604,12 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
       // wantOpen: the caller asked for it open (theme screens on a phone). With no free room it still waits as a NEW tab.
       serial: serial++, min: typeof min === 'boolean' ? min : typeof saved.min === 'boolean' ? saved.min : !isRail(), fresh: !restored && !anchor, wantOpen: min === false,
       ready: false, readyLabel: 'Ready', gesture: null, suppressClick: false, seen: typeof saved.seen === 'boolean' ? saved.seen : null };
+    if (shell) {
+      s.tab = shell.tabOf({ owner, title, lane });
+      s.strip = !anchor && !door && shell.stripSlot({ title, wantOpen: min === false }) && [...slots].filter(o => o.strip).length < 3;
+      s.inSheet = false;
+      if (!anchor) s.min = !s.strip;
+    }
     if (!door) {
       const handle = doc.createElement('button'); handle.type = 'button'; handle.className = 'dk-resize';
       handle.setAttribute('aria-label', `Resize ${title}`);
@@ -584,7 +640,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
       });
     }
     slots.add(s);
-    if (!restored && !anchor) Object.assign(s, firstSpot(s, [...slots].filter(item => item !== s)));
+    if (!restored && !anchor && !shell) Object.assign(s, firstSpot(s, [...slots].filter(item => item !== s)));
     const suppress = ev => {
       if (!s.suppressClick || ev.detail === 0) return;
       ev.preventDefault(); ev.stopImmediatePropagation?.(); s.suppressClick = false;
@@ -614,6 +670,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
         if (s.suppressClick && ev.detail !== 0) { suppress(ev); return; }
         if (paused()) return;
         if (door || onChip) { (door || onChip)(); return; }
+        if (shell && !s.anchor) { sheetToggle(s); return; }
         // Open but under another object: the first press brings it up, the next one folds it.
         if (covered(s)) { raise(s); paint(s); return; }
         minimize(s, !s.min);
@@ -645,14 +702,17 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
           s.fresh = false; raise(s); paint(s, true); save(s);
         } else if (dx) { ev.preventDefault(); list[(index + dx + list.length) % list.length].chip.focus?.(); }
       });
-      strip.appendChild(c); s.chip = c; s.dot = dot; s.tag = tag; s.iconEl = i; s.labelEl = n; drawStrip(); paintNew(s);
+      (shell ? shell.listFor(s.tab) : strip).appendChild(c); s.chip = c; s.dot = dot; s.tag = tag; s.iconEl = i; s.labelEl = n; drawStrip(); paintNew(s);
     }
     s.layout = () => layout(s);
     s.cancelMove = () => cancel(s);
     body.dock = {
       get root() { return root; }, get chip() { return s.chip; },
       get visible() { return !s.min && !s.door; }, get moving() { return s.gesture?.kind === 'object' && s.gesture.held; },
-      setVisible(value) { minimize(s, !value); }, cancelMove: s.cancelMove,
+      setVisible(value) {
+        if (shell && !s.anchor && !s.strip && !s.door) { if (!!value !== !!s.inSheet) sheetToggle(s); return; }
+        minimize(s, !value);
+      }, cancelMove: s.cancelMove,
       bringToFront() { raise(s); },
       setReady(value, label = 'Ready') {
         const next = !!value;
@@ -698,6 +758,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
       get disguised() { return !!s.mask; },
     };
     s.remove = () => {
+      if (s.inSheet) shell?.folded(s);
       cancel(s); hideExtent(s); untimer(s.suppressTimer); untimer(s.hintTimer); untimer(s.seenTimer); s.observer?.disconnect(); slots.delete(s);
       root.remove(); s.chip?.remove(); drawStrip();
     };
@@ -710,5 +771,5 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
   win.addEventListener?.('pointerup', ev => { if (active) finish(active, ev); });
   win.addEventListener?.('pointercancel', ev => { if (active) finish(active, ev, true); });
   return { add, isRail, fitStrip, markNew, setLocked, get locked() { return locked; }, get lockButton() { return lockButton; },
-    cancelMove() { if (active) cancel(active); }, close() { for (const s of slots) minimize(s, true); } };
+    cancelMove() { if (active) cancel(active); }, close() { for (const s of slots) { if (s.inSheet) sheetFold(s); minimize(s, true); } } };
 }

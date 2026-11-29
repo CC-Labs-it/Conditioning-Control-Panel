@@ -79,7 +79,10 @@ export function makeContext(engine, scope) {
       scope.docks = (scope.docks || 0) + 1;
       const key = `_dock${scope.docks}`;
       const layoutKey = `${item.id}:${key}`;
-      const legacy = bag()[key] || opts.layout || {};
+      /* The phone shell keeps its own layouts (ui/app.js extras.phoneLayouts) and never writes the run's copy: a desktop
+       * run keeps its window layout after a visit on the phone. */
+      const phone = !!ui.phoneShell;
+      const legacy = phone ? {} : bag()[key] || opts.layout || {};
       const saved = ui.getWindowLayout?.(layoutKey, legacy) || legacy;
       const bought = engine.run.order.indexOf(item.id);
       const s = ui.dock.add({
@@ -99,7 +102,9 @@ export function makeContext(engine, scope) {
         min: typeof saved.min === 'boolean' ? saved.min : opts.min,
         onMin: opts.onMin,
         layout: saved,
-        onLayout(value) { bag()[key] = { ...bag()[key], ...value }; ui.saveWindowLayout?.(layoutKey, value); opts.onLayout?.(value); },
+        onLayout(value) { if (!phone) bag()[key] = { ...bag()[key], ...value }; ui.saveWindowLayout?.(layoutKey, value); opts.onLayout?.(value); },
+        owner: item.id,
+        lane: item.lane || '',
       });
       for (const host of [s.root, s.chip]) {
         const badge = host?.querySelector('.dk-i');
@@ -110,7 +115,7 @@ export function makeContext(engine, scope) {
         ctx.anim(s.root, [{ transform: `translateX(${s.side === 'left' ? -40 : 40}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'ease-out' });
         if (s.chip) ctx.anim(s.chip, [{ transform: 'scale(.6)' }, { transform: 'scale(1.12)', offset: 0.6 }, { transform: 'none' }], { duration: 300, easing: 'ease-out' });
       }
-      bag()[key] = { ...saved, ...s.layout() };
+      if (!phone) bag()[key] = { ...saved, ...s.layout() };
       s.root.dataset.fzOwner = item.id;
       if (s.chip) s.chip.dataset.fzOwner = item.id;
       incomeFeel(ctx, () => s.body.dock?.visible ? s.root : s.chip);
