@@ -19,7 +19,15 @@ public partial class AvatarTubeWindow
     private bool _rosterAvatarSwitchPending;
     private int _avatarSwitchGeneration;
     private bool _avatarSetsClosed;
+    private int _maxUnlockedSet = 1;
     private Action _cancelAvatarSwitch = static () => { };
+
+    /// <summary>WPF AvatarTubeWindow.Avatar.cs:197-200: feature level gating was removed in 7.1.5,
+    /// so every base avatar set is unlocked from level 1.</summary>
+    public static int GetAvatarSetForLevel(int level) => 7;
+
+    // Test seam for the level-unlock auto-switch branch of UpdateAvatarForLevel.
+    internal static Func<int, int> AvatarSetForLevel = GetAvatarSetForLevel;
 
     // Timer seam, like SpeechDelayScheduler: tests advance the fade boundary without sleeping.
     internal Func<TimeSpan, Action, Action> AvatarSwitchScheduler = static (delay, fire) =>
@@ -123,6 +131,13 @@ public partial class AvatarTubeWindow
     internal bool SelectAvatarSet(int setNumber)
     {
         if (_avatarSetsClosed || setNumber == _currentAvatarSet || !PickableAvatarSets().Contains(setNumber)) return false;
+        SwitchToAvatarSet(setNumber, notifyBark: true);
+        return true;
+    }
+
+    // WPF AvatarTubeWindow.Avatar.cs:395-502: persisted switch with 200 ms fade and companion coupling.
+    private void SwitchToAvatarSet(int setNumber, bool notifyBark = false)
+    {
         CancelAvatarSwitch();
         _currentAvatarSet = setNumber;
         var s = CoreSettings.Current;
@@ -130,15 +145,31 @@ public partial class AvatarTubeWindow
         ModAvatarLooks.Store(s.ModAvatarSet, CoreMods.ActiveModId, setNumber);
         CoreSettings.Save();
         // WPF notifies as soon as the user picks; coupling waits until the fade settles.
-        BarkHead.Engine?.Raise("AvatarChanged");
+        if (notifyBark) BarkHead.Engine?.Raise("AvatarChanged");
         FadeAvatarSwitch(() =>
         {
             if (_portrait == null && CompanionForAvatarSet(setNumber) is { } companion) CoreModsHooks.SwitchCompanion?.Invoke(companion);
             ApplyAvatarSet();
             UpdateNavigationArrows();
         });
-        return true;
     }
+
+    /// <summary>WPF AvatarTubeWindow.Avatar.cs:243-268: update max unlocked avatar set for the player's
+    /// level, auto-switching when a higher set unlocks, then refresh title display and navigation arrows.</summary>
+    public void UpdateAvatarForLevel(int newLevel) => RunOnAvatar(() =>
+    {
+        if (_avatarSetsClosed) return;
+        int newMaxSet = AvatarSetForLevel(newLevel);
+        if (newMaxSet > _maxUnlockedSet)
+        {
+            Serilog.Log.Information("New avatar unlocked! Set {NewSet} at level {Level}", newMaxSet, newLevel);
+            _maxUnlockedSet = newMaxSet;
+            if (SingleEmoteSet() == null && PickableAvatarSets().Contains(newMaxSet))
+                SwitchToAvatarSet(newMaxSet);
+        }
+        UpdateTitleDisplay();
+        UpdateNavigationArrows();
+    });
 
     // WPF AvatarTubeWindow.Avatar.cs:477-497: paint between two 200 ms opacity fades.
     private void FadeAvatarSwitch(Action paint)

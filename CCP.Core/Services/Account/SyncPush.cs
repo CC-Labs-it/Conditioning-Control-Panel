@@ -109,6 +109,9 @@ namespace ConditioningControlPanel.Services
         public Action? LifetimeLifted { get; set; }
         public Action? ResetDailyQuest { get; set; }
         public Action? ResetWeeklyQuest { get; set; }
+        /// <summary>WPF ProfileSyncService.cs:1983-1994: server reported patreon_is_whitelisted=true on sync;
+        /// raised on the UI dispatcher for the requesting account and session only.</summary>
+        public Action? WhitelistGranted { get; set; }
         /// <summary>The head's lifetime stores for the stats block (WPF App.Achievements, App.Quests, App.FeatureDayLog).
         /// Null engine: stats stay unknown and are neither merged nor sent.</summary>
         internal Func<AchievementEngine?>? StatsEngine { get; set; }
@@ -491,6 +494,7 @@ namespace ConditioningControlPanel.Services
                     }
                     ClaimWebXp(s, reply, allowUnread, session, id);
                     ApplyQuestResets(s, id, session, reply);
+                    ApplyWhitelist(s, id, session, reply, allowUnread);
                     ApplyStats(s, id, session, reply, allowUnread);
                     // Then the level/XP adopt (held while a migration is pending) and WPF's migration handshake
                     // (ProfileSyncService.cs:1903-1904): the ack first, the offer second. A taken offer syncs again.
@@ -546,6 +550,22 @@ namespace ConditioningControlPanel.Services
                     || !SignedIn(s) || s.UnifiedId != account) return;
                 if (daily) ResetDailyQuest?.Invoke();
                 if (weekly) ResetWeeklyQuest?.Invoke();
+            });
+        }
+
+        // WPF ProfileSyncService.cs:1983-1994: sticky-true whitelist extends cached premium access
+        // (25h > sync interval) and notifies Patreon/Lab entitlement on the UI dispatcher.
+        private void ApplyWhitelist(AppSettings s, string account, int session, JObject reply, bool allowUnread)
+        {
+            if (reply["patreon_is_whitelisted"]?.Type != JTokenType.Boolean || !reply.Value<bool>("patreon_is_whitelisted")) return;
+            EntitlementTierRule.ExtendPremiumTo(s, UtcNow().AddHours(25));
+            Log.Information("V2 Sync: Whitelisted user - premium access + tier 2 granted via sync");
+            CoreDispatch.Post(() =>
+            {
+                if ((!Loaded && !allowUnread) || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account) return;
+                try { WhitelistGranted?.Invoke(); }
+                catch (Exception ex) { Log.Debug("V2 Sync: whitelist handler threw: {Error}", ex.Message); }
             });
         }
 
