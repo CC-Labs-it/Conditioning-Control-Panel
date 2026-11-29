@@ -205,7 +205,13 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       const t = doc.createElement('button'); t.type = 'button'; t.className = 'ck-tag'; t.setAttribute('data-ck-grip', '');
       t.setAttribute('aria-label', s.title || 'Toy');
       t.innerHTML = ringSvg + '<span class="ck-ico"></span>';
-      t.addEventListener('click', (ev) => { if (ev.defaultPrevented) return; tapTag(s); });
+      // the dock cancels touchstart on a surface it can move (a tag is one), so a finger tap brings no click: the release
+      // that was no drag opens it, and the click a mouse still sends is not counted twice
+      t.addEventListener('pointerup', (ev) => {
+        if (ev.pointerType === 'mouse' || s.gesture?.held || s.gesture?.moved) return;
+        s.ckTagAt = now(); tapTag(s);
+      });
+      t.addEventListener('click', (ev) => { if (ev.defaultPrevented || now() - (s.ckTagAt || -1e9) < 450) return; tapTag(s); });
       s.root.appendChild(t); s.ckTagEl = t;
     }
     // the item's clip art, from its pill (ui/context.js puts it there just after the dock adds the object)
