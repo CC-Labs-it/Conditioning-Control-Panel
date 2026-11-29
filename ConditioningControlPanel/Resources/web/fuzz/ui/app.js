@@ -36,7 +36,9 @@ import { handFor, copyHandFor } from './hands.js';
 import { createTapWindow, emiBell } from '../sim/tap-rate.js';
 import { createAwayClock } from './away.js';
 import { runThemes, themed } from './theme-text.js';
-import { nextFrame, frameRect } from './perf.js';
+import { nextFrame, frameRect, HEAT } from './perf.js';
+import { startLoopSweep } from './loop-sweep.js';
+import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
 import { mountRenewalMenu } from './renewal-menu.js';
 import { createStage } from './stage.js';
@@ -560,8 +562,21 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     awayClock = createAwayClock({ now: () => win.performance.now(), credit: (ms) => engine.away(ms), onBack: backFromAway, capMs: () => engine.awayCap?.() ?? CONFIG.AWAY_CAP_MS });
     win.setInterval(() => { if (awayClock.beat() > 0) engine.save(); }, CONFIG.AWAY_BEAT_MS);
   }
+  /* Phone heat (ui/perf.js HEAT, 0 on a desktop): on a phone or tablet the engine, the stage and the page step at most
+     loopFps a second, each step taking the whole time since the last one. The frames in between only turn the Loom
+     spirals (fx/spiral.js glideSpirals), so the turn still moves on every frame (owner 2026-11-08, judder). With
+     hiddenStop the loop stops on a hidden page and starts again when it shows; the away clock pays the gap as before. */
+  const loopMs = HEAT.loopFps > 0 ? 1000 / HEAT.loopFps : 0;
+  let rafId = 0, glideAt = 0;
   function frame(t) {
-    win.requestAnimationFrame(frame);
+    rafId = win.requestAnimationFrame(frame);
+    if (loopMs && last && t - last < loopMs - 2) {
+      const gdt = Math.min(100, t - (glideAt || last));
+      glideAt = t;
+      if (!engine.paused && !engine.suspended && !engine.stopped) glideSpirals(gdt / 1000 * (engine.speedFactor?.() ?? 1));
+      return;
+    }
+    glideAt = 0;
     // Read the shared FX targets while the page is still clean: one layout pass here, not one per effect (ui/perf.js).
     nextFrame(); frameRect(el.btn); frameRect(el.counter);
     const dt = last ? t - last : 16;
@@ -647,7 +662,15 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       shop.draw();
       shop.fit();
     },
-    start() { startAway(); win.requestAnimationFrame(frame); },
+    start() {
+      startAway();
+      rafId = win.requestAnimationFrame(frame);
+      if (HEAT.hiddenStop) doc.addEventListener('visibilitychange', () => {
+        if (doc.hidden) { win.cancelAnimationFrame(rafId); rafId = 0; }
+        else if (!rafId) rafId = win.requestAnimationFrame(frame);
+      });
+      if (HEAT.sweepMs) startLoopSweep({ doc, win, every: HEAT.sweepMs, held: () => engine.paused || engine.suspended });
+    },
     items: ITEMS,
   };
   return ui;
