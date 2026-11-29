@@ -666,6 +666,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static void CloseAllForPanic()
         {
             _goonPanicEpoch++;
+            CloseGoonBootErrorForPanic();
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
             GameWindow[] all;
             lock (Open) all = Open.ToArray();
