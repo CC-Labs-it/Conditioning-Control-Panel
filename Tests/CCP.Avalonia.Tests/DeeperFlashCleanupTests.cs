@@ -76,4 +76,74 @@ public class DeeperFlashCleanupTests
                 (load, available, present, lead, after);
         }
     });
+
+    [Theory]
+    [InlineData("pending")]      // owned burst cancelled during lead cuts its own FlashPre
+    [InlineData("afterFinish")]  // off-UI-thread stop after _burstOwner clears still cuts its FlashPre
+    [InlineData("otherActive")]  // active owned window stop preserves an ordinary burst's FlashPre
+    [InlineData("duringLoad")]   // owned stop before Announce preserves an ordinary burst's FlashPre
+    public Task OwnedStopOnlyCancelsItsOwnPrePhrase(string mode) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var saved = (FlashOverlay.LoadPicturesAsync, FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After);
+        var service = new ConditioningControlPanel.Services.SettingsService();
+        ConditioningControlPanel.CoreSettings.ServiceProvider = () => service;
+        ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        (s.AvatarEnabled, s.FlashAudioEnabled) = (true, false);
+        s.CustomCompanionPhrases.Add(new ConditioningControlPanel.Models.CustomCompanionPhrase { Id = "test-owned-pre", Category = "FlashPre", Text = "Incoming" });
+        var host = new Window();
+        var tube = new ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow(null);
+        var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loadTcs = new TaskCompletionSource<List<(Bitmap, PixelRect, string, Screen)>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbacks = new List<Action>();
+        try
+        {
+            FlashOverlay.CloseAll(final: false); host.Show(); tube.Show();
+            var screen = host.Screens.All[0]; var rect = new PixelRect(0, 0, 64, 64);
+            FlashOverlay.OverlaysAvailable = () => true;
+            FlashOverlay.Present = (_, _, _) => mode != "afterFinish";
+            FlashOverlay.VoiceLead = () => mode == "pending" ? wait.Task : Task.CompletedTask;
+            FlashOverlay.After = (action, _) => callbacks.Add(action);
+            FlashOverlay.LoadPicturesAsync = (_, _, _, _, _, _) => mode == "duringLoad"
+                ? loadTcs.Task : Task.FromResult(new List<(Bitmap, PixelRect, string, Screen)> { (Picture(), rect, "owned.png", screen) });
+            var dispatcher = new BrowserEnhancementDispatcher(); var generation = FlashOverlay.Generation;
+            if (mode == "duringLoad") { Assert.True(FlashOverlay.Announce(generation)); Assert.True(tube.HasBubbleUp); }
+            FlashOverlay.TriggerOwned(host, 1, null, null, false, dispatcher.FlashOwner);
+            if (mode == "duringLoad")
+            {
+                Assert.True(FlashOverlay.IsBusy); dispatcher.StopOneShotFlashes();
+                loadTcs.TrySetResult(new() { (Picture(), rect, "owned.png", screen) });
+            }
+            else if (mode == "pending")
+            {
+                for (int i = 0; i < 100 && !tube.HasBubbleUp; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+                Assert.True(tube.HasBubbleUp); dispatcher.StopOneShotFlashes();
+            }
+            else
+            {
+                for (int i = 0; i < 100 && callbacks.Count == 0; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+                Assert.Single(callbacks); callbacks[0](); Assert.False(FlashOverlay.IsBusy);
+                if (mode == "otherActive")
+                {
+                    Assert.Single(FlashOverlay.Active); tube.EndSpeechBubble();
+                    for (int i = 0; i < 3; i++) Assert.True(FlashOverlay.Announce(generation));
+                    Assert.True(FlashOverlay.Announce(generation)); Assert.True(tube.HasBubbleUp);
+                    dispatcher.StopOneShotFlashes();
+                }
+                else { Assert.Empty(FlashOverlay.Active); Assert.True(tube.HasBubbleUp); await Task.Run(() => dispatcher.StopOneShotFlashes()); }
+            }
+            await Task.Delay(30); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(generation, FlashOverlay.Generation); Assert.Empty(FlashOverlay.Active);
+            Assert.Equal(mode is "otherActive" or "duringLoad", tube.HasBubbleUp);
+            if (mode == "pending") { wait.TrySetResult(); await Task.Delay(30); Dispatcher.UIThread.RunJobs(); Assert.Empty(callbacks); }
+        }
+        finally
+        {
+            wait.TrySetResult(); loadTcs.TrySetResult(new()); FlashOverlay.CloseAll(final: false);
+            tube.Close(); host.Close();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            ConditioningControlPanel.CoreSettings.ServiceProvider = null;
+            (FlashOverlay.LoadPicturesAsync, FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After) = saved;
+        }
+    });
 }

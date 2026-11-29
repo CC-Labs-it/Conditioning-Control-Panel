@@ -12,7 +12,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     {
         /// <summary>Where a line came from: decides the gap after it (WPF Speech.cs:71); a queued
         /// Trigger replays through its own bubble (ShowSpeechBySource :217).</summary>
-        internal enum SpeechSource { Preset, AI, Trigger, VideoAnnouncement }
+        internal enum SpeechSource { Preset, AI, Trigger, VideoAnnouncement, FlashPre }
 
         // WPF Speech.cs:35,283: queued audio drops, but the line id and mood still drive the expression.
         private readonly Queue<(string Text, bool Unprompted, SpeechSource Source, string? LineId, string? Mood)> _speechQueue = new();
@@ -28,7 +28,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>Cancels the pending post-line gap (WPF _speechDelayTimer.Stop). Never null.</summary>
         private Action _cancelSpeechDelay = NoSpeechDelay;
-        private bool _videoAnnouncementDelayPending;
+        private SpeechSource? _pendingSpeechSource;
         private int _speechDelayGeneration;
         /// <summary>The idle cancel; anything else means a gap is pending (the stale-latch check reads it).</summary>
         private static readonly Action NoSpeechDelay = static () => { };
@@ -76,14 +76,15 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var generation = ++_speechDelayGeneration;
             _cancelSpeechDelay();
             _cancelSpeechDelay = NoSpeechDelay;
+            _pendingSpeechSource = null;
             if (remaining > 0)
             {
-                _videoAnnouncementDelayPending = next.Source == SpeechSource.VideoAnnouncement;
+                _pendingSpeechSource = next.Source;
                 _cancelSpeechDelay = SpeechDelayScheduler(TimeSpan.FromSeconds(remaining), () =>
                 {
                     if (generation != _speechDelayGeneration) return;
                     _cancelSpeechDelay = NoSpeechDelay;
-                    _videoAnnouncementDelayPending = false;
+                    _pendingSpeechSource = null;
                     ShowQueued(next);
                 });
             }
@@ -96,28 +97,39 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             if (line.Source == SpeechSource.Trigger) ShowTriggerBubbleImmediate(line.Text);
             else
-            {
-                var video = line.Source == SpeechSource.VideoAnnouncement;
                 // WPF AvatarTubeWindow.Speech.cs:230-234: queued presets keep their emotion ID, not audio.
-                ShowSpeech(line.Text, NextPresetGiggleSound(), aiGenerated: false, null, false, preset: true, unprompted: line.Unprompted, mood: line.Mood, emotionLineId: line.LineId, videoAnnouncement: video);
-            }
+                ShowSpeech(line.Text, NextPresetGiggleSound(), aiGenerated: false, null, false, preset: true, unprompted: line.Unprompted, mood: line.Mood, emotionLineId: line.LineId, presetSource: line.Source);
         }
 
-        // Retire only the video's queued line. The delay timer has already dequeued its line.
-        private void CancelQueuedVideoAnnouncement()
+        /// <summary>Retire only lines of <paramref name="source"/>: queued items, a pending post-line delay, or the active line.</summary>
+        private void CancelSpeech(SpeechSource source)
         {
             var count = _speechQueue.Count;
             for (var i = 0; i < count; i++)
             {
                 var line = _speechQueue.Dequeue();
-                if (line.Source != SpeechSource.VideoAnnouncement) _speechQueue.Enqueue(line);
+                if (line.Source != source) _speechQueue.Enqueue(line);
             }
-            if (!_videoAnnouncementDelayPending) return;
-            _videoAnnouncementDelayPending = false;
-            _speechDelayGeneration++;
-            _cancelSpeechDelay();
-            _cancelSpeechDelay = NoSpeechDelay;
-            ProcessNextSpeech();
+            if (_pendingSpeechSource == source)
+            {
+                _pendingSpeechSource = null;
+                _speechDelayGeneration++;
+                _cancelSpeechDelay();
+                _cancelSpeechDelay = NoSpeechDelay;
+                ProcessNextSpeech();
+                return;
+            }
+            if (_currentSpeechSource != source) return;
+            _currentSpeechSource = SpeechSource.Preset;
+            try { _stopSpoken(); } catch { }
+            _stopSpoken = static () => { };
+            // Listening, thinking, or chat may have taken the bubble without starting new speech.
+            if (_isListeningBubble || _isWaitingForAi || _isShowingChatHistory || _isPlayingUninterruptibleClip) return;
+            CancelTriggerAnimation();
+            _speechTimer?.Stop();
+            _speechBubble.IsVisible = false;
+            _isGiggling = false;
+            NoteSpeechEnded(SpeechSource.Preset, _currentSpeechLength);
         }
 
         /// <summary>WPF GigglePriority / PanicSilence: drop every waiting line and the pending gap.</summary>
@@ -126,7 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CancelTriggerAnimation(); // panic, close and priority speech retire pending lead-in and typing
             _speechQueue.Clear();
             _speechDelayGeneration++;
-            _videoAnnouncementDelayPending = false;
+            _pendingSpeechSource = null;
             _cancelSpeechDelay();
             _cancelSpeechDelay = NoSpeechDelay;
         }
@@ -146,12 +158,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>The bubble's auto-hide (WPF Speech.cs:588-596): collapse it, then the next line.</summary>
         internal void EndSpeechBubble()
         {
-            _videoAnnouncementShowing = false;
             CancelTriggerAnimation();
             _speechTimer?.Stop();
             _speechBubble.IsVisible = false;
             _isShowingAiBubble = false;
-            NoteSpeechEnded(_currentSpeechSource, _currentSpeechLength);
+            var ended = _currentSpeechSource;
+            _currentSpeechSource = SpeechSource.Preset;
+            NoteSpeechEnded(ended, _currentSpeechLength);
         }
     }
 }

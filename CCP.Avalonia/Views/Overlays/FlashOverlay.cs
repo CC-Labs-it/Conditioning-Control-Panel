@@ -37,8 +37,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>The ambient rhythm is Core <c>CoreFlash</c>, which calls this.</para>
     ///
     /// <para>ponytail: not here yet, each a later branch - the subliminal whisper source,
-    /// the lucky glow pulse, Natasha's favourite, gaze pop/linger, shared-stage hosting of clickable,
-    /// gazed, moving or glowing flashes and avatar pre-announce.</para>
+    /// the lucky glow pulse, Natasha's favourite, gaze pop/linger and shared-stage hosting of clickable,
+    /// gazed, moving or glowing flashes.</para>
     /// </summary>
     internal static partial class FlashOverlay
     {
@@ -65,6 +65,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             new(ConditioningControlPanel.Services.ContentPackStore.ImageType);
         // WPF FlashService.cs:1674: notify at display, after loading and the pre-display wait.
         internal static event Action? Displayed;
+        internal static event Action? AboutToDisplay;
+        internal static event Action? Stopped;
+        internal static bool Announce(int generation, CancellationTokenSource? owner = null)
+        {
+            lock (BurstGate)
+            {
+                if (_closed || generation != _generation || owner?.IsCancellationRequested == true) return false;
+                _announceOwner = owner;
+            }
+            AboutToDisplay?.Invoke();
+            return true;
+        }
         internal static event Action? Clicked;
         internal static Action<Action, TimeSpan> After = (then, delay) => DispatcherTimer.RunOnce(then, delay);
         // Test seam: headless has no click-through overlays, so the burst would stop before loading.
@@ -72,7 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool _busy, _warnedUnavailable, _warnedEmpty, _closed;
         private static readonly object BurstGate = new();
         private static int _generation;
-        private static CancellationTokenSource? _burstOwner;
+        private static CancellationTokenSource? _burstOwner, _announceOwner;
         private static int _voiceAttempted;
 
         /// <summary>Bumped by every CloseAll; a burst scheduled under an older one never spawns.</summary>
@@ -119,28 +131,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var targets = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
                 var occupied = Active.Select(a => a.Rect).Concat(Hosted.Select(h => h.Rect)).ToList();
                 RemoteFlashSource.EnsurePrefetch();
-                var flashes = await LoadPicturesAsync(BurstCount(amount, s, Rng), screens, targets, s, occupied, size);
-                if (generation != _generation || _closed || owner?.IsCancellationRequested == true)
-                {
-                    foreach (var f in flashes) Drop(f.Bitmap);
-                    return;
-                }
-                if (flashes.Count == 0)
+                var count = BurstCount(amount, s, Rng);
+                List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> flashes;
+                Func<Task<bool>>? prepare = null;
+                void WarnEmpty()
                 {
                     if (!_warnedEmpty) Log.Warning("Flash: no images found in {Path}", ImagesPath());
                     _warnedEmpty = true;
                     // Outside the warn-once flag: the offer keeps its own once-per-launch budget (WPF FlashService.cs:971).
                     Platform.RemoteMediaOffer.Offer("flashes");
-                    return;
+                }
+                if (ReferenceEquals(LoadPicturesAsync, DefaultLoadPicturesAsync))
+                {
+                    var selection = await Task.Run(() => SelectPictures(count, s));
+                    if (generation != _generation || _closed || owner?.IsCancellationRequested == true) return;
+                    if (selection.Picks.Count == 0 || targets.Length == 0) { WarnEmpty(); return; }
+                    flashes = new();
+                    prepare = async () =>
+                    {
+                        flashes = await Task.Run(() => LoadSelectedPictures(count, screens, targets, s, occupied, size,
+                            selection.Files, selection.Picks));
+                        return flashes.Count > 0;
+                    };
+                }
+                else
+                {
+                    flashes = await LoadPicturesAsync(count, screens, targets, s, occupied, size);
+                    if (generation != _generation || _closed || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
+                    if (flashes.Count == 0) { WarnEmpty(); return; }
                 }
 
-                // WPF's pre-announce has a one second lead before ShowImages starts the voice.
+                // WPF FlashService.cs:955,993-1019: select, announce, wait, then decode.
+                if (!Announce(generation, owner)) { foreach (var f in flashes) Drop(f.Bitmap); return; }
                 var timing = new BurstLifetime(s, ambient, durationMs);
                 await VoiceAfterLead(s, generation, durationChanged: seconds => Dispatcher.UIThread.Post(() =>
                 {
                     if (!_closed && generation == _generation && owner?.IsCancellationRequested != true) timing.Report(seconds);
-                }), owner: owner);
+                }), owner: owner, prepare: prepare);
                 if (_closed || generation != _generation || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
+                if (flashes.Count == 0) return;
                 var clickable = s.FlashClickable;
                 var lifetime = timing.Current;
                 var fade = TimeSpan.FromSeconds(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent);
@@ -218,9 +247,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var file in enabled.OrderBy(_ => Rng.Next())) VoiceQueue.Enqueue(file);
             return VoiceQueue.Count == 0 ? null : VoiceQueue.Dequeue();
         }
-        internal static async Task<double?> VoiceAfterLead(AppSettings s, int generation, string? path = null, Action<double>? durationChanged = null, CancellationTokenSource? owner = null)
+        internal static async Task<double?> VoiceAfterLead(AppSettings s, int generation, string? path = null,
+            Action<double>? durationChanged = null, CancellationTokenSource? owner = null, Func<Task<bool>>? prepare = null)
         {
             await VoiceLead();
+            if (generation != Volatile.Read(ref _generation) || _closed || owner?.IsCancellationRequested == true) return null;
+            if (prepare != null && !await prepare()) return null;
             return generation == Volatile.Read(ref _generation) && !_closed && owner?.IsCancellationRequested != true
                 ? await PlayFlashVoice(s, path, generation, durationChanged, owner) : null;
         }
@@ -730,13 +762,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // The burst generation and the voice stop at once; windows close on the UI thread.
         private static void RetireBurst()
         {
-            lock (BurstGate) { Interlocked.Increment(ref _generation); _burstOwner = null; _busy = false; Volatile.Write(ref _voiceAttempted, 0); }   // WPF FlashService.cs:5118
+            lock (BurstGate) { Interlocked.Increment(ref _generation); _burstOwner = null; _announceOwner = null; _busy = false; Volatile.Write(ref _voiceAttempted, 0); }   // WPF FlashService.cs:5118
             Interlocked.Exchange(ref _stopFlashVoice, null)?.Invoke();
+            Stopped?.Invoke();
         }
 
         internal static void StopOwned(CancellationTokenSource owner)
         {
             owner.Cancel();
+            bool stoppedAnnounce;
+            lock (BurstGate)
+            {
+                stoppedAnnounce = ReferenceEquals(_announceOwner, owner);
+                if (stoppedAnnounce) _announceOwner = null;
+            }
             void Close()
             {
                 lock (BurstGate)
@@ -750,6 +789,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (ReferenceEquals(window.FlashOwner, owner)) window.Close();
                 foreach (var window in Exiting.ToList())
                     if (ReferenceEquals(window.FlashOwner, owner)) window.Close();
+                if (stoppedAnnounce) Stopped?.Invoke();
             }
             if (Dispatcher.UIThread.CheckAccess()) Close(); else Dispatcher.UIThread.Post(Close);
         }
@@ -757,7 +797,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Tests only: the shell's Closed handler latches <c>_closed</c> for the process, which
         /// in the app is exiting (ShutdownMode.OnMainWindowClose; the tray X only hides). A test host
         /// outlives its shells, so test isolation clears the latch before each test.</summary>
-        internal static void ResetClosedForTests() => _closed = false;
+        internal static void ResetClosedForTests() { lock (BurstGate) _announceOwner = null; _closed = false; }
 
         private static void CloseWindows(bool final)
         {
@@ -934,29 +974,62 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// from the header size alone, so each picture is decoded AT its display size like WPF's
         /// decode-at-display-size - never a full-resolution source held per window.
         /// </summary>
-        internal static Func<int, IReadOnlyList<Screen>, int[], AppSettings, List<PixelRect>, int?, Task<List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>>> LoadPicturesAsync =
+        private static readonly Func<int, IReadOnlyList<Screen>, int[], AppSettings, List<PixelRect>, int?, Task<List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>>> DefaultLoadPicturesAsync =
             (count, screens, targets, settings, occupied, size) => Task.Run(() => LoadPictures(count, screens, targets, settings, occupied, size));
 
-        private static List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> LoadPictures(int count, IReadOnlyList<Screen> screens,
-            int[] targets, AppSettings s, List<PixelRect> occupied, int? size)
+        internal static Func<int, IReadOnlyList<Screen>, int[], AppSettings, List<PixelRect>, int?, Task<List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>>> LoadPicturesAsync =
+            DefaultLoadPicturesAsync;
+
+        private static List<string> FlashFiles(AppSettings s)
         {
             var root = CorePaths.EffectiveAssets;
             var dir = Path.Combine(root, "images");
-            var result = new List<(Bitmap, PixelRect, string, Screen)>(count);
-            if (targets.Length == 0) return result;
-
-            var files = Directory.Exists(dir)
+            return Directory.Exists(dir)
                 ? AssetFolderExclusion.Enabled(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
                     .Where(f => FlashPlacement.ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
                     .ToList(), root, s)
                 : new List<string>();
+        }
 
+        private static (string Path, RemoteFlashItem? Remote)? DrawPicture(IReadOnlyList<string> files, AppSettings s)
+        {
+            var remote = FlashSourceRules.ShouldDrawRemote(s, HasLocalImages(files.Count), Rng)
+                ? RemoteFlashSource.TryTake(Rng) : null;
+            var path = remote?.PosterPath ?? NextFlashPath(files);
+            return path == null ? null : (path, remote);
+        }
+
+        // WPF GetNextImages checks availability before the pre-announce, without decoding.
+        private static (List<string> Files, List<(string Path, RemoteFlashItem? Remote)> Picks) SelectPictures(int count, AppSettings s)
+        {
+            var files = FlashFiles(s);
+            var picks = new List<(string, RemoteFlashItem?)>(count);
+            for (var i = 0; i < count; i++)
+            {
+                if (DrawPicture(files, s) is not { } pick) break;
+                picks.Add(pick);
+            }
+            return (files, picks);
+        }
+
+        /// <summary>Hydra's immediate load uses the same bounded decode and replacement loop.</summary>
+        private static List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> LoadPictures(int count, IReadOnlyList<Screen> screens,
+            int[] targets, AppSettings s, List<PixelRect> occupied, int? size) =>
+            LoadSelectedPictures(count, screens, targets, s, occupied, size, FlashFiles(s), new());
+
+        /// <summary>Decode at display size, retrying unreadable selections as in WPF LoadImagesUntilAsync.</summary>
+        private static List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> LoadSelectedPictures(int count, IReadOnlyList<Screen> screens,
+            int[] targets, AppSettings s, List<PixelRect> occupied, int? size, IReadOnlyList<string> files,
+            List<(string Path, RemoteFlashItem? Remote)> picks)
+        {
+            var result = new List<(Bitmap, PixelRect, string, Screen)>(count);
+            if (targets.Length == 0) return result;
+            var pending = new Queue<(string Path, RemoteFlashItem? Remote)>(picks);
             for (var tries = Math.Max(count * 5, 20); result.Count < count && tries > 0; tries--)
             {
-                var remote = FlashSourceRules.ShouldDrawRemote(s, HasLocalImages(files.Count), Rng)
-                    ? RemoteFlashSource.TryTake(Rng) : null;
-                var path = remote?.PosterPath ?? NextFlashPath(files);
-                if (path == null) break;
+                var candidate = pending.Count > 0 ? pending.Dequeue() : DrawPicture(files, s);
+                if (candidate is not { } chosen) break;
+                var (path, remote) = chosen;
                 try
                 {
                     SkiaSharp.SKImageInfo info;
