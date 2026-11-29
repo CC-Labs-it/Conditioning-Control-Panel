@@ -104,11 +104,18 @@ export function planSeats(items, { cap = 0, turn = null, sheetOpen = false } = {
 /** An animation the budget may hold: it loops for ever (same rule as ui/loop-sweep.js sweepable). */
 export const holdable = (a) => !!a && a.effect?.getTiming?.().iterations === Infinity;
 
-const FRAME_SEL = '#stage,#game-controls,#phone-tabs,#phone-sheet,#cards,.backdrop,#l-toast,#l-ending,#pause,#llama-pen,#home-tip,.endfade';
+/* round eight: #tip is the shop's buy card (ui/shop-tip.js, the strip tile's card on the phone): its preview plays while it is open */
+const FRAME_SEL = '#stage,#game-controls,#phone-tabs,#phone-sheet,#cards,.backdrop,#l-toast,#l-ending,#pause,#llama-pen,#home-tip,.endfade,#tip';
 /* A canvas on the stage (the score flame) is an ambient effect like any other: only cards, endings and the pause card
  * keep theirs whatever happens. */
-const FRAME_CANVAS_SEL = '#phone-sheet,#cards,.backdrop,#l-ending,#pause,.endfade';
+const FRAME_CANVAS_SEL = '#phone-sheet,#cards,.backdrop,#l-ending,#pause,.endfade,#tip';
 const TOUCH_SEL = '#l-over,#l-banner,[data-pile-on]';
+/** Round eight (owner on his iPhone: "The score heat diesnt show on phone apparently"): a canvas on the counter (Score Heat's
+ *  fire behind the digits) has a seat of its own, outside the canvas cap. It is the one thing every player watches and a look
+ *  bought for it must show; a late run's two dock canvases (Lo-fi Radio) used to take both seats and it never painted. It is
+ *  small (about 0.2 megapixels at the phone's 2x, ui/unlocks/basics/score-heat.js) and paints only while the counter runs hot. */
+export const OWN_SEAT_SEL = '#counter';
+export const ownSeat = (el) => !!el?.closest?.(OWN_SEAT_SEL);
 
 /** Starts the seat sweep. budget = ui/perf.js BUDGET; sheet() answers the dock root open in the phone sheet (or null)
  *  and whether a sheet is open at all. held(): the game holds itself (pause), nothing is woken then. */
@@ -128,7 +135,7 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     return {};
   };
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const stats = { canvases: 0, kept: 0, loops: 0, videos: 0, turn: null, held: { canvases: 0, loops: 0, videos: 0 } };
+  const stats = { canvases: 0, kept: 0, own: 0, loops: 0, videos: 0, turn: null, held: { canvases: 0, loops: 0, videos: 0 } };
   const thaw = (c) => { if (contextKindOf(c) === '2d') freezeContext(c.getContext('2d'), false); c.removeAttribute(SEAT_HOLD); };
   const holdVideo = (v) => {
     if (watched.has(v)) return;
@@ -142,7 +149,10 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     const t = now();
     /* canvases: every connected canvas with a size or one we hid */
     for (const c of doc.querySelectorAll(`canvas[${SEAT_FREE}][${SEAT_OFF}]`)) c.removeAttribute(SEAT_OFF);
-    const cvs = [...doc.querySelectorAll('canvas')].filter((c) => c.isConnected && !seatFree(c) && (c.hasAttribute(SEAT_OFF) || shown(c)));
+    /* a counter canvas sits outside the cap: always seated, never counted (OWN_SEAT_SEL) */
+    let own = 0;
+    for (const c of doc.querySelectorAll(`${OWN_SEAT_SEL} canvas`)) { if (c.hasAttribute(SEAT_HOLD)) thaw(c); if (c.hasAttribute(SEAT_OFF)) c.removeAttribute(SEAT_OFF); own++; }
+    const cvs = [...doc.querySelectorAll('canvas')].filter((c) => c.isConnected && !seatFree(c) && !ownSeat(c) && (c.hasAttribute(SEAT_OFF) || shown(c)));
     const cItems = cvs.map((el) => { const cls = classOf(where(el, sh, FRAME_CANVAS_SEL)), state = phoneStateOf(el); return { el, cls, owner: ownerOf(el), state, rank: cls === CLASS.touch ? touchRank(state) : null }; });
     const turn = turnOf(cItems.filter((i) => i.cls === CLASS.ambient).map((i) => i.owner), t, turnMs);
     stats.turn = turn;
@@ -163,7 +173,7 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
       if (hold) kept++;
       if (!it.el.hasAttribute(SEAT_OFF)) it.el.setAttribute(SEAT_OFF, '');
     }
-    stats.canvases = n; stats.held.canvases = cItems.length - n; stats.kept = kept;
+    stats.canvases = n; stats.held.canvases = cItems.length - n; stats.kept = kept; stats.own = own;
     /* videos */
     const vids = [...doc.querySelectorAll('video')].filter((v) => v.isConnected);
     const vItems = vids.map((el) => ({ el, cls: classOf(where(el, sh)), owner: ownerOf(el) }))

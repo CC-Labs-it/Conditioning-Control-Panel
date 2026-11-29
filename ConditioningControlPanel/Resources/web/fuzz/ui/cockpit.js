@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -87,7 +87,10 @@ body.phone-cockpit .dk[data-phone-state] > .dk-b { overflow: visible; }
 body.phone-cockpit .dk[data-phone-state=tag] > .dk-b { display: none !important; }
 body.phone-cockpit .dk > .dk-resize { display: none !important; }
 body.phone-cockpit .dk[data-phone-state=small] > .dk-b { cursor: pointer; }
-body.phone-cockpit .dk.dragging { filter: drop-shadow(0 12px 12px #000c); }
+/* round eight (owner: moving an image "leaves those marks on the screen"): no filter on a dragged object. Safari repainted the
+   moved box and left the drop shadow's overflow behind in steps. The object rides its own layer and moves by transform while
+   it is dragged (put below); the lift is a small scale that cannot leave anything behind. */
+body.phone-cockpit .dk.dragging { will-change: transform; }
 .ck-tag { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; margin: 0; border: 0; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab;
   background: radial-gradient(circle at 40% 35%, #2e2868, #1f1b3d); box-shadow: 0 0 0 1.5px #4d4688, 0 3px 6px #0009; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; }
 .ck-tag::before { content: ''; position: absolute; inset: -2px; }
@@ -550,8 +553,19 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
     const cx = cx0 + m;
     s.x = cx; s.y = cy;
-    s.root.style.left = cx + 'px'; s.root.style.top = cy + 'px';
-    s.root.style.maxHeight = '';
+    const r = s.root;
+    if (s.gesture?.held && s.gesture.kind === 'object') {
+      // round eight: while dragged it stays laid out where the drag began and travels by transform, lifted by DRAG_LIFT
+      if (!s.ckDragFrom) s.ckDragFrom = [parseFloat(r.style.left) || cx, parseFloat(r.style.top) || cy];
+      const [fx, fy] = s.ckDragFrom;
+      r.style.left = fx + 'px'; r.style.top = fy + 'px';
+      r.style.transformOrigin = '50% 50%';
+      r.style.transform = dragTransform(cx - fx, cy - fy);
+    } else {
+      if (s.ckDragFrom) { s.ckDragFrom = null; r.style.transform = ''; r.style.transformOrigin = ''; }
+      r.style.left = cx + 'px'; r.style.top = cy + 'px';
+    }
+    r.style.maxHeight = '';
   }
 
   /* ---- what the player does ---- */
@@ -1017,7 +1031,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     /** A press on it: least recently touched docks first; NEW goes; an opened toy stays open while touched. */
     touched(s) { if (!s.ck) return; touch(s); queue.touch(idOf(s), now()); if (s.ckNew) { s.ckNew = false; dropNew(s); } },
     /** A drag ended: remember where, per state, in reference px. */
-    moved(s) { if (!s.ck) return; const st = stateOf(s); s.ck.pos = { ...s.ck.pos, [posKey(st)]: toRef([s.x, s.y], lay) }; },
+    moved(s) { if (!s.ck) return; const st = stateOf(s); s.ck.pos = { ...s.ck.pos, [posKey(st)]: toRef([s.x, s.y], lay) }; if (s.ckDragFrom) paint(s); },   // round eight: the drag ended, so lay it out where it landed and drop the transform
     chipClick,
     setVisible(s, on) { if (on) { if (s.ck.docked) bringOut(s, { force: false }); } else if (!s.ck.docked) { s.ckUserDocked = false; dockIt(s); } },
     /** The page steps at full rate while a toy is opened or grown (ui/app.js), and the budget seats it first. */

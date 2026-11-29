@@ -493,3 +493,9 @@ export function stickUps(prev, tiles, max = UPS_MAX) {
   const was = new Set(prev?.keys || []);
   return { keys, coming, added: keys.filter((k) => !was.has(k)) };
 }
+
+/* ---- round eight (2026-11-29) ---- */
+/** A dragged object is lifted by this scale (no filter: Safari left a moved filter's overflow behind as stale marks). */
+export const DRAG_LIFT = 1.04;
+/** The transform a dragged object wears: where the drag took it from where it was laid out, lifted. */
+export const dragTransform = (dx, dy, lift = DRAG_LIFT) => `translate(${Math.round(dx * 10) / 10}px, ${Math.round(dy * 10) / 10}px) scale(${lift})`;
