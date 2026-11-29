@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -97,6 +98,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
                 try { BeginMoveDrag(e); } catch { /* dragging can throw if the press was consumed */ }
             };
+
+            Opened += (_, _) => _openPopups.Add(this);
+            Closed += (_, _) => _openPopups.Remove(this);
         }
 
         /// <summary>Seen-list key for the one-time premium celebration card.</summary>
@@ -127,9 +131,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// startup arms one clock and not two.</summary>
         private static readonly HashSet<string> _settling = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Panic releases cancelled offers; Inbox rows keep their existing latches.</summary>
-        internal static void CancelPending() =>
+        /// <summary>Live open intro cards so panic closes them alongside pending offers.</summary>
+        private static readonly HashSet<FeatureIntroPopup> _openPopups = new();
+
+        /// <summary>Panic closes open intro cards and releases cancelled offers; Inbox rows keep their existing latches.</summary>
+        internal static void CancelPending()
+        {
             _settling.RemoveWhere(key => !Platform.StartupLadder.Inbox.Contains("intro:" + key));
+            foreach (var popup in _openPopups.ToArray()) popup.TryClose();
+        }
 
         /// <summary>Test seam: forget the pacing clock, the door budget and the latches.</summary>
         internal static void ResetForTests()
@@ -138,6 +148,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _lastShownUtc = DateTime.MinValue;
             _doorSlotsSpentThisLaunch.Clear();
             _settling.Clear();
+            foreach (var popup in _openPopups.ToArray()) popup.TryClose();
+            _openPopups.Clear();
         }
 
         /// <summary>
@@ -427,8 +439,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var action = _onAction;
             if (action == null) return;
+            var generation = Platform.StartupLadder.PresentationGeneration;
             Dispatcher.UIThread.Post(() =>
             {
+                if (generation != Platform.StartupLadder.PresentationGeneration) return;
                 try { action(); }
                 catch (Exception ex) { Log.Warning(ex, "Feature intro CTA threw"); }
             }, DispatcherPriority.Normal);

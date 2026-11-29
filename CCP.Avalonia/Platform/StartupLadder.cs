@@ -108,14 +108,16 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     }
                     _modalUp = true;
                     Views.Windows.MainShellWindow.IsStartupDialogShowing = true;
+                    var generation = PresentationGeneration;
                     try { await surface.Show(); }
                     catch (Exception ex) { Log.Warning(ex, "[Startup] '{Key}' failed to show", key); }
                     finally
                     {
                         _modalUp = false;
                         Views.Windows.MainShellWindow.IsStartupDialogShowing = false;
-                        // WPF FlushPendingRemoteMediaOffer: an offer parked behind this modal gets its turn.
-                        RemoteMediaOffer.FlushPending();
+                        // WPF FlushPendingRemoteMediaOffer: an offer parked behind this modal gets its turn,
+                        // unless panic closed the modal (stricter safety: never pop an offer on panic).
+                        if (generation == PresentationGeneration) RemoteMediaOffer.FlushPending();
                     }
                 }
             }
