@@ -532,15 +532,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             DeleteSelection();
         }
 
-        internal void PasteFromClipboard()
+        internal void PasteFromClipboard(double? pasteAtOverride = null)
         {
             if (!DeeperClipboard.HasContent) return;
             PushUndoSnapshot();
             try
             {
                 // Anchor-relative paste: the earliest item in the original selection lands at the
-                // playhead; everything else preserves its offset from that anchor.
-                double pasteAt = _currentSeconds;
+                // playhead (or caller anchor); everything else preserves its offset from that anchor.
+                double pasteAt = pasteAtOverride ?? _currentSeconds;
                 double anchor = DeeperClipboard.AnchorSeconds;
 
                 _selectionSet.Clear();
@@ -598,15 +598,52 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _selectedEffect = _selectionSet.OfType<TimelineItem>().FirstOrDefault();
                 UpdateSelectedSidePanel();
                 MarkDirty();
-                RebuildRegionVisuals();
-                RebuildHapticVisuals();
-                RebuildEffectVisuals();
+                RefreshSelectionVisuals();
                 ScheduleValidation();
             }
             catch (Exception ex)
             {
                 Log.Debug("DeeperEditor: PasteFromClipboard error: {Error}", ex.Message);
             }
+        }
+
+        // -- Duplicate (WPF DeeperEditorWindow.MultiSelect.cs:555-625) --------
+        internal void DuplicateSelection()
+        {
+            if (_selectionSet.Count == 0 && _selectedRule != null) { DuplicateRule(_selectedRule); return; }
+            EnsurePrimaryInSelectionSet();
+            if (_selectionSet.Count == 0) return;
+            var saved = (DeeperClipboard.Items, DeeperClipboard.Regions, DeeperClipboard.Haptics, DeeperClipboard.AnchorSeconds);
+            DeeperClipboard.Items = new(); DeeperClipboard.Regions = new(); DeeperClipboard.Haptics = new();
+            try
+            {
+                double end = _selectionSet.Aggregate(0d, (max, sel) => Math.Max(max, sel switch { Region r => r.End, HapticEvent ev => ev.Start + ev.Duration, TimelineItem ti => ti.Start + Math.Max(0, ti.Duration), _ => 0d }));
+                CopySelection();
+                PasteFromClipboard(end);
+            }
+            finally { (DeeperClipboard.Items, DeeperClipboard.Regions, DeeperClipboard.Haptics, DeeperClipboard.AnchorSeconds) = saved; }
+        }
+
+        private void DuplicateRule(EnhancementRule rule)
+        {
+            PushUndoSnapshot();
+            var clone = DeepClone(rule);
+            if (clone.Trigger is TimeReachedTrigger tr)
+                tr.Time = _totalSeconds > 0 ? Math.Min(_totalSeconds, tr.Time + 1.0) : tr.Time + 1.0;
+            if (_enhancement.Regions.FirstOrDefault(r => r != null && r.Id == rule.RegionConstraint) is { } band)
+            {
+                var nb = DeepClone(band);
+                nb.Id = NextRegionId();
+                var len = Math.Max(0, band.End - band.Start);
+                nb.Start = _totalSeconds > 0 ? Math.Min(band.End, Math.Max(0, _totalSeconds - len)) : band.End;
+                nb.End = nb.Start + len;
+                _enhancement.Regions.Add(nb);
+                clone.RegionConstraint = nb.Id;
+                if (clone.Trigger is RegionEnteredTrigger re) re.RegionId = nb.Id;
+                else if (clone.Trigger is RegionExitedTrigger rx) rx.RegionId = nb.Id;
+            }
+            _enhancement.Rules.Add(clone);
+            MarkDirty(); SelectRule(clone); ScheduleValidation();
         }
 
         // -- Undo / Redo ------------------------------------------------------
