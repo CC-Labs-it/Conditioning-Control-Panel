@@ -19,7 +19,7 @@ export function mountPrizeWheel(ctx) {
   let gesture, round = null, wait = 0, holding = false, media = null;
   phoneToyCss(ctx);
   /* Phone cockpit: at rest in a slot only Spin sits over the wheel; the last prize and the 1x line show when it is opened. */
-  ctx.css('body.phone-cockpit .dk[data-phone-state=prop] .tc-wheel-result,body.phone-cockpit .dk[data-phone-state=prop] .tc-wheel-base{visibility:hidden}');
+  ctx.css('body.phone-cockpit .dk[data-phone-state=prop] .tc-wheel-result{visibility:hidden}body.phone-cockpit .dk[data-phone-state=prop] .tc-prize-wheel .tc-wheel-base{display:none}');
   /* Timed on a phone: ready when a free spin waits; the ring fills through the wheel's own wait. */
   const phone = wheelPhone(() => ({ round, wait, holding }));
   /* One play = the spin, its payout and the landing show (media) played out. */
