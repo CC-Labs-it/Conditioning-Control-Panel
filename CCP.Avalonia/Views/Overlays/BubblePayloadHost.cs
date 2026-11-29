@@ -87,21 +87,18 @@ internal static class BubblePayloadHost
     internal static void Run(EffectPayload payload) => BubbleOverlay.Payloads.Run(payload,
         () => BubbleOverlay.IsRunning, () => CoreEngine.Video?.IsPlaying == true,
         () => Chaos.ChaosGifCascadeOverlay.IsRaining,
-        a => Dispatcher.UIThread.Post(a, DispatcherPriority.Background), WaitForRain, p => Fire(p));
+        a => Dispatcher.UIThread.Post(a, DispatcherPriority.Background),
+        a => WaitForRain(a, $"bubble {payload.Kind} payload"), p => Fire(p));
 
-    private static void WaitForRain(Action action)
+    private static void WaitForRain(Action action, string tag)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(90);
-        IDisposable? timer = null;
-        timer = DispatcherTimer.Run(() =>
-        {
-            if (DateTime.UtcNow >= deadline) { Waiting.Remove(timer!); return false; }
-            if (Chaos.ChaosGifCascadeOverlay.IsRaining) return true;
-            Waiting.Remove(timer!);
-            action();
-            return false;
-        }, TimeSpan.FromMilliseconds(100));
-        Waiting.Add(timer);
+        IDisposable? handle = null;
+        handle = Chaos.ChaosGifCascadeOverlay.RunWhenClearHandle(
+            () => { if (handle != null) Waiting.Remove(handle); action(); },
+            TimeSpan.FromSeconds(90),
+            tag,
+            onExpired: () => { if (handle != null) Waiting.Remove(handle); });
+        if (handle != null) Waiting.Add(handle);
     }
 
     internal static void Fire(EffectPayload payload)
