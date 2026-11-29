@@ -34,6 +34,8 @@ const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M1
 
 export const COCKPIT_CSS = `
 body.phone-cockpit #dock-strip { pointer-events: none !important; }
+html body.phone-cockpit #game-controls { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); flex-wrap: nowrap !important; justify-content: flex-end; gap: 5px; }
+html body.phone-cockpit #phrase { position: fixed; left: var(--ck-main-x, 120px); top: var(--ck-main-y, 469px); width: var(--ck-main-w, 188px); margin: 0; font-size: 13px; line-height: 1.15; text-align: center; z-index: 3; }
 html body.phone-cockpit #btn-zone { position: fixed !important; left: var(--ck-main-x, 120px) !important; top: var(--ck-main-y, 469px) !important; right: auto !important; bottom: auto !important;
   width: var(--ck-main-w, 188px) !important; height: var(--ck-main-h, 190px) !important; --zone-h: var(--ck-main-h, 190px) !important; }
 body.phone-cockpit #l-banner { position: fixed; left: 0; top: 0; width: 0; height: 0; max-height: none; overflow: visible; z-index: 30; }
@@ -238,7 +240,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     s.chip?.classList.toggle('on', st !== 'docked');
     s.chip?.setAttribute('aria-pressed', String(st !== 'docked'));
     const hidden = st === 'docked';
-    if (s.min !== hidden) { s.min = hidden; r.classList.toggle('min', hidden); }
+    s.min = hidden; r.classList.toggle('min', hidden);
     r.classList.toggle('open', !hidden);
     r.setAttribute('aria-hidden', String(hidden));
     const folded = st === 'tag';
@@ -448,15 +450,20 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* a spiral, a tunnel or a wall of pictures behind the cockpit: a soft dark scrim and a dark edge on what stands on it */
   function busyBackground() {
     const W = win.innerWidth, H = win.innerHeight;
-    let busy = false;
+    // busy = moving or picture surfaces behind the cockpit cover more than half the screen (one spiral, or many tiles)
+    let area = 0;
     for (const id of ['l-back', 'l-wash', 'l-screens']) {
       const l = $(id); if (!l) continue;
-      for (const el of l.querySelectorAll('canvas, video, img, .wall, [class*=wall]')) {
+      for (const el of l.querySelectorAll('canvas, video, img')) {
         const r = el.getBoundingClientRect();
-        if (r.width * r.height > W * H * 0.4) { const cs = win.getComputedStyle(el); if (cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.15) { busy = true; break; } }
+        const w = Math.max(0, Math.min(W, r.right) - Math.max(0, r.left)), h = Math.max(0, Math.min(H, r.bottom) - Math.max(0, r.top));
+        if (w * h < 400) continue;
+        const cs = win.getComputedStyle(el);
+        if (cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.15) area += w * h;
+        if (area > W * H * 0.5) break;
       }
-      if (busy) break;
     }
+    const busy = area > W * H * 0.5;
     body.classList.toggle('ck-busy', busy);
     scrim.hidden = !busy;
   }
