@@ -1,0 +1,552 @@
+/* ui/cockpit.js - the phone cockpit, the page side (2026-11-29, handoff-1129/tc-phone-cockpit/BRIEF.md). Only where
+ * ui/perf.js PHONE_SHELL is on; ui/app.js builds it, ui/dock.js hands it every object. Rules live in ui/cockpit-rules.js.
+ *
+ * The game's own objects stand on the page as whole props in the mockup's slots, with no window chrome. Six interactive
+ * things at most; a seventh docks the least recently touched one into the strip at the bottom (a fixed Shop button, then
+ * a scrolling row of named pills, one per owned object). Everything on screen moves with the dock's hold-to-drag; Tidy
+ * sends it all home; the layout lock stops it. A timed toy (descriptor kind 'timed') folds to a 40 px tag with a ring
+ * while it recharges and opens on a faint glass window when it is ready, one at a time. A skill toy rests small and grows
+ * in place on a tap. Passive things fill the gaps and never count. A docked toy keeps paying exactly as before: docking
+ * only hides it, as minimizing does on a desktop.
+ *
+ * Styling hooks (the contract): body.phone-cockpit; each object root carries data-phone-kind and data-phone-state
+ * (prop, tag, open, small, grown; 'docked' while it waits in the strip). The dock never reaches inside a toy. */
+
+import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
+  popupPlace, toRef, fromRef, clampBox } from './cockpit-rules.js';
+
+/** Words a player reads. DRAFTS (2026-11-29), not approved: change them here and only here. */
+export const COCKPIT_COPY = Object.freeze({
+  tidy: 'Tidy', tidyTitle: 'Put everything back in its place',
+  shop: 'Shop',
+  headsUp: 'Heads Up', headsUpLine: 'It comes to you when it is ready.',
+  auto: 'Opens by itself', manual: 'I open it', when: 'When it is ready',
+  fold: 'Fold it back', shrink: 'Shrink it back',
+});
+export const COCKPIT_PREFS = Object.freeze({ headsUp: true, mode: 'auto' });
+/** Reads the saved preferences: anything odd falls back to the defaults. */
+export const cockpitPrefs = (v) => ({ headsUp: v?.headsUp !== false, mode: v?.mode === 'manual' ? 'manual' : 'auto' });
+
+const RING = 169.6;
+const ringSvg = '<svg class="ck-ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27" fill="none" stroke="#ffffff22" stroke-width="5"/>'
+  + `<circle class="ck-arc" cx="30" cy="30" r="27" fill="none" stroke="#ffd27a" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 170" transform="rotate(-90 30 30)"/></svg>`;
+const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="#2a2031" stroke-width="3.2" stroke-linecap="round"/></svg>';
+
+export const COCKPIT_CSS = `
+body.phone-cockpit #dock-strip { pointer-events: none !important; }
+html body.phone-cockpit #btn-zone { position: fixed !important; left: var(--ck-main-x, 120px) !important; top: var(--ck-main-y, 469px) !important; right: auto !important; bottom: auto !important;
+  width: var(--ck-main-w, 188px) !important; height: var(--ck-main-h, 190px) !important; --zone-h: var(--ck-main-h, 190px) !important; }
+body.phone-cockpit #l-banner { position: fixed; left: 0; top: 0; width: 0; height: 0; max-height: none; overflow: visible; z-index: 30; }
+body.phone-cockpit #l-banner > [data-ck-ban] { position: fixed !important; left: 0 !important; top: 0 !important; margin: 0 !important; transform-origin: 0 0 !important; }
+body.phone-cockpit #l-banner > [data-ck-ban-wait] { display: none !important; }
+body.phone-cockpit .dk[data-phone-state] > .dk-b { overflow: visible; }
+body.phone-cockpit .dk[data-phone-state=tag] > .dk-b { display: none !important; }
+body.phone-cockpit .dk > .dk-resize { display: none !important; }
+body.phone-cockpit .dk[data-phone-state=small] > .dk-b { cursor: pointer; }
+body.phone-cockpit .dk.dragging { filter: drop-shadow(0 12px 12px #000c); }
+.ck-tag { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; margin: 0; border: 0; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab;
+  background: radial-gradient(circle at 40% 35%, #2e2868, #1f1b3d); box-shadow: 0 0 0 1.5px #4d4688, 0 3px 6px #0009; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; }
+.ck-tag::before { content: ''; position: absolute; inset: -2px; }
+.ck-tag > .ck-ring { position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); pointer-events: none; }
+.ck-tag > .ck-ico { display: grid; place-items: center; width: 64%; height: 64%; pointer-events: none; }
+.ck-tag > .ck-ico > * { width: 100%; height: 100%; }
+.ck-tag.ready::after { content: ''; position: absolute; top: -4px; right: -4px; width: 13px; height: 13px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff, 0 2px 4px #0008; }
+.ck-glass { position: absolute; inset: -12px; z-index: -1; border-radius: 22px; pointer-events: auto; touch-action: none; background: #140f3259;
+  border: 1px solid #ffffff4d; box-shadow: 0 0 0 9999px #0b09241a, 0 12px 28px #0009, inset 0 1px 0 #ffffff26; }
+.ck-x { position: absolute; z-index: 4; left: -10px; top: -10px; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #fff; border: 2px solid #2a2031;
+  box-shadow: 0 2px 6px #0008; pointer-events: auto; touch-action: manipulation; }
+.ck-x::before { content: ''; position: absolute; inset: -5px; }
+.ck-x svg { width: 14px; height: 14px; }
+.ck-new { position: absolute; z-index: 3; left: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ff6fb5; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+html[data-ck-open] #l-side { z-index: 69; }
+#ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
+body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
+#ck-shop { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px 0 6px; border-radius: 22px; background: linear-gradient(#ffe39b, #ffd27a);
+  border: 2px solid #3a2a12; color: #2a1c06; font: 700 15px/1 var(--font); box-shadow: 6px 0 8px -2px #120e28; touch-action: manipulation; }
+#ck-shop svg { width: 32px; height: 32px; pointer-events: none; }
+#ck-shop[aria-expanded=true] { background: #fff; }
+#ck-pills { flex: 1; min-width: 0; display: flex; gap: 6px; height: 52px; align-items: center; padding: 0 12px 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+  touch-action: pan-x; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); }
+#ck-pills::-webkit-scrollbar { display: none; }
+#ck-pills .dk-chip { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; max-width: none; min-width: 0; padding: 0 11px 0 4px; border-radius: 20px; background: #e6e0ff; border: 2px solid #a58bff;
+  color: #15123a; font: 600 13px/1 var(--font); white-space: nowrap; touch-action: pan-x; overflow: visible; }
+#ck-pills .dk-chip .dk-i { width: 30px; height: 30px; }
+#ck-pills .dk-chip .dk-i > * { width: 100%; height: 100%; }
+#ck-pills .dk-chip:not(.on) { background: #1f1b3d; border: 1px solid #4d4688; color: #a9a3cf; font-weight: 500; }
+#ck-pills .dk-chip:not(.on) .dk-i { opacity: .6; }
+#ck-pills .dk-ready { top: 1px; right: 3px; width: 10px; height: 10px; }
+#ck-pills .dk-chip.ck-ready::before { content: ''; position: absolute; top: 1px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 1.5px #fff; }
+#ck-pills .dk-new-tag { top: -4px; left: 4px; }
+#ck-tidy { font: 600 15px/1 var(--font); }
+#ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
+#ck-scrim[hidden] { display: none; }
+body.phone-cockpit.ck-busy .dk:is([data-phone-state=prop],[data-phone-state=small]) > .dk-b { filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 3px 4px #000c); }
+body.phone-cockpit.ck-busy .ck-tag { box-shadow: 0 0 0 1.5px #4d4688, 0 0 0 3px #000a, 0 3px 6px #000c; }
+body.phone-cockpit.ck-busy #counter { text-shadow: 0 0 3px #000, 0 2px 4px #000; }
+html[data-phone-shell] body.phone-cockpit .xe { transform: translate(var(--pile-emi-x, 4px), var(--pile-emi-y, 260px)) scale(.7) !important; transform-origin: 0 0 !important; }
+.ck-opt small { display: block; font-size: 12px; opacity: .8; margin: 2px 0 0 26px; }
+.ck-seg { display: flex; gap: 4px; margin: 4px 0 8px 26px; }
+.ck-seg button { min-height: 38px; padding: 0 12px; border-radius: 999px; }
+.ck-seg button[aria-pressed=true] { font-weight: 700; outline: 2px solid currentColor; }
+@media (prefers-reduced-motion: reduce) { .ck-tag, .ck-glass { transition: none !important; } }
+`;
+
+/** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
+ *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none). */
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, now = () => win.performance.now() }) {
+  const root = doc.documentElement, body = doc.body;
+  body.classList.add('phone-cockpit');
+  root.setAttribute('data-phone-cockpit', '');
+  if (!doc.getElementById('ck-css')) { const st = doc.createElement('style'); st.id = 'ck-css'; st.textContent = COCKPIT_CSS; doc.head.appendChild(st); }
+  const $ = (id) => doc.getElementById(id);
+  let opts = cockpitPrefs(safe(() => prefs?.read?.()));
+  function safe(fn) { try { return fn(); } catch { return null; } }
+
+  /* ---- the strip: Shop fixed, the pills scroll ---- */
+  const strip = doc.createElement('nav'); strip.id = 'ck-strip'; strip.setAttribute('aria-label', 'Your things');
+  const shopBtn = doc.createElement('button'); shopBtn.type = 'button'; shopBtn.id = 'ck-shop'; shopBtn.setAttribute('aria-expanded', 'false');
+  shopBtn.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="#fff4cc" stroke="#3a2a12" stroke-width="4"/><path d="M32 14a18 18 0 1 0 18 18" fill="none" stroke="#3a2a12" stroke-width="4" stroke-linecap="round"/><path d="M32 22a10 10 0 1 0 10 10" fill="none" stroke="#3a2a12" stroke-width="4" stroke-linecap="round"/></svg>';
+  shopBtn.append(COCKPIT_COPY.shop);
+  const pills = doc.createElement('div'); pills.id = 'ck-pills'; pills.setAttribute('data-dock-scroll', '');
+  strip.append(shopBtn, pills);
+  body.appendChild(strip);
+  shopBtn.addEventListener('click', () => { shell?.toggleShop?.(); shopBtn.setAttribute('aria-expanded', String(shell?.open === 'shop')); });
+
+  /* ---- Tidy in the controls row, beside the lock ---- */
+  const controls = $('game-controls');
+  const tidyBtn = doc.createElement('button'); tidyBtn.type = 'button'; tidyBtn.id = 'ck-tidy'; tidyBtn.textContent = COCKPIT_COPY.tidy; tidyBtn.title = COCKPIT_COPY.tidyTitle;
+  if (controls) controls.insertBefore(tidyBtn, $('audio-controls') || null);
+  tidyBtn.addEventListener('click', () => tidy());
+
+  /* ---- the scrim under the cockpit on busy backgrounds ---- */
+  const scrim = doc.createElement('div'); scrim.id = 'ck-scrim'; scrim.hidden = true; scrim.setAttribute('aria-hidden', 'true');
+  ($('world') || body).appendChild(scrim);
+
+  /* ---- geometry ---- */
+  const probe = doc.createElement('div'); probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+  body.appendChild(probe);
+  let banners = 0;
+  let lay = layoutFor({ W: win.innerWidth, H: win.innerHeight });
+  function measure() {
+    const cs = win.getComputedStyle?.(probe);
+    const px = (v) => parseFloat(v) || 0;
+    const inset = cs ? { top: px(cs.paddingTop), right: px(cs.paddingRight), bottom: px(cs.paddingBottom), left: px(cs.paddingLeft) } : {};
+    const next = layoutFor({ W: win.innerWidth, H: win.innerHeight, inset, secondBanner: banners >= 2 });
+    const changed = JSON.stringify(next.rects) !== JSON.stringify(lay.rects);
+    lay = next;
+    const m = lay.rects.main;
+    root.style.setProperty('--ck-main-x', m.x + 'px'); root.style.setProperty('--ck-main-y', m.y + 'px');
+    root.style.setProperty('--ck-main-w', m.w + 'px'); root.style.setProperty('--ck-main-h', m.h + 'px');
+    /* the main button: as big as its zone allows, the biggest thing on screen */
+    const b = $('btn');
+    if (b && b.offsetWidth) {
+      const k = Math.max(0.8, Math.min(2.2, (m.w - 10) / b.offsetWidth, (m.h - 20) / b.offsetHeight));
+      root.style.setProperty('--ps-btn-k', String(Math.round(k * 100) / 100));
+    }
+    root.style.setProperty('--ck-strip-h', (win.innerHeight - lay.rects.strip.y) + 'px');
+    return changed;
+  }
+  measure();
+
+  /* ---- objects ---- */
+  const list = new Set();
+  const queue = createOpenQueue();
+  let dock = null;          // the dock's hooks: { paint(s), save(s), hide(s, on), markNew(s), locked() }
+  let openS = null;         // the toy opened on the glass or the skill toy grown (one at a time)
+  const idOf = (s) => s.serial;
+  const byId = (id) => [...list].find((s) => idOf(s) === id) || null;
+  const touch = (s) => { s.ckTouched = now(); };
+  const managed = (s) => !s.anchor && !s.door;
+  function stateOf(s) {
+    if (s.ck.docked) return 'docked';
+    if (s.ckKind === 'timed') return timedView({ headsUp: opts.headsUp, open: s.ckOpen });
+    if (s.ckKind === 'skill') return skillView({ grown: s.ckGrown });
+    return 'prop';
+  }
+  const onScreen = () => [...list].filter((s) => managed(s) && !s.ck.docked).map((s) => ({ id: idOf(s), kind: s.ckKind, state: stateOf(s), slot: s.ck.home, touched: s.ckTouched || 0 }));
+  const aspectOf = (s) => (s.phone?.aspect > 0 ? s.phone.aspect : s.ckNatH > 0 ? s.ckNatW / s.ckNatH : 0);
+
+  /** Finds it a place: its slot (docking others to make room when the player asked for it), a tag, or the strip. */
+  function place(s, { force = false, fresh = false } = {}) {
+    if (s.ckKind === 'timed' && opts.headsUp) { s.ck.home = null; s.ck.docked = false; tagIndex(s); return true; }
+    const others = onScreen().filter((i) => i.id !== idOf(s));
+    const r = admit(others, { id: idOf(s), kind: s.ckKind, aspect: aspectOf(s) }, { rects: lay.rects, force, limit: LIMIT });
+    for (const id of r.dock || []) { const o = byId(id); if (o) dockIt(o, { quiet: true }); }
+    if (r.strip) {
+      s.ck.home = null; s.ck.docked = true;
+      if (fresh) dock?.markNew?.(s);
+      return false;
+    }
+    s.ck.home = r.slot; s.ck.docked = false;
+    if (fresh) s.ckNew = true;
+    return true;
+  }
+  function tagIndex(s) {
+    if (Number.isInteger(s.ckTag)) return s.ckTag;
+    const used = new Set([...list].filter((o) => o !== s && Number.isInteger(o.ckTag) && !o.ck.docked).map((o) => o.ckTag));
+    let i = 0; while (used.has(i)) i++;
+    s.ckTag = i; return i;
+  }
+
+  /* ---- painting one object ---- */
+  function ensureTag(s) {
+    if (!s.ckTagEl) {
+      const t = doc.createElement('button'); t.type = 'button'; t.className = 'ck-tag'; t.setAttribute('data-ck-grip', '');
+      t.setAttribute('aria-label', s.title || 'Toy');
+      t.innerHTML = ringSvg + '<span class="ck-ico"></span>';
+      t.addEventListener('click', (ev) => { if (ev.defaultPrevented) return; tapTag(s); });
+      s.root.appendChild(t); s.ckTagEl = t;
+    }
+    // the item's clip art, from its pill (ui/context.js puts it there just after the dock adds the object)
+    if (!s.ckIcon) {
+      const ic = s.chip?.querySelector('.dk-i > *'), box = s.ckTagEl.querySelector('.ck-ico');
+      if (ic) { box.replaceChildren(ic.cloneNode(true)); s.ckIcon = true; }
+      else box.textContent = s.chip?.querySelector('.dk-i')?.textContent || '';
+    }
+    return s.ckTagEl;
+  }
+  function ensureGlass(s) {
+    if (s.ckGlass) return;
+    const g = doc.createElement('div'); g.className = 'ck-glass'; g.setAttribute('aria-hidden', 'true');
+    const px = Number(blur) || 0;
+    const f = px > 0 ? `blur(${px}px) saturate(1.1)` : 'none';
+    g.style.backdropFilter = f; g.style.webkitBackdropFilter = f;
+    const x = doc.createElement('button'); x.type = 'button'; x.className = 'ck-x';
+    x.setAttribute('aria-label', s.ckKind === 'skill' ? COCKPIT_COPY.shrink : COCKPIT_COPY.fold);
+    x.innerHTML = X_SVG;
+    x.addEventListener('click', (ev) => { ev.stopPropagation(); if (s.ckKind === 'skill') shrink(s); else fold(s); });
+    s.root.prepend(g); s.root.appendChild(x); s.ckGlass = g; s.ckX = x;
+  }
+  function dropGlass(s) { s.ckGlass?.remove(); s.ckX?.remove(); s.ckGlass = null; s.ckX = null; }
+  /** How tall the body draws at zoom 1, children hanging below it included. */
+  function natural(s) {
+    const z = parseFloat(s.body.style.zoom) || 1;
+    const a = s.body.getBoundingClientRect();
+    let bottom = a.bottom, right = a.right;
+    for (const c of s.body.children) { const r = c.getBoundingClientRect(); if (r.height) { bottom = Math.max(bottom, r.bottom); right = Math.max(right, r.right); } }
+    return { w: Math.max(0, (right - a.left) / z), h: Math.max(0, (bottom - a.top) / z) };
+  }
+  const posKey = (st) => (st === 'small' ? 'prop' : st);
+  function paint(s) {
+    if (!managed(s)) return;
+    const st = stateOf(s);
+    const r = s.root;
+    r.dataset.phoneKind = s.ckKind;
+    r.dataset.phoneState = st;
+    s.chip?.classList.toggle('on', st !== 'docked');
+    s.chip?.setAttribute('aria-pressed', String(st !== 'docked'));
+    const hidden = st === 'docked';
+    if (s.min !== hidden) { s.min = hidden; r.classList.toggle('min', hidden); }
+    r.classList.toggle('open', !hidden);
+    r.setAttribute('aria-hidden', String(hidden));
+    const folded = st === 'tag';
+    // docked or folded to its tag, the toy draws nothing: it hears onMin(true) as it would minimized on a desktop
+    if (!!s.ckOff !== (hidden || folded)) { s.ckOff = hidden || folded; dock?.hide?.(s, s.ckOff); }
+    if (hidden) { dropGlass(s); return; }
+    if (folded) {
+      dropGlass(s);
+      const t = ensureTag(s); t.hidden = false;
+      const home = tagHome(tagIndex(s), lay);
+      put(s, st, home.x, home.y, TAG, TAG);
+      r.style.width = TAG + 'px'; r.style.height = TAG + 'px';
+      return;
+    }
+    if (s.ckTagEl) s.ckTagEl.hidden = true;
+    r.style.height = '';
+    const natW = s.defaultW || 220;
+    s.body.style.width = natW + 'px';
+    const nat = natural(s);
+    const natH = s.phone?.aspect > 0 ? natW / s.phone.aspect : nat.h;
+    s.ckNatW = natW; s.ckNatH = natH;
+    let box;
+    if (st === 'open' || st === 'grown') {
+      ensureGlass(s);
+      const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
+      const room = { x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 24), h: Math.min(g.h * lay.sy, lay.rects.strip.y - lay.rects.ban2.y - 24) };
+      const f = fitWhole(room, natW, natH);
+      // it grows from where it rested: its tag, its slot
+      const from = s.ckFrom || { x: win.innerWidth / 2, y: lay.rects.pop.y };
+      box = { ...f, x: from.x - f.w / 2, y: from.y - f.h / 2 };
+      const top = lay.rects.ban2.y + 12, bottom = (st === 'open' ? lay.rects.main.y : lay.rects.strip.y) - 12;
+      [box.x, box.y] = clampBox(box.x, box.y, f.w, f.h, { W: win.innerWidth, top, bottom: Math.max(top + f.h, bottom) });
+      r.style.zIndex = '2147480000';
+    } else {
+      dropGlass(s);
+      const rect = lay.rects[s.ck.home];
+      if (!rect) { place(s); paint(s); return; }
+      const minW = s.phone?.minW > 0 ? s.phone.minW * lay.sx : 0;
+      box = fitWhole(rect, natW, natH, { minW });
+      r.style.zIndex = String(s.z || 1);
+    }
+    s.scale = box.k;
+    s.body.style.zoom = String(box.k);
+    r.style.width = Math.round(natW * box.k) + 'px';
+    put(s, st, box.x, box.y, box.w, box.h);
+  }
+  /** Where it stands: being dragged, where the player left it (reference px, per state), or its home. */
+  function put(s, st, x, y, w, h) {
+    const k = posKey(st);
+    let at = [x, y];
+    if (s.gesture?.held && s.gesture.kind === 'object') at = [s.x, s.y];
+    else if (s.ck.pos?.[k]) at = fromRef(s.ck.pos[k], lay);
+    const [cx, cy] = clampBox(at[0], at[1], w || TAG, h || TAG, { W: win.innerWidth, top: 0, bottom: lay.rects.strip.y });
+    s.x = cx; s.y = cy;
+    s.root.style.left = cx + 'px'; s.root.style.top = cy + 'px';
+    s.root.style.maxHeight = '';
+  }
+
+  /* ---- what the player does ---- */
+  function dockIt(s, { quiet = false } = {}) {
+    if (s.ckOpen) fold(s, { quiet: true });
+    if (s.ckGrown) shrink(s, { quiet: true });
+    queue.forget(idOf(s));
+    s.ck.docked = true; s.ck.home = null; s.ckNew = false; dropNew(s);
+    if (Number.isInteger(s.ckTag)) s.ckTag = null;
+    paint(s); dock?.save?.(s);
+    if (!quiet) relayoutPassives();
+  }
+  function bringOut(s, { force = true } = {}) {
+    touch(s); s.ckUserDocked = false;
+    s.ck.docked = false;
+    place(s, { force });
+    paint(s); dock?.save?.(s);
+  }
+  /** A pill: tap to dock, tap again to bring it out. A pill with a ready timed toy brings it out opened. */
+  function chipClick(s) {
+    if (s.ck.docked) {
+      bringOut(s);
+      if (s.ckKind === 'timed' && opts.headsUp && safe(() => s.phone?.ready?.())) { s.ckReady = true; tapTag(s); }
+    } else { s.ckUserDocked = true; dockIt(s); }
+  }
+  function tapTag(s) {
+    if (stateOf(s) !== 'tag') return;
+    touch(s);
+    if (queue.request(idOf(s), now())) openToy(s);
+  }
+  function openToy(s) {
+    if (openS && openS !== s) { if (openS.ckKind === 'skill') shrink(openS, { quiet: true }); else fold(openS, { quiet: true }); }
+    const t = s.root.getBoundingClientRect();
+    s.ckFrom = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
+    s.ckOpen = true; openS = s; touch(s);
+    try { s.ckUnplayed = s.phone?.onPlayed?.(() => win.setTimeout(() => { if (s.ckOpen) fold(s); }, 600)) || null; } catch { s.ckUnplayed = null; }
+    root.setAttribute('data-ck-open', '');
+    paint(s);
+  }
+  function fold(s, { quiet = false } = {}) {
+    if (!s.ckOpen) return;
+    s.ckOpen = false;
+    try { s.ckUnplayed?.(); } catch { /* gone */ }
+    s.ckUnplayed = null;
+    queue.close(idOf(s), now());
+    if (safe(() => s.phone?.ready?.()) !== true) { s.ckReady = false; s.ckTagEl?.classList.remove('ready'); }
+    if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
+    if (!quiet || !s.ck.docked) paint(s);
+  }
+  function grow(s) {
+    if (s.ckGrown) return;
+    if (openS && openS !== s) { if (openS.ckKind === 'skill') shrink(openS, { quiet: true }); else fold(openS, { quiet: true }); }
+    const t = s.root.getBoundingClientRect();
+    s.ckFrom = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
+    s.ckGrown = true; openS = s; touch(s);
+    root.setAttribute('data-ck-open', '');
+    paint(s);
+  }
+  function shrink(s, { quiet = false } = {}) {
+    if (!s.ckGrown) return;
+    s.ckGrown = false;
+    if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
+    if (!quiet) paint(s);
+  }
+  function dropNew(s) { s.ckNewEl?.remove(); s.ckNewEl = null; }
+  function paintNew(s) {
+    if (s.ckNew && !s.ck.docked) {
+      if (!s.ckNewEl) { s.ckNewEl = doc.createElement('span'); s.ckNewEl.className = 'ck-new'; s.ckNewEl.setAttribute('aria-hidden', 'true'); }
+      if (s.ckNewEl.parentElement !== s.root) s.root.appendChild(s.ckNewEl);
+    } else dropNew(s);
+  }
+  /** A passive thing docked to make room comes back when a slot frees. */
+  function relayoutPassives() {
+    for (const s of list) {
+      if (!managed(s) || !s.ck.docked || s.ckKind !== 'passive' || s.ckUserDocked) continue;
+      if (place(s)) paint(s); else s.ck.docked = true;
+    }
+  }
+  function tidy() {
+    for (const s of list) { if (!managed(s)) continue; s.ck.pos = {}; if (!s.ck.docked) paint(s); dock?.save?.(s); }
+  }
+  /** Heads Up or the mode changed: timed toys fold to tags or stand as whole props. */
+  function applyPrefs() {
+    if (opts.mode === 'manual') queue.clear();
+    for (const s of list) {
+      if (!managed(s) || s.ckKind !== 'timed' || s.ck.docked) continue;
+      if (s.ckOpen) fold(s, { quiet: true });
+      s.ckTag = null; place(s); paint(s); dock?.save?.(s);
+    }
+  }
+  function setPrefs(next) {
+    opts = cockpitPrefs({ ...opts, ...next });
+    try { prefs?.write?.(opts); } catch { /* saved next time */ }
+    applyPrefs(); paintOptions();
+  }
+
+  /* ---- the tick: rings, ready, the queue, banners, the busy background ---- */
+  let lastSlow = 0;
+  function tick() {
+    const t = now();
+    for (const s of list) {
+      if (!managed(s) || s.ckKind !== 'timed') continue;
+      const ready = safe(() => s.phone?.ready?.()) === true;
+      const st = stateOf(s);
+      if (ready !== !!s.ckReady) {
+        s.ckReady = ready;
+        if (ready && st === 'tag') queue.ready(idOf(s), opts.mode === 'auto');
+        if (!ready) queue.forget(idOf(s));
+      }
+      if (st === 'tag' && s.ckTagEl) {
+        s.ckTagEl.classList.toggle('ready', ready);
+        const p = ready ? 1 : Math.max(0, Math.min(1, Number(safe(() => s.phone?.progress?.())) || 0));
+        const arc = s.ckTagEl.querySelector('.ck-arc');
+        const d = `${(RING * p).toFixed(1)} 170`;
+        if (arc && arc.getAttribute('stroke-dasharray') !== d) arc.setAttribute('stroke-dasharray', d);
+      }
+      s.chip?.classList.toggle('ck-ready', st === 'docked' && ready);
+    }
+    const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS; } });
+    if (closed) { const s = byId(closed); if (s) fold(s); }
+    if (opened) { const s = byId(opened); if (s && !openS) openToy(s); else queue.close(opened, t); }
+    if (t - lastSlow >= 1000) { lastSlow = t; slow(); }
+  }
+  function slow() {
+    placeBanners();
+    if (measure()) for (const s of list) paint(s);
+    busyBackground();
+    shopBtn.setAttribute('aria-expanded', String(shell?.open === 'shop'));
+  }
+  /* two banner spots at most: the first at the bottom, a second at the top; the rest wait hidden (their own code runs) */
+  function placeBanners() {
+    const host = $('l-banner');
+    if (!host) return;
+    const shown = [...host.children].filter((el) => !el.hidden && el.style.display !== 'none' && el.childElementCount > 0);
+    const n = Math.min(2, shown.length);
+    if ((n >= 2) !== (banners >= 2)) { banners = n; if (measure()) for (const s of list) paint(s); }
+    banners = n;
+    shown.forEach((el, i) => {
+      if (i >= 2) { el.setAttribute('data-ck-ban-wait', ''); el.removeAttribute('data-ck-ban'); return; }
+      el.removeAttribute('data-ck-ban-wait');
+      el.setAttribute('data-ck-ban', String(i + 1));
+      const spot = lay.rects[i === 0 ? 'ban1' : 'ban2'];
+      el.style.setProperty('transform', 'none', 'important');
+      const w = Math.max(el.offsetWidth, el.scrollWidth || 0) || spot.w, h = Math.max(el.offsetHeight, el.scrollHeight || 0) || spot.h;
+      const k = Math.min(1.4, spot.w / w, spot.h / h);
+      const x = Math.round(spot.x + (spot.w - w * k) / 2), y = Math.round(spot.y + (spot.h - h * k) / 2);
+      el.style.setProperty('transform', `translate(${x}px, ${y}px) scale(${k.toFixed(3)})`, 'important');
+    });
+    for (const el of host.children) if (!shown.includes(el)) { el.removeAttribute('data-ck-ban'); el.removeAttribute('data-ck-ban-wait'); }
+  }
+  /* a spiral, a tunnel or a wall of pictures behind the cockpit: a soft dark scrim and a dark edge on what stands on it */
+  function busyBackground() {
+    const W = win.innerWidth, H = win.innerHeight;
+    let busy = false;
+    for (const id of ['l-back', 'l-wash', 'l-screens']) {
+      const l = $(id); if (!l) continue;
+      for (const el of l.querySelectorAll('canvas, video, img, .wall, [class*=wall]')) {
+        const r = el.getBoundingClientRect();
+        if (r.width * r.height > W * H * 0.4) { const cs = win.getComputedStyle(el); if (cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.15) { busy = true; break; } }
+      }
+      if (busy) break;
+    }
+    body.classList.toggle('ck-busy', busy);
+    scrim.hidden = !busy;
+  }
+  const tickId = win.setInterval(tick, 250);
+  win.addEventListener('resize', () => { if (measure()) for (const s of list) paint(s); });
+
+  /* ---- Options: Heads Up and how a ready tag opens ---- */
+  let optRow = null;
+  function paintOptions() {
+    if (!optRow) return;
+    optRow.querySelector('input').checked = opts.headsUp;
+    for (const b of optRow.querySelectorAll('[data-ck-mode]')) { b.setAttribute('aria-pressed', String(b.dataset.ckMode === opts.mode)); b.disabled = !opts.headsUp; }
+  }
+  function mountOptions() {
+    const o = $('options'); if (!o || $('ck-options')) return;
+    optRow = doc.createElement('div'); optRow.id = 'ck-options'; optRow.className = 'ck-opt';
+    optRow.innerHTML = `<label class="check"><input type="checkbox"> ${COCKPIT_COPY.headsUp}</label><small>${COCKPIT_COPY.headsUpLine}</small>`
+      + `<div class="ck-seg" role="group" aria-label="${COCKPIT_COPY.when}"><button type="button" data-ck-mode="auto">${COCKPIT_COPY.auto}</button><button type="button" data-ck-mode="manual">${COCKPIT_COPY.manual}</button></div>`;
+    optRow.querySelector('input').addEventListener('change', (ev) => setPrefs({ headsUp: ev.target.checked }));
+    for (const b of optRow.querySelectorAll('[data-ck-mode]')) b.addEventListener('click', () => setPrefs({ mode: b.dataset.ckMode }));
+    o.insertBefore(optRow, o.querySelector('.card-buttons') || null);
+    paintOptions();
+  }
+
+  return {
+    on: true,
+    pillHost: pills,
+    get layout() { return lay; },
+    get prefs() { return { ...opts }; },
+    setPrefs,
+    /** ui/dock.js hands over its hooks. */
+    attach(hooks) { dock = hooks; },
+    /** A new dock object. saved = its saved phone state ({ docked, home, pos }); fresh = bought just now. */
+    register(s, { saved = null, fresh = false } = {}) {
+      s.ckKind = kindOf(s.phone);
+      s.ck = { docked: false, home: null, pos: {}, ...(saved && typeof saved === 'object' ? { docked: !!saved.docked, home: saved.home || null, pos: saved.pos && typeof saved.pos === 'object' ? saved.pos : {} } : {}) };
+      list.add(s);
+      if (!managed(s)) return;
+      s.root.addEventListener('click', (ev) => {
+        // a tap on a resting skill toy grows it (its own controls wait until it is grown)
+        if (stateOf(s) !== 'small' || s.suppressClick) return;
+        ev.preventDefault(); ev.stopPropagation(); grow(s);
+      }, true);
+      if (saved && typeof saved === 'object') {
+        if (s.ck.docked) { paint(s); return; }
+        const clash = s.ck.home && onScreen().some((i) => i.id !== idOf(s) && i.slot === s.ck.home);
+        if (!s.ck.home || clash || (s.ckKind === 'timed' && opts.headsUp)) place(s);
+      } else if (s.phone?.startDocked) s.ck.docked = true;
+      else place(s, { fresh });
+      paint(s); paintNew(s);
+    },
+    unregister(s) {
+      if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
+      queue.forget(idOf(s)); list.delete(s);
+      relayoutPassives();
+    },
+    paint(s) { paint(s); paintNew(s); },
+    /** Saved with the phone layout: whether it waits in the strip, its home slot, where the player put it. */
+    saved: (s) => (s.ck ? { docked: !!s.ck.docked, home: s.ck.home || null, pos: s.ck.pos || {} } : null),
+    canDrag: (s) => managed(s) && !!s.ck && !s.ck.docked,
+    /** A press on it: least recently touched docks first; NEW goes; an opened toy stays open while touched. */
+    touched(s) { if (!s.ck) return; touch(s); queue.touch(idOf(s), now()); if (s.ckNew) { s.ckNew = false; dropNew(s); } },
+    /** A drag ended: remember where, per state, in reference px. */
+    moved(s) { if (!s.ck) return; const st = stateOf(s); s.ck.pos = { ...s.ck.pos, [posKey(st)]: toRef([s.x, s.y], lay) }; },
+    chipClick,
+    setVisible(s, on) { if (on) { if (s.ck.docked) bringOut(s, { force: false }); } else if (!s.ck.docked) { s.ckUserDocked = false; dockIt(s); } },
+    /** The page steps at full rate while a toy is opened or grown (ui/app.js), and the budget seats it first. */
+    get toyOpen() { return !!openS; },
+    get openRoot() { return openS?.root || null; },
+    /** The popup spot for the pile (ui/pile.js), and where an item of w x h sits in it. */
+    popupRect: () => lay.rects.pop,
+    popupPlace: (w, h) => popupPlace(lay.rects.pop, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }),
+    /** EMI sits small at the popup spot's lower left corner. */
+    emiAt: () => ({ x: lay.rects.pop.x - 6, y: lay.rects.pop.y + lay.rects.pop.h - 40 }),
+    mountOptions,
+    tidy,
+    /** Dev and proof only: give the objects of one owner a descriptor (lane B adds the real ones). */
+    describe(owner, phone) {
+      for (const s of list) if (managed(s) && s.root.dataset.fzOwner === owner) {
+        if (s.ckOpen) fold(s, { quiet: true });
+        s.phone = phone || null; s.ckKind = kindOf(s.phone); s.ckTag = null; s.ckReady = false;
+        if (!s.ck.docked) place(s, { force: true });
+        paint(s);
+      }
+    },
+    get stats() {
+      const items = onScreen();
+      return { onScreen: items.length, interactive: items.filter((i) => counts(i.kind, i.state)).length, tags: items.filter((i) => i.state === 'tag').length,
+        docked: [...list].filter((s) => managed(s) && s.ck.docked).length, open: openS ? (openS.root.dataset.fzOwner || openS.title) : null, line: queue.line.length, prefs: { ...opts } };
+    },
+    stop() { win.clearInterval(tickId); },
+  };
+}
