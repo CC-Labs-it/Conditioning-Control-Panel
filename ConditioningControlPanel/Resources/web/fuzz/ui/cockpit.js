@@ -264,9 +264,17 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (s.ckTagEl) s.ckTagEl.hidden = true;
     r.style.height = '';
     const natW = s.defaultW || 220;
-    s.body.style.width = natW + 'px';
-    const nat = natural(s);
-    const natH = s.phone?.aspect > 0 ? natW / s.phone.aspect : nat.h;
+    const selfFit = s.phone?.aspect > 0;
+    let natH;
+    if (selfFit) {
+      // the toy fits itself inside the width the dock gives its root: no dock zoom, no desktop width on the body
+      if (s.body.style.zoom) s.body.style.zoom = '';
+      s.body.style.width = '100%';
+      natH = natW / s.phone.aspect;
+    } else {
+      s.body.style.width = natW + 'px';
+      natH = natural(s).h;
+    }
     s.ckNatW = natW; s.ckNatH = natH;
     let box;
     if (st === 'open' || st === 'grown') {
@@ -292,7 +300,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       r.style.zIndex = String(s.z || 1);
     }
     s.scale = box.k;
-    s.body.style.zoom = String(box.k);
+    if (!selfFit) s.body.style.zoom = String(box.k);
     r.style.width = Math.round(natW * box.k) + 'px';
     put(s, st, box.x, box.y, box.w, box.h);
   }
@@ -341,7 +349,13 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const t = s.root.getBoundingClientRect();
     s.ckFrom = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
     s.ckOpen = true; openS = s; touch(s);
-    try { s.ckUnplayed = s.phone?.onPlayed?.(() => win.setTimeout(() => { if (s.ckOpen) fold(s); }, 600)) || null; } catch { s.ckUnplayed = null; }
+    try {
+      s.ckUnplayed = s.phone?.onPlayed?.(() => win.setTimeout(() => {
+        if (!s.ckOpen) return;
+        if (safe(() => s.phone?.ready?.()) === true) { touch(s); queue.touch(idOf(s), now()); return; }
+        fold(s);
+      }, 600)) || null;
+    } catch { s.ckUnplayed = null; }
     root.setAttribute('data-ck-open', '');
     paint(s);
   }
@@ -518,11 +532,16 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       s.ck = { docked: false, home: null, pos: {}, ...(saved && typeof saved === 'object' ? { docked: !!saved.docked, home: saved.home || null, pos: saved.pos && typeof saved.pos === 'object' ? saved.pos : {} } : {}) };
       list.add(s);
       if (!managed(s)) return;
-      s.root.addEventListener('click', (ev) => {
-        // a tap on a resting skill toy grows it (its own controls wait until it is grown)
-        if (stateOf(s) !== 'small' || s.suppressClick) return;
-        ev.preventDefault(); ev.stopPropagation(); grow(s);
+      // a tap on a resting skill toy grows it (its own controls wait until it is grown). The dock cancels touchstart on
+      // a surface it can move, so no click follows a tap there: the release itself grows it, and the click after it is eaten.
+      s.root.addEventListener('pointerup', (ev) => {
+        if (stateOf(s) !== 'small' || s.gesture?.held || s.gesture?.moved || ev.target.closest?.('.ck-x')) return;
+        s.ckGrewAt = now(); grow(s);
       }, true);
+      s.root.addEventListener('click', (ev) => {
+        if (stateOf(s) === 'small' || now() - (s.ckGrewAt || -1e9) < 450) { ev.preventDefault(); ev.stopPropagation(); }
+      }, true);
+      s.root.addEventListener('fz-phone-grow', () => { if (stateOf(s) === 'small') grow(s); });
       if (saved && typeof saved === 'object') {
         if (s.ck.docked) { paint(s); return; }
         const clash = s.ck.home && onScreen().some((i) => i.id !== idOf(s) && i.slot === s.ck.home);

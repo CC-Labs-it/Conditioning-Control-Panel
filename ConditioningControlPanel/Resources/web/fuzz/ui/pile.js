@@ -122,7 +122,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
   const items = new Map();      // element -> item
   const sources = PILE_SOURCES.filter((s) => !skip.includes(s.sel));
   const selector = sources.map((s) => s.sel).join(',');
-  const sourceOf = (el) => sources.find((s) => el.matches?.(s.sel));
+  const sourceOf = (el) => (el.closest?.('[data-phone-kind]') ? undefined : sources.find((s) => el.matches?.(s.sel)));
   const ready = (it) => it.el.isConnected && (!it.src.ready || it.src.ready(it.el));
   let placed = null, placedAt = 0, rect = { x: 12, y: 300, w: 300, h: 300 };
   const stats = { arrived: 0, gone: 0, opened: 0, peak: 0 };
