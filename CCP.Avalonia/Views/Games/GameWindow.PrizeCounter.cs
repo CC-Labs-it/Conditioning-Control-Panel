@@ -33,7 +33,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Func<string, bool> CounterWearDesk { get; set; } = Windows.EmiDesk.EmiDeskWindow.WearDeskFromCounter;
         internal static Func<string, bool> CounterWearProfile { get; set; } = id => Windows.MainShellWindow.Current?.WearProfileItemFromCounter(id) == true;
         internal static Func<string, bool>? CounterOpenRainWardrobe { get; set; }
-        /// <summary>WPF WornItem: the kart a Wear closed the counter for (CloseWear); cleared on launch or non-wear close.</summary>
+        /// <summary>WPF WornItem: the kart a Wear closed the counter for (CloseWear); cleared at every launch and Wear.</summary>
         internal static string? CounterWornItem { get; private set; }
         /// <summary>WPF RequestSignIn: the panel's account sign-in over the counter.</summary>
         internal static Func<Window?, Task> CounterSignIn { get; set; } = owner =>
@@ -136,7 +136,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _counterOnClosed.Clear();
                 _counterDisposing = false;
             }
-            if (finalReason != PrizeCounterRules.CloseWear) CounterWornItem = null;
             PrizeCounterRules.NotifyOpeners(openers, finalReason);
         }
 
