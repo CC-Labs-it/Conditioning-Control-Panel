@@ -19,6 +19,7 @@ using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaster;
@@ -134,6 +135,8 @@ public sealed class ChasterHoverAndClockFxTests
         tab.PaintHeroClock(); Assert.Equal("9", lead.Text);
         clock.Step(0.5); Assert.Equal("12", lead.Text);
         Assert.DoesNotContain(BeatLoop.Running, b => ReferenceEquals(b.Owner, heroClock));
+        tab.OnTabShown(); clock.Step(0.2); Assert.NotEqual("12", lead.Text);
+        PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null); Assert.Equal("12", lead.Text);
         tab.OnTabShown(); clock.Step(0.2); Assert.NotEqual("12", lead.Text);
         tab.IsVisible = false; Settle(); Assert.Equal("12", lead.Text);
         Assert.DoesNotContain(BeatLoop.Running, b => ReferenceEquals(b.Owner, heroClock));
