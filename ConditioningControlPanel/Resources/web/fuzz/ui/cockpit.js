@@ -109,7 +109,8 @@ body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
 html body.phone-cockpit #l-meters { zoom: .86; }
 html body.phone-cockpit #counter { margin-top: 0 !important; }   /* the ticker's room above it is gone on the phone: the counter sits under the controls, as the mockup has it */
 html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !important; overflow: hidden !important; }
-html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pan-y; }   /* round four: no page pinch zoom on the phone */
+html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pan-y; }
+html[data-ck-open][data-ck-card-big] [data-pile-on] { visibility: hidden !important; }   /* round four: a pinched-open toy over a big pile card */   /* round four: no page pinch zoom on the phone */
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
 #ck-scrim[hidden] { display: none; }
 body.phone-cockpit.ck-busy .ck-tag { box-shadow: 0 0 0 1.5px #4d4688, 0 0 0 3px #000a, 0 3px 6px #000c; }
@@ -498,9 +499,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (!quiet || !s.ck.docked) paint(s);
   }
   /** Round four: an alive or passive object (or a timed one standing as a prop) pinched open, on the glass, one at a time. */
-  function bigIt(s) {
+  function bigIt(s, { asked = false } = {}) {
     if (s.ckBig) return true;
-    if (cardBig) return false;
+    if (cardBig && !asked) return false;
     if (openS && openS !== s) closeOpen(openS);
     s.ckFrom = null; s.ckBig = true; openS = s; touch(s);
     root.setAttribute('data-ck-open', '');
@@ -742,8 +743,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (decision === 'expand') {
       touch(s);
       if (s.ckKind === 'skill') { grow(s); changed = !!s.ckGrown; }
-      else if (s.ckKind === 'timed' && stateOf(s) === 'tag') { if (!cardBig) { openToy(s); changed = true; } }
-      else changed = bigIt(s);
+      // a pinch is the player asking: it opens even over a big pile card, which waits hidden under the glass until it folds
+      else if (s.ckKind === 'timed' && stateOf(s) === 'tag') { openToy(s); changed = true; }
+      else changed = bigIt(s, { asked: true });
     } else if (decision === 'close') { closeOpen(s, false); changed = true; }
     if (lastPinch) lastPinch.landed = changed ? stateOf(s) : 'back';
     if (changed && !s.ckPinchHold) return;
@@ -861,14 +863,14 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
      *  shows whole and centred where an opened toy would stand, and no toy opens while it is up. */
     popupPlace: (w, h) => {
       const spot = lay.rects.pop, k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
-      if (k >= 0.75) { cardBig = false; return popupPlace(spot, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }); }
-      cardBig = true;
+      if (k >= 0.75) { cardBig = false; root.removeAttribute('data-ck-card-big'); return popupPlace(spot, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }); }
+      cardBig = true; root.setAttribute('data-ck-card-big', '');
       const top = lay.rects.ban2.y + 14, bottom = lay.rects.main.y - 14;
       const kk = Math.min(1, (win.innerWidth - 32) / Math.max(1, w), (bottom - top) / Math.max(1, h));
       return { k: kk, x: Math.round((win.innerWidth - w * kk) / 2), y: Math.round(top + Math.max(0, (bottom - top - h * kk) / 2)), big: true };
     },
     /** The pile cleared its card (or showed a small one): toys may open again. */
-    popupGone: () => { cardBig = false; },
+    popupGone: () => { cardBig = false; root.removeAttribute('data-ck-card-big'); },
     emiAt,
     /** EMI's side of the cockpit (ui/unlocks/extras/emi.js): her size and home, her saved spot in reference px under a
      *  phone-only key, the floor above the strip, and Tidy. */
