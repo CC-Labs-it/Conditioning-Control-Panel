@@ -795,12 +795,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
         internal static void ClearIfOtherAccount(string? newId)
         {
-            var previousId = CoreSettings.Current.UnifiedId;
+            // WPF MainWindow.Login.cs:91: an expired session nulls the stored id; the launch snapshot still names the old account.
+            var previousId = CoreSettings.Current.UnifiedId ?? CoreAccount.UnifiedUserId ?? AccountSeed.StartupUnifiedId;
             if (!string.IsNullOrEmpty(previousId) && !string.IsNullOrEmpty(newId) && previousId != newId)
             {
                 ProgressionClear.Apply(CoreSettings.Current, clearMigration: true);
                 App.Achievements?.Reset();
                 AccountSeed.Sync?.Reset();
+                LoginStreakHead.ClearProfile(); // the old account's cached cloud streak never reaches the new one
                 // WPF MainWindow.Login.cs:139-141 (restack b164, #3916): the quest file belongs to the previous
                 // account, so the new account's profile load wipes it and generates fresh ones afterwards
                 // (AccountSeed.ClaimLocalQuests), one path for every sign-in route.

@@ -174,4 +174,23 @@ public sealed partial class AccountSeedTests
         }
         finally { AvApp.Quests = oldQuests; quests.Dispose(); Directory.Delete(dir, true); }
     });
+
+    // WPF App.xaml.cs:844,2066-2075 and MainWindow.Login.cs:91,110-113: an expired session clears the stored id, the
+    // launch snapshot still tells the old account from the new one, so A's progression goes and A's own re-login keeps it.
+    [Theory]
+    [InlineData("b", 1)]
+    [InlineData("a", 30)]
+    public void ExpiredSessionSwitchWipesOnlyAnotherAccount(string newId, int level) => WithFreshInstall(() =>
+    {
+        var s = CoreSettings.Current;
+        (s.UnifiedId, s.AuthToken) = ("a", "tok");
+        AccountSeed.RestoreSession();
+        (s.UnifiedId, s.AuthToken, CoreAccount.UnifiedUserId) = (null, null, null); // V2AuthService Cleared outcome
+        s.PlayerLevel = 30;
+        var generation = LoginStreakHead.ProfileGeneration;
+        ConditioningControlPanel.Avalonia.Views.Dialogs.LoginDialog.ClearIfOtherAccount(newId);
+        Assert.Equal(level, s.PlayerLevel);
+        Assert.Equal(level == 1 ? generation + 1 : generation, LoginStreakHead.ProfileGeneration);
+        return Task.CompletedTask;
+    });
 }

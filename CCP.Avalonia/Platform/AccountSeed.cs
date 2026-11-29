@@ -46,6 +46,7 @@ internal static class AccountSeed
     internal static bool Seed(Func<string, ProviderSubscription>? make = null, Func<ProviderSubscription, DiscordAccount>? makeDiscord = null,
         IntakePassService? intakePass = null)
     {
+        StartupUnifiedId = null;
         PrizeOwnership.Seed();
         make ??= prefix => new ProviderSubscription(prefix);
         makeDiscord ??= peer => new DiscordAccount(() => peer);
@@ -147,6 +148,10 @@ internal static class AccountSeed
     /// <summary>WPF App.ReauthenticateAfterMergedSwapAsync: mint a fresh token from an existing provider.</summary>
     internal static Task<bool> ReauthenticateAfterMergedSwapAsync() => MergedAccountRecoveryHead.ReauthenticateAsync();
 
+    /// <summary>WPF App.xaml.cs:844: the stored unified id at launch, kept after an expired session clears it, so a
+    /// later sign-in to a different account still wipes the old account's local progression (LoginDialog.ClearIfOtherAccount).</summary>
+    internal static string? StartupUnifiedId { get; private set; }
+
     /// <summary>WPF App.xaml.cs:2267 restore: the unified id persisted from the previous session. Unlike WPF,
     /// only when something can still prove it (an auth token, or a signed-in provider): with no Secret Service
     /// the token is gone after a restart, so the identity is not restored except for a pending merged swap.</summary>
@@ -154,6 +159,7 @@ internal static class AccountSeed
     {
         var id = CoreSettings.Current.UnifiedId;
         if (string.IsNullOrEmpty(id)) return;
+        StartupUnifiedId = id; // WPF App.xaml.cs:2073, taken before session validation can clear the stored id
         if (!CoreSettings.Current.MergedSignInPending && string.IsNullOrEmpty(CoreSettings.Current.AuthToken)
             && Patreon?.IsAuthenticated != true && Discord?.IsAuthenticated != true && SubscribeStar?.IsAuthenticated != true)
         {
