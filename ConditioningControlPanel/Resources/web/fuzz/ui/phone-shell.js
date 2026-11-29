@@ -58,10 +58,24 @@ export function stripCell(i, { W, top, gap = 8, side = 12, n = STRIP_MAX }) {
   const w = (W - side * 2 - gap * (n - 1)) / n;
   return { x: Math.round(side + i * (w + gap)), y: Math.round(top), w: Math.floor(w) };
 }
-export function sheetSpot(defaultW, { W, H, body, reserve, side = 12, grow = 1.6 }) {
-  const w = Math.max(96, Math.min(W - side * 2, defaultW * grow));
-  return { x: Math.round((W - w) / 2), y: Math.round(body), w: Math.round(w), scale: w / defaultW, maxH: Math.max(80, Math.round(H - reserve - body - 8)) };
+/** An object open in the sheet is shown WHOLE (step 2, owner 2026-11-29: "we shouldnt water down games"): its natural
+ *  size defaultW x natH is scaled to fit the sheet body, never cropped, grown up to `grow`, centred. natH 0 = not known
+ *  yet: fit the width only. */
+export function sheetSpot(defaultW, { W, H, body, reserve, side = 12, grow = 1.6, natH = 0 }) {
+  const availW = Math.max(96, W - side * 2), availH = Math.max(80, Math.round(H - reserve - body - 8));
+  const k = Math.max(0.2, Math.min(grow, availW / defaultW, natH > 0 ? availH / natH : grow));
+  const w = defaultW * k, h = natH > 0 ? natH * k : 0;
+  return { x: Math.round((W - w) / 2), y: Math.round(body + (h ? Math.max(0, (availH - h) / 2) : 0)), w: Math.round(w), scale: k, maxH: natH > 0 ? 0 : availH, fits: !natH || h <= availH + 1 };
 }
+/** The pile's slot: under the picture strip (or the HUD strip), above the button zone, never over it. */
+export function slotRect({ W, H, top, reserve, side = 12, gap = 8 }) {
+  const y = Math.round(top + gap), bottom = Math.round(H - reserve - gap);
+  return { x: side, y, w: W - side * 2, h: Math.max(60, bottom - y) };
+}
+/** The main button's scale on the phone: obviously the thing to tap, at least about minW x minH, never smaller. */
+export const buttonScale = (w, h, minW = 230, minH = 84) => (w > 0 && h > 0 ? Math.round(Math.min(2.2, Math.max(1, Math.min(minW / w, minH / h))) * 100) / 100 : 1);
+/** The meters the HUD strip keeps on the main screen (what the player acts on during play); the rest go to the Shop sheet. */
+export const HUD_KEEP = Object.freeze(['fpsv', 'levels']);
 /** The counter's type scale so the whole line fits: never larger than 1, never under .45. */
 export const counterScale = (scrollW, availW) => (scrollW > availW && scrollW > 0 ? Math.max(0.45, Math.floor((availW / scrollW) * 100) / 100) : 1);
 
@@ -114,6 +128,29 @@ html[data-phone-shell] .dk.ps-in > .dk-b { overflow: auto; }
 #phone-sheet .ps-list .dk-chip { flex: 0 1 auto; height: 44px; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px 0 6px; font-size: 13px; touch-action: manipulation; }
 #phone-sheet .ps-list .dk-chip.on { background: color-mix(in srgb, var(--niche) 28%, var(--panel)); border-color: var(--niche); }
 body[data-tc-ending] #phone-tabs, body[data-tc-ending] #phone-sheet { visibility: hidden; pointer-events: none; }
+/* step 2: the main screen holds the controls, the counter, the HUD strip, the pictures, the pile's slot and the button */
+html[data-phone-shell] #stage { padding-top: calc(var(--ps-ctl-h, 52px) + 2px) !important; }
+html[data-phone-shell] #l-ticker { visibility: hidden !important; }
+html[data-phone-shell] #l-meters { flex-direction: column; flex-wrap: nowrap; align-items: center; row-gap: 2px; }
+html[data-phone-shell]:not([data-phone-sheet=shop]) #l-meters > :not(${HUD_KEEP.map((id) => `[data-fz-owner="${id}"]`).join(',')}) { display: none !important; }
+html[data-phone-shell] #btn-wrap { scale: var(--ps-btn-k, 1); }
+html[data-phone-shell] #btn-zone { --zone-h: var(--ps-zone-h, 108px) !important; }
+html[data-phone-shell][data-phone-sheet=shop] #stage, html[data-phone-shell][data-phone-sheet=sound] #stage { z-index: 68; }
+html[data-phone-shell][data-phone-sheet=shop] #l-meters { position: fixed; left: 10px; right: 10px; top: var(--ps-body, 200px); max-height: 38vh; overflow: auto; z-index: 1; padding: 6px 4px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+html[data-phone-shell][data-phone-sheet=shop] #l-meters * { pointer-events: auto; }
+html[data-phone-shell][data-phone-sheet=shop] #shop { top: calc(var(--ps-body, 200px) + var(--ps-meters-h, 0px)); }
+html[data-phone-shell][data-phone-sheet=sound] #l-ticker { visibility: visible !important; position: fixed; left: 10px; right: 10px; top: var(--ps-body, 200px); z-index: 1; height: 34px; line-height: 34px; }
+html[data-phone-shell][data-phone-sheet=sound] .audio-mixer { top: calc(var(--ps-body, 200px) + 40px); }
+html[data-phone-shell][data-phone-sheet] [data-pile-on], html[data-phone-shell][data-phone-sheet] #ps-pile, html[data-phone-shell][data-phone-sheet] #ps-more { visibility: hidden !important; }
+/* a toy open in the sheet is the star: the sheet takes the screen from the controls row down to the button zone, its
+   chips fold into one row, and everything behind it stops drawing (the button stays, the thumb keeps pressing it) */
+html[data-phone-toy] #phone-sheet { top: var(--ps-top0, 56px); }
+html[data-phone-toy] #phone-sheet .ps-list { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+html[data-phone-toy] #phone-sheet .ps-list .dk-chip { flex: none; }
+html[data-phone-toy] #world > :not(#phone-sheet):not(#l-side), html[data-phone-toy] #l-side .dk:not(.ps-in), html[data-phone-toy] #stk-notes, html[data-phone-toy] #tc-tips { visibility: hidden !important; }
+html[data-phone-toy] #btn-zone { visibility: visible !important; }
+html[data-phone-toy] .dk.ps-in > .dk-b { overflow: visible; }
 `;
 
 /** Builds the shell on the page. Returns the hooks ui/dock.js and ui/live-budget.js use. */
@@ -148,6 +185,19 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
   const inSheet = new Set();   // dock slots open in the sheet (one at most)
   let dock = null;          // the dock's own hooks, handed over by ui/dock.js
   let geo = { W: win.innerWidth, H: win.innerHeight, top: 140, body: 190, reserve: 170 };
+  let slot = { x: 12, y: 300, w: win.innerWidth - 24, h: 300 };
+  /* The open toy owns the screen: its own elements outside its casing (a wheel's flash canvas in #l-fx) stay drawn. */
+  const toyCss = doc.createElement('style'); toyCss.id = 'phone-toy-css'; doc.head.appendChild(toyCss);
+  let toy = null;
+  function paintToy() {
+    const s = open && open !== 'shop' ? [...inSheet][0] : null;
+    const id = s ? (s.root.dataset.fzOwner || 'toy') : null;
+    if (id === toy) return;
+    toy = id;
+    if (id) root.setAttribute('data-phone-toy', id); else root.removeAttribute('data-phone-toy');
+    const q = id ? String(id).replace(/["\\]/g, '') : '';
+    toyCss.textContent = id ? `html[data-phone-toy="${q}"] [data-fz-owner="${q}"]:not(.dk-chip) { visibility: visible !important; }` : '';
+  }
 
   const mixer = () => $('audio-mixer');
   const mixerToggle = () => $('audio-toggle');
@@ -161,6 +211,7 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     title.textContent = tab ? TABS.find((t) => t.id === tab).label : '';
     // what was open in another tab folds
     for (const s of [...inSheet]) if (s.tab !== tab) dock?.sheetFold(s);
+    paintToy();
     measure();
     if (tab === 'sound' && !inSheet.size && mixer()?.hidden) mixerToggle()?.click();
     if (tab === 'shop') dock?.onShop?.();
@@ -180,6 +231,18 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     const reserve = zone && zone.height ? Math.max(120, Math.round(H - zone.top + 6)) : 170;
     const c = $('counter')?.getBoundingClientRect?.();
     const top = Math.max(96, Math.round((c?.bottom || 120) + 6));
+    const ctl = $('game-controls')?.getBoundingClientRect?.();
+    const top0 = Math.round((ctl && ctl.height ? ctl.bottom : 50) + 4);
+    root.style.setProperty('--ps-ctl-h', top0 + 'px');
+    root.style.setProperty('--ps-top0', top0 + 'px');
+    /* the main button: big enough to be obviously the thing to tap; the zone grows with it */
+    const b = $('btn');
+    if (b && b.offsetWidth) {
+      const k = buttonScale(b.offsetWidth, b.offsetHeight);
+      root.style.setProperty('--ps-btn-k', String(k));
+      root.style.setProperty('--ps-zone-h', Math.max(96, Math.round(b.offsetHeight * k + 18)) + 'px');
+    }
+    if (open === 'shop') root.style.setProperty('--ps-meters-h', ($('l-meters')?.offsetHeight || 0) + 'px');
     root.style.setProperty('--ps-reserve', reserve + 'px');
     root.style.setProperty('--ps-bottom', reserve + 'px');
     root.style.setProperty('--ps-top', top + 'px');
@@ -190,6 +253,10 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     const cell = stripCell(0, { W, top: stripTop });
     const room = stripTop + cell.w * STRIP_RATIO <= H - reserve - 8;
     root.toggleAttribute('data-phone-nostrip', !room);
+    /* the pile's slot starts under whatever the strip shows (the screens, else the HUD strip) */
+    let under = Math.max(top, m && m.height ? Math.round(m.bottom) : 0);
+    if (room) for (const e of doc.querySelectorAll('.dk.ps-strip.open')) { const r = e.getBoundingClientRect(); if (r.height) under = Math.max(under, Math.round(r.bottom)); }
+    slot = slotRect({ W, H, top: under, reserve });
     let body = top + 120;
     if (open) {
       const l = lists[open].getBoundingClientRect();
@@ -237,17 +304,21 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     listFor: (tab) => lists[tab] || lists.toys,
     stripSlot,
     stripCell: (i) => stripCell(i, { W: geo.W, top: geo.stripTop ?? geo.top }),
-    sheetSpot: (defaultW) => sheetSpot(defaultW, { W: geo.W, H: geo.H, body: geo.body, reserve: geo.reserve }),
+    sheetSpot: (defaultW, natH = 0) => sheetSpot(defaultW, { W: geo.W, H: geo.H, body: geo.body, reserve: geo.reserve, natH }),
+    /** The pile's slot rectangle (ui/pile.js). */
+    slotRect: () => slot,
+    /** A toy is open in a sheet: the page steps at full rate for it (ui/app.js), the budget never holds it. */
+    get toyOpen() { return !!toy; },
     /** A slot opened in the sheet (its tab's sheet opens too). */
-    shown(s) { inSheet.add(s); if (open !== s.tab) setOpen(s.tab); else measure(); if (s.tab === 'sound' && mixer() && !mixer().hidden) mixerToggle()?.click(); },
-    folded(s) { inSheet.delete(s); },
+    shown(s) { inSheet.add(s); if (open !== s.tab) setOpen(s.tab); else { paintToy(); measure(); } if (s.tab === 'sound' && mixer() && !mixer().hidden) mixerToggle()?.click(); },
+    folded(s) { inSheet.delete(s); paintToy(); },
     get inSheet() { return [...inSheet]; },
     /* ---- ui/live-budget.js ---- */
     sheetState() {
       if (!open) return { open: false, root: null };
       if (open === 'shop') return { open: true, root: $('shop') };
       const s = [...inSheet][0];
-      return { open: true, root: s?.root || (open === 'sound' ? mixer() : null) };
+      return { open: true, root: s?.root || (open === 'sound' ? mixer() : null), owner: s?.root?.dataset?.fzOwner || null };
     },
     fitCounter,
     close() { setOpen(null); },

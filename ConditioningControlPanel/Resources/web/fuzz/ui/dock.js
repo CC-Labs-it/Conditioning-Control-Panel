@@ -202,7 +202,8 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     const strip = s.strip && !s.inSheet;
     const open = !s.min && !s.door;
     if (open && !s.anchor) {
-      const spot = s.inSheet ? shell.sheetSpot(width(s)) : shell.stripCell(stripIndex(s));
+      // In the sheet the object is shown whole: its natural height (what its body draws at zoom 1) is scaled to fit.
+      const spot = s.inSheet ? shell.sheetSpot(width(s), naturalHeight(s)) : shell.stripCell(stripIndex(s));
       const w = spot.w, scale = spot.scale ?? w / width(s);
       s.scale = scale;
       s.root.style.width = `${w}px`;
@@ -218,6 +219,14 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     s.chip?.classList.toggle('on', !!s.inSheet || (strip && open));
     s.chip?.setAttribute('aria-expanded', String(!!s.inSheet));
     if (notify) moved(s);
+  }
+  /* The phone shell: how tall an object's body draws at zoom 1, children that hang below it included. */
+  function naturalHeight(s) {
+    const z = parseFloat(s.body.style.zoom) || 1;
+    const top = s.body.getBoundingClientRect().top;
+    let bottom = s.body.getBoundingClientRect().bottom;
+    for (const c of s.body.children) { const r = c.getBoundingClientRect(); if (r.height) bottom = Math.max(bottom, r.bottom); }
+    return Math.max(0, (bottom - top) / z);
   }
   const stripIndex = s => [...slots].filter(o => o.strip).sort((a, b) => a.tabOrder - b.tabOrder || a.serial - b.serial).indexOf(s);
   function paint(s, notify = false) {
