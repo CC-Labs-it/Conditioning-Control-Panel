@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -139,7 +139,13 @@ html[data-phone-cockpit][data-phone-sheet] #home-tip, html[data-phone-cockpit] b
 #ck-tidy:active { border-style: inset; }
 html body.phone-cockpit #l-meters { zoom: .86; }
 html body.phone-cockpit #counter { margin-top: 0 !important; }   /* the ticker's room above it is gone on the phone: the counter sits under the controls, as the mockup has it */
-html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !important; overflow: hidden !important; }
+html body.phone-cockpit #l-ticker:not(.on) { position: absolute !important; height: 0 !important; overflow: hidden !important; }
+/* round seven (owner: "I dont see the scrolling thoughts I just bought"): once Scrolling Thoughts is owned (its strip is
+   .on, ui/unlocks/basics/trunk.js) it is a slim row of its own between the controls row and the counter, the game's own
+   strip and motion (ui/phone.js), one line ${TICKER_ROW_H} px tall; the counter block moves down by the row and its gap only */
+html[data-phone-shell] body.phone-cockpit #stage > #l-ticker.on { visibility: visible !important; position: absolute !important; top: var(--ps-ctl-h, 56px) !important; left: 0 !important; right: 0 !important;
+  height: ${TICKER_ROW_H}px !important; line-height: ${TICKER_ROW_H}px !important; font-size: 14px !important; overflow: hidden !important; }
+html[data-phone-shell] body.phone-cockpit #stage:has(> #l-ticker.on) { padding-top: calc(var(--ps-ctl-h, 52px) + ${TICKER_ROW_H + TICKER_ROW_GAP}px) !important; }
 html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pan-y; }
 html[data-ck-open][data-ck-card-big] [data-pile-on] { visibility: hidden !important; }   /* round four: a pinched-open toy over a big pile card */   /* round four: no page pinch zoom on the phone */
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }

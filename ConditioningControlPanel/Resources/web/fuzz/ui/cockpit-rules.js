@@ -448,3 +448,9 @@ export const PHONE_TIP_TARGETS = Object.freeze({
 });
 /** What a tip's note never covers on the phone cockpit, besides its own target. */
 export const PHONE_TIP_AVOID = Object.freeze(['#game-controls', '#counter', '#l-meters', '#ck-ups', '#btn-zone', '#ck-strip']);
+
+/* ---- round seven (2026-11-29) ---- */
+/** Scrolling Thoughts on the phone cockpit: one line of its own between the controls row and the counter, once owned.
+ *  The counter block moves down by the row plus its gap and no more; layoutFor sees it through the measured hud. */
+export const TICKER_ROW_H = 20;
+export const TICKER_ROW_GAP = 2;

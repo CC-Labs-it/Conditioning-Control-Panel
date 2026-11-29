@@ -9,6 +9,15 @@
 
 import { pickUps, UPS_MAX, UPS_MIN } from './cockpit-rules.js';
 import { SHOP_READY_CSS } from './shop-ready.js';
+import { standingBadges } from './repeat-badge.js';
+
+/** Round seven (owner: "the bouncing logos should not have the multi on card, rather on the icon. A little x2 or more on the
+ *  bottom of the tile"): a stacking power-up (a growing item, ui/repeat-badge.js 'plus') shows how many the player owns on
+ *  its strip tile, from two owned, the same x2 sticker the guide map already prints (standingBadges). null: nothing to show. */
+export function upCount(item, run) {
+  const b = standingBadges(item, run).find((x) => x.kind === 'plus');
+  return b ? { text: b.text, label: b.label } : null;
+}
 
 /** The shop's tiles in the order the Shop sheet shows them: the seed shelf, the goal, the window, then Next up. */
 export const UPS_SOURCES = '#shop .fs-cards > .row[data-id], #goal > .row[data-id], #rows > .row[data-id], #next > .row.ghost[data-next]';
@@ -23,6 +32,8 @@ export const UPS_CSS = `
 #ck-ups > .row .rep-ico .ico { width: 100%; height: 100%; font-size: 24px; }
 #ck-ups > .row img.ico, #ck-ups > .row img.shop-sample { width: 100%; height: 24px; object-fit: cover; }
 #ck-ups > .row .rep-ico > .rep-badge { right: -9px; bottom: -5px; min-width: 16px; height: 16px; font-size: 11px; }
+#ck-ups > .row .ck-count-at { position: relative; }
+#ck-ups > .row .rep-badge.ck-count { right: auto; left: -10px; bottom: -5px; min-width: 18px; height: 16px; padding: 0 3px; font-size: 11px; }
 #ck-ups > .row .cost { font-size: 11px; line-height: 1.1; }
 #ck-ups > .row .tag, #ck-ups > .row .bar, #ck-ups > .row .fate-no, #ck-ups > .row .fate-mark { display: none; }
 #ck-ups > .row.ghost { background: color-mix(in srgb, var(--panel) 35%, transparent); border: 1.5px dashed color-mix(in srgb, var(--ink) 38%, transparent); }
@@ -36,7 +47,7 @@ export const tileStamp = (el) => `${el.className}|${el.innerHTML.length}|${el.qu
 
 /** Starts the strip. door(): the shop's door (ui/shop.js shopDoor, null before a shop); rect(): the layout's `ups`
  *  rectangle in CSS px (ui/cockpit.js). Reads the shop four times a second; the copies are rebuilt only on a change. */
-export function startUps({ doc, win = doc.defaultView, door, rect, everyMs = 250 }) {
+export function startUps({ doc, win = doc.defaultView, door, rect, count = null, everyMs = 250 }) {
   if (!doc.getElementById('ck-ups-css')) { const st = doc.createElement('style'); st.id = 'ck-ups-css'; st.textContent = UPS_CSS; doc.head.appendChild(st); }
   const box = doc.createElement('div'); box.id = 'ck-ups'; box.setAttribute('role', 'toolbar'); box.setAttribute('aria-label', 'Shop');
   (doc.getElementById('world') || doc.body).appendChild(box);
@@ -103,6 +114,16 @@ export function startUps({ doc, win = doc.defaultView, door, rect, everyMs = 250
     for (const k of [...copies.keys()]) if (!keys.has(k)) { copies.get(k).el.remove(); copies.delete(k); }
     want.forEach((c, i) => { if (box.children[i] !== c.el) box.insertBefore(c.el, box.children[i] || null); });
     shown = pick.map((p) => p.key);
+    // the owned count rides at the foot of the tile's icon, never over the price; a tile not on the strip shows none
+    if (count) for (const p of pick) { const c = copies.get(p.key); if (c) paintCount(c.el, p.ghost ? null : count(p.key)); }
+  }
+  function paintCount(el, n) {
+    const at = el.querySelector('.rep-ico') || el.querySelector('.ico');
+    let b = el.querySelector('.ck-count');
+    if (!n || !at) { b?.remove(); return; }
+    if (!b || b.parentElement !== at) { b?.remove(); b = doc.createElement('span'); b.className = 'rep-badge plus ck-count'; b.setAttribute('aria-hidden', 'true'); at.classList.add('ck-count-at'); at.appendChild(b); }
+    if (b.textContent !== n.text) b.textContent = n.text;
+    if (el.getAttribute('aria-description') !== n.label) el.setAttribute('aria-description', n.label);
   }
   const id = win.setInterval(tick, everyMs);
   tick();
