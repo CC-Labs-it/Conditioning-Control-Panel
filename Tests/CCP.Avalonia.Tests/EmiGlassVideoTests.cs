@@ -197,4 +197,47 @@ public class EmiGlassVideoTests
         finally { scheduler.ForceCleanup(); CoreEngine.Video = oldVideo; EmiOffers.FireMoment = oldFire; }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task VideoEndedSpeaksOnlyOnCleanEndNotForceOrRetry() => WithDesk("emi-glass-vid-clean-", (root, desk) =>
+    {
+        var oldVideo = CoreEngine.Video;
+        var oldFire = EmiOffers.FireMoment;
+        var clock = new ManualClock(); var videoHost = new FakeVideoHost();
+        var scheduler = new MandatoryVideoScheduler(videoHost, clock);
+        CoreEngine.Video = scheduler;
+        var moments = new List<string>();
+        EmiOffers.FireMoment = (m, _) => moments.Add(m);
+        int Ended() => moments.Count(m => m == "videoEnded");
+        try
+        {
+            var videosDir = Directory.CreateDirectory(System.IO.Path.Combine(root, "videos"));
+            var clip = System.IO.Path.Combine(videosDir.FullName, "own.mp4");
+            File.WriteAllBytes(clip, new byte[] { 0, 0, 0, 0x18 });
+            void Play() { EmiOffers.FireVideo(fromAsk: false, specificPath: clip, host: desk); clock.FireAll(); Assert.True(scheduler.IsPlaying); }
+
+            // Video window panic key (VideoKeyAction.ForceStop) calls ForceCleanup: WPF ForceCleanup stays silent.
+            Play(); scheduler.ForceCleanup(); Dispatcher.UIThread.RunJobs();
+            scheduler.End(); Dispatcher.UIThread.RunJobs();
+            var afterForceStop = Ended();
+
+            // Engine Stop.
+            Play(); CoreEngine.Stop(); Dispatcher.UIThread.RunJobs();
+            Assert.False(scheduler.IsPlaying); var afterEngineStop = Ended() - afterForceStop;
+
+            // Attention-fail retry close: silent, and she keeps the replayed clip.
+            var s = CoreSettings.Current;
+            s.AttentionChecksEnabled = true; s.MandatoryVideoReplayAfterFailedCheck = true; s.MercySystemEnabled = false;
+            Play(); scheduler.NoteSpawn(); scheduler.Ended(); clock.FireAll(); Dispatcher.UIThread.RunJobs();
+            Assert.True(scheduler.IsPlaying); var afterRetry = Ended() - afterForceStop - afterEngineStop;
+            s.AttentionChecksEnabled = false;
+
+            // The replay's real end speaks once.
+            var before = Ended(); scheduler.Ended(); Dispatcher.UIThread.RunJobs();
+            // One assert so an unfixed run reports every path at once.
+            Assert.Equal((0, 0, 0, 1), (afterForceStop, afterEngineStop, afterRetry, Ended() - before));
+        }
+        finally { scheduler.ForceCleanup(); CoreEngine.Video = oldVideo; EmiOffers.FireMoment = oldFire; }
+        return Task.CompletedTask;
+    });
 }

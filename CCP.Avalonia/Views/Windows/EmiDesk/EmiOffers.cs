@@ -197,8 +197,15 @@ internal static class EmiOffers
         video.VideoEnded += OnOwnedVideoEnded;
     }
 
+    // WPF raises VideoEnded from Cleanup only: a force stop drops ownership silently, a retry close keeps it.
     private static void OnOwnedVideoEnded()
     {
+        var video = _ownedVideo;
+        if (video != null && !video.CleanEnd)
+        {
+            if (!video.NaturalEnding) ClearVideoOwnership();
+            return;
+        }
         ClearVideoOwnership();
         if (!PanicAftermath.TriggersSilenced())
             Dispatcher.UIThread.Post(() => FireMoment("videoEnded", null));
