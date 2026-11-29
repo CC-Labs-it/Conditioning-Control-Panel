@@ -441,6 +441,7 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
     r.el.classList.add('no');
   }
 
+  const mirrors = new WeakMap();   // shopDoor.tap: one row record per copy, so a second tap reads as the same tile
   function flush() { tip.hide(); nextKey = ''; nextEl.replaceChildren(nextLabel); nextEl.hidden = true; goalRow?.el.remove(); goalRow = null; for (const r of rows.values()) r.el.remove(); rows.clear(); seedRows.clear(); lockedEls.clear(); shelfCards.replaceChildren(); leaving = 0; shelfEl.hidden = true; }
 
   shopDoor = {
@@ -451,6 +452,20 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
     platform,
     /** The press a tile makes. `el` is where the purchase flies from. */
     press(id, el) { tip.hide(); onPress(id, el); },
+    /** A copy of a tile elsewhere (the phone's power-up strip, ui/phone-ups.js) was tapped: the same as a tap on the tile.
+     *  A finger reads first (the card, with its Buy button, beside the copy) and buys on the second tap; a mouse buys.
+     *  `what` is a row id, or { ghost: key } for a Next up ghost, which is only read. `el` carries the tile's own parts. */
+    tap(what, el, finger = false) {
+      const ghost = typeof what === 'object' ? what?.ghost : null;
+      const item = ghost ? (BY_ID[ghost] || { id: ghost }) : BY_ID[what];
+      if (!item || !el) return;
+      let r = mirrors.get(el);
+      if (!r || !!r.ghost !== !!ghost || r.item.id !== item.id) { r = ghost ? { el, ghost: true, item } : { el, item }; mirrors.set(el, r); }
+      if (r.ghost) { if (tip.row === r) tip.hide(); else tip.show(r, true); return; }
+      if (finger && !opensCard(item) && !(tip.row === r && tip.touch)) { tip.show(r, true); return; }
+      if (opensCard(item) || (tip.row === r && tip.touch)) tip.hide();
+      onPress(item.id, el);
+    },
     /** Guest upgrades can be inspected like a shop row, but never bought by the player. */
     guest(el, item = null) {
       if (guestEl !== el) {

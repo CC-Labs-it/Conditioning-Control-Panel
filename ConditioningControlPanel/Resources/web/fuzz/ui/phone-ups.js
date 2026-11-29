@@ -1,0 +1,116 @@
+/* ui/phone-ups.js - the phone cockpit's power-up strip (fix round five, 2026-11-29, handoff-1129/tc-phone-cockpit/
+ * FIX5-BRIEF.md part 2). One row right under the counter block holding at most five of the shop's own tiles: the buyable
+ * ones first in shop order, then the next one coming. Nothing here decides what is on offer or what it costs: every
+ * entry is a copy of a tile the shop (ui/shop.js) drew, taken again whenever that tile changes, so the icon, the price,
+ * the lit gold look of a buyable tile (ui/shop-ready.js, the same rules under #ck-ups), the repeat badge and a tile
+ * that waits for EMI read exactly as in the Shop sheet. A tap goes through the shop's own door (shopDoor.tap), so it
+ * does what a tap on that tile does there: a finger reads first (the tile's card with its Buy button), a second tap or
+ * Buy buys through the same press, terms card and guards. A Next up ghost is only read, as on the desktop. */
+
+import { pickUps, UPS_MAX, UPS_MIN } from './cockpit-rules.js';
+import { SHOP_READY_CSS } from './shop-ready.js';
+
+/** The shop's tiles in the order the Shop sheet shows them: the seed shelf, the goal, the window, then Next up. */
+export const UPS_SOURCES = '#shop .fs-cards > .row[data-id], #goal > .row[data-id], #rows > .row[data-id], #next > .row.ghost[data-next]';
+
+export const UPS_CSS = `
+#ck-ups { position: absolute; z-index: 66; left: var(--ck-ups-x, 12px); top: var(--ck-ups-y, 131px); width: var(--ck-ups-w, 404px); height: var(--ck-ups-h, 48px);
+  display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: none; font-family: var(--shop-font); }
+#ck-ups[hidden], html[data-phone-sheet] #ck-ups, body[data-tc-ending] #ck-ups { display: none; }
+#ck-ups > .row { flex: none; width: 62px; height: max(${UPS_MIN}px, calc(var(--ck-ups-h, 48px) - 2px)); aspect-ratio: auto; padding: 2px 3px; gap: 1px; pointer-events: auto;
+  border-radius: 8px; animation: none; -webkit-tap-highlight-color: transparent; }
+#ck-ups > .row .rep-ico, #ck-ups > .row > .ico { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+#ck-ups > .row .rep-ico .ico { width: 100%; height: 100%; font-size: 24px; }
+#ck-ups > .row img.ico, #ck-ups > .row img.shop-sample { width: 100%; height: 24px; object-fit: cover; }
+#ck-ups > .row .rep-ico > .rep-badge { right: -9px; bottom: -5px; min-width: 16px; height: 16px; font-size: 11px; }
+#ck-ups > .row .cost { font-size: 11px; line-height: 1.1; }
+#ck-ups > .row .tag, #ck-ups > .row .bar, #ck-ups > .row .fate-no, #ck-ups > .row .fate-mark { display: none; }
+#ck-ups > .row.ghost { background: color-mix(in srgb, var(--panel) 35%, transparent); border: 1.5px dashed color-mix(in srgb, var(--ink) 38%, transparent); }
+#ck-ups > .row.ghost .rep-ico, #ck-ups > .row.ghost > .ico { opacity: .45; }
+#ck-ups > .row.ghost .nx-q { font-size: 22px; font-weight: 700; line-height: 1; color: var(--ink); }
+${SHOP_READY_CSS.split('\n').filter((l) => !/^#shop \{/.test(l)).join('\n').replaceAll('#shop #goal .row', '#ck-ups > .row.up-goal').replaceAll('#shop .row', '#ck-ups > .row')}
+`;
+
+/** One string per tile, so a copy is taken again only when the tile changed (its classes, words or price). */
+export const tileStamp = (el) => `${el.className}|${el.innerHTML.length}|${el.querySelector('.cost')?.textContent || ''}|${el.querySelector('.rep')?.textContent || ''}`;
+
+/** Starts the strip. door(): the shop's door (ui/shop.js shopDoor, null before a shop); rect(): the layout's `ups`
+ *  rectangle in CSS px (ui/cockpit.js). Reads the shop four times a second; the copies are rebuilt only on a change. */
+export function startUps({ doc, win = doc.defaultView, door, rect, everyMs = 250 }) {
+  if (!doc.getElementById('ck-ups-css')) { const st = doc.createElement('style'); st.id = 'ck-ups-css'; st.textContent = UPS_CSS; doc.head.appendChild(st); }
+  const box = doc.createElement('div'); box.id = 'ck-ups'; box.setAttribute('role', 'toolbar'); box.setAttribute('aria-label', 'Shop');
+  (doc.getElementById('world') || doc.body).appendChild(box);
+  const root = doc.documentElement;
+  const copies = new Map();   // key -> { el, stamp, src }
+  let lastRect = '', shown = [];
+  const keyOf = (el) => el.dataset.id || el.dataset.next || '';
+
+  function copy(src, key) {
+    const el = src.cloneNode(true);
+    el.removeAttribute('id');
+    delete el.dataset.id; delete el.dataset.next;
+    el.dataset.up = key;
+    el.classList.remove('in', 'out', 'peek');
+    if (src.parentElement?.id === 'goal') el.classList.add('up-goal');
+    for (const n of el.querySelectorAll('[id]')) n.removeAttribute('id');
+    el.tabIndex = 0;
+    return el;
+  }
+  function entry(src) {
+    const key = keyOf(src);
+    const stamp = tileStamp(src);
+    let c = copies.get(key);
+    if (c && c.stamp === stamp && c.src === src) return c;
+    if (c) {
+      // the same element takes the new look, so a card open on it (the shop's tip) stays with it
+      const fresh = copy(src, key), peek = c.el.classList.contains('peek');
+      c.el.className = fresh.className; c.el.classList.toggle('peek', peek);
+      c.el.replaceChildren(...fresh.childNodes);
+      c.stamp = stamp; c.src = src;
+      return c;
+    }
+    const el = copy(src, key);
+    let pointer = '';
+    el.addEventListener('pointerdown', (e) => { pointer = e.pointerType; });
+    el.addEventListener('click', () => {
+      const finger = pointer === 'touch' || pointer === 'pen';
+      pointer = '';
+      const d = door?.();
+      if (!d?.tap) return;
+      const now = copies.get(key)?.src || src;
+      d.tap(now.classList.contains('ghost') ? { ghost: key } : key, el, finger);
+    });
+    c = { el, stamp, src };
+    copies.set(key, c);
+    return c;
+  }
+
+  function tick() {
+    const r = rect?.();
+    if (r) {
+      const k = `${r.x},${r.y},${r.w},${r.h}`;
+      if (k !== lastRect) {
+        lastRect = k;
+        root.style.setProperty('--ck-ups-x', r.x + 'px'); root.style.setProperty('--ck-ups-y', r.y + 'px');
+        root.style.setProperty('--ck-ups-w', r.w + 'px'); root.style.setProperty('--ck-ups-h', r.h + 'px');
+      }
+    }
+    const shop = doc.getElementById('shop');
+    const tiles = shop && !shop.hidden ? [...doc.querySelectorAll(UPS_SOURCES)].filter((el) => !el.classList.contains('out') && !el.classList.contains('fate-out')) : [];
+    const pick = pickUps(tiles.map((el) => ({ key: keyOf(el), buyable: el.classList.contains('buyable'), ghost: el.classList.contains('ghost'), el })), UPS_MAX);
+    const want = pick.map((p) => entry(p.el));
+    const keys = new Set(pick.map((p) => p.key));
+    for (const k of [...copies.keys()]) if (!keys.has(k)) { copies.get(k).el.remove(); copies.delete(k); }
+    want.forEach((c, i) => { if (box.children[i] !== c.el) box.insertBefore(c.el, box.children[i] || null); });
+    shown = pick.map((p) => p.key);
+  }
+  const id = win.setInterval(tick, everyMs);
+  tick();
+  return {
+    el: box,
+    tick,
+    /** Proof and the bench: what the strip shows, in order. */
+    get shown() { return [...shown]; },
+    stop() { win.clearInterval(id); box.remove(); copies.clear(); },
+  };
+}
