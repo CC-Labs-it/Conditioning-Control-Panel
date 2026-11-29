@@ -98,8 +98,7 @@ public partial class EmiDeskWindow
             _gazeTimer.Tick -= OnGazeTick;
             _gazeTimer = null;
         }
-        CancelWeightShift();
-        if (!_wobbleLive) _wobbleRotate.Angle = 0;
+        StopFidgets();
         _surfacePointer = null;
         ResetGaze();
         // Preserve _apCoolUntil across hide/show (WPF EmiDeskWindow.Alive.cs:155-207).
@@ -301,6 +300,14 @@ public partial class EmiDeskWindow
             }
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] fidget {Kind} failed", kind); return false; }
+    }
+
+    // Dismiss, close and panic: no fidget or stretch fires until StartGaze rearms the wheel.
+    internal void StopFidgets()
+    {
+        FidgetDue = StretchDue = DateTime.MaxValue;
+        CancelWeightShift();
+        if (!_wobbleLive) _wobbleRotate.Angle = 0;
     }
 
     private void CancelWeightShift()

@@ -1017,6 +1017,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         internal void StopChainForPanic()
         {
             CloseGlassForPanic();
+            StopFidgets();
             if (_dismissPending)
             {
                 // Panic must not strand her mid-goodbye: the wink is cut, the dismiss still lands.

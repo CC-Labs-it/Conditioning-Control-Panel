@@ -92,6 +92,31 @@ public class EmiDeskAliveFidgetTests
     });
 
     [Fact]
+    public Task PanicAndCloseStopWeightShiftStretchAndFidgetWheel() => WithDesk(async desk =>
+    {
+        var (now, crt) = (DateTime.UtcNow, Field<ScaleTransform>(desk, "_crtScale"));
+        var wobble = Field<RotateTransform>(desk, "_wobbleRotate");
+        desk.AliveUtcNow = () => now; desk.FidgetPickOverride = () => EmiFidget.WeightShift;
+        desk.StretchDue = DateTime.MaxValue; desk.FidgetDue = now; desk.PollGaze();
+        for (int i = 0; i < 20 && Math.Abs(wobble.Angle) < .05; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+        desk.StretchDue = now; desk.PollGaze();
+        for (int i = 0; i < 20 && crt.ScaleX <= 1.005; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+        Assert.True(Math.Abs(wobble.Angle) >= .05 && crt.ScaleX > 1.005);
+
+        desk.StopChainForPanic();
+        await Task.Delay(60); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, wobble.Angle); Assert.Equal(1.0, crt.ScaleX);
+        Assert.Equal(DateTime.MaxValue, desk.FidgetDue); Assert.Equal(DateTime.MaxValue, desk.StretchDue);
+        now = now.AddHours(2); desk.PollGaze(); Assert.False(desk.ChainLive);
+
+        // Close: a weight shift in flight is cancelled by ShutDown.
+        desk.FidgetDue = now; desk.PollGaze();
+        for (int i = 0; i < 20 && Math.Abs(wobble.Angle) < .05; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+        desk.ShutDown(); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, wobble.Angle); Assert.Equal(DateTime.MaxValue, desk.FidgetDue);
+    });
+
+    [Fact]
     public Task RareStretchPlaysChainScalesOnlyInFullMotionAndReschedulesTimers() => WithDesk(async desk =>
     {
         var (now, crt) = (DateTime.UtcNow, Field<ScaleTransform>(desk, "_crtScale"));
