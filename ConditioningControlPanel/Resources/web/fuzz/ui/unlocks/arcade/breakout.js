@@ -13,7 +13,8 @@ import { phoneStateOf, phoneTag, watchPhoneState, phoneFit, growRequest, phoneTo
 const PHONE = Object.freeze({ kind: 'skill', aspect: 232 / 190, minW: 96, grown: Object.freeze({ w: 300, h: 238 }) });
 const PHONE_CSS = `
 .mbo-play{position:absolute;right:calc(6px * var(--pfi,1));bottom:calc(6px * var(--pfi,1));padding:.25em .8em;border:2px solid #2b1e28;border-bottom-width:4px;border-radius:9px;background:#ffcd6e;color:#342234;font:800 calc(14px * var(--pfi,1))/1.1 var(--font,system-ui);pointer-events:none}
-body.phone-cockpit .dk[data-phone-state=grown] .mbo-play,body.phone-cockpit .dk[data-phone-state=open] .mbo-play{display:none}
+body.phone-cockpit .dk[data-phone-state=grown] .mbo-play.ph-only,body.phone-cockpit .dk[data-phone-state=open] .mbo-play.ph-only{display:none}
+body.phone-cockpit .dk[data-phone-state] .mbo-credit{font-size:max(10px,calc(10px * var(--pfi,1)))!important}
 body.phone-cockpit .dk[data-phone-state=small] [data-arcade=mini_breakout] button,body.phone-cockpit .dk[data-phone-state=prop] [data-arcade=mini_breakout] button{visibility:hidden}
 `;
 
@@ -44,6 +45,7 @@ export function mountBreakout(ctx) {
   const mode = ctx.el('span', 'color:var(--ink-soft);', '', details);
   const receipt = ctx.el('span', 'color:var(--niche-text);', '', details);
   const credit = ctx.el('small', 'flex-basis:100%;font:10px/1.2 system-ui;', '', details);
+  credit.className = 'mbo-credit';
   credit.hidden = true;
   const toggle = ctx.el('button', 'flex:none;min-height:24px;padding:2px 5px;border:1px solid var(--line);border-radius:4px;background:var(--panel-short);color:var(--ink);font:inherit;font-size:10px;line-height:1.1;cursor:pointer;', 'Take control', footer);
   toggle.type = 'button';

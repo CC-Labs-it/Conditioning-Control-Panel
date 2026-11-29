@@ -49,11 +49,12 @@ const CSS = `
 .mini-deep.calm .mde-tile.deep .mde-face,.mini-deep.still .mde-tile.deep .mde-face{animation:none}
 .mini-deep.still .mde-tile{transition:none}
 body.phone-cockpit .dk[data-phone-state=small] .mde-board,body.phone-cockpit .dk[data-phone-state=prop] .mde-board{pointer-events:none}
+body.phone-cockpit .dk[data-phone-state] .mde-credit{font-size:max(10px,calc(10px * var(--pfi,1)))}
 body.phone-cockpit .dk[data-phone-state=small] .mini-deep,body.phone-cockpit .dk[data-phone-state=prop] .mini-deep{cursor:pointer}
 `;
 /* Phone cockpit (handoff-1129/tc-phone-cockpit): a skill toy. Small at rest, a press grows it to the full plate; small, the
  * board takes no swipes, so a press is never a move on a board too small to aim at. */
-const PHONE = Object.freeze({ kind: 'skill', aspect: (BOARD + 24) / (BOARD + 52), minW: 96, grown: Object.freeze({ w: 300, h: 362 }) });
+const PHONE = Object.freeze({ kind: 'skill', aspect: (BOARD + 12) / (BOARD + 50), minW: 96, grown: Object.freeze({ w: 300, h: 362 }) });
 
 
 /* The water: shallow aqua, through blue and violet, to near black at Blackout. */
@@ -373,7 +374,7 @@ export function mountDeepEnd(ctx) {
   });
   root.addEventListener('click', () => { const st = phoneStateOf(dock); if (st === 'small' || st === 'prop') growRequest(dock); });
   watchPhoneState(ctx, dock, (st) => { grab = null; board.classList.remove('held'); if (st === 'grown') board.focus({ preventScroll: true }); });
-  phoneFit(ctx, dock, root, BOARD + 24, { setWidth: false });   // 212 board + 12 + 12 padding, its own width
+  phoneFit(ctx, dock, root, BOARD + 12, { setWidth: false });   // its own width, padding inside (measured 2026-11-29)
   dealFaces();
   drawAll();
   persist();

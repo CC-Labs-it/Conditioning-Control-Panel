@@ -29,6 +29,7 @@ const SUB1=symbols.indexOf('sub1');
  * readout and the coin tray show only when it is opened on the glass. */
 const PHONE_CSS = `
 body.phone-cockpit .dk[data-phone-state] .mini-slot-spin{position:relative}
+body.phone-cockpit .dk[data-phone-state] .mini-slot-credit{font-size:max(10px,calc(10px * var(--pfi,1)))!important}
 body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-result,body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-bottom > div{visibility:hidden}
 body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-bottom{justify-content:center;bottom:6px}
 body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-spin{min-height:50px;padding:8px 26px;font-size:20px}
