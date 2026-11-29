@@ -1,0 +1,442 @@
+/* dev/phone-bench/bench.js - the T&C phone bench (2026-11-29). DEV ONLY: nothing in the game links here, and the stage
+ * script puts it under an unguessable folder (handoff in the session notes).
+ *
+ * The page is a HOST in the CONTRACT.md sense. It frames the staged game copy (fuzz/<folder>.html, which loads
+ * game-host.js before main.js), answers init with the edition of the run, and answers every picture request with real
+ * Scrolller CDN urls from pics.json (urls only, gathered at stage time, refused when older than 24 hours), so the game
+ * draws real pictures with its own "via Scrolller" credit. Nothing else ever sends the full edition: a bare page off
+ * localhost stays small (ui/edition.js).
+ *
+ * A run: seed a New run save (contract signed, no run), frame the game, wait for the button, grant half the shop with
+ * the route's first three forks, wait 8 s, grant the rest with all five forks, wait 10 s (the LATE recipe of
+ * handoff-1129/tc-heat-fix/fix.mjs), then measure. What Safari offers is all it reads: rAF frame times, long tasks when
+ * the API exists, context-lost events, canvases, DOM nodes, getAnimations, screen facts; performance.memory only when
+ * present. A breadcrumb in localStorage says which run was live, so a tab iOS kills still reports on the next load. */
+
+import { ROUTES, RUNS, ROBOT_TAPS_PER_S, SETTLE_MID_MS, SETTLE_LATE_MS, PICS_MAX_AGE_MS } from './presets.js';
+
+const RESULTS_KEY = 'tcbench.results.v1';
+const CRUMB_KEY = 'tcbench.live.v1';
+const PREFS_KEY = 'tcbench.prefs.v1';
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const q = new URLSearchParams(location.search);
+/* ?seconds=N shortens every measured window (the headless proof uses it); the soak keeps its 10 s samples. */
+const SHORT = Number(q.get('seconds')) > 0 ? Number(q.get('seconds')) : 0;
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
+};
+const prefs = Object.assign({ route: 'slides', robot: true }, store.get(PREFS_KEY, {}));
+const savePrefs = () => store.set(PREFS_KEY, prefs);
+
+/* ---- where things are ---- */
+const dir = location.pathname.replace(/[^/]*$/, '');
+let config = null;      // bench.json, written by the stage script: { game, builtAt, tree }
+let pics = null;        // pics.json: { at, ua, rows:[{url, kind, mime}] }
+let picsProblem = '';
+
+async function loadJson(name) {
+  const r = await fetch(name, { cache: 'no-store' });
+  if (!r.ok) throw new Error(name + ' ' + r.status);
+  return r.json();
+}
+
+/* ---- the host: what the game hears ---- */
+const host = { gw: null, deliver: null, edition: 'small', frames: {}, feeds: 0, niches: null, fuzzUp: 0 };
+window.__tcBench = {
+  attach(gw, deliver) {
+    host.gw = gw; host.deliver = deliver;
+    return { fromGame: onGameFrame, fuzzUp: () => { host.fuzzUp = performance.now(); } };
+  },
+};
+const hash = (s) => { let h = 2166136261 >>> 0; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
+/* The rig shim's feed (handoff-1129 rig/pics/host.js): 36 rows, about one in three a clip, a different slice per niche
+ * list so a theme pick refills the screens the way the website does. */
+function feedFor(niches) {
+  const rows = pics?.rows || [];
+  const stills = rows.filter((r) => r.kind === 'image'), clips = rows.filter((r) => r.kind === 'video');
+  const off = hash(niches.join(','));
+  const take = (list, n) => { const out = []; for (let i = 0; i < Math.min(n, list.length); i++) out.push(list[(off + i * 7) % list.length]); return [...new Set(out)]; };
+  const c = take(clips, Math.min(12, clips.length)), s = take(stills, 36 - c.length);
+  const out = [];
+  for (let i = 0, si = 0, ci = 0; out.length < s.length + c.length; i++) {
+    if (i % 3 === 2 && ci < c.length) out.push(c[ci++]); else if (si < s.length) out.push(s[si++]); else out.push(c[ci++]);
+  }
+  return out.map((r) => ({ url: r.url, kind: r.kind, mime: r.mime }));
+}
+function onGameFrame(f) {
+  if (!f || typeof f.type !== 'string') return;
+  host.frames[f.type] = (host.frames[f.type] || 0) + 1;
+  const send = (frame) => host.deliver?.(frame);
+  if (f.type === 'ready') {
+    const full = host.edition === 'full';
+    const init = { type: 'init', protocol: 1, lang: 'en', reduced: false, motion: 'full', gentle: false, mod: 'default',
+      caps: { platform: 'web', edition: full ? 'full' : 'small', scrolller: { consent: true, clips: true }, plan: full ? 'prime' : 'free' } };
+    if (full) init.identity = { displayName: 'Bench' };   // the website sends full only to a signed-in subscriber
+    send(init);
+  } else if (f.type === 'scrolller-niches') {
+    host.niches = Array.isArray(f.niches) ? f.niches.map(String) : [];
+    host.feeds++;
+    send({ type: 'scrolller-feed', v: 1, rows: feedFor(host.niches) });
+  } else if (f.type === 'set-setting' && f.key === 'media.remoteConsent') {
+    send({ type: 'setting', key: 'media.remoteConsent', value: true });
+  }
+}
+
+/* ---- measuring, inside the game's window ---- */
+function probe(gw) {
+  const p = { times: [], long: [], glLost: 0, stop: false, longtaskApi: false };
+  const tick = (t) => { if (p.stop) return; p.times.push(t); gw.requestAnimationFrame(tick); };
+  gw.requestAnimationFrame(tick);
+  try {
+    if (gw.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
+      p.longtaskApi = true;
+      p.obs = new gw.PerformanceObserver((list) => { for (const e of list.getEntries()) p.long.push(e.duration); });
+      p.obs.observe({ type: 'longtask', buffered: false });
+    }
+  } catch { p.longtaskApi = false; }
+  p.onLost = () => { p.glLost++; };
+  gw.addEventListener('webglcontextlost', p.onLost, true);
+  gw.addEventListener('contextlost', p.onLost, true);
+  p.end = () => {
+    p.stop = true;
+    try { p.obs?.disconnect(); } catch { /* gone */ }
+    try { gw.removeEventListener('webglcontextlost', p.onLost, true); gw.removeEventListener('contextlost', p.onLost, true); } catch { /* gone */ }
+  };
+  return p;
+}
+
+/** Frames between `from` and `to` (ms on the game's clock): average, worst whole second, slowest 1%, over 50 ms. */
+function frameStats(times, from, to) {
+  const t = times.filter((x) => x >= from && x <= to);
+  const secs = Math.max(1, Math.floor((to - from) / 1000));
+  const per = new Array(secs).fill(0);
+  for (const x of t) { const i = Math.floor((x - from) / 1000); if (i >= 0 && i < secs) per[i]++; }
+  const gaps = [];
+  for (let i = 1; i < t.length; i++) gaps.push(t[i] - t[i - 1]);
+  gaps.sort((a, b) => b - a);
+  const n1 = Math.max(1, Math.ceil(gaps.length * 0.01));
+  const slow = gaps.slice(0, n1);
+  const slowMean = slow.length ? slow.reduce((a, b) => a + b, 0) / slow.length : 0;
+  return {
+    avg: +(t.length / ((to - from) / 1000)).toFixed(1),
+    worst: per.length ? Math.min(...per) : 0,
+    low1: slowMean ? +(1000 / slowMean).toFixed(1) : 0,
+    p99ms: gaps.length ? +gaps[Math.min(gaps.length - 1, n1 - 1)].toFixed(1) : 0,
+    maxms: gaps.length ? +gaps[0].toFixed(1) : 0,
+    over50: gaps.filter((g) => g > 50).length,
+    frames: t.length,
+  };
+}
+
+function snapshot(gw) {
+  const d = gw.document;
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = gw.getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'; };
+  const cs = [...d.querySelectorAll('canvas')].filter((c) => c.isConnected);
+  const cv = cs.filter(vis);
+  let anims = [], running = 0;
+  try { anims = d.getAnimations(); running = anims.filter((a) => a.playState === 'running').length; } catch { /* old engine */ }
+  const isCdn = (u) => /^https:\/\/([a-z0-9-]+\.)*scrolller\.com\//i.test(String(u || ''));
+  const imgs = [...d.querySelectorAll('img')].filter((i) => isCdn(i.currentSrc || i.src));
+  const vids = [...d.querySelectorAll('video')];
+  return {
+    dom: d.getElementsByTagName('*').length,
+    canvases: cs.length, canvasesShown: cv.length,
+    canvasMpx: +(cs.reduce((s, c) => s + c.width * c.height, 0) / 1e6).toFixed(2),
+    canvasMpxShown: +(cv.reduce((s, c) => s + c.width * c.height, 0) / 1e6).toFixed(2),
+    anims: anims.length, animsRunning: running,
+    videos: vids.length, videosPlaying: vids.filter((v) => !v.paused).length,
+    scrolllerImgs: imgs.length, scrolllerShown: imgs.filter((i) => i.complete && i.naturalWidth > 0).length,
+    scrolllerVideos: vids.filter((v) => isCdn(v.currentSrc || v.src)).length,
+    credits: [...d.querySelectorAll('.scr-credit')].filter((c) => /via Scrolller/.test(c.textContent || '')).length,
+    owned: Object.keys(gw.fuzz?.state?.owned || {}).length,
+    memMB: gw.performance?.memory ? +(gw.performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
+  };
+}
+
+/* ---- the LATE recipe ---- */
+async function grant(gw, fraction, picks, all = picks) {
+  const f = gw.fuzz, out = { granted: 0, picked: [] };
+  /* The route is set the way the dev grant itself sets it (sim/economy.js grant writes s.picks on the first row of a
+   * lane): without this a grant in catalog order lands on the first lane of every fork, which is the Slideshow route
+   * the profile measured, and the Swipe Feed route could never be reached. Only forks not yet chosen. */
+  for (const [k, v] of all) if (!f.state.picks[k]) f.state.picks[k] = v;
+  for (const [k, v] of picks) { try { f.add(1e15); const r = f.pick(k, v); if (r?.ok) out.picked.push(k + '=' + v); } catch { /* locked */ } }
+  const items = f.items.filter((i) => i.kind === 'item' && !/^go_|hive|onemore/.test(i.id));
+  const stop = Math.floor(items.length * fraction);
+  for (let i = 0; i < stop; i++) {
+    const it = items[i];
+    if (f.state.owned[it.id]) continue;
+    try { const g = f.grant(it.id); if (g && g.length) out.granted++; } catch { /* not here */ }
+    if (i % 10 === 0) await sleep(50);
+  }
+  for (const [k, v] of picks) { try { const r = f.pick(k, v); if (r?.ok) out.picked.push(k + '=' + v); } catch { /* locked */ } }
+  out.owned = Object.keys(f.state.owned).length;
+  out.route = { ...f.state.picks };
+  out.ended = !!f.state.ended;
+  return out;
+}
+
+/** A New run save: contract signed, no run, the reload flag set, so the game skips the contract and the menu exactly as
+ *  after the player's own New run. The iPhone home tip is marked seen so it never lands mid-measure. */
+async function seedSave() {
+  const save = await import(new URL('sim/save.js', new URL(config.game, location.href)).href);
+  const life = save.createLife();
+  life.age = true; life.contract = true;
+  localStorage.setItem(save.SAVE_KEY, save.serialize(null, life, { again: 1 }));
+  localStorage.setItem('fuzz:home-tip', '1');
+}
+
+/* ---- the run ---- */
+let live = null;
+function crumb(phase, extra = {}) {
+  if (!live) return;
+  store.set(CRUMB_KEY, { id: live.def.id, label: live.def.label, route: live.route, startedAt: live.startedAt, beatAt: Date.now(), phase, measureFrom: live.measureWall || 0, ...extra });
+}
+
+async function runOne(def) {
+  const lpm = await askLowPower();
+  if (!lpm) return;
+  const route = def.route || prefs.route;
+  const seconds = SHORT ? (def.soak ? Math.max(20, SHORT * 3) : SHORT) : def.seconds;
+  live = { def, route, startedAt: Date.now(), stopped: false, measureWall: 0, text: 'boot' };
+  crumb('boot');
+  const beat = setInterval(() => crumb(live?.phase || 'boot'), 2000);
+  const result = { id: def.id, label: def.label, edition: def.edition, route, qs: def.qs, lpm, at: new Date().toISOString(), seconds, soak: !!def.soak };
+  const view = $('runview');
+  let frame = null, p = null, tapper = null, ticker = null;
+  try {
+    host.edition = def.edition; host.frames = {}; host.feeds = 0; host.gw = null; host.fuzzUp = 0;
+    await seedSave();
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(def.qs || {})) params.set(k, String(v));
+    frame = document.createElement('iframe');
+    frame.setAttribute('allow', 'autoplay; fullscreen');
+    frame.src = new URL(config.game, location.href).href + (params.toString() ? '?' + params : '');
+    view.appendChild(frame);
+    view.classList.add('on');
+    document.body.style.overflow = 'hidden';
+    const status = (s) => { live.text = s; $('strip-text').textContent = `Run ${def.id} · ${s}`; };
+    live.phase = 'boot'; status('starting the game');
+    const t0 = performance.now();
+    let gw = null;
+    for (let i = 0; i < 1800 && !live.stopped; i++) {
+      gw = frame.contentWindow;
+      if (gw?.fuzz?.tips) break;
+      await sleep(100);
+    }
+    if (!gw?.fuzz?.tips) throw new Error(live.stopped ? 'stopped' : 'the game never reached the button (' + JSON.stringify(host.frames) + ')');
+    result.bootMs = Math.round(performance.now() - t0);
+    try { gw.__benchStopPress?.(); } catch { /* old copy */ }
+    result.perf = await gw.__benchGame.perf().catch((e) => ({ error: String(e) }));
+    const picks = ROUTES[route].picks;
+    live.phase = 'grant'; status('granting half the shop'); crumb('grant');
+    result.mid = await grant(gw, 0.5, picks.slice(0, 3), picks);
+    status('settling'); await sleep(SETTLE_MID_MS);
+    if (live.stopped) throw new Error('stopped');
+    status('granting the rest'); crumb('grant');
+    result.late = await grant(gw, 1.0, picks);
+    for (const id of ROUTES[route].show || []) { try { gw.fuzz.engine.scopes.get(id)?.ret?.show?.(); } catch { /* not mounted */ } }
+    status('settling'); await sleep(SETTLE_LATE_MS);
+    if (live.stopped) throw new Error('stopped');
+    live.phase = 'measure';
+    live.measureWall = Date.now(); crumb('measure');
+    p = probe(gw);
+    const from = gw.performance.now();
+    if (prefs.robot) {
+      tapper = setInterval(() => {
+        try {
+          const b = gw.document.getElementById('btn'); if (!b) return;
+          const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+          const o = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: 1, pointerType: 'touch', isPrimary: true, pointerId: 7 };
+          b.dispatchEvent(new gw.PointerEvent('pointerdown', o));
+          b.dispatchEvent(new gw.PointerEvent('pointerup', { ...o, buttons: 0 }));
+        } catch { /* the frame went */ }
+      }, Math.round(1000 / ROBOT_TAPS_PER_S));
+    }
+    const soak = [];
+    const snaps = [];
+    let next = 10;
+    ticker = setInterval(() => {
+      try {
+        const now = gw.performance.now(), el = (now - from) / 1000;
+        const last = p.times.filter((x) => x > now - 1000).length;
+        status(`measuring ${Math.min(seconds, Math.floor(el))}/${seconds} s · ${last} fps`);
+      } catch { /* gone */ }
+    }, 1000);
+    while (!live.stopped) {
+      const el = (gw.performance.now() - from) / 1000;
+      if (el >= next || el >= seconds) {
+        const a = from + (next - 10) * 1000, b = from + Math.min(next, seconds) * 1000;
+        const st = frameStats(p.times, a, b);
+        soak.push(st.avg);
+        if (def.soak || snaps.length < 6) snaps.push(snapshot(gw));
+        crumb('measure', { soak });
+        next += 10;
+      }
+      if (el >= seconds) break;
+      await sleep(250);
+    }
+    const to = Math.min(gw.performance.now(), from + seconds * 1000);
+    result.measured = +((to - from) / 1000).toFixed(1);
+    result.stopped = live.stopped;
+    result.fps = frameStats(p.times, from, to);
+    result.longtasks = p.longtaskApi ? { n: p.long.length, ms: Math.round(p.long.reduce((a, b) => a + b, 0)) } : null;
+    result.glLost = p.glLost;
+    result.snap = snapshot(gw);
+    result.peak = { dom: Math.max(result.snap.dom, ...snaps.map((s) => s.dom)), animsRunning: Math.max(result.snap.animsRunning, ...snaps.map((s) => s.animsRunning)) };
+    if (def.soak || soak.length > 1) result.per10 = soak;
+    result.host = { feeds: host.feeds, niches: host.niches, frames: host.frames };
+  } catch (e) {
+    result.error = String(e?.message || e);
+  } finally {
+    clearInterval(beat); clearInterval(tapper); clearInterval(ticker);
+    try { p?.end(); } catch { /* gone */ }
+    result.env = envFacts();
+    if (frame) { try { frame.src = 'about:blank'; } catch { /* gone */ } frame.remove(); }
+    view.classList.remove('on');
+    document.body.style.overflow = '';
+    store.del(CRUMB_KEY);
+    live = null;
+  }
+  addResult(result);
+  render();
+  document.getElementById('results')?.firstElementChild?.scrollIntoView({ block: 'center' });
+}
+
+function envFacts() {
+  const mm = (s) => !!matchMedia?.(s).matches;
+  return {
+    ua: navigator.userAgent, dpr: devicePixelRatio, screen: screen.width + 'x' + screen.height, inner: innerWidth + 'x' + innerHeight,
+    touch: navigator.maxTouchPoints || 0, coarse: mm('(pointer: coarse)'), platform: navigator.platform || '',
+    mem: navigator.deviceMemory || null, cores: navigator.hardwareConcurrency || null,
+  };
+}
+
+/* ---- the one-tap question ---- */
+function askLowPower() {
+  return new Promise((resolve) => {
+    const box = $('ask');
+    box.classList.add('on');
+    const done = (v) => { box.classList.remove('on'); for (const b of box.querySelectorAll('button')) b.onclick = null; resolve(v); };
+    for (const b of box.querySelectorAll('button')) b.onclick = () => done(b.dataset.lpm);
+  });
+}
+
+/* ---- results ---- */
+const results = () => store.get(RESULTS_KEY, []);
+function addResult(r) { const all = results(); all.unshift(r); store.set(RESULTS_KEY, all); }
+
+function line(r) {
+  const head = `#${r.id} ${r.edition} ${r.route} ${r.at?.slice(0, 16).replace('T', ' ')} LPM:${r.lpm || '?'}`;
+  if (r.died) return `${head} | TAB DIED in ${r.phase || '?'} after ${r.diedAfter} s` + (r.per10?.length ? ` | fps/10s ${r.per10.join(' ')}` : '');
+  if (r.error && !r.fps) return `${head} | ERROR ${r.error}`;
+  const f = r.fps || {}, s = r.snap || {}, pf = r.perf || {}, h = pf.heat || {};
+  const heat = h && Object.values(h).some((v) => v) ? Object.entries(h).filter(([, v]) => v).map(([k, v]) => k + v).join(',') : 'off';
+  const qs = Object.entries(r.qs || {}).map(([k, v]) => k + '=' + v).join('&') || '-';
+  const parts = [
+    head + (r.stopped ? ' STOPPED' : '') + ` | ${r.measured}s qs ${qs}`,
+    ` fps avg ${f.avg} worst-s ${f.worst} 1%low ${f.low1} p99 ${f.p99ms}ms max ${f.maxms}ms >50ms ${f.over50} | longtask ${r.longtasks ? r.longtasks.n + '/' + r.longtasks.ms + 'ms' : 'n/a'} | glLost ${r.glLost}`,
+    ` canvas ${s.canvasesShown}/${s.canvases} ${s.canvasMpxShown}/${s.canvasMpx}Mpx | dom ${s.dom} (peak ${r.peak?.dom}) | anims ${s.animsRunning}/${s.anims} (peak run ${r.peak?.animsRunning}) | video ${s.videosPlaying}/${s.videos} | pics ${s.scrolllerShown}/${s.scrolllerImgs} img ${s.scrolllerVideos} vid ${s.credits} credits | owned ${s.owned}` + (s.memMB != null ? ` | heap ${s.memMB}MB` : ''),
+    ` LITE ${+!!pf.lite} CAPS ${+!!pf.caps} TABLET ${+!!pf.tablet} phoneCaps ${+!!pf.phoneCaps} ed ${pf.edition} | heat ${heat} | boot ${Math.round((r.bootMs || 0) / 100) / 10}s`,
+  ];
+  if (r.per10?.length > 1) parts.push(` fps/10s ${r.per10.join(' ')}`);
+  if (r.error) parts.push(` error ${r.error}`);
+  return parts.join('\n');
+}
+function textBlock() {
+  const all = results();
+  const env = all.find((r) => r.env)?.env || envFacts();
+  return [`TC PHONE BENCH ${new Date().toISOString().slice(0, 16)} | ${all.length} results | pics ${pics?.at || 'none'}`,
+    `UA ${env.ua}`, `dpr ${env.dpr} screen ${env.screen} inner ${env.inner} touch ${env.touch} coarse ${+env.coarse} platform ${env.platform} cores ${env.cores}`,
+    ...all.slice().reverse().map(line)].join('\n');
+}
+
+function card(r) {
+  const c = document.createElement('div');
+  c.className = 'card' + (r.died ? ' died' : '');
+  const b = document.createElement('b'); b.textContent = `Run ${r.id}: ${r.label}`; c.appendChild(b);
+  const big = document.createElement('div'); big.className = 'big';
+  big.textContent = r.died ? `Tab died after ${r.diedAfter} s` : r.fps ? `${r.fps.avg} fps` : 'No numbers';
+  c.appendChild(big);
+  const kv = document.createElement('div'); kv.className = 'kv';
+  if (r.died) kv.textContent = `The tab died during run ${r.id} (${r.phase}) after ${r.diedAfter} seconds. ${r.route} route, ${r.at?.slice(11, 16)} UTC.`;
+  else if (r.fps) kv.textContent = `worst second ${r.fps.worst} · slowest 1% ${r.fps.low1} fps · ${r.fps.over50} frames over 50 ms · ${r.snap?.canvasesShown} canvases ${r.snap?.canvasMpxShown} Mpx · ${r.snap?.dom} nodes · ${r.snap?.animsRunning} running animations · ${r.snap?.scrolllerShown} Scrolller pictures · ${r.route} · Low Power ${r.lpm}` + (r.stopped ? ' · stopped by hand' : '') + (r.error ? ' · ' + r.error : '');
+  else kv.textContent = r.error || '';
+  c.appendChild(kv);
+  if (r.per10?.length > 1) { const t = document.createElement('div'); t.className = 'kv'; t.textContent = 'every 10 s: ' + r.per10.join(' · '); c.appendChild(t); }
+  return c;
+}
+
+/* ---- the page ---- */
+function render() {
+  const env = envFacts();
+  $('device').textContent = `${env.screen} at ${env.dpr}x, ${env.touch} touch points, ${env.cores || '?'} cores`;
+  const ok = !picsProblem && config;
+  $('pics').textContent = !config ? 'Not staged: run the stage script first.' : picsProblem || `Pictures: ${pics.rows.length} Scrolller urls, gathered ${ageText(pics.at)} ago.`;
+  $('pics').className = 'line' + (ok ? '' : ' warn');
+  const rb = $('routes'); rb.textContent = '';
+  for (const [id, r] of Object.entries(ROUTES)) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = r.label; b.setAttribute('aria-pressed', String(prefs.route === id));
+    b.onclick = () => { prefs.route = id; savePrefs(); render(); };
+    rb.appendChild(b);
+  }
+  $('route-note').textContent = ROUTES[prefs.route].note;
+  $('robot').checked = !!prefs.robot;
+  const rl = $('runs'); rl.textContent = '';
+  for (const def of RUNS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'run'; b.dataset.run = def.id;
+    b.textContent = `${def.id}. ${def.label}`;
+    const s = document.createElement('small');
+    const secs = SHORT ? (def.soak ? Math.max(20, SHORT * 3) : SHORT) : def.seconds;
+    s.textContent = `${def.route ? ROUTES[def.route].label : ROUTES[prefs.route].label} · about ${Math.round((secs + 40) / 60)} min`;
+    b.appendChild(s);
+    b.disabled = !ok;
+    b.onclick = () => { if (!live) runOne(def); };
+    rl.appendChild(b);
+  }
+  const rs = $('results'); rs.textContent = '';
+  for (const r of results()) rs.appendChild(card(r));
+}
+const ageText = (at) => { const m = Math.round((Date.now() - Date.parse(at)) / 60000); return m < 90 ? m + ' min' : Math.round(m / 6) / 10 + ' h'; };
+
+async function copyAll() {
+  const text = textBlock();
+  const box = $('copy-box');
+  box.hidden = false; box.value = text;
+  let ok = false;
+  try { if (navigator.clipboard && isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch { ok = false; }
+  if (!ok) { try { box.focus(); box.select(); box.setSelectionRange(0, text.length); ok = document.execCommand('copy'); } catch { ok = false; } }
+  $('copy-note').textContent = ok ? 'Copied. Paste it to Claude.' : 'Copy did not work here: select the text below and copy it.';
+}
+
+async function boot() {
+  /* A tab that died mid-run left its breadcrumb: that becomes a result of its own. */
+  const c = store.get(CRUMB_KEY, null);
+  if (c && c.id) {
+    addResult({ id: c.id, label: c.label, route: c.route, edition: RUNS.find((r) => r.id === c.id)?.edition || '?', at: new Date(c.startedAt).toISOString(), died: true, phase: c.phase,
+      diedAfter: Math.round(((c.beatAt || c.startedAt) - (c.phase === 'measure' && c.measureFrom ? c.measureFrom : c.startedAt)) / 1000), per10: c.soak || [], env: envFacts() });
+    store.del(CRUMB_KEY);
+  }
+  try { config = await loadJson('bench.json'); } catch { config = null; }
+  try {
+    pics = await loadJson('pics.json');
+    const age = Date.now() - Date.parse(pics.at);
+    if (!(age >= 0) || !Array.isArray(pics.rows) || !pics.rows.length) picsProblem = 'The picture list is broken: rerun the stage script (pics).';
+    else if (age > PICS_MAX_AGE_MS) picsProblem = `The picture list is ${ageText(pics.at)} old, over 24 hours: rerun the stage script (pics). Runs are off until then.`;
+  } catch { picsProblem = 'No picture list here: rerun the stage script (pics).'; }
+  /* The Expo room bench is the sibling lane's page (expo.html in this folder); until it lands the button says so. */
+  const noExpo = () => { $('expo-note').textContent = 'not here yet'; $('expo-btn').disabled = true; $('expo-link').removeAttribute('href'); };
+  fetch('expo.html', { method: 'HEAD', cache: 'no-store' }).then((r) => { if (r.ok) $('expo-note').textContent = 'the 3D room bench'; else noExpo(); }).catch(noExpo);
+  $('robot').onchange = (e) => { prefs.robot = e.target.checked; savePrefs(); };
+  $('copy').onclick = copyAll;
+  $('clear').onclick = () => { if (confirm('Clear every result?')) { store.del(RESULTS_KEY); render(); } };
+  $('stop').onclick = () => { if (live) live.stopped = true; };
+  $('hide').onclick = () => { const s = $('strip'); s.classList.toggle('hidden'); $('hide').textContent = s.classList.contains('hidden') ? 'Show' : 'Hide'; };
+  render();
+}
+window.__bench = { results, textBlock, get live() { return live; } };
+boot();

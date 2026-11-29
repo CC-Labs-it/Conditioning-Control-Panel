@@ -1,0 +1,50 @@
+/* dev/phone-bench/presets.js - the bench's runs, routes and Wall looks as data (2026-11-29). DEV ONLY: nothing in the
+ * game links here. A new Wall look is one more row in WALLS; a new run is one more row in RUNS.
+ *
+ * `qs` goes on the game page's address; the heat numbers (ui/perf.js heat-*) and phone-caps (ui/edition.js) are read
+ * only on local, LAN and *.pages.dev hosts, so the same numbers do nothing on the live site. */
+
+/** The forks a LATE state picks, the profile's way (handoff-1129/tc-heat-fix/fix.mjs): the first three halfway through,
+ *  all five before the last grant. */
+export const ROUTES = Object.freeze({
+  slides: Object.freeze({
+    label: 'Slideshow',
+    note: 'the profile route: Watch, Rest, Slideshow, More Ads, Trance',
+    picks: [['f1', 'eyes'], ['f2', 'sweet'], ['f3', 'slides'], ['f4', 'sell'], ['f5', 'trance']],
+  }),
+  /* Swipe Feed deals mostly gifs and muted clips in a scrolling column, and none of the heat fixes caps it (the Wall
+   * numbers only touch the Slideshow); Tap adds the timed order and test cards on top of the button; Goon's first theme
+   * row mounts three picture screens, one of them a clip. Watch keeps the bouncing words. */
+  feed: Object.freeze({
+    label: 'Swipe Feed',
+    note: 'the heavier one: Watch, Tap, Swipe Feed, More Ads, Goon',
+    picks: [['f1', 'eyes'], ['f2', 'strict'], ['f3', 'scroll'], ['f4', 'sell'], ['f5', 'goon']],
+    /* On a phone the feed waits folded as a tab; the LATE state opens it (main.js does the same for ?focus=feed). */
+    show: ['d_scroll'],
+  }),
+});
+
+/** Wall of Frames looks for run 3 (Slideshow only). The fix ships 16 tiles, 4 drifting. */
+export const WALLS = Object.freeze([
+  Object.freeze({ id: 'w24', label: 'Wall 24 tiles, 8 moving', qs: { 'heat-wallTiles': 24, 'heat-wallKenBurns': 8 } }),
+  Object.freeze({ id: 'w32', label: 'Wall 32 tiles, 12 moving, 2 clips', qs: { 'heat-wallTiles': 32, 'heat-wallKenBurns': 12, 'heat-wallMovers': 2 } }),
+]);
+
+/** Every run: what the host sends (edition) and what goes on the game's address (qs). seconds = the measured window. */
+export const RUNS = Object.freeze([
+  { id: '1', label: 'Small, late, as live today', edition: 'small', qs: { heat: 'off' }, seconds: 60 },
+  { id: '2', label: 'Small, late, heat fix on', edition: 'small', qs: {}, seconds: 60 },
+  ...WALLS.map((w, i) => ({ id: '3' + 'abcdefgh'[i], label: 'Small, late, ' + w.label, edition: 'small', qs: { ...w.qs }, seconds: 60, route: 'slides' })),
+  { id: '4', label: 'Full, late, phone caps on, heat fix on', edition: 'full', qs: { 'phone-caps': 1 }, seconds: 60 },
+  { id: '5', label: 'Full, late, phone caps off (a desktop draws this)', edition: 'full', qs: {}, seconds: 60 },
+  { id: '6s', label: 'Soak 10 min of run 2', edition: 'small', qs: {}, seconds: 600, soak: true },
+  { id: '6f', label: 'Soak 10 min of run 4', edition: 'full', qs: { 'phone-caps': 1 }, seconds: 600, soak: true },
+].map(Object.freeze));
+
+/** Robot taps on the game button while measuring, as the profile did (3 a second). */
+export const ROBOT_TAPS_PER_S = 3;
+/** Settle times of the LATE recipe (fix.mjs): after the half grant, after the whole grant. */
+export const SETTLE_MID_MS = 8000;
+export const SETTLE_LATE_MS = 10000;
+/** A picture list older than this is refused (the Scrolller rule: nothing kept past 24 hours). */
+export const PICS_MAX_AGE_MS = 24 * 3600 * 1000;
