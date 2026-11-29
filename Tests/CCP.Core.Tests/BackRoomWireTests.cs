@@ -1,3 +1,4 @@
+using System.IO;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.BackRoom;
@@ -30,7 +31,11 @@ public class BackRoomWireTests
     [Fact]
     public void BreakoutRoomOptionsSaveAndReloadWithoutTouchingOtherSettings()
     {
-        var service = new SettingsService();
+        var dir = Directory.CreateTempSubdirectory("ccp-backroom-option-").FullName;
+        var path = Path.Combine(dir, "settings.json");
+        try
+        {
+        var service = new SettingsService(path);
         var s = service.Current;
         s.BackRoomTunnel = false; s.BackRoomMelt = false; s.BackRoomInvertLook = false; s.BackRoomWelcomeSeen = false;
         s.BackRoomFxIntensity = BackRoomFxIntensity.Normal; s.BackRoomMediaSource = "auto";
@@ -42,9 +47,9 @@ public class BackRoomWireTests
             ("mediaSubAdd", "drop_me"), ("mediaSubToggle", "hypno"), ("mediaSubToggle", "drop_me"),
             ("mediaSubRemove", "drop_me"), ("mediaSubToggle", "absent") })
             BackRoomWire.ApplyRoomOption(s, Opt(key, value), breakout: true);
-        Assert.True(service.TrySaveImmediate());
+        Assert.True(service.TrySaveImmediate(suppressCloudBackup: true));
 
-        var r = new SettingsService().Current;
+        var r = new SettingsService(path).Current;
         Assert.True(r.BackRoomTunnel && r.BackRoomMelt && r.BackRoomInvertLook && r.BackRoomWelcomeSeen);
         Assert.Equal(BackRoomFxIntensity.Full, r.BackRoomFxIntensity);
         Assert.Equal("mixed", r.BackRoomMediaSource);
@@ -54,5 +59,7 @@ public class BackRoomWireTests
         Assert.Equal(7, r.BackRoomMusicVolume);   // the casino's level stays its own
         Assert.Equal("local", r.MediaSource);
         Assert.Equal(30, r.RemoteMediaRatio);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
     }
 }
