@@ -1,23 +1,26 @@
-// WPF LeashHolderCard.cs:83, 339, 423, 432, 542-769: holder report, sheets and sends.
+// WPF LeashHolderCard.cs:83, 233-284, 339, 423, 432, 474-481, 526-769: holder report, header, sheets, sends and card FX.
 // Flat cards reuse FriendsDrawer chrome. The header "..." menu replays the snap and lets go (WPF :264-337).
-// Missing: avatar, heart tag and card FX.
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Controls.Friends;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Billboard;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Leash;
+using ConditioningControlPanel.Services.Safety;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
 using R = ConditioningControlPanel.Controls.Leash.LeashUiRules;
 
@@ -30,7 +33,7 @@ internal static class LeashCardUi
         Text = text, Tag = tag, Foreground = ink ?? F.Text, FontSize = 12.5,
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 4),
     };
-    internal static Button Action(string text, string tag, Func<Task> run, IconKind? icon = null)
+    internal static Button Action(string text, string tag, Func<Task> run, IconKind? icon = null, Action<Button>? onPress = null)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (icon is { } k) content.Children.Add(new IconGlyph { Kind = k, Size = 15 });
@@ -41,19 +44,19 @@ internal static class LeashCardUi
         {
             if (!b.IsEnabled) return;
             b.IsEnabled = false;
-            try { await run(); }
+            try { onPress?.Invoke(b); await run(); }
             catch (Exception ex) { Serilog.Log.Debug("Leash action failed: {E}", ex.Message); }
             finally { b.IsEnabled = true; }
         };
         return b;
     }
-    internal static WrapPanel Choices(IEnumerable<(string Text, string Tag, Func<Task> Run)> choices)
+    internal static WrapPanel Choices(IEnumerable<(string Text, string Tag, Func<Task> Run)> choices, Action<Button>? onPress = null)
     {
         var row = new WrapPanel();
-        foreach (var c in choices) row.Children.Add(Action(c.Text, c.Tag, c.Run));
+        foreach (var c in choices) row.Children.Add(Action(c.Text, c.Tag, c.Run, onPress: onPress));
         return row;
     }
-    internal static void Frame(Border card, StackPanel body, string tag)
+    internal static void Frame(Border card, Control content, string tag)
     {
         card.Tag = tag;
         card.Background = F.Foot;
@@ -62,7 +65,7 @@ internal static class LeashCardUi
         card.CornerRadius = new CornerRadius(14);
         card.Padding = new Thickness(12);
         card.Margin = new Thickness(0, 4, 0, 6);
-        card.Child = body;
+        card.Child = content;
     }
     internal static string TaskText(Assignment a) => a.Kind switch
     {
@@ -79,9 +82,23 @@ public sealed class LeashHolderCard : Border
     private HeldLeash _held;
     private readonly Func<ILeashService?> _service;
     private readonly bool _readOnly;
+    private readonly Grid _root = new();
     private readonly StackPanel _body = new();
+    private readonly Canvas _fx = new() { IsHitTestVisible = false, ClipToBounds = false, Tag = "leash-holder-fx" };
     private readonly DispatcherTimer _resultTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private static readonly LeashTugThrottle TugThrottle = new();
+    private static readonly Random Rng = new();
+    private sealed record Spark(Ellipse Dot, TranslateTransform Move, long Born, double Dx, double Dy, double DurMs);
+    private readonly List<Spark> _sparks = new();
+    private Control? _tag, _sheetPanel, _popChip;
+    private BeatLoop? _swing, _stagger, _pop, _sparkLoop, _tugLoop;
+    private ScaleTransform? _popScale;
+    private ITransform? _tugPrior;
+    private RelativePoint _tugOrigin;
+    private TransformGroup? _tugGroup;
+    private RotateTransform? _tugTurn;
+    private TranslateTransform? _tugMove;
+    private double _tugAmount;
     private string? _sheet, _result, _videoFor;
     private bool _resultGood;
     /// <summary>Closes the Let go help slip after 60 s (WPF ToolTipService.ShowDuration 60000).</summary>
@@ -92,9 +109,19 @@ public sealed class LeashHolderCard : Border
     public LeashHolderCard(HeldLeash held, Func<ILeashService?> service, bool readOnly = false)
     {
         (_held, _service, _readOnly) = (held, service, readOnly);
-        LeashCardUi.Frame(this, _body, readOnly ? "leash-preview" : "leash-holder-card:" + held.Who.Id);
+        _root.Children.Add(_body);
+        _root.Children.Add(_fx);
+        LeashCardUi.Frame(this, _root, readOnly ? "leash-preview" : "leash-holder-card:" + held.Who.Id);
         _resultTimer.Tick += (_, _) => { _resultTimer.Stop(); _result = null; Render(); };
-        DetachedFromVisualTree += (_, _) => { _resultTimer.Stop(); _result = null; Render(); };
+        AttachedToVisualTree += (_, _) => { AmbientFxCanvas.Env.MotionGateChanged += OnAmbientChanged; StartSwing(); };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            AmbientFxCanvas.Env.MotionGateChanged -= OnAmbientChanged;
+            _resultTimer.Stop();
+            StopAllFx();
+            if (_result != null) { _result = null; Render(); }
+            StopAllFx();
+        };
         Render();
     }
     private void ShowIntro()
@@ -108,32 +135,61 @@ public sealed class LeashHolderCard : Border
     }
     internal void Update(HeldLeash held) { _held = held; Render(); }
     internal void Fold() { _sheet = _videoFor = null; Render(); }
+    internal void ToggleSheet(string id)
+    {
+        _sheet = _sheet == id ? null : id;
+        _videoFor = null;
+        Render();
+        if (_sheet != null && _sheetPanel != null) StartStagger(_sheetPanel);
+    }
     private void Render()
     {
+        StopSwing();
+        StopStagger();
+        StopPop();
+        _tag = null;
+        _sheetPanel = null;
         _body.Children.Clear();
         var h = _held;
         var dnd = R.DndOn(h.DndUntil, DateTimeOffset.UtcNow);
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Tag = "leash-holder-header" };
-        header.Children.Add(LeashCardUi.Text(h.Who.Name, ink: F.Gold));
+        // WPF LeashHolderCard.cs:233-284: avatar + online dot + swinging heart tag, name/day/state, tools.
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Tag = "leash-holder-header" };
+        var av = new Grid { Width = 48, Height = 56, Margin = new Thickness(0, 0, 10, 0) };
+        var face = F.Avatar(h.Who.Name, 46, h.Online, h.Who.Look, h.Who.AvatarUrl);
+        face.VerticalAlignment = VerticalAlignment.Top;
+        av.Children.Add(face);
+        _tag = LeashSnapCard.HeartTag(22, new Thickness(-2, 0, 0, -4));
+        av.Children.Add(_tag);
+        header.Children.Add(av);
+        var who = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        who.Children.Add(F.Label(h.Who.Name, 18, F.Text, F.Display, FontWeight.SemiBold));
+        var day = F.Label(Loc.GetF("leash_holder_day", h.Day), 11.5, F.Gold, weight: FontWeight.SemiBold);
+        day.Tag = "leash-holder-day";
+        who.Children.Add(day);
+        var state = F.Label(Loc.Get(dnd ? "leash_state_quiet" : h.Online ? "leash_state_online" : "leash_state_offline"),
+            10.5, dnd ? F.Lilac : h.Online ? F.Mint : F.Dim, F.Mono);
+        state.Tag = "leash-holder-state";
+        who.Children.Add(state);
+        Grid.SetColumn(who, 1);
+        header.Children.Add(who);
         if (!_readOnly)
         {
-            var tools = new StackPanel { Orientation = Orientation.Horizontal };
+            var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
             var help = F.Pill("?", F.Raised, F.Lilac, "leash-holder-help");
             help.Width = 26; help.Padding = new Thickness(0);
             ToolTip.SetTip(help, Loc.Get("leash_help")); // WPF LeashLook.cs:122
             help.Click += (_, _) => ShowIntro();
             tools.Children.Add(help); tools.Children.Add(MoreButton(h));
-            Grid.SetColumn(tools, 1); header.Children.Add(tools);
+            Grid.SetColumn(tools, 2); header.Children.Add(tools);
         }
         _body.Children.Add(header);
-        _body.Children.Add(LeashCardUi.Text(Loc.GetF("leash_holder_day", h.Day)));
-        _body.Children.Add(LeashCardUi.Text(Loc.Get(dnd ? "leash_state_quiet" : h.Online ? "leash_state_online" : "leash_state_offline"), "leash-holder-state"));
+        StartSwing();
         var r = h.Report;
         _body.Children.Add(Figures());
         if (h.Assignment is { } a) _body.Children.Add(LeashCardUi.Text(Loc.GetF(a.Status switch
         { AssignStatus.Done => "leash_task_done", AssignStatus.Missed => "leash_task_missed", _ => "leash_task_open" }, LeashCardUi.TaskText(a)), "leash-holder-task"));
         var week = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 7, Tag = "leash-week", Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var day in h.Week.TakeLast(7)) week.Children.Add(WeekCell(day));
+        foreach (var dayItem in h.Week.TakeLast(7)) week.Children.Add(WeekCell(dayItem));
         _body.Children.Add(week);
         if (dnd && h.DndUntil is { } quietUntil)
             _body.Children.Add(LeashCardUi.Text(Loc.GetF("leash_holder_dnd", h.Who.Name, R.DndUntilText(quietUntil)), "leash-holder-dnd", F.Lilac));
@@ -146,12 +202,13 @@ public sealed class LeashHolderCard : Border
             {
                 if (id == "tug")
                 {
-                    // WPF LeashHolderCard.cs:751-759: a throttled tug is Denied, a sent one jingles before the call.
+                    // WPF LeashHolderCard.cs:751-759: a throttled tug is Denied, a sent one wobbles and jingles before the call.
                     if (!TugThrottle.TryTug(h.Who.Id, DateTime.UtcNow)) { Cue(LeashCue.Denied); Word(new(LeashSendStatus.TooFast), ""); return; }
+                    StartTug();
                     Cue(LeashCue.Jingle);
                     await Send(s => s.TugAsync(h.Who.Id), Honest("leash_done_tug"), close: false, sentCue: false);
                 }
-                else { _sheet = _sheet == id ? null : id; _videoFor = null; Render(); }
+                else ToggleSheet(id);
             }, icon);
             // WPF LeashHolderCard.cs:432-471 and LeashLook.cs:51-99: stacked icon, word and tone.
             var ink = id == "punish" ? Brushes.White : id == "tug" ? F.Muted : new SolidColorBrush(Color.FromRgb(0x0B, 0x07, 0x16));
@@ -184,6 +241,7 @@ public sealed class LeashHolderCard : Border
         if (_sheet is { } sheet)
         {
             var panel = new StackPanel { Tag = "leash-sheet:" + sheet };
+            _sheetPanel = panel;
             if (sheet == "punish")
             {
                 panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_punish", Math.Min(h.PunishedToday, 3), Loc.Get(R.Key(h.Intensity)))));
@@ -194,9 +252,9 @@ public sealed class LeashHolderCard : Border
                     foreach (var kind in R.VisiblePunishments(h.Intensity, r?.ChasterLinked == true))
                     {
                         var choices = kind == PunishKind.Video
-                            ? Pick("punish", "leash-punish:video:1")
+                            ? Pick("punish", "leash-punish:video:1", F.Red)
                             : LeashCardUi.Choices(R.Sizes(kind).Select(size =>
-                                (R.SizeText(kind, size), $"leash-punish:{kind.ToString().ToLowerInvariant()}:{size}", (Func<Task>)(() => Send(s => s.PunishAsync(h.Who.Id, kind, size), Punished)))));
+                                (R.SizeText(kind, size), $"leash-punish:{kind.ToString().ToLowerInvariant()}:{size}", (Func<Task>)(() => Send(s => s.PunishAsync(h.Who.Id, kind, size), Punished)))), ChipFx(F.Red));
                         panel.Children.Add(Row(Label(Loc.Get(R.Key(kind)), LeashHelpCatalog.ForPunish(kind), kind switch { PunishKind.Lines => IconKind.LockClosed, PunishKind.Pink => IconKind.Eye, PunishKind.Bubbles => IconKind.BubbleMultiple, PunishKind.Video => IconKind.Play, PunishKind.Chaster => IconKind.Flash, _ => IconKind.Clock }, F.Red), choices, "leash-row:punish:" + kind));
                         if (kind == PunishKind.Video && _videoFor == "punish") panel.Children.Add(VideoPicker(w => Send(s => s.PunishAsync(h.Who.Id, kind, _videoCap, w), Punished), true));
                     }
@@ -209,9 +267,9 @@ public sealed class LeashHolderCard : Border
                 foreach (var kind in R.AssignOrder)
                 {
                     var choices = kind == AssignKind.Video
-                        ? Pick("assign", "leash-assign:video:1")
+                        ? Pick("assign", "leash-assign:video:1", F.Gold)
                         : LeashCardUi.Choices(R.Sizes(kind).Select(size =>
-                            (size.ToString(), $"leash-assign:{kind.ToString().ToLowerInvariant()}:{size}", (Func<Task>)(() => Send(s => s.AssignAsync(h.Who.Id, kind, size), Honest("leash_done_assign"))))));
+                            (size.ToString(), $"leash-assign:{kind.ToString().ToLowerInvariant()}:{size}", (Func<Task>)(() => Send(s => s.AssignAsync(h.Who.Id, kind, size), Honest("leash_done_assign"))))), ChipFx(F.Gold));
                     panel.Children.Add(Row(Label(Loc.Get(R.Key(kind)), LeashHelpCatalog.ForAssign(kind), kind switch { AssignKind.Minutes => IconKind.Clock, AssignKind.Quests => IconKind.TaskList, _ => IconKind.Play }, F.Gold), choices, "leash-row:assign:" + kind));
                     if (kind == AssignKind.Video && _videoFor == "assign") panel.Children.Add(VideoPicker(w => Send(s => s.AssignAsync(h.Who.Id, kind, 1, w), Honest("leash_done_assign")), false));
                 }
@@ -220,10 +278,10 @@ public sealed class LeashHolderCard : Border
             {
                 panel.Children.Add(Helped(StickerChoices(), RewardKind.Sticker));
                 panel.Children.Add(Row(Label(Loc.Get("leash_rew_praise"), LeashHelpCatalog.ForReward(RewardKind.Praise), IconKind.Heart, F.Pink), LeashCardUi.Choices(R.Praise.Select(id =>
-                    (Loc.Get("leash_praise_" + id), "leash-reward:praise:" + id, (Func<Task>)(() => Reward(RewardKind.Praise, id))))), "leash-row:reward:praise"));
-                panel.Children.Add(Row(Label(Loc.Get("leash_rew_pardon"), LeashHelpCatalog.ForReward(RewardKind.Pardon), IconKind.Cut, F.Lilac), LeashCardUi.Action(Loc.Get("leash_give"), "leash-reward:pardon", () => Reward(RewardKind.Pardon)), "leash-row:reward:pardon"));
+                    (Loc.Get("leash_praise_" + id), "leash-reward:praise:" + id, (Func<Task>)(() => Reward(RewardKind.Praise, id)))), ChipFx(F.Pink)), "leash-row:reward:praise"));
+                panel.Children.Add(Row(Label(Loc.Get("leash_rew_pardon"), LeashHelpCatalog.ForReward(RewardKind.Pardon), IconKind.Cut, F.Lilac), LeashCardUi.Action(Loc.Get("leash_give"), "leash-reward:pardon", () => Reward(RewardKind.Pardon), onPress: ChipFx(F.Lilac)), "leash-row:reward:pardon"));
                 if (r?.ChasterLinked == true) panel.Children.Add(Row(Label(Loc.Get("leash_rew_credit"), LeashHelpCatalog.ForReward(RewardKind.Credit), IconKind.LockClosed, F.Mint), LeashCardUi.Choices(R.CreditSizes.Select(size =>
-                    ("-" + R.Span(size), "leash-reward:credit:" + size, (Func<Task>)(() => Reward(RewardKind.Credit, size: size))))), "leash-row:reward:credit"));
+                    ("-" + R.Span(size), "leash-reward:credit:" + size, (Func<Task>)(() => Reward(RewardKind.Credit, size: size)))), ChipFx(F.Mint)), "leash-row:reward:credit"));
             }
             _body.Children.Add(panel);
         }
@@ -279,8 +337,8 @@ public sealed class LeashHolderCard : Border
     }
     private Control Helped(WrapPanel row, RewardKind k) { row.Children.Insert(0, Help(LeashHelpCatalog.ForReward(k))); return row; }
     // WPF LeashHolderCard.cs:560-578, 660-665: a Pick chip opens or closes the picker; it stays open across polls.
-    private Control Pick(string forWhat, string tag) => LeashCardUi.Action(Loc.Get("leash_pick"), tag, () =>
-    { _videoFor = _videoFor == forWhat ? null : forWhat; Render(); return Task.CompletedTask; });
+    private Control Pick(string forWhat, string tag, IBrush accent) => LeashCardUi.Action(Loc.Get("leash_pick"), tag, () =>
+    { _videoFor = _videoFor == forWhat ? null : forWhat; Render(); return Task.CompletedTask; }, onPress: ChipFx(accent));
     // WPF LeashHolderCard.cs:505-539: label and help at left, presets at right.
     private static Grid Row(Control label, Control choices, string tag)
     {
@@ -294,7 +352,8 @@ public sealed class LeashHolderCard : Border
         foreach (var (id, seed) in R.Stickers.Select((id, i) => (id, i)))
         {
             var disc = LeashSelfCard.StickerDisc(id, seed, 32); disc.Margin = new Thickness(0);
-            var button = LeashCardUi.Action("", "leash-reward:sticker:" + id, () => Reward(RewardKind.Sticker, id));
+            var button = LeashCardUi.Action("", "leash-reward:sticker:" + id, () => Reward(RewardKind.Sticker, id),
+                onPress: b => { StartPop(b); EmitSparks(b, 10, F.Gold, F.Mint); });
             button.Content = disc; button.Background = Brushes.Transparent; button.BorderBrush = Brushes.Transparent;
             button.Padding = new Thickness(2); button.CornerRadius = new CornerRadius(18); button.Margin = new Thickness(0, 0, 6, 0);
             ToolTip.SetTip(button, Loc.Get("leash_rew_sticker_" + id)); row.Children.Add(button);
@@ -426,5 +485,127 @@ public sealed class LeashHolderCard : Border
         _resultTimer.Stop();
         _resultTimer.Start();
         Render();
+    }
+
+    // ---- card FX (WPF LeashFx.Swing / Pop / Sparks / Tug, MotionFx.StaggerIn) -------------------
+    private static double MotionAmount() => RenderProof.Rendering ? 0 : F.FeedMotionAmount;
+    private bool Attached => TopLevel.GetTopLevel(this) != null;
+    private Action<Button> ChipFx(IBrush accent) => b => { StartPop(b); EmitSparks(b, 8, accent, F.Gold); };
+    private void OnAmbientChanged() { if (!AmbientFxCanvas.Env.AllowAmbientLoops) StopSwing(); else if (_swing == null) StartSwing(); }
+    private void StopAllFx() { StopSwing(); StopStagger(); StopPop(); ClearSparks(); StopTug(); }
+
+    private void StartSwing()
+    {
+        StopSwing();
+        if (_tag == null || !Attached || RenderProof.Rendering || !AmbientFxCanvas.Env.AllowAmbientLoops) return;
+        _tag.RenderTransformOrigin = new RelativePoint(0.5, 0, RelativeUnit.Relative);
+        var rot = new RotateTransform(); _tag.RenderTransform = rot;
+        (_swing = new BeatLoop(_tag, s => rot.Angle = -8 * Math.Cos(s * Math.PI / 1.5))).Start();
+    }
+    private void StopSwing() { _swing?.Stop(); _swing = null; if (_tag?.RenderTransform is RotateTransform r) r.Angle = 0; }
+
+    private void StartStagger(Control sheet)
+    {
+        StopStagger();
+        if (!Attached || MotionAmount() <= 0) return;
+        var move = new TranslateTransform(0, 10);
+        (sheet.RenderTransform, sheet.Opacity) = (move, 0);
+        double fadeMs = GentleVisuals.RiseMs(220, CoreSettings.Current.GentleVisuals), riseMs = 260, endMs = Math.Max(fadeMs, riseMs);
+        void Settle() { sheet.Opacity = 1; move.Y = 0; StopStagger(); }
+        (_stagger = new BeatLoop(sheet, s =>
+        {
+            double ms = s * 1000, fp = Math.Clamp(ms / fadeMs, 0, 1), rp = Math.Clamp(ms / riseMs, 0, 1);
+            sheet.Opacity = 1 - (1 - fp) * (1 - fp); move.Y = 10 * (1 - rp) * (1 - rp);
+            if (ms >= endMs) Settle();
+        }) { OnParked = Settle }).Start();
+    }
+    private void StopStagger() { _stagger?.Stop(); _stagger = null; }
+
+    private void StartPop(Control chip)
+    {
+        StopPop();
+        var k = MotionAmount();
+        if (!Attached || k <= 0) return;
+        // Theme/Styles.xaml attaches TransformOperationsTransition on Button.RenderTransform; pause it while Pop owns the scale.
+        (chip.Transitions, chip.RenderTransformOrigin) = (null, RelativePoint.Center);
+        var scale = new ScaleTransform(1, 1);
+        (chip.RenderTransform, _popChip, _popScale) = (scale, chip, scale);
+        (_pop = new BeatLoop(chip, s =>
+        {
+            double ms = s * 1000, p = Math.Clamp(ms / 100, 0, 1), q = Math.Clamp((ms - 100) / 260, 0, 1);
+            double v = ms <= 100 ? 1 - (1 - p) * (1 - p) : Math.Exp(-4 * q) * Math.Cos(2 * Math.PI * q);
+            scale.ScaleX = scale.ScaleY = ms >= 360 ? 1 : 1 + 0.18 * k * v;
+            if (ms >= 360) StopPop();
+        }) { OnParked = StopPop }).Start();
+    }
+    private void StopPop()
+    {
+        _pop?.Stop(); _pop = null;
+        if (_popScale != null) { _popScale.ScaleX = _popScale.ScaleY = 1; _popScale = null; }
+        if (_popChip != null) { _popChip.ClearValue(TransitionsProperty); _popChip = null; }
+    }
+
+    private void EmitSparks(Control from, int baseCount, IBrush first, IBrush second)
+    {
+        var k = MotionAmount();
+        int count = (int)(baseCount * k);
+        if (!Attached || count <= 0 || CoreSettings.Current.GentleVisuals) return;
+        var centre = from.TranslatePoint(new Point(from.Bounds.Width / 2, from.Bounds.Height / 2), _fx) ?? new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var born = BeatLoop.Time.GetTimestamp();
+        for (int i = 0; i < count; i++)
+        {
+            double size = 3 + Rng.NextDouble() * 4, ang = Rng.NextDouble() * Math.PI * 2, dist = (24 + Rng.NextDouble() * 60) * k;
+            var move = new TranslateTransform();
+            var dot = new Ellipse { Width = size, Height = size, Fill = i % 2 == 0 ? first : second, IsHitTestVisible = false, Tag = "leash-spark", RenderTransform = move };
+            Canvas.SetLeft(dot, centre.X - size / 2); Canvas.SetTop(dot, centre.Y - size / 2);
+            _fx.Children.Add(dot);
+            _sparks.Add(new Spark(dot, move, born, Math.Cos(ang) * dist, Math.Sin(ang) * dist, 520 + Rng.Next(320)));
+        }
+        if (_sparkLoop == null) (_sparkLoop = new BeatLoop(_fx, _ => StepSparks()) { OnParked = ClearSparks }).Start();
+    }
+    private void StepSparks()
+    {
+        for (int i = _sparks.Count - 1; i >= 0; i--)
+        {
+            var s = _sparks[i];
+            double p = Math.Clamp(BeatLoop.Time.GetElapsedTime(s.Born).TotalMilliseconds / s.DurMs, 0, 1), q = 1 - (1 - p) * (1 - p);
+            (s.Move.X, s.Move.Y, s.Dot.Opacity) = (s.Dx * q, (s.Dy + 10) * q, 1 - p);
+            if (p >= 1) { _fx.Children.Remove(s.Dot); _sparks.RemoveAt(i); }
+        }
+        if (_sparks.Count == 0) { _sparkLoop?.Stop(); _sparkLoop = null; }
+    }
+    private void ClearSparks()
+    {
+        _sparkLoop?.Stop(); _sparkLoop = null;
+        foreach (var s in _sparks) _fx.Children.Remove(s.Dot);
+        _sparks.Clear();
+    }
+
+    private void StartTug()
+    {
+        var k = MotionAmount();
+        if (!Attached || k <= 0) return;
+        StopTug();
+        (_tugPrior, _tugOrigin, _tugTurn, _tugMove, _tugGroup, _tugAmount) = (RenderTransform, RenderTransformOrigin, new RotateTransform(), new TranslateTransform(), new TransformGroup(), k);
+        _tugGroup.Children.Add(_tugPrior as Transform ?? new MatrixTransform { Matrix = _tugPrior?.Value ?? Matrix.Identity });
+        _tugGroup.Children.Add(_tugTurn); _tugGroup.Children.Add(_tugMove);
+        (RenderTransformOrigin, RenderTransform) = (RelativePoint.Center, _tugGroup);
+        (_tugLoop = new BeatLoop(this, s => StepTug(s * 1000)) { OnParked = StopTug }).Start();
+    }
+    private void StepTug(double ms)
+    {
+        if (_tugTurn == null || _tugMove == null) return;
+        if (ms >= 520 || MotionAmount() <= 0) { StopTug(); return; }
+        double t = Math.Clamp(ms / 520, 0, 1), x, angle;
+        if (t <= 0.3) { var q = t / 0.3; (x, angle) = (-12 * (1 - (1 - q) * (1 - q)), -2.2 * q); }
+        else if (t <= 0.6) { var q = (t - 0.3) / 0.3; var ease = q < 0.5 ? 2 * q * q : 1 - 2 * (1 - q) * (1 - q); (x, angle) = (-12 + 17 * ease, -2.2 + 3.3 * q); }
+        else { var q = (t - 0.6) / 0.4; (x, angle) = (5 * (1 - BillboardTiming.Thud(q)), 1.1 * (1 - q)); }
+        (_tugMove.X, _tugTurn.Angle) = (x * _tugAmount, angle * _tugAmount);
+    }
+    private void StopTug()
+    {
+        var loop = _tugLoop; _tugLoop = null; loop?.Stop();
+        if (ReferenceEquals(RenderTransform, _tugGroup)) (RenderTransform, RenderTransformOrigin) = (_tugPrior, _tugOrigin);
+        (_tugGroup, _tugMove, _tugTurn, _tugPrior) = (null, null, null, null);
     }
 }
