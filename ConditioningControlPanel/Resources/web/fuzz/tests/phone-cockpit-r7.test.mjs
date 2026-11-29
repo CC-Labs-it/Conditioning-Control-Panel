@@ -114,3 +114,22 @@ test('the shown set survives a reload of the same run, never a new run, and live
   assert.match(ups, /const live = !!shop && !shop\.hidden && info\.length > 0;/, 'a reload before the rows are built keeps what it held');
   assert.match(ups, /stickUps\(held, info, UPS_MAX\)/);
 });
+
+import { PILE_SOURCES } from '../ui/pile.js';
+
+test('the golden button flies free of the pile, whole: never queued, never held by the live budget', () => {
+  assert.ok(!PILE_SOURCES.some((s) => s.sel.includes('fz-gold')), 'not in the pile (display:none while it waited, its trail flying on)');
+  assert.match(src('../ui/unlocks/basics/gold-fx.js'), /b\.setAttribute\('data-seat-free', ''\);/);
+  assert.match(src('../ui/live-budget.js'), /!a\.effect\.target\.closest\?\.\(`\[\$\{SEAT_FREE\}\]`\)/, 'a loop inside a seat-free thing is never held');
+});
+
+test('a touch drag survives the hand-over of capture from the part it landed on to the casing', () => {
+  assert.match(src('../ui/dock.js'), /if \(event === 'lostpointercapture' && s\.gesture && ev\.target !== s\.gesture\.target\) return;/);
+});
+
+test('flying copies pass under the strip, the counter and its meter lines (z order on the cockpit)', () => {
+  const css = src('../styles.css');
+  assert.match(css, /#l-floaters \{ z-index: 20; \}/, 'the copies fly in #l-floaters');
+  assert.match(src('../ui/phone-shell.js'), /html\[data-phone-shell\] #stage \{ z-index: 64; \}/, 'counter and meter lines sit in #stage');
+  assert.match(src('../ui/phone-ups.js'), /#ck-ups \{ position: absolute; z-index: 66;/, 'the strip');
+});

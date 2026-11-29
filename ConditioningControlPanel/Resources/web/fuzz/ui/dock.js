@@ -624,7 +624,12 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     }, { passive: false });
     root.addEventListener('contextmenu', ev => { if (s.gesture || canMoveFrom(ev.target, root)) ev.preventDefault(); });
     root.addEventListener('dragstart', ev => { if (canMoveFrom(ev.target, root)) ev.preventDefault(); });
-    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(event, ev => finish(s, ev, event !== 'pointerup'));
+    // round seven: a touch is captured by the part it landed on until the drag takes it over for the casing; that part
+    // losing it is the hand-over, not the end of the drag (it ended every touch drag after its first step in Chrome)
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(event, ev => {
+      if (event === 'lostpointercapture' && s.gesture && ev.target !== s.gesture.target) return;
+      finish(s, ev, event !== 'pointerup');
+    });
     if (chip) {
       const c = doc.createElement('button'); c.type = 'button'; c.className = 'dk-chip';
       const i = doc.createElement('span'); i.className = 'dk-i'; i.textContent = icon;
