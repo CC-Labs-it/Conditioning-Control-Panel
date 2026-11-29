@@ -87,7 +87,6 @@ html body.phone-cockpit #l-meters { zoom: .86; }
 html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !important; overflow: hidden !important; }
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
 #ck-scrim[hidden] { display: none; }
-body.phone-cockpit.ck-busy .dk:is([data-phone-state=prop],[data-phone-state=small]) > .dk-b { filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 3px 4px #000c); }
 body.phone-cockpit.ck-busy .ck-tag { box-shadow: 0 0 0 1.5px #4d4688, 0 0 0 3px #000a, 0 3px 6px #000c; }
 body.phone-cockpit.ck-busy #counter { text-shadow: 0 0 3px #000, 0 2px 4px #000; }
 html[data-phone-shell] body.phone-cockpit .xe { transform: translate(var(--pile-emi-x, 4px), var(--pile-emi-y, 260px)) scale(.7) !important; transform-origin: 0 0 !important; }
