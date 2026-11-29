@@ -211,7 +211,8 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     if (!force && len === countLen) return;
     countLen = len;
     root.style.setProperty('--ps-count', '1');
-    root.style.setProperty('--ps-count', String(counterScale(c.scrollWidth, win.innerWidth - 20)));
+    // room for the score flame's own swell (--score-scale reaches about 1.1 on a hot streak)
+    root.style.setProperty('--ps-count', String(counterScale(c.scrollWidth, (win.innerWidth - 24) / 1.1)));
   }
 
   /* ---- tab dots: the shop has a tile you can buy, a list has a ready or new object ---- */
