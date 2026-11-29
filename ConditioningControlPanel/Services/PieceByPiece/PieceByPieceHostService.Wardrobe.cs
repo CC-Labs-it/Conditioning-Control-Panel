@@ -89,23 +89,12 @@ internal static partial class PieceByPieceHostService
         var grants = App.Ownership?.Grants;
         var (was, _) = PbpLookRules.Read(settings.ChessLook);
         var look = PbpLookRules.Clamp(PbpLookRules.With(was, itemId), grants);
-        if (!Wears(look, slot, itemId)) return false;
+        if (!PbpLookRules.Wears(look, slot, itemId)) return false;
         if (!was.Equals(look) || string.IsNullOrEmpty(settings.ChessLook)) SaveAndPush(settings, look);
         if (_host != null) PostWardrobe();
         App.Logger?.Information("PieceByPiece: wearing {Id} from the counter", itemId);
         return true;
     }
-
-    private static bool Wears(ChessLook look, string slot, string id) => slot switch
-    {
-        "set" => look.Set == id,
-        "banner" => look.Banner == id,
-        "insignia" => look.Insignia == id,
-        "finish" => look.Finish == id,
-        "board" => look.Board == id,
-        "companion" => look.Companion == id,
-        _ => false,
-    };
 
     /// <summary>Contract 1: the counter sheet inside the board window, on the chess tab.</summary>
     private static void OnOpenCounter(JObject o)

@@ -183,6 +183,18 @@ internal static class PbpLookRules
         _ => look,
     };
 
+    /// <summary>True when <paramref name="look"/> wears <paramref name="id"/> in <paramref name="slot"/>.</summary>
+    public static bool Wears(ChessLook look, string slot, string id) => slot switch
+    {
+        "set" => look.Set == id,
+        "banner" => look.Banner == id,
+        "insignia" => look.Insignia == id,
+        "finish" => look.Finish == id,
+        "board" => look.Board == id,
+        "companion" => look.Companion == id,
+        _ => false,
+    };
+
     /// <summary>
     /// Which copy wins at launch (contract 3): the server's when its <c>updatedAt</c> is newer than
     /// the local pick, else the local one. <c>Push</c> says the local copy should be PUT because the
