@@ -202,13 +202,13 @@ public sealed partial class GameWindowTests
     public async Task GoonDiscord_PeerCardOfflineFetchesNothing()
     {
         var s = CoreSettings.Current;
-        var old = (s.OfflineMode, s.UnifiedId, s.AuthToken, Services.Lobby.LobbyWire.DefaultIdentity);
+        var old = (s.OfflineMode, s.UnifiedId, s.AuthToken, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity);
         try
         {
             (s.OfflineMode, s.UnifiedId, s.AuthToken) = (true, "u1", "tok");
-            Services.Lobby.LobbyWire.DefaultIdentity = ConditioningControlPanel.Avalonia.Platform.FriendsHead.Identity;
+            ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity = ConditioningControlPanel.Avalonia.Platform.FriendsHead.Identity;
             Assert.Null(await GameWindow.GoonPeerCardFetch("ROOM", "t", "guest"));
         }
-        finally { (s.OfflineMode, s.UnifiedId, s.AuthToken, Services.Lobby.LobbyWire.DefaultIdentity) = old; }
+        finally { (s.OfflineMode, s.UnifiedId, s.AuthToken, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity) = old; }
     }
 }
