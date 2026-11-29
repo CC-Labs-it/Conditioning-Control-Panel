@@ -28,7 +28,7 @@ public class WebAssetServerPortTests
     }
 
     [Fact]
-    public void Occupied_preference_falls_back_then_returns_to_saved_origin()
+    public void Occupied_preference_adopts_and_saves_the_new_origin()
     {
         var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(dir);
@@ -44,9 +44,10 @@ public class WebAssetServerPortTests
                 using (var server = new WebAssetServer(dir, preference))
                 {
                     Assert.NotEqual(port, server.Port);
-                    Assert.False(server.HasStableOrigin);
+                    Assert.True(server.SavedPortTaken);
+                    Assert.True(server.HasStableOrigin);
+                    Assert.Equal(server.Port.ToString(), File.ReadAllText(preference));
                 }
-                Assert.Equal(port.ToString(), File.ReadAllText(preference));
             }
             finally { held.Stop(); }
             using var restarted = new WebAssetServer(dir, preference);
@@ -73,26 +74,6 @@ public class WebAssetServerPortTests
             Assert.Equal(port, server.Port);
             Assert.True(server.HasStableOrigin);
             Assert.False(server.SavedPortTaken);
-        }
-        finally { held.Stop(); Directory.Delete(dir, true); }
-    }
-
-    [Fact]
-    public void Adopting_a_fallback_port_saves_it_as_the_origin()
-    {
-        var dir = Directory.CreateTempSubdirectory("race-port-").FullName;
-        var held = new TcpListener(IPAddress.Loopback, 0);
-        try
-        {
-            var preference = Path.Combine(dir, "port");
-            held.Start();
-            File.WriteAllText(preference, ((IPEndPoint)held.LocalEndpoint).Port.ToString());
-            using var server = new WebAssetServer(dir, preference);
-            Assert.True(server.SavedPortTaken);
-            Assert.False(server.HasStableOrigin);
-            Assert.True(server.AdoptOrigin());
-            Assert.True(server.HasStableOrigin);
-            Assert.Equal(server.Port.ToString(), File.ReadAllText(preference));
         }
         finally { held.Stop(); Directory.Delete(dir, true); }
     }

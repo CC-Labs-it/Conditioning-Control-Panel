@@ -87,10 +87,11 @@ public sealed class WebAssetServer : IDisposable
     /// <summary>True when a race can use the same origin again on a later launch.</summary>
     internal bool HasStableOrigin { get; private set; }
 
-    /// <summary>The saved port stayed taken through the retries, so this run serves from a fallback port.</summary>
+    /// <summary>The saved port stayed taken through the retries, so this run saved a new port as the origin.</summary>
     internal bool SavedPortTaken { get; }
 
-    readonly string? _portFile;
+    /// <summary>Set once the user has been told that page storage moved with the origin.</summary>
+    internal bool OriginNoticeShown { get; set; }
 
     /// <summary>
     /// The Scrolller relay's OWN port. A web engine caps HTTP/1.1 connections per scheme+host+port (Chromium and libsoup:
@@ -119,12 +120,11 @@ public sealed class WebAssetServer : IDisposable
             catch (IOException) { preferenceReadable = false; }
             catch (UnauthorizedAccessException) { preferenceReadable = false; }
         }
-        _portFile = portFile;
         Port = Bind(ref _listener, preferred);
         SavedPortTaken = portFile != null && preferenceReadable && preferred is > 0 and <= 65535 && Port != preferred;
         HasStableOrigin = portFile == null || (preferenceReadable && preferred is > 0 and <= 65535 && Port == preferred);
-        // A temporary collision must not strand the browser storage at the original origin.
-        if (portFile != null && preferenceReadable && preferred is not (> 0 and <= 65535))
+        // Owner #5842: a saved port still taken after the retries is replaced, never a restart dead end.
+        if (portFile != null && preferenceReadable && Port != preferred)
         {
             try
             {
@@ -162,20 +162,6 @@ public sealed class WebAssetServer : IDisposable
         listener.Prefixes.Add($"http://127.0.0.1:{port}/");
         listener.Start();
         return port;
-    }
-
-    /// <summary>Saves this run's port as the race origin, once the user has seen that the saved one is taken.</summary>
-    internal bool AdoptOrigin()
-    {
-        if (_portFile == null) return HasStableOrigin = true;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_portFile))!);
-            File.WriteAllText(_portFile, Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            return HasStableOrigin = true;
-        }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The relay url for one Scrolller media url (what a host frame carries after the rewrite), or null.</summary>
