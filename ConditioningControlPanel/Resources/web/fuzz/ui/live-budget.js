@@ -101,6 +101,52 @@ export function planSeats(items, { cap = 0, turn = null, sheetOpen = false } = {
   return seated;
 }
 
+/* ---- round nine: the budget counted in what things cost (owner on his iPhone: "the racing thoughts was still and not
+ * moving", "i couldnt see the spiral on my run"). Two seats for every canvas on the page meant that a bought thing he could
+ * see stood still for a whole late run. Now every surface on screen gets a share of a budget counted in its cost:
+ *   - the frame, an open sheet and the counter as before; then what the player opened or grew, at full rate;
+ *   - then everything else on screen (props resting in their slots, backdrops such as the spiral), each OWNER as one
+ *     group, at a reduced rate (a 2D canvas paints every `restEvery`th frame) while the budget lasts;
+ *   - past the budget the resting groups take turns on a short clock (`rotateS`), so none stands still for longer;
+ *   - a surface waiting its turn keeps its last frame on screen (2D frozen, WebGL left as it was), never a blank.
+ * Canvases are counted in backing megapixels painted per frame, videos in decoded megapixels, loops in count. ---- */
+
+/** One plan: items { cls, rank, owner, cost, rest } -> Map(item -> 'full' | 'rest' | 'held'). cost: what it costs at
+ *  full rate; rest: what it costs resting (the same when it cannot be slowed). budget 0 = no limit (everything full).
+ *  The frame and an open sheet are never held and always counted; while a sheet is open the page behind it waits. The
+ *  player's opened toy (touch rank 0) always plays, even past the budget. Resting groups go in a stable owner order
+ *  turned by `now / rotateMs`, so the group that missed out this turn comes first next turn. The group whose turn it is
+ *  always plays, even one that is bigger than the whole budget on its own (a portrait clip), so nothing on screen waits for
+ *  ever: at most one turn per resting owner. */
+export function planCost(items, { budget = 0, now = 0, rotateMs = 0, sheetOpen = false } = {}) {
+  const plan = new Map();
+  let used = 0;
+  if (!(budget > 0)) { for (const it of items) plan.set(it, 'full'); return { plan, used: items.reduce((a, it) => a + (it.cost || 0), 0) }; }
+  for (const it of items) if (it.cls <= CLASS.sheet) { plan.set(it, 'full'); used += it.cost || 0; }
+  const rest = items.filter((it) => it.cls > CLASS.sheet);
+  if (sheetOpen) { for (const it of rest) plan.set(it, 'held'); return { plan, used }; }
+  for (const it of rest) if (it.cls === CLASS.touch && it.rank === 0) { plan.set(it, 'full'); used += it.cost || 0; }
+  const groups = new Map();
+  for (const it of rest) if (!plan.has(it)) { const k = String(it.owner); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+  const owners = [...groups.keys()].sort();
+  const start = owners.length && rotateMs > 0 ? Math.floor(now / rotateMs) % owners.length : 0;
+  for (let i = 0; i < owners.length; i++) {
+    const g = groups.get(owners[(start + i) % owners.length]);
+    const gc = g.reduce((a, it) => a + (it.rest ?? it.cost ?? 0), 0);
+    const fits = i === 0 || used + gc <= budget + 1e-9;
+    for (const it of g) plan.set(it, fits ? ((it.rest ?? it.cost) < (it.cost ?? 0) ? 'rest' : 'full') : 'held');
+    if (fits) used += gc;
+  }
+  return { plan, used };
+}
+
+/** Backing megapixels of a canvas. */
+export const canvasMp = (c) => ((c?.width || 0) * (c?.height || 0)) / 1e6;
+/** What a canvas costs per frame: full, and resting (a 2D one is slowed to every Nth frame; any other kind cannot be). */
+export const canvasCost = (mp, kind, restEvery = 2) => ({ cost: mp, rest: kind === '2d' && restEvery > 1 ? mp / restEvery : mp });
+/** True on the frames a slowed canvas paints: one in `every`, each canvas on its own phase so they spread out. */
+export const paintsOn = (frame, phase, every) => !(every > 1) || ((frame + phase) % every) === 0;
+
 /** An animation the budget may hold: it loops for ever (same rule as ui/loop-sweep.js sweepable). */
 export const holdable = (a) => !!a && a.effect?.getTiming?.().iterations === Infinity;
 
@@ -135,7 +181,23 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     return {};
   };
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const stats = { canvases: 0, kept: 0, own: 0, loops: 0, videos: 0, turn: null, held: { canvases: 0, loops: 0, videos: 0 } };
+  const stats = { canvases: 0, kept: 0, own: 0, loops: 0, videos: 0, turn: null, held: { canvases: 0, loops: 0, videos: 0 }, cost: null };
+  /* round nine: the cost budget (heat-seatCost=0 brings back the two-seat rule) */
+  const costMode = budget.seatCost > 0;
+  const every = Math.max(1, Math.round(budget.restEvery || 1)), rotateMs = (budget.rotateS || 0) * 1000, videoTurnMs = (budget.videoTurnS || 0) * 1000;
+  /* resting 2D canvases paint one frame in `every`: frozen between, each on its own phase */
+  const slowed = new Map();   // canvas -> phase
+  let frameNo = 0, raf = 0, phaseNext = 0;
+  const g2 = (c) => (contextKindOf(c) === '2d' ? c.getContext('2d') : null);
+  function slowTick() {
+    raf = 0;
+    if (!slowed.size) return;
+    frameNo++;
+    for (const [c, ph] of slowed) freezeContext(g2(c), !paintsOn(frameNo, ph, every));
+    raf = win.requestAnimationFrame(slowTick);
+  }
+  const slow = (c) => { if (slowed.has(c) || !g2(c)) return; slowed.set(c, phaseNext++ % every); c.setAttribute('data-seat-rest', ''); if (!raf) raf = win.requestAnimationFrame(slowTick); };
+  const unslow = (c) => { if (!slowed.has(c)) return; slowed.delete(c); c.removeAttribute('data-seat-rest'); freezeContext(g2(c), false); };
   const thaw = (c) => { if (contextKindOf(c) === '2d') freezeContext(c.getContext('2d'), false); c.removeAttribute(SEAT_HOLD); };
   const holdVideo = (v) => {
     if (watched.has(v)) return;
@@ -153,13 +215,17 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     let own = 0;
     for (const c of doc.querySelectorAll(`${OWN_SEAT_SEL} canvas`)) { if (c.hasAttribute(SEAT_HOLD)) thaw(c); if (c.hasAttribute(SEAT_OFF)) c.removeAttribute(SEAT_OFF); own++; }
     const cvs = [...doc.querySelectorAll('canvas')].filter((c) => c.isConnected && !seatFree(c) && !ownSeat(c) && (c.hasAttribute(SEAT_OFF) || shown(c)));
-    const cItems = cvs.map((el) => { const cls = classOf(where(el, sh, FRAME_CANVAS_SEL)), state = phoneStateOf(el); return { el, cls, owner: ownerOf(el), state, rank: cls === CLASS.touch ? touchRank(state) : null }; });
+    const cItems = cvs.map((el) => { const cls = classOf(where(el, sh, FRAME_CANVAS_SEL)), state = phoneStateOf(el), kind = contextKindOf(el), mp = shown(el) ? canvasMp(el) : 0;   // one not drawn (a folded toy) costs nothing
+      return { el, cls, owner: ownerOf(el), state, kind, mp, rank: cls === CLASS.touch ? touchRank(state) : null, ...canvasCost(mp, kind, every) }; });
     const turn = turnOf(cItems.filter((i) => i.cls === CLASS.ambient).map((i) => i.owner), t, turnMs);
     stats.turn = turn;
-    const cSeat = planSeats(cItems, { cap: budget.canvases, turn, sheetOpen: sh.open });
+    const cost = costMode ? planCost(cItems, { budget: budget.liveMp, now: t, rotateMs, sheetOpen: sh.open }) : null;
+    const cSeat = cost ? new Set(cItems.filter((it) => cost.plan.get(it) !== 'held')) : planSeats(cItems, { cap: budget.canvases, turn, sheetOpen: sh.open });
+    if (cost) stats.cost = { budget: budget.liveMp, used: Math.round(cost.used * 1000) / 1000, items: cItems.map((it) => ({ owner: it.owner, state: it.state, kind: it.kind, mp: Math.round(it.mp * 1000) / 1000, mode: cost.plan.get(it) })) };
     let n = 0, kept = 0;
     for (const it of cItems) {
       const on = cSeat.has(it);
+      if (cost && on && cost.plan.get(it) === 'rest') slow(it.el); else unslow(it.el);
       if (on) {
         if (it.el.hasAttribute(SEAT_HOLD)) { thaw(it.el); }
         if (it.el.hasAttribute(SEAT_OFF)) it.el.removeAttribute(SEAT_OFF);
@@ -167,7 +233,10 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
         continue;
       }
       // no seat: a whole prop's 2D canvas keeps its last frame, frozen; anything else is hidden as before
-      const hold = holdsFrame(it.state) && contextKindOf(it.el) === '2d';
+      // round nine: in the cost budget every 2D canvas keeps its last frame while it waits (it comes back within a turn),
+      // and a WebGL one in a whole prop stays shown as it was; anything else is hidden as before
+      const hold = costMode ? (it.kind === '2d' || holdsFrame(it.state)) : holdsFrame(it.state) && contextKindOf(it.el) === '2d';
+      if (hold && it.kind !== '2d') { if (!it.el.hasAttribute(SEAT_HOLD)) it.el.setAttribute(SEAT_HOLD, ''); if (!it.el.hasAttribute(SEAT_OFF)) it.el.setAttribute(SEAT_OFF, ''); kept++; continue; }
       if (hold && !it.el.hasAttribute(SEAT_HOLD)) { freezeContext(it.el.getContext('2d'), true); it.el.setAttribute(SEAT_HOLD, ''); }
       else if (!hold && it.el.hasAttribute(SEAT_HOLD)) thaw(it.el);
       if (hold) kept++;
@@ -176,9 +245,11 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     stats.canvases = n; stats.held.canvases = cItems.length - n; stats.kept = kept; stats.own = own;
     /* videos */
     const vids = [...doc.querySelectorAll('video')].filter((v) => v.isConnected);
-    const vItems = vids.map((el) => ({ el, cls: classOf(where(el, sh)), owner: ownerOf(el) }))
+    const vItems = vids.map((el) => { const cls = classOf(where(el, sh)), mp = ((el.videoWidth || 0) * (el.videoHeight || 0)) / 1e6 || 0.3;
+      return { el, cls, owner: ownerOf(el), rank: cls === CLASS.touch ? touchRank(phoneStateOf(el)) : null, cost: mp, rest: mp }; })
       .filter((it) => !it.el.paused || mineVideos.has(it.el));
-    const vSeat = planSeats(vItems, { cap: budget.videos, turn, sheetOpen: sh.open });
+    const vCost = costMode ? planCost(vItems, { budget: budget.videoMp, now: t, rotateMs: videoTurnMs, sheetOpen: sh.open }) : null;
+    const vSeat = vCost ? new Set(vItems.filter((it) => vCost.plan.get(it) !== 'held')) : planSeats(vItems, { cap: budget.videos, turn, sheetOpen: sh.open });
     let nv = 0;
     for (const it of vItems) {
       holdVideo(it.el);
@@ -190,14 +261,16 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
       }
     }
     stats.videos = nv; stats.held.videos = vItems.length - nv;
+    if (vCost) stats.videoCost = vItems.map((it) => ({ owner: it.owner, mp: Math.round(it.cost * 1000) / 1000, mode: vCost.plan.get(it) }));
     /* endless loops: the ones running plus the ones this budget holds */
     let anims = [];
     try { anims = doc.getAnimations(); } catch { anims = []; }
     for (const a of [...mineLoops]) if (a.playState !== 'paused' || !a.effect?.target?.isConnected) mineLoops.delete(a);
     const loops = anims.filter((a) => holdable(a) && (a.playState === 'running' || mineLoops.has(a)) && a.effect?.target && !seatFree(a.effect.target) && !a.effect.target.closest?.(`[${SEAT_FREE}]`));
-    const lItems = loops.map((a) => ({ a, cls: classOf(where(a.effect.target, sh)), owner: ownerOf(a.effect.target) }));
-    // touch and turn loops fill what the frame and the sheet leave, never past the cap
-    const lSeat = planSeats(lItems, { cap: budget.anims, turn, sheetOpen: sh.open });
+    const lItems = loops.map((a) => { const cls = classOf(where(a.effect.target, sh)); return { a, cls, owner: ownerOf(a.effect.target), rank: cls === CLASS.touch ? touchRank(phoneStateOf(a.effect.target)) : null, cost: 1, rest: 1 }; });
+    // touch and turn loops fill what the frame and the sheet leave, never past the cap (round nine: resting owners take turns)
+    const lCost = costMode ? planCost(lItems, { budget: budget.anims, now: t, rotateMs, sheetOpen: sh.open }) : null;
+    const lSeat = lCost ? new Set(lItems.filter((it) => lCost.plan.get(it) !== 'held')) : planSeats(lItems, { cap: budget.anims, turn, sheetOpen: sh.open });
     let nl = 0;
     for (const it of lItems) {
       if (lSeat.has(it)) {
@@ -213,6 +286,8 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     sweep, stats,
     stop() {
       win.clearInterval(id);
+      if (raf) win.cancelAnimationFrame(raf);
+      for (const c of [...slowed.keys()]) unslow(c);
       for (const a of mineLoops) if (a.playState === 'paused') a.play();
       mineLoops.clear();
       for (const c of doc.querySelectorAll(`canvas[${SEAT_HOLD}]`)) thaw(c);
