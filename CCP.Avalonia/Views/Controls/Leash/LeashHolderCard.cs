@@ -559,7 +559,7 @@ public sealed class LeashHolderCard : Border
     {
         var k = MotionAmount();
         int count = (int)(baseCount * k);
-        if (!Attached || count <= 0 || CoreSettings.Current.GentleVisuals) return;
+        if (!Attached || count <= 0) return; // WPF LeashFx.Sparks: Gentle caps Level at Reduced (halved), never zero
         var centre = from.TranslatePoint(new Point(from.Bounds.Width / 2, from.Bounds.Height / 2), _fx) ?? new Point(Bounds.Width / 2, Bounds.Height / 2);
         var born = BeatLoop.Time.GetTimestamp();
         for (int i = 0; i < count; i++)

@@ -240,8 +240,8 @@ public sealed class LeashHolderFxTests
             (s.MotionLevel, s.GentleVisuals) = (MotionLevel.Full, true); Click(card, "leash-btn:reward"); svc.Hold = new TaskCompletionSource<LeashSendResult>();
             var pardonChip = Find<Button>(card, "leash-reward:pardon");
             pardonChip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
-            Assert.Empty(fx.Children); Step(time, 100); Assert.Equal(1.09, Assert.IsType<ScaleTransform>(pardonChip.RenderTransform).ScaleX, 3);
-            svc.Hold.SetResult(new LeashSendResult(LeashSendStatus.Sent)); svc.Hold = null; Dispatcher.UIThread.RunJobs();
+            Assert.Equal(4, fx.Children.OfType<Ellipse>().Count()); Step(time, 100); Assert.Equal(1.09, Assert.IsType<ScaleTransform>(pardonChip.RenderTransform).ScaleX, 3);
+            svc.Hold.SetResult(new LeashSendResult(LeashSendStatus.Sent)); svc.Hold = null; Step(time, 900); Assert.Empty(fx.Children);
 
             (s.MotionLevel, s.GentleVisuals) = (MotionLevel.Off, false); Click(card, "leash-btn:reward"); svc.Hold = new TaskCompletionSource<LeashSendResult>();
             var stillChip = Find<Button>(card, "leash-reward:pardon");
