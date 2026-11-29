@@ -757,6 +757,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             StopRemix();
             RetireBurst();
             CloseWindows(final);
+            Stopped?.Invoke();   // after CloseWindows: a throwing subscriber cannot leave windows open
         }
 
         // The burst generation and the voice stop at once; windows close on the UI thread.
@@ -764,7 +765,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             lock (BurstGate) { Interlocked.Increment(ref _generation); _burstOwner = null; _announceOwner = null; _busy = false; Volatile.Write(ref _voiceAttempted, 0); }   // WPF FlashService.cs:5118
             Interlocked.Exchange(ref _stopFlashVoice, null)?.Invoke();
-            Stopped?.Invoke();
         }
 
         internal static void StopOwned(CancellationTokenSource owner)

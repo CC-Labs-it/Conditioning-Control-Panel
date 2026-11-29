@@ -156,6 +156,21 @@ public sealed class AwarenessTubeReactionTests
     });
 
     [Fact]
+    public Task FlashStopKeepsQueuedLineThroughGapWhenGiggleArrives() => WithFlashPreTube(false, tube =>
+    {
+        var pending = new List<(Action Fire, Func<bool> Cancelled)>();
+        tube.SpeechDelayScheduler = (_, fire) => { bool cancelled = false; pending.Add((fire, () => cancelled)); return () => cancelled = true; };
+        Assert.True(FlashOverlay.Announce(FlashOverlay.Generation));
+        tube.Giggle("X");
+        FlashOverlay.CloseAll(final: false);
+        Assert.Single(pending);
+        tube.Giggle("Y"); // WPF Speech.cs:625-635: the gap still counts as busy, so Y queues behind X
+        foreach (var (fire, cancelled) in pending.ToList()) if (!cancelled()) fire();
+        Assert.Equal("X", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task FlashStopCancelsDelayedPrePhraseAndPreservesFollowingSpeech() => WithFlashPreTube(false, tube =>
     {
         var pending = new List<(Action Fire, Func<bool> Cancelled)>();

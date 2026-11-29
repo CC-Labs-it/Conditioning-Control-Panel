@@ -123,7 +123,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CancelTriggerAnimation();
             _speechTimer?.Stop();
             _speechBubble.IsVisible = false;
-            _isGiggling = false;
             NoteSpeechEnded(SpeechSource.Preset, _currentSpeechLength);
         }
 
