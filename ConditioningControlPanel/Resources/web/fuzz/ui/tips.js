@@ -261,7 +261,7 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     const note = doc.createElement('div');
     note.className = 'tip-note';
     note.setAttribute('role', 'note');
-    setRich(note, id === 'move' && touch() ? TIP_COPY.moveTouch : id === 'sound' && cockpitOn() ? TIP_COPY.soundPhone : TIP_COPY[id]);
+    setRich(note, id === 'move' && touch() ? TIP_COPY.moveTouch : TIP_COPY[id]);
     group.append(arrow, note);
     host.appendChild(group);
     shown = { id, group, note, arrow, grip: t?.grip || null, hasTarget };

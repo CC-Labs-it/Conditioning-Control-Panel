@@ -6,8 +6,6 @@ export const TIP_COPY = Object.freeze({
   moveTouch: 'Hold the edge, then drag.',
   resize: 'Pull the corner to resize it.',
   sound: 'Tap to mute. The arrow sets each sound.',
-  // DRAFT (round six, owner to confirm): the phone has no mixer arrow, so its note keeps the first sentence only
-  soundPhone: 'Tap to mute.',
   choices: 'Pick one. The other closes for this run.',
   active: 'Active play earns more than idle.',
   map: 'The map shows what comes next.',

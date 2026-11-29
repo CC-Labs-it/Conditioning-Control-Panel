@@ -440,7 +440,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     audioControls = bindAudioControls(doc, audio, extras, () => engine.save());
     options = mountOptions({ doc, win, caps: init?.caps || {}, hosted: !!engine.host?.isHosted, send: (t, f) => engine.host?.send?.(t, f),
       on: (t, fn) => engine.host?.on?.(t, fn), pictures: engine.pictures, expo: expoAllowed(), identity: init?.identity || null, onChange: () => { if (!el.pause.hidden) drawPictureRow(); } });
-    if (audio?.mixer) bindDockVolume({ doc, strip: $('dock-strip'), mixer: audio.mixer, avoid: () => $('game-controls')?.getBoundingClientRect?.() || null });
+    if (audio?.mixer) bindDockVolume({ doc, strip: $('dock-strip'), mixer: audio.mixer, avoid: () => $('game-controls')?.getBoundingClientRect?.() || null, pills: () => $('ck-pills') });
     el.gentle.checked = gentleOn;
     el.gentle.addEventListener('change', () => { gentleOn = el.gentle.checked; extras.gentle = gentleOn; applyGentle(); engine.save(); });
     doc.addEventListener('keydown', (e) => {
