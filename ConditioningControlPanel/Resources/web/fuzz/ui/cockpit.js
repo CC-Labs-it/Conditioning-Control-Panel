@@ -138,8 +138,9 @@ html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visib
 `;
 
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
- *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none). */
-export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, fitOnce = false, now = () => win.performance.now() }) {
+ *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
+ *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, now = () => win.performance.now() }) {
   const root = doc.documentElement, body = doc.body;
   body.classList.add('phone-cockpit');
   root.setAttribute('data-phone-cockpit', '');
@@ -169,7 +170,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   ($('world') || body).appendChild(scrim);
   /* the dim under an opened toy, in the same stacking context as the toys (#l-side) */
   const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
-  ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
+  if (glass) ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
 
   /* ---- EMI wakes her buttons for 4 s when tapped ---- */
   let emiTimer = 0;
@@ -280,16 +281,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     return s.ckTagEl;
   }
   function ensureGlass(s) {
-    if (s.ckGlass) return;
-    const g = doc.createElement('div'); g.className = 'ck-glass'; g.setAttribute('aria-hidden', 'true');
+    if (s.ckGlass || s.ckX) return;
+    const g = glass ? doc.createElement('div') : null;   // heat-ckGlass=0: the toy stands with its X and no glass at all
+    if (g) { g.className = 'ck-glass'; g.setAttribute('aria-hidden', 'true'); }
     const px = Number(blur) || 0;
     const f = px > 0 ? `blur(${px}px) saturate(1.1)` : 'none';
-    g.style.backdropFilter = f; g.style.webkitBackdropFilter = f;
+    if (g) { g.style.backdropFilter = f; g.style.webkitBackdropFilter = f; }
     const x = doc.createElement('button'); x.type = 'button'; x.className = 'ck-x';
     x.setAttribute('aria-label', s.ckKind === 'skill' ? COCKPIT_COPY.shrink : COCKPIT_COPY.fold);
     x.innerHTML = X_SVG;
     x.addEventListener('click', (ev) => { ev.stopPropagation(); if (s.ckKind === 'skill') shrink(s); else fold(s); });
-    s.root.prepend(g); s.root.appendChild(x); s.ckGlass = g; s.ckX = x;
+    if (g) s.root.prepend(g);
+    s.root.appendChild(x); s.ckGlass = g; s.ckX = x;
   }
   function dropGlass(s) { s.ckGlass?.remove(); s.ckX?.remove(); s.ckGlass = null; s.ckX = null; }
   /** How tall the body draws at zoom 1, children hanging below it included. Measured with the zoom taken off for the
@@ -320,7 +323,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
 
   /* ---- motion: one-shot tweens on transform and opacity (TWEEN at the top) ---- */
   const reducedQ = safe(() => win.matchMedia?.('(prefers-reduced-motion: reduce)'));
-  const moving = () => tweensOn({ reduced: !!reducedQ?.matches, gentle: !!body.classList?.contains('gentle') });
+  const moving = () => tweens && tweensOn({ reduced: !!reducedQ?.matches, gentle: !!body.classList?.contains('gentle') });
   const running = new WeakMap();
   /** Starts one tween on el, cancelling the one it had. Finite and unfilled: the live budget never holds it (it holds only
    *  endless loops) and it leaves nothing behind. */
@@ -595,7 +598,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       const st = stateOf(s);
       if (ready !== !!s.ckReady) {
         s.ckReady = ready;
-        if (ready && st === 'tag') queue.ready(idOf(s), opts.mode === 'auto');
+        if (ready && st === 'tag') queue.ready(idOf(s), opts.mode === 'auto' && autoOpen);   // heat-ckAutoOpen=0: only a tap opens it
         if (!ready) queue.forget(idOf(s));
         // "I open it": one short bounce as the red badge appears
         if (ready && st === 'tag' && opts.mode === 'manual' && s.ckTagEl && !s.ckTagEl.classList.contains('ready')) {

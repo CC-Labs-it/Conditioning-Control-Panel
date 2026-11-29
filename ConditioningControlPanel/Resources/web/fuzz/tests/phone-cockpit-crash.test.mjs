@@ -79,3 +79,21 @@ test('the glass carries no spread shadow: the dim is one fixed layer under the o
   assert.match(s, /\(\$\('l-side'\) \|\| body\)\.appendChild\(dim\);/);
   assert.match(s, /r\.style\.zIndex = '2147480000';/);
 });
+
+test('the bench switches are budget numbers: on by default on the phone, tunable only on a tune host, zero off it', async () => {
+  const { budgetFor, BUDGET_DEFAULTS } = await import('../ui/perf.js');
+  assert.deepEqual([BUDGET_DEFAULTS.ckGlass, BUDGET_DEFAULTS.ckAutoOpen, BUDGET_DEFAULTS.ckFitOnce, BUDGET_DEFAULTS.ckTweens], [1, 1, 0, 1]);
+  const q = '?heat-ckGlass=0&heat-ckAutoOpen=0&heat-ckFitOnce=1&heat-ckTweens=0';
+  const b = budgetFor({ shell: true, hostname: '192.168.1.20', search: q });
+  assert.deepEqual([b.ckGlass, b.ckAutoOpen, b.ckFitOnce, b.ckTweens], [0, 0, 1, 0]);
+  const live = budgetFor({ shell: true, hostname: 'tc.cclabs.app', search: q });
+  assert.deepEqual([live.ckGlass, live.ckAutoOpen, live.ckFitOnce, live.ckTweens], [1, 1, 0, 1]);
+  const app = src('../ui/app.js');
+  assert.match(app, /glass: !!BUDGET\.ckGlass, autoOpen: !!BUDGET\.ckAutoOpen, fitOnce: !!BUDGET\.ckFitOnce, tweens: !!BUDGET\.ckTweens,/);
+  // the cockpit is still built only with the phone shell on
+  assert.match(app, /cockpit = PHONE_SHELL \? createCockpit\(/);
+  const s = src('../ui/cockpit.js');
+  assert.match(s, /queue\.ready\(idOf\(s\), opts\.mode === 'auto' && autoOpen\)/);
+  assert.match(s, /const moving = \(\) => tweens && tweensOn\(/);
+  assert.match(s, /if \(glass\) \(\$\('l-side'\) \|\| body\)\.appendChild\(dim\);/);
+});
