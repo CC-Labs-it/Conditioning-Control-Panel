@@ -441,7 +441,8 @@ function speedBar(frame, def, how) {
   };
   const setSpeed = (n) => {
     const f = gw()?.fuzz;
-    if (typeof f?.speed !== 'function') { said = 'speed is off on this host'; speed = 1; show(); return; }
+    if (!f) { said = 'the game is not up yet'; show(); return; }
+    if (typeof f.speed !== 'function') { said = 'speed is off on this host'; speed = 1; show(); return; }
     speed = f.speed(n);
     said = speed > 1 ? `income x${speed}` : 'normal speed';
     show();
@@ -474,8 +475,9 @@ function speedBar(frame, def, how) {
     said = `all: ${bought} bought, ${why}`;
     show();
   };
-  setSpeed(1);   // a new or continued speedrun always starts at normal speed
-  const tick = setInterval(show, 1000);
+  /* a new or continued speedrun always starts at normal speed: set once the game is up (the page reloads it at 1) */
+  let started = false;
+  const tick = setInterval(() => { if (!started && gw()?.fuzz) { started = true; setSpeed(1); } show(); }, 1000);
   show();
   return { end() { clearInterval(tick); try { gw()?.fuzz?.speed?.(1); } catch { /* gone */ } strip.classList.remove('speedrun'); } };
 }
