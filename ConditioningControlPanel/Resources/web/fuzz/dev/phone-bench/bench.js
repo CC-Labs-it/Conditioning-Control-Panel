@@ -137,8 +137,11 @@ function snapshot(gw) {
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = gw.getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'; };
   const cs = [...d.querySelectorAll('canvas')].filter((c) => c.isConnected);
   const cv = cs.filter(vis);
-  let anims = [], running = 0;
-  try { anims = d.getAnimations(); running = anims.filter((a) => a.playState === 'running').length; } catch { /* old engine */ }
+  let anims = [], running = 0, loops = 0;
+  try {
+    anims = d.getAnimations(); running = anims.filter((a) => a.playState === 'running').length;
+    loops = anims.filter((a) => a.playState === 'running' && a.effect?.getTiming?.().iterations === Infinity).length;   // the shell's budget counts these
+  } catch { /* old engine */ }
   const isCdn = (u) => /^https:\/\/([a-z0-9-]+\.)*scrolller\.com\//i.test(String(u || ''));
   const imgs = [...d.querySelectorAll('img')].filter((i) => isCdn(i.currentSrc || i.src));
   const vids = [...d.querySelectorAll('video')];
@@ -147,7 +150,7 @@ function snapshot(gw) {
     canvases: cs.length, canvasesShown: cv.length,
     canvasMpx: +(cs.reduce((s, c) => s + c.width * c.height, 0) / 1e6).toFixed(2),
     canvasMpxShown: +(cv.reduce((s, c) => s + c.width * c.height, 0) / 1e6).toFixed(2),
-    anims: anims.length, animsRunning: running,
+    anims: anims.length, animsRunning: running, loopsRunning: loops,
     videos: vids.length, videosPlaying: vids.filter((v) => !v.paused).length,
     scrolllerImgs: imgs.length, scrolllerShown: imgs.filter((i) => i.complete && i.naturalWidth > 0).length,
     scrolllerVideos: vids.filter((v) => isCdn(v.currentSrc || v.src)).length,
@@ -188,6 +191,7 @@ async function seedSave() {
   life.age = true; life.contract = true;
   localStorage.setItem(save.SAVE_KEY, save.serialize(null, life, { again: 1 }));
   localStorage.setItem('fuzz:home-tip', '1');
+  localStorage.setItem('fuzz:phone-notice', '1');   // the phone shell's one-time card (ui/phone-shell.js) never lands mid-measure
 }
 
 /* ---- the run ---- */
@@ -340,8 +344,8 @@ function line(r) {
   const parts = [
     head + (r.stopped ? ' STOPPED' : '') + ` | ${r.measured}s qs ${qs}`,
     ` fps avg ${f.avg} worst-s ${f.worst} 1%low ${f.low1} p99 ${f.p99ms}ms max ${f.maxms}ms >50ms ${f.over50} | longtask ${r.longtasks ? r.longtasks.n + '/' + r.longtasks.ms + 'ms' : 'n/a'} | glLost ${r.glLost}`,
-    ` canvas ${s.canvasesShown}/${s.canvases} ${s.canvasMpxShown}/${s.canvasMpx}Mpx | dom ${s.dom} (peak ${r.peak?.dom}) | anims ${s.animsRunning}/${s.anims} (peak run ${r.peak?.animsRunning}) | video ${s.videosPlaying}/${s.videos} | pics ${s.scrolllerShown}/${s.scrolllerImgs} img ${s.scrolllerVideos} vid ${s.credits} credits | owned ${s.owned}` + (s.memMB != null ? ` | heap ${s.memMB}MB` : ''),
-    ` LITE ${+!!pf.lite} CAPS ${+!!pf.caps} TABLET ${+!!pf.tablet} phoneCaps ${+!!pf.phoneCaps} ed ${pf.edition} | heat ${heat} | boot ${Math.round((r.bootMs || 0) / 100) / 10}s`,
+    ` canvas ${s.canvasesShown}/${s.canvases} ${s.canvasMpxShown}/${s.canvasMpx}Mpx | dom ${s.dom} (peak ${r.peak?.dom}) | anims ${s.animsRunning}/${s.anims} loops ${s.loopsRunning ?? '?'} (peak run ${r.peak?.animsRunning}) | video ${s.videosPlaying}/${s.videos} | pics ${s.scrolllerShown}/${s.scrolllerImgs} img ${s.scrolllerVideos} vid ${s.credits} credits | owned ${s.owned}` + (s.memMB != null ? ` | heap ${s.memMB}MB` : ''),
+    ` LITE ${+!!pf.lite} CAPS ${+!!pf.caps} TABLET ${+!!pf.tablet} phoneCaps ${+!!pf.phoneCaps} shell ${+!!pf.shell} ed ${pf.edition} | heat ${heat} | boot ${Math.round((r.bootMs || 0) / 100) / 10}s`,
   ];
   if (r.per10?.length > 1) parts.push(` fps/10s ${r.per10.join(' ')}`);
   if (r.error) parts.push(` error ${r.error}`);

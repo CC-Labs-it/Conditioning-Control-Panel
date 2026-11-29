@@ -30,15 +30,20 @@ export const WALLS = Object.freeze([
   Object.freeze({ id: 'w32', label: 'Wall 32 tiles, 12 moving, 2 clips', qs: { 'heat-wallTiles': 32, 'heat-wallKenBurns': 12, 'heat-wallMovers': 2 } }),
 ]);
 
-/** Every run: what the host sends (edition) and what goes on the game's address (qs). seconds = the measured window. */
+/** Every run: what the host sends (edition) and what goes on the game's address (qs). seconds = the measured window.
+ *  The phone shell (ui/perf.js PHONE_SHELL, 2026-11-29) turns itself on on a phone, so the older runs say
+ *  phone-shell=0 to keep measuring what they measured before; the two shell runs come first. */
+const OLD = { 'phone-shell': 0 };
 export const RUNS = Object.freeze([
-  { id: '1', label: 'Small, late, as live today', edition: 'small', qs: { heat: 'off' }, seconds: 60 },
-  { id: '2', label: 'Small, late, heat fix on', edition: 'small', qs: {}, seconds: 60 },
-  ...WALLS.map((w, i) => ({ id: '3' + 'abcdefgh'[i], label: 'Small, late, ' + w.label, edition: 'small', qs: { ...w.qs }, seconds: 60, route: 'slides' })),
-  { id: '4', label: 'Full, late, phone caps on, heat fix on', edition: 'full', qs: { 'phone-caps': 1 }, seconds: 60 },
-  { id: '5', label: 'Full, late, phone caps off (a desktop draws this)', edition: 'full', qs: {}, seconds: 60 },
-  { id: '6s', label: 'Soak 10 min of run 2', edition: 'small', qs: {}, seconds: 600, soak: true },
-  { id: '6f', label: 'Soak 10 min of run 4', edition: 'full', qs: { 'phone-caps': 1 }, seconds: 600, soak: true },
+  { id: 'S', label: 'Small, late, phone shell on (2 min)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 120 },
+  { id: 'Ss', label: 'Soak 10 min of run S (phone shell on)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 600, soak: true },
+  { id: '1', label: 'Small, late, as live today', edition: 'small', qs: { heat: 'off', ...OLD }, seconds: 60 },
+  { id: '2', label: 'Small, late, heat fix on', edition: 'small', qs: { ...OLD }, seconds: 60 },
+  ...WALLS.map((w, i) => ({ id: '3' + 'abcdefgh'[i], label: 'Small, late, ' + w.label, edition: 'small', qs: { ...w.qs, ...OLD }, seconds: 60, route: 'slides' })),
+  { id: '4', label: 'Full, late, phone caps on, heat fix on', edition: 'full', qs: { 'phone-caps': 1, ...OLD }, seconds: 60 },
+  { id: '5', label: 'Full, late, phone caps off (a desktop draws this)', edition: 'full', qs: { ...OLD }, seconds: 60 },
+  { id: '6s', label: 'Soak 10 min of run 2', edition: 'small', qs: { ...OLD }, seconds: 600, soak: true },
+  { id: '6f', label: 'Soak 10 min of run 4', edition: 'full', qs: { 'phone-caps': 1, ...OLD }, seconds: 600, soak: true },
 ].map(Object.freeze));
 
 /** Robot taps on the game button while measuring, as the profile did (3 a second). */

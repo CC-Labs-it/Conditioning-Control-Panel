@@ -67,7 +67,7 @@
     perf: function () {
       return Promise.all([import(new URL('ui/perf.js', base).href), import(new URL('ui/edition.js', base).href)]).then(function (m) {
         var p = m[0], e = m[1], ed = e.editionState();
-        return { lite: p.LITE, caps: p.CAPS, tablet: p.TABLET, heat: Object.assign({}, p.HEAT), edition: ed.edition, platform: ed.platform, hosted: ed.hosted, phoneCaps: !!e.phoneCaps(window, ed) };
+        return { lite: p.LITE, caps: p.CAPS, tablet: p.TABLET, shell: !!p.PHONE_SHELL, budget: Object.assign({}, p.BUDGET || {}), heat: Object.assign({}, p.HEAT), edition: ed.edition, platform: ed.platform, hosted: ed.hosted, phoneCaps: !!e.phoneCaps(window, ed) };
       });
     },
   };
