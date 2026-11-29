@@ -1178,6 +1178,8 @@ namespace ConditioningControlPanel.Avalonia
                     try { Quests?.TrackLockdownCompleted(lockdown.LastActiveDuration); }
                     catch (Exception ex) { Serilog.Log.Debug(ex, "Lockdown quest credit failed"); }
                 };
+                try { Platform.DareMeterHead.Start(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Dares meter hooks failed to start (non-fatal)"); }
 
                 // Mod art: the same Core chain WPF's ModResourceResolver walks. Answers from the
                 // active mod once StartMods (below) seeds CoreMods; before that every answer is "no override".
@@ -2164,6 +2166,7 @@ namespace ConditioningControlPanel.Avalonia
             try { StopDeeperLibrary(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Deeper library shutdown failed"); } // WPF App.OnExit:6035
             Platform.ScrolllerHead.Stop();   // WPF App.OnExit:6284-6285: the share's ledger and the cache index
             try { Platform.ScrolllerAwayHost.Stop(); } catch { /* WPF App.OnExit:6308 */ }
+            try { Platform.DareMeterHead.Stop(); } catch { /* WPF App.OnExit:6726 _dareHooks.Dispose */ }
             try { Platform.LeashTaskHost.Stop(); } catch { /* WPF App.OnExit: the task and its window go first */ }
             try { Platform.LeashHead.Stop(); } catch { /* WPF App.OnExit:6289-6292, before the friends poll it rides */ }
             try { Platform.ScreenMirrorHead.Shutdown(); } catch { /* WPF App.OnExit:6505 */ }
