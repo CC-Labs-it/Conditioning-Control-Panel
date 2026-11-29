@@ -66,6 +66,8 @@ export const HEAT_DEFAULTS = Object.freeze({
  * is today's behaviour, `?heat-loopFps=0`, `?heat-wallTiles=24` and so on set one. Only on local, LAN and *.pages.dev
  * previews; the live site ignores them. */
 const TUNE_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$|\.pages\.dev$/;
+/** True on the hosts that take these dev numbers (local, LAN, *.pages.dev). The live site is never one. */
+export const tuneHost = (hostname) => TUNE_HOST.test(String(hostname || ''));
 function heatTune() {
   const out = { ...HEAT_DEFAULTS };
   if (!win) return out;
