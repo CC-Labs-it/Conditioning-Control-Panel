@@ -43,6 +43,7 @@ import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
+import { createArrivalGuard, arrivalGuarded } from './arrival-guard.js';
 import { startLoopSweep } from './loop-sweep.js';
 import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
@@ -700,9 +701,12 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         /* The live budget (ui/live-budget.js): seats for canvases, loops and videos, the sheet's object first. */
         const st = doc.createElement('style'); st.id = 'live-budget-css'; st.textContent = LIVE_BUDGET_CSS; doc.head.appendChild(st);
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
+        /* Round eleven (ui/arrival-guard.js): a surface that arrives unasked takes no tap while a burst on the main button runs. */
+        if (cockpit) ui.arrivalGuard = createArrivalGuard({ doc, win });
         /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
         ui.pile = cockpit
-          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone() })
+          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(),
+            arrive: (el, src) => { if (arrivalGuarded(src)) ui.arrivalGuard?.guard(el); } })
           : startPile({ doc, win, slot: () => shell.slotRect() });
         ui.cockpit = cockpit;
         cockpit?.mountOptions();
