@@ -115,7 +115,9 @@ export function planSeats(items, { cap = 0, turn = null, sheetOpen = false } = {
  *  full rate; rest: what it costs resting (the same when it cannot be slowed). budget 0 = no limit (everything full).
  *  The frame and an open sheet are never held and always counted; while a sheet is open the page behind it waits. The
  *  player's opened toy (touch rank 0) always plays, even past the budget. Resting groups go in a stable owner order
- *  turned by `now / rotateMs`, so the group that missed out this turn comes first next turn. */
+ *  turned by `now / rotateMs`, so the group that missed out this turn comes first next turn. The group whose turn it is
+ *  always plays, even one that is bigger than the whole budget on its own (a portrait clip), so nothing on screen waits for
+ *  ever: at most one turn per resting owner. */
 export function planCost(items, { budget = 0, now = 0, rotateMs = 0, sheetOpen = false } = {}) {
   const plan = new Map();
   let used = 0;
@@ -131,7 +133,7 @@ export function planCost(items, { budget = 0, now = 0, rotateMs = 0, sheetOpen =
   for (let i = 0; i < owners.length; i++) {
     const g = groups.get(owners[(start + i) % owners.length]);
     const gc = g.reduce((a, it) => a + (it.rest ?? it.cost ?? 0), 0);
-    const fits = used + gc <= budget + 1e-9;
+    const fits = i === 0 || used + gc <= budget + 1e-9;
     for (const it of g) plan.set(it, fits ? ((it.rest ?? it.cost) < (it.cost ?? 0) ? 'rest' : 'full') : 'held');
     if (fits) used += gc;
   }
@@ -259,6 +261,7 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
       }
     }
     stats.videos = nv; stats.held.videos = vItems.length - nv;
+    if (vCost) stats.videoCost = vItems.map((it) => ({ owner: it.owner, mp: Math.round(it.cost * 1000) / 1000, mode: vCost.plan.get(it) }));
     /* endless loops: the ones running plus the ones this budget holds */
     let anims = [];
     try { anims = doc.getAnimations(); } catch { anims = []; }

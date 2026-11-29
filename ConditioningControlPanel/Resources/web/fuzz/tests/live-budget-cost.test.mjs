@@ -35,8 +35,11 @@ test('no budget: everything plays at full rate', () => {
 
 test('frame and sheet always play, the opened toy always plays, and a sheet holds the page behind it', () => {
   const frame = it('card', CLASS.frame, 2), open = it('slots', CLASS.touch, 3, { rank: 0 }), prop = it('radio', CLASS.touch, 0.2, { rank: 1 });
-  let r = planCost([frame, open, prop], { budget: 1 });
-  assert.deepEqual(modes(r, [frame, open, prop]), ['full', 'full', 'held'], 'over budget: the opened toy still plays, the resting prop waits');
+  const prop2 = it('wave', CLASS.touch, 0.2, { rank: 1 });
+  let r = planCost([frame, open, prop, prop2], { budget: 1, now: 0, rotateMs: 2000 });
+  assert.deepEqual(modes(r, [frame, open, prop, prop2]), ['full', 'full', 'full', 'held'], 'over budget: the opened toy still plays, one resting owner has its turn, the other waits');
+  r = planCost([frame, open, prop, prop2], { budget: 1, now: 2000, rotateMs: 2000 });
+  assert.deepEqual(modes(r, [prop, prop2]), ['held', 'full'], 'and next turn the other one');
   r = planCost([frame, open, prop], { budget: 1, sheetOpen: true });
   assert.deepEqual(modes(r, [frame, open, prop]), ['full', 'held', 'held']);
 });
@@ -80,4 +83,13 @@ test('loops and videos take the same plan: counted loops, decoded video megapixe
   const race = it('mini_race', CLASS.touch, 0.41, { rank: 1 }), wall = it('v_frame', CLASS.touch, 0.92, { rank: 1 });
   const turns = [0, 6000, 12000].map((now) => planCost([race, wall], { budget: 1, now, rotateMs: 6000 }).plan.get(race));
   assert.ok(turns.includes('full'), 'the race tile plays on its turn');
+});
+
+test('the owner whose turn it is always plays, even one bigger than the whole budget, so nothing waits for ever', () => {
+  const big = it('swipe', CLASS.touch, 2.07, { rank: 1 }), race = it('mini_race', CLASS.touch, 0.08, { rank: 1 }), wall = it('v_frame', CLASS.touch, 0.9, { rank: 1 });
+  const items = [big, race, wall];
+  const played = new Map(items.map((i) => [i.owner, 0]));
+  for (let now = 0; now < 18000; now += 6000) for (const i of items) if (planCost(items, { budget: 1, now, rotateMs: 6000 }).plan.get(i) !== 'held') played.set(i.owner, played.get(i.owner) + 1);
+  for (const [owner, n] of played) assert.ok(n >= 1, owner + ' never played');
+  assert.ok(played.get('mini_race') >= 2, 'the small race clip plays on most turns');
 });
