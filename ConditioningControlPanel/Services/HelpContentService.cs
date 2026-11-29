@@ -1176,7 +1176,7 @@ namespace ConditioningControlPanel.Services
             {
                 SectionId = "Modding",
                 CaptionKey = "help_caption_mod_creator",
-                FullTutorialUrl = null, // docs page not live yet; button hides while null
+                FullTutorialUrl = ModCreatorWindow.ModdingGuideUrl,
                 Icon = "\uD83D\uDD27",
                 Title = "Modding Guide",
                 WhatItDoes = "Create **custom mods** that completely transform the app experience. " +
