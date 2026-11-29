@@ -20,6 +20,7 @@ public partial class EmiDeskWindow
     internal static IEnumerable<string>? DeskGrants() => PrizeOwnership.KnownDeskGrants();
     internal static DeskEquipmentLook CurrentDeskItems() => DeskEquipment.Clamp(
         new(CoreSettings.Current.EmiDeskHat, CoreSettings.Current.EmiDeskToy), DeskGrants());
+    private static event Action? DeskItemWorn;
     private void HookDeskItems()
     {
         var url = FriendsHead.BaseUrl(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
@@ -31,8 +32,10 @@ public partial class EmiDeskWindow
             _equip.Adopted += RefreshDeskItems;
         }
         PrizeOwnership.DeskGrantsChanged += OnDeskGrantsChanged;
+        DeskItemWorn += OnDeskItemWorn;
     }
     private void OnDeskGrantsChanged() => Dispatcher.UIThread.Post(() => { if (!_closingForGood) RefreshDeskItems(); });
+    private void OnDeskItemWorn() { if (!_closingForGood) RefreshDeskItems(); }
     public void RefreshDeskItems()
     {
         DeskItems = CurrentDeskItems();
@@ -51,15 +54,31 @@ public partial class EmiDeskWindow
         var now = CurrentDeskItems();
         var next = slot == DeskEquipment.HatSlot ? now with { Hat = id } : now with { Toy = id };
         if (_equip != null) _ = _equip.SaveAsync(next);
-        else
-        {
-            var clean = DeskEquipment.Clamp(next, DeskGrants());
-            var s = CoreSettings.Current;
-            s.EmiDeskHat = clean.Hat; s.EmiDeskToy = clean.Toy;
-            s.EmiDeskEquipUpdatedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            s.EmiDeskEquipPushOwed = true; CoreSettings.Save();
-        }
+        else SaveDeskLookLocal(DeskEquipment.Clamp(next, DeskGrants()));
         RefreshDeskItems();
+    }
+    /// <summary>WPF DeskEquipSync.WearFromCounter (:85): wear an owned desk hat or toy from the counter.</summary>
+    internal static bool WearDeskItemFromCounter(string itemId)
+    {
+        var item = DeskEquipment.Find(itemId);
+        if (item == null) return false;
+        var now = CurrentDeskItems();
+        var next = item.Slot == DeskEquipment.HatSlot ? now with { Hat = item.Id } : now with { Toy = item.Id };
+        var clean = DeskEquipment.Clamp(next, DeskGrants());
+        if ((item.Slot == DeskEquipment.HatSlot ? clean.Hat : clean.Toy) != item.Id) return false;
+        if (EmiDeskService.Instance.Window is { _closingForGood: false } live)
+            live.PickDeskItem(item.Slot, item.Id);
+        else
+            SaveDeskLookLocal(clean);
+        try { DeskItemWorn?.Invoke(); } catch (Exception ex) { Serilog.Log.Debug("EmiDesk: wear repaint failed: {E}", ex.Message); }
+        return true;
+    }
+    private static void SaveDeskLookLocal(DeskEquipmentLook clean)
+    {
+        var s = CoreSettings.Current;
+        s.EmiDeskHat = clean.Hat; s.EmiDeskToy = clean.Toy;
+        s.EmiDeskEquipUpdatedMs = Math.Max(s.EmiDeskEquipUpdatedMs + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        s.EmiDeskEquipPushOwed = true; CoreSettings.Save();
     }
     private void PaintDeskItems()
     {
@@ -86,6 +105,7 @@ public partial class EmiDeskWindow
     private void UnhookDeskItems()
     {
         PrizeOwnership.DeskGrantsChanged -= OnDeskGrantsChanged;
+        DeskItemWorn -= OnDeskItemWorn;
         _equip?.Dispose();
         foreach (var bitmap in _deskFrames.Values) bitmap.Dispose();
         _deskFrames.Clear();

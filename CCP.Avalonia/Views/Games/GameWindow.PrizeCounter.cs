@@ -2,7 +2,7 @@
 // Requests go through the Core PrizeCounterRelay pinned to the opener. Panic closes it (PanicSurfaces "games",
 // WPF GameSurfaces.cs:66), app exit closes it (WPF App.xaml.cs:6433), a first Escape is the page's back
 // (PanicPolicy.KeptEscapePage.Counter, WPF MainWindow.xaml.cs:1531). Openers hear the close once, with its reason.
-// Part B: desk, chess, kart and Rain wear routing, remaining doors and Rain price cache.
+// Part B: Rain wear routing, remaining doors and Rain price cache.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,7 +29,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Func<HttpClient?> CounterHttp { get; set; } = () => null;
         internal static Func<string?> CounterServerBase { get; set; } = () => PbpServerBase();
         internal static Action<string> CounterNoteEvent { get; set; } = key => App.FeatureDayLog?.Note(key);
+        internal static Func<string, bool> CounterWearDesk { get; set; } = Windows.EmiDesk.EmiDeskWindow.WearDeskItemFromCounter;
+        internal static Func<string, bool> CounterWearChess { get; set; } = WearChessItemFromCounter;
         internal static Func<string, bool> CounterWearProfile { get; set; } = id => Windows.MainShellWindow.Current?.WearProfileItemFromCounter(id) == true;
+        /// <summary>WPF WornItem (:190): the kart a Wear closed the counter for; read by Glassroad's close hook.</summary>
+        internal static string? CounterWornItem { get; private set; }
         /// <summary>WPF RequestSignIn: the panel's account sign-in over the counter.</summary>
         internal static Func<Window, Task> CounterSignIn { get; set; } = owner =>
             Windows.MainShellWindow.Current?.OpenUnifiedLoginDialog(owner) ?? Task.CompletedTask;
@@ -57,6 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             try
             {
+                CounterWornItem = null;
                 w = new GameWindow(Games[PrizeCounterId]) { _counterFrom = string.IsNullOrWhiteSpace(from) ? "wallet" : from, _counterTab = tab };
                 if (onClosed != null) w._counterOnClosed.Add(onClosed);
                 w.Load(Server()); w.CenterDefaultFrame(onMain: true); w.Show(); return w;
@@ -87,6 +92,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var openers = _counterOnClosed.ToArray();
                 _counterOnClosed.Clear();
                 PrizeCounterRules.NotifyOpeners(openers, _closeReason ?? PrizeCounterRules.CloseBack);
+                CounterWornItem = null;
             };
         }
 
@@ -145,16 +151,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "wear":
                     var wearId = o["id"]?.Type == JTokenType.String ? (string?)o["id"] : null;
                     var wearGeneration = _counterGeneration;
+                    var wearFrom = _counterFrom;
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_closing || wearGeneration != _counterGeneration || wearId == null) return;
-                        if (!wearId.StartsWith("profile.frame.", StringComparison.Ordinal) &&
-                            !wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) &&
-                            !wearId.StartsWith("prime.frame.", StringComparison.Ordinal)) return;
-                        bool ok = false;
-                        try { ok = CounterWearProfile(wearId); }
-                        catch (Exception ex) { Log.Warning(ex, "PrizeCounter: profile wear failed"); }
-                        Post(new { type = "worn", id = wearId, ok });
+                        if (_closing || wearGeneration != _counterGeneration) return;
+                        RouteCounterWear(wearId, wearFrom);
                     });
                     break;
                 case "signin": Dispatcher.UIThread.Post(() => _ = SignInFromCounterPage()); break;   // never inside the page's message callback
@@ -162,6 +163,51 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     Log.Debug("PrizeCounter: page message '{Type}' {Msg}", (string?)o["type"], (string?)o["msg"]);
                     break;
             }
+        }
+
+        /// <summary>WPF WearFamily (:146): family of a counter row id (Rain remains Part B).</summary>
+        internal static string? CounterWearFamily(string? id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            bool P(string prefix) => id.StartsWith(prefix, StringComparison.Ordinal);
+            if (P("desk.hat.") || P("desk.toy.")) return "desk";
+            if (P("chess.set.") || P("chess.finish.") || P("chess.board.") || P("chess.companion.") || P("chess.banner.") || P("chess.insignia.") || P("prime.banner.")) return "chess";
+            if (P("profile.frame.") || P("profile.avatar.") || P("prime.frame.")) return "profile";
+            if (P("kart.") || P("prime.paint.") || P("prime.trail.")) return "kart";
+            return null;
+        }
+
+        /// <summary>WPF WearsFor (:164): families this host wears; kart is listed only when opened from Glassroad.</summary>
+        internal static string[] CounterWearsFor(string? from) =>
+            from == "glassroad" ? new[] { "desk", "chess", "profile", "kart" } : new[] { "desk", "chess", "profile" };
+
+        /// <summary>WPF RouteWear (:202): kart from Glassroad closes back to it; desk, chess and profile wear in place.</summary>
+        private void RouteCounterWear(string? id, string? from)
+        {
+            CounterWornItem = null;
+            switch (CounterWearFamily(id))
+            {
+                case "kart":
+                    if (from != "glassroad") { Log.Information("PrizeCounter: wear {Id} waits for the garage", id); return; }
+                    CounterWornItem = id;
+                    CloseFor(PrizeCounterRules.CloseWear);
+                    return;
+                case "desk": WearInPlace(id!, CounterWearDesk, "desk"); return;
+                case "chess": WearInPlace(id!, CounterWearChess, "chess"); return;
+                case "profile": WearInPlace(id!, CounterWearProfile, "profile"); return;
+                default:
+                    Log.Information("PrizeCounter: wear {Id} refused (nothing to wear)", id ?? "(none)");
+                    return;
+            }
+        }
+
+        private void WearInPlace(string id, Func<string, bool> wear, string family)
+        {
+            bool ok = false;
+            try { ok = wear(id); }
+            catch (Exception ex) { Log.Warning(ex, "PrizeCounter: {Family} wear {Id} failed", family, id); }
+            Log.Information("PrizeCounter: wear {Id} ({Family}) {Result}", id, family, ok ? "on" : "refused");
+            if (!_closing) Post(new { type = "worn", id, ok });
         }
 
         /// <summary>WPF SignInFromPage (:501): somebody new signed in is pinned and the page reloads; cancelled or closed: nothing.</summary>
@@ -193,7 +239,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
                 gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :535 ClientAreaAnimation
                 tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(_counterTab) ? null : _counterTab,
-                from = _counterFrom, wears = new[] { "profile" }, platform = "desktop",
+                from = _counterFrom, wears = CounterWearsFor(_counterFrom), platform = "desktop",
                 companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
             };
         }

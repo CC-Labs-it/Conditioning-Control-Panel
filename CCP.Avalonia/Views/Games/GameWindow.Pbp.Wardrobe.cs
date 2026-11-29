@@ -92,6 +92,37 @@ internal sealed partial class GameWindow
         try { CoreSettings.Service?.Save(); } catch (Exception ex) { Diag.Swallowed(ex); }
         PbpEquipPending = PutPbpEquip(look);
     }
+    /// <summary>WPF PieceByPieceHostService.Wardrobe.cs:85: wear an owned chess item from the counter.</summary>
+    internal static bool WearChessItemFromCounter(string itemId)
+    {
+        if (PbpLookRules.SlotOf(itemId) is not string slot) return false;
+        var s = CoreSettings.Current;
+        var grants = PbpChessGrants();
+        var (was, _) = PbpLookRules.Read(s.ChessLook);
+        var look = PbpLookRules.Clamp(PbpLookRules.With(was, itemId), grants);
+        if (!WearsChessSlot(look, slot, itemId)) return false;
+        GameWindow? board;
+        lock (Open) board = Open.FirstOrDefault(w => w.Spec.Id == PbpId && w._pbpOpen && !w._closing);
+        if (!was.Equals(look) || string.IsNullOrEmpty(s.ChessLook))
+        {
+            s.ChessLook = PbpLookRules.Write(look, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), owed: true);
+            try { CoreSettings.Service?.Save(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            if (board != null) board.PbpEquipPending = board.PutPbpEquip(look);
+        }
+        board?.PostPbpWardrobe();
+        Log.Information("PieceByPiece: wearing {Id} from the counter", itemId);
+        return true;
+    }
+    private static bool WearsChessSlot(ChessLook look, string slot, string id) => slot switch
+    {
+        "set" => look.Set == id,
+        "banner" => look.Banner == id,
+        "insignia" => look.Insignia == id,
+        "finish" => look.Finish == id,
+        "board" => look.Board == id,
+        "companion" => look.Companion == id,
+        _ => false,
+    };
     private HttpRequestMessage PbpEquipRequest(HttpMethod method, string url, string uid, string token, ChessLook look)
     {
         var request = new HttpRequestMessage(method, url + "/v2/equip" +

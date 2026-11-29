@@ -86,7 +86,7 @@ public sealed partial class GameWindowTests
             PrizeOwnership.ResetHeld();
             PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.prime.frame.room-host", "cos.profile.avatar.emi-pixel", "cos.profile.frame.gilt" });
             var w = OpenCounter(sent);
-            Assert.Equal(new[] { "profile" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
+            Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
             w.HandleMessage("{\"type\":\"wear\",\"id\":\"prime.frame.room-host\"}");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("prime.frame.room-host", s.ProfileCosmetics.FrameId);
@@ -180,7 +180,7 @@ public sealed partial class GameWindowTests
         Assert.Equal("acct-1", (string?)init["identity"]!["unifiedId"]);
         Assert.Equal(("kart", "glassroad"), ((string?)init["tab"], (string?)init["from"]));
         Assert.Equal("Prize Counter", (string?)init["lexicon"]!["shop_title"]);
-        Assert.Equal(new[] { "profile" }, ((JArray)init["wears"]!).Values<string>()); Assert.False((bool)init["reducedMotion"]!);
+        Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)init["wears"]!).Values<string>()); Assert.False((bool)init["reducedMotion"]!);
         Assert.DoesNotContain("tok", init.ToString());
 
         w.HandleMessage("{\"type\":\"request\",\"reqId\":\"r1\",\"op\":\"shop-state\"}");
@@ -277,5 +277,200 @@ public sealed partial class GameWindowTests
         Assert.Equal(("kept-escape", true), ((string?)Assert.Single(sent)["type"], GameWindow.IsAnyOpen()));
         shell.HandlePanicKeyPress(t0.AddSeconds(1)); Dispatcher.UIThread.RunJobs();
         Assert.Equal((false, "panic"), (GameWindow.IsAnyOpen(), Assert.Single(heard)));
+    });
+
+    /// <summary>WPF PrizeCounterHostService.RouteWear (:219) + DeskEquipSync.WearFromCounter (:85):
+    /// desk wear persists owned hats/toys, refreshes a live EMI desk, refuses unowned/unknown items,
+    /// and panic cancels a queued wear.</summary>
+    [Fact]
+    public void PrizeCounter_DeskWearSavesRefreshesLiveDeskRefusesUnownedAndStopsOnPanic() => RunCounter((_, _, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldAccount, oldHat, oldToy, oldStamp, oldOwed) = (CoreAccount.UnifiedUserId, s.EmiDeskHat, s.EmiDeskToy, s.EmiDeskEquipUpdatedMs, s.EmiDeskEquipPushOwed);
+        ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskWindow? desk = null;
+        try
+        {
+            s.UnifiedId = "counter-desk";
+            CoreAccount.UnifiedUserId = s.UnifiedId;
+            (s.EmiDeskHat, s.EmiDeskToy, s.EmiDeskEquipPushOwed) = (null, null, false);
+            PrizeOwnership.ResetHeld();
+            PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.desk.hat.party", "cos.desk.toy.rubber-duck", "cos.desk.toy.snow-globe" });
+            desk = new ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskWindow();
+
+            var w = GameWindow.LaunchPrizeCounter("wallet", "desk")!;
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Equal(new[] { "desk", "chess", "profile" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
+
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"desk.hat.party\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("desk.hat.party", s.EmiDeskHat);
+            Assert.Equal("desk.hat.party", desk.DeskItems.Hat);
+            Assert.True(s.EmiDeskEquipPushOwed);
+            Assert.True((bool)sent.Last(x => (string?)x["type"] == "worn")["ok"]!);
+
+            // Unowned desk item is refused and leaves the worn hat untouched.
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"desk.hat.top-hat\"}");
+            Dispatcher.UIThread.RunJobs();
+            var refused = sent.Last(x => (string?)x["type"] == "worn");
+            Assert.Equal("desk.hat.top-hat", (string?)refused["id"]);
+            Assert.False((bool)refused["ok"]!);
+            Assert.Equal("desk.hat.party", s.EmiDeskHat);
+
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"desk.toy.rubber-duck\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("desk.toy.rubber-duck", s.EmiDeskToy);
+            Assert.Equal("desk.toy.rubber-duck", desk.DeskItems.Toy);
+            Assert.True((bool)sent.Last(x => (string?)x["type"] == "worn")["ok"]!);
+
+            // Queued desk wear is cancelled on panic.
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"desk.toy.snow-globe\"}");
+            GameWindow.CloseAllForPanic();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("desk.toy.rubber-duck", s.EmiDeskToy);
+            Assert.False(w.IsVisible);
+        }
+        finally
+        {
+            desk?.Close();
+            CoreAccount.UnifiedUserId = oldAccount;
+            (s.EmiDeskHat, s.EmiDeskToy, s.EmiDeskEquipUpdatedMs, s.EmiDeskEquipPushOwed) = (oldHat, oldToy, oldStamp, oldOwed);
+            PrizeOwnership.ResetHeld();
+        }
+    });
+
+    /// <summary>WPF PrizeCounterHostService.RouteWear (:220) + PieceByPieceHostService.WearFromCounter (:85):
+    /// chess wear clamps to grants, saves with owed flag, refreshes an open Piece by Piece board, refuses unowned,
+    /// and panic cancels a queued wear.</summary>
+    [Fact]
+    public void PrizeCounter_ChessWearSavesUpdatesLiveBoardRefusesUnownedAndStopsOnPanic() => RunCounter((_, _, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldAccount, oldLook, oldPbpBase) = (CoreAccount.UnifiedUserId, s.ChessLook, GameWindow.PbpServerBase);
+        try
+        {
+            GameWindow.PbpServerBase = () => null;
+            s.UnifiedId = "counter-chess";
+            CoreAccount.UnifiedUserId = s.UnifiedId;
+            s.ChessLook = null;
+            PrizeOwnership.ResetHeld();
+            PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.chess.set.royal-capes", "cos.prime.banner.arena", "cos.chess.finish.opal" });
+
+            var board = GameWindow.Launch(GameWindow.PbpId)!;
+            board.PbpOsAnimations = () => Task.FromResult(true);
+            var boardSent = new List<JObject>();
+            board.Posted += json => boardSent.Add(JObject.Parse(json));
+            board.HandleMessage("{\"type\":\"ready\"}");
+            Dispatcher.UIThread.RunJobs();
+            boardSent.Clear();
+
+            var w = GameWindow.LaunchPrizeCounter("piecebypiece", "chess")!;
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Equal(new[] { "desk", "chess", "profile" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
+
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.set.royal-capes\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("chess.set.royal-capes", ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Set);
+            Assert.True(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.IsOwed(s.ChessLook));
+            Assert.True((bool)sent.Last(x => (string?)x["type"] == "worn")["ok"]!);
+            Assert.Equal("chess.set.royal-capes", (string?)boardSent.Last(x => (string?)x["type"] == "pbp:look")["look"]!["set"]);
+
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"prime.banner.arena\"}");
+            Dispatcher.UIThread.RunJobs();
+            var look = ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look;
+            Assert.Equal(("chess.set.royal-capes", "prime.banner.arena"), (look.Set, look.Banner));
+            Assert.True((bool)sent.Last(x => (string?)x["type"] == "worn")["ok"]!);
+
+            // Unowned chess item is refused and leaves the look untouched.
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.insignia.heart\"}");
+            Dispatcher.UIThread.RunJobs();
+            var refused = sent.Last(x => (string?)x["type"] == "worn");
+            Assert.Equal("chess.insignia.heart", (string?)refused["id"]);
+            Assert.False((bool)refused["ok"]!);
+            Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Insignia);
+
+            // Queued chess wear is cancelled on panic.
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.finish.opal\"}");
+            GameWindow.CloseAllForPanic();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Finish);
+            Assert.False(w.IsVisible);
+        }
+        finally
+        {
+            GameWindow.PbpServerBase = oldPbpBase;
+            CoreAccount.UnifiedUserId = oldAccount;
+            s.ChessLook = oldLook;
+            PrizeOwnership.ResetHeld();
+        }
+    });
+
+    /// <summary>WPF PrizeCounterHostService.RouteWear (:214) + GlassroadHostService.OnCounterClosed (:343):
+    /// a kart is listed and worn only from Glassroad (closing with wear and handing the item to the garage's
+    /// owned frame with focus); elsewhere it stays open; panic cancels a queued kart wear.</summary>
+    [Fact]
+    public void PrizeCounter_KartWearFromGarageClosesWithWornItemAndElsewhereStaysOpen() => RunGlassroad((_, _, _) =>
+    {
+        var oldAccount = CoreAccount.UnifiedUserId;
+        try
+        {
+            CoreSettings.Current.UnifiedId = "counter-kart";
+            CoreAccount.UnifiedUserId = "counter-kart";
+            PrizeOwnership.ResetHeld();
+            PrizeOwnership.ApplySnapshot("counter-kart", 1, new[] { "cos.kart.outfit.ballerina", "cos.prime.paint.host-gold" });
+
+            // Outside the garage: kart is not advertised and wear leaves the counter open with no worn reply.
+            var walletCounter = GameWindow.LaunchPrizeCounter("wallet", "kart")!;
+            var walletSent = new List<JObject>();
+            walletCounter.Posted += json => walletSent.Add(JObject.Parse(json));
+            walletCounter.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.DoesNotContain("kart", ((JArray)walletSent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
+            walletCounter.HandleMessage("{\"type\":\"wear\",\"id\":\"kart.outfit.ballerina\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(walletCounter.IsVisible);
+            Assert.DoesNotContain(walletSent, x => (string?)x["type"] == "worn");
+            walletCounter.CloseFor("back");
+            Dispatcher.UIThread.RunJobs();
+
+            // From Glassroad: kart is advertised, wear closes back to the garage with owned.wear and focus.
+            var race = GameWindow.Launch(GameWindow.GlassroadId)!;
+            var raceSent = new List<JObject>();
+            race.Posted += json => raceSent.Add(JObject.Parse(json));
+            race.HandleMessage("{\"type\":\"ready\"}");
+            raceSent.Clear();
+            race.HandleMessage("{\"type\":\"open-prize-counter\"}");
+            Dispatcher.UIThread.RunJobs();
+
+            var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
+            var shopSent = new List<JObject>();
+            counter.Posted += json => shopSent.Add(JObject.Parse(json));
+            counter.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)shopSent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
+
+            raceSent.Clear();
+            counter.HandleMessage("{\"type\":\"wear\",\"id\":\"kart.outfit.ballerina\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(counter.IsVisible);
+            var owned = raceSent.Single(x => (string?)x["type"] == "owned");
+            Assert.Equal("kart.outfit.ballerina", (string?)owned["wear"]);
+            Assert.Contains("cos.kart.outfit.ballerina", ((JArray)owned["grants"]!).Values<string>());
+
+            // Queued kart wear is cancelled on panic and Glassroad receives no owned frame.
+            race.HandleMessage("{\"type\":\"open-prize-counter\"}");
+            Dispatcher.UIThread.RunJobs();
+            var counter2 = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
+            raceSent.Clear();
+            counter2.HandleMessage("{\"type\":\"wear\",\"id\":\"prime.paint.host-gold\"}");
+            GameWindow.CloseAllForPanic();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.DoesNotContain(raceSent, x => (string?)x["type"] == "owned");
+        }
+        finally
+        {
+            CoreAccount.UnifiedUserId = oldAccount;
+            PrizeOwnership.ResetHeld();
+        }
     });
 }
