@@ -37,10 +37,10 @@ const OLD = { 'phone-shell': 0 };
 export const RUNS = Object.freeze([
   /* The real late run (step 2): what the game's own planner (sim/journey.js buildPlan) has a small run own at its end,
    * bought row by row on the run's own Journey shop. Judge clutter here; the all-granted runs S and Ss are the worst case. */
-  { id: 'R', label: "Real late run (the planner's small run at its end), phone shell on (2 min)", edition: 'small', qs: { 'phone-shell': 1 }, seconds: 120, real: true },
-  { id: 'Rs', label: 'Soak 10 min of run R (phone shell on)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 600, soak: true, real: true },
-  { id: 'S', label: 'Small, late, everything granted (worst case), phone shell on (2 min)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 120 },
-  { id: 'Ss', label: 'Soak 10 min of run S (everything granted, phone shell on)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 600, soak: true },
+  { id: 'R', label: "Real late run (the planner's small run at its end), phone cockpit (2 min)", edition: 'small', qs: { 'phone-shell': 1 }, seconds: 120, real: true },
+  { id: 'Rs', label: 'Play 10 min on run R (phone cockpit, measured)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 600, soak: true, real: true },
+  { id: 'S', label: 'Small, late, everything granted (worst case), phone cockpit (2 min)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 120 },
+  { id: 'Ss', label: 'Soak 10 min of run S (everything granted, phone cockpit)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 600, soak: true },
   { id: '1', label: 'Small, late, as live today', edition: 'small', qs: { heat: 'off', ...OLD }, seconds: 60 },
   { id: '2', label: 'Small, late, heat fix on', edition: 'small', qs: { ...OLD }, seconds: 60 },
   ...WALLS.map((w, i) => ({ id: '3' + 'abcdefgh'[i], label: 'Small, late, ' + w.label, edition: 'small', qs: { ...w.qs, ...OLD }, seconds: 60, route: 'slides' })),
