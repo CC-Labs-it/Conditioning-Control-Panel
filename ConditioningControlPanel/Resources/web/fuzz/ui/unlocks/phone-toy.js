@@ -121,6 +121,10 @@ export function phoneFit(ctx, body, inner, naturalW, { setWidth = true } = {}) {
     }
     const z = fitZoom(body.clientWidth, naturalW);
     if (setWidth) inner.style.width = `${naturalW}px`;
+    // a change under 0.002 is not written, so no engine's rounding can keep the observer and the zoom feeding each other
+    // (crash lane, 2026-11-29: precaution; it reads only the body's width, which the zoom on `inner` never changes)
+    const cur = parseFloat(inner.style.zoom);
+    if (cur > 0 && Math.abs(cur - z) <= 0.002) return;
     inner.style.zoom = String(z);
     inner.style.setProperty('--pfi', String(Math.round((1 / z) * 1000) / 1000));
   };
