@@ -73,7 +73,7 @@ public sealed class LeashSnapCard : Border
         var recap = new UniformGrid { Columns = 2, Margin = new Thickness(0, 12, 0, 0), Children = {
             Recap(Loc.GetF("leash_snap_holder", holder.Name), F.Gold, "leash-snap-holder"),
             Recap(Loc.GetF("leash_snap_leashed", leashed.Name), F.Mint, "leash-snap-leashed") } };
-        var ok = F.Pill(new TextBlock { Text = Loc.Get("leash_snap_ok"), FontFamily = F.Display, FontSize = 15 }, F.Pink, F.Text, "leash-snap-ok", F.Pink);
+        var ok = F.Pill(new TextBlock { Text = Loc.Get("leash_snap_ok"), FontFamily = F.Display, FontSize = 15 }, F.Pink, F.Text, "leash-snap-ok", F.Pink, F.Pink);
         ok.HorizontalAlignment = HorizontalAlignment.Stretch;
         ok.HorizontalContentAlignment = HorizontalAlignment.Center;
         ok.Padding = new Thickness(12, 9);
