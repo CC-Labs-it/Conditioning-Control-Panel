@@ -371,18 +371,13 @@ async function runOne(def) {
 }
 
 /* ---- run 0: a new game, free play, its own save (zero.js, fix round five) ---- */
-async function gameSaveKey() {
-  const save = await import(new URL('sim/save.js', new URL(config.game, location.href)).href);
-  return save.SAVE_KEY;
-}
 async function playZero(fresh) {
-  const key = await gameSaveKey();
   const view = $('runview'), strip = $('strip');
   live = { def: ZERO_RUN, route: '-', startedAt: Date.now(), stopped: false, measureWall: 0, text: 'play', zero: true };
   let frame = null, keep = null;
   try {
     host.edition = ZERO_RUN.edition; host.frames = {}; host.feeds = 0; host.gw = null; host.fuzzUp = 0;
-    const how = zeroStart(localStorage, key, { fresh });
+    const how = zeroStart(localStorage, { fresh });
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(ZERO_RUN.qs)) params.set(k, String(v));
     frame = document.createElement('iframe');
@@ -394,14 +389,14 @@ async function playZero(fresh) {
     // free play: the bench's strip starts as one small pill that never covers the game's controls row
     strip.classList.add('pill');
     $('strip-text').textContent = `Run 0 · ${how === 'new' ? 'a new game' : 'your game from where you left it'} · free play, nothing measured`;
-    keep = setInterval(() => zeroKeep(localStorage, key), ZERO_KEEP_MS);
+    keep = setInterval(() => zeroKeep(localStorage), ZERO_KEEP_MS);
     while (!live.stopped) await sleep(250);
   } finally {
     clearInterval(keep);
     // the game copy saves on its way out: the frame goes first, then run 0's game is kept and the other save goes back
     if (frame) { try { frame.src = 'about:blank'; } catch { /* gone */ } frame.remove(); }
     await sleep(100);
-    zeroEnd(localStorage, key);
+    zeroEnd(localStorage);
     strip.classList.remove('pill', 'open');
     view.classList.remove('on');
     document.body.style.overflow = '';
@@ -538,7 +533,7 @@ async function boot() {
   }
   try { config = await loadJson('bench.json'); } catch { config = null; }
   /* a run 0 that died mid-play put its save aside: its game is kept and the save goes back (zero.js) */
-  if (config) { try { zeroRecover(localStorage, await gameSaveKey()); } catch { /* no game copy */ } }
+  zeroRecover(localStorage);
   try {
     pics = await loadJson('pics.json');
     const age = Date.now() - Date.parse(pics.at);

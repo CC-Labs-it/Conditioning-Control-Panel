@@ -128,42 +128,50 @@ test("EMI's bubble goes above her, inside the screen, and off the main button zo
   assert.equal(high.y, 70 + 46 + 6, 'under her when there is no room above');
 });
 
-/** A Storage stand-in. */
-const mem = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
+/** A Storage stand-in with key(i) and length, like localStorage. */
+const mem = (init = {}) => {
+  const m = new Map(Object.entries(init));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; }, m };
+};
+const gameOf = (ls) => Object.fromEntries([...ls.m].filter(([k]) => !k.startsWith('tcbench.')));
 
-test('run 0 keeps its own save between visits and never touches the save that was there', () => {
-  const G = 'fuzz:save';
-  const ls = mem({ [G]: 'his-save' });
-  assert.equal(zeroStart(ls, G), 'new', 'the first visit is a new game');
-  assert.equal(ls.getItem(G), null, 'the game loads with no save: from zero');
-  ls.setItem(G, 'zero-1');
-  zeroKeep(ls, G);
-  ls.setItem(G, 'zero-2');
-  zeroEnd(ls, G);
-  assert.equal(ls.getItem(G), 'his-save', 'the other save is back, as it was');
-  assert.equal(ls.getItem(ZERO_KEY), 'zero-2', "run 0's game is kept");
+test('run 0 keeps its own game between visits and never touches the keys that were there (save, backup, notices)', () => {
+  const G = 'fuzz:save', B = 'fuzz:save.bak';
+  const his = { [G]: 'his-save', [B]: 'his-bak', 'fuzz:home-tip': '1' };
+  const ls = mem({ ...his, 'tcbench.results.v1': '[1]' });
+  assert.equal(zeroStart(ls), 'new', 'the first visit is a new game');
+  assert.deepEqual(gameOf(ls), {}, 'the game loads with nothing: a first visit');
+  ls.setItem(G, 'zero-1'); ls.setItem(B, 'zero-1b');
+  zeroKeep(ls);
+  ls.setItem(G, 'zero-2'); ls.setItem('fuzz:phone-notice', '1');
+  zeroEnd(ls);
+  assert.deepEqual(gameOf(ls), his, 'every key that was there is back, as it was, and nothing more');
+  assert.equal(ls.getItem('tcbench.results.v1'), '[1]', "the bench's own keys are never touched");
+  assert.deepEqual(JSON.parse(ls.getItem(ZERO_KEY)), { [G]: 'zero-2', [B]: 'zero-1b', 'fuzz:phone-notice': '1' }, "run 0's game is kept whole");
   assert.equal(ls.getItem(PRIOR_KEY), null);
-  // a seeded run R in between changes the game key; run 0 continues its own game and puts R's seed back after
+  // a seeded run R in between changes the game keys; run 0 continues its own game and puts R's seed back after
   ls.setItem(G, 'seed-R');
-  assert.equal(zeroStart(ls, G), 'continue');
+  assert.equal(zeroStart(ls), 'continue');
   assert.equal(ls.getItem(G), 'zero-2');
-  zeroEnd(ls, G);
+  assert.equal(ls.getItem('fuzz:home-tip'), null, "run 0's own keys only");
+  zeroEnd(ls);
   assert.equal(ls.getItem(G), 'seed-R');
   // "0 again" starts over
-  assert.equal(zeroStart(ls, G, { fresh: true }), 'new');
-  assert.equal(ls.getItem(G), null);
-  ls.setItem(G, 'zero-b'); zeroEnd(ls, G);
-  assert.equal(ls.getItem(ZERO_KEY), 'zero-b');
+  assert.equal(zeroStart(ls, { fresh: true }), 'new');
+  assert.deepEqual(gameOf(ls), {});
+  ls.setItem(G, 'zero-b'); zeroEnd(ls);
+  assert.deepEqual(JSON.parse(ls.getItem(ZERO_KEY)), { [G]: 'zero-b' });
   assert.equal(ls.getItem(G), 'seed-R');
+  assert.equal(zeroKeep(ls), false, 'not live: nothing is copied');
 });
 
-test('a run 0 tab that died gives the save back on the next bench load', () => {
+test('a run 0 tab that died gives everything back on the next bench load', () => {
   const G = 'fuzz:save';
   const ls = mem({});
-  zeroStart(ls, G);
+  zeroStart(ls);
   ls.setItem(G, 'zero-died');   // the tab dies here: no end
-  assert.equal(zeroRecover(ls, G), true);
+  assert.equal(zeroRecover(ls), true);
   assert.equal(ls.getItem(G), null, 'there was no save before: none after');
-  assert.equal(ls.getItem(ZERO_KEY), 'zero-died', 'its game is kept');
-  assert.equal(zeroRecover(ls, G), false, 'nothing set aside: nothing changes');
+  assert.deepEqual(JSON.parse(ls.getItem(ZERO_KEY)), { [G]: 'zero-died' }, 'its game is kept');
+  assert.equal(zeroRecover(ls), false, 'nothing set aside: nothing changes');
 });
