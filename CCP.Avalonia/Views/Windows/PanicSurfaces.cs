@@ -208,6 +208,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
             // Stricter than WPF MainWindow.xaml.cs:1934-2013: retire calibration before camera teardown.
             new("webcam-calibration", _ => WebcamCalibrationWindow.CloseAllForPanic()),
+            // Safety-adjacent: panic stops Dares counting and releases any camera check opened by the meter.
+            new("dare-meter", _ => Platform.DareMeterHead.StopForPanic(), After: ["engine"]),
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 

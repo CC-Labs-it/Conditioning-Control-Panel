@@ -17,7 +17,6 @@ internal static class DareHead
     internal static DaresService? Service { get; set; }
     /// <summary>WPF App._daresPreview: the DEBUG local preview, in place of <see cref="Service"/>.</summary>
     internal static PreviewDaresService? Preview { get; set; }
-    private static MeterHooks? _hooks;
     private static Host? _host;
 
     /// <summary>WPF App.xaml.cs:3640-3663: the service (or the preview), then the meter hooks.</summary>
@@ -30,30 +29,34 @@ internal static class DareHead
         _host = host;
         if (preview)
         {
-            var p = PreviewDaresService.Create(CorePaths.UserData, host, () => FriendsHead.Service, out var previewMeter);
-            var hooks = _hooks = new MeterHooks(previewMeter);
+            var p = PreviewDaresService.Create(CorePaths.UserData, host, () => FriendsHead.Service, out var meter);
+            DareMeterHead.Start(meter);
             Preview = p;
-            p.Changed += hooks.Wake;
-            p.CameraProbe = () => hooks.Camera;
+            p.Changed += WakeMeter;
+            p.CameraProbe = () => DareMeterHead.CameraState;
             p.Start(new FriendsHead.Timer());
         }
         else
         {
-            var meter = new DareMeter(new DareMeter.FileStore(Path.Combine(CorePaths.UserData, "dares_meter.json")));
+            var meter = DareMeterHead.Meter ?? new DareMeter(new DareMeter.FileStore(Path.Combine(CorePaths.UserData, "dares_meter.json")));
             var keeper = new DareLockdownKeeper(host, new DareLockdownKeeper.FileStore(Path.Combine(CorePaths.UserData, "dares_lockdown_serve.json")));
             var service = new DaresService(new DaresApi(identity: FriendsHead.Identity, baseUrl: url!), host, meter, keeper);
-            var hooks = _hooks = new MeterHooks(meter);
+            DareMeterHead.Start(meter);
             Service = service;
-            service.BetsRead += hooks.Wake;
-            service.CameraProbe = () => hooks.Camera;
+            service.BetsRead += WakeMeter;
+            service.CameraProbe = () => DareMeterHead.CameraState;
             AccountSeed.ProfileLoaded += Kick;
             service.Start(new FriendsHead.Timer());
         }
-        _hooks.Attach();
-        _hooks.Wake();
     }
 
     private static void Kick() => Service?.Kick();
+    private static void WakeMeter()
+    {
+        void Run() { if (!_held) DareMeterHead.Wake(); }
+        if (Dispatcher.UIThread.CheckAccess()) Run();
+        else Dispatcher.UIThread.Post(Run);
+    }
 
     private static volatile bool _held;
 
@@ -82,12 +85,12 @@ internal static class DareHead
     private static void Cancel()
     {
         try { Service?.CancelPending(); Preview?.CancelPending(); }
-        finally { try { _host?.Invalidate(); } finally { _hooks?.Suspend(); } }
+        finally { try { _host?.Invalidate(); } finally { DareMeterHead.StopForPanic(); } }
     }
 
     private static void Continue()
     {
-        _hooks?.Resume();
+        WakeMeter();
         Service?.Resume();
         Preview?.Resume();
     }
@@ -96,14 +99,13 @@ internal static class DareHead
     {
         StopForSafety();
         AccountSeed.ProfileLoaded -= Kick;
-        try { _hooks?.Dispose(); }
+        try { DareMeterHead.Stop(); }
         finally
         {
             try { Service?.Dispose(); Preview?.Dispose(); }
             finally
             {
                 _host?.Dispose();
-                _hooks = null;
                 Service = null;
                 Preview = null;
                 _host = null;
