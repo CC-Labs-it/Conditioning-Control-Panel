@@ -780,8 +780,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (final) RemoteFlashSource.CleanupCache();
         }
 
-        // WPF FlashService.LoadAssets / RefreshImagesPath: retain refused deletes for the next sweep.
-        internal static void ReloadAssets() => PackImages.CleanupTemps();
+        // WPF FlashService.RefreshImagesPath (FlashService.cs:491-505) / ReloadAssets: drop both
+        // local and pack dealt shuffles and sweep temp pack files (refused deletes stay for retry).
+        internal static void RefreshImagesPath()
+        {
+            lock (DiskBag) DiskBag.Reset();
+            PackImages.ResetShuffle();
+            PackImages.CleanupTemps();
+        }
+
+        internal static void ReloadAssets() => RefreshImagesPath();
 
         /// <summary>The burst a Core provider fires (tests swap it).</summary>
         internal static Action<Visual, bool> Fire = (host, ambient) => TriggerOnce(host, ambient: ambient);
