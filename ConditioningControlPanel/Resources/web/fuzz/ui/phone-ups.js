@@ -34,14 +34,17 @@ export const UPS_CSS = `
 #ck-ups { position: absolute; z-index: 66; left: var(--ck-ups-x, 12px); top: var(--ck-ups-y, 131px); width: var(--ck-ups-w, 404px); height: var(--ck-ups-h, 48px);
   display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: none; font-family: var(--shop-font); }
 #ck-ups[hidden], html[data-phone-sheet] #ck-ups, body[data-tc-ending] #ck-ups { display: none; }
-#ck-ups > .row { flex: none; width: 62px; height: max(${UPS_MIN}px, calc(var(--ck-ups-h, 48px) - 2px)); aspect-ratio: auto; padding: 2px 3px; gap: 1px; pointer-events: auto;
+#ck-ups > .row { flex: none; width: 62px; height: max(${UPS_MIN}px, calc(var(--ck-ups-h, 48px) - 2px)); aspect-ratio: auto; padding: 2px 3px; gap: 1px; pointer-events: auto; position: relative;
   border-radius: 8px; animation: none; -webkit-tap-highlight-color: transparent; }
 #ck-ups > .row .rep-ico, #ck-ups > .row > .ico { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
 #ck-ups > .row .rep-ico .ico { width: 100%; height: 100%; font-size: 24px; }
 #ck-ups > .row img.ico, #ck-ups > .row img.shop-sample { width: 100%; height: 24px; object-fit: cover; }
-#ck-ups > .row .rep-ico > .rep-badge { right: -9px; bottom: -5px; min-width: 16px; height: 16px; font-size: 11px; }
-#ck-ups > .row .ck-count-at { position: relative; }
-#ck-ups > .row .rep-badge.ck-count { right: auto; left: -14px; bottom: 6px; min-width: 18px; height: 15px; padding: 0 3px; font-size: 10px; line-height: 15px; }   /* round seven: clear of the price under the icon */
+/* owner 2026-11-29 ("the x multi clips onto the image of the paddle, make it smaller and on the corner, same for the + one"):
+   both badges hang on the TILE's top corners, small, and no longer ride on the icon */
+#ck-ups > .row .rep-ico, #ck-ups > .row .ck-count-at { position: static; }
+#ck-ups > .row .rep-ico > .rep-badge { top: 1px; right: 1px; bottom: auto; left: auto; min-width: 13px; height: 13px; padding: 0 2px; font-size: 9px; line-height: 13px; }
+#ck-ups > .row .rep-ico > .rep-badge.second { top: auto; right: auto; bottom: 1px; left: 1px; }
+#ck-ups > .row .rep-badge.ck-count { top: 1px; left: 1px; right: auto; bottom: auto; min-width: 13px; height: 13px; padding: 0 2px; font-size: 8.5px; line-height: 13px; }   /* the owned count: the tile's top left corner */
 #ck-ups > .row .cost { font-size: 11px; line-height: 1.1; }
 #ck-ups > .row .tag, #ck-ups > .row .bar, #ck-ups > .row .fate-no, #ck-ups > .row .fate-mark { display: none; }
 #ck-ups > .row.ghost { background: color-mix(in srgb, var(--panel) 35%, transparent); border: 1.5px dashed color-mix(in srgb, var(--ink) 38%, transparent); }
