@@ -39,7 +39,7 @@ public sealed class BillboardLiveProviderTests
             AppBuilder.Configure<AvApp>().WithInterFont().With(ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
                 .ConfigureFonts(ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-        var (oldSettings, oldSecret, oldLobby, oldSchedule) = (CoreSettings.ServiceProvider, CoreSecrets.RetrieveProvider, AvApp.Lobby, BillboardCardHost.Schedule);
+        var (oldSettings, oldSecret, oldLobby, oldSchedule, oldTime) = (CoreSettings.ServiceProvider, CoreSecrets.RetrieveProvider, AvApp.Lobby, BillboardCardHost.Schedule, BillboardCardHost.Time);
         var (oldJoinChess, oldJoinGoon, oldOpenLogin) = (MainShellWindow.BillboardJoinChess, MainShellWindow.BillboardJoinGoon, MainShellWindow.BillboardOpenLogin);
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
@@ -100,6 +100,15 @@ public sealed class BillboardLiveProviderTests
             await lobby.RefreshAsync(); Dispatcher.UIThread.RunJobs();
             Click((Button)board.ChipButtons[1]); Click((Button)board.ChipButtons[0]); Click(board.Cta); Dispatcher.UIThread.RunJobs();
             Assert.Single(chessJoins); Assert.Equal(1, loginOpens);
+            Assert.Equal("availablesubjects", shell.CurrentTab); // no Goon host: Join opens the Lobby, where Goon Join shows disabled
+            shell.ShowTab("settings"); Dispatcher.UIThread.RunJobs();
+
+            // The launcher reads the same App.Lobby (WPF LauncherWindow.Lobby.cs:80-100) and closing it leaves the poll alive.
+            var launcher = new LauncherWindow();
+            launcher.Show(); Dispatcher.UIThread.RunJobs();
+            Assert.Same(lobby, typeof(LauncherWindow).GetField("_lobby", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(launcher));
+            launcher.Close(); Dispatcher.UIThread.RunJobs();
+            Assert.True(timer.Running);
 
             // Minimize drops badge lease; restore re-acquires; close stops polling and unhooks all handlers.
             shell.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs(); Assert.False(timer.Running);
@@ -117,7 +126,7 @@ public sealed class BillboardLiveProviderTests
         finally
         {
             shell.Close(); lobby.Dispose();
-            (CoreSettings.ServiceProvider, CoreSecrets.RetrieveProvider, AvApp.Lobby, BillboardCardHost.Schedule) = (oldSettings, oldSecret, oldLobby, oldSchedule);
+            (CoreSettings.ServiceProvider, CoreSecrets.RetrieveProvider, AvApp.Lobby, BillboardCardHost.Schedule, BillboardCardHost.Time) = (oldSettings, oldSecret, oldLobby, oldSchedule, oldTime);
             (MainShellWindow.BillboardJoinChess, MainShellWindow.BillboardJoinGoon, MainShellWindow.BillboardOpenLogin) = (oldJoinChess, oldJoinGoon, oldOpenLogin);
         }
     });
