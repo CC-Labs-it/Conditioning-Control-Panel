@@ -275,9 +275,21 @@ public sealed class TubeChatParityTests
             Assert.False(ConversationDelivery.AskCardsShown!(ask));   // busy: lockdown
             ld.Deactivate();
             Assert.True(ConversationDelivery.AskCardsShown!(ask));
+
+            // WPF App.xaml.cs:801: ask cards never fire over playing or takeover browser video.
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            media.OnMediaPlaying(120);
+            Assert.False(ConversationDelivery.AskCardsShown!(ask));   // busy: browser video playing
+            media.OnMediaStopped("done");
+            Assert.True(ConversationDelivery.AskCardsShown!(ask));
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            Assert.False(ConversationDelivery.AskCardsShown!(ask));   // busy: browser video takeover
+            media.OnMediaStopped("done");
+            Assert.True(ConversationDelivery.AskCardsShown!(ask));
         }
         finally
         {
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("test-cleanup");
             restore();
             LockdownService.Current?.Deactivate();
             LockdownService.Current = previousLockdown;
