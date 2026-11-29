@@ -166,7 +166,8 @@ public sealed class AwarenessTubeReactionTests
         Assert.Single(pending);
         tube.Giggle("Y"); // WPF Speech.cs:625-635: the gap still counts as busy, so Y queues behind X
         foreach (var (fire, cancelled) in pending.ToList()) if (!cancelled()) fire();
-        Assert.Equal("X", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible); // X is typing (TypeBubble), so its text is not yet set
+        Assert.Equal(1, tube.QueuedSpeechCount); // Y still waits behind X
         return Task.CompletedTask;
     });
 
