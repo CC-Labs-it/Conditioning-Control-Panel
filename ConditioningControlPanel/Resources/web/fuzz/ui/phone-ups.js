@@ -41,7 +41,7 @@ export const UPS_CSS = `
 #ck-ups > .row img.ico, #ck-ups > .row img.shop-sample { width: 100%; height: 24px; object-fit: cover; }
 #ck-ups > .row .rep-ico > .rep-badge { right: -9px; bottom: -5px; min-width: 16px; height: 16px; font-size: 11px; }
 #ck-ups > .row .ck-count-at { position: relative; }
-#ck-ups > .row .rep-badge.ck-count { right: auto; left: -10px; bottom: -5px; min-width: 18px; height: 16px; padding: 0 3px; font-size: 11px; }
+#ck-ups > .row .rep-badge.ck-count { right: auto; left: -14px; bottom: 6px; min-width: 18px; height: 15px; padding: 0 3px; font-size: 10px; line-height: 15px; }   /* round seven: clear of the price under the icon */
 #ck-ups > .row .cost { font-size: 11px; line-height: 1.1; }
 #ck-ups > .row .tag, #ck-ups > .row .bar, #ck-ups > .row .fate-no, #ck-ups > .row .fate-mark { display: none; }
 #ck-ups > .row.ghost { background: color-mix(in srgb, var(--panel) 35%, transparent); border: 1.5px dashed color-mix(in srgb, var(--ink) 38%, transparent); }

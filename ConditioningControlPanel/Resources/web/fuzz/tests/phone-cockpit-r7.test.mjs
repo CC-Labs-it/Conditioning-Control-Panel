@@ -32,7 +32,7 @@ test('a stacking power-up shows x2 and up on its strip tile; a single copy or a 
   assert.equal(upCount(BY_ID.rounded, { owned: { rounded: 1 } }), null);
   assert.equal(upCount(undefined, { owned: {} }), null);
   const ups = src('../ui/phone-ups.js');
-  assert.match(ups, /#ck-ups > \.row \.rep-badge\.ck-count \{ right: auto; left: -10px; bottom: -5px;/, 'at the foot of the icon, left of the shop\'s +');
+  assert.match(ups, /#ck-ups > \.row \.rep-badge\.ck-count { right: auto; left: -14px; bottom: 6px;/, 'at the foot of the icon, left of the shop\'s +');
   assert.match(ups, /paintCount\(c\.el, p\.ghost \? null : count\(p\.key\)\)/, 'a Next up ghost shows no count');
   assert.match(src('../ui/app.js'), /count: \(key\) => upCount\(BY_ID\[key\], engine\.run\)/);
 });

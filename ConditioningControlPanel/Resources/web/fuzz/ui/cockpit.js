@@ -143,7 +143,7 @@ html body.phone-cockpit #l-ticker:not(.on) { position: absolute !important; heig
 /* round seven (owner: "I dont see the scrolling thoughts I just bought"): once Scrolling Thoughts is owned (its strip is
    .on, ui/unlocks/basics/trunk.js) it is a slim row of its own between the controls row and the counter, the game's own
    strip and motion (ui/phone.js), one line ${TICKER_ROW_H} px tall; the counter block moves down by the row and its gap only */
-html[data-phone-shell] body.phone-cockpit #stage > #l-ticker.on { visibility: visible !important; position: absolute !important; top: var(--ps-ctl-h, 56px) !important; left: 0 !important; right: 0 !important;
+html[data-phone-shell] body.phone-cockpit #stage > #l-ticker.on { visibility: visible !important; position: absolute !important; top: var(--ps-ctl-h, 56px) !important; left: 0 !important; right: 0 !important; box-sizing: border-box !important; padding-top: 0 !important; padding-bottom: 0 !important; border-top-width: 0 !important; border-bottom-width: 0 !important;
   height: ${TICKER_ROW_H}px !important; line-height: ${TICKER_ROW_H}px !important; font-size: 14px !important; overflow: hidden !important; }
 html[data-phone-shell] body.phone-cockpit #stage:has(> #l-ticker.on) { padding-top: calc(var(--ps-ctl-h, 52px) + ${TICKER_ROW_H + TICKER_ROW_GAP}px) !important; }
 html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pan-y; }
