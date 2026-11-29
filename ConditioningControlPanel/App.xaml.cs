@@ -2948,7 +2948,7 @@ namespace ConditioningControlPanel
             Services.PrizeCounter.PrizeCounterRelay.LooksProvider = Services.Prizes.AccountLookStore.ForRelay;
 #if DEBUG
             // CCP_SHOP_PREVIEW=1: the counter answers from a local preview file and feeds the worn looks.
-            Services.PrizeCounter.ShopPreviewBackend.Wire();
+            Services.PrizeCounter.ShopPreviewBackend.Wire(b => Services.OwnProfileLook.Preview = new Services.PreviewProfileLook(b));
             // Core relay (port): the preview answers through the relay's DEBUG seam.
             Services.PrizeCounter.PrizeCounterRelay.PreviewOn = () => Services.PrizeCounter.ShopPreviewBackend.Enabled;
             Services.PrizeCounter.PrizeCounterRelay.PreviewHandle = (op, body, idem) => Services.PrizeCounter.ShopPreviewBackend.Shared.Handle(op, body, idem);

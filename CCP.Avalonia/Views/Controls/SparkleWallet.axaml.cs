@@ -21,6 +21,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
     public partial class SparkleWallet : UserControl
     {
         internal const double WaveSeconds = .62, GainSeconds = 1.6;
+#if DEBUG
+        internal static Func<bool> PreviewOn { get; set; } = () => global::ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Enabled;
+#endif
         private static readonly (double At, double V)[] WaveKeys =
             { (0, 0), (.10, -17), (.22, 13), (.34, -13), (.47, 8), (.62, 0) }; // SparkleWallet.xaml.cs:175
 
@@ -132,7 +135,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public void RefreshText()
         {
             var hint = Loc.Get("sparkle_help_tooltip");
-            ToolTip.SetTip(WalletButton, hint);
+            var walletTip = hint;
+#if DEBUG
+            // WPF SparkleWallet.xaml.cs:196-198: mark the pretend preview wallet on hover (DEBUG chrome only).
+            if (PreviewOn()) walletTip = "Preview wallet. " + hint;
+#endif
+            ToolTip.SetTip(WalletButton, walletTip);
             ToolTip.SetTip(HelpButton, hint);
             AutomationProperties.SetName(HelpButton, Loc.Get("sparkle_help_title"));
             WalletLabel.Text = Loc.Get("sparkle_wallet_label");

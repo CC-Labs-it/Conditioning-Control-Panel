@@ -33,6 +33,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF RequestSignIn: the panel's account sign-in over the counter.</summary>
         internal static Func<Window, Task> CounterSignIn { get; set; } = owner =>
             Windows.MainShellWindow.Current?.OpenUnifiedLoginDialog(owner) ?? Task.CompletedTask;
+#if DEBUG
+        internal static Func<bool> CounterPreviewOn { get; set; } = () => ShopPreviewBackend.Enabled;
+        internal static Func<ShopPreviewBackend> CounterPreview { get; set; } = () => ShopPreviewBackend.Shared;
+#endif
 
         private string _counterFrom = "wallet";
         private string? _counterTab, _counterOpener, _closeReason;
@@ -144,15 +148,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "close": CloseFor(PrizeCounterRules.PageCloseReason((string?)o["reason"])); break;
                 case "wear":
                     var wearId = o["id"]?.Type == JTokenType.String ? (string?)o["id"] : null;
+#if DEBUG
+                    // WPF PrizeCounterHostService.cs:528-535: preview wear never reaches the real account.
+                    // Profile rows wear in the preview file; non-profile rows answer worn ok:true.
+                    if (CounterPreviewOn())
+                    {
+                        var worn = !IsProfileWearId(wearId) || CounterPreview().WearProfile(wearId);
+                        Post(new { type = "worn", id = wearId, ok = worn });
+                        break;
+                    }
+#endif
                     var wearGeneration = _counterGeneration;
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_closing || wearGeneration != _counterGeneration || wearId == null) return;
-                        if (!wearId.StartsWith("profile.frame.", StringComparison.Ordinal) &&
-                            !wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) &&
-                            !wearId.StartsWith("prime.frame.", StringComparison.Ordinal)) return;
+                        if (_closing || wearGeneration != _counterGeneration || !IsProfileWearId(wearId)) return;
                         bool ok = false;
-                        try { ok = CounterWearProfile(wearId); }
+                        try { ok = CounterWearProfile(wearId!); }
                         catch (Exception ex) { Log.Warning(ex, "PrizeCounter: profile wear failed"); }
                         Post(new { type = "worn", id = wearId, ok });
                     });
@@ -179,14 +190,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (!_closing && PrizeCounterRules.SignedInSince(_counterOpener, now)) ReloadCounter(now);
         }
 
+        private static bool IsProfileWearId(string? wearId) =>
+            wearId != null && (wearId.StartsWith("profile.frame.", StringComparison.Ordinal) ||
+                wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) ||
+                wearId.StartsWith("prime.frame.", StringComparison.Ordinal));
+
         /// <summary>WPF BuildInit (:531). Never the token.</summary>
         private object CounterInit()
         {
             var s = CoreSettings.Current;
             var id = FriendsHead.Identity();
+            int sp = s.SkillPoints;
+#if DEBUG
+            if (CounterPreviewOn()) sp = CounterPreview().Sp;   // WPF :636 — preview's own wallet, never the real one
+#endif
             return new
             {
-                type = "init", protocol = 1, sp = s.SkillPoints, locale = LocalizationManager.Instance.CurrentLanguage,
+                type = "init", protocol = 1, sp, locale = LocalizationManager.Instance.CurrentLanguage,
                 identity = id == null ? null : new { unifiedId = id.Value.UnifiedId },
                 lexicon = LocalizationManager.Instance.KeysWithPrefix("shop_").Distinct(StringComparer.Ordinal)
                     .ToDictionary(k => k, k => Loc.Get(k), StringComparer.Ordinal),

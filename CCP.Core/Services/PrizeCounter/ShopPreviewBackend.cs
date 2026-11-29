@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.PrizeCounter;
 
@@ -43,7 +44,7 @@ internal sealed class ShopPreviewBackend
     public static bool Enabled => s_enabled.Value;
 
     private static readonly Lazy<ShopPreviewBackend> s_shared = new(() =>
-        new ShopPreviewBackend(Path.Combine(App.UserDataPath, FileName), LoadBundledSample(), null));
+        new ShopPreviewBackend(Path.Combine(CorePaths.UserData, FileName), LoadBundledSample(), null));
 
     /// <summary>The app's one preview. Only touched when <see cref="Enabled"/>.</summary>
     public static ShopPreviewBackend Shared => s_shared.Value;
@@ -74,7 +75,7 @@ internal sealed class ShopPreviewBackend
             using var r = new StreamReader(s);
             return JsonConvert.DeserializeObject(r.ReadToEnd()) as JObject;
         }
-        catch (Exception ex) { App.Logger?.Debug("ShopPreview: sample unreadable: {E}", ex.Message); return null; }
+        catch (Exception ex) { Log.Debug("ShopPreview: sample unreadable: {E}", ex.Message); return null; }
     }
 
     /// <summary>The preview wallet.</summary>
@@ -181,7 +182,7 @@ internal sealed class ShopPreviewBackend
         }
         catch (Exception ex)
         {
-            App.Logger?.Warning("ShopPreview: {Op} failed: {E}", op ?? "(none)", ex.Message);
+            Log.Warning("ShopPreview: {Op} failed: {E}", op ?? "(none)", ex.Message);
             return PrizeCounterRelay.Refusal("busy");
         }
     }
@@ -208,16 +209,20 @@ internal sealed class ShopPreviewBackend
 
     /// <summary>Startup (App, DEBUG only): when the preview is on, WornLooks reads its equip and every
     /// credit the desktop banks also lands in the preview wallet. Off: does nothing.</summary>
-    public static void Wire()
+    public static void Wire(Action<ShopPreviewBackend>? onEnabled = null)
     {
         if (!Enabled) return;
-        Prizes.WornLooks.Source = slot => Shared.Worn(slot);
-        // The own avatar surfaces (profile hero, account chip, friends chip and drawer) show the preview's frame.
-#if DEBUG
-        OwnProfileLook.Preview = new PreviewProfileLook(Shared);
-#endif
-        SparklePointRewards.Awarded += (_, award) => Shared.Credit(award.Amount, CreditCode(award.Source));
-        App.Logger?.Information("ShopPreview: ON, answering the Prize Counter from {File}", FileName);
+        WireBackend(Shared, onEnabled);
+    }
+
+    internal static EventHandler<SparklePointAward> WireBackend(ShopPreviewBackend backend, Action<ShopPreviewBackend>? onEnabled = null)
+    {
+        Prizes.WornLooks.Source = slot => backend.Worn(slot);
+        onEnabled?.Invoke(backend);
+        EventHandler<SparklePointAward> onAward = (_, award) => backend.Credit(award.Amount, CreditCode(award.Source));
+        SparklePointRewards.Awarded += onAward;
+        Log.Information("ShopPreview: ON, answering the Prize Counter from {File}", FileName);
+        return onAward;
     }
 
     private static readonly string[] WatchedSlots = { "bubble", "card", "behind", "fog", "fog2", "word", "mix" };
@@ -251,7 +256,7 @@ internal sealed class ShopPreviewBackend
                 return _data = read;
             }
         }
-        catch (Exception ex) { App.Logger?.Warning("ShopPreview: {File} unreadable, starting a fresh one: {E}", FileName, ex.Message); }
+        catch (Exception ex) { Log.Warning("ShopPreview: {File} unreadable, starting a fresh one: {E}", FileName, ex.Message); }
         _data = ShopPreviewRules.Seed(_clock(), _sample);
         Save(_data);
         return _data;
@@ -267,6 +272,6 @@ internal sealed class ShopPreviewBackend
             File.WriteAllText(tmp, JsonConvert.SerializeObject(d, Formatting.Indented));
             File.Move(tmp, _path, overwrite: true);
         }
-        catch (Exception ex) { App.Logger?.Warning("ShopPreview: save failed: {E}", ex.Message); }
+        catch (Exception ex) { Log.Warning("ShopPreview: save failed: {E}", ex.Message); }
     }
 }

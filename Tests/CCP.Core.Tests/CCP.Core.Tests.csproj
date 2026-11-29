@@ -68,6 +68,10 @@
     <Compile Include="..\ConditioningControlPanel.Tests\AchievementSharePromptRuleTests.cs" Link="AchievementSharePromptRuleTests.cs" />
     <!-- Existing pure first-light timeline specs also run on Linux against the shared Core engine. -->
     <Compile Include="..\ConditioningControlPanel.Tests\SpiralFirstLightTimelineTests.cs" Link="SpiralFirstLightTimelineTests.cs" />
+    <!-- Shop preview rules, backend, and DEBUG/Release wall guards run against CCP.Core on Linux. -->
+    <Compile Include="..\ConditioningControlPanel.Tests\ShopPreviewRulesTests.cs" Link="ShopPreviewRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\ShopPreviewBackendTests.cs" Link="ShopPreviewBackendTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\PrizeCounterPreviewWallTests.cs" Link="PrizeCounterPreviewWallTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

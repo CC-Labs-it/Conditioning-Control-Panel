@@ -122,6 +122,9 @@
          typeof(AwarenessAngleCards).Assembly, so it lives in the same assembly as that class.
          Each head still ships the on-disk override copy as Content. -->
     <EmbeddedResource Include="..\Assets\sounds\companion_audio\awareness_angles.json" Link="Resources\sounds\companion_audio\awareness_angles.json" />
+    <!-- DEBUG shop preview only (CCP_SHOP_PREVIEW=1, Services\PrizeCounter\ShopPreviewBackend.cs): the
+         real tabs behind the preview's effects tab. Never in a Release build. -->
+    <EmbeddedResource Include="..\Assets\web\prizecounter\mock\state.sample.json" LogicalName="ShopPreview.state.sample.json" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
 
 </Project>

@@ -123,6 +123,23 @@ namespace ConditioningControlPanel.Avalonia
         /// <summary>The v2 observer (WPF App.Awareness, App.xaml.cs:3093). Null without one.</summary>
         internal static ConditioningControlPanel.Services.Awareness.AwarenessObserver? AwarenessObserverHost { get; private set; }
 
+#if DEBUG
+        /// <summary>WPF App.xaml.cs:2949-2955 (CCP_SHOP_PREVIEW=1): wire the local shop preview into the Core relay,
+        /// WornLooks and SparklePointRewards. Off: leaves everything untouched.</summary>
+        internal static EventHandler<SparklePointAward>? WireShopPreview(
+            Func<bool>? enabled = null,
+            Func<ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend>? backend = null)
+        {
+            var isOn = enabled ?? (() => ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Enabled);
+            if (!isOn()) return null;
+            var get = backend ?? (() => ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Shared);
+            var sub = ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.WireBackend(get());
+            ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRelay.PreviewOn = isOn;
+            ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRelay.PreviewHandle = (op, body, idem) => get().Handle(op, body, idem);
+            return sub;
+        }
+#endif
+
         /// <summary>WPF App.xaml.cs:3062-3099: one memory and one scorer shared by the observer and its arbiter.
         /// This head has no speaker or line source yet (WPF :3091-3094), so the arbiter stays silent, nothing
         /// leaves the machine and the legacy mouth is not muted (WPF AwarenessRouting.Attach is not called).</summary>
@@ -1406,6 +1423,10 @@ namespace ConditioningControlPanel.Avalonia
                 Platform.SparklesHead.Service = Platform.SparklesHead.Create(
                     Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
                     Environment.GetEnvironmentVariable(Platform.V2PurchaseHead.EnvVar));
+#if DEBUG
+                // CCP_SHOP_PREVIEW=1: the counter answers from a local preview file and feeds the worn looks.
+                WireShopPreview();
+#endif
                 // WPF App.xaml.cs:3010-3013: the task runner the gate's action starts.
                 try { Platform.LeashTaskHost.Start(Platform.LeashHead.Service as ConditioningControlPanel.Services.Leash.LeashService); }
                 catch (Exception exRunner) { Serilog.Log.Warning(exRunner, "[Leash] task runner could not be built"); }
