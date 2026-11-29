@@ -753,5 +753,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         internal void InvalidatePool() => _pool?.InvalidateVisual();
+
+        /// <summary>The Chaos wash: one picture per tile (<see cref="WashTiles"/>), WPF ChaosFlashOverlay
+        /// LayoutTiles (ConditioningControlPanel/Chaos/ChaosFlashOverlay.cs:304-358). <see cref="Spiral"/>
+        /// stays the first tile and carries the frames; the others read its Source. One tile = the old
+        /// centred full-window image.</summary>
+        internal void LayoutTiles(IReadOnlyList<Rect> tiles)
+        {
+            foreach (var extra in _layers.Children.OfType<Image>().Where(i => i != Spiral).ToList()) _layers.Children.Remove(extra);
+            if (tiles.Count <= 1)
+            {
+                Spiral.ClearValue(WidthProperty); Spiral.ClearValue(HeightProperty); Spiral.ClearValue(MarginProperty);
+                Spiral.ClearValue(ClipToBoundsProperty);
+                Spiral.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
+                Spiral.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
+                return;
+            }
+            for (var i = 0; i < tiles.Count; i++)
+            {
+                var img = Spiral;
+                if (i > 0)
+                {
+                    img = new Image { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
+                    img.Bind(Image.SourceProperty, Spiral.GetObservable(Image.SourceProperty));
+                    _layers.Children.Insert(i, img);
+                }
+                img.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
+                img.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top;
+                img.Width = tiles[i].Width; img.Height = tiles[i].Height; img.ClipToBounds = true;
+                img.Margin = new Thickness(tiles[i].X, tiles[i].Y, 0, 0);
+            }
+        }
     }
 }
