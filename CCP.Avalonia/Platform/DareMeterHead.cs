@@ -24,11 +24,9 @@ internal sealed class AvaloniaDareCameraProbe : IDareCameraProbe
         var cam = WebcamTracker.Instance;
         if (cam.IsRunning) return true;
         if (!WebcamConsent.IsCurrent(CoreSettings.Current)) return false;
-        _ = Task.Run(() =>
-        {
-            try { cam.Start(); }
-            catch (Exception ex) { Log.Debug("Dares camera start failed: {E}", ex.Message); }
-        });
+        // StartAsync reads the stop generation now, so a panic/Lockdown stop queued behind it wins.
+        _ = cam.StartAsync().ContinueWith(t => Log.Debug("Dares camera start failed: {E}", t.Exception?.GetBaseException().Message),
+            TaskContinuationOptions.OnlyOnFaulted);
         return true;
     }
 

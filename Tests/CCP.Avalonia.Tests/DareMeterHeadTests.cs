@@ -109,6 +109,47 @@ public sealed class DareMeterHeadTests
         }
     });
 
+    private sealed class OpenableSource : IFrameSource
+    {
+        public volatile bool Disposed;
+        public bool Open() => true;
+        public bool Read(OpenCvSharp.Mat bgr)
+        {
+            bgr.Create(480, 640, OpenCvSharp.MatType.CV_8UC3);
+            bgr.SetTo(OpenCvSharp.Scalar.All(0));
+            System.Threading.Thread.Sleep(5);
+            return true;
+        }
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public void Camera_probe_start_queued_before_a_panic_stop_never_opens() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory);
+        var src = new OpenableSource();
+        try
+        {
+            s.WebcamConsentGiven = true;
+            s.WebcamConsentVersion = WebcamConsent.ConsentVersion;
+            WebcamTracker.SourceFactory = () => src;
+            // The panic / Lockdown-end stop lands after the Dares start is queued but before the pool runs it.
+            WebcamTracker.StartHopForTest = () => { WebcamTracker.StartHopForTest = null; WebcamTracker.Instance.StopAsync().Wait(); };
+            Assert.True(new AvaloniaDareCameraProbe().TryStart());
+            System.Threading.SpinWait.SpinUntil(() => WebcamTracker.Instance.IsRunning || src.Disposed, TimeSpan.FromSeconds(20));
+            Assert.False(WebcamTracker.Instance.IsRunning);
+            Assert.True(src.Disposed);
+            Assert.True(WebcamTracker.Instance.StartWasStopped);
+        }
+        finally
+        {
+            WebcamTracker.StartHopForTest = null;
+            WebcamTracker.Instance.Stop();
+            (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory) = saved;
+        }
+    });
+
     [Fact]
     public void Camera_probe_honours_held_off_and_consent() => AvaloniaTestDispatcher.Run(() =>
     {
