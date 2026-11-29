@@ -34,7 +34,7 @@ const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M1
 
 export const COCKPIT_CSS = `
 body.phone-cockpit #dock-strip { pointer-events: none !important; }
-html body.phone-cockpit #game-controls { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); flex-wrap: nowrap !important; justify-content: flex-end; gap: 5px; }
+html body.phone-cockpit #game-controls { display: flex !important; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); flex-wrap: nowrap !important; justify-content: flex-end; gap: 5px; }
 html body.phone-cockpit #phrase { position: fixed; left: var(--ck-main-x, 120px); top: var(--ck-main-y, 469px); width: var(--ck-main-w, 188px); margin: 0; font-size: 13px; line-height: 1.15; text-align: center; z-index: 3; }
 html body.phone-cockpit #btn-zone { position: fixed !important; left: var(--ck-main-x, 120px) !important; top: var(--ck-main-y, 469px) !important; right: auto !important; bottom: auto !important;
   width: var(--ck-main-w, 188px) !important; height: var(--ck-main-h, 190px) !important; --zone-h: var(--ck-main-h, 190px) !important; }
@@ -271,13 +271,16 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (st === 'open' || st === 'grown') {
       ensureGlass(s);
       const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
-      const room = { x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 24), h: Math.min(g.h * lay.sy, lay.rects.strip.y - lay.rects.ban2.y - 24) };
+      // between the counter block and the main button (an opened timed toy) or the strip (a grown skill toy), with room
+      // for the glass edge (12 px) and its X all round
+      const top = lay.rects.ban2.y + 14, bottom = (st === 'open' ? lay.rects.main.y : lay.rects.strip.y) - 14;
+      const room = { x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 32), h: Math.max(80, Math.min(g.h * lay.sy, bottom - top)) };
       const f = fitWhole(room, natW, natH);
       // it grows from where it rested: its tag, its slot
       const from = s.ckFrom || { x: win.innerWidth / 2, y: lay.rects.pop.y };
       box = { ...f, x: from.x - f.w / 2, y: from.y - f.h / 2 };
-      const top = lay.rects.ban2.y + 12, bottom = (st === 'open' ? lay.rects.main.y : lay.rects.strip.y) - 12;
-      [box.x, box.y] = clampBox(box.x, box.y, f.w, f.h, { W: win.innerWidth, top, bottom: Math.max(top + f.h, bottom) });
+      [box.x, box.y] = clampBox(box.x - 16, box.y, f.w + 32, f.h, { W: win.innerWidth, top, bottom: Math.max(top + f.h, bottom) });
+      box.x += 16;
       r.style.zIndex = '2147480000';
     } else {
       dropGlass(s);
