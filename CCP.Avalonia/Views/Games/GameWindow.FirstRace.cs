@@ -89,8 +89,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // does not dispose the newly launched process. The first queued invite rides the launch URL
                     // (as LaunchWindow does) and stays queued here until the shell is known to run.
                     var session = new GameWindow(Spec);
-                    if (session.StartRaceShell(_raceRooms.TryPeek(out var first) ? first : null) == true)
+                    if (await session.StartRaceShellAsync(_raceRooms.TryPeek(out var first) ? first : null, cancel.Token) == true)
                     {
+                        if (_raceFetch != cancel || cancel.IsCancellationRequested || _closing) { session.Close(); return; }
                         if (first != null) _raceRooms.Dequeue();
                         while (_raceRooms.TryDequeue(out var room)) session.HandoffRaceRoom(room);
                         Close();
@@ -119,24 +120,78 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>B2 (#3702) step 3: the race runs in the owned Electron shell (LinuxRaceHost). This window is never
         /// shown and keeps the whole Glassroad session; Post and the page frames travel by the shell's pipe.</summary>
         internal LinuxRaceHost? RaceShell { get; private set; }
-        internal static Func<GameWindow, Uri, LinuxRaceHost?> LaunchRaceShell = LinuxRaceHost.TryLaunch;
+        internal static Func<GameWindow, Uri, CancellationToken, Task<LinuxRaceHost?>> LaunchRaceShell = LinuxRaceHost.TryLaunchAsync;
+        internal Task RaceLaunchPending { get; private set; } = Task.CompletedTask;
+        private CancellationTokenSource? _raceLaunch;
+        private bool IsRaceLaunching => _raceLaunch != null;
         private string? _shellRoom;
-        /// <summary>True = the shell runs; null = no engine or shell installed; false = installed and did not start.</summary>
+        /// <summary>True = the shell runs or is probing; null = no engine or shell installed; false = installed and did not start.</summary>
         private bool? StartRaceShell(string? room)
         {
             var url = new Uri(Server().Url(Spec.Page, RaceQuery(Spec, room)));
+            var cancel = new CancellationTokenSource();
+            var token = cancel.Token;
+            _raceLaunch = cancel;
+            Task<LinuxRaceHost?> launch;
+            try { launch = LaunchRaceShell(this, url, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { ClearRaceLaunch(cancel); return null; }
+            catch (Exception ex) { ClearRaceLaunch(cancel); Serilog.Log.Warning(ex, "Glassroad: race shell did not start"); return false; }
+            if (launch.IsCompleted)
+            {
+                ClearRaceLaunch(cancel);
+                try { return launch.GetAwaiter().GetResult() is { } shell ? AttachRaceShell(shell, url, room) : null; }
+                catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { return null; }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Glassroad: race shell did not start"); return false; }
+            }
+            // Probing asynchronously: register in Open now so a second launch queues its room and panic/close cancels the probe.
+            _shellRoom = room;
+            lock (Open) { if (!Open.Contains(this)) Open.Add(this); }
+            RaceLaunchPending = FinishRaceShellAsync(launch, cancel, url, room);
+            return true;
+        }
+        private async Task FinishRaceShellAsync(Task<LinuxRaceHost?> launch, CancellationTokenSource cancel, Uri url, string? room)
+        {
+            var token = cancel.Token;
+            try
+            {
+                var shell = await launch;
+                ClearRaceLaunch(cancel);
+                if (token.IsCancellationRequested || _closing) { shell?.Dispose(); if (!_closing) Close(); return; }
+                if (shell != null) { AttachRaceShell(shell, url, room); return; }
+                ShowRaceCard(room, failed: false); CenterDefaultFrame(); Show();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { ClearRaceLaunch(cancel); if (!_closing) Close(); }
+            catch (Exception ex)
+            {
+                ClearRaceLaunch(cancel);
+                Serilog.Log.Warning(ex, "Glassroad: race shell did not start");
+                if (!token.IsCancellationRequested && !_closing) { ShowRaceCard(room, failed: true); CenterDefaultFrame(); Show(); }
+            }
+            finally { ClearRaceLaunch(cancel); }
+        }
+        private async Task<bool?> StartRaceShellAsync(string? room, CancellationToken ct)
+        {
+            var url = new Uri(Server().Url(Spec.Page, RaceQuery(Spec, room)));
             LinuxRaceHost? shell;
-            try { shell = LaunchRaceShell(this, url); }
+            try { shell = await LaunchRaceShell(this, url, ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested || _closing) { throw; }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Glassroad: race shell did not start"); return false; }
             if (shell == null) return null;
+            if (ct.IsCancellationRequested || _closing) { shell.Dispose(); throw new OperationCanceledException(ct); }
+            return AttachRaceShell(shell, url, room);
+        }
+        private bool AttachRaceShell(LinuxRaceHost shell, Uri url, string? room)
+        {
             (RaceShell, PageUrl, _shellRoom) = (shell, url, room);
             Closed += (_, _) => { GameActivity.Unregister(this); shell.Dispose(); };
             // The shell owns the visible window, so this session never raises Opened.
             GameActivity.Register(this);
-            lock (Open) Open.Add(this);   // what Opened does for a shown window
+            lock (Open) { if (!Open.Contains(this)) Open.Add(this); }   // what Opened does for a shown window
             OpenGlassroad();
             return true;
         }
+        private void ClearRaceLaunch(CancellationTokenSource cancel) { if (_raceLaunch == cancel) { _raceLaunch = null; cancel.Dispose(); } }
+        private void CancelRaceLaunch() { try { _raceLaunch?.Cancel(); } catch (AggregateException) { } catch (ObjectDisposedException) { } }
         /// <summary>The shell died before loading a page: close this session and show the card saying so.</summary>
         internal void RaceShellFailed()
         {

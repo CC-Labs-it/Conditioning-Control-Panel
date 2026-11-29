@@ -90,7 +90,7 @@ public sealed partial class GameWindowTests
         using var observer = System.Diagnostics.Process.GetProcessById(process.Id);
         try
         {
-            GameWindow.LaunchRaceShell = (w, _) => new LinuxRaceHost(w, process);
+            GameWindow.LaunchRaceShell = (w, _, _) => Task.FromResult<LinuxRaceHost?>(new LinuxRaceHost(w, process));
             card.HandoffRaceRoom("abcdef123456");
             Click(card.RaceDownload);
             fake.Reply.SetResult(RaceEngineFetchResult.Installed);
@@ -118,7 +118,7 @@ public sealed partial class GameWindowTests
         var urls = new System.Collections.Generic.List<Uri>();
         try
         {
-            GameWindow.LaunchRaceShell = (w, u) => { urls.Add(u); return new LinuxRaceHost(w, procs.Dequeue()); };
+            GameWindow.LaunchRaceShell = (w, u, _) => { urls.Add(u); return Task.FromResult<LinuxRaceHost?>(new LinuxRaceHost(w, procs.Dequeue())); };
             card.HandoffRaceRoom("abcdef123456");
             card.HandoffRaceRoom("123456abcdef");
             Click(card.RaceDownload);
