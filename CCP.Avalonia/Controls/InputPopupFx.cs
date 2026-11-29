@@ -14,13 +14,11 @@ using Avalonia.VisualTree;
 
 namespace ConditioningControlPanel.Avalonia.Controls;
 
-/// <summary>Inputs.xaml / MainWindow.xaml PopupAnimation: WPF fades submenus both ways over 150ms
-/// and slides combo popups in over 150ms on open only. Keep Fluent's popup/keyboard parts; delay only
-/// a fading submenu's visual close, never its input.</summary>
+/// <summary>Inputs.xaml PopupAnimation: WPF fades both in and out, over 150ms.
+/// Keep Fluent's popup/keyboard parts; delay only the submenu's visual close, never its input.</summary>
 public static class InputPopupFx
 {
-    public enum Motion { None, Fade, Slide }
-    private const double SlideOffsetPx = 12d;
+    public enum Motion { None, Fade }
     public static readonly AttachedProperty<Motion> AnimationProperty =
         AvaloniaProperty.RegisterAttached<Popup, Motion>("Animation", typeof(InputPopupFx));
     public static readonly AttachedProperty<bool> OpenRequestedProperty =
@@ -51,22 +49,8 @@ public static class InputPopupFx
     }
 
     // Also used by focused tests to prove endpoints/duration without wall-clock timing assertions.
-    internal static Animation CreateAnimation(bool opening) => CreateAnimation(Motion.Fade, opening);
-
-    internal static Animation CreateAnimation(Motion motion, bool opening)
+    internal static Animation CreateAnimation(bool opening)
     {
-        if (motion == Motion.Slide)
-        {
-            return new Animation
-            {
-                Duration = TimeSpan.FromMilliseconds(150),
-                Children =
-                {
-                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(TranslateTransform.YProperty, -SlideOffsetPx) } },
-                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(TranslateTransform.YProperty, 0d) } }
-                }
-            };
-        }
         var property = Visual.OpacityProperty;
         var from = opening ? 0d : 1d;
         var to = opening ? 1d : 0d;
@@ -79,12 +63,6 @@ public static class InputPopupFx
                 new KeyFrame { Cue = new Cue(1), Setters = { new Setter(property, to) } }
             }
         };
-    }
-
-    private static bool IsMotionOff()
-    {
-        try { return CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off; }
-        catch { return false; }
     }
 
     internal static Func<Animation, Control, CancellationToken, Task> RunAnimation =
@@ -148,14 +126,8 @@ public static class InputPopupFx
                 // Wait until the popup host has attached its child.
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
                 if (token.IsCancellationRequested || _disposed || !_popup.IsOpen || _popup.Child is not { } child) return;
-                var motion = GetAnimation(_popup);
-                if (motion == Motion.Slide)
-                {
-                    if (IsMotionOff()) return;
-                    if (child.RenderTransform is not TranslateTransform) child.RenderTransform = new TranslateTransform();
-                }
                 // RunAsync targets the Visual, never a Transform (Avalonia's Transform cast trap).
-                await RunAnimation(CreateAnimation(motion, opening), child, token);
+                await RunAnimation(CreateAnimation(opening), child, token);
             }
             catch (OperationCanceledException) { }
             finally
@@ -171,7 +143,7 @@ public static class InputPopupFx
             Cancel();
             SetIsPresented(_popup, false);
             // Native light-dismiss also updates the owner through the two-way requested binding.
-            if (GetOpenRequested(_popup)) _popup.SetCurrentValue(OpenRequestedProperty, false);
+            _popup.SetCurrentValue(OpenRequestedProperty, false);
         }
         private void Detached(object? sender, VisualTreeAttachmentEventArgs e) => CloseImmediately();
         public void CloseImmediately()

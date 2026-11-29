@@ -1151,7 +1151,6 @@
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
           <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
                  IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
-                 fx:InputPopupFx.Animation="Slide"
                  MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
                  PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
             <Border x:Name="PopupBorder" Margin="0,4,0,0" CornerRadius="10" Padding="4"
