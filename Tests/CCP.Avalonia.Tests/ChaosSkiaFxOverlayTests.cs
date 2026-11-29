@@ -573,4 +573,391 @@ public sealed class ChaosSkiaFxOverlayTests
         }
         return Task.CompletedTask;
     });
+
+    // WPF ChaosModeService.cs:451-452: pre-create classic cursor glow only when rabbit_caller is equipped and Skia FX is off.
+    [Fact]
+    public Task RabbitCallerPrecreatesClassicHaloOnlyWhenEquippedAndSkiaDisabled() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var savedEnabled = s.ChaosSkiaFxEnabled;
+        var savedComposited = ChaosSkiaFxOverlay.Composited;
+        var savedSkip = ChaosSkiaFxOverlay.SkipPlatformChecksForTests;
+        var savedFrames = ChaosSkiaFxOverlay.FramesForTests;
+        var savedRead = ChaosCursorGlowOverlay.ReadPointer;
+        var savedClickThrough = ChaosCursorGlowOverlay.MakeClickThrough;
+        var savedAim = ChaosRunHost.ReadRabbitAimPointer;
+        var savedAudio = CoreAudio.PlayOneShotProvider;
+        var savedActiveBoons = ChaosMeta.State.ActiveLifetimeBoons != null ? new HashSet<string>(ChaosMeta.State.ActiveLifetimeBoons) : null;
+        var savedBoonLevels = ChaosMeta.State.LifetimeBoonLevels != null ? new Dictionary<string, int>(ChaosMeta.State.LifetimeBoonLevels) : null;
+        try
+        {
+            ChaosRunHost.ForceShutdown();
+            ChaosSkiaFxOverlay.Composited = () => true;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = true;
+            ChaosSkiaFxOverlay.FramesForTests = new SteppedFrames();
+            var at = new PixelPoint(300, 240);
+            ChaosCursorGlowOverlay.ReadPointer = () => (at, false, false);
+            ChaosCursorGlowOverlay.MakeClickThrough = _ => true;
+            ChaosRunHost.ReadRabbitAimPointer = () => (at, false, false);
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+
+            // Case 1: rabbit_caller equipped + Skia FX off -> pre-create parked classic halo, reuse on Arm.
+            ChaosMeta.State.ActiveLifetimeBoons = new HashSet<string> { "rabbit_caller" };
+            ChaosMeta.State.LifetimeBoonLevels = new Dictionary<string, int> { ["rabbit_caller"] = 1 };
+            s.ChaosSkiaFxEnabled = false;
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            var precreated = ChaosCursorGlowOverlay.Active;
+            Assert.NotNull(precreated);
+            Assert.False(precreated.HaloVisible);
+            Assert.False(precreated.Tracking);
+            Assert.Null(ChaosSkiaFxOverlay.Active);
+            ChaosRunHost.State!.ActiveToys.Clear();
+            ChaosRunHost.State.ToyPower["rabbit_caller"] = 2;
+            ChaosRunHost.State.ActiveToys.Add(new ChaosToyState { Id = "rabbit_caller", KeyLabel = "Q", CooldownSec = 20, Glyph = "R" });
+            ChaosRunHost.UseToyById("rabbit_caller");
+            Assert.Same(precreated, ChaosCursorGlowOverlay.Active);
+            Assert.True(precreated.HaloVisible);
+            ChaosRunHost.ForceShutdown();
+
+            // Case 2: rabbit_caller equipped + Skia FX on -> pre-create Skia FX, NOT classic halo.
+            s.ChaosSkiaFxEnabled = true;
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            Assert.NotNull(ChaosSkiaFxOverlay.Active);
+            Assert.Null(ChaosCursorGlowOverlay.Active);
+            ChaosRunHost.ForceShutdown();
+
+            // Case 3: rabbit_caller NOT equipped + Skia FX off -> neither pre-created.
+            ChaosMeta.State.ActiveLifetimeBoons = new HashSet<string>();
+            ChaosMeta.State.LifetimeBoonLevels = new Dictionary<string, int>();
+            s.ChaosSkiaFxEnabled = false;
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            Assert.Null(ChaosCursorGlowOverlay.Active);
+            Assert.Null(ChaosSkiaFxOverlay.Active);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            ChaosSkiaFxOverlay.CloseActive();
+            ChaosCursorGlowOverlay.CloseActive();
+            ChaosMeta.State.ActiveLifetimeBoons = savedActiveBoons;
+            ChaosMeta.State.LifetimeBoonLevels = savedBoonLevels;
+            s.ChaosSkiaFxEnabled = savedEnabled;
+            ChaosSkiaFxOverlay.Composited = savedComposited;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = savedSkip;
+            ChaosSkiaFxOverlay.FramesForTests = savedFrames;
+            ChaosCursorGlowOverlay.ReadPointer = savedRead;
+            ChaosCursorGlowOverlay.MakeClickThrough = savedClickThrough;
+            ChaosRunHost.ReadRabbitAimPointer = savedAim;
+            CoreAudio.PlayOneShotProvider = savedAudio;
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF ChaosModeService.cs:2856, :2873, :2886: Rabbit Caller arms/moves/disarms Skia cursor glow across
+    // negative-origin monitors, disarms both paths if Skia FX toggles mid-run, and clears on panic.
+    [Fact]
+    public Task RabbitCallerRoutesSkiaCursorGlowAcrossNegativeOriginMonitorsAndDisarmsAcrossToggleAndPanic() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var savedEnabled = s.ChaosSkiaFxEnabled;
+        var savedComposited = ChaosSkiaFxOverlay.Composited;
+        var savedSkip = ChaosSkiaFxOverlay.SkipPlatformChecksForTests;
+        var savedFrames = ChaosSkiaFxOverlay.FramesForTests;
+        var savedMonitors = ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests;
+        var savedRead = ChaosCursorGlowOverlay.ReadPointer;
+        var savedClickThrough = ChaosCursorGlowOverlay.MakeClickThrough;
+        var savedAim = ChaosRunHost.ReadRabbitAimPointer;
+        var savedAudio = CoreAudio.PlayOneShotProvider;
+        var frames = new SteppedFrames();
+        var at = new PixelPoint(0, 0);
+        bool down = false;
+        try
+        {
+            ChaosRunHost.ForceShutdown();
+            s.ChaosSkiaFxEnabled = true;
+            ChaosSkiaFxOverlay.Composited = () => true;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = true;
+            ChaosSkiaFxOverlay.FramesForTests = frames;
+            ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[]
+            {
+                new PixelRect(-200, -140, 200, 200),
+                new PixelRect(0, -140, 200, 200)
+            };
+            ChaosCursorGlowOverlay.ReadPointer = () => (at, false, false);
+            ChaosCursorGlowOverlay.MakeClickThrough = _ => true;
+            ChaosRunHost.ReadRabbitAimPointer = () => (at, down, false);
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            var state = ChaosRunHost.State!;
+            state.ActiveToys.Clear();
+            state.ToyPower["rabbit_caller"] = 2;
+            var toy = new ChaosToyState { Id = "rabbit_caller", KeyLabel = "Q", CooldownSec = 0, Glyph = "R" };
+            state.ActiveToys.Add(toy);
+
+            at = new PixelPoint(-2, -40);
+            down = false;
+            ChaosRunHost.UseToyById("rabbit_caller");
+            var skia = ChaosSkiaFxOverlay.Active;
+            Assert.NotNull(skia);
+            Assert.True(skia.Fx.CursorArmed);
+            Assert.True(skia.IsVisible && skia.IsRendering);
+            Assert.Null(ChaosCursorGlowOverlay.Active);
+
+            ChaosRunHost.RabbitAimTick();
+            using (var left = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(100, 100)))
+            using (var right = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(200, 200)))
+            {
+                ChaosSkiaFxOverlay.RenderMonitor(left.Canvas, skia.Fx, new PixelRect(-200, -140, 200, 200), new Size(100, 100));
+                ChaosSkiaFxOverlay.RenderMonitor(right.Canvas, skia.Fx, new PixelRect(0, -140, 200, 200), new Size(200, 200));
+                using var li = left.Snapshot();
+                using var ri = right.Snapshot();
+                using var lb = SkiaSharp.SKBitmap.FromImage(li);
+                using var rb = SkiaSharp.SKBitmap.FromImage(ri);
+                Assert.True(lb.GetPixel(99, 50).Alpha > 0);
+                Assert.True(rb.GetPixel(1, 100).Alpha > 0);
+            }
+
+            // Mid-run toggle off while armed: summoning must still disarm the Skia cursor glow.
+            s.ChaosSkiaFxEnabled = false;
+            down = true;
+            ChaosRunHost.RabbitAimTick();
+            Assert.False(skia.Fx.CursorArmed);
+            Assert.Null(ChaosCursorGlowOverlay.Active);
+
+            // Re-arm on Skia path, then panic: must disarm and close both overlays cleanly.
+            s.ChaosSkiaFxEnabled = true;
+            toy.CooldownRemainingSec = 0;
+            down = false;
+            ChaosRunHost.UseToyById("rabbit_caller");
+            Assert.True(ChaosSkiaFxOverlay.Active!.Fx.CursorArmed);
+            PanicSurfaces.StopAll("test");
+            Assert.Equal(0, ChaosRunHost.RabbitCallPending);
+            Assert.False(ChaosRunHost.RabbitAimRunning);
+            Assert.Null(ChaosSkiaFxOverlay.Active);
+            Assert.Null(ChaosCursorGlowOverlay.Active);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            BubbleOverlay.Field.Bubbles.Clear();
+            ChaosSkiaFxOverlay.CloseActive();
+            ChaosCursorGlowOverlay.CloseActive();
+            s.ChaosSkiaFxEnabled = savedEnabled;
+            ChaosSkiaFxOverlay.Composited = savedComposited;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = savedSkip;
+            ChaosSkiaFxOverlay.FramesForTests = savedFrames;
+            ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = savedMonitors;
+            ChaosCursorGlowOverlay.ReadPointer = savedRead;
+            ChaosCursorGlowOverlay.MakeClickThrough = savedClickThrough;
+            ChaosRunHost.ReadRabbitAimPointer = savedAim;
+            CoreAudio.PlayOneShotProvider = savedAudio;
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF BubbleService.cs:4860-4861: every instant live snap (Aftermath residue, Player Ripple, Freeze Trigger
+    // capstone DefuseAllLive) emits the cyan SnapBurst at scale 1.3; held-to-defuse deflates with no burst.
+    [Fact]
+    public Task InstantSnapsFromResiduePlayerRippleAndDefuseAllLiveEmitSnapBurst() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var savedEnabled = s.ChaosSkiaFxEnabled;
+        var savedGentle = s.GentleVisuals;
+        var savedComposited = ChaosSkiaFxOverlay.Composited;
+        var savedSkip = ChaosSkiaFxOverlay.SkipPlatformChecksForTests;
+        var savedFrames = ChaosSkiaFxOverlay.FramesForTests;
+        var savedFieldSkip = ChaosFieldFxOverlay.SkipPlatformChecksForTests;
+        var savedClock = BubbleOverlay.Field.Clock;
+        var savedAudio = CoreAudio.PlayOneShotProvider;
+        var t = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        try
+        {
+            ChaosRunHost.ForceShutdown();
+            s.ChaosSkiaFxEnabled = true;
+            s.GentleVisuals = false;
+            ChaosSkiaFxOverlay.Composited = () => true;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = true;
+            ChaosSkiaFxOverlay.FramesForTests = new SteppedFrames();
+            ChaosFieldFxOverlay.SkipPlatformChecksForTests = true;
+            BubbleOverlay.Field.Clock = () => t;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+
+            BubbleOverlay.BeginChaos(new global::Avalonia.Controls.Border(), _ => { }, _ => { });
+            BubbleOverlay.Field.Bubbles.Clear();
+            AmbientBubble AddLive(double cx, double cy)
+            {
+                var b = new AmbientBubble { X = cx - 20, Y = cy - 20, Size = 40, Spec = new EffectBubbleSpec { IsLive = true, FuseMs = 5000 }, FuseTotalMs = 5000, FuseRemainingMs = 5000 };
+                BubbleOverlay.Field.Bubbles.Add(b);
+                return b;
+            }
+
+            // 1. Aftermath residue instant snap emits bolt + SnapBurst.
+            var origin = AddLive(100, 100);
+            origin.Popping = true;
+            BubbleOverlay.AddChaosResidue(origin);
+            var residueLive = AddLive(140, 100);
+            ChaosSkiaFxOverlay.CloseActive();
+            BubbleOverlay.TickChaosResidues();
+            Assert.True(residueLive.Popping);
+            var w = ChaosSkiaFxOverlay.Active;
+            Assert.NotNull(w);
+            Assert.Equal(1, w.Fx.BoltCount);
+            Assert.InRange(w.Fx.ParticleCount, 20, 25);
+
+            // 2. Player Ripple instant snap adds SnapBurst on top of the 14 strong-ripple motes.
+            BubbleOverlay.ClearChaos();
+            ChaosSkiaFxOverlay.CloseActive();
+            var rippleLive = AddLive(115, 100);
+            BubbleOverlay.TriggerPlayerRipple(new Point(100, 100), 300, 500);
+            int rippleMotes = ChaosSkiaFxOverlay.Active!.Fx.ParticleCount;
+            BubbleOverlay.StepPlayerRipples();
+            Assert.True(rippleLive.Popping);
+            Assert.InRange(ChaosSkiaFxOverlay.Active!.Fx.ParticleCount - rippleMotes, 20, 25);
+
+            // 3. Freeze Trigger capstone (DefuseAllLive) instant snap emits SnapBurst.
+            BubbleOverlay.EndChaos();
+            ChaosSkiaFxOverlay.CloseActive();
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            BubbleOverlay.Field.Bubbles.Clear();
+            ChaosSkiaFxOverlay.CloseActive();
+            var state = ChaosRunHost.State!;
+            state.ActiveToys.Clear();
+            state.MaxedBoons.Add("freeze_trigger");
+            state.ActiveToys.Add(new ChaosToyState { Id = "freeze_trigger", KeyLabel = "F", ChargesLeft = 1, Glyph = "F" });
+            var freezeLive = AddLive(200, 200);
+            ChaosRunHost.UseToyById("freeze_trigger");
+            Assert.True(freezeLive.Popping);
+            Assert.NotNull(ChaosSkiaFxOverlay.Active);
+            Assert.InRange(ChaosSkiaFxOverlay.Active!.Fx.ParticleCount, 20, 25);
+
+            // 4. Held-to-defuse (channel completion) deflates with NO burst.
+            ChaosRunHost.ForceShutdown();
+            BubbleOverlay.BeginChaos(new global::Avalonia.Controls.Border(), _ => { }, _ => { });
+            BubbleOverlay.Field.Bubbles.Clear();
+            ChaosSkiaFxOverlay.CloseActive();
+            var heldLive = AddLive(200, 200);
+            BubbleOverlay.Field.PressLive(heldLive, canChannel: true, cursorX: 200, cursorY: 200);
+            t = t.AddMilliseconds(ChaosTuning.DEFUSE_HOLD_MS + 50);
+            BubbleOverlay.Field.Step();
+            Assert.True(heldLive.DefusedViaChannel);
+            Assert.Null(ChaosSkiaFxOverlay.Active);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Clock = savedClock;
+            ChaosSkiaFxOverlay.CloseActive();
+            ChaosFieldFxOverlay.CloseActive();
+            ChaosEStimOverlay.CloseActive();
+            s.ChaosSkiaFxEnabled = savedEnabled;
+            s.GentleVisuals = savedGentle;
+            ChaosSkiaFxOverlay.Composited = savedComposited;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = savedSkip;
+            ChaosSkiaFxOverlay.FramesForTests = savedFrames;
+            ChaosFieldFxOverlay.SkipPlatformChecksForTests = savedFieldSkip;
+            CoreAudio.PlayOneShotProvider = savedAudio;
+        }
+        return Task.CompletedTask;
+    });
+
+    // Gentle Visuals: Skia bolts re-jitter every frame (flicker), so Aftermath residue must fall back to
+    // ChaosEStimOverlay when GentleVisuals.AllowFlicker is false (matching EStimClick and BodyBuzz).
+    [Fact]
+    public Task AftermathResidueSkiaBoltRespectsGentleVisualsAllowFlicker() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var savedProvider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        var savedComposited = ChaosSkiaFxOverlay.Composited;
+        var savedSkip = ChaosSkiaFxOverlay.SkipPlatformChecksForTests;
+        var savedFrames = ChaosSkiaFxOverlay.FramesForTests;
+        var savedFieldSkip = ChaosFieldFxOverlay.SkipPlatformChecksForTests;
+        var savedEStimCanShow = ChaosEStimOverlay.CanShow;
+        var savedClock = BubbleOverlay.Field.Clock;
+        var savedAudio = CoreAudio.PlayOneShotProvider;
+        var t = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        try
+        {
+            ChaosRunHost.ForceShutdown();
+            s.ChaosSkiaFxEnabled = true;
+            ChaosSkiaFxOverlay.Composited = () => true;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = true;
+            ChaosSkiaFxOverlay.FramesForTests = new SteppedFrames();
+            ChaosFieldFxOverlay.SkipPlatformChecksForTests = true;
+            ChaosEStimOverlay.CanShow = () => false;
+            BubbleOverlay.Field.Clock = () => t;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+
+            BubbleOverlay.BeginChaos(new global::Avalonia.Controls.Border(), _ => { }, _ => { });
+            BubbleOverlay.Field.Bubbles.Clear();
+
+            var origin = new AmbientBubble { X = 80, Y = 80, Size = 40, Popping = true, Spec = new EffectBubbleSpec { IsLive = true } };
+            BubbleOverlay.AddChaosResidue(origin);
+
+            // Gentle Visuals ON -> no flickering Skia bolt.
+            s.GentleVisuals = true;
+            ChaosSkiaFxOverlay.CloseActive();
+            var gentleVictim = new AmbientBubble { X = 120, Y = 80, Size = 40, Spec = new EffectBubbleSpec() };
+            BubbleOverlay.Field.Bubbles.Add(gentleVictim);
+            BubbleOverlay.TickChaosResidues();
+            Assert.True(gentleVictim.Popping);
+            Assert.Equal(0, ChaosSkiaFxOverlay.Active?.Fx.BoltCount ?? 0);
+
+            // Gentle Visuals OFF -> Skia bolt fires.
+            s.GentleVisuals = false;
+            ChaosSkiaFxOverlay.CloseActive();
+            var normalVictim = new AmbientBubble { X = 120, Y = 80, Size = 40, Spec = new EffectBubbleSpec() };
+            BubbleOverlay.Field.Bubbles.Add(normalVictim);
+            BubbleOverlay.TickChaosResidues();
+            Assert.True(normalVictim.Popping);
+            Assert.Equal(1, ChaosSkiaFxOverlay.Active!.Fx.BoltCount);
+        }
+        finally
+        {
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Clock = savedClock;
+            ChaosSkiaFxOverlay.CloseActive();
+            ChaosFieldFxOverlay.CloseActive();
+            ChaosEStimOverlay.CloseActive();
+            CoreSettings.ServiceProvider = savedProvider;
+            ChaosSkiaFxOverlay.Composited = savedComposited;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = savedSkip;
+            ChaosSkiaFxOverlay.FramesForTests = savedFrames;
+            ChaosFieldFxOverlay.SkipPlatformChecksForTests = savedFieldSkip;
+            ChaosEStimOverlay.CanShow = savedEStimCanShow;
+            CoreAudio.PlayOneShotProvider = savedAudio;
+        }
+        return Task.CompletedTask;
+    });
 }

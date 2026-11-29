@@ -280,6 +280,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _hud?.SetClockVisible(_state.ShowWaveTimer);
             // WPF :450 Pocket Watch: birth the wave-countdown window now (keep-alive contract).
             if (_state.ShowWaveTimer) ChaosWaveTimerWindow.EnsureCreated();
+            if (ChaosMeta.IsBoonActive("rabbit_caller") && !ChaosSkiaFxOverlay.Enabled) ChaosCursorGlowOverlay.EnsureCreated();   // WPF ChaosModeService.cs:452
             if (ChaosMeta.IsBoonActive("e_stim")) ChaosEStimOverlay.EnsureCreated();   // WPF ChaosModeService.cs:453
             _state.StartShields = _state.Shields;
             _thoughtAccumSec = 0;
@@ -813,7 +814,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     Shake(0.25 + s * 0.3, 280);
                     if (_state.UnleashedEnabled)
                     {
-                        BubbleOverlay.Field.DefuseAllLive(BubbleOverlay.BounceShield);
+                        BubbleOverlay.DefuseAllLive();
                         ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_unleashed_announce"), ChaosAnnounceKind.PowerUp, artKey: "unleashed");   // WPF :2114
                         _state.PushEvent("📿 unleashed — the field lets go");
                         Pulse(Color.FromRgb(255, 215, 0), 0.50);
@@ -1710,7 +1711,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private static void EndFreeze()
         {
-            if (!BubbleOverlay.Field.FreezeChaos) return;
+            if (!BubbleOverlay.Field.FreezeChaos && _freezeRemainingSec <= 0) return;
             _freezeRemainingSec = 0;
             BubbleOverlay.Field.FreezeChaos = false;
             BubbleOverlay.Field.ClearFreezeVisuals();

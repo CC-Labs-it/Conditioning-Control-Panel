@@ -57,7 +57,9 @@ internal static partial class ChaosRunHost
         _rabbitCallPending = 0;
         _rabbitAimTimer?.Stop();
         _rabbitAimTimer = null;
-        if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.DisarmCursorGlow(); else ChaosCursorGlowOverlay.Disarm();
+        // Disarm both paths so a mid-run Skia FX toggle cannot strand an armed glow.
+        ChaosSkiaFxOverlay.DisarmCursorGlow();
+        ChaosCursorGlowOverlay.Disarm();
     }
 
     // WPF ChaosModeService.cs:2876-2911: follow the cursor; the next fresh press summons.
@@ -139,7 +141,7 @@ internal static partial class ChaosRunHost
                 // charge and set the 3 s anti-doubletap cooldown.
                 ChaosOverlayWindow.ChaosSfx.Play("freeze_trigger", 0.6f);
                 ActivateFreeze();
-                if (maxed) BubbleOverlay.Field.DefuseAllLive(BubbleOverlay.BounceShield);
+                if (maxed) BubbleOverlay.DefuseAllLive();
                 s.PushEvent($"{toy.Glyph} {Loc.Get("chaos_freeze_trigger_feed")}");
                 return true;
             case "porn_dvd":
