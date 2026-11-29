@@ -233,7 +233,7 @@ internal static class BarkHead
         AvatarAwarenessSpeaker.RaiseBark = e.RaiseAwarenessBark;
         AvatarAwarenessSpeaker.DeliverLine = (line, doubleBounce) =>
         {
-            if (TubeProvider() is not { } tube) return false;
+            if (App.AwarenessObserverHost is { IsRunning: false } || TubeProvider() is not { } tube || tube.IsClosedForSpeech) return false;
             tube.SpeakAwarenessLine(line, doubleBounce);
             return true;
         };

@@ -10,6 +10,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>Stops the clip PlaySpeechAudio last started (WPF StopSpokenAudio's handle). Never null.</summary>
         private Action _stopSpoken = static () => { };
 
+        /// <summary>Bumped synchronously on PanicSilence and OnClosed so queued off-thread speech
+        /// posted to the UI dispatcher before panic or close is dropped at delivery.</summary>
+        private int _speechStopGeneration;
+
         /// <summary>WPF Speech.cs:2023-2036 PauseSpokenAudio / ResumeSpokenAudio (DtRH world freeze): holds the line in place.</summary>
         internal void SetSpokenPaused(bool paused) => RunOnAvatar(() =>
         {
@@ -31,6 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         public void PanicSilence()
         {
             System.Threading.Interlocked.Increment(ref _levelReactionVersion);
+            System.Threading.Interlocked.Increment(ref _speechStopGeneration);
             RunOnAvatar(() =>
             {
                 _videoAnnouncementShowing = false;
