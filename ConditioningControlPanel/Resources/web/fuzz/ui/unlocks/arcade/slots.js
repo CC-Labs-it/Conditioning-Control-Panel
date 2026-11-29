@@ -34,14 +34,18 @@ body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-bottom{justify-content:
 body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-spin{min-height:50px;padding:8px 26px;font-size:20px}
 `;
 
+/** Phone cockpit: Mini Slots is timed. Ready while a coin waits and no reel turns; the ring fills toward the next coin.
+ *  machine() answers the saved slot (sim/arcade.js), coinMsNow() the live coin time for the rank. */
+export const slotsPhone=(machine,coinMsNow)=>timedPhone({aspect:1,minW:100,
+  ready:()=>{const m=machine();return !!m&&m.coins>0&&!m.pending;},
+  progress:()=>{const m=machine();return !m||m.pending?0:m.elapsed/coinMsNow();}});
+
 export function mountSlots(ctx) {
   ctx.css(CSS);ctx.css(PHONE_CSS);phoneToyCss(ctx);
   let visible=true, scene=null, alive=true, ready=false, art=null, pictureUrl=null, pending=null, s=null;
   const effects=slotEffects(ctx);
   // Timed on a phone: ready while a coin waits and no reel turns; the ring fills toward the next coin (the machine's own clock).
-  const phone=timedPhone({aspect:1,minW:100,
-    ready:()=>!!s&&s.coins>0&&!s.pending,
-    progress:()=>!s||s.pending?0:s.elapsed/coinMs(slotRank(ctx.state))});
+  const phone=slotsPhone(()=>s,()=>coinMs(slotRank(ctx.state)));
   // A play has finished once the reels stopped and the win's show (marquee, flight) has played out.
   let rolling=false;
   const latch=playLatch({played:phone.played,busy:()=>effects.active||rolling||!!s?.pending,settleMs:1400});

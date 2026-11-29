@@ -28,14 +28,18 @@ body.phone-cockpit .dk[data-phone-state] .prize-machine:not([data-phase=ready]) 
 body.phone-cockpit .dk[data-phone-state=prop] .prize-note{visibility:hidden}
 `;
 
+/** Phone cockpit: the Prize Dispenser is timed. Ready when the crank turns; the ring fills through the machine's own
+ *  cooldown. machine() answers the saved machine (sim/arcade.js), total() the cooldown it was set with. */
+export const dispenserPhone = (machine, total) => timedPhone({ aspect: 164 / 260, minW: 90,
+  ready: () => machine()?.phase === 'ready',
+  progress: () => { const m = machine(); return m?.phase === 'cooldown' ? 1 - m.cooldown / Math.max(1, total()) : 0; } });
+
 export function mountDispenser(ctx) {
   ctx.css(CSS); phoneToyCss(ctx);
   const effects = dispenserEffects(ctx);
   let s = null, second = null, inPlay = false;
   /* Timed on a phone: ready when the crank turns; the ring fills through the machine's own cooldown. */
-  const phone = timedPhone({ aspect: 164 / 260, minW: 90,
-    ready: () => s?.phase === 'ready',
-    progress: () => (s?.phase === 'cooldown' ? 1 - s.cooldown / Math.max(1, previousCooldown) : 0) });
+  const phone = dispenserPhone(() => s, () => previousCooldown);
   /* One play = a crank, its capsules caught or gone, and the prize show played out. */
   const latch = playLatch({ played: phone.played, busy: () => effects.active, settleMs: 900 });
   const dock = ctx.dock({ title: 'Prize Dispenser', edge: 'left', width: 164, reserveHeight: 270, phone: phone.phone, onMin(hidden) { if(hidden) effects.clear(); } });

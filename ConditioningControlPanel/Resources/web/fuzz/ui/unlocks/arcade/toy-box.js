@@ -29,13 +29,17 @@ function shapeImage(doc, id) {
   return svg;
 }
 
+/** Phone cockpit: the Toy Box is timed. Ready while the lid is open; the ring fills toward the next box on its own clock.
+ *  box() answers the box (toy-box-model.js). */
+export const toyBoxPhone = (box) => timedPhone({ aspect: 282 / 315, minW: 120,
+  ready: () => box()?.phase === 'play',
+  progress: () => { const b = box(); return b?.phase === 'closed' ? 1 - b.nextIn / Math.max(1, b.interval) : 0; } });
+
 export function mountToyBox(ctx) {
   const doc = ctx.button.el.ownerDocument;
   let state = null;
   /* Timed on a phone: ready while the lid is open; the ring fills toward the next box on the box's own clock. */
-  const phone = timedPhone({ aspect: 282 / 315, minW: 120,
-    ready: () => state?.phase === 'play',
-    progress: () => (state?.phase === 'closed' ? 1 - state.nextIn / Math.max(1, state.interval) : 0) });
+  const phone = toyBoxPhone(() => state);
   /* One play = the open window, packed or missed, and the lid's flip played out. */
   const latch = playLatch({ played: phone.played, settleMs: 0 });
   const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, phone: phone.phone, onMin(hidden) { if (hidden) clearDrag(); } });

@@ -9,13 +9,17 @@ import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneToyCss } from '.
 
 const firstAngle = wheelAngle(-(SECTORS[0].start + SECTORS[0].end) / 2);
 
+/** Phone cockpit: the Prize Wheel is timed. Ready when a free spin waits; the ring fills through the wheel's own wait.
+ *  wheel() answers { round, wait, holding }: the spin in flight, seconds left, a hand on the wheel. */
+export const wheelPhone = (wheel) => timedPhone({ aspect: 272 / 324, minW: 110,
+  ready: () => { const w = wheel(); return !w.round && !w.holding && w.wait === 0; },
+  progress: () => { const w = wheel(); return w.round ? 0 : 1 - w.wait / WHEEL_WAIT; } });
+
 export function mountPrizeWheel(ctx) {
   let gesture, round = null, wait = 0, holding = false, media = null;
   phoneToyCss(ctx);
   /* Timed on a phone: ready when a free spin waits; the ring fills through the wheel's own wait. */
-  const phone = timedPhone({ aspect: 272 / 324, minW: 110,
-    ready: () => !round && !holding && wait === 0,
-    progress: () => (round ? 0 : 1 - wait / WHEEL_WAIT) });
+  const phone = wheelPhone(() => ({ round, wait, holding }));
   /* One play = the spin, its payout and the landing show (media) played out. */
   const latch = playLatch({ played: phone.played, busy: () => !!round || !!media?.busy, settleMs: 1200 });
   const dock = ctx.dock({ width: 272, phone: phone.phone, onMin: hidden => { if (hidden) gesture?.cancel(); } });
