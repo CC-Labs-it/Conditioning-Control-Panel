@@ -18,6 +18,7 @@
 
 import { BY_ID } from '../data/items.js';
 import { iconFor } from './icons.js';
+import { customShopOpen, customShopDot } from './cockpit-rules.js';
 
 /** The four tabs (owner approved the names 2026-11-29). icon = the item whose clip art the tab wears (as the mockup). */
 export const TABS = Object.freeze([
@@ -107,6 +108,21 @@ html[data-phone-shell] #shop { position: fixed; left: 10px; right: 10px; top: va
 html[data-phone-shell] #shop * { pointer-events: none !important; }
 html[data-phone-shell][data-phone-sheet=shop] #shop { visibility: visible; z-index: 86; pointer-events: auto !important; bottom: calc(var(--ps-bottom, 180px) + var(--ps-looks-h, 0px)); margin-top: 0; padding-top: 12px; }
 html[data-phone-shell][data-phone-sheet=shop] #shop :where(.row, #more, button) { pointer-events: auto !important; }
+/* round six (owner: "we still have the powerups in the shop"): on the cockpit the power-ups are bought from the strip
+   under the counter only, so the power-up shop never shows in the sheet; the sheet is the customisation shop: the looks
+   row (#fz-tools: the Button Shop and Cursor Shop doors, the colour themes, Dark), its doors opening the desktop's own
+   shop cards over the sheet's frame */
+html[data-phone-cockpit][data-phone-shell][data-phone-sheet=shop] #shop, html[data-phone-cockpit][data-phone-shell][data-phone-sheet=shop] #shop * { visibility: hidden !important; pointer-events: none !important; }
+#phone-sheet .ps-looks { order: 1; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 12px 12px; }
+#phone-sheet .ps-looks:empty { display: none; }
+#phone-sheet .ps-looks #fz-tools { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin: 0; padding: 0; position: static; }
+#phone-sheet .ps-looks #fz-tools > * { min-height: 44px; min-width: 44px; margin: 0; }
+#phone-sheet .ps-looks #fz-tools > [hidden] { display: none; }
+#phone-sheet .ps-looks #fz-tools .fz-door { width: auto; height: 56px; padding: 0 14px 0 8px; display: inline-flex; gap: 8px; font: 700 15px/1 var(--font); color: var(--ink); }
+#phone-sheet .ps-looks #fz-tools .fz-door::before { content: attr(title); order: 2; }
+#phone-sheet .ps-looks #fz-tools .fz-chip { padding: 0 14px; font-size: 15px; }
+html[data-phone-cockpit][data-phone-sheet=shop] #cards .card.cursor-shop-window { position: fixed; left: 6px; right: 6px; top: var(--ps-top, 140px); bottom: var(--ps-bottom, 60px);
+  width: auto; max-width: none; max-height: none; margin: 0; overflow-y: auto; box-sizing: border-box; }
 html[data-phone-shell][data-phone-sheet] #l-side { z-index: 67; }
 html[data-phone-shell][data-phone-sheet] .dk.ps-strip:not(.ps-in), html[data-phone-shell][data-phone-nostrip] .dk.ps-strip:not(.ps-in) { visibility: hidden; }
 html[data-phone-shell][data-phone-sheet=sound] .audio-mixer { position: fixed; top: var(--ps-body, 200px); bottom: var(--ps-bottom, 180px); left: 10px; right: 10px; width: auto; max-height: none; z-index: 1; }
@@ -214,18 +230,21 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
      gauges; the book row) come into it while the sheet is open, after the items, each one back in its own place under
      the counter when it closes (a marker holds its place). The per second line and Level and Collect never move. */
   const foot = doc.createElement('div'); foot.className = 'ps-foot'; sheet.appendChild(foot);
+  /* Round six: on the cockpit the looks row is the sheet's main, scrolling content; the other meter lines stay at the foot. */
+  const looks = doc.createElement('div'); looks.className = 'ps-looks'; sheet.appendChild(looks);
   const moved = [];
   const keep = new Set(HUD_KEEP);
   function footIn() {
     const m = $('l-meters'); if (!m || moved.length) return;
     for (const el of [...m.children]) {
       if (keep.has(el.dataset?.fzOwner)) continue;
-      const mark = doc.createComment('ps-foot'); m.insertBefore(mark, el); foot.appendChild(el); moved.push([el, mark]);
+      const into = el.id === 'fz-tools' && cockpit() ? looks : foot;
+      const mark = doc.createComment('ps-foot'); m.insertBefore(mark, el); into.appendChild(el); moved.push([el, mark]);
     }
   }
   function footOut() {
     for (const [el, mark] of moved.splice(0)) {
-      if (el.parentNode !== foot) { mark.remove(); continue; }   // its owner took it off the page meanwhile
+      if (el.parentNode !== foot && el.parentNode !== looks) { mark.remove(); continue; }   // its owner took it off the page meanwhile
       if (mark.parentNode) mark.replaceWith(el); else $('l-meters')?.appendChild(el);
     }
   }
@@ -363,6 +382,19 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     },
     fitCounter,
     close() { setOpen(null); },
+    /** Round six: what the cockpit's Shop button shows. The Shop is the customisation shop, so it exists while the looks
+     *  row has something in it, and wears its dot while a door is ready or new (the desktop's own marks on the doors,
+     *  ui/unlocks/basics/look.js) or a chip is marked new. An open sheet whose shop went empty closes. */
+    shopState() {
+      const items = [...($('fz-tools')?.children || [])].map((c) => ({
+        hidden: !!c.hidden || c.style?.display === 'none',
+        ready: c.hasAttribute?.('data-ready'),
+        fresh: c.hasAttribute?.('data-new') || !!c.classList?.contains('fz-new'),
+      }));
+      const exists = customShopOpen(items);
+      if (!exists && open === 'shop') setOpen(null);
+      return { exists, dot: customShopDot(items) };
+    },
     /** The cockpit's Shop button: the shop, with the looks (colours, Dark, the wardrobe doors) at its top. */
     toggleShop() { setOpen(open === 'shop' ? null : 'shop'); },
     /** Options: the notice again, from the pause card's Options view. */

@@ -115,6 +115,9 @@ body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
   border: 2px solid #3a2a12; color: #2a1c06; font: 700 15px/1 var(--font); box-shadow: 6px 0 8px -2px #120e28; touch-action: manipulation; }
 #ck-shop svg { width: 32px; height: 32px; pointer-events: none; }
 #ck-shop[aria-expanded=true] { background: #fff; }
+#ck-shop[hidden] { display: none; }
+#ck-shop .ck-shop-dot { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+#ck-shop .ck-shop-dot[hidden] { display: none; }
 #ck-pills { flex: 1; min-width: 0; display: flex; gap: 6px; height: 52px; align-items: center; padding: 0 12px 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
   touch-action: pan-x; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); }
 #ck-pills::-webkit-scrollbar { display: none; }
@@ -164,6 +167,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const shopBtn = doc.createElement('button'); shopBtn.type = 'button'; shopBtn.id = 'ck-shop'; shopBtn.setAttribute('aria-expanded', 'false');
   shopBtn.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="#fff4cc" stroke="#3a2a12" stroke-width="4"/><path d="M32 14a18 18 0 1 0 18 18" fill="none" stroke="#3a2a12" stroke-width="4" stroke-linecap="round"/><path d="M32 22a10 10 0 1 0 10 10" fill="none" stroke="#3a2a12" stroke-width="4" stroke-linecap="round"/></svg>';
   shopBtn.append(COCKPIT_COPY.shop);
+  /* round six: the Shop is the customisation shop; it stands in the strip only once something is in it (shopState) */
+  const shopDot = doc.createElement('span'); shopDot.className = 'ck-shop-dot'; shopDot.hidden = true; shopDot.setAttribute('aria-hidden', 'true');
+  shopBtn.appendChild(shopDot);
+  shopBtn.hidden = !!shell?.shopState;
   const pills = doc.createElement('div'); pills.id = 'ck-pills'; pills.setAttribute('data-dock-scroll', '');
   strip.append(shopBtn, pills);
   body.appendChild(strip);
@@ -699,7 +706,19 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (measure()) for (const s of list) paint(s);
     if (openS) keepWhole(openS);   // round five: a toy's own layout can grow after it opened
     busyBackground();
+    paintShopBtn();
     shopBtn.setAttribute('aria-expanded', String(shell?.open === 'shop'));
+  }
+  /* round six: the Shop button arrives (with the tag's pop) the first time a part of the customisation shop opens, and
+     wears the red dot while something in it is new or newly affordable. It never opens the sheet by itself. */
+  function paintShopBtn() {
+    const st = shell?.shopState?.();
+    if (!st) return;
+    const was = shopBtn.hidden;
+    shopBtn.hidden = !st.exists;
+    shopDot.hidden = !(st.exists && st.dot);
+    shopBtn.setAttribute('aria-label', COCKPIT_COPY.shop + (st.exists && st.dot ? ', something new inside' : ''));
+    if (was && st.exists && moving()) shopBtn.animate?.([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: TWEEN.tagIn, easing: 'ease-out' });
   }
   /* two banner spots at most: the first at the bottom, a second at the top; the rest wait hidden (their own code runs) */
   function placeBanners() {

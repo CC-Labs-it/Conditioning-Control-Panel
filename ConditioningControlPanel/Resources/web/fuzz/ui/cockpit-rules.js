@@ -428,3 +428,23 @@ export const BANNER_TURN_MS = 20000;
 export const BANNER_FADE_MS = 400;
 /** Which of n shown banners (0 or 1) stands in the bottom spot at time t: one alone always stays. */
 export const bannerTurn = (n, t, turnMs = BANNER_TURN_MS) => (n >= 2 && turnMs > 0 ? Math.floor(Math.max(0, t) / turnMs) % 2 : 0);
+
+/* ---- round six (2026-11-29, the owner's first play from zero) ---- */
+/** The Shop on the phone is the customisation shop only: the looks row the desktop keeps under the counter (#fz-tools:
+ *  the Button Shop and Cursor Shop doors, the colour themes, Dark and the other look chips). It exists when one of them
+ *  is there to see. items: [{ hidden, ready, fresh }] read from the row's children. */
+export const customShopOpen = (items = []) => items.some((i) => i && !i.hidden);
+/** The Shop button's red dot: something inside is new or newly affordable, by the game's own marks (a door's
+ *  data-new or data-ready, a chip the game marks new). */
+export const customShopDot = (items = []) => items.some((i) => i && !i.hidden && (i.ready || i.fresh));
+/** The pile's red count and its paper peek: only cards the player answers (a quiz, a pop-up ad, a box, the golden
+ *  button) count as waiting; a toast, a buy line, a tip or a thought line just takes its turn and never makes a count. */
+export const pileCounts = (kind) => kind === 'card';
+/** Where each first-run tip (ui/tips.js) points on the phone cockpit. null: the tip has nothing to show there and never
+ *  comes (the Guide chip lives in the desktop's bottom strip, which the phone hides; objects never move or resize). */
+export const PHONE_TIP_TARGETS = Object.freeze({
+  move: null, resize: null, keep: null, map: null,
+  sound: '#audio-mute', wake: '#wake', active: '#btn', choices: '#cards .card.fork',
+});
+/** What a tip's note never covers on the phone cockpit, besides its own target. */
+export const PHONE_TIP_AVOID = Object.freeze(['#game-controls', '#ck-ups', '#btn-zone', '#ck-strip']);

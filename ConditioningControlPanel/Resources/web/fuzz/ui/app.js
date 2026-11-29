@@ -694,7 +694,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
         /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
         ui.pile = cockpit
-          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone() })
+          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone() })
           : startPile({ doc, win, slot: () => shell.slotRect() });
         ui.cockpit = cockpit;
         cockpit?.mountOptions();

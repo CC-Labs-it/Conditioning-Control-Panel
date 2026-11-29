@@ -11,6 +11,7 @@ import { setRich } from './rich-text.js';
 import { TIP_COPY } from '../data/content/tips.js';
 import { ALL_TIP_IDS, createTipSchedule } from './tips-schedule.js';
 import { canMoveFrom } from './dock.js';
+import { PHONE_TIP_TARGETS, PHONE_TIP_AVOID } from './cockpit-rules.js';
 
 export const TIPS_KEY = 'fuzz.tips.v1';
 export const PREVIEW_TIPS_KEY = 'fuzz.preview.tips.v1';
@@ -55,6 +56,9 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   const schedule = createTipSchedule({ seen: readTipsSeen(storage, key) });
   const still = () => !!(ui?.gentle?.() || ui?.reduced?.() || doc.body.classList.contains('gentle'));
   const touch = () => !!win.matchMedia?.('(pointer: coarse)').matches;
+  /* The phone cockpit (ui/cockpit.js): its tips are drawn where their targets are, outside the pile (ui/app.js skips
+     them there since round six: the pile moved and shrank the whole-screen tip layer, so arrows pointed at nothing). */
+  const cockpitOn = () => doc.documentElement.hasAttribute('data-phone-cockpit');
 
   if (!doc.getElementById('tc-tips-css')) {
     const st = doc.createElement('style');
@@ -121,7 +125,8 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
 
   /* ---- targets: what each tip points at, or null ---- */
   /* The phone shell (ui/phone-shell.js): objects open in a sheet and never move or resize, so those tips have nothing to show. */
-  const shellOff = (id) => (id === 'move' || id === 'resize' || id === 'keep') && doc.documentElement.hasAttribute('data-phone-shell');
+  const shellOff = (id) => ((id === 'move' || id === 'resize' || id === 'keep') && doc.documentElement.hasAttribute('data-phone-shell'))
+    || (cockpitOn() && PHONE_TIP_TARGETS[id] === null);
   function target(id) {
     if (shellOff(id)) return null;
     const objs = objects();
@@ -174,7 +179,10 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     const w = note.offsetWidth, h = note.offsetHeight;
     if (!t) return { x: (W - w) / 2, y: Math.max(64, H * 0.22) };
     const r = t.rect;
-    const avoid = [r, rectOf(doc.getElementById('game-controls'))].filter(Boolean);
+    /* round six: on the phone cockpit a note never covers the controls row, the power-up strip, the main button's zone
+       or the bottom strip (its arrow still reaches its target) */
+    const phoneAvoid = cockpitOn() ? PHONE_TIP_AVOID.map((sel) => rectOf(doc.querySelector(sel))) : [];
+    const avoid = [r, rectOf(doc.getElementById('game-controls')), ...phoneAvoid].filter(Boolean);
     const cx = (r.left + r.right) / 2 - w / 2, cy = (r.top + r.bottom) / 2 - h / 2;
     const tries = [
       { x: cx, y: r.bottom + GAP }, { x: r.left - GAP - w, y: cy }, { x: r.right + GAP, y: cy }, { x: cx, y: r.top - GAP - h },
@@ -251,7 +259,7 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     const note = doc.createElement('div');
     note.className = 'tip-note';
     note.setAttribute('role', 'note');
-    setRich(note, id === 'move' && touch() ? TIP_COPY.moveTouch : TIP_COPY[id]);
+    setRich(note, id === 'move' && touch() ? TIP_COPY.moveTouch : id === 'sound' && cockpitOn() ? TIP_COPY.soundPhone : TIP_COPY[id]);
     group.append(arrow, note);
     host.appendChild(group);
     shown = { id, group, note, arrow, grip: t?.grip || null, hasTarget };

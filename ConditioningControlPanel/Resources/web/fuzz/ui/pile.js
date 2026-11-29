@@ -15,7 +15,7 @@
  * it is answered or its own code takes it away. Cards in ui/cards.js keep their own rules and never come here.
  * Pure rules first, so tests need no page. */
 
-import { countCorner } from './cockpit-rules.js';
+import { countCorner, pileCounts } from './cockpit-rules.js';
 
 export const PILE_BREATH_MS = 650;
 /** A passive item's turn in the slot before it goes to the back of the line (only when something else waits). */
@@ -184,7 +184,9 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     if (opened) { stats.opened++; place(opened); }
     else if (placed && t - placedAt > 1000) place(placed);   // its size may have changed (a quiz grew a line)
     for (const it of pile.line) if (!it.el.hasAttribute(PILE_WAIT)) it.el.setAttribute(PILE_WAIT, '');
-    const n = pile.waiting(ready);
+    // round six: the count and the paper peek stand for cards that wait to be answered; a toast, a buy line or a tip
+    // waiting its turn never makes one (the owner read the peek as a glitchy level bar and the count as a notice)
+    const n = pile.waiting((it) => pileCounts(it.kind) && ready(it));
     stats.peak = Math.max(stats.peak, n);
     more.hidden = !n; more.textContent = n ? `+${n}` : '';
     /* round five (shots 1 and 5): the count sits on the shown card's top right corner, half outside it, wherever the
@@ -224,7 +226,8 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
   scan();
   return {
     scan, stats, pile,
-    get waiting() { return pile.waiting(ready); },
+    get waiting() { return pile.waiting((it) => pileCounts(it.kind) && ready(it)); },
+    get queued() { return pile.waiting(ready); },
     get active() { return pile.active?.el || null; },
     stop() { win.clearInterval(id); mo.disconnect(); body.disconnect(); doc.removeEventListener('fz-pile-front', onFront); for (const el of items.keys()) { el.removeAttribute(PILE_WAIT); unplace(el); } items.clear(); frame.remove(); more.remove(); },
   };
