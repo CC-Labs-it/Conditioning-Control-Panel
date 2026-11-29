@@ -123,7 +123,32 @@ const soft = (value, base, knee) => {
   return value <= top ? value : top + (value - top) * CONFIG.MOD_SLOPE;
 };
 
-/** Everything that decides income right now. walls = hits per second per bouncing button. */
+/* BOUNCING BUTTON CANDIDATES (handoff-1129/tc-phone-cockpit/BOUNCE-BRIEF.md): CONFIG.BOUNCE_TUNE picks a row of
+ * CONFIG.BOUNCE_TUNES; 'off' leaves every number as it was. setBounceTune is a door for the measure scripts and tests
+ * only (bounce/tools/measure-bounce.mjs): the page never calls it. */
+let tune = CONFIG.BOUNCE_TUNES[CONFIG.BOUNCE_TUNE] || CONFIG.BOUNCE_TUNES.off;
+/** Switch the candidate by name (or a {growth, rally, rallyStep} row); an unknown name is today's game. */
+export function setBounceTune(t) {
+  tune = typeof t === 'string' ? CONFIG.BOUNCE_TUNES[t] || CONFIG.BOUNCE_TUNES.off : Object.freeze({ ...CONFIG.BOUNCE_TUNES.off, ...t });
+  return tune;
+}
+export const bounceTune = () => tune;
+/** What the passive share of every copy's wall hit is multiplied by when n copies are owned: (1 + growth) ** (n - 1).
+ *  1 with growth off. */
+export const copyGrowth = (n, t = tune) => (t.growth > 0 && n > 1 ? (1 + t.growth) ** (n - 1) : 1);
+/** The highest rally multi a copy can carry with n copies owned: 1 + rally * n. 1 with the rally off. */
+export const rallyCap = (n, t = tune) => (t.rally > 0 && n > 0 ? 1 + t.rally * n : 1);
+/** One copy's rally after one wall hit: present (the player pressed in the last RALLY_PRESENT_S) climbs rallyStep, a
+ *  corner jumps to the cap, an absent player falls rallyStep. Always within [1, cap]. Pure: the page keeps m per copy. */
+export function rallyStep(m, { n, present = false, corner = false } = {}, t = tune) {
+  const cap = rallyCap(n, t), cur = Number.isFinite(m) ? Math.min(cap, Math.max(1, m)) : 1;
+  if (cap <= 1) return 1;
+  if (!present) return Math.max(1, cur - t.rallyStep);
+  return corner ? cap : Math.min(cap, cur + t.rallyStep);
+}
+
+/** Everything that decides income right now. walls = hits per second per bouncing button. bounce is what one copy's
+ *  wall hit pays a present player: with a rally candidate on, at its full rally (rallyCap); `rally` is that cap. */
 export function rates(s, mods = null, now = s.clock) {
   const mood = moodOf(s);
   let bounceShare = CONFIG.BOUNCE_PASSIVE_SHARE, tapShare = CONFIG.ROUND_TAP_PASSIVE_SHARE, passiveBonus = 0;
@@ -153,11 +178,16 @@ export function rates(s, mods = null, now = s.clock) {
   const wallBuff = timed ? fold('wall', 1, s, timed, now) : 1;
   /* The late trunk shows multiply every income path after everything else (sim/journey-effects.js trunkBoost). */
   const boost = trunkBoost(s);
+  const copies = count(s, 'stray'), rally = rallyCap(copies);
   return {
     fps: (fps + passiveBonus * fpsBuff) * boost, click: click * boost, wall: wall * boost,
     manualClick: (click + (click > 0 && has(s, 'rounded') ? s.base.fps * tapShare * clickBuff : 0)) * boost,
-    bounce: (wall + (wall > 0 && has(s, 'stray') ? s.base.fps * bounceShare * wallBuff : 0)) * boost,
+    /* The candidates scale only the share of per-second pay a hit carries, the part that keeps pace with income: the
+     * flat wall pay is what matters early and stays as it is (measured: scaling the whole hit made early copies 38% of
+     * income and the greedy route bought all twelve by minute 7). */
+    bounce: (wall + (wall > 0 && has(s, 'stray') ? s.base.fps * bounceShare * wallBuff * copyGrowth(copies) * rally : 0)) * boost,
     walls: Math.max(0, fold('walls', CONFIG.WALLS_PER_STRAY * (mood?.walls || 1), s, mods, now)),
+    rally,
   };
 }
 
@@ -175,7 +205,7 @@ export const ridersFor = (s, id) => (s[RULES] ? keptIds(ridersOf(id), s[RULES]) 
 
 /** The scale comes first, so a mood or an unlock that sets a price has the last word. */
 function unitPrice(s, it, mods, now) {
-  let v = it.cost * CONFIG.PRICE_SCALE;
+  let v = it.cost * CONFIG.PRICE_SCALE * (tune.price || 1);   // a candidate's own retune of the catalog prices
   if (it.grow) v *= Math.pow(it.grow.ratio, count(s, it.id));
   return adjustPrice(s, it, v, mods, now);
 }
@@ -397,11 +427,20 @@ export function tap(s, mods = null, now = s.clock, auto = false, mult = 1) {
   return earn(s, (auto ? rate.click : rate.manualClick) * s.pace * bell, 'tap');
 }
 
-export function wallHit(s, mods = null, now = s.clock, owner = 'stray', corner = false) {
+/** What one copy's wall hit pays at rally multi m (held within [1, rate.rally]): the flat wall pay plus the share part
+ *  at m of its full rally. rate.bounce is the same at m = rally. With the rally off it is rate.bounce. */
+export function hitAt(rate, m = 1) {
+  if (!(rate.rally > 1)) return rate.bounce;
+  const k = Math.min(rate.rally, Math.max(1, Number.isFinite(m) ? m : 1));
+  return rate.wall + (rate.bounce - rate.wall) * k / rate.rally;
+}
+
+/** multi: the hitting copy's rally (rallyStep); with the rally off it changes nothing. */
+export function wallHit(s, mods = null, now = s.clock, owner = 'stray', corner = false, multi = 1) {
   s.walls += 1;
   const rate = rates(s, mods, now);
   const jackpot = corner && owner === 'stray' && rate.wall > 0 && s.store.journey?.specs?.spec_rebounds === 'corner' ? s.base.fps * .2 : 0;
-  return earn(s, ((owner === 'stray' ? rate.bounce : rate.wall) + jackpot) * s.pace, 'wall');
+  return earn(s, ((owner === 'stray' ? hitAt(rate, multi) : rate.wall) + jackpot) * s.pace, 'wall');
 }
 
 /** Advance the game clock and pay the per-second income. */

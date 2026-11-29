@@ -34,6 +34,23 @@ export const CONFIG = Object.freeze({
   AWAY_NOTICE_MS: 10000,
   /** The route test's greedy player stops stacking strays once one takes longer than this to pay back. */
   STRAY_PAYBACK_S: 45,
+  /** Bouncing Button candidates (handoff-1129/tc-phone-cockpit/BOUNCE-BRIEF.md, measured in bounce/NOTES.md, nothing
+   *  decided). BOUNCE_TUNE names the row of BOUNCE_TUNES the game plays; 'off' is today's game to the last digit.
+   *  Each scales only the share of per-second pay a wall hit carries (BOUNCE_PASSIVE_SHARE plus the Journey ranks),
+   *  never the flat wall pay:
+   *    growth: that share is multiplied by (1 + growth) ** (copies - 1), for everyone, idle included;
+   *    rally: each copy carries a rally multi from x1 up to 1 + rally * copies, climbing rallyStep a wall hit while the
+   *           player pressed in the last RALLY_PRESENT_S, jumping to its cap on a corner, falling rallyStep a hit once
+   *           the player is gone. The number a hit pops is the number it pays (sim/economy.js hitAt, wallHit `multi`);
+   *    price: the candidate's own retune of every catalog price (CONFIG.PRICE_SCALE stays), 1 = none. */
+  BOUNCE_TUNE: 'off',
+  BOUNCE_TUNES: Object.freeze({
+    off: Object.freeze({ growth: 0, rally: 0, rallyStep: 0, price: 1 }),
+    gentle: Object.freeze({ growth: 0.06, rally: 0, rallyStep: 0, price: 1 }),
+    rally: Object.freeze({ growth: 0, rally: 0.25, rallyStep: 0.25, price: 1.07 }),
+    bold: Object.freeze({ growth: 0.15, rally: 0.25, rallyStep: 0.25, price: 1.4 }),
+  }),
+  RALLY_PRESENT_S: 3,
 
   /** Where pictures come from until the player chooses: online, own or none (ui/pictures.js). */
   PICTURES_DEFAULT: 'none',
