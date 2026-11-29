@@ -2708,6 +2708,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 RaiseActivity();
                 PlayPatSfx();
                 var now = PatClock.GetUtcNow().UtcDateTime;
+                NoteAlivePoke(AliveUtcNow());
                 var step = _patPokes.Note(now);
                 if (step == EmiPokeStep.Glee)
                 {
