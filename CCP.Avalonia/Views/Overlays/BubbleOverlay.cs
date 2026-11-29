@@ -1145,7 +1145,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             TickBoundPairs();
             if (Field.HoldChaos) return;
             StepRabbitTrails();
-            StepSweeperSweeps();
             foreach (var b in Field.Bubbles)
             {
                 if (b.Spec is not { IsEscort: true } || b.Popping || b.OrbitFrames == 0 || b.OrbitFrames % 7 != 0 || b.OrbitTarget is not { Popping: false } live) continue;
@@ -1155,25 +1154,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var p = new Point(a.X + (z.X - a.X) * t, a.Y + (z.Y - a.Y) * t);
                 if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.TrailDot(p, 0.35);
                 else ChaosFieldFxOverlay.TrailDot(p, 0.35);
-            }
-        }
-
-        // WPF BubbleService.cs:1952-1967, :4083: GG sweepers are born spanked and mow plain/live bubbles they cross.
-        private static void StepSweeperSweeps()
-        {
-            if (Field.FreezeChaos || _chaosPopped == null) return;
-            foreach (var darter in Field.Bubbles.ToArray())
-            {
-                if (darter.Popping || darter.Spec is not { IsDarter: true, IsSweeper: true } || !Field.Bubbles.Contains(darter)) continue;
-                var reach = new Rect(darter.X, darter.Y, darter.Size, darter.Size);
-                foreach (var b in Field.Bubbles.ToArray())
-                {
-                    if (b.Popping || b.AmbientTrigger || b.Spec == null || ReferenceEquals(b, darter)) continue;
-                    if (b.Spec.IsDarter || b.Spec.IsFreeze) continue;
-                    if (!reach.Intersects(new Rect(b.X, b.Y, b.Size, b.Size))) continue;
-                    PopChaos(b);
-                    if (_chaosPopped == null) return;   // a pop callback ended the run
-                }
             }
         }
 

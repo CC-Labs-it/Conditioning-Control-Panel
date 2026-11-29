@@ -116,7 +116,7 @@ public sealed class ChaosDarterQuickAndGgTests
     });
 
     [Fact]
-    public void Gg_make_more_gg_spawns_three_uncatchable_sweepers_with_amber_trail_that_mow_and_clear_on_panic() => Run((s, _, _) =>
+    public void Gg_make_more_gg_spawns_three_uncatchable_sweepers_with_amber_trail_that_clear_on_panic() => Run((s, _, _) =>
     {
         s.GgRabbitChance = 1.0;
         s.RabbitTrailSec = 0;   // sweepers still emit amber trails without Tail-Plug
@@ -153,22 +153,6 @@ public sealed class ChaosDarterQuickAndGgTests
         var prims = new List<FieldFxPrim>();
         ChaosFieldFxOverlay.Active!.Model.Frame(ChaosFieldFxOverlay.NowMs(), prims);
         Assert.Contains(prims, p => p.Kind == FieldFxKind.TrailDot && p.Warm);
-
-        // A sweeper's body mows overlapping treats and snaps overlapping live bubbles, sparing freeze/tease.
-        var mover = sweepers[0];
-        var moverPx = BubbleOverlay.CenterPx(mover);
-        s.GgRabbitChance = 0;   // don't cascade during mowing assertion
-        var nearbyTreat = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "flash", Payload = new FlashPayload(), SizePx = 120, SpawnAtPxX = moverPx.X, SpawnAtPxY = moverPx.Y });
-        var nearbyLive = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "pink", IsLive = true, FuseMs = 5000, SizePx = 120, SpawnAtPxX = moverPx.X, SpawnAtPxY = moverPx.Y });
-        var nearbyFreeze = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "freeze", IsFreeze = true, SizePx = 120, SpawnAtPxX = moverPx.X, SpawnAtPxY = moverPx.Y });
-        var nearbyTease = BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildTease(0.5));
-        nearbyTease.X = mover.X; nearbyTease.Y = mover.Y;
-
-        BubbleOverlay.StepChaosField();
-        Assert.True(nearbyTreat.Popping);
-        Assert.True(nearbyLive.Popping);
-        Assert.False(nearbyFreeze.Popping);
-        Assert.False(nearbyTease.Popping);
 
         // Wave-boundary ClearChaos removes sweepers and their trail dictionaries.
         BubbleOverlay.ClearChaos();
