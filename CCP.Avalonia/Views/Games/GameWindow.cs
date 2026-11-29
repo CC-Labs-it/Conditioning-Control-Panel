@@ -167,14 +167,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 catch (Exception ex) { Diag.Swallowed(ex); }
             }
             if (spec.Id == FypId) OpenFypVisit();
-            // The game still opens; the user hears once that page storage will not carry over.
-            if (Server() is { OriginNoticeShown: false } origin && (origin.PortUnsaved || origin.SavedPortTaken))
-            {
-                origin.OriginNoticeShown = true;
-                PageOriginNotice(Loc.Get(spec.TitleKey), Loc.Get(origin.PortUnsaved ? "page_origin_unsaved" : "page_origin_moved"));
-            }
             try
             {
+                // The game still opens; the user hears once that page storage will not carry over.
+                if (Server() is { OriginNoticeShown: false } origin && (origin.PortUnsaved || origin.SavedPortTaken))
+                {
+                    origin.OriginNoticeShown = true;
+                    PageOriginNotice(Loc.Get(spec.TitleKey), Loc.Get(origin.PortUnsaved ? "page_origin_unsaved" : "page_origin_moved"));
+                }
                 var window = new GameWindow(spec);
                 if (spec.Id == GlassroadId && UseLinuxRaceCard())
                 {
