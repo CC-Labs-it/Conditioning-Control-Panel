@@ -1028,6 +1028,38 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
+    public void RaceDoors_UnwritablePortFile_OpenWithOneUnsavedNotice() => RunGlassroad((_, _, _) =>
+    {
+        var dir = Directory.CreateTempSubdirectory("race-origin-").FullName;
+        var notADirectory = Path.Combine(dir, "not-a-directory");
+        File.WriteAllText(notADirectory, "x");
+        var (oldServer, oldNotice, oldOwns) = (GameWindow.Server, GameWindow.PageOriginNotice, RacingAccess.IsGrantedProvider);
+        GameWindow? race = null;
+        try
+        {
+            using var unsaved = new WebAssetServer(dir, Path.Combine(notADirectory, "port"));
+            Assert.True(unsaved.PortUnsaved);
+            GameWindow.Server = () => unsaved;
+            var notices = new List<string>();
+            GameWindow.PageOriginNotice = (_, message) => notices.Add(message);
+            RacingAccess.IsGrantedProvider = id => id == "rt.original.03";
+            race = GameWindow.Launch("raceclassic");
+            Assert.NotNull(race);   // never blocked by the lost port file
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("page_origin_unsaved"), Assert.Single(notices));
+            race!.Close();
+            race = GameWindow.Launch("raceclassic");
+            Assert.NotNull(race);
+            Assert.Single(notices);
+        }
+        finally
+        {
+            race?.Close();
+            (GameWindow.Server, GameWindow.PageOriginNotice, RacingAccess.IsGrantedProvider) = (oldServer, oldNotice, oldOwns);
+            Directory.Delete(dir, true);
+        }
+    });
+
+    [Fact]
     public void ClassicDoor_OpensThe2DHostAndLauncherTile() => RunRace("rt.original.03", (launcher, _, _) =>
     {
         launcher.BuildTiles();

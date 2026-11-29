@@ -65,6 +65,7 @@
   "deeper_open_editor_failed_fmt": "No se pudo abrir el editor Deeper:\n\n{0}: {1}",
   "webcam_unnamed_device": "(dispositivo sin nombre)",
   "page_origin_moved": "Otra aplicación ocupó la dirección local guardada de CCP, así que CCP pasó a una nueva. El progreso guardado en las páginas de juego puede empezar de cero.",
+  "page_origin_unsaved": "CCP no pudo guardar su dirección local, así que el progreso guardado en las páginas de juego no se conservará en el próximo inicio.",
   "rt_engine_intro": "Racing Thoughts necesita su motor de carreras. 124 MB una vez.",
   "rt_engine_download": "Descargar",
   "rt_engine_cancel": "Cancelar",

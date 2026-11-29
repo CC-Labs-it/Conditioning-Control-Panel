@@ -88,6 +88,7 @@ public class WebAssetServerPortTests
             File.WriteAllText(file, "x");
             using var server = new WebAssetServer(dir, Path.Combine(file, "port"));
             Assert.False(server.HasStableOrigin);
+            Assert.True(server.PortUnsaved);
         }
         finally { Directory.Delete(dir, true); }
     }

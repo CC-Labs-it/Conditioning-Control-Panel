@@ -65,6 +65,7 @@
   "deeper_open_editor_failed_fmt": "Deeper エディターを開けませんでした:\n\n{0}: {1}",
   "webcam_unnamed_device": "（名前のないデバイス）",
   "page_origin_moved": "別のアプリが CCP の保存済みローカルアドレスを使用しているため、CCP は新しいアドレスに移りました。ゲームページ内に保存された進行状況は最初からになる場合があります。",
+  "page_origin_unsaved": "CCP はローカルアドレスを保存できなかったため、ゲームページ内に保存された進行状況は次回の起動に引き継がれません。",
   "rt_engine_intro": "Racing Thoughtsにはレースエンジンが必要です。初回のみ124 MB。",
   "rt_engine_download": "ダウンロード",
   "rt_engine_cancel": "キャンセル",

@@ -90,6 +90,9 @@ public sealed class WebAssetServer : IDisposable
     /// <summary>The saved port stayed taken through the retries, so this run saved a new port as the origin.</summary>
     internal bool SavedPortTaken { get; }
 
+    /// <summary>The port file could not be written, so the next start gets a new origin.</summary>
+    internal bool PortUnsaved { get; }
+
     /// <summary>Set once the user has been told that page storage moved with the origin.</summary>
     internal bool OriginNoticeShown { get; set; }
 
@@ -132,8 +135,8 @@ public sealed class WebAssetServer : IDisposable
                 File.WriteAllText(portFile, Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 HasStableOrigin = true;
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (IOException) { PortUnsaved = true; }
+            catch (UnauthorizedAccessException) { PortUnsaved = true; }
         }
         RelayPort = Bind(ref _relayListener);
         _ = Task.Run(() => Loop(_listener, relay: false));
