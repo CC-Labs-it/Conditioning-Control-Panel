@@ -105,7 +105,8 @@
       w.ResizeObserver = Counted;
     }
     // the zoom accessor sits on a different prototype per engine (WebKit: CSSStyleProperties); find it on the chain
-    var P = d.documentElement && d.documentElement.style ? Object.getPrototypeOf(d.documentElement.style) : null, zd = null;
+    var P = d.documentElement && d.documentElement.style ? Object.getPrototypeOf(d.documentElement.style)
+      : (w.CSSStyleProperties || w.CSSStyleDeclaration || {}).prototype || null, zd = null;
     while (P && !(zd = Object.getOwnPropertyDescriptor(P, 'zoom'))) P = Object.getPrototypeOf(P);
     if (zd && zd.set && zd.configurable) {
       Object.defineProperty(P, 'zoom', { configurable: true, enumerable: zd.enumerable, get: zd.get,
