@@ -162,6 +162,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const list = new Set();
   const queue = createOpenQueue();
   let dock = null;          // the dock's hooks: { paint(s), save(s), hide(s, on), markNew(s), locked() }
+  let cardBig = false;      // a big pile card shows where an opened toy would stand: no toy opens meanwhile
   let openS = null;         // the toy opened on the glass or the skill toy grown (one at a time)
   const idOf = (s) => s.serial;
   const byId = (id) => [...list].find((s) => idOf(s) === id) || null;
@@ -471,7 +472,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       }
       s.chip?.classList.toggle('ck-ready', st === 'docked' && ready);
     }
-    const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS; } });
+    const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS && !cardBig; } });
     if (closed) { const s = byId(closed); if (s) fold(s); }
     if (opened) { const s = byId(opened); if (s && !openS) openToy(s); else queue.close(opened, t); }
     if (t - lastSlow >= 1000) { lastSlow = t; slow(); }
@@ -605,7 +606,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     get openRoot() { return openS?.root || null; },
     /** The popup spot for the pile (ui/pile.js), and where an item of w x h sits in it. */
     popupRect: () => lay.rects.pop,
-    popupPlace: (w, h) => popupPlace(lay.rects.pop, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }),
+    /** One overlay at a time: a card that fits the spot at 0.75 or more shows there; a bigger one (the quiz, a fork card)
+     *  shows whole and centred where an opened toy would stand, and no toy opens while it is up. */
+    popupPlace: (w, h) => {
+      const spot = lay.rects.pop, k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
+      if (k >= 0.75) { cardBig = false; return popupPlace(spot, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }); }
+      cardBig = true;
+      const top = lay.rects.ban2.y + 14, bottom = lay.rects.main.y - 14;
+      const kk = Math.min(1, (win.innerWidth - 32) / Math.max(1, w), (bottom - top) / Math.max(1, h));
+      return { k: kk, x: Math.round((win.innerWidth - w * kk) / 2), y: Math.round(top + Math.max(0, (bottom - top - h * kk) / 2)), big: true };
+    },
+    /** The pile cleared its card (or showed a small one): toys may open again. */
+    popupGone: () => { cardBig = false; },
     /** EMI sits small at the popup spot's lower left corner. */
     emiAt: () => ({ x: lay.rects.pop.x - 6, y: lay.rects.pop.y + lay.rects.pop.h - 40 }),
     mountOptions,

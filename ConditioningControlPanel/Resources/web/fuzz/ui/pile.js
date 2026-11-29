@@ -107,7 +107,7 @@ html[data-phone-shell] .xe { transform: translate(var(--pile-emi-x, 4px), var(--
  *  bench read. The cockpit (ui/cockpit.js, 2026-11-29) passes: fit(w, h) = where an item of that size sits ({ k, x, y }),
  *  so a card stays readable in its small popup spot; emi() = where EMI stands; skip = sources it places itself (the two
  *  banner spots). Without them the pile behaves as before. */
-export function startPile({ doc, win = doc.defaultView, slot, now = () => win.performance.now(), scanMs = 250, fit = null, emi = null, skip = [] }) {
+export function startPile({ doc, win = doc.defaultView, slot, now = () => win.performance.now(), scanMs = 250, fit = null, emi = null, skip = [], hold = null, gone = null }) {
   if (!doc.getElementById('ps-pile-css')) { const st = doc.createElement('style'); st.id = 'ps-pile-css'; st.textContent = PILE_CSS; doc.head.appendChild(st); }
   const root = doc.documentElement;
   const frame = doc.createElement('div'); frame.id = 'ps-pile'; frame.setAttribute('aria-hidden', 'true');
@@ -175,7 +175,8 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
       if (on && !pile.has(it)) pile.add(it);
       else if (!on && pile.has(it)) { pile.drop(it, t); el.setAttribute(PILE_WAIT, ''); unplace(el); if (placed === it) placed = null; }
     }
-    const { opened, closed } = pile.step(t, ready);
+    // hold: the cockpit has a toy open on the glass, so nothing new opens until it folds (one overlay at a time)
+    const { opened, closed } = hold?.() ? { opened: null, closed: null } : pile.step(t, ready);
     if (closed) { closed.el.setAttribute(PILE_WAIT, ''); unplace(closed.el); if (placed === closed) placed = null; }
     if (opened) { stats.opened++; place(opened); }
     else if (placed && t - placedAt > 1000) place(placed);   // its size may have changed (a quiz grew a line)
@@ -184,6 +185,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     stats.peak = Math.max(stats.peak, n);
     more.hidden = !n; more.textContent = n ? `+${n}` : '';
     k1.hidden = n < 2; k2.hidden = n < 1;
+    if (!placed) gone?.();
   }
   /* A new surface never shows for a frame before the pile hides it. */
   const mo = new win.MutationObserver((ms) => {
