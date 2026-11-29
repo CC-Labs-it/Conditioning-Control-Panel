@@ -102,6 +102,12 @@ export const BUDGET_DEFAULTS = Object.freeze({
   turnS: 20,          // seconds each ambient effect plays before the next one takes its turn
   seatMs: 1000,       // how often the seats are handed out again
   glassBlur: 10,      // the phone cockpit's glass window: backdrop blur in px behind an opened toy (0 = no blur, a plain tint)
+  /* Switches to split a dead tab on the phone (crash lane, 2026-11-29); the bench presets set them. */
+  ckGlass: 1,         // 0: an opened or grown toy stands with no glass window and no dim behind it (its X stays)
+  ckAutoOpen: 1,      // 0: nothing opens by itself; a ready tag waits for a tap, whatever Heads Up says
+  ckFitOnce: 0,       // 1: the dock's zoom on an object is written once per fit and then held
+  ckTweens: 1,        // 0: the cockpit's tweens (round three) are instant changes
+  toyDpr: 2,          // device scale cap for the backing store of a canvas drawn inside an opened or grown toy
 });
 
 const tune = heatTune();

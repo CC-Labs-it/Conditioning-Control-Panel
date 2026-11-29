@@ -30,6 +30,15 @@ export const WALLS = Object.freeze([
   Object.freeze({ id: 'w32', label: 'Wall 32 tiles, 12 moving, 2 clips', qs: { 'heat-wallTiles': 32, 'heat-wallKenBurns': 12, 'heat-wallMovers': 2 } }),
 ]);
 
+/** Run R split for a dead tab: each turns one piece of the cockpit off (ui/perf.js heat-ck*). Dev labels. */
+export const CRASH_SPLITS = Object.freeze([
+  Object.freeze({ id: 'Rg', label: 'cockpit with the glass off (an opened toy stands with no glass and no dim)', qs: { 'heat-ckGlass': 0 } }),
+  Object.freeze({ id: 'Ra', label: 'nothing opens by itself (a ready tag waits for a tap)', qs: { 'heat-ckAutoOpen': 0 } }),
+  Object.freeze({ id: 'Rf', label: 'toy fit held after its first pass', qs: { 'heat-ckFitOnce': 1 } }),
+  Object.freeze({ id: 'Rt', label: 'round three tweens off', qs: { 'heat-ckTweens': 0 } }),
+  Object.freeze({ id: 'Rz', label: 'all four off at once', qs: { 'heat-ckGlass': 0, 'heat-ckAutoOpen': 0, 'heat-ckFitOnce': 1, 'heat-ckTweens': 0 } }),
+]);
+
 /** Every run: what the host sends (edition) and what goes on the game's address (qs). seconds = the measured window.
  *  The phone shell (ui/perf.js PHONE_SHELL, 2026-11-29) turns itself on on a phone, so the older runs say
  *  phone-shell=0 to keep measuring what they measured before; the two shell runs come first. */
@@ -38,6 +47,9 @@ export const RUNS = Object.freeze([
   /* The real late run (step 2): what the game's own planner (sim/journey.js buildPlan) has a small run own at its end,
    * bought row by row on the run's own Journey shop. Judge clutter here; the all-granted runs S and Ss are the worst case. */
   { id: 'R', label: "Real late run (the planner's small run at its end), phone cockpit (2 min)", edition: 'small', qs: { 'phone-shell': 1 }, seconds: 120, real: true },
+  /* Run R with one cockpit piece switched off each (crash lane, 2026-11-29): when a tab dies on R and lives on one of
+   * these, that piece is the one to look at. ui/perf.js holds the numbers. */
+  ...CRASH_SPLITS.map((x) => ({ id: x.id, label: 'Run R, ' + x.label + ' (2 min)', edition: 'small', qs: { 'phone-shell': 1, ...x.qs }, seconds: 120, real: true })),
   { id: 'Rs', label: 'Play 10 min on run R (phone cockpit, measured)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 600, soak: true, real: true },
   { id: 'S', label: 'Small, late, everything granted (worst case), phone cockpit (2 min)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 120 },
   { id: 'Ss', label: 'Soak 10 min of run S (everything granted, phone cockpit)', edition: 'small', qs: { 'phone-shell': 1 }, seconds: 600, soak: true },

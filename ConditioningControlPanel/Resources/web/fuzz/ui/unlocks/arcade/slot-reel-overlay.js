@@ -5,6 +5,8 @@
 // working) and is hidden while the reels spin. Gentle and reduced motion get a still.
 // Only display: nothing here reads pixels back, so a tainted canvas is fine.
 
+import { BUDGET } from '../../perf.js';
+
 const CSS = `
 .mini-slot-reel-pics{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .mini-slot-reel-pic{position:absolute;overflow:hidden;border-radius:3px;opacity:0;transition:opacity .18s ease-out;background:#140f1c}
@@ -51,7 +53,8 @@ export function createReelOverlay(ctx, root, before) {
     const still = art.kind !== 'clip' || calm;
     if (still && win.drawnAt > -Infinity) return;
     if (!still && now - win.drawnAt < CLIP_FRAME_MS) return;
-    const dpr = Math.min(2, doc.defaultView?.devicePixelRatio || 1);
+    // the phone's cap for a canvas inside an opened toy (ui/perf.js toyDpr, heat-toyDpr; 2 there by default, as before)
+    const dpr = Math.min(BUDGET.toyDpr || 2, doc.defaultView?.devicePixelRatio || 1);
     const cw = Math.max(1, Math.round(win.w * dpr)), ch = Math.max(1, Math.round(win.h * dpr));
     if (win.face.width !== cw || win.face.height !== ch) { win.face.width = cw; win.face.height = ch; }
     const g = win.face.getContext('2d');

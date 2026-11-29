@@ -61,6 +61,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   /* The phone cockpit (ui/cockpit.js, handoff-1129/tc-phone-cockpit): the game's objects stand on the page in slots, a
      strip of pills holds the rest, timed toys fold to tags. Heads Up and its mode are kept with the phone layouts. */
   cockpit = PHONE_SHELL ? createCockpit({ doc, win, shell, blur: BUDGET.glassBlur,
+    glass: !!BUDGET.ckGlass, autoOpen: !!BUDGET.ckAutoOpen, fitOnce: !!BUDGET.ckFitOnce, tweens: !!BUDGET.ckTweens,
     prefs: { read: () => layouts.get('cockpit:prefs'), write(v) { layouts.set('cockpit:prefs', v); engine?.save(); } } }) : null;
   const el = {
     world: $('world'), page: $('page'), stage: $('stage'), counter: $('counter'), count: $('count'), cur: $('cur'), btn: $('btn'),
