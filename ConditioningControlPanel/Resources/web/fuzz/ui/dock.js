@@ -13,6 +13,9 @@ export const HOLD_SLOP = 8;
  * a press-and-settle (owner 2026-11-09: "feels about 1 s", the hold kept restarting), so touch gets 14 px. */
 export const TOUCH_HOLD_SLOP = 14;
 export const holdSlop = touch => touch ? TOUCH_HOLD_SLOP : HOLD_SLOP;
+/** Round seven (owner 2026-11-29): on the phone cockpit a passive thing (a picture, a screen, the radio) moves on a plain
+ *  drag, no hold: a finger that travels this far starts it at once; a finger that lifts without moving is still a tap. */
+export const FREE_DRAG_SLOP = 8;
 /** The layout lock and the extent outline are owner 2026-11-09 asks: a lock beside the speaker, a dashed outline of the
  *  whole object (toys that hang below their box included) while the resize corner is hovered. */
 export const LOCK_COPY = Object.freeze({ lock: 'Lock layout', unlock: 'Unlock layout',
@@ -484,10 +487,12 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     if (paused()) { cancel(s); return; }
     const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
     if (!d.held) {
-      if (Math.hypot(dx, dy) <= holdSlop(d.touch)) return;
+      // round seven: a passive thing on the phone cockpit needs no hold (never from a scrolling list inside it)
+      const free = d.touch && !!cockpit?.freeDrag?.(s) && !scrollContainer(d.from, s.root);
+      if (Math.hypot(dx, dy) <= (free ? FREE_DRAG_SLOP : holdSlop(d.touch))) return;
       // Touch needs the hold to distinguish moving an object from scrolling.
       // A mouse drag already expresses that intent and must not be cancelled.
-      if (d.touch) {
+      if (d.touch && !free) {
         // A swipe that starts in a scrolling list is a scroll. Anywhere else on the casing it was a try at moving it.
         const missed = !scrollContainer(d.from, s.root);
         const after = Math.round((win.performance?.now?.() ?? Date.now()) - d.at);

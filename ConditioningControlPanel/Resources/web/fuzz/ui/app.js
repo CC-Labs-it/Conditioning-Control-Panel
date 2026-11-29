@@ -15,7 +15,7 @@ import { createCards } from './cards.js';
 import { openRunRecap } from './recap/recap.js';
 import { bindCursorShop } from './cursor-shop.js';
 import { createShop, shopDoor } from './shop.js';
-import { startUps } from './phone-ups.js';
+import { startUps, upCount, upsHeld } from './phone-ups.js';
 import { bindAudioControls } from './audio-controls.js';
 import { iconFor, stopIconMotion } from './icons.js';
 import { openFork } from './fork.js';
@@ -655,7 +655,8 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       ui.stage = stage = createStage({ doc, engine, gentle, reduced });
       shop = createShop({ doc, engine, onPress: press, onReady: (row) => purchaseFeel.ready(row) });
       /* the phone cockpit's power-up strip under the counter: copies of the shop's own tiles, a tap through its door */
-      if (cockpit) ui.ups = startUps({ doc, win, door: () => shopDoor, rect: () => cockpit.layout?.rects?.ups });
+      if (cockpit) ui.ups = startUps({ doc, win, door: () => shopDoor, rect: () => cockpit.layout?.rects?.ups, count: (key) => upCount(BY_ID[key], engine.run),
+        store: { epoch: () => engine.run, read: () => upsHeld(layouts.get('cockpit:ups'), engine.run), write(v) { layouts.set('cockpit:ups', { ...v, seed: engine.run?.seed ?? null, buys: engine.run?.buys ?? 0 }); engine?.save(); } } });
       /* EMI Takeover (owner 2026-11-09): HIVE MIND is the one row EMI may buy herself when the player waited too long
        * (ui/unlocks/themes-b/emi-swarm.js). Free for the player, no terms card; nothing else can be bought this way. */
       doc.addEventListener('fuzz:emi-buys-hive', () => {

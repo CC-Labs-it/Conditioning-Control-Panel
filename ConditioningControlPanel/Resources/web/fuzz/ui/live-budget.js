@@ -31,7 +31,7 @@ export const seatFree = (el) => !!el?.hasAttribute?.(SEAT_FREE);
  * either. Only a canvas whose 2D context this module saw being made is frozen that way; a WebGL canvas or one of unknown
  * kind is hidden as before, since nothing here can stop its painter. Canvases anywhere else keep today's behaviour. */
 export const SEAT_HOLD = 'data-seat-hold';
-export const WHOLE_STATES = Object.freeze(['prop', 'small', 'open', 'grown', 'big']);
+export const WHOLE_STATES = Object.freeze(['prop', 'small', 'open', 'grown', 'big', 'free']);
 export const EXPANDED_STATES = Object.freeze(['open', 'grown', 'big']);
 /** The cockpit state of the dock object a surface belongs to ('' when it is not in one). */
 export const phoneStateOf = (el) => el?.closest?.('.dk[data-phone-state]')?.dataset?.phoneState || '';
