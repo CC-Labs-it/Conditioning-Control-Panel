@@ -1,9 +1,23 @@
 // The game owns movement, scaling, audio routing and the lifetime of this object.
 import { mountVolumeSlider } from './volume-slider.js';
+import { phoneTag, phoneToyCss } from './phone-toy.js';  // phone cockpit
+/* Phone cockpit (handoff-1129/tc-phone-cockpit, owner: "make its waveform bigger with play/pause and skip clearly visible on
+ * it, the animation below unchanged"): the pill fills the width, play/pause and skip sit on a tall waveform, the desk art
+ * under it is untouched. Back stays on the opened radio. */
+const PHONE_CSS = `
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill{width:100%;padding:.3em .55em .35em;border-radius:1.1em;font-size:clamp(11px,7.6cqw,22px)}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-display{margin:0 .2em;font-size:.82em}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-controls{gap:.25em}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill button{width:2.3em;height:2.3em}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-wave{height:2.3em;margin-left:.3em}
+body.phone-cockpit .dk[data-phone-state=prop] .fm-object .fm-prev,body.phone-cockpit .dk[data-phone-state=prop] .fm-object .vs-row{display:none}
+`;
 const assets = new URL('../../assets/lofi/', import.meta.url);
 
 export function mountLofi(ctx) {
-  const host = ctx.dock({ title: 'Lo-fi Radio', width: 292, reserveHeight: 274 });
+  // Phone cockpit: alive, always on screen as the whole prop while it holds a place.
+  const host = ctx.dock({ title: 'Lo-fi Radio', width: 292, reserveHeight: 274, phone: { kind: 'alive', aspect: 292 / 280, minW: 110 } });
+  ctx.css(PHONE_CSS); phoneToyCss(ctx);
   const doc = host.ownerDocument;
   if (!doc.querySelector('link[data-lofi-css]')) {
     const css = doc.createElement('link');
@@ -28,13 +42,14 @@ export function mountLofi(ctx) {
       },
     });
     /* Owner 2026-11-08: a quiet volume line under the controls, the same level as the HUD mixer's Lo-fi Radio row. */
+    for (const b of host.querySelectorAll('.fm-toggle, .fm-next, .fm-prev')) b.classList.add('ph-hit');
     const pill = host.querySelector('.fm-pill');
     if (pill) mountVolumeSlider(ctx, pill, { label: 'Radio volume', ink: 'var(--fm-ink)', ring: '#fffaf0' });
   }).catch(() => {
     if (!removed) ctx.toast('Lo-fi Radio could not load.');
   });
   ctx.frame((_dt, now) => {
-    if (host.dock?.visible ?? host.getClientRects().length > 0) player?.tick(now, ctx.gentle || ctx.reduced);
+    if ((host.dock?.visible ?? host.getClientRects().length > 0) && !phoneTag(host)) player?.tick(now, ctx.gentle || ctx.reduced);
   });
   return { off() { removed = true; player?.destroy(); } };
 }

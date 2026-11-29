@@ -66,7 +66,7 @@ const FIRST_MS = 26000, EVERY_MS = 48000, EVERY_JITTER = 18000, GIVE_UP_MS = 300
 function createQuiz(ctx) {
   ctx.css(CSS);
   const emi = getEmi(ctx);
-  const spot = ctx.dock({ anchor:emi, order:-1, min:false, title:C.title, icon:ctx.item.emoji, width:284 });
+  const spot = ctx.dock({ anchor:emi, order:-1, min:false, title:C.title, icon:ctx.item.emoji, width:284, phone: { kind: 'passive', aspect: 284 / 190, minW: 136 } });   // phone cockpit: the popup spot owns it, never one of the six
   spot.dock.root.classList.add('xq-dock');
   const shell = ctx.el('div', '', null, spot); shell.className = 'xq-shell'; shell.dataset.dockSurface = '';
   const mascot = createQuizReactions(ctx, emi);

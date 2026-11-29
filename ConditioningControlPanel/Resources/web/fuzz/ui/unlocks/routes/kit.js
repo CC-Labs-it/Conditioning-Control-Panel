@@ -82,7 +82,7 @@ const prune = () => { for (const s of ['left', 'right']) stacks[s] = stacks[s].f
 function layout(ctx) {
   prune();
   for (const side of ['left', 'right']) for (const p of stacks[side]) {
-    p.slot ||= p.ctx.dock({ edge: side, width: 220 });
+    p.slot ||= p.ctx.dock({ edge: side, width: 220, phone: p.phone });   // phone cockpit: route furniture the player works
     if (p.el.parentElement !== p.slot) p.slot.appendChild(p.el);
     p.el.style.cssText = `${p.css};position:relative;left:auto;right:auto;top:auto;width:100%;height:${p.height}px;`;
     p.place?.({ w: p.slot.clientWidth || 220, h: p.height, rail: true });
@@ -102,12 +102,12 @@ export function freeSpot(ctx, pad = 60) {
 }
 
 /** A box for one piece of a route's furniture. side 'left', 'right' or empty for the emptier one. place(size) hears each layout. */
-export function panel(ctx, { side = '', height = 170, css = '', place = null } = {}) {
+export function panel(ctx, { side = '', height = 170, css = '', place = null, phone = null } = {}) {
   prune();
   const s = side || (stacks.left.length <= stacks.right.length ? 'left' : 'right');
   const el = ctx.el('div', css);
   baseCss(ctx);
-  stacks[s].push({ el, side: s, height, css, place, ctx });
+  stacks[s].push({ el, side: s, height, css, place, ctx, phone: phone || { kind: 'alive', aspect: Math.round(220000 / height) / 1000, minW: 110 } });
   layout(ctx);
   let seen = ctx.bounds(), zoneBottom = zoneRect(ctx).bottom;
   ctx.every(700, () => {

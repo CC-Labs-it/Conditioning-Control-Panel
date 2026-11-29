@@ -22,6 +22,7 @@ import { mountVolumeSlider } from './volume-slider.js';
 import { THEME_PALETTES, mixHex } from '../palette.js';
 import { canCatchEverywhere, catchEverywhere, wordsForEverywhere } from './prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
 import { nextGapMs } from '../../sim/prestige-words.js';
+import { phoneToyCss } from './phone-toy.js';  // phone cockpit
 
 const DUCK = 0.36;            // an episode under a clip, as a share of the bus
 const CLIP_EVERY_MS = 210000; // an ad between stretches
@@ -253,6 +254,19 @@ const ENV_CODES = (() => {
   return t;
 })();
 
+/* Phone cockpit (handoff-1129/tc-phone-cockpit, owner: "the podcast (maybe a smaller version without the image mockup of the
+ * ppl talking)"): a compact pill, the show and episode on two still lines and the play control; no studio picture, no
+ * volume line (the mixer has it), no back or next. The audio is the same player. */
+const PHONE_CSS = `
+body.phone-cockpit .dk[data-phone-state] .pc-stage,body.phone-cockpit .dk[data-phone-state] .pc-card .vs-row,body.phone-cockpit .dk[data-phone-state] .pc-step{display:none}
+body.phone-cockpit .dk[data-phone-state] .pc-pill{width:100%;margin:0;padding:.35em .35em .35em .6em;border-radius:1.2em;font-size:clamp(11px,12cqw,17px)}
+body.phone-cockpit .dk[data-phone-state] .pc-tape{display:block;width:auto;transform:none!important}
+body.phone-cockpit .dk[data-phone-state] .pc-tape span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;padding:0;white-space:normal;overflow:hidden;line-height:1.2}
+body.phone-cockpit .dk[data-phone-state] .pc-tape span+span{display:none}
+body.phone-cockpit .dk[data-phone-state] .pc-tape i{display:block}
+body.phone-cockpit .dk[data-phone-state] .pc-pill .pc-play{position:relative;width:2.3em;height:2.3em}
+`;
+
 const PLAYER_CSS = `
 .pc-card{position:relative;container-type:inline-size;display:flex;flex-direction:column;align-items:center;width:100%;
   user-select:none;color:#302a32;--pc-hue:#ff4fa8;--pc-play:color-mix(in srgb,var(--pc-hue) 30%,#302a32);}
@@ -294,9 +308,9 @@ const PLAYER_CSS = `
 
 /** Pill (on-air dot, show and episode, back, play, next, volume) over the studio picture and its wave. */
 function drawPlayer(ctx, { show, hue }) {
-  ctx.css(PLAYER_CSS);
-  /* The audio keeps its existing playback behavior when its compact player is hidden. */
-  const host = ctx.dock({ edge: 'right', title: 'Podcast', width: 280, reserveHeight: 260, order: -500 + ctx.state.order.indexOf(ctx.item.id) });
+  ctx.css(PLAYER_CSS); ctx.css(PHONE_CSS); phoneToyCss(ctx);
+  /* The audio keeps its existing playback behavior when its compact player is hidden. Phone cockpit: a passive pill. */
+  const host = ctx.dock({ edge: 'right', title: 'Podcast', width: 280, reserveHeight: 260, order: -500 + ctx.state.order.indexOf(ctx.item.id), phone: { kind: 'passive', aspect: 100 / 52, minW: 96 } });
   const card = ctx.el('div', '', null, host);
   card.className = 'pc-card';
   card.dataset.dockSurface = '';
@@ -321,7 +335,7 @@ function drawPlayer(ctx, { show, hue }) {
     return b;
   };
   const prev = button('pc-step pc-back', 'Previous episode');
-  const toggle = button('pc-play', `Play ${show}`);
+  const toggle = button('pc-play ph-hit', `Play ${show}`);
   const next = button('pc-step', 'Next episode');
   /* Owner 2026-11-08: a quiet volume line under the controls, the same level as the HUD mixer row for this show. */
   mountVolumeSlider(ctx, pill, { label: 'Podcast volume', ink: 'var(--pc-play)', ring: '#fffaf0' });
