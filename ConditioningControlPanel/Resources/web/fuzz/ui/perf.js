@@ -101,6 +101,14 @@ export const BUDGET_DEFAULTS = Object.freeze({
   videos: 1,          // videos playing; the rest hold their frame
   turnS: 20,          // seconds each ambient effect plays before the next one takes its turn
   seatMs: 1000,       // how often the seats are handed out again
+  /* Round nine (owner: "the racing thoughts was still", "i couldnt see the spiral"): the budget is counted in what things
+     cost, not in a count of two (ui/live-budget.js planCost). heat-seatCost=0 is the old two-seat rule, to compare. */
+  seatCost: 1,        // 1: the cost budget below; 0: the old rule (canvases, anims and videos as plain counts)
+  liveMp: 3,          // canvas megapixels painted per frame, all live canvases together (a resting one counts at its rate)
+  restEvery: 2,       // a resting 2D canvas (a prop nobody touches, a backdrop) paints every Nth frame
+  rotateS: 2,         // when the resting ones do not all fit, they take turns this long, so none stands still longer
+  videoMp: 1,         // decoded video megapixels playing at once (a clip's own size, not its size on screen)
+  videoTurnS: 6,      // videos past that take turns this long (a video restarting every 2 s would stutter)
   glassBlur: 10,      // the phone cockpit's glass window: backdrop blur in px behind an opened toy (0 = no blur, a plain tint)
   /* Switches to split a dead tab on the phone (crash lane, 2026-11-29); the bench presets set them. */
   ckGlass: 1,         // 0: an opened or grown toy stands with no glass window and no dim behind it (its X stays)
