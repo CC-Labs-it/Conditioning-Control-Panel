@@ -338,6 +338,7 @@ public sealed class PanicSurfacesTests
         "quick-recal",
         "mod-creator-preview",
         "asset-preview",
+        "dare-meter",
         "camera",
     };
 
