@@ -64,7 +64,12 @@ test('the click scheduled at the press: the kit starts it on the audio clock now
   const kit = createKit({ now: () => clock });
   kit.arm();
   await kit.preload('assets/audio/sfx/ui_click.mp3');
-  for (let i = 0; i < 6; i++) { clock = i * 83; await kit.play('assets/audio/sfx/ui_click.mp3', { gain: .18 }); }
+  for (let i = 0; i < 6; i++) {
+    clock = i * 83;
+    const p = kit.play('assets/audio/sfx/ui_click.mp3', { gain: .18 });
+    assert.equal(sources.length, i + 1, 'a decoded click starts inside the press itself, before any other tap work');
+    await p;
+  }
   assert.equal(sources.length, 6, 'six presses, six clicks');
   assert.ok(sources.every((s) => s.startedAt === 'now'), 'each starts at once, never queued later');
   assert.equal(sources[0].stopAt, TAP_STEAL_MS / 1000 + .005, 'the oldest fades out when the fifth arrives');

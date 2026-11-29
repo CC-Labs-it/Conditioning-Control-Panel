@@ -16,6 +16,7 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
   let muted = false, quiet = false, held = false, blank = false, rule = false;
   let masterVolume = 1;
   const buffers = new Map();
+  const decoded = new Map();   // round ten: a buffer already decoded starts in the same task as the press, no await
   const loops = new Set();
   const streams = new Set();
   const shots = new Set(), cueBudget = createCueBudget();
@@ -59,7 +60,8 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
   function load(url) {
     if (!buffers.has(url)) {
       const wav = url.endsWith('.ogg') ? url.slice(0, -4) + '.wav' : null;
-      buffers.set(url, decode(url).catch(() => null).then((buf) => (buf || !wav ? buf : decode(wav))).catch(() => null));
+      buffers.set(url, decode(url).catch(() => null).then((buf) => (buf || !wav ? buf : decode(wav))).catch(() => null)
+        .then((buf) => { if (buf) decoded.set(url, buf); return buf; }));
     }
     return buffers.get(url);
   }
@@ -217,7 +219,7 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
     const issued = generation, requestedAt = now();
     const ticket = bus === 'sfx' ? cueBudget.request(url, requestedAt) : null;
     if (bus === 'sfx' && !ticket) return;
-    const buf = await load(url);
+    const buf = decoded.get(url) || await load(url);
     if (!buf || !armed || !level() || !sourceLevel(source) || signal?.aborted || issued !== generation || now() - requestedAt > (bus === 'sfx' ? 250 : 1500)) return;
     /* Round ten: a stealing cue (the tap click) fades its oldest copy instead of dropping this one. While the context is
        not running yet (iOS resumes it a moment after the press), only one copy waits, so a burst never lands in a heap. */
