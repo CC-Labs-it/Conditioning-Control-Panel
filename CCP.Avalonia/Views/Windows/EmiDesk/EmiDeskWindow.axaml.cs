@@ -2024,6 +2024,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 // back as the local value the ticks below will drive.
                 _wobbleAngle = _wobbleRotate.Angle;
                 CancelWobbleSettle();
+                CancelWeightShift();
                 _wobbleRotate.Angle = _wobbleAngle;
 
                 _wobbleLastX = Position.X / SafeScale();
@@ -2202,6 +2203,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 _wobbleLive = false;
                 StopWobbleTimer();
                 CancelWobbleSettle();
+                CancelWeightShift();
 
                 try { _squashAnim?.Cancel(); _squashAnim?.Dispose(); }
                 catch (Exception ex) { Log.Debug(ex, "[EmiDesk] squash cancel failed"); }
