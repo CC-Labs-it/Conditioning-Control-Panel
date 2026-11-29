@@ -1,12 +1,72 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Services.Safety;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 
-// WPF Services/EmiDesk/EmiOffers.cs:42,267,536. Unsupported effects stay infeasible.
+// WPF Services/EmiDesk/EmiOffers.cs:42,267,437-478,536,581-711. Unsupported effects stay infeasible.
 internal static class EmiOffers
 {
+    private static readonly string[] VideoExts = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv", ".m4v" };
+    private static readonly Random Rng = new();
+    private static MandatoryVideoScheduler? _ownedVideo;
+    // Tests swap it and restore it in finally.
+    internal static Action<string, object?> FireMoment = (moment, ctx) => EmiDeskService.Instance.Fire(moment, ctx);
+
+    // shortcut: WPF caches this walk for a minute; uncached here, cache it if a big library shows in profiles.
+    internal static List<string> Videos()
+    {
+        try
+        {
+            var dir = Path.Combine(CorePaths.EffectiveAssets, "videos");
+            return Directory.Exists(dir)
+                ? Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+                    .Where(f => VideoExts.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+                    .Take(4000).ToList()
+                : new();
+        }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] video scan failed"); return new(); }
+    }
+
+    internal static bool HasVideos() => Videos().Count > 0;
+    internal static string? RandomVideo() { var all = Videos(); return all.Count == 0 ? null : all[Rng.Next(all.Count)]; }
+
+    // WPF EmiOffers.cs:700: a file name a line can speak, never empty.
+    internal static string DisplayName(string? path)
+    {
+        try
+        {
+            var n = Path.GetFileNameWithoutExtension(path);
+            if (string.IsNullOrWhiteSpace(n)) return "that one";
+            n = n.Replace('_', ' ').Replace('-', ' ').Trim();
+            if (n.Length > 28) n = n.Substring(0, 28).Trim();
+            return n.Length == 0 ? "that one" : n.ToLowerInvariant();
+        }
+        catch { return "that one"; }
+    }
+
+    // WPF EmiOffers.cs:463-478: minutes only when the length is genuinely known.
+    internal static object VideoCtx(string? path, bool fromAsk)
+    {
+        int? minutes = null;
+        try
+        {
+            var secs = string.IsNullOrEmpty(path) ? null : MandatoryVideoOverlay.TryCachedLengthOf(path);
+            if (secs is > 0) minutes = Math.Max(1, (int)Math.Ceiling(secs.Value / 60.0));
+        }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] video duration probe failed"); }
+        var target = DisplayName(path);
+        return minutes.HasValue ? new { target, minutes = minutes.Value, fromAsk } : (object)new { target, fromAsk };
+    }
+
     internal static bool EffectFeasible(string? effect)
     {
         if (string.IsNullOrWhiteSpace(effect)) return false;
@@ -21,6 +81,7 @@ internal static class EmiOffers
         }
         return (e.Equals("rain", StringComparison.OrdinalIgnoreCase) && EmiGifRain.Images().Count > 0) ||
             e.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+            (e.Equals("video", StringComparison.OrdinalIgnoreCase) && HasVideos()) ||
             (e.Equals("bedtime", StringComparison.OrdinalIgnoreCase) && !EmiLineEngine.BedtimeSet);
     }
 
@@ -35,6 +96,7 @@ internal static class EmiOffers
         {
             if (EmiGifRain.Start(desk.Window)) desk.Fire("effectFired", new { channel = "rain", fromAsk });
         }
+        else if (e.Equals("video", StringComparison.OrdinalIgnoreCase)) FireVideo(fromAsk, host: desk.Window);
         else if (e.Equals("bedtime", StringComparison.OrdinalIgnoreCase))
         {
             var now = DateTime.Now;
@@ -44,5 +106,52 @@ internal static class EmiOffers
             EmiState.SaveSoon();
             desk.Fire("bedtimeSet", new { fromAsk });
         }
+    }
+
+    // WPF EmiOffers.cs:437-456 and EmiChannels.cs:236-243 (the glass passes the file it showed): non-strict,
+    // she goes back on top. Panic gate: the head's TriggersSilenced, as the spiral tap.
+    internal static void FireVideo(bool fromAsk, string? specificPath = null, EmiDeskWindow? host = null)
+    {
+        try
+        {
+            if (PanicAftermath.TriggersSilenced()) return;
+            var path = !string.IsNullOrEmpty(specificPath) && File.Exists(specificPath) ? specificPath : RandomVideo();
+            if (path == null) return;
+            var video = CoreEngine.Video;
+            if (video?.Trigger(strictOverride: false, path: path) == true) WatchVideoEnd(video);
+            ReassertTopmost(host ?? EmiDeskService.Instance.Window);
+            FireMoment("effectFired", new { channel = "video", fromAsk });
+            FireMoment("videoRunning", VideoCtx(path, fromAsk));
+        }
+        catch (Exception ex) { Log.Warning(ex, "[EmiDesk] video effect failed"); }
+    }
+
+    // WPF EmiDeskWindow.Glass.cs:570,579-594 (_emiOwnsTheVideo): videoEnded only for the video she started.
+    // Panic and window shutdown drop the ownership, so a later end says nothing.
+    internal static void ClearVideoOwnership()
+    {
+        var video = Interlocked.Exchange(ref _ownedVideo, null);
+        if (video != null) video.VideoEnded -= OnOwnedVideoEnded;
+    }
+
+    private static void WatchVideoEnd(MandatoryVideoScheduler video)
+    {
+        ClearVideoOwnership();
+        _ownedVideo = video;
+        video.VideoEnded += OnOwnedVideoEnded;
+    }
+
+    private static void OnOwnedVideoEnded()
+    {
+        ClearVideoOwnership();
+        if (!PanicAftermath.TriggersSilenced())
+            Dispatcher.UIThread.Post(() => FireMoment("videoEnded", null));
+    }
+
+    // WPF EmiOffers.cs:558-576.
+    private static void ReassertTopmost(EmiDeskWindow? win)
+    {
+        if (win == null) return;
+        Dispatcher.UIThread.Post(() => { if (win.IsVisible) { win.Topmost = false; win.Topmost = true; } }, DispatcherPriority.Background);
     }
 }
