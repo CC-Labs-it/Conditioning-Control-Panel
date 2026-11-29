@@ -10,8 +10,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     /// <see cref="EmiRingWindow"/>. Port of ConditioningControlPanel/Windows/EmiDesk/EmiDeskWindow.Ring.cs.
     ///
     /// <para>The ring moments fire as WPF does (<c>ringOpen</c> :106, <c>ringDismissed</c> :287,
-    /// <c>suggestionIgnored3x</c> :293). ponytail: <c>pinAdded</c> and the nudge after an opening
-    /// (EmiNudges) are not wired on this head yet.</para>
+    /// <c>suggestionIgnored3x</c> :293), and <see cref="EmiDeskService.NoteRingOpened"/> counts
+    /// the open and offers the pin nudge (:111). ponytail: <c>pinAdded</c> is not wired here yet.</para>
     /// </summary>
     public partial class EmiDeskWindow
     {
@@ -62,7 +62,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (!ring.IsOpen) return;
             try { EmiDeskService.Instance.Fire("ringOpen"); }   // WPF EmiDeskWindow.Ring.cs:106
             catch (Exception ex) { Log.Debug(ex, "[EmiDesk] ringOpen moment failed"); }
-            try { EmiState.NoteRingOpen(); }
+            try { EmiDeskService.Instance.NoteRingOpened(); }   // WPF EmiDeskWindow.Ring.cs:111
             catch (Exception ex) { Log.Debug(ex, "[EmiDesk] ring-open bookkeeping failed"); }
         }
 
