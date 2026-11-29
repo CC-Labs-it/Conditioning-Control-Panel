@@ -61,6 +61,7 @@ body.phone-cockpit .dk.dragging { filter: drop-shadow(0 12px 12px #000c); }
 .ck-x svg { width: 14px; height: 14px; }
 .ck-new { position: absolute; z-index: 3; left: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ff6fb5; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 html[data-ck-open] #l-side { z-index: 69; }
+html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
 body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
@@ -282,7 +283,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
       // between the counter block and the main button (an opened timed toy) or the strip (a grown skill toy), with room
       // for the glass edge (12 px) and its X all round
-      const top = lay.rects.ban2.y + 14, bottom = (st === 'open' ? lay.rects.main.y : lay.rects.strip.y) - 14;
+      const top = lay.rects.ban2.y + 14, bottom = lay.rects.main.y - 14;
       const room = { x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 32), h: Math.max(80, Math.min(g.h * lay.sy, bottom - top)) };
       const f = fitWhole(room, natW, natH);
       // it grows from where it rested: its tag, its slot
@@ -310,7 +311,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     let at = [x, y];
     if (s.gesture?.held && s.gesture.kind === 'object') at = [s.x, s.y];
     else if (s.ck.pos?.[k]) at = fromRef(s.ck.pos[k], lay);
-    const [cx, cy] = clampBox(at[0], at[1], w || TAG, h || TAG, { W: win.innerWidth, top: 0, bottom: lay.rects.strip.y });
+    // a window on the glass keeps its edge and its X on screen
+    const m = st === 'open' || st === 'grown' ? 16 : 0;
+    const [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
+    const cx = cx0 + m;
     s.x = cx; s.y = cy;
     s.root.style.left = cx + 'px'; s.root.style.top = cy + 'px';
     s.root.style.maxHeight = '';
