@@ -252,4 +252,18 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         Assert.Empty(desktop2.Applied);
         Assert.Equal(new[] { inflight2 }, released2);
     }
+
+    [Fact]
+    public async Task AFailedOnlineApplyWithNoOriginalLeavesTheNeutralCover()
+    {
+        var half = Remote("half.jpg");
+        var desktop = new Desktop { RestoreWorks = false, AllowApply = p => p != half };
+        var host = Host(desktop, Once(half), new());
+        Assert.False(await host.ShuffleAsync());
+        await host.LastFill;
+        await host.WhenIdle;
+        // The refused write may have changed part of the desktop, so it cannot stay on it (licence 3.4).
+        Assert.Equal("wallpaper-neutral.bmp", Path.GetFileName(desktop.Applied.Single()));
+        Assert.False(host.IsActive);
+    }
 }
