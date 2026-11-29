@@ -86,7 +86,7 @@ public sealed partial class GameWindowTests
             PrizeOwnership.ResetHeld();
             PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.prime.frame.room-host", "cos.profile.avatar.emi-pixel", "cos.profile.frame.gilt" });
             var w = OpenCounter(sent);
-            Assert.Equal(new[] { "profile" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
+            Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
             w.HandleMessage("{\"type\":\"wear\",\"id\":\"prime.frame.room-host\"}");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("prime.frame.room-host", s.ProfileCosmetics.FrameId);
@@ -164,7 +164,7 @@ public sealed partial class GameWindowTests
         Assert.Equal("acct-1", (string?)init["identity"]!["unifiedId"]);
         Assert.Equal(("kart", "glassroad"), ((string?)init["tab"], (string?)init["from"]));
         Assert.Equal("Prize Counter", (string?)init["lexicon"]!["shop_title"]);
-        Assert.Equal(new[] { "profile" }, ((JArray)init["wears"]!).Values<string>()); Assert.False((bool)init["reducedMotion"]!);
+        Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)init["wears"]!).Values<string>()); Assert.False((bool)init["reducedMotion"]!);
         Assert.DoesNotContain("tok", init.ToString());
 
         w.HandleMessage("{\"type\":\"request\",\"reqId\":\"r1\",\"op\":\"shop-state\"}");

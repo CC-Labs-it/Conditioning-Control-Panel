@@ -1821,5 +1821,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: <code>CCP.Core</code> targets plain <code>net10.0</code> and cannot reference <code>System.Windows</code> or <code>Avalonia.Controls</code> (enforced by <code>core-guards.sh</code>). Keeping <code>ICounterSurface</code> in Core avoids duplicating the transport contract across heads while keeping both heads compile-clean and type-safe at their own dialog boundary.</li>
 <li>Alternatives: duplicate <code>ICounterSurface</code> per head (rejected: drifts from shared transport seam); introduce a generic <code>ICounterSurface&lt;TWindow&gt;</code> (rejected: unnecessary generics for one sign-in owner property).</li>
 </ul>
+<h2 id="2026-11-29-prize-counter-rain-wardrobe-seam">2026-11-29: Avalonia Prize Counter Rain Wear fails closed behind a nullable wardrobe seam while RainV2Gate.On is false (pc-1124-76; worker)</h2>
+<ul>
+<li>Decision: <code>GameWindow.RouteWear</code> exposes a nullable <code>CounterOpenRainWardrobe</code> seam (defaulting to <code>null</code>) and refuses <code>rain.*</code> Wear requests whenever <code>!RainV2Gate.On || CounterOpenRainWardrobe == null</code>, matching WPF's behavior while <code>RainV2Gate.On</code> is <code>false</code>.</li>
+<li>Why: Avalonia does not have a <code>RainWardrobeHostService</code> host yet and Rain V2 is gated off (<code>RainV2Gate.Enabled = false</code>, so <code>init.wears</code> omits <code>"rain"</code> and Rain rows are hidden). Desk, chess (including all five <code>chess.finish.*</code>), profile, and Glassroad kart Wear are all wired directly to their Avalonia hosts.</li>
+<li>Follow-up: when the Avalonia Rain wardrobe host lands and <code>RainV2Gate</code> is enabled, wire <code>GameWindow.CounterOpenRainWardrobe</code> to it (with manifest grant-to-key lookup mirroring WPF <code>PrizeCounterHostService.WearKey</code>).</li>
+</ul>
 </body>
 </html>
