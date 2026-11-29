@@ -103,9 +103,11 @@ export const PILE_CSS = `
 html[data-phone-shell] .xe { transform: translate(var(--pile-emi-x, 4px), var(--pile-emi-y, 260px)) !important; transition: none !important; }
 `;
 
-/** Starts the pile on the page. slot(): the slot rectangle { x, y, w, h } (ui/phone-shell.js). Answers the hooks the
- *  live budget and the bench read. */
-export function startPile({ doc, win = doc.defaultView, slot, now = () => win.performance.now(), scanMs = 250 }) {
+/** Starts the pile on the page. slot(): the slot rectangle { x, y, w, h }. Answers the hooks the live budget and the
+ *  bench read. The cockpit (ui/cockpit.js, 2026-11-29) passes: fit(w, h) = where an item of that size sits ({ k, x, y }),
+ *  so a card stays readable in its small popup spot; emi() = where EMI stands; skip = sources it places itself (the two
+ *  banner spots). Without them the pile behaves as before. */
+export function startPile({ doc, win = doc.defaultView, slot, now = () => win.performance.now(), scanMs = 250, fit = null, emi = null, skip = [] }) {
   if (!doc.getElementById('ps-pile-css')) { const st = doc.createElement('style'); st.id = 'ps-pile-css'; st.textContent = PILE_CSS; doc.head.appendChild(st); }
   const root = doc.documentElement;
   const frame = doc.createElement('div'); frame.id = 'ps-pile'; frame.setAttribute('aria-hidden', 'true');
@@ -118,7 +120,9 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
 
   const pile = createPile();
   const items = new Map();      // element -> item
-  const sourceOf = (el) => PILE_SOURCES.find((s) => el.matches?.(s.sel));
+  const sources = PILE_SOURCES.filter((s) => !skip.includes(s.sel));
+  const selector = sources.map((s) => s.sel).join(',');
+  const sourceOf = (el) => sources.find((s) => el.matches?.(s.sel));
   const ready = (it) => it.el.isConnected && (!it.src.ready || it.src.ready(it.el));
   let placed = null, placedAt = 0, rect = { x: 12, y: 300, w: 300, h: 300 };
   const stats = { arrived: 0, gone: 0, opened: 0, peak: 0 };
@@ -147,7 +151,8 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     set('transform', 'none'); set('translate', 'none'); set('rotate', 'none'); set('scale', 'none'); set('transform-origin', '0 0');
     const r = el.getBoundingClientRect();
     // a strip whose content overflows its own box (an ad wider than its host) is measured whole
-    const p = placeIn(rect, Math.max(r.width, el.scrollWidth || 0), Math.max(r.height, el.scrollHeight || 0));
+    const w = Math.max(r.width, el.scrollWidth || 0), h = Math.max(r.height, el.scrollHeight || 0);
+    const p = fit ? fit(w, h) : placeIn(rect, w, h);
     set('left', `${p.x - r.left}px`); set('top', `${p.y - r.top}px`);
     set('transform', `scale(${p.k})`);
     placed = it; placedAt = now();
@@ -160,8 +165,10 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     root.style.setProperty('--pile-w', rect.w + 'px'); root.style.setProperty('--pile-h', rect.h + 'px');
     /* EMI is pinned beside the main button, left of it in the button zone: her quiz and her speech come through the slot */
     const z = doc.getElementById('btn-zone')?.getBoundingClientRect?.();
-    if (z && z.height) { root.style.setProperty('--pile-emi-x', '4px'); root.style.setProperty('--pile-emi-y', Math.round(z.top + Math.max(0, (z.height - 66) / 2)) + 'px'); }
-    for (const el of doc.querySelectorAll(PILE_SELECTOR)) track(el);
+    const at = emi?.();
+    if (at) { root.style.setProperty('--pile-emi-x', Math.round(at.x) + 'px'); root.style.setProperty('--pile-emi-y', Math.round(at.y) + 'px'); }
+    else if (z && z.height) { root.style.setProperty('--pile-emi-x', '4px'); root.style.setProperty('--pile-emi-y', Math.round(z.top + Math.max(0, (z.height - 66) / 2)) + 'px'); }
+    for (const el of doc.querySelectorAll(selector)) track(el);
     for (const [el, it] of [...items]) {
       if (!el.isConnected) { items.delete(el); if (pile.drop(it, t)) stats.gone++; if (placed === it) placed = null; continue; }
       const on = ready(it);
@@ -182,8 +189,8 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
   const mo = new win.MutationObserver((ms) => {
     for (const m of ms) for (const n of m.addedNodes) {
       if (n.nodeType !== 1) continue;
-      if (n.matches?.(PILE_SELECTOR)) track(n);
-      else for (const c of n.querySelectorAll?.(PILE_SELECTOR) || []) track(c);
+      if (n.matches?.(selector)) track(n);
+      else for (const c of n.querySelectorAll?.(selector) || []) track(c);
     }
   });
   for (const id of ['world', 'stk-notes', 'tc-tips']) { const h = doc.getElementById(id); if (h) mo.observe(h, { childList: true, subtree: true }); }

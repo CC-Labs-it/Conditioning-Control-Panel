@@ -40,6 +40,7 @@ import { nextFrame, frameRect, HEAT, PHONE_SHELL, BUDGET } from './perf.js';
 import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phone-shell.js';
 import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
+import { createCockpit } from './cockpit.js';
 import { startLoopSweep } from './loop-sweep.js';
 import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
@@ -54,8 +55,13 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   const win = doc.defaultView;
   /* The phone shell (ui/phone-shell.js, ui/perf.js PHONE_SHELL): its layouts live in extras.phoneLayouts, so a desktop
      run's window layout is never overwritten by a visit on the phone. Off the shell nothing here changes. */
-  const shell = PHONE_SHELL ? createPhoneShell({ doc }) : null;
+  let cockpit = null;
+  const shell = PHONE_SHELL ? createPhoneShell({ doc, cockpit: () => cockpit }) : null;
   const layouts = windowPreferences(extras, shell ? 'phoneLayouts' : 'windowLayouts');
+  /* The phone cockpit (ui/cockpit.js, handoff-1129/tc-phone-cockpit): the game's objects stand on the page in slots, a
+     strip of pills holds the rest, timed toys fold to tags. Heads Up and its mode are kept with the phone layouts. */
+  cockpit = PHONE_SHELL ? createCockpit({ doc, win, shell, blur: BUDGET.glassBlur,
+    prefs: { read: () => layouts.get('cockpit:prefs'), write(v) { layouts.set('cockpit:prefs', v); engine?.save(); } } }) : null;
   const el = {
     world: $('world'), page: $('page'), stage: $('stage'), counter: $('counter'), count: $('count'), cur: $('cur'), btn: $('btn'),
     wrap: $('btn-wrap'), lock: $('btn-lock'), pause: $('pause'), wake: $('wake'), resume: $('resume'), gentle: $('gentle'),
@@ -64,7 +70,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   const sideRails = $('l-side').children;
   // The layout lock sits in the HUD row and keeps its state with the dock layouts (ui/dock.js LOCK_COPY).
   const dock = createDock({ doc, rails: { left: sideRails[0], right: sideRails[1] }, strip: $('dock-strip'), onStrip: () => shop?.fit(),
-    lock: { host: $('game-controls'), read: () => layouts.get('dock:lock').on === true, write(on) { layouts.set('dock:lock', { on }); engine?.save(); } }, shell });
+    lock: { host: $('game-controls'), read: () => layouts.get('dock:lock').on === true, write(on) { layouts.set('dock:lock', { on }); engine?.save(); } }, cockpit });
   const LAYERS = { back: 'l-back', wash: 'l-wash', screens: 'l-screens', floaters: 'l-floaters', ticker: 'l-ticker', meters: 'l-meters', banner: 'l-banner', side: 'l-side', over: 'l-over', fx: 'l-fx', toast: 'l-toast', ending: 'l-ending' };
   const cards = createCards(doc, el.cards);
   const motionQuery = win.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -683,7 +689,11 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         const st = doc.createElement('style'); st.id = 'live-budget-css'; st.textContent = LIVE_BUDGET_CSS; doc.head.appendChild(st);
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
         /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
-        ui.pile = startPile({ doc, win, slot: () => shell.slotRect() });
+        ui.pile = cockpit
+          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *'] })
+          : startPile({ doc, win, slot: () => shell.slotRect() });
+        ui.cockpit = cockpit;
+        cockpit?.mountOptions();
         /* Once per device, a little after the run starts: one card in the queue, one button. Options can show it again. */
         const storage = (() => { try { return win.localStorage; } catch { return null; } })();
         shell.mountNoticeRow({ cards, storage });

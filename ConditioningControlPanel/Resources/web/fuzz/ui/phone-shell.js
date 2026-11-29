@@ -100,7 +100,7 @@ html[data-phone-shell] #stage { z-index: 64; }
 html[data-phone-shell] #counter { white-space: nowrap; font-size: calc(34px * var(--ps-count, 1)); }
 html[data-phone-shell] #btn-zone { position: fixed; left: 0; right: 0; bottom: calc(var(--ps-tabs-h) + env(safe-area-inset-bottom, 0px) + 6px); }
 html[data-phone-shell] #game-controls { flex-wrap: nowrap; gap: 4px; }
-html[data-phone-shell] #dock-lock, html[data-phone-shell] #audio-toggle { display: none !important; }
+html[data-phone-shell] #audio-toggle { display: none !important; }
 html[data-phone-shell] .dk-resize { display: none !important; }
 html[data-phone-shell] #shop { position: fixed; left: 10px; right: 10px; top: var(--ps-body, 200px); bottom: var(--ps-bottom, 180px); max-width: none; min-height: 0;
   margin: 0; visibility: hidden; pointer-events: none !important; }
@@ -153,8 +153,11 @@ html[data-phone-toy] #btn-zone { visibility: visible !important; }
 html[data-phone-toy] .dk.ps-in > .dk-b { overflow: visible; }
 `;
 
-/** Builds the shell on the page. Returns the hooks ui/dock.js and ui/live-budget.js use. */
-export function createPhoneShell({ doc, win = doc.defaultView }) {
+/** Builds the shell on the page. Returns the hooks ui/cockpit.js and ui/live-budget.js use.
+ *  2026-11-29 cockpit: the owner turned the tabs and their drawers down ("to see something I gotta open a drawer - its
+ *  bad"), so no tab bar is built any more and only the Shop sheet is left, opened by the cockpit's Shop button. The game's
+ *  objects stand on the page (ui/cockpit.js). cockpit(): the cockpit once it exists. */
+export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => null }) {
   const root = doc.documentElement;
   root.setAttribute('data-phone-shell', '');
   if (!doc.getElementById('phone-shell-css')) { const st = doc.createElement('style'); st.id = 'phone-shell-css'; st.textContent = CSS; doc.head.appendChild(st); }
@@ -170,7 +173,7 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
   const x = doc.createElement('button'); x.type = 'button'; x.className = 'ps-x'; x.textContent = 'X'; x.setAttribute('aria-label', 'Close');
   head.append(title, x); sheet.appendChild(head);
   const lists = {}, buttons = {}, dots = {};
-  for (const t of TABS) {
+  for (const t of TABS.filter((x) => x.id === 'shop')) {
     const b = doc.createElement('button'); b.type = 'button'; b.dataset.tab = t.id; b.setAttribute('aria-pressed', 'false');
     try { if (BY_ID[t.icon]) b.appendChild(iconFor(doc, BY_ID[t.icon])); } catch { /* no art: the name alone */ }
     const n = doc.createElement('span'); n.textContent = t.label; b.appendChild(n);
@@ -178,7 +181,6 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     nav.appendChild(b); buttons[t.id] = b; dots[t.id] = d;
     const l = doc.createElement('div'); l.className = 'ps-list'; l.dataset.tab = t.id; l.hidden = true; sheet.appendChild(l); lists[t.id] = l;
   }
-  doc.body.appendChild(nav);
   ($('world') || doc.body).appendChild(sheet);
 
   let open = null;          // the tab whose sheet is open
@@ -205,7 +207,7 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     const was = open;
     open = tab;
     if (was === 'sound' && tab !== 'sound' && mixer() && !mixer().hidden) mixerToggle()?.click();
-    for (const t of TABS) { buttons[t.id].setAttribute('aria-pressed', String(t.id === tab)); lists[t.id].hidden = t.id !== tab; }
+    for (const id of Object.keys(buttons)) { buttons[id].setAttribute('aria-pressed', String(id === tab)); lists[id].hidden = id !== tab; }
     if (tab) root.setAttribute('data-phone-sheet', tab); else root.removeAttribute('data-phone-sheet');
     sheet.hidden = !tab;
     title.textContent = tab ? TABS.find((t) => t.id === tab).label : '';
@@ -235,16 +237,17 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     const top0 = Math.round((ctl && ctl.height ? ctl.bottom : 50) + 4);
     root.style.setProperty('--ps-ctl-h', top0 + 'px');
     root.style.setProperty('--ps-top0', top0 + 'px');
-    /* the main button: big enough to be obviously the thing to tap; the zone grows with it */
+    /* the main button: the cockpit sizes it to its zone (ui/cockpit.js) */
     const b = $('btn');
-    if (b && b.offsetWidth) {
+    if (b && b.offsetWidth && !cockpit()) {
       const k = buttonScale(b.offsetWidth, b.offsetHeight);
       root.style.setProperty('--ps-btn-k', String(k));
       root.style.setProperty('--ps-zone-h', Math.max(96, Math.round(b.offsetHeight * k + 18)) + 'px');
     }
     if (open === 'shop') root.style.setProperty('--ps-meters-h', ($('l-meters')?.offsetHeight || 0) + 'px');
     root.style.setProperty('--ps-reserve', reserve + 'px');
-    root.style.setProperty('--ps-bottom', reserve + 'px');
+    // the Shop sheet runs down to the cockpit's strip
+    root.style.setProperty('--ps-bottom', (cockpit() ? Math.round(H - (cockpit().layout?.rects?.strip?.y ?? H - 52)) : reserve) + 'px');
     root.style.setProperty('--ps-top', top + 'px');
     root.style.setProperty('--dock-h', reserve + 'px');
     /* The strip stands under the counter and its meters; with no room above the button zone it waits (Pictures tab). */
@@ -258,7 +261,7 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     if (room) for (const e of doc.querySelectorAll('.dk.ps-strip.open')) { const r = e.getBoundingClientRect(); if (r.height) under = Math.max(under, Math.round(r.bottom)); }
     slot = slotRect({ W, H, top: under, reserve });
     let body = top + 120;
-    if (open) {
+    if (open && lists[open]) {
       const l = lists[open].getBoundingClientRect();
       body = Math.round((l.height ? l.bottom : head.getBoundingClientRect().bottom) + 4);
     }
@@ -284,6 +287,7 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
 
   /* ---- tab dots: the shop has a tile you can buy, a list has a ready or new object ---- */
   function paintDots() {
+    if (!dots.toys) return;   // no tab bar any more
     const shopReady = !!doc.querySelector('#shop .row.ready:not(.short)');
     dots.shop.hidden = !shopReady; dots.shop.classList.remove('n'); dots.shop.textContent = '';
     for (const id of ['toys', 'pics', 'sound']) {
@@ -308,20 +312,23 @@ export function createPhoneShell({ doc, win = doc.defaultView }) {
     /** The pile's slot rectangle (ui/pile.js). */
     slotRect: () => slot,
     /** A toy is open in a sheet: the page steps at full rate for it (ui/app.js), the budget never holds it. */
-    get toyOpen() { return !!toy; },
+    get toyOpen() { return !!toy || !!cockpit()?.toyOpen; },
     /** A slot opened in the sheet (its tab's sheet opens too). */
     shown(s) { inSheet.add(s); if (open !== s.tab) setOpen(s.tab); else { paintToy(); measure(); } if (s.tab === 'sound' && mixer() && !mixer().hidden) mixerToggle()?.click(); },
     folded(s) { inSheet.delete(s); paintToy(); },
     get inSheet() { return [...inSheet]; },
     /* ---- ui/live-budget.js ---- */
     sheetState() {
-      if (!open) return { open: false, root: null };
+      // a toy opened on the cockpit's glass is seated first and never held; the page around it keeps its own seats
+      if (!open) { const c = cockpit(); const r = c?.openRoot; return { open: false, root: r || null, owner: r?.dataset?.fzOwner || null }; }
       if (open === 'shop') return { open: true, root: $('shop') };
       const s = [...inSheet][0];
       return { open: true, root: s?.root || (open === 'sound' ? mixer() : null), owner: s?.root?.dataset?.fzOwner || null };
     },
     fitCounter,
     close() { setOpen(null); },
+    /** The cockpit's Shop button: the shop, with the looks (colours, Dark, the wardrobe doors) at its top. */
+    toggleShop() { setOpen(open === 'shop' ? null : 'shop'); },
     /** Options: the notice again, from the pause card's Options view. */
     mountNoticeRow({ cards, storage }) {
       const opts = $('options'); if (!opts || $('phone-notice-row')) return;

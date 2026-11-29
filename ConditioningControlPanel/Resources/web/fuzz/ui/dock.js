@@ -145,6 +145,7 @@ export function scrollContainer(target, root) {
 
 /** Semantic controls and custom game gestures always own their pointer. */
 export function canMoveFrom(target, root) {
+  if (target?.closest?.('[data-ck-grip]')) return true;
   if (!target || target.closest?.('button,input,select,textarea,a,[role="button"],[contenteditable="true"],[data-dock-interactive]')) return false;
   const canvas = target.closest?.('canvas');
   if (canvas && !canvas.hasAttribute?.('data-dock-surface')) return false;
@@ -165,17 +166,17 @@ const overlapsRect = (a, b) => !!a && !!b && a.width > 0 && a.height > 0 && b.wi
 
 /* lock: { host, read(), write(on) } puts the layout lock in the HUD row (host, before #audio-controls) and keeps its
  * state with the dock layout preferences. Without it the dock simply never locks. */
-/* shell: the phone shell (ui/phone-shell.js), only where ui/perf.js PHONE_SHELL is on. Without it every line below runs
- * exactly as before. With it the tabs live in the shell's sheet lists, an object opens in the sheet (one at a time) or,
- * for a theme screen, in the picture strip, nothing is dragged or resized, and #dock-strip stays as the invisible spacer
- * the shell sizes over the button zone. */
-export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null, shell = null }) {
+/* cockpit: the phone cockpit (ui/cockpit.js), only where ui/perf.js PHONE_SHELL is on. Without it every line below runs
+ * exactly as before. With it the cockpit places each object (a whole prop in a slot, a tag, a toy opened on the glass,
+ * or docked in the strip), its chip is a pill in the cockpit's strip, objects still move with the hold-to-drag, and
+ * nothing is resized. */
+export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null, cockpit = null }) {
   const win = doc.defaultView;
   const slots = new Set();
   let topZ = 0, queued = false, active = null, serial = 0;
   let locked = false;
   try { locked = !!lockPrefs?.read?.(); } catch { locked = false; }
-  const isRail = () => !shell && dockIsRail(win.innerWidth);
+  const isRail = () => !cockpit && dockIsRail(win.innerWidth);
   const paused = () => doc.getElementById('pause')?.hidden === false;
   const timer = (fn, ms) => win.setTimeout(fn, ms);
   const untimer = id => { if (id != null) win.clearTimeout(id); };
@@ -192,45 +193,19 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     return Math.max(40, occupied) + 8;
   };
   const width = s => s.defaultW ?? defaultWindowWidth(win.innerWidth);
-  const layout = s => ({ version: LAYOUT_VERSION, edge: s.side, x: s.x, y: s.y, w: s.w, h: null, min: s.min, z: s.z, tabOrder: s.tabOrder, ...(s.anchor ? { attached:true } : {}), ...(typeof s.seen === 'boolean' ? { seen: s.seen } : {}) });
+  const layout = s => ({ version: LAYOUT_VERSION, edge: s.side, x: s.x, y: s.y, w: s.w, h: null, min: s.min, z: s.z, tabOrder: s.tabOrder, ...(s.anchor ? { attached:true } : {}), ...(typeof s.seen === 'boolean' ? { seen: s.seen } : {}), ...(cockpit && s.ck ? { ck: cockpit.saved(s) } : {}) });
   const save = s => s.onLayout?.(layout(s));
   const moved = s => {
     if (win.CustomEvent) doc.dispatchEvent(new win.CustomEvent('fz-dock-move', { detail: { root: s.root, x: s.x, y: s.y } }));
   };
-  /* The shell places an open object itself: in the sheet body, or in its strip cell. Nothing is saved as a position. */
-  function shellPaint(s, notify) {
-    const strip = s.strip && !s.inSheet;
-    const open = !s.min && !s.door;
-    if (open && !s.anchor) {
-      // In the sheet the object is shown whole: its natural height (what its body draws at zoom 1) is scaled to fit.
-      const spot = s.inSheet ? shell.sheetSpot(width(s), naturalHeight(s)) : shell.stripCell(stripIndex(s));
-      const w = spot.w, scale = spot.scale ?? w / width(s);
-      s.scale = scale;
-      s.root.style.width = `${w}px`;
-      s.body.style.width = `${width(s)}px`;
-      s.body.style.zoom = String(scale);
-      Object.assign(s.root.style, { left: `${spot.x}px`, top: `${spot.y}px`, height: '', maxHeight: spot.maxH ? `${spot.maxH}px` : '', zIndex: String(s.z) });
-    }
-    s.root.classList.toggle('min', s.min);
-    s.root.classList.toggle('open', open);
-    s.root.classList.toggle('ps-in', !!s.inSheet);
-    s.root.classList.toggle('ps-strip', !!s.strip);
-    s.root.setAttribute('aria-hidden', String(s.min || s.door));
-    s.chip?.classList.toggle('on', !!s.inSheet || (strip && open));
-    s.chip?.setAttribute('aria-expanded', String(!!s.inSheet));
-    if (notify) moved(s);
-  }
-  /* The phone shell: how tall an object's body draws at zoom 1, children that hang below it included. */
-  function naturalHeight(s) {
-    const z = parseFloat(s.body.style.zoom) || 1;
-    const top = s.body.getBoundingClientRect().top;
-    let bottom = s.body.getBoundingClientRect().bottom;
-    for (const c of s.body.children) { const r = c.getBoundingClientRect(); if (r.height) bottom = Math.max(bottom, r.bottom); }
-    return Math.max(0, (bottom - top) / z);
-  }
-  const stripIndex = s => [...slots].filter(o => o.strip).sort((a, b) => a.tabOrder - b.tabOrder || a.serial - b.serial).indexOf(s);
   function paint(s, notify = false) {
-    if (shell) { shellPaint(s, notify); return; }
+    if (cockpit) {
+      if (!s.anchor && !s.door && s.ck) cockpit.paint(s);
+      else { s.root.classList.toggle('min', s.min); s.root.classList.toggle('open', !s.min); s.root.setAttribute('aria-hidden', String(s.min || s.door)); }
+      s.root.classList.toggle('locked', locked);
+      if (notify) moved(s);
+      return;
+    }
     const size = windowSize(s, { W: win.innerWidth, defaultW: width(s) });
     s.root.style.width = `${size.w}px`;
     // Scale the complete feature, including fixed-size art and its hit targets.
@@ -321,7 +296,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     paint(s, true); save(s); s.onMin?.(value);
   }
   function drawStrip() {
-    if (shell) return;   // the shell keeps the strip as its spacer; the tabs live in the sheet lists
+    if (cockpit) return;   // the cockpit's strip holds the pills
     const any = strip.childElementCount > 0;
     if (strip.hidden === any) { strip.hidden = !any; onStrip?.(); }
     for (const [i, s] of ordered().entries()) s.chip.style.order = String(i);
@@ -330,7 +305,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
   }
   /** Full tabs, compact tabs, then icon pills on up to three rows: the strip never scrolls. */
   function fitStrip() {
-    if (shell) return;
+    if (cockpit) return;
     const root = doc.documentElement, st = strip.style;
     const before = `${strip.dataset.fit || 'full'}/${rows}`;
     // A chip's max-width transition would let over() read the old widths and pick a mode that overflows once they grow.
@@ -402,11 +377,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     if (paused()) return;
     const placed = [...slots].filter(s => !s.fresh && !s.min && !s.door);
     for (const s of slots) {
-      if (s.fresh && shell) {
-        // On the phone shell nothing looks for free room: a theme screen stands in the strip, everything else waits in its tab.
-        if (!s.anchor && !s.strip && !s.door && s.wantOpen && s.seen !== true) { s.seen = false; paintNew(s); }
-        s.fresh = false;
-      }
+      if (s.fresh && cockpit) s.fresh = false;   // the cockpit placed it when it was added
       if (s.fresh) {
         if (!s.min && !s.door) {
           const spot = firstSpot(s, placed, true);
@@ -447,14 +418,14 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     if (d.kind === 'tab' && d.moved) {
       for (const item of ordered()) save(item);
       syncTabDom();
-    } else if ((d.kind === 'object' || d.kind === 'resize') && d.moved) { save(s); moved(s); }
+    } else if ((d.kind === 'object' || d.kind === 'resize') && d.moved) { cockpit?.moved(s); save(s); moved(s); }
     if (d.kind === 'resize' && !s.gripHover) hideExtent(s);
     if (cancelled) s.root.classList.remove('holding');
   }
   function cancel(s) { finish(s, {}, true); }
   function begin(s, ev, kind) {
     if (paused() || s.gesture || ev.button > 0 || ev.isPrimary === false) return;
-    if (shell && (kind === 'tab' || !s.anchor)) return;   // the phone shell: objects keep their place, tabs their order
+    if (cockpit && (kind === 'tab' || !cockpit.canDrag(s))) return;   // the cockpit: pills scroll, docked things have no place
     // A new physical press may hit a button just after a drag suppressed its own release click.
     s.suppressClick = false;
     if (kind === 'object' && (locked || s.anchor || s.min || !canMoveFrom(ev.target, s.root))) return;
@@ -581,22 +552,9 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     if (s.seen !== false) { s.seen = false; paintNew(s); save(s); }
     return true;
   }
-  /* The phone shell: a tab press opens the object in its sheet (folding the one open there) or folds it again. */
-  function sheetFold(s) {
-    if (!s.inSheet) return;
-    s.inSheet = false; shell.folded(s);
-    if (s.strip) paint(s, true); else minimize(s, true);
-  }
-  function sheetToggle(s) {
-    if (s.inSheet) { sheetFold(s); return; }
-    for (const o of shell.inSheet) sheetFold(o);
-    s.inSheet = true;
-    shell.shown(s);
-    if (s.min) minimize(s, false); else { raise(s); paint(s, true); }
-  }
-  if (shell) shell.attach({ sheetFold, repaint() { for (const s of slots) paint(s); } });
+  if (cockpit) cockpit.attach({ save, hide(s, off) { s.onMin?.(off); }, markNew(s) { if (s.seen !== true) { s.seen = false; paintNew(s); save(s); } } });
   function add({ edge, anchor = null, title = '', icon = '', order = 100000, chip = true, onChip = null, door = null,
-    min, onMin = null, width: defaultWidth = null, reserveHeight = 0, allowUnderStrip = false, layout: original = {}, onLayout = null, owner = '', lane = '' }) {
+    min, onMin = null, width: defaultWidth = null, reserveHeight = 0, allowUnderStrip = false, layout: original = {}, onLayout = null, owner = '', lane = '', phone = null }) {
     const saved = migrateLayout(original);
     const counts = [...slots].reduce((n, s) => { if (!s.min && !s.door) n[s.side]++; return n; }, { left: 0, right: 0 });
     const side = edge === 'left' || edge === 'right' ? edge : emptierEdge(counts.left, counts.right);
@@ -613,12 +571,8 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
       // wantOpen: the caller asked for it open (theme screens on a phone). With no free room it still waits as a NEW tab.
       serial: serial++, min: typeof min === 'boolean' ? min : typeof saved.min === 'boolean' ? saved.min : !isRail(), fresh: !restored && !anchor, wantOpen: min === false,
       ready: false, readyLabel: 'Ready', gesture: null, suppressClick: false, seen: typeof saved.seen === 'boolean' ? saved.seen : null };
-    if (shell) {
-      s.tab = shell.tabOf({ owner, title, lane });
-      s.strip = !anchor && !door && shell.stripSlot({ title, wantOpen: min === false }) && [...slots].filter(o => o.strip).length < 3;
-      s.inSheet = false;
-      if (!anchor) s.min = !s.strip;
-    }
+    // the cockpit's descriptor (handoff-1129/tc-phone-cockpit/BRIEF.md): no descriptor is an alive prop
+    if (cockpit) { s.phone = phone && typeof phone === 'object' ? phone : null; s.owner = owner; if (!anchor && !door) s.min = true; }
     if (!door) {
       const handle = doc.createElement('button'); handle.type = 'button'; handle.className = 'dk-resize';
       handle.setAttribute('aria-label', `Resize ${title}`);
@@ -649,13 +603,13 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
       });
     }
     slots.add(s);
-    if (!restored && !anchor && !shell) Object.assign(s, firstSpot(s, [...slots].filter(item => item !== s)));
+    if (!restored && !anchor && !cockpit) Object.assign(s, firstSpot(s, [...slots].filter(item => item !== s)));
     const suppress = ev => {
       if (!s.suppressClick || ev.detail === 0) return;
       ev.preventDefault(); ev.stopImmediatePropagation?.(); s.suppressClick = false;
     };
     root.addEventListener('click', suppress, true);
-    root.addEventListener('pointerdown', ev => { if (!paused()) raise(s); begin(s, ev, 'object'); }, true);
+    root.addEventListener('pointerdown', ev => { if (!paused()) { raise(s); cockpit?.touched(s); } begin(s, ev, 'object'); }, true);
     root.addEventListener('pointermove', ev => objectMove(s, ev));
     root.addEventListener('touchstart', ev => {
       if (!paused() && !locked && canMoveFrom(ev.target, root) && !scrollContainer(ev.target, root) && ev.touches?.length === 1) ev.preventDefault();
@@ -679,9 +633,9 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
         if (s.suppressClick && ev.detail !== 0) { suppress(ev); return; }
         if (paused()) return;
         if (door || onChip) { (door || onChip)(); return; }
-        if (shell && !s.anchor) { sheetToggle(s); return; }
-        // An object anchored to EMI (her quiz) lives in the phone pile: its chip asks the pile for it (ui/pile.js).
-        if (shell && s.anchor) { shell.close?.(); if (win.CustomEvent) doc.dispatchEvent(new win.CustomEvent('fz-pile-front', { detail: { root } })); return; }
+        if (cockpit && !s.anchor) { seeTab(s); cockpit.chipClick(s); return; }
+        // An object anchored to EMI (her quiz) lives in the phone pile: its pill asks the pile for it (ui/pile.js).
+        if (cockpit && s.anchor) { if (win.CustomEvent) doc.dispatchEvent(new win.CustomEvent('fz-pile-front', { detail: { root } })); return; }
         // Open but under another object: the first press brings it up, the next one folds it.
         if (covered(s)) { raise(s); paint(s); return; }
         minimize(s, !s.min);
@@ -713,7 +667,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
           s.fresh = false; raise(s); paint(s, true); save(s);
         } else if (dx) { ev.preventDefault(); list[(index + dx + list.length) % list.length].chip.focus?.(); }
       });
-      (shell ? shell.listFor(s.tab) : strip).appendChild(c); s.chip = c; s.dot = dot; s.tag = tag; s.iconEl = i; s.labelEl = n; drawStrip(); paintNew(s);
+      (cockpit ? cockpit.pillHost : strip).appendChild(c); s.chip = c; s.dot = dot; s.tag = tag; s.iconEl = i; s.labelEl = n; drawStrip(); paintNew(s);
     }
     s.layout = () => layout(s);
     s.cancelMove = () => cancel(s);
@@ -721,7 +675,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
       get root() { return root; }, get chip() { return s.chip; },
       get visible() { return !s.min && !s.door; }, get moving() { return s.gesture?.kind === 'object' && s.gesture.held; },
       setVisible(value) {
-        if (shell && !s.anchor && !s.strip && !s.door) { if (!!value !== !!s.inSheet) sheetToggle(s); return; }
+        if (cockpit && !s.anchor && !s.door && s.ck) { cockpit.setVisible(s, !!value); return; }
         minimize(s, !value);
       }, cancelMove: s.cancelMove,
       bringToFront() { raise(s); },
@@ -769,12 +723,13 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
       get disguised() { return !!s.mask; },
     };
     s.remove = () => {
-      if (s.inSheet) shell?.folded(s);
+      cockpit?.unregister(s);
       cancel(s); hideExtent(s); untimer(s.suppressTimer); untimer(s.hintTimer); untimer(s.seenTimer); s.observer?.disconnect(); slots.delete(s);
       root.remove(); s.chip?.remove(); drawStrip();
     };
     // New content may be taller than the idle toy. Clamp it without changing its chosen width.
     if (win.ResizeObserver) { s.observer = new win.ResizeObserver(() => { if (!s.min && !s.gesture) paint(s); }); s.observer.observe(body); }
+    if (cockpit) cockpit.register(s, { saved: saved.ck || null, fresh: !restored && !anchor });
     paint(s); queueFit();
     return s;
   }
@@ -782,5 +737,5 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
   win.addEventListener?.('pointerup', ev => { if (active) finish(active, ev); });
   win.addEventListener?.('pointercancel', ev => { if (active) finish(active, ev, true); });
   return { add, isRail, fitStrip, markNew, setLocked, get locked() { return locked; }, get lockButton() { return lockButton; },
-    cancelMove() { if (active) cancel(active); }, close() { for (const s of slots) { if (s.inSheet) sheetFold(s); minimize(s, true); } } };
+    cancelMove() { if (active) cancel(active); }, close() { if (cockpit) return; for (const s of slots) minimize(s, true); } };
 }
