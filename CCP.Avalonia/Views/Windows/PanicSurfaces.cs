@@ -134,7 +134,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // WPF PanicEndBrowserMedia -> BrowserMedia.ForceEndCore("panic"): the session and its tick end too.
                 try { (sh ?? MainShellWindow.Current)?.PanicPauseBrowserMedia(); }
-                finally { ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("panic"); }
+                finally { }
             }),
             new("deeper-player", _ => Deeper.EnhancementPlayerWindow.PanicPauseAll()), // WPF MainWindow.xaml.cs:2067
             // WPF :1554 CancelPendingAi (right after FirstShowService.Stop :1553) runs long before StopEngine (:1838); :1721-1732 game
