@@ -25,7 +25,7 @@ const STRAY_CSS = `
   40% { clip-path: inset(8% 0 52% 0); translate: -2px 0; } 60% { clip-path: inset(62% 0 0 0); translate: 2px 0; } 80% { clip-path: inset(0 0 30% 0); translate: -1px 0; } 100% { clip-path: inset(0); translate: 0 0; } }
 [data-stray].stray-fade strong { animation: stray-fade .3s ease-out 1; }
 @keyframes stray-fade { from { opacity: 0; } to { opacity: 1; } }
-body.phone-cockpit [data-stray]::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+body.phone-cockpit [data-stray]::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 `;
 const GLYPHS = '#%&@$*?!/<>=+01';
 /** The run's themes (picked, plus a Second Theme), as keys of THEME_STRAY_WORDS. */

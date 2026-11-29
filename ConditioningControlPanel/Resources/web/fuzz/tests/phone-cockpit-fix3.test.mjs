@@ -141,6 +141,8 @@ test('the Bouncing Button copy is drawn smaller on the phone cockpit only, with 
   assert.ok(PHONE_COPY_SIZE > 0.6 && PHONE_COPY_SIZE < 0.75, 'about two thirds');
   const basics = src('../ui/unlocks/basics.js');
   assert.match(basics, /shrink:\(\)=>\(onCockpit\(ctx\)\?PHONE_COPY_SIZE:1\)/);
-  assert.match(basics, /body\.phone-cockpit \[data-stray\]::after \{[^}]*width: max\(100%, 44px\); height: max\(100%, 44px\);/);
+  // the press area is ::before: ::after is the stand-in's owned-count badge (ui/phone-caps.js), which it must not cover
+  assert.match(basics, /body\.phone-cockpit \[data-stray\]::before \{[^}]*width: max\(100%, 44px\); height: max\(100%, 44px\);/);
+  assert.doesNotMatch(basics, /\[data-stray\]::after/);
   assert.match(src('../ui/bouncing-art.js'), /copyScale\(prefs\) \* \(typeof shrink === 'function' \? shrink\(\) \|\| 1 : 1\)/);
 });
