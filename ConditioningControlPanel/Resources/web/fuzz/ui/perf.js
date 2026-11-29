@@ -131,6 +131,17 @@ function detectPhone() {
       media: { coarse: mm('(pointer: coarse)'), fine: mm('(any-pointer: fine)'), hover: mm('(any-hover: hover)'), side } });
   } catch { return false; }
 }
+/** Pure: the safari-pinch switch (ui/cockpit-rules.js pinchOwner): always (default), pause or off, on a tune host only. */
+export function safariPinchFor({ hostname = '', search = '' } = {}) {
+  if (tuneHost(hostname)) {
+    let q = null;
+    try { q = new URLSearchParams(search).get('safari-pinch'); } catch { /* an odd query changes nothing */ }
+    if (q === 'pause' || q === 'off' || q === 'always') return q;
+  }
+  return 'always';
+}
+/** This page's safari-pinch mode. */
+export const SAFARI_PINCH = (() => { try { return win ? safariPinchFor({ hostname: win.location.hostname || '', search: win.location.search || '' }) : 'always'; } catch { return 'always'; } })();
 /** The phone shell is on: the frame (ui/phone-shell.js) and the live budget (ui/live-budget.js). */
 export const PHONE_SHELL = detectPhone();
 /** Pure: the budget numbers for a page, tuned by `heat-<name>` on a tune host; all zero (no limit) without the shell. */

@@ -499,3 +499,21 @@ export function stickUps(prev, tiles, max = UPS_MAX) {
 export const DRAG_LIFT = 1.04;
 /** The transform a dragged object wears: where the drag took it from where it was laid out, lifted. */
 export const dragTransform = (dx, dy, lift = DRAG_LIFT) => `translate(${Math.round(dx * 10) / 10}px, ${Math.round(dy * 10) / 10}px) scale(${lift})`;
+
+/* Safari's own pinch (owner, round eight: "we should be able to pinch the screen to exit on safari iphone, at least while
+   in the pause menu, preferably whenever"). The tune-host switch safari-pinch (ui/perf.js safariPinchFor) picks the mode. */
+export const SAFARI_PINCH_MODES = ['always', 'pause', 'off'];
+/** Who owns a two-finger gesture: 'game' (our object pinch, Safari's held off) or 'safari' (we claim nothing).
+ *  mode: always = Safari unless the fingers start on one of our objects that pinches (with the pause card up, Safari always);
+ *  pause = Safari only with the pause card up; off = the game always (the behaviour before round eight). */
+export function pinchOwner({ mode = 'always', paused = false, own = false } = {}) {
+  if (mode === 'off') return 'game';
+  if (paused) return 'safari';
+  if (mode === 'pause') return 'game';
+  return own ? 'game' : 'safari';
+}
+/** While Safari owns a pinch: its pinch-in (the tab overview, scale below 1) goes through, a pinch-out that would zoom
+ *  the page in (scale above 1) is refused. */
+export const refuseSafariZoom = (scale) => Number.isFinite(scale) && scale > 1;
+/** The page's touch-action for a mode: pinch-zoom has to be allowed for Safari to see the pinch at all. */
+export const safariPinchTouchAction = (mode, paused = false) => (mode === 'always' || (mode === 'pause' && paused)) ? 'manipulation' : 'pan-x pan-y';

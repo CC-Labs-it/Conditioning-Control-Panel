@@ -37,7 +37,7 @@ import { handFor, copyHandFor } from './hands.js';
 import { createTapWindow, emiBell } from '../sim/tap-rate.js';
 import { createAwayClock } from './away.js';
 import { runThemes, themed } from './theme-text.js';
-import { nextFrame, frameRect, HEAT, PHONE_SHELL, BUDGET } from './perf.js';
+import { nextFrame, frameRect, HEAT, PHONE_SHELL, BUDGET, SAFARI_PINCH } from './perf.js';
 import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phone-shell.js';
 import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
@@ -62,7 +62,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   /* The phone cockpit (ui/cockpit.js, handoff-1129/tc-phone-cockpit): the game's objects stand on the page in slots, a
      strip of pills holds the rest, timed toys fold to tags. Heads Up and its mode are kept with the phone layouts. */
   cockpit = PHONE_SHELL ? createCockpit({ doc, win, shell, blur: BUDGET.glassBlur,
-    glass: !!BUDGET.ckGlass, autoOpen: !!BUDGET.ckAutoOpen, fitOnce: !!BUDGET.ckFitOnce, tweens: !!BUDGET.ckTweens,
+    glass: !!BUDGET.ckGlass, autoOpen: !!BUDGET.ckAutoOpen, fitOnce: !!BUDGET.ckFitOnce, tweens: !!BUDGET.ckTweens, safariPinch: SAFARI_PINCH,
     prefs: { read: () => layouts.get('cockpit:prefs'), write(v) { layouts.set('cockpit:prefs', v); engine?.save(); } } }) : null;
   const el = {
     world: $('world'), page: $('page'), stage: $('stage'), counter: $('counter'), count: $('count'), cur: $('cur'), btn: $('btn'),

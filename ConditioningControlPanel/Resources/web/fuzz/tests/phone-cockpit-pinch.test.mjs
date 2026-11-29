@@ -87,7 +87,8 @@ test('who expands to what, the opt-out, and a big object still counts as on scre
 test('the page side: no page zoom in phone mode, Safari gesture events cancelled, taps eaten under a pinch', () => {
   assert.match(COCKPIT_CSS, /html\[data-phone-cockpit\], html\[data-phone-cockpit\] body \{ touch-action: pan-x pan-y; \}/);
   const src = readFileSync(new URL('../ui/cockpit.js', import.meta.url), 'utf8');
-  assert.match(src, /for \(const type of \['gesturestart', 'gesturechange', 'gestureend'\]\) doc\.addEventListener\(type, \(ev\) => ev\.preventDefault\(\), opt\);/);
+  // round eight: Safari's gesture events are cancelled while our pinch runs or with safari-pinch=off (phone-cockpit-r8)
+  assert.match(src, /for \(const type of \['gesturestart', 'gesturechange', 'gestureend'\]\) doc\.addEventListener\(type, \(ev\) => \{\s+if \(pinchMode === 'off' \|\| \(pinch && !safariOwns\)\) \{ ev\.preventDefault\(\); return; \}/);
   assert.match(src, /const opt = \{ capture: true, passive: false \};/);
   assert.match(src, /dock\?\.cancelGesture\?\.\(\);/);
   assert.match(readFileSync(new URL('../ui/dock.js', import.meta.url), 'utf8'), /cancelGesture\(\) \{ if \(active\) cancel\(active\); \}/);

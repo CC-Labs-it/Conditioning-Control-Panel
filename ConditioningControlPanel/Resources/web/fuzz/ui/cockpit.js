@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -118,6 +118,9 @@ html[data-ck-open] .ck-dim { display: block; }
 .ck-new { position: absolute; z-index: 3; left: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ff6fb5; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 html[data-ck-open] #l-side { z-index: 69; }
 html[data-phone-cockpit] #l-over { z-index: 66; }   /* round five: EMI and her bubble draw above the main button (#stage 64) */
+/* round eight (owner: "clicking on the fake ads doesnt seem to do anything"): a tap's answer (the +time and NOPE floats,
+   ui/app.js float, drawn in #l-fx) was hidden under #l-over since round five, so a pop-up ad's own floats stood behind it */
+html[data-phone-cockpit] #l-fx { z-index: 67; }
 html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
@@ -158,6 +161,9 @@ html[data-phone-shell] body.phone-cockpit #stage > #l-ticker.on { visibility: vi
   height: ${TICKER_ROW_H}px !important; line-height: ${TICKER_ROW_H}px !important; font-size: 14px !important; overflow: hidden !important; }
 html[data-phone-shell] body.phone-cockpit #stage:has(> #l-ticker.on) { padding-top: calc(var(--ps-ctl-h, 52px) + ${TICKER_ROW_H + TICKER_ROW_GAP}px) !important; }
 html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pan-y; }
+/* round eight: Safari's own pinch (the tab overview) needs pinch-zoom allowed on the page (cockpit-rules safariPinchTouchAction) */
+html[data-phone-cockpit][data-safari-pinch=always], html[data-phone-cockpit][data-safari-pinch=always] body,
+html[data-phone-cockpit][data-safari-pinch=pause]:has(#pause:not([hidden])), html[data-phone-cockpit][data-safari-pinch=pause]:has(#pause:not([hidden])) body { touch-action: manipulation; }
 html[data-ck-open][data-ck-card-big] [data-pile-on] { visibility: hidden !important; }   /* round four: a pinched-open toy over a big pile card */   /* round four: no page pinch zoom on the phone */
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
 #ck-scrim[hidden] { display: none; }
@@ -175,10 +181,11 @@ html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visib
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
  *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
-export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, now = () => win.performance.now() }) {
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', now = () => win.performance.now() }) {
   const root = doc.documentElement, body = doc.body;
   body.classList.add('phone-cockpit');
   root.setAttribute('data-phone-cockpit', '');
+  root.setAttribute('data-safari-pinch', SAFARI_PINCH_MODES.includes(safariPinch) ? safariPinch : 'always');
   if (!doc.getElementById('ck-css')) { const st = doc.createElement('style'); st.id = 'ck-css'; st.textContent = COCKPIT_CSS; doc.head.appendChild(st); }
   const $ = (id) => doc.getElementById(id);
   let opts = cockpitPrefs(safe(() => prefs?.read?.()));
@@ -935,14 +942,34 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     tween(s.root, [{ transform: flipFrom(from, to) }, { transform: 'none' }], { duration: TWEEN.close, easing: OVERSHOOT });
   }
   const opt = { capture: true, passive: false };
+  /* round eight: who owns a two-finger gesture (cockpit-rules pinchOwner). A gesture Safari owns is never cancelled here,
+     so its own pinch (the tab overview) works; only its zoom-in is refused (gesturechange below). */
+  const pinchMode = root.getAttribute('data-safari-pinch') || 'always';
+  const pausedNow = () => { const p = doc.getElementById('pause'); return !!p && !p.hidden; };
+  let safariOwns = false;
+  function safariTakes(ev) {
+    const [a, b] = [ev.touches[0], ev.touches[1]];
+    const m0 = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    const own = !!pinchTarget(m0, pt(a), objAt);
+    if (pinchOwner({ mode: pinchMode, paused: pausedNow(), own }) !== 'safari') return false;
+    // the first finger's hold-to-drag or tap inside a toy ends, as under our own pinch
+    dock?.cancelGesture?.();
+    for (const [id, target] of fingers) { try { target.dispatchEvent(new win.PointerEvent('pointercancel', { bubbles: true, pointerId: id, pointerType: 'touch' })); } catch { /* no PointerEvent */ } }
+    return true;
+  }
   doc.addEventListener('touchstart', (ev) => {
-    if (ev.touches.length >= 2) { ev.preventDefault(); if (!pinch) pinchStart(ev); }
+    if (ev.touches.length < 2) return;
+    if (!pinch && !safariOwns) safariOwns = safariTakes(ev);
+    if (safariOwns) return;
+    ev.preventDefault(); if (!pinch) pinchStart(ev);
   }, opt);
   doc.addEventListener('touchmove', (ev) => {
+    if (safariOwns) return;
     if (ev.touches.length >= 2 || pinch) ev.preventDefault();   // no page zoom, no scroll under a pinch
     if (pinch && !pinch.done) pinchMove(ev);
   }, opt);
   const touchUp = (ev) => {
+    if (safariOwns) { if (ev.touches.length === 0) safariOwns = false; return; }
     if (!pinch) return;
     ev.preventDefault();
     if (ev.touches.length < 2) pinchEnd();
@@ -950,8 +977,11 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   };
   doc.addEventListener('touchend', touchUp, opt);
   doc.addEventListener('touchcancel', touchUp, opt);
-  // Safari's own pinch: cancelled, the touch events above do the tracking
-  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) doc.addEventListener(type, (ev) => ev.preventDefault(), opt);
+  // Safari's own pinch: cancelled while ours runs (or with safari-pinch=off); otherwise only its zoom-in is refused
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) doc.addEventListener(type, (ev) => {
+    if (pinchMode === 'off' || (pinch && !safariOwns)) { ev.preventDefault(); return; }
+    if (type === 'gesturechange' && refuseSafariZoom(ev.scale)) ev.preventDefault();
+  }, opt);
   // while a pinch lasts (and a moment after), no finger taps, opens, plays or drags anything
   const eat = (ev) => {
     if (ev.type === 'pointerdown' && ev.pointerType === 'touch' && !pinch) fingers.set(ev.pointerId, ev.target);
