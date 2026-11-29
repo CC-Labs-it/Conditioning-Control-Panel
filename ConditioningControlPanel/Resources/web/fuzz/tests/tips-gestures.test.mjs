@@ -6,6 +6,17 @@ import { readTipsSeen, writeTipsSeen } from '../ui/tips.js';
 import { TIP_COPY } from '../data/content/tips.js';
 import { gestureObject, soundPill, stripShift, PINCH_STATES } from '../ui/tips-gestures.js';
 import { PHONE_TIP_TARGETS } from '../ui/cockpit-rules.js';
+import { pinchFound } from '../ui/tips-gestures.js';
+
+test('only two fingers on the same object count as finding the pinch', () => {
+  const on = (el) => ({ target: { closest: () => el } });
+  const a = { name: 'a' }, b = { name: 'b' };
+  assert.equal(pinchFound([on(a), on(a)]), true);
+  assert.equal(pinchFound([on(a), on(b)]), false, 'one finger on each of two things');
+  assert.equal(pinchFound([on(null), on(null)]), false, 'two thumbs on the main button');
+  assert.equal(pinchFound([on(a)]), false);
+  assert.equal(pinchFound(null), false);
+});
 
 const MIN = TIP_TIMING.gestureAtMs;
 const base = (o = {}) => ({ blocked: false, hardBlocked: false, fork: false, objects: 0, overlap: false, sounds: 0, clock: 0, fpsvAt: null, guide: false, has: {}, done: [], phone: true, phoneBusy: false, ...o });

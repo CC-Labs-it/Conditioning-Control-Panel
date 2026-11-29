@@ -30,6 +30,13 @@ export function soundPill(list, rectOf, win, hasSound, { anywhere = false } = {}
   return anywhere ? first : null;
 }
 
+/** Two fingers down on the SAME cockpit object: the player found the pinch. Two thumbs on the main button, or one finger
+ *  on each of two things, is not a pinch and must not cancel the tip before it ever shows. */
+export function pinchFound(touches, sel = '#l-side .dk[data-phone-state]') {
+  const on = [...(touches || [])].map((t) => t?.target?.closest?.(sel)).filter(Boolean);
+  return on.some((el, i) => on.indexOf(el) !== i);
+}
+
 /** How far to scroll the strip so the pill stands whole in it, `pad` px in from the nearer edge (0 when it already does). */
 export function stripShift(pill, strip, pad = 12) {
   if (!pill || !strip) return 0;

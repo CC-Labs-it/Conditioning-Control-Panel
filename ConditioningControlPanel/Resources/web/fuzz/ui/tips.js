@@ -10,7 +10,7 @@ import { brandText } from '../data/brand.js';
 import { setRich } from './rich-text.js';
 import { TIP_COPY } from '../data/content/tips.js';
 import { ALL_TIP_IDS, createTipSchedule } from './tips-schedule.js';
-import { gestureObject, soundPill, stripShift } from './tips-gestures.js';
+import { gestureObject, soundPill, stripShift, pinchFound } from './tips-gestures.js';
 import { soundOwners, ownerSources } from './dock-volume.js';
 import { canMoveFrom } from './dock.js';
 import { PHONE_TIP_TARGETS, PHONE_TIP_AVOID } from './cockpit-rules.js';
@@ -99,7 +99,7 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   doc.addEventListener('fz-dock-hold-miss', onMiss);
   /* The phone's gestures, read without touching their owners (ui/cockpit.js, ui/dock-volume.js): two fingers down is a
      pinch, and the volume card standing open on the cockpit is a held pill. */
-  const onTouch = (e) => { if (cockpitOn() && e.touches?.length >= 2) done.add('pinch'); };
+  const onTouch = (e) => { if (cockpitOn() && pinchFound(e.touches)) done.add('pinch'); };
   doc.addEventListener('touchstart', onTouch, { capture: true, passive: true });
   const volumeOpen = () => { const v = doc.getElementById('dock-vol'); return !!v && !v.hidden && v.classList.contains('on'); };
   const hasSound = (owner) => ownerSources(owner, audio?.mixer?.sources?.() || [], soundOwners).length > 0;
