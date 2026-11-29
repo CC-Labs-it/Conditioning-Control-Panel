@@ -18,6 +18,11 @@
 export const SEAT_OFF = 'data-seat-off';
 /** A painter asks this before it draws: true = no seat, skip the draw. Cheap (one attribute). */
 export const seatOff = (el) => !!el?.hasAttribute?.(SEAT_OFF);
+/** A surface that costs nothing at rest never takes a seat and is never held (fix round three, 2026-11-29): a canvas
+ *  that paints only when its text changes (EMI's face), or an element whose one loop is a slight transform pulse (the
+ *  cockpit's red badge). It carries this attribute on itself; nothing inside it is exempt by that. */
+export const SEAT_FREE = 'data-seat-free';
+export const seatFree = (el) => !!el?.hasAttribute?.(SEAT_FREE);
 
 /** Classes, best first. frame and sheet are never held. */
 export const CLASS = Object.freeze({ frame: 0, sheet: 1, touch: 2, ambient: 3 });
@@ -86,7 +91,8 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     const sh = sheet() || { open: false, root: null };
     const t = now();
     /* canvases: every connected canvas with a size or one we hid */
-    const cvs = [...doc.querySelectorAll('canvas')].filter((c) => c.isConnected && (c.hasAttribute(SEAT_OFF) || shown(c)));
+    for (const c of doc.querySelectorAll(`canvas[${SEAT_FREE}][${SEAT_OFF}]`)) c.removeAttribute(SEAT_OFF);
+    const cvs = [...doc.querySelectorAll('canvas')].filter((c) => c.isConnected && !seatFree(c) && (c.hasAttribute(SEAT_OFF) || shown(c)));
     const cItems = cvs.map((el) => ({ el, cls: classOf(where(el, sh, FRAME_CANVAS_SEL)), owner: ownerOf(el) }));
     const turn = turnOf(cItems.filter((i) => i.cls === CLASS.ambient).map((i) => i.owner), t, turnMs);
     stats.turn = turn;
@@ -118,7 +124,7 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     let anims = [];
     try { anims = doc.getAnimations(); } catch { anims = []; }
     for (const a of [...mineLoops]) if (a.playState !== 'paused' || !a.effect?.target?.isConnected) mineLoops.delete(a);
-    const loops = anims.filter((a) => holdable(a) && (a.playState === 'running' || mineLoops.has(a)) && a.effect?.target);
+    const loops = anims.filter((a) => holdable(a) && (a.playState === 'running' || mineLoops.has(a)) && a.effect?.target && !seatFree(a.effect.target));
     const lItems = loops.map((a) => ({ a, cls: classOf(where(a.effect.target, sh)), owner: ownerOf(a.effect.target) }));
     // touch and turn loops fill what the frame and the sheet leave, never past the cap
     const lSeat = planSeats(lItems, { cap: budget.anims, turn, sheetOpen: sh.open });
