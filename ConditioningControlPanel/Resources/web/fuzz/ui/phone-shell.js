@@ -118,8 +118,9 @@ html[data-phone-cockpit][data-phone-shell][data-phone-sheet=shop] #shop, html[da
 #phone-sheet .ps-looks #fz-tools { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin: 0; padding: 0; position: static; }
 #phone-sheet .ps-looks #fz-tools > * { min-height: 44px; min-width: 44px; margin: 0; }
 #phone-sheet .ps-looks #fz-tools > [hidden] { display: none; }
-#phone-sheet .ps-looks #fz-tools .fz-door { width: auto; height: 56px; padding: 0 14px 0 8px; display: inline-flex; gap: 8px; font: 700 15px/1 var(--font); color: var(--ink); }
-#phone-sheet .ps-looks #fz-tools .fz-door::before { content: attr(title); order: 2; }
+#phone-sheet .ps-looks #fz-tools .fz-door { width: auto !important; min-width: 150px; height: 58px !important; padding: 0 14px 0 8px !important; display: inline-flex !important; align-items: center; gap: 8px; font: 700 15px/1.1 var(--font); color: var(--ink); text-align: left; }
+#phone-sheet .ps-looks #fz-tools .fz-door svg.ico { flex: none; }
+#phone-sheet .ps-looks .ps-door-name { pointer-events: none; white-space: nowrap; }
 #phone-sheet .ps-looks #fz-tools .fz-chip { padding: 0 14px; font-size: 15px; }
 html[data-phone-cockpit][data-phone-sheet=shop] #cards .card.cursor-shop-window { position: fixed; left: 6px; right: 6px; top: var(--ps-top, 140px); bottom: var(--ps-bottom, 60px);
   width: auto; max-width: none; max-height: none; margin: 0; overflow-y: auto; box-sizing: border-box; }
@@ -241,8 +242,11 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
       const into = el.id === 'fz-tools' && cockpit() ? looks : foot;
       const mark = doc.createComment('ps-foot'); m.insertBefore(mark, el); into.appendChild(el); moved.push([el, mark]);
     }
+    /* each door says its name in the sheet (a label of the sheet's own, taken off again when the row goes home) */
+    for (const d of looks.querySelectorAll('.fz-door')) { if (d.querySelector('.ps-door-name')) continue; const n = doc.createElement('span'); n.className = 'ps-door-name'; n.textContent = d.title || ''; d.appendChild(n); }
   }
   function footOut() {
+    for (const n of looks.querySelectorAll('.ps-door-name')) n.remove();
     for (const [el, mark] of moved.splice(0)) {
       if (el.parentNode !== foot && el.parentNode !== looks) { mark.remove(); continue; }   // its owner took it off the page meanwhile
       if (mark.parentNode) mark.replaceWith(el); else $('l-meters')?.appendChild(el);

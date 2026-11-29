@@ -58,3 +58,10 @@ test('the pile counts cards only: a toast, a buy line or a tip waiting its turn 
 test('the solo stage sticker sits above the main button on the phone cockpit', () => {
   assert.match(src('../ui/stage.js'), /r \? \(above \? r\.top - h - 10 : r\.top - h \* 0\.6\) : 72/);
 });
+
+test('on the cockpit the pile draws no paper peek, and a door in the Shop sheet says its name', () => {
+  assert.match(src('../ui/cockpit.js'), /html\[data-phone-cockpit\] #ps-pile \.pk \{ display: none !important; \}/);
+  const shell = src('../ui/phone-shell.js');
+  assert.match(shell, /n\.className = 'ps-door-name'; n\.textContent = d\.title/);
+  assert.match(shell, /for \(const n of looks\.querySelectorAll\('\.ps-door-name'\)\) n\.remove\(\);/, 'taken off when the row goes home');
+});
