@@ -27,7 +27,7 @@ public sealed class WallpaperHost
     // CDN cannot spin it (WPF _remoteRetryConsumed).
     private const int RemotePoolTarget = 4;
     private readonly List<string> _remote = new();
-    private int _fillInFlight;
+    private int _fillInFlight, _purgeGen;
     private bool _pending;
     /// <summary>Downloads up to n usable remote stills and returns their local files. Replaceable by tests.</summary>
     internal Func<int, CancellationToken, Task<List<string>>> RemoteFetch = FetchRemoteAsync;
@@ -58,22 +58,22 @@ public sealed class WallpaperHost
         }
     }
     public Task<bool> RestoreStaleAsync() => Queue(() => Restore(once: true));
-    public Task<bool> ShuffleAsync() => Queue(Shuffle);
-    private bool Shuffle()
+    public Task<bool> ShuffleAsync() => Queue(() => Shuffle());
+    private bool Shuffle(bool allowRemoteFill = true)
     {
-        if (_closed) return false;
+        lock (_remote) if (_closed) return false;
         if (!IsActive && !string.IsNullOrEmpty(Settings().WallpaperOriginalPath)) Restore(once: true);
         var custom = Settings().WallpaperSourceFolder;
         var folder = Directory.Exists(custom) ? custom : Path.Combine(CorePaths.EffectiveAssets, "wallpapers");
         var pool = Directory.Exists(folder) ? Directory.GetFiles(folder)
             .Where(p => Extensions.Contains(Path.GetExtension(p).ToLowerInvariant())).ToArray() : [];
-        if (pool.Length == 0) _offerRemote?.Invoke();
-        KickRemoteFill(); // WPF :197, :352: never waits on a download
+        if (pool.Length == 0 && allowRemoteFill) _offerRemote?.Invoke();
+        if (allowRemoteFill) KickRemoteFill(); // WPF :197, :352: never waits on a download
         string[] remote;
         lock (_remote) remote = RemoteEnabled() ? _remote.ToArray() : [];
         if (pool.Length == 0 && remote.Length == 0)
         {
-            lock (_remote) _pending = !IsActive && RemoteEnabled(); // WPF :211
+            if (allowRemoteFill) lock (_remote) _pending = !IsActive && RemoteEnabled(); // WPF :211
             return false;
         }
         // WPF PickImage :412: online draws remote, mixed rolls the ratio; an empty side falls back to the other.
@@ -90,6 +90,7 @@ public sealed class WallpaperHost
         }
         var choices = pool.Where(p => p != _current).ToArray();
         var image = choices.Length > 0 ? choices[Random.Shared.Next(choices.Length)] : pool[0];
+        if (ScrolllerCreditRules.IsScrolllerMedia(image)) _current = image;
         IsActive = true; // A failed write may still have changed part of the desktop.
         var applied = false;
         try { applied = _platform.Apply(image); }
@@ -112,9 +113,9 @@ public sealed class WallpaperHost
         var ok = _platform.Restore(original);
         if (!ok && ScrolllerCreditRules.IsScrolllerMedia(_current))
         {
-            // WPF :258: no usable original while an online picture is up. It may not stay set (licence 3.4).
+            // WPF :258,314: no usable original while an online picture is up. It may not stay set (licence 3.4).
             var neutral = NeutralPath();
-            if (neutral != null && _platform.Apply(neutral)) _current = neutral;
+            if (neutral != null && _platform.Apply(neutral)) { _current = neutral; IsActive = false; }
             Log.Warning("Wallpaper: no usable original to restore, a neutral picture replaces the online one");
         }
         if (!ok && !once) return false; // In session: keep the breadcrumb so the next launch tries once.
@@ -125,16 +126,19 @@ public sealed class WallpaperHost
         IsActive = false;
         return ok;
     }
-    public Task<bool> ShutdownAsync() => Queue(() =>
+    public Task<bool> ShutdownAsync()
     {
-        _closed = true;
-        var ok = Restore();
-        // WPF Dispose :929: the remote files go only after the desktop left them.
-        string[] files;
-        lock (_remote) { files = _remote.ToArray(); _remote.Clear(); _pending = false; }
-        foreach (var file in files) Release(file);
-        return ok;
-    });
+        lock (_remote) { _closed = true; _purgeGen++; _pending = false; }
+        return Queue(() =>
+        {
+            var ok = Restore();
+            // WPF Dispose :929: the remote files go only after the desktop left them.
+            string[] files;
+            lock (_remote) { files = _remote.ToArray(); _remote.Clear(); _pending = false; }
+            foreach (var file in files) Release(file);
+            return ok;
+        });
+    }
     private bool RemoteEnabled()
     {
         var s = Settings();
@@ -142,22 +146,32 @@ public sealed class WallpaperHost
     }
     private void KickRemoteFill()
     {
-        int wanted;
-        lock (_remote) wanted = RemotePoolTarget - _remote.Count;
-        if (_closed || wanted <= 0 || !RemoteEnabled() || Interlocked.CompareExchange(ref _fillInFlight, 1, 0) != 0) return;
+        int wanted, purgeGen;
+        lock (_remote)
+        {
+            if (_closed || !RemoteEnabled() || (wanted = RemotePoolTarget - _remote.Count) <= 0) return;
+            purgeGen = _purgeGen;
+        }
+        if (Interlocked.CompareExchange(ref _fillInFlight, 1, 0) != 0) return;
         LastFill = Task.Run(async () =>
         {
             var retry = false;
             try
             {
+                lock (_remote) if (_closed || purgeGen != _purgeGen) return;
                 using var cts = new CancellationTokenSource(60000);
                 var files = await RemoteFetch(wanted, cts.Token).ConfigureAwait(false);
+                List<string>? discard = null;
                 lock (_remote)
                 {
-                    if (_closed) { foreach (var file in files) Release(file); return; }
-                    _remote.AddRange(files);
-                    retry = files.Count > 0 && _pending;
+                    if (_closed || purgeGen != _purgeGen) discard = files;
+                    else
+                    {
+                        _remote.AddRange(files);
+                        retry = files.Count > 0 && _pending;
+                    }
                 }
+                if (discard != null) { foreach (var file in discard) Release(file); return; }
             }
             catch (Exception ex) { Log.Warning("Wallpaper: remote fill failed: {Error}", ex.Message); }
             finally { Interlocked.Exchange(ref _fillInFlight, 0); }
@@ -166,10 +180,10 @@ public sealed class WallpaperHost
             {
                 lock (_remote)
                 {
-                    if (_closed || IsActive || !_pending) return false;
+                    if (_closed || IsActive || !_pending || purgeGen != _purgeGen) return false;
                     _pending = false;
                 }
-                return Shuffle();
+                return Shuffle(allowRemoteFill: false);
             });
         });
     }
@@ -200,21 +214,29 @@ public sealed class WallpaperHost
     }
     /// <summary>WPF EnforceRemoteMaxAge :716: no remote wallpaper stays in the pool, on disk or on the desktop past a
     /// day from its download; <paramref name="all"/> (the off switch) takes every one. True when any went.</summary>
-    public Task<bool> EnforceRemoteMaxAgeAsync(bool all = false) => Queue(() =>
+    public Task<bool> EnforceRemoteMaxAgeAsync(bool all = false)
     {
-        List<string> stale;
-        var at = DateTime.UtcNow + ScrolllerDiskCache.SweepPeriod; // gone before the next hourly sweep would be late
-        lock (_remote)
+        if (all) lock (_remote) { _purgeGen++; _pending = false; }
+        return Queue(() =>
         {
-            stale = _remote.Where(p => all || ScrolllerDiskCache.CopyDue(p, t => ScrolllerCacheBook.IsExpiredAt(t, at))).ToList();
-            _remote.RemoveAll(stale.Contains);
-        }
-        if (stale.Count == 0) return false;
-        if (IsActive && _current != null && stale.Contains(_current) && !Shuffle()) Restore();
-        foreach (var file in stale) Release(file);
-        Log.Information("Wallpaper: {Count} online wallpaper(s) past the day limit removed", stale.Count);
-        return true;
-    });
+            List<string> stale;
+            var at = DateTime.UtcNow + ScrolllerDiskCache.SweepPeriod; // gone before the next hourly sweep would be late
+            lock (_remote)
+            {
+                if (all) { _purgeGen++; _pending = false; }
+                stale = _remote.Where(p => all || ScrolllerDiskCache.CopyDue(p, t => ScrolllerCacheBook.IsExpiredAt(t, at))).ToList();
+                _remote.RemoveAll(stale.Contains);
+            }
+            var current = _current;
+            var onDesktop = IsActive && current != null && (stale.Contains(current) || (all && ScrolllerCreditRules.IsScrolllerMedia(current)));
+            if (stale.Count == 0 && !onDesktop) return false;
+            if (onDesktop && !Shuffle(allowRemoteFill: !all) && IsActive) Restore();
+            if (all && onDesktop && current != null && !stale.Contains(current)) stale.Add(current);
+            foreach (var file in stale) Release(file);
+            Log.Information("Wallpaper: {Count} online wallpaper(s) past the day limit removed", stale.Count);
+            return true;
+        });
+    }
     private void Release(string file)
     {
         try { ReleaseRemote(file); }

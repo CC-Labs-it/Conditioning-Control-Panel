@@ -16,10 +16,11 @@ public sealed class WallpaperRemotePoolTests : IDisposable
     {
         public readonly List<string> Applied = new();
         public bool RestoreWorks = true;
+        public Func<string, bool>? AllowApply;
         public int Restores;
         public Task Hold = Task.CompletedTask; // blocks the queue inside Restore
         public string? Capture() => "original";
-        public bool Apply(string path) { Applied.Add(path); return true; }
+        public bool Apply(string path) { if (AllowApply != null && !AllowApply(path)) return false; Applied.Add(path); return true; }
         public bool Restore(string snapshot) { Hold.Wait(); Restores++; return RestoreWorks; }
     }
     private readonly string _dir = Directory.CreateTempSubdirectory("wallpaper-remote-").FullName;
@@ -62,10 +63,10 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         var desktop = new Desktop();
         var host = Host(desktop, (n, _) => { asked.Add(n); return gate.Task; }, new());
         Assert.False(await host.ShuffleAsync());
-        Assert.Equal(new[] { 4 }, asked);
         gate.SetResult(new() { Remote("a.jpg") });
         await host.LastFill;
         await host.WhenIdle;
+        Assert.Equal(new[] { 4 }, asked);
         Assert.True(host.IsActive);
         Assert.Equal(Path.Combine(_dir, "ccp_temp_remote_a.jpg"), desktop.Applied.Single());
     }
@@ -185,5 +186,70 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         Assert.NotEqual("", _s.WallpaperOriginalPath); // the next launch still gets its go
         await host.ShutdownAsync();
         Assert.Equal(new[] { remote }, released);
+    }
+
+    [Fact]
+    public async Task OffSwitchAndShutdown_DeleteInFlightDownloads_AndFailedLocalRotationAppliesNeutralCover()
+    {
+        var inflight1 = Remote("inflight1.jpg");
+        var started1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate1 = new TaskCompletionSource<List<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new List<string>();
+        var desktop = new Desktop();
+        var host = Host(desktop, (_, _) => { started1.TrySetResult(); return gate1.Task; }, released);
+
+        // 1. Off-switch (EnforceRemoteMaxAgeAsync(all: true)) discards in-flight downloads and cancels retry.
+        Assert.False(await host.ShuffleAsync());
+        await started1.Task;
+        Assert.False(await host.EnforceRemoteMaxAgeAsync(all: true));
+        gate1.SetResult(new() { inflight1 });
+        await host.LastFill;
+        await host.WhenIdle;
+        Assert.False(host.IsActive);
+        Assert.Empty(desktop.Applied);
+        Assert.Equal(new[] { inflight1 }, released);
+
+        // 2. Failed remote -> local rotation with deleted original applies neutral cover before releasing remote temp.
+        var empty = Directory.CreateDirectory(Path.Combine(_dir, "empty")).FullName;
+        var local = Path.Combine(_local, "local.jpg");
+        File.WriteAllText(local, "fixture");
+        var active = Remote("active.jpg");
+        released.Clear();
+        _s.WallpaperSourceFolder = empty;
+        host.RemoteFetch = Once(active);
+        Assert.False(await host.ShuffleAsync());
+        await host.LastFill;
+        await host.WhenIdle;
+        Assert.True(host.IsActive && desktop.Applied.Count == 1);
+        _s.WallpaperSourceFolder = _local;
+        desktop.RestoreWorks = false;
+        desktop.AllowApply = p =>
+        {
+            if (Path.GetFileName(p) == "wallpaper-neutral.bmp") Assert.Empty(released);
+            return !string.Equals(p, local, StringComparison.OrdinalIgnoreCase);
+        };
+        Assert.True(await host.EnforceRemoteMaxAgeAsync(all: true));
+        Assert.False(host.IsActive);
+        Assert.Equal("wallpaper-neutral.bmp", Path.GetFileName(desktop.Applied[^1]));
+        Assert.True(File.Exists(desktop.Applied[^1]));
+        Assert.Equal(new[] { active }, released);
+
+        // 3. Shutdown deletes in-flight remote files that land after close.
+        var inflight2 = Remote("inflight2.jpg");
+        var started2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate2 = new TaskCompletionSource<List<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released2 = new List<string>();
+        var desktop2 = new Desktop();
+        var host2 = Host(desktop2, (_, _) => { started2.TrySetResult(); return gate2.Task; }, released2);
+        _s.WallpaperSourceFolder = empty;
+        Assert.False(await host2.ShuffleAsync());
+        await started2.Task;
+        Assert.True(await host2.ShutdownAsync());
+        gate2.SetResult(new() { inflight2 });
+        await host2.LastFill;
+        await host2.WhenIdle;
+        Assert.False(host2.IsActive);
+        Assert.Empty(desktop2.Applied);
+        Assert.Equal(new[] { inflight2 }, released2);
     }
 }
