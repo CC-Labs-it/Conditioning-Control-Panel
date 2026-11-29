@@ -149,7 +149,7 @@ export function setBounceTune(t) {
 export const bounceTune = () => tune;
 /** What the passive share of every copy's wall hit is multiplied by when n copies are owned: (1 + growth) ** (n - 1).
  *  1 with growth off. */
-export const copyGrowth = (n, t = tune) => (t.growth > 0 && n > 1 ? (1 + t.growth) ** (n - 1) : 1);
+export const copyGrowth = (n, t = tune, journey = false) => { const g = journey && Number.isFinite(t.journeyGrowth) ? t.journeyGrowth : t.growth; return g > 0 && n > 1 ? (1 + g) ** (n - 1) : 1; };
 /** The rally strength a run plays: journeyRally in a Journey run (its prices follow its income), rally otherwise. */
 export const rallyPer = (journey = false, t = tune) => (journey && Number.isFinite(t.journeyRally) ? t.journeyRally : t.rally) || 0;
 /** The highest rally multi a copy can carry with n copies owned: 1 + strength * n. 1 with the rally off. */
@@ -183,16 +183,28 @@ export function copyGain(s, n, t = tune) {
  *  round ten). 0 with no copyPayback, for the first copy and in a Journey. */
 export const copyFloor = (s, n, t = tune) => (t.copyPayback > 0 && n >= 1 && !s.store?.journey ? t.copyPayback * (copyGain(s, n, t) - CONFIG.WALLS_PER_STRAY * s.base.wall) : 0);
 
-/** Is the next copy priced by the floor rather than by the old 1.5^n curve? */
+/* COPY WORTH (round twelve, owner pick "Earn more, cost more"): copyRatio replaces the row's 1.5 per copy in the plain
+ * shop, so copy n is priced like the tiles on offer when the run reaches it, and the row's growth makes each further copy
+ * lift the income-linked share of every copy (journeyGrowth keeps the Journey as it was). */
+/** The curve price of the (n+1)th copy before the floor and the moods: 3 x PRICE_SCALE x tune.price x ratio^n. */
+export function copyCurve(s, n, t = tune) {
+  const it = BY_ID.stray, journey = !!s.store?.journey;
+  const ratio = !journey && t.copyRatio > 0 ? t.copyRatio : it.grow.ratio;
+  return it.cost * CONFIG.PRICE_SCALE * (journey ? 1 : t.price || 1) * Math.pow(ratio, n);
+}
+/** Is the next copy priced by the floor rather than by the curve? */
 export function copyOnFloor(s, t = tune) {
-  const it = BY_ID.stray, n = count(s, 'stray');
-  return copyFloor(s, n, t) >= it.cost * CONFIG.PRICE_SCALE * (t.price || 1) * Math.pow(it.grow.ratio, n);
+  const n = count(s, 'stray');
+  return copyFloor(s, n, t) >= copyCurve(s, n, t);
 }
 /** The reference player's copy rule (sim/route.js). The rule before round ten: one copy's hit pay is back within
  *  CONFIG.STRAY_PAYBACK_S. With copyPayback it also takes a copy priced by the floor, as it takes any other buy it can
  *  afford (that copy pays back in copyPayback seconds, the range of the shop's other buys), so the opening, where the
  *  1.5^n curve still prices the copies, is played as before. */
 export function takesCopy(s, c, rate, t = tune) {
+  /* Round twelve: with copyTake the reference player treats a copy like any other buy, taking it when what it adds pays
+   * it back within copyTake seconds (the range of the shop's other buys, 220 to 360 s). */
+  if (t.copyTake > 0 && !s.store?.journey) return c / Math.max(1e-9, copyGain(s, count(s, 'stray'), t)) <= t.copyTake;
   if (c / Math.max(0.01, rate.walls * rate.bounce) < CONFIG.STRAY_PAYBACK_S) return true;
   return t.copyPayback > 0 && !s.store?.journey && copyOnFloor(s, t);
 }
@@ -235,7 +247,7 @@ export function rates(s, mods = null, now = s.clock) {
     /* The candidates scale only the share of per-second pay a hit carries, the part that keeps pace with income: the
      * flat wall pay is what matters early and stays as it is (measured: scaling the whole hit made early copies 38% of
      * income and the greedy route bought all twelve by minute 7). */
-    bounce: (wall + (wall > 0 && has(s, 'stray') ? s.base.fps * bounceShare * wallBuff * copyGrowth(copies) * rally : 0)) * boost,
+    bounce: (wall + (wall > 0 && has(s, 'stray') ? s.base.fps * bounceShare * wallBuff * copyGrowth(copies, tune, !!journey) * rally : 0)) * boost,
     walls: Math.max(0, fold('walls', CONFIG.WALLS_PER_STRAY * (mood?.walls || 1), s, mods, now)),
     rally,
   };
@@ -257,7 +269,8 @@ export const ridersFor = (s, id) => (s[RULES] ? keptIds(ridersOf(id), s[RULES]) 
 function unitPrice(s, it, mods, now) {
   /* The rally's own retune of the plain shop's prices (the Journey plans its prices from its income instead). */
   let v = it.cost * CONFIG.PRICE_SCALE * (s.store?.journey ? 1 : tune.price || 1);
-  if (it.grow) v *= Math.pow(it.grow.ratio, count(s, it.id));
+  if (it.id === 'stray') v = copyCurve(s, count(s, it.id));
+  else if (it.grow) v *= Math.pow(it.grow.ratio, count(s, it.id));
   if (it.id === 'stray') v = Math.max(v, copyFloor(s, count(s, it.id)));   // round ten: a copy costs what it pays back
   return adjustPrice(s, it, v, mods, now);
 }

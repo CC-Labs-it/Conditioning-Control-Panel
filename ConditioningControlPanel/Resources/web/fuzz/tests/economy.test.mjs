@@ -39,7 +39,10 @@ test('stacking rows get dearer and stop at their max', () => {
   const s = rich(E.createRun());
   const prices = [];
   for (let i = 0; i < 12; i++) { prices.push(E.price(s, 'stray')); assert.ok(E.buy(s, 'stray').ok); }
-  assert.deepEqual(prices.slice(0, 4), [0, 1, 2, 3].map((n) => P(3 * 1.5 ** n)));
+  // round twelve (copy worth): the plain shop prices a further copy at the row's copyRatio, 2.6 (was the row's own 1.5)
+  const ratio = CONFIG.BOUNCE_TUNES[CONFIG.BOUNCE_TUNE].copyRatio || 1.5;
+  assert.equal(ratio, 2.6);
+  assert.deepEqual(prices.slice(0, 4), [0, 1, 2, 3].map((n) => P(3 * ratio ** n)));
   assert.equal(E.count(s, 'stray'), 12);
   assert.equal(E.buy(s, 'stray').reason, 'closed');
   assert.equal(E.rates(s).wall, 2, 'a stack pays through bounces, not through its row number');

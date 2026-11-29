@@ -34,36 +34,51 @@ test('with income a further copy pays its income-paced part back in exactly copy
   }
 });
 
-test('the shop price is the higher of the old curve and the floor, in the plain shop only', () => {
+test('the shop price is the higher of the copy curve (copyRatio) and the floor, in the plain shop only', () => {
   E.setBounceTune('rally');
   try {
-    for (const n of [1, 6, 11]) {
-      const s = at(300, n);
-      const want = Math.max(geometric(n, T.rally), E.copyFloor(s, n, T.rally));
-      assert.ok(Math.abs(E.price(s, 'stray') - want) / want < 0.02, `copy ${n + 1}: ${E.price(s, 'stray')} vs ${want}`);
+    for (const n of [1, 6, 11]) for (const fps of [0, 300, 5000]) {
+      const s = at(fps, n);
+      const want = Math.max(geometric(n, T.rally) / 1.5 ** n * T.rally.copyRatio ** n, E.copyFloor(s, n, T.rally));
+      assert.ok(Math.abs(E.price(s, "stray") - want) <= Math.max(1, want * 0.02), `copy ${n + 1} at ${fps}/s: ${E.price(s, 'stray')} vs ${want}`);
     }
+    const j = at(300, 6); j.store.journey = { ranks: {}, specs: {} };
+    assert.equal(E.copyCurve(j, 6, T.rally), geometric(6, { price: 1 }), 'a Journey keeps 1.5 per copy and no retune');
   } finally { E.setBounceTune(CONFIG.BOUNCE_TUNE); }
 });
 
-test('a save with eleven cheap copies keeps them, and the twelfth is priced on the floor', () => {
+test('copy worth: each further copy lifts the income-linked share of every copy by the row growth, never in a Journey', () => {
+  assert.equal(T.rally.growth, 0.09);
+  assert.equal(T.rally.journeyGrowth, 0);
+  assert.equal(E.copyGrowth(12, T.rally), 1.09 ** 11);
+  assert.equal(E.copyGrowth(1, T.rally), 1);
+  assert.equal(E.copyGrowth(12, T.rally, true), 1, 'the Journey plays as before');
+  assert.equal(E.copyGrowth(12, T.off), 1, 'off is the game before');
+  // the twelfth copy adds more than the eleventh, staying, at the same income
+  const s = at(300, 11);
+  assert.ok(E.copyGain(s, 11, T.rally) > E.copyGain(s, 10, T.rally));
+});
+
+test('an old save keeps every copy, and its next copy is priced on the copy curve', () => {
   E.setBounceTune('rally');
   try {
     const s = at(250, 11);
     E.lump(s, 1e7);
     assert.equal(E.count(s, 'stray'), 11);
-    assert.ok(E.copyOnFloor(s));
-    assert.ok(E.price(s, 'stray') > 1000, `twelfth at ${E.price(s, 'stray')}`);
+    const twelfth = E.price(s, 'stray');
+    assert.ok(Math.abs(twelfth - 3 * CONFIG.PRICE_SCALE * 1.07 * 2.6 ** 11) < 1, `twelfth at ${twelfth}`);
     assert.equal(E.buy(s, 'stray').ok, true);
     assert.equal(E.count(s, 'stray'), 12);
     assert.equal(E.buy(s, 'stray').reason, 'closed', 'the shop max of 12 stands');
   } finally { E.setBounceTune(CONFIG.BOUNCE_TUNE); }
 });
 
-test('the reference player keeps the old copy rule and also takes a copy priced on the floor', () => {
-  const s = at(250, 11);
+test('the reference player takes a copy that pays back within copyTake, like any other buy; off keeps the old rule', () => {
   const rate = { walls: CONFIG.WALLS_PER_STRAY, bounce: 1 };
-  assert.equal(E.takesCopy(s, 1e6, rate, T.off), false);
-  assert.equal(E.takesCopy(s, 1, rate, T.off), true, 'one copy paying back inside STRAY_PAYBACK_S');
-  assert.equal(E.takesCopy(s, 1e6, rate, T.rally), true, 'a floor-priced copy is a buy like any other');
-  assert.equal(E.takesCopy(at(0, 11), 1e6, rate, T.rally), false, 'no income: the old curve rules and the old rule waits');
+  assert.equal(E.takesCopy(at(250, 11), 1e6, rate, T.off), false);
+  assert.equal(E.takesCopy(at(250, 11), 1, rate, T.off), true, 'one copy paying back inside STRAY_PAYBACK_S');
+  const s = at(300, 8), gain = E.copyGain(s, 8, T.rally);
+  assert.equal(T.rally.copyTake, 330);
+  assert.equal(E.takesCopy(s, gain * 329, rate, T.rally), true);
+  assert.equal(E.takesCopy(s, gain * 331, rate, T.rally), false, 'a copy that pays back slower than the other buys waits');
 });

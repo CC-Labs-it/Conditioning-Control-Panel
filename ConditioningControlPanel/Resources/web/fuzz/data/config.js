@@ -48,12 +48,18 @@ export const CONFIG = Object.freeze({
    *           2026-11-29 (bounce/NOTES.md): stay-to-idle at the end 1.77-1.98 -> 2.32-2.53, copies 10% -> 22% of late
    *           income, and it broke two pins ("the full Journey stays at 90 minutes, to the tenth", 89.96-90.20, and
    *           "every non-game rank lifts a staying player about 3-6%", smallest lift 1.24), so it stays off for now;
-   *    price: the row's own retune of every plain-shop price (CONFIG.PRICE_SCALE stays, the Journey never takes it). */
+   *    price: the row's own retune of every plain-shop price (CONFIG.PRICE_SCALE stays, the Journey never takes it);
+   *    journeyGrowth: growth in a Journey run instead of growth (0 keeps the Journey as balanced by hand);
+   *    copyPayback: a further copy costs at least this many seconds of its income-linked pay (round ten);
+   *    copyRatio: the plain shop's price step per Bouncing Button copy instead of the row's 1.5 (round twelve, owner pick
+   *           "Earn more, cost more": copy n is priced like the tiles on offer when the run reaches it);
+   *    copyTake: the reference route player (sim/route.js) takes a copy that pays back within this many seconds, the
+   *           range of the shop's other buys. Numbers and the milder row: bounce/NOTES.md "Copy worth". */
   BOUNCE_TUNE: 'rally',
   BOUNCE_TUNES: Object.freeze({
     off: Object.freeze({ growth: 0, rally: 0, rallyStep: 0, price: 1 }),
     gentle: Object.freeze({ growth: 0.06, rally: 0, rallyStep: 0, price: 1 }),
-    rally: Object.freeze({ growth: 0, rally: 0.25, journeyRally: 0, rallyStep: 0.25, price: 1.07, copyPayback: 400 }),
+    rally: Object.freeze({ growth: 0.09, journeyGrowth: 0, rally: 0.25, journeyRally: 0, rallyStep: 0.25, price: 1.07, copyPayback: 300, copyRatio: 2.6, copyTake: 330 }),
     bold: Object.freeze({ growth: 0.15, rally: 0.25, rallyStep: 0.25, price: 1.4 }),
   }),
   RALLY_PRESENT_S: 3,
