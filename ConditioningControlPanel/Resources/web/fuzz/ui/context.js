@@ -105,6 +105,8 @@ export function makeContext(engine, scope) {
         onLayout(value) { if (!phone) bag()[key] = { ...bag()[key], ...value }; ui.saveWindowLayout?.(layoutKey, value); opts.onLayout?.(value); },
         owner: item.id,
         lane: item.lane || '',
+        /* The phone cockpit (handoff-1129/tc-phone-cockpit/BRIEF.md): how this object behaves on a phone. Null = an always-alive prop. */
+        phone: opts.phone || null,
       });
       for (const host of [s.root, s.chip]) {
         const badge = host?.querySelector('.dk-i');
