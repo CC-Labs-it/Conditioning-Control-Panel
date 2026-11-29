@@ -549,7 +549,9 @@ async function boot() {
   $('stop').onclick = () => { if (live) live.stopped = true; };
   $('pill').onclick = () => $('strip').classList.toggle('open');
   $('hide').onclick = () => {
-    if ($('strip').classList.contains('pill')) { $('strip').classList.remove('open'); return; }   // run 0: back to the pill const s = $('strip'); s.classList.toggle('hidden'); $('hide').textContent = s.classList.contains('hidden') ? 'Show' : 'Hide'; };
+    if ($('strip').classList.contains('pill')) { $('strip').classList.remove('open'); return; }   // run 0: back to the pill
+    const s = $('strip'); s.classList.toggle('hidden'); $('hide').textContent = s.classList.contains('hidden') ? 'Show' : 'Hide';
+  };
   render();
 }
 window.__bench = { results, textBlock, get live() { return live; } };
