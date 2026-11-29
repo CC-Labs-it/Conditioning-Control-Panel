@@ -682,7 +682,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
    * snaps open (a timed toy opens, a skill toy grows, anything else goes big) or back. Tracked with touch events; the
    * second finger cancels the dock's hold-to-drag and every tap, click and pointer event until all fingers are up, and
    * Safari's own gesture events and any two-finger page zoom are cancelled for the whole page. */
-  let pinch = null, eatUntil = 0;
+  let pinch = null, eatUntil = 0, lastPinch = null;
   const fingers = new Map();   // touch pointers down now: pointerId -> target, so a pinch can cancel what they began
   const pt = (t) => ({ x: t.clientX, y: t.clientY });
   const objAt = (p) => {
@@ -736,6 +736,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     s.ckPinch = false;
     const decision = pinchDecision({ expanded: p.expanded, ratio: p.ratio, velocity: pinchVelocity(p.samples) });
     p.decision = decision;
+    lastPinch = { owner: ownerOf(s), from: p.st, ratio: Math.round(p.ratio * 100) / 100, decision };
     s.ckPinchHold = true;   // the next paint measures the pinched picture first, then lays it out for real
     let changed = false;
     if (decision === 'expand') {
@@ -851,6 +852,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     get toyOpen() { return !!openS; },
     /** Round four, proof and tests: the pinch now, or null. */
     get pinch() { return pinch ? { owner: pinch.s ? ownerOf(pinch.s) : null, ratio: pinch.ratio, decision: pinch.decision || null, done: pinch.done } : null; },
+    get lastPinch() { return lastPinch; },
     get openRoot() { return openS?.root || null; },
     /** The popup spot for the pile (ui/pile.js), and where an item of w x h sits in it. */
     popupRect: () => lay.rects.pop,
