@@ -63,3 +63,11 @@ test('layers on the cockpit: prints over an opened toy, phrases over the objects
   assert.ok(floaters > side && floaters < stage && floaters < over && floaters < sideOpen, `phrases ${floaters} over the objects ${side}, under the stage, the pop-ups and an opened toy`);
   assert.match(src('../ui/unlocks/arcade/slot-effects.js'), /ctx\.layer\('fx'\)/, 'the slot prints draw in #l-fx');
 });
+
+test('the red count shows only while a card stands in the slot', async () => {
+  const { pileCountShown } = await import('../ui/cockpit-rules.js');
+  assert.equal(pileCountShown(2, 'card'), true);
+  assert.equal(pileCountShown(2, 'pass'), false, 'never over a passive item: it read as a level-up notice');
+  assert.equal(pileCountShown(2, null), false, 'never over an empty slot');
+  assert.equal(pileCountShown(0, 'card'), false);
+});

@@ -15,7 +15,7 @@
  * it is answered or its own code takes it away. Cards in ui/cards.js keep their own rules and never come here.
  * Pure rules first, so tests need no page. */
 
-import { countCorner, pileCounts } from './cockpit-rules.js';
+import { countCorner, pileCounts, pileCountShown } from './cockpit-rules.js';
 
 /* Round seven (owner on his iPhone: the gold buttons "fliker and sre almost invisible most of the time (we see the shadow
  * tho)"): the golden button no longer comes through the pile. Waiting in the line it was display:none while its glint and
@@ -192,7 +192,8 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     // waiting its turn never makes one (the owner read the peek as a glitchy level bar and the count as a notice)
     const n = pile.waiting((it) => pileCounts(it.kind) && ready(it));
     stats.peak = Math.max(stats.peak, n);
-    more.hidden = !n; more.textContent = n ? `+${n}` : '';
+    const count = pileCountShown(n, placed?.el?.isConnected ? placed.kind : null);   // only while a card stands in the slot
+    more.hidden = !count; more.textContent = count ? `+${n}` : '';
     /* round five (shots 1 and 5): the count sits on the shown card's top right corner, half outside it, wherever the
        card stands and whatever its size; with no card shown it keeps the slot's corner */
     const card = n && placed?.el?.isConnected ? placed.el.getBoundingClientRect() : null;

@@ -440,6 +440,9 @@ export const customShopDot = (items = []) => items.some((i) => i && !i.hidden &&
 /** The pile's red count and its paper peek: only cards the player answers (a quiz, a pop-up ad, a box, the golden
  *  button) count as waiting; a toast, a buy line, a tip or a thought line just takes its turn and never makes a count. */
 export const pileCounts = (kind) => kind === 'card';
+/** The red count is drawn only on a card (owner 2026-11-29, question dialog: "Only on a card"): over a passive item in the
+ *  slot it read as a level-up notice. n: cards waiting; shownKind: the kind of what stands in the slot now. */
+export const pileCountShown = (n, shownKind) => n > 0 && shownKind === 'card';
 /** Where each first-run tip (ui/tips.js) points on the phone cockpit. null: the tip has nothing to show there and never
  *  comes (the Guide chip lives in the desktop's bottom strip, which the phone hides; objects never move or resize). */
 export const PHONE_TIP_TARGETS = Object.freeze({
