@@ -43,13 +43,17 @@ export const CONFIG = Object.freeze({
    *    rally: each copy carries a rally multi from x1 up to 1 + rally * copies, climbing rallyStep a wall hit while the
    *           player pressed in the last RALLY_PRESENT_S, jumping to its cap on a corner, falling rallyStep a hit once
    *           the player is gone. The number a hit pops is the number it pays (sim/economy.js hitAt, wallHit `multi`);
-   *    journeyRally: the rally strength in a Journey run instead of rally (that economy is copy-heavy already);
+   *    journeyRally: the rally strength in a Journey run instead of rally. 0 = OFF: the Journey is the run the owner
+   *           balanced by hand to 90 minutes, and the rally was picked on plain-shop numbers. 0.15 was measured on
+   *           2026-11-29 (bounce/NOTES.md): stay-to-idle at the end 1.77-1.98 -> 2.32-2.53, copies 10% -> 22% of late
+   *           income, and it broke two pins ("the full Journey stays at 90 minutes, to the tenth", 89.96-90.20, and
+   *           "every non-game rank lifts a staying player about 3-6%", smallest lift 1.24), so it stays off for now;
    *    price: the row's own retune of every plain-shop price (CONFIG.PRICE_SCALE stays, the Journey never takes it). */
   BOUNCE_TUNE: 'rally',
   BOUNCE_TUNES: Object.freeze({
     off: Object.freeze({ growth: 0, rally: 0, rallyStep: 0, price: 1 }),
     gentle: Object.freeze({ growth: 0.06, rally: 0, rallyStep: 0, price: 1 }),
-    rally: Object.freeze({ growth: 0, rally: 0.25, journeyRally: 0.15, rallyStep: 0.25, price: 1.07 }),
+    rally: Object.freeze({ growth: 0, rally: 0.25, journeyRally: 0, rallyStep: 0.25, price: 1.07 }),
     bold: Object.freeze({ growth: 0.15, rally: 0.25, rallyStep: 0.25, price: 1.4 }),
   }),
   RALLY_PRESENT_S: 3,

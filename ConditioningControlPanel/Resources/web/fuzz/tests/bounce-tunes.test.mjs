@@ -50,7 +50,7 @@ test('the rally in the plain shop: x1 to 1 + 0.25 a copy, climbing while the pla
   const offShare = (E.setBounceTune('off'), sharePart(late())), offWall = E.rates(late()).wall;
   reset();
   const rw = CONFIG.BOUNCE_TUNES.rally;
-  assert.deepEqual([rw.rally, rw.rallyStep, rw.journeyRally, rw.price, CONFIG.RALLY_PRESENT_S, CONFIG.RALLY_TAG_MIN], [0.25, 0.25, 0.15, 1.07, 3, 1.1]);
+  assert.deepEqual([rw.rally, rw.rallyStep, rw.journeyRally, rw.price, CONFIG.RALLY_PRESENT_S, CONFIG.RALLY_TAG_MIN], [0.25, 0.25, 0, 1.07, 3, 1.1]);
   assert.equal(E.rallyCap(0), 1);
   assert.equal(E.rallyCap(4), 2);
   assert.equal(E.rallyCap(12), 4);
@@ -89,10 +89,38 @@ test('its retune: every plain-shop price x1.07, the Journey never', (t) => {
   assert.equal(createJourney(E.createRun()).price('stray'), 5, 'the first Journey copy still costs 5');
 });
 
-test('in a Journey run the rally is 0.15 a copy', (t) => {
+/* The Journey keeps the owner's hand balance: journeyRally is 0 (0.15 was measured on 2026-11-29 and broke two pins). */
+const JOURNEY_015 = () => E.setBounceTune({ ...CONFIG.BOUNCE_TUNES.rally, journeyRally: 0.15 });
+
+test('in a Journey run the rally is off: it plays byte for byte as before, no badge, no tag', (t) => {
+  t.after(reset);
+  for (const n of [0, 1, 4, 12]) {
+    E.setBounceTune('off');
+    const so = late(n, true), ro = E.rates(so), oo = {}, bo = so.total;
+    E.wallHit(so, null, so.clock, 'stray', n === 12, 1, oo);
+    reset();
+    const s = late(n, true), r = E.rates(s), out = {}, b0 = s.total;
+    assert.deepEqual(r, ro, n + ' copies: every Journey rate the same as before the rally');
+    assert.equal(r.rally, 1);
+    assert.equal(E.rallyCap(n, E.bounceTune(), true), 1);
+    assert.equal(E.rallyStep(1, { cap: r.rally, present: true, corner: true }), 1, 'nothing to climb or jump to');
+    E.wallHit(s, null, s.clock, 'stray', n === 12, E.rallyStep(1, { cap: r.rally, present: true }), out);
+    assert.equal(s.total - b0, so.total - bo, 'a wall hit pays to the last digit what it paid');
+    assert.equal(out.ratio, 1);
+    assert.equal(rallyTag(out.ratio), '', 'no tag on the pop');
+    const b = createRallyBadge(fakeCtx(), fakeHost());
+    b.show(E.rallyRatio(r, 1), '');
+    assert.ok(!b.el.classes.has('on'), 'no badge');
+    assert.equal(b.el.anims.length, 0);
+  }
+  const plain = late();
+  assert.equal(E.rates(plain).rally, 4, 'the plain shop keeps its rally');
+});
+
+test('0.15 in the Journey stays measurable (the 2026-11-29 numbers)', (t) => {
   t.after(reset);
   const offShare = (E.setBounceTune('off'), sharePart(late(12, true)));
-  reset();
+  JOURNEY_015();
   const s = late(12, true), r = E.rates(s);
   near(r.rally, 1 + 0.15 * 12, 'cap x2.8 with twelve copies');
   near(E.rallyCap(12, E.bounceTune(), true), 2.8, 'rallyCap');
@@ -118,7 +146,8 @@ test('the multi shown is the honest ratio: pay against the same hit with no rall
   E.wallHit(e, null, e.clock, 'stray', false, 1.5, oe);
   assert.ok(oe.ratio < CONFIG.RALLY_TAG_MIN, `early ratio ${oe.ratio}`);
   assert.equal(rallyTag(oe.ratio), '');
-  /* a Corners jackpot counts on both sides */
+  /* a Corners jackpot counts on both sides (a Journey spec, so measured on the Journey 0.15 row) */
+  JOURNEY_015();
   const j = late(12, true), oj = {};
   j.store.journey.specs.spec_rebounds = 'corner';
   const rj = E.rates(j), jp = j.base.fps * 0.2, b0 = j.total;
