@@ -62,8 +62,15 @@ const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M1
 
 export const COCKPIT_CSS = `
 body.phone-cockpit #dock-strip { pointer-events: none !important; }
-html body.phone-cockpit #game-controls { display: flex !important; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); flex-wrap: nowrap !important; justify-content: flex-end; gap: 3px; }
-html body.phone-cockpit #wake { padding-left: 8px; padding-right: 8px; }   /* with the gap above: room for the sticker book button beside the llama count (2026-11-29) */
+/* The top controls row, round seven (2026-11-29): one line beside the llama count late in a run, every target at least
+   40 px wide and 44 tall. Bevel buttons are 40 wide, the gap is 2, Tidy and Wake Up keep their words on tighter padding,
+   and the Depth badge (Renewal players only) leaves the row on the phone: its Depth number and bonuses are on the pause
+   card's Renewal sheet. Desktop and tablet rows are untouched (phone cockpit only). */
+html body.phone-cockpit #game-controls { display: flex !important; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); flex-wrap: nowrap !important; justify-content: flex-end; gap: 2px; }
+html body.phone-cockpit #game-controls :is(#dock-lock, #sticker-top, #ctl-panel-btn, #guide-btn, #audio-mute, #audio-toggle) { box-sizing: border-box; width: 40px !important; min-width: 40px !important; height: 44px; min-height: 44px; padding: 0; }
+html body.phone-cockpit #game-controls #ck-tidy { min-width: 40px; padding: 0 5px; }
+html body.phone-cockpit #game-controls #wake { min-height: 44px; padding: 0 5px; font-size: 14px; white-space: nowrap; }
+html body.phone-cockpit #game-controls #depth-badge { display: none !important; }
 html body.phone-cockpit #phrase { position: fixed; left: var(--ck-main-x, 120px); top: var(--ck-main-y, 469px); width: var(--ck-main-w, 188px); margin: 0; font-size: 13px; line-height: 1.15; text-align: center; z-index: 3; }
 html body.phone-cockpit #btn-zone { position: fixed !important; left: var(--ck-main-x, 120px) !important; top: var(--ck-main-y, 469px) !important; right: auto !important; bottom: auto !important;
   width: var(--ck-main-w, 188px) !important; height: var(--ck-main-h, 190px) !important; --zone-h: var(--ck-main-h, 190px) !important; }
