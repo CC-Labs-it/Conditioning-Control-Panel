@@ -84,8 +84,8 @@ export function placeIn(slot, w, h) {
 export const PILE_CSS = `
 [${PILE_WAIT}] { display: none !important; }
 #ps-pile { position: fixed; z-index: 1; pointer-events: none; left: var(--pile-x, 12px); top: var(--pile-y, 300px); width: var(--pile-w, 300px); height: var(--pile-h, 300px); }
-#ps-pile .pk { position: absolute; right: 18px; top: -6px; width: 46%; height: 14px; transform: rotate(-2deg); background: #bdb8b0; border: 2px outset #fff; box-shadow: 2px 2px 0 #0006; }
-#ps-pile .pk.k2 { right: 30px; top: -12px; transform: rotate(3deg); background: #2a0f33; border-color: #5a3a66; }
+#ps-pile .pk { position: absolute; right: 26px; top: -4px; width: 90px; height: 12px; transform: rotate(-2deg); background: #bdb8b0; border: 2px outset #fff; box-shadow: 2px 2px 0 #0006; }
+#ps-pile .pk.k2 { right: 38px; top: -10px; transform: rotate(3deg); background: #2a0f33; border-color: #5a3a66; }
 #ps-pile .pk[hidden] { display: none; }
 #ps-more { position: fixed; z-index: 89; pointer-events: none; left: calc(var(--pile-x, 12px) + var(--pile-w, 300px) - 46px); top: calc(var(--pile-y, 300px) - 12px); min-width: 44px; height: 30px; padding: 0 9px; box-sizing: border-box;
   border-radius: 15px; background: #e0245e; color: #fff; font: 700 17px/30px Fredoka, ShopRound, system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff, 0 3px 6px #0008; }
