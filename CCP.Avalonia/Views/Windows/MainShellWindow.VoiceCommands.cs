@@ -225,6 +225,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if ((!wake && !ptt && _userVoiceTurn) || !CoreSettings.Current.MicConsentGiven) CancelVoicePrompt();
                 if (wake) StartWakeLoop(); else StopWakeLoop();
                 _pttArmed = ptt;
+                // A refresh posted before Closed must not re-install this dead shell's handler.
+                if (_windowClosed) return;
                 Platform.X11PanicKey.PushToTalkKey = () => CoreSettings.Current.SpeechPushToTalkKey is { Length: > 0 } k ? k : "F8";
                 Platform.X11PanicKey.PushToTalk = OnPushToTalkKey;
             }

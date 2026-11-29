@@ -45,8 +45,10 @@ public sealed class ShellSpeechWarmupTests
         finally
         {
             shell.RequestExit();
-            Dispatcher.UIThread.RunJobs();
+            for (var i = 0; i < 10; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(20); }
             CoreSpeech.IsAvailableProvider = saved;
         }
+        // The idle refresh posted by the warm-up must not re-install the closed shell's handler.
+        Assert.Null(X11PanicKey.PushToTalk);
     });
 }
