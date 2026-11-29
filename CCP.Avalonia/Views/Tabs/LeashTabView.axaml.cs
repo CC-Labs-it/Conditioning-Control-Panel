@@ -134,7 +134,7 @@ public partial class LeashTabView : UserControl
         };
         Grid.SetColumn(t, 1);
         g.Children.Add(t);
-        var look = F.Pill(Loc.Get("leash_offer_look"), F.Gold, LeashAskCard.Ink, "leash-offer-look", F.Gold);
+        var look = F.Pill(Loc.Get("leash_offer_look"), F.Gold, LeashAskCard.Ink, "leash-offer-look", F.Gold, F.Gold);
         look.Margin = new Thickness(6, 0, 0, 0);
         look.Padding = new Thickness(12, 5);
         look.CornerRadius = new CornerRadius(10);
