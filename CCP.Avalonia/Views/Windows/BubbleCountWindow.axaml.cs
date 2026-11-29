@@ -280,7 +280,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // A deferred completion from a previous game must not resolve this one.
             _completionGeneration++;
-            // Reset shared state
+            // Reset shared state (clear any prior round's answer so an early Esc never leaks it)
+            BubbleCountResultWindow.ClearLastAnswers();
             lock (_cleanupLock)
             {
                 _isCleaningUp = false;

@@ -133,12 +133,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 o.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(300) } };
             if (Named<Border>("RemoteCommandNotification") is { } n)
                 n.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(250) } };
-            // WPF RemoteControlService.Screen.cs:168-181: the live preview's head-only reads.
+            // WPF RemoteControlService.Screen.cs:168-217: the live preview's head-only reads.
             Action<ConditioningControlPanel.Services.Remote.RemoteScreenInputs> fill = i =>
             {
                 i.BrainDrain = Platform.BrainDrainPlayer.Instance?.IsRunning == true;
                 i.Duck = Platform.LibVlcAudio.Instance?.IsDucked == true;
                 if (i.VideoKind == null && _remoteBrowserVideoActive) i.VideoKind = "web";
+                if (LockCardWindow.RemoteSnapshot is { } card)
+                {
+                    i.LockText = card.Text;
+                    i.LockPos = card.Pos;
+                    i.LockTypos = card.Typos;
+                    i.LockDone = card.Done;
+                }
                 i.IdleSeconds = Platform.DesktopIdle.LastSeconds();   // WPF RemoteControlService.Screen.cs:304
             };
             ConditioningControlPanel.Services.Remote.RemoteScreenFeed.HeadFill = fill;
