@@ -1046,7 +1046,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
-        /// <summary>WPF BubbleService.cs:1901-1916, 3927: a spanked rabbit (or GG sweeper) mows plain
+        /// <summary>WPF BubbleService.cs:1993-2010, 4126: a spanked rabbit (or GG sweeper) mows plain
         /// bubbles and snaps live ones on contact; darters and freeze pickups are immune. With Electrified
         /// Rabbits active, each mowed victim discharges free E-Stim arcs into up to 3 nearest neighbours.</summary>
         internal static void StepSpankSweeps()
