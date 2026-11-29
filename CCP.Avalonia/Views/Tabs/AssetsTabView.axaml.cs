@@ -530,7 +530,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// added/removed files are picked up without a restart, then rebuild the tree and confirm.</summary>
         private async void BtnRefreshAssets_Click(object? sender, RoutedEventArgs e)
         {
-            Overlays.FlashOverlay.RefreshImagesPath();
+            Overlays.FlashOverlay.ReloadAssets();
             Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
             Windows.BubbleCountHost.Instance.Scheduler.RefreshVideosPath();
             RefreshAssetTree();

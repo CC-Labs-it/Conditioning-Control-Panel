@@ -131,7 +131,8 @@ public sealed class ShellUiUpdatesRefreshTests
             // Prime Flash's local shuffle bag mid-cycle so Remaining > 0.
             lock (FlashOverlay.DiskBag) FlashOverlay.DiskBag.Reset();
             var initialImages = new[] { Path.Combine(root, "images", "a.png"), Path.Combine(root, "images", "b.png") };
-            Assert.NotNull(FlashOverlay.NextPath(initialImages));
+            var shownImage = FlashOverlay.NextPath(initialImages);
+            Assert.NotNull(shownImage);
             Assert.Equal(1, FlashOverlay.DiskBag.Remaining);
 
             var tab = new AssetsTabView();
@@ -171,8 +172,12 @@ public sealed class ShellUiUpdatesRefreshTests
             Assert.Equal(0, FlashOverlay.PackImages.TempCount);
             Assert.False(File.Exists(flashPackTemp));
 
-            // 4. Flash local shuffle bag was reset.
-            Assert.Equal(0, FlashOverlay.DiskBag.Remaining);
+            // 4. Flash keeps its shuffle cycle (WPF never resets DiskBag; ShuffleBag #627): the new
+            //    c.png is dealt before the image already shown this cycle repeats.
+            var refreshedImages = new[] { initialImages[0], initialImages[1], Path.Combine(root, "images", "c.png") };
+            var nextTwo = new[] { FlashOverlay.NextPath(refreshedImages), FlashOverlay.NextPath(refreshedImages) };
+            Assert.Contains(refreshedImages[2], nextTwo);
+            Assert.DoesNotContain(shownImage, nextTwo);
         }
         finally
         {
@@ -196,7 +201,9 @@ public sealed class ShellUiUpdatesRefreshTests
         var oldSettings = CoreSettings.ServiceProvider;
         var oldLang = LocalizationManager.Instance.CurrentLanguage;
         var oldModAware = CoreMods.MakeModAwareProvider;
-        var oldPink = Application.Current!.Resources.TryGetValue("PinkBrush", out var existingPink) ? existingPink : null;
+        // Top-level only: PinkBrush normally lives in a merged dictionary, so a missing top-level key is removed again.
+        var resources = Application.Current!.Resources;
+        var oldPink = resources.ContainsKey("PinkBrush") ? resources["PinkBrush"] : null;
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
         CoreMods.MakeModAwareProvider = text => text;
@@ -257,7 +264,8 @@ public sealed class ShellUiUpdatesRefreshTests
         {
             if (latePalette != null) CoreMods.ModChanged -= latePalette;
             if (host.IsVisible) host.Close();
-            if (oldPink != null) Application.Current!.Resources["PinkBrush"] = oldPink;
+            if (oldPink != null) resources["PinkBrush"] = oldPink;
+            else resources.Remove("PinkBrush");
             LocalizationManager.Instance.SetLanguage(oldLang);
             CoreMods.MakeModAwareProvider = oldModAware;
             service.SealForReset();
