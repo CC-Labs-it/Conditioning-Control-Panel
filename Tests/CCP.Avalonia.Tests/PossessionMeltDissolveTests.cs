@@ -331,6 +331,39 @@ public sealed class PossessionMeltDissolveTests
     }
 
     [Fact]
+    public Task MeltedButtonResnapsOnPressAndRelease() => Run(() =>
+    {
+        var button = new Button { Width = 100, Height = 50, Content = "Start" };
+        button.Click += (_, _) => button.Content = "Stop";
+        return button;
+    }, PossessionRole.Button, new Attribution(), false, async (effect, button, window, layer, frames, target, ctx) =>
+    {
+        await effect.ApplyAsync(ctx, target, CancellationToken.None);
+        window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
+        frames.Frame(TimeSpan.FromMilliseconds(1000)); frames.Frame(TimeSpan.FromMilliseconds(1900));
+        var sharp = (RenderTargetBitmap)((Image)layer.Children[0]).Source!;
+        var blurred = ((Image)layer.Children[1]).Source;
+        var before = PixelHash(sharp);
+
+        window.MouseDown(new Point(150, 100), MouseButton.Left); Dispatcher.UIThread.RunJobs();
+        var pressed = PixelHash(sharp);
+        Assert.NotEqual(before, pressed);   // pressed state is visible on the snapshot
+        window.MouseUp(new Point(150, 100), MouseButton.Left); Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Stop", ((Button)button).Content); Assert.Equal(0, button.Opacity);
+        Assert.NotEqual(before, PixelHash(sharp)); Assert.NotEqual(pressed, PixelHash(sharp));   // released, new caption
+        Assert.NotSame(blurred, ((Image)layer.Children[1]).Source);
+    });
+
+    private static int PixelHash(Bitmap bitmap)
+    {
+        int stride = bitmap.PixelSize.Width * 4, len = stride * bitmap.PixelSize.Height;
+        var bytes = new byte[len]; IntPtr buf = Marshal.AllocHGlobal(len);
+        try { bitmap.CopyPixels(new PixelRect(bitmap.PixelSize), buf, len, stride); Marshal.Copy(buf, bytes, 0, len); }
+        finally { Marshal.FreeHGlobal(buf); }
+        var hash = new HashCode(); hash.AddBytes(bytes); return hash.ToHashCode();
+    }
+
+    [Fact]
     public Task DirectorPanicEndsTheMelt() => Run(() => MakeTwoToneCard(opacity: 0.7), PossessionRole.Card, new Attribution(), false,
         (effect, card, window, layer, frames, target, ctx) =>
     {

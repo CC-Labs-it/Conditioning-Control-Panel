@@ -102,7 +102,7 @@ internal sealed class MeltEffect : PossessionEffectBase
                 if (PossessionLease.IsLeased(element)) return;
                 _lease = PossessionLease.Take(element);
             }
-            if (_ghost == null && !InstallOverlay(element)) return;
+            if (_ghost == null && !InstallOverlay(element)) { _lease?.ReleaseImmediate(); _lease = null; return; }
             AnimateTo(1, 900);
         }
         catch (OperationCanceledException) { }
@@ -136,7 +136,21 @@ internal sealed class MeltEffect : PossessionEffectBase
         ghost.Hide(disableHitTesting: false);
         _ghost = ghost;
         _frames?.Subscribe(Frame);
+        // WPF sags the live control; here press/release re-snapshot it so pressed state and changed captions show.
+        element.AddHandler(InputElement.PointerPressedEvent, Resnap, handledEventsToo: true);
+        element.AddHandler(InputElement.PointerReleasedEvent, Resnap, handledEventsToo: true);
         return true;
+    }
+
+    private void Resnap(object? sender, PointerEventArgs e)
+    {
+        if (_ghost is not { Image.Source: RenderTargetBitmap sharp } ghost || _element is not { } element) return;
+        ghost.Refresh();
+        if (_blurredImage == null) return;
+        var old = _blurredBitmap;
+        _blurredBitmap = BakeBlur(sharp, 2 * _amplitude, TopLevel.GetTopLevel(element)?.RenderScaling ?? 1);
+        _blurredImage.Source = _blurredBitmap;
+        old?.Dispose();
     }
 
     private static Bitmap? BakeBlur(RenderTargetBitmap source, double radius, double scale)
@@ -205,6 +219,8 @@ internal sealed class MeltEffect : PossessionEffectBase
     private void DropOverlay()
     {
         _frames?.Unsubscribe(Frame);
+        _element?.RemoveHandler(InputElement.PointerPressedEvent, Resnap);
+        _element?.RemoveHandler(InputElement.PointerReleasedEvent, Resnap);
         if (_blurredImage != null) _blurredImage.Source = null;
         _ghost?.Dispose(); _ghost = null;
         _lease?.ReleaseImmediate(); _lease = null;
