@@ -98,13 +98,14 @@ public class PrizeCounterPreviewWallTests
     [Fact]
     public void The_bundled_sample_is_a_Debug_only_resource()
     {
-        var csproj = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "CCP.Core", "CCP.Core.csproj"));
-        var line = csproj.Split('\n').Single(l => l.Contains(ShopPreviewBackend.SampleResource));
-        Assert.Contains("Condition=\"'$(Configuration)' == 'Debug'\"", line);
-#if DEBUG
-        Assert.NotNull(ShopPreviewBackend.LoadBundledSample()?["tabs"]);
-#else
-        Assert.Null(ShopPreviewBackend.LoadBundledSample());
-#endif
+        // The resource is the heads' (Core never reads embedded resources, core-guards.sh); each head embeds it Debug-only.
+        foreach (var proj in new[] { Path.Combine("ConditioningControlPanel", "ConditioningControlPanel.csproj"), Path.Combine("CCP.Avalonia", "CCP.Avalonia.csproj") })
+        {
+            var csproj = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, proj));
+            var line = csproj.Split('\n').Single(l => l.Contains(ShopPreviewBackend.SampleResource));
+            Assert.Contains("Condition=\"'$(Configuration)' == 'Debug'\"", line);
+        }
+        Assert.NotNull(ShopPreviewBackend.LoadBundledSample(File.OpenRead(Path.Combine(SourceRoots.RepoRoot, "Assets", "web", "prizecounter", "mock", "state.sample.json")))?["tabs"]);
+        Assert.Null(ShopPreviewBackend.LoadBundledSample(null));
     }
 }

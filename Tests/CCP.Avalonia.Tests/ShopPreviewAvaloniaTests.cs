@@ -26,7 +26,7 @@ using AvApp = ConditioningControlPanel.Avalonia.App;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>Row pc-1124-27: local shop preview backend (CCP_SHOP_PREVIEW=1) wired into Avalonia
-/// behind #if DEBUG — startup hook, GameWindow.PrizeCounter wallet/wear isolation, SparkleWallet
+/// behind #if DEBUG: startup hook, GameWindow.PrizeCounter wallet/wear isolation, SparkleWallet
 /// tooltip + header balance, and the Release wall.</summary>
 public sealed class ShopPreviewAvaloniaTests
 {
@@ -99,7 +99,7 @@ public sealed class ShopPreviewAvaloniaTests
             PrizeCounterRelay.PreviewHandle = null;
             WornLooks.Source = null;
 
-            // Disabled: pure no-op — leaves every static seam untouched.
+            // Disabled: pure no-op; leaves every static seam untouched.
             Assert.Null(AvApp.WireShopPreview(enabled: () => false));
             Assert.Null(PrizeCounterRelay.PreviewOn);
             Assert.Null(PrizeCounterRelay.PreviewHandle);
@@ -150,7 +150,7 @@ public sealed class ShopPreviewAvaloniaTests
             backend.Credit(2000, ShopPreviewRules.CodeLevel);
             Assert.True((bool)backend.Handle("shop-buy", new JObject { ["itemId"] = "profile.frame.lace" }, "pf-1")["ok"]!);
 
-            s.SkillPoints = 9999;   // real wallet — must never leak into init
+            s.SkillPoints = 9999;   // real wallet, must never leak into init
             int realWearCalls = 0;
             GameWindow.Server = () => server;
             GameWindow.CounterHttp = () => new HttpClient();

@@ -44,7 +44,11 @@ internal sealed class ShopPreviewBackend
     public static bool Enabled => s_enabled.Value;
 
     private static readonly Lazy<ShopPreviewBackend> s_shared = new(() =>
-        new ShopPreviewBackend(Path.Combine(CorePaths.UserData, FileName), LoadBundledSample(), null));
+        new ShopPreviewBackend(Path.Combine(CorePaths.UserData, FileName), LoadBundledSample(BundledSample?.Invoke()), null));
+
+    /// <summary>Opens the head's embedded <see cref="SampleResource"/> (DEBUG builds only). Each head sets it
+    /// before <see cref="Shared"/> is touched: the resource lives in the head assembly, not in Core.</summary>
+    public static Func<Stream?>? BundledSample { get; set; }
 
     /// <summary>The app's one preview. Only touched when <see cref="Enabled"/>.</summary>
     public static ShopPreviewBackend Shared => s_shared.Value;
@@ -65,12 +69,12 @@ internal sealed class ShopPreviewBackend
         _clock = clock ?? (() => DateTimeOffset.Now);
     }
 
-    /// <summary>The bundled server body sample (embedded in DEBUG builds only). Null when absent.</summary>
-    internal static JObject? LoadBundledSample()
+    /// <summary>Parses the bundled server body sample (embedded in DEBUG builds only). Null when absent.</summary>
+    internal static JObject? LoadBundledSample(Stream? sample)
     {
         try
         {
-            using var s = typeof(ShopPreviewBackend).Assembly.GetManifestResourceStream(SampleResource);
+            using var s = sample;
             if (s == null) return null;
             using var r = new StreamReader(s);
             return JsonConvert.DeserializeObject(r.ReadToEnd()) as JObject;

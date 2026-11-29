@@ -202,7 +202,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var id = FriendsHead.Identity();
             int sp = s.SkillPoints;
 #if DEBUG
-            if (CounterPreviewOn()) sp = CounterPreview().Sp;   // WPF :636 — preview's own wallet, never the real one
+            if (CounterPreviewOn()) sp = CounterPreview().Sp;   // WPF :636: preview's own wallet, never the real one
 #endif
             return new
             {

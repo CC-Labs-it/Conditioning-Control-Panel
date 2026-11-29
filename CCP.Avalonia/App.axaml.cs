@@ -132,6 +132,8 @@ namespace ConditioningControlPanel.Avalonia
         {
             var isOn = enabled ?? (() => ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Enabled);
             if (!isOn()) return null;
+            ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.BundledSample = () =>
+                typeof(App).Assembly.GetManifestResourceStream(ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.SampleResource);
             var get = backend ?? (() => ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Shared);
             var sub = ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.WireBackend(get());
             ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRelay.PreviewOn = isOn;
