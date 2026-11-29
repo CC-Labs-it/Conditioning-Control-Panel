@@ -69,6 +69,7 @@ public sealed class LeashHolderFxTests
             .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
     }
     private static T Find<T>(Control root, string tag) where T : Control => root.GetLogicalDescendants().OfType<T>().Single(c => c.Tag as string == tag);
+    private static bool HasResult(Control card) => card.GetLogicalDescendants().OfType<Control>().Any(c => c.Tag as string == "leash-holder-result");
     private static void Click(Control root, string tag)
     {
         var b = Find<Button>(root, tag); Assert.True(b.IsEffectivelyEnabled);
@@ -260,6 +261,14 @@ public sealed class LeashHolderFxTests
             Assert.Empty(fx.Children);
             Assert.DoesNotContain(BeatLoop.Running, l => ReferenceEquals(l.Owner, fx) || ReferenceEquals(l.Owner, sticker));
             svc.Hold.SetResult(new LeashSendResult(LeashSendStatus.Sent)); Dispatcher.UIThread.RunJobs();
+            window.Content = card; Dispatcher.UIThread.RunJobs();
+            Assert.True(HasResult(card));
+            Assert.True(card.ResultTimer.IsEnabled); Assert.Equal(TimeSpan.FromSeconds(3), card.ResultTimer.Interval);
+            // Headless MainLoop never fires DispatcherTimers, so fire the 3 s one by hand (FrameClockTests).
+            typeof(DispatcherTimer).GetMethod("Promote", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(card.ResultTimer, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(HasResult(card));
         }
         finally { window.Close(); }
     });

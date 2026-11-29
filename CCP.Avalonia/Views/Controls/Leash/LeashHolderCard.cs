@@ -103,6 +103,7 @@ public sealed class LeashHolderCard : Border
     private bool _resultGood;
     /// <summary>Closes the Let go help slip after 60 s (WPF ToolTipService.ShowDuration 60000).</summary>
     internal DispatcherTimer? ReleaseHelpTimer { get; private set; }
+    internal DispatcherTimer ResultTimer => _resultTimer;
     internal LeashHolderCard() : this(new HeldLeash(new("friend", "Friend", null), true, LeashIntensity.Standard,
         DateTimeOffset.UtcNow, 1, null, new DayReport("20261023", 30, 2, 3, 4, false, null, null, false, DateTimeOffset.UtcNow),
         Array.Empty<WeekDay>(), Array.Empty<Punishment>(), null, 0), () => null) { }
@@ -483,7 +484,7 @@ public sealed class LeashHolderCard : Border
             : result.Status == LeashSendStatus.Dnd && result.DndUntil is { } until
                 ? Loc.GetF("leash_res_dnd_until", _held.Who.Name, R.DndUntilText(until)) : Loc.Get(R.ResultKey(result.Status));
         _resultTimer.Stop();
-        if (Attached) _resultTimer.Start();
+        _resultTimer.Start(); // WPF Word: always, so a send finishing on a dismissed drawer still clears
         Render();
     }
 
