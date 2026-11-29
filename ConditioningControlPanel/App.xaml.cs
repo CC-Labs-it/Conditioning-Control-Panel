@@ -3658,7 +3658,7 @@ namespace ConditioningControlPanel
                     if (ProfileSync != null) ProfileSync.ProfileLoaded += (_, _) => _daresService?.Kick();
                     _daresService.Start();
                 }
-                _dareHooks = new Services.Dares.DareMeterHooks(dareMeter);
+                _dareHooks = Services.Dares.DareMeterWpfHost.Create(dareMeter);
                 _dareHooks.Attach();
                 _dareHooks.Wake();
             }
