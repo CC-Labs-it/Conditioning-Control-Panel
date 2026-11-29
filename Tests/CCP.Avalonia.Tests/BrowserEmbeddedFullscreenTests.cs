@@ -335,4 +335,26 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.DoesNotContain(WebHostTakeover.FullscreenFallbackScript, scripts);
         Assert.Null(shell.BrowserTakeoverWindow);
     });
+
+    [Theory]
+    [InlineData(1920, false, -1, "hand", 100)]
+    [InlineData(1920, true, -1, "hand", 2020)]
+    [InlineData(1920, true, -1, "session", 100)]
+    [InlineData(1920, true, -1, "armed", 100)]
+    [InlineData(0, false, 1, "hand", 2020)]
+    public Task EmbeddedFullscreenTargetsContentScreenUnlessHandAlreadyOnContent(
+        int panelX, bool dualMonitor, int globalTarget, string mode, int expectedX) => WithShell(dualMonitor, (shell, _, host, _) =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        CoreSettings.Current.GlobalTargetMonitor = globalTarget;
+        shell.Position = new PixelPoint(panelX + 50, 50);
+        try
+        {
+            if (mode == "session") media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            else if (mode == "armed") shell.ArmTakeoverGestureRetry(host);
+            host.OnNativeFullscreenEntered();
+            Assert.Equal(expectedX, shell.BrowserTakeoverWindow!.Position.X);
+        }
+        finally { media.OnMediaStopped("test"); }
+    });
 }
