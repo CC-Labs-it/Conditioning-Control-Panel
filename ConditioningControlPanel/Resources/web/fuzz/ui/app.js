@@ -668,7 +668,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       wireButton();
       wirePresses();
       wirePause(hooks);
-      mountStickerBook({ doc, engine, gentle });   // the Sticker Book: pause card door + the meter's 'sticker-book' event
+      mountStickerBook({ doc, engine, gentle, icon: (d) => iconFor(d, { id: 'sticker-book', iconId: 'b_story' }) });   // the Sticker Book: pause card door, top row door (the icon set's book) + the 'sticker-book' event
       if (renewalAllowed()) mountRenewalMenu({ doc, engine, audio, gentle });   // the Renewal menu: pause card door, bonuses, the Sky mid-run (browse)
       applyGentle();
       motionQuery?.addEventListener?.('change', applyGentle);
