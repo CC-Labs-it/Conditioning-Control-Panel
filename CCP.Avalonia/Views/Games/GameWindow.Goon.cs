@@ -65,6 +65,12 @@ internal sealed partial class GameWindow
                 if (!_closing) GoonDiscordPresence.State((string?)message["s"] ?? "", CoreSettings.Current.GoonRichPresence, s => CoreDiscord.Service?.SetGoonActivity(s));
                 handled = true; break;
             case "last-opponent-clear": if (!_closing) OnGoonLastOpponentClear(); handled = true; break;
+            case "peer-card-req": if (!_closing) OnGoonPeerCardRequest(message); handled = true; break;
+            case "discord-open-dm": if (!_closing) OnGoonDiscordOpenDm(message); handled = true; break;
+            case "match-result":
+                // WPF GoonHostService.cs:784-787: the host writes the record from its own peer card; practice has none.
+                if (!_closing && !(message["practice"]?.Type == JTokenType.Boolean && (bool)message["practice"]!)) WriteGoonLastOpponentRecord();
+                break;
         }
     }
 
@@ -149,6 +155,133 @@ internal sealed partial class GameWindow
         GoonAvatarCache.Delete(GoonAvatarCache.LastOpponentFile);
     }
 
+    // WPF GoonHostService.cs:1191-1199: the peer snowflake lives only here, in the record and in the opened URL.
+    private string? _goonPeerDmId, _goonPeerName;
+    private bool _goonPeerAvatarCached, _goonPeerCardFetched;
+    private int _goonPeerCardInFlight;
+
+    /// <summary>Test seam: POST /v2/goon/peercard. Null offline (LobbyWire.DefaultIdentity is null there) or on any failure.</summary>
+    internal static Func<string, string, string, Task<JObject?>> GoonPeerCardFetch = FetchGoonPeerCardAsync;
+
+    // WPF GoonHostService.cs:1389-1448: one fetch in flight; a new request forgets the previous peer first.
+    private void OnGoonPeerCardRequest(JObject o)
+    {
+        if (System.Threading.Interlocked.CompareExchange(ref _goonPeerCardInFlight, 1, 0) != 0) return;
+        ResetGoonPeerCard();
+        var (code, token, role) = (GoonHostRules.SafeShort((string?)o["code"], 32), GoonHostRules.SafeShort((string?)o["token"], 128), GoonHostRules.SafeShort((string?)o["role"], 16));
+        _ = Task.Run(async () =>
+        {
+            JObject? json = null;
+            try { json = await GoonPeerCardFetch(code, token, role).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warning("Goon.peer-card-req: {E}", ex.Message); }
+            Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    if (_closing) return;
+                    if (json == null) { PostGoonPeerCard(null, null, "error", false, null); return; }
+                    var name = (string?)json["name"];
+                    _goonPeerName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+                    var dmId = (string?)json["dm_id"];
+                    _goonPeerDmId = GoonHostRules.IsSnowflake(dmId) ? dmId : null;
+                    var bytes = GoonAvatarCache.DecodeDataUri((string?)json["avatar"]);
+                    _goonPeerAvatarCached = bytes != null && GoonAvatarCache.Write(GoonAvatarCache.PeerFile, bytes);
+                    _goonPeerCardFetched = true;
+                    PostGoonPeerCard(_goonPeerName, _goonPeerAvatarCached ? GoonAvatarCache.ReadDataUri(GoonAvatarCache.PeerFile) : null,
+                        (string?)json["avatar_reason"] ?? "error", _goonPeerDmId != null, (string?)json["ver"]);
+                }
+                finally { System.Threading.Interlocked.Exchange(ref _goonPeerCardInFlight, 0); }
+            });
+        });
+    }
+
+    // The page learns a dm boolean, never the snowflake.
+    private void PostGoonPeerCard(string? name, string? avatarDataUri, string reason, bool dm, string? ver) =>
+        Post(new { type = "peer-card", name = name ?? "", avatarDataUri, reason, dm, ver });
+
+    // WPF GoonHostService.cs:1452-1491: 3 s budget, one retry, a non-2xx answer is not retried.
+    private static async Task<JObject?> FetchGoonPeerCardAsync(string code, string token, string role)
+    {
+        var id = Services.Lobby.LobbyWire.DefaultIdentity();
+        var baseUrl = Services.Lobby.LobbyWire.DefaultBaseUrl();
+        if (id == null || string.IsNullOrEmpty(baseUrl)) return null;
+        var body = new JObject { ["unified_id"] = id.Value.UnifiedId, ["code"] = code, ["token"] = token, ["role"] = role }.ToString(Newtonsoft.Json.Formatting.None);
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            try
+            {
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(3));
+                using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, baseUrl + "/v2/goon/peercard")
+                { Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+                req.Headers.Add("X-Auth-Token", id.Value.Token);
+                req.Headers.Add("X-Client-Version", CoreReleaseContent.AppVersion);
+                using var res = await GoonPeerCardHttp.SendAsync(req, cts.Token).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode) return null;
+                return JObject.Parse(await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false));
+            }
+            catch (Exception ex) { Log.Debug("Goon: peercard attempt {N}/2 failed: {E}", attempt, ex.Message); }
+        }
+        return null;
+    }
+
+    private static readonly System.Net.Http.HttpClient GoonPeerCardHttp = new();
+
+    // WPF GoonHostService.cs:1724-1731: the snowflake must not outlive the window it was fetched for.
+    private void ResetGoonPeerCard()
+    {
+        (_goonPeerDmId, _goonPeerName, _goonPeerAvatarCached, _goonPeerCardFetched) = (null, null, false, false);
+        GoonAvatarCache.Delete(GoonAvatarCache.PeerFile);
+    }
+
+    // WPF GoonHostService.cs:1530-1556: most recent opponent only, and only what they shared.
+    private void WriteGoonLastOpponentRecord()
+    {
+        try
+        {
+            if (!_goonPeerCardFetched || string.IsNullOrWhiteSpace(_goonPeerName)) return;
+            var file = _goonPeerAvatarCached ? GoonAvatarCache.PromotePeerToLastOpponent() : null;
+            if (file == null) GoonAvatarCache.Delete(GoonAvatarCache.LastOpponentFile);
+            CoreSettings.Current.GoonLastOpponentJson = new JObject
+            {
+                ["name"] = _goonPeerName,
+                ["dmId"] = _goonPeerDmId == null ? JValue.CreateNull() : (JToken)_goonPeerDmId,
+                ["avatarFile"] = file == null ? JValue.CreateNull() : (JToken)file,
+                ["ts"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            }.ToString(Newtonsoft.Json.Formatting.None);
+            CoreSettings.Save();
+        }
+        catch (Exception ex) { Log.Warning("Goon.WriteLastOpponentRecord: {E}", ex.Message); }
+    }
+
+    // WPF GoonHostService.cs:1594-1630: the id comes from the host's own store (enum only), un-fullscreen, then open.
+    private void OnGoonDiscordOpenDm(JObject o)
+    {
+        var id = (string?)o["which"] switch
+        {
+            "peer" => _goonPeerDmId,
+            "last" => ReadGoonLastOpponentDmId(),
+            _ => null,
+        };
+        if (!GoonHostRules.IsSnowflake(id)) return;
+        UnFullscreenGoonForShellOpen();
+        GoonOpenExternal("https://discord.com/users/" + id);
+    }
+
+    /// <summary>Test seam over the one external opener (the test sandbox refuses discord.com).</summary>
+    internal static Func<string, bool> GoonOpenExternal = Platform.ExternalOpener.Open;
+
+    private static string? ReadGoonLastOpponentDmId()
+    {
+        try
+        {
+            var raw = CoreSettings.Current.GoonLastOpponentJson;
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var id = (string?)JObject.Parse(raw)["dmId"];
+            return GoonHostRules.IsSnowflake(id) ? id : null;
+        }
+        catch { return null; }
+    }
+
     // WPF GoonHostService.cs:1634-1675: focus Discord tab without starting OAuth, un-fullscreening first.
     private void OnGoonDiscordLinkRequest()
     {
@@ -203,6 +336,7 @@ internal sealed partial class GameWindow
         try { GoonCacheBridge.Detach(); } catch (Exception ex) { Diag.Swallowed(ex); }
         try { TransferCompressionService.Instance.ResumeAfterMatch(); } catch (Exception ex) { Diag.Swallowed(ex); }
         try { GoonDiscordPresence.Teardown(s => CoreDiscord.Service?.SetGoonActivity(s)); } catch (Exception ex) { Diag.Swallowed(ex); }
+        try { ResetGoonPeerCard(); } catch (Exception ex) { Diag.Swallowed(ex); }
         _goonWatch?.Stop();
         _goonWatch = null;
     }

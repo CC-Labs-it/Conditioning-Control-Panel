@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Games;
@@ -142,4 +143,72 @@ public sealed partial class GameWindowTests
             GoonAvatarCache.Delete(GoonAvatarCache.LastOpponentFile);
         }
     });
+
+    [Fact]
+    public void GoonDiscord_PeerCardOpenDmAndLastOpponentRecord() => Run((_, _) =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.GoonLastOpponentJson, GameWindow.GoonPeerCardFetch, GameWindow.GoonOpenExternal);
+        try
+        {
+            s.GoonLastOpponentJson = "";
+            var opened = new List<string>();
+            GameWindow.GoonOpenExternal = url => { opened.Add(url); return true; };
+            var asked = new List<string>();
+            GameWindow.GoonPeerCardFetch = (code, token, role) =>
+            {
+                asked.Add(code + "|" + token + "|" + role);
+                return Task.FromResult<JObject?>(new JObject { ["name"] = " Rival ", ["dm_id"] = "123456789012345678", ["avatar"] = "data:image/png;base64," + GoonTinyPng, ["avatar_reason"] = "ok", ["ver"] = "v1" });
+            };
+            var w = new GameWindow(GoonDiscordSpec); w.Load(GameWindow.Server()); w.Show();
+            var frames = new List<JObject>(); w.Posted += json => frames.Add(JObject.Parse(json));
+
+            w.HandleMessage("{\"type\":\"peer-card-req\",\"code\":\"ROOM\",\"token\":\"t\",\"role\":\"guest\"}");
+            for (var i = 0; i < 200 && !frames.Any(f => (string?)f["type"] == "peer-card"); i++) { System.Threading.Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
+            var card = frames.Single(f => (string?)f["type"] == "peer-card");
+            Assert.Equal(new[] { "ROOM|t|guest" }, asked);
+            Assert.Equal("Rival", (string?)card["name"]);
+            Assert.True((bool?)card["dm"]);
+            Assert.StartsWith("data:image/png;base64,", (string?)card["avatarDataUri"]);
+            Assert.DoesNotContain("123456789012345678", card.ToString());
+
+            w.HandleMessage("{\"type\":\"discord-open-dm\",\"which\":\"123456789012345678\"}");
+            Assert.Empty(opened);
+            w.HandleMessage("{\"type\":\"discord-open-dm\",\"which\":\"peer\"}");
+            Assert.Equal(new[] { "https://discord.com/users/123456789012345678" }, opened);
+
+            w.HandleMessage("{\"type\":\"match-result\",\"practice\":true}");
+            Assert.Equal("", s.GoonLastOpponentJson);
+            w.HandleMessage("{\"type\":\"match-result\",\"result\":{}}");
+            var rec = JObject.Parse(s.GoonLastOpponentJson);
+            Assert.Equal("Rival", (string?)rec["name"]);
+            Assert.Equal(GoonAvatarCache.LastOpponentFile, (string?)rec["avatarFile"]);
+            Assert.NotNull(GoonAvatarCache.Read(GoonAvatarCache.LastOpponentFile));
+            w.HandleMessage("{\"type\":\"discord-open-dm\",\"which\":\"last\"}");
+            Assert.Equal(2, opened.Count);
+
+            w.Close();
+            Assert.Null(GoonAvatarCache.Read(GoonAvatarCache.PeerFile));
+        }
+        finally
+        {
+            (s.GoonLastOpponentJson, GameWindow.GoonPeerCardFetch, GameWindow.GoonOpenExternal) = old;
+            GoonAvatarCache.Delete(GoonAvatarCache.LastOpponentFile);
+            GoonAvatarCache.Delete(GoonAvatarCache.PeerFile);
+        }
+    });
+
+    [Fact]
+    public async Task GoonDiscord_PeerCardOfflineFetchesNothing()
+    {
+        var s = CoreSettings.Current;
+        var old = (s.OfflineMode, s.UnifiedId, s.AuthToken, Services.Lobby.LobbyWire.DefaultIdentity);
+        try
+        {
+            (s.OfflineMode, s.UnifiedId, s.AuthToken) = (true, "u1", "tok");
+            Services.Lobby.LobbyWire.DefaultIdentity = ConditioningControlPanel.Avalonia.Platform.FriendsHead.Identity;
+            Assert.Null(await GameWindow.GoonPeerCardFetch("ROOM", "t", "guest"));
+        }
+        finally { (s.OfflineMode, s.UnifiedId, s.AuthToken, Services.Lobby.LobbyWire.DefaultIdentity) = old; }
+    }
 }
