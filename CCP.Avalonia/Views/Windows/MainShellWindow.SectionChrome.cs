@@ -151,6 +151,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Serilog.Log.Debug("SyncSectionChrome({Tab}) failed: {E}", tab, ex.Message); }
         }
 
+        /// <summary>
+        /// A language switch with a page open: the crumb, the pills and the window title are written
+        /// from code on navigation only, so write them again for the tab on screen (WPF 1d6b12dcdb).
+        /// Nothing else of a navigation runs.
+        /// </summary>
+        private void RelabelSectionChrome()
+        {
+            try
+            {
+                if (_windowClosed || string.IsNullOrEmpty(CurrentTab)) return;
+                var tab = CurrentTab;
+                var section = NavSections.SectionForTab(tab);
+                var pageLabel = section == NavSections.Settings ? CurrentSettingsSectionLabel() : null;
+                if (PageStrip is { } strip && !global::Avalonia.VisualTree.VisualExtensions.IsAttachedToVisualTree(strip))
+                {
+                    strip.Relabel();
+                    strip.Show(section, tab, pageLabel);
+                }
+                UpdateNavTitle(section, tab, pageLabel);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug("RelabelSectionChrome failed: {E}", ex.Message);
+            }
+        }
+
         /// <summary>The page wash's top-left alpha (about 14%) and its hue line's (about 35%). WPF :138.</summary>
         internal const byte SectionWashAlpha = 0x24, SectionWashLineAlpha = 0x59;
 
@@ -340,6 +366,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_sectionStripWired || PageStrip is not { } strip) return;
             _sectionStripWired = true;
+            if (!_windowClosed)
+            {
+                void OnLanguage(object? sender, EventArgs e) =>
+                    global::Avalonia.Threading.Dispatcher.UIThread.Post(RelabelSectionChrome);
+                LocalizationManager.Instance.LanguageChanged += OnLanguage;
+                Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= OnLanguage;
+            }
             // WPF NavStripRules.PillLocked: a paying account sees no tier sign on pages it owns.
             strip.PillLocked = tier => tier > 0 && (tier == 1 ? !CoreAccount.HasPremiumAccess : !CoreAccount.HasLabAccess);
             strip.CanOpen = CanOpenNavTab;
