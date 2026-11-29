@@ -22,11 +22,12 @@ test('the cockpit draws the phone cap of copies again, not one', () => {
   const basics = src('../ui/unlocks/basics.js');
   assert.doesNotMatch(basics, /Math\.min\(1, caps\.bouncingButtons\)/);
   assert.match(basics, /capPlan\(n, caps \? caps\.bouncingButtons : undefined\)/);
-  assert.deepEqual(capPlan(12, PHONE_CAPS.bouncingButtons), { drawn: 4, times: 3 }, 'twelve owned: four drawn, three each');
+  assert.deepEqual(capPlan(12, PHONE_CAPS.bouncingButtons), { drawn: 12, times: 1 }, 'round ten: twelve owned, twelve drawn');
+  assert.deepEqual(capPlan(12, 4), { drawn: 4, times: 3 }, 'the stand-in rule at a lower cap: four drawn, three each');
 });
 
 test('four drawn copies standing for twelve pay what twelve pay, each with its own rally, the pop exactly the hit', () => {
-  const plan = capPlan(12, PHONE_CAPS.bouncingButtons);
+  const plan = capPlan(12, 4);   // the stand-in rule, kept for a lower cap
   const rallies = [1.25, 2, 3, 4];   // each drawn copy carries its own
   const twelve = strays(12), four = strays(12);
   const a = engineOf(twelve), b = engineOf(four);
