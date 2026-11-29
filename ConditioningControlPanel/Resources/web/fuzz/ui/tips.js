@@ -10,6 +10,8 @@ import { brandText } from '../data/brand.js';
 import { setRich } from './rich-text.js';
 import { TIP_COPY } from '../data/content/tips.js';
 import { ALL_TIP_IDS, createTipSchedule } from './tips-schedule.js';
+import { gestureObject, soundPill } from './tips-gestures.js';
+import { soundOwners, ownerSources } from './dock-volume.js';
 import { canMoveFrom } from './dock.js';
 import { PHONE_TIP_TARGETS, PHONE_TIP_AVOID } from './cockpit-rules.js';
 
@@ -95,6 +97,12 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   let missed = null;
   const onMiss = (e) => { if (e?.detail?.root) missed = e.detail.root; };
   doc.addEventListener('fz-dock-hold-miss', onMiss);
+  /* The phone's gestures, read without touching their owners (ui/cockpit.js, ui/dock-volume.js): two fingers down is a
+     pinch, and the volume card standing open on the cockpit is a held pill. */
+  const onTouch = (e) => { if (cockpitOn() && e.touches?.length >= 2) done.add('pinch'); };
+  doc.addEventListener('touchstart', onTouch, { capture: true, passive: true });
+  const volumeOpen = () => { const v = doc.getElementById('dock-vol'); return !!v && !v.hidden && v.classList.contains('on'); };
+  const hasSound = (owner) => ownerSources(owner, audio?.mixer?.sources?.() || [], soundOwners).length > 0;
 
   const objects = () => [...doc.querySelectorAll('#l-side .dk:not(.door):not(.min)')].filter((el) => {
     const r = rectOf(el);
@@ -163,6 +171,16 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
       case 'keep': {
         const el = missed?.isConnected && !missed.classList?.contains('min') ? missed : null, r = rectOf(el);
         return r ? { el, rect: r, at: { x: r.left + r.width / 2, y: r.top + Math.min(10, r.height / 3) }, gesture: 'hold' } : null;
+      }
+      case 'pinch': {
+        if (!cockpitOn()) return null;
+        const el = gestureObject(doc.querySelectorAll('#l-side .dk[data-phone-state]'), rectOf, win), r = rectOf(el);
+        return r ? { el, rect: r, at: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, gesture: 'pinch' } : null;
+      }
+      case 'volume': {
+        if (!cockpitOn()) return null;
+        const el = soundPill(doc.querySelectorAll('#ck-pills .dk-chip'), rectOf, win, hasSound), r = rectOf(el);
+        return r ? { el, rect: r, at: { x: r.left + r.width / 2, y: r.top + 4 }, gesture: 'hold' } : null;
       }
       case 'wake': {
         const r = rectOf(doc.getElementById('wake'));
@@ -291,7 +309,10 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
         has.resize = !shellOff(id) && !!el?.querySelector(':scope > .dk-resize');
       } else has[id] = !!target(id);
     }
+    if (cockpitOn() && volumeOpen()) done.add('volume');
+    const root = doc.documentElement;
     const out = {
+      phone: cockpitOn(), phoneBusy: root.hasAttribute('data-ck-open') || root.hasAttribute('data-ck-card-big'),
       blocked: b.any, hardBlocked: b.hard, fork: !!forkCard(), objects: objs.length, overlap: overlapping(objs),
       sounds: audio?.mixer?.sources?.().length || 0, clock: engine.run.clock || 0,
       fpsvAt: fpsvAt === -Infinity ? -1e12 : fpsvAt, guide: !!engine.run.owned?.guide, has, done: [...done], holdMiss: !!has.keep,
@@ -323,6 +344,7 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
       win.removeEventListener('resize', onResize);
       doc.removeEventListener('pointerdown', onDown, true);
       doc.removeEventListener('fz-dock-hold-miss', onMiss);
+      doc.removeEventListener('touchstart', onTouch, true);
       for (const o of offs) o?.();
       drop(true);
       host.remove();
