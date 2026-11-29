@@ -354,8 +354,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
-        /// <summary>Desktop idle seconds for Natasha's roll (WPF ActivityTracker.GetIdleSeconds; tests swap it).</summary>
-        internal static Func<int> IdleSeconds = Platform.DesktopIdle.LastSeconds;
+        /// <summary>Desktop idle seconds for Natasha's roll (WPF ActivityTracker.GetIdleSeconds, read fresh at the
+        /// roll, FlashService.cs:1880; Wayland has no synchronous read and falls back to the cached one; tests swap it).</summary>
+        internal static Func<int> IdleSeconds = () => Platform.DesktopIdle.FreshReader() ?? Platform.DesktopIdle.LastSeconds();
 
         /// <summary>One flash on screen plus what WPF SpawnFlashWindow pays for it: the lucky roll
         /// before the show (FlashService.cs:1851) and its glow (1881-1967).</summary>

@@ -109,6 +109,8 @@ public sealed class FlashNatashaTests
             return Task.CompletedTask;
         });
 
+    // Captured at construction, before OnUi swaps the seam (a static initializer runs lazily, inside it).
+    private readonly Func<int> _productionIdleSeconds = FlashOverlay.IdleSeconds;
     private static Screen? _screen;
     private static FlashOverlayWindow ShowOne(TimeSpan? lifetime = null, bool clickable = true, int hydra = 0)
     {
@@ -193,6 +195,11 @@ public sealed class FlashNatashaTests
         Assert.False(ShowOne(clickable: false).IsNatasha); FlashOverlay.CloseAll(false);
         s.FlashSolidMode = true; Assert.False(ShowOne(clickable: true).IsNatasha); FlashOverlay.CloseAll(false); s.FlashSolidMode = false;
         FlashOverlay.IdleSeconds = () => NatashasFavourite.DodgeIdleSec; Assert.False(ShowOne().IsNatasha); FlashOverlay.CloseAll(false); FlashOverlay.IdleSeconds = () => 0;
+        // The first flash of a burst sees a fresh 61 s idle, not the previous cached read (WPF FlashService.cs:1880).
+        var fresh = DesktopIdle.FreshReader;
+        (FlashOverlay.IdleSeconds, DesktopIdle.FreshReader) = (_productionIdleSeconds, () => NatashasFavourite.DodgeIdleSec + 1);
+        try { Assert.False(ShowOne().IsNatasha); FlashOverlay.CloseAll(false); }
+        finally { (FlashOverlay.IdleSeconds, DesktopIdle.FreshReader) = (() => 0, fresh); }
         Assert.False(ShowOne(hydra: 1).IsNatasha); FlashOverlay.CloseAll(false);
         FlashOverlay.DeckOn = () => true;
         var red = ShowOne();
