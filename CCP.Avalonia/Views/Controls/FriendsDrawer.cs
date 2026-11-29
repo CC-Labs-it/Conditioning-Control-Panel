@@ -119,7 +119,7 @@ public sealed partial class FriendsDrawer : Border
             },
         });
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto") };
-        if (!asPage) LeashSection = new Tabs.LeashTabView(() => Platform.LeashHead.Service, asDrawer: true);
+        if (!asPage) LeashSection = new Tabs.LeashTabView(() => Platform.LeashHead.Service, asDrawer: true, () => OwnerWindow());
         var (scroll, top, line) = (new ScrollViewer { Content = LeashSection == null ? _list : new StackPanel { Children = { LeashSection, _list } }, Padding = new Thickness(6, 4, 6, 8), MinHeight = 120 }, new Thickness(0, 1, 0, 0), Line);
         (_head.Background, _head.CornerRadius, _head.BorderBrush, _head.BorderThickness, _head.Padding) = (Raised, new CornerRadius(15, 15, 0, 0), line, new Thickness(0, 0, 0, 1), new Thickness(12, 12, 12, 10));
         (_addBox.IsVisible, _addBox.Padding, _addBox.BorderBrush, _addBox.BorderThickness) = (false, new Thickness(10, 8, 10, 8), line, top);
