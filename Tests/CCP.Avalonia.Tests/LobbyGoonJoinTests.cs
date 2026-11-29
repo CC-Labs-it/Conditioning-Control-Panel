@@ -46,46 +46,19 @@ public sealed class LobbyGoonJoinTests
         return container.GetVisualDescendants().OfType<Button>().Single();
     }
 
-    private static void WithGoonRegistered(Action body)
+    private static void WithGoonJoin(Action<string> join, Action body)
     {
-        var hadGoon = GameWindow.Games.TryGetValue("goon", out var previous);
-        GameWindow.Games["goon"] = new("goon", "launcher_game_goon_title", "");
+        AvailableSubjectsTabView.JoinGoonTable = join;
         try { body(); }
-        finally
-        {
-            if (hadGoon && previous != null) GameWindow.Games["goon"] = previous;
-            else GameWindow.Games.Remove("goon");
-        }
+        finally { AvailableSubjectsTabView.JoinGoonTable = null; }
     }
 
     [Fact]
-    public void OpenGoonRow_JoinButtonStaysDisabledWhileGoonHostUnregistered() => Run(() =>
+    public void OpenGoonRow_StaysDisabledWithoutAJoinCodeLaunch_EvenWhenGoonIsRegistered() => Run(() =>
     {
-        Assert.False(GameWindow.Games.ContainsKey("goon"));
-        var table = new OpenTable("ABCD12", "GoonHost", 5, null, false, null, true, 45, true, 12);
-        var page = new AvailableSubjectsTabView { CreateLobby = () => PollWith(table), IsVisible = false };
-        page.ReadGates = () => LobbyGates.From(true, false, false);
-        var window = new Window { Width = 1000, Height = 700, Content = page };
-        window.Show();
-        try
-        {
-            Dispatcher.UIThread.RunJobs();
-            page.IsVisible = true;
-            Dispatcher.UIThread.RunJobs();
-            window.UpdateLayout();
-
-            var card = Assert.Single(page.FindControl<ItemsControl>("AvailableSubjectsList")!.Items.Cast<LobbyCardView>());
-            Assert.Equal(LobbyGame.Goon, card.Row.Game);
-            Assert.True(card.HasButton);
-            Assert.False(card.DoorAvailable);
-            Assert.False(RowJoinButton(page).IsEnabled);
-        }
-        finally { window.Close(); }
-    });
-
-    [Fact]
-    public void OpenGoonRow_EnablesJoinButtonAndInvokesLaunchSeam() => Run(() => WithGoonRegistered(() =>
-    {
+        Assert.Null(AvailableSubjectsTabView.JoinGoonTable);
+        var hadGoon = GameWindow.Games.TryGetValue("goon", out var previous);
+        GameWindow.Games["goon"] = new("goon", "launcher_game_goon_title", "");
         var oldLaunch = PlayTabView.LaunchGame;
         var launched = new List<string>();
         PlayTabView.LaunchGame = launched.Add;
@@ -103,35 +76,31 @@ public sealed class LobbyGoonJoinTests
 
             var card = Assert.Single(page.FindControl<ItemsControl>("AvailableSubjectsList")!.Items.Cast<LobbyCardView>());
             Assert.Equal(LobbyGame.Goon, card.Row.Game);
-            Assert.Equal("ABCD12", card.Row.Key);
-            Assert.True(card.DoorAvailable);
             Assert.True(card.HasButton);
-            Assert.False(card.Locked);
-
-            var button = RowJoinButton(page);
-            Assert.True(button.IsEnabled);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal("goon", Assert.Single(launched));
-
-            PlayTabView.LaunchGame = _ => throw new InvalidOperationException("goon host unavailable");
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(card.DoorAvailable);
+            Assert.False(RowJoinButton(page).IsEnabled);
+            page.PressGoonRow(card.Row);
+            Assert.Empty(launched);
         }
         finally
         {
             window.Close();
             PlayTabView.LaunchGame = oldLaunch;
+            if (hadGoon && previous != null) GameWindow.Games["goon"] = previous;
+            else GameWindow.Games.Remove("goon");
         }
-    }));
+    });
 
     [Fact]
-    public void OpenGoonRow_ForwardsJoinCodeAndSkipsUnjoinableRows() => Run(() => WithGoonRegistered(() =>
+    public void OpenGoonRow_ForwardsJoinCodeAndSkipsUnjoinableRows() => Run(() =>
     {
         var joined = new List<string>();
+        WithGoonJoin(joined.Add, () =>
+        {
         var table = new OpenTable("ABCD12", "GoonHost", 5, null, false, null, true, 45, true, 12);
         var page = new AvailableSubjectsTabView
         {
             CreateLobby = () => PollWith(table),
-            OpenGoon = joined.Add,
             IsVisible = false,
         };
         page.ReadGates = () => LobbyGates.From(true, false, false);
@@ -155,17 +124,19 @@ public sealed class LobbyGoonJoinTests
             Assert.Single(joined);
         }
         finally { window.Close(); }
-    }));
+        });
+    });
 
     [Fact]
-    public void OpenGoonRow_SignedOutAndGateDeniedOpenSignInWithoutLaunching() => Run(() => WithGoonRegistered(() =>
+    public void OpenGoonRow_SignedOutAndGateDeniedOpenSignInWithoutLaunching() => Run(() =>
     {
         var joined = new List<string>();
+        WithGoonJoin(joined.Add, () =>
+        {
         var shell = new MainShellWindow();
         var page = shell.FindControl<AvailableSubjectsTabView>("AvailableSubjectsTab")!;
         var row = new LobbyRow { Game = LobbyGame.Goon, State = LobbyRowState.Open, Key = "XY98ZT", HostName = "Host" };
         page.CreateLobby = () => PollWith();
-        page.OpenGoon = joined.Add;
         shell.Show();
         try
         {
@@ -202,7 +173,8 @@ public sealed class LobbyGoonJoinTests
             foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
             shell.Close();
         }
-    }));
+        });
+    });
 
     private static void Run(Action body) => AvaloniaTestDispatcher.Run(() =>
     {

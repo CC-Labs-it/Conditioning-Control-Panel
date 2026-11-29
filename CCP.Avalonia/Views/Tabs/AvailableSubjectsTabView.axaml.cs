@@ -32,8 +32,8 @@ public partial class AvailableSubjectsTabView : UserControl
     // Prime gate and the Linux race card live behind GameWindow.LaunchFriendRace (owner B2).
     internal Action<string> OpenRace = room => GameWindow.LaunchFriendRace(room);
     // WPF MainWindow.Lobby.cs:265-267 calls GoonHostService.Launch(duckMainWindow: true, joinCode: row.Key).
-    // shortcut: Goon host launch taking joinCode is not on this base yet, swap when GameWindow registers goon with join-code handoff.
-    internal Action<string> OpenGoon = _ => PlayTabView.LaunchGame("goon");
+    // Null on this base: no Goon launch takes a join code, and a plain "goon" launch would start a different game than the table.
+    internal static Action<string>? JoinGoonTable;
     private LobbyPoll? _lobby;
     private IDisposable? _lease;
     private LobbySnapshot _snapshot = LobbySnapshot.Empty;
@@ -168,7 +168,7 @@ public partial class AvailableSubjectsTabView : UserControl
         RemoteHostLock.IsVisible = !gates.CanHost(LobbyGame.Remote);
         BtnBecomeASubject.Opacity = gates.CanHost(LobbyGame.Remote) ? 1 : 0.7;
         TxtBecomeASubjectSubtitle.IsVisible = gates.SignedIn && !gates.CanHost(LobbyGame.Remote);
-        // Goon row join activates once GameWindow.Games registers "goon" (joinCode handoff remains part B); Goon host remains deferred.
+        // Goon row join opens once JoinGoonTable is set by a join-code Goon launch; Goon host remains deferred.
     }
 
     private static void UpdateCards(ObservableCollection<LobbyCardView> cards, IReadOnlyList<LobbyRow> rows, LobbyGates gates)
@@ -204,14 +204,14 @@ public partial class AvailableSubjectsTabView : UserControl
     /// <summary>WPF MainWindow.Lobby.cs:254-267: sign-in and join gate first, then hand the table join code to the Goon launch seam.</summary>
     internal void PressGoonRow(LobbyRow row)
     {
-        if (row.Game != LobbyGame.Goon || !row.CanJoin || string.IsNullOrEmpty(row.Key)) return;
+        if (JoinGoonTable is not { } join || row.Game != LobbyGame.Goon || !row.CanJoin || string.IsNullOrEmpty(row.Key)) return;
         var gates = ReadGates();
         if (!gates.SignedIn || !gates.CanJoin(LobbyGame.Goon))
         {
             if (TopLevel.GetTopLevel(this) is MainShellWindow shell) _ = shell.OpenUnifiedLoginDialog();
             return;
         }
-        try { OpenGoon(row.Key!); }
+        try { join(row.Key!); }
         catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game); }
     }
 
@@ -319,7 +319,7 @@ public sealed record LobbyCardView
         }
     }
     public bool DoorAvailable => Row.Game is LobbyGame.Chess or LobbyGame.Race or LobbyGame.Remote
-        || (Row.Game == LobbyGame.Goon && GameWindow.Games.ContainsKey("goon"));
+        || (Row.Game == LobbyGame.Goon && AvailableSubjectsTabView.JoinGoonTable != null);
     private static IBrush? Theme(string key) =>
         global::Avalonia.Application.Current?.TryFindResource(key, out var value) == true ? value as IBrush : null;
     public IBrush? CardRim => Theme("DepthFloatRim");
