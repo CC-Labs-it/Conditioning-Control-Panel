@@ -130,6 +130,12 @@ html[data-phone-shell] .dk.ps-in > .dk-b { overflow: auto; }
    (cursor shop, colours, Dark) sit at its foot, under the scrolling items */
 html[data-phone-shell][data-phone-sheet=shop] #phone-sheet { z-index: 85; }
 #phone-sheet .ps-list[data-tab=shop] { order: 2; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+#phone-sheet .ps-list[data-tab=shop]:empty { display: none; }
+#phone-sheet .ps-foot { order: 3; flex: none; max-height: 34vh; overflow-y: auto; display: flex; flex-direction: column; align-items: center; row-gap: 2px; padding: 6px 8px 8px; zoom: .86;
+  color: var(--ink-soft); text-align: center; border-top: 1px solid var(--line); }
+#phone-sheet .ps-list[data-tab=shop]:empty + .ps-foot { margin-top: auto; }
+#phone-sheet .ps-foot:empty { display: none; }
+#phone-sheet .ps-foot > * { flex: none; max-width: 100%; pointer-events: auto; }
 #phone-sheet .ps-list .dk-chip { flex: 0 1 auto; height: 44px; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px 0 6px; font-size: 13px; touch-action: manipulation; }
 #phone-sheet .ps-list .dk-chip.on { background: color-mix(in srgb, var(--niche) 28%, var(--panel)); border-color: var(--niche); }
 body[data-tc-ending] #phone-tabs, body[data-tc-ending] #phone-sheet { visibility: hidden; pointer-events: none; }
@@ -204,9 +210,29 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
 
   const mixer = () => $('audio-mixer');
   const mixerToggle = () => $('audio-toggle');
+  /* Round five: the Shop sheet's foot. The meter lines the main screen hides (the looks: cursor shop, colours, Dark; the
+     gauges; the book row) come into it while the sheet is open, after the items, each one back in its own place under
+     the counter when it closes (a marker holds its place). The per second line and Level and Collect never move. */
+  const foot = doc.createElement('div'); foot.className = 'ps-foot'; sheet.appendChild(foot);
+  const moved = [];
+  const keep = new Set(HUD_KEEP);
+  function footIn() {
+    const m = $('l-meters'); if (!m || moved.length) return;
+    for (const el of [...m.children]) {
+      if (keep.has(el.dataset?.fzOwner)) continue;
+      const mark = doc.createComment('ps-foot'); m.insertBefore(mark, el); foot.appendChild(el); moved.push([el, mark]);
+    }
+  }
+  function footOut() {
+    for (const [el, mark] of moved.splice(0)) {
+      if (el.parentNode !== foot) { mark.remove(); continue; }   // its owner took it off the page meanwhile
+      if (mark.parentNode) mark.replaceWith(el); else $('l-meters')?.appendChild(el);
+    }
+  }
   function setOpen(tab) {
     const was = open;
     open = tab;
+    if (tab === 'shop') footIn(); else footOut();
     if (was === 'sound' && tab !== 'sound' && mixer() && !mixer().hidden) mixerToggle()?.click();
     for (const id of Object.keys(buttons)) { buttons[id].setAttribute('aria-pressed', String(id === tab)); lists[id].hidden = id !== tab; }
     if (tab) root.setAttribute('data-phone-sheet', tab); else root.removeAttribute('data-phone-sheet');
@@ -269,7 +295,7 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     if (open === 'shop' && lists.shop) {
       // the items start under the sheet's head; the looks keep their own height at the sheet's foot
       body = Math.round(head.getBoundingClientRect().bottom + 2);
-      looks = lists.shop.hidden ? 0 : Math.round(lists.shop.getBoundingClientRect().height + 4);
+      looks = Math.round((lists.shop.hidden ? 0 : lists.shop.getBoundingClientRect().height) + foot.getBoundingClientRect().height + 4);
     } else if (open && lists[open]) {
       const l = lists[open].getBoundingClientRect();
       body = Math.round((l.height ? l.bottom : head.getBoundingClientRect().bottom) + 4);
