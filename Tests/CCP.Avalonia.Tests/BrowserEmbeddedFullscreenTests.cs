@@ -391,4 +391,16 @@ public sealed class BrowserEmbeddedFullscreenTests
             tint.Close();
         }
     });
+
+    [Fact]
+    public Task ClosingTheTakeoverWindowStopsTheEffectTimer() => WithShell(false, (shell, page, host, _) =>
+    {
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = Array.Empty<Window>;
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        host.OnNativeFullscreenEntered();
+        Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+        shell.BrowserTakeoverWindow!.Close();
+        Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+    });
 }
