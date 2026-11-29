@@ -7,7 +7,7 @@
  * does what a tap on that tile does there: a finger reads first (the tile's card with its Buy button), a second tap or
  * Buy buys through the same press, terms card and guards. A Next up ghost is only read, as on the desktop. */
 
-import { pickUps, UPS_MAX, UPS_MIN } from './cockpit-rules.js';
+import { stickUps, UPS_MAX, UPS_MIN } from './cockpit-rules.js';
 import { SHOP_READY_CSS } from './shop-ready.js';
 import { standingBadges } from './repeat-badge.js';
 
@@ -17,6 +17,14 @@ import { standingBadges } from './repeat-badge.js';
 export function upCount(item, run) {
   const b = standingBadges(item, run).find((x) => x.kind === 'plus');
   return b ? { text: b.text, label: b.label } : null;
+}
+
+/** Round seven: the strip's saved places (kept with the phone layouts, never in the run's save) are this run's only
+ *  while the run's seed matches and it has not bought less than when they were saved; a new run starts a fresh strip. */
+export function upsHeld(saved, run) {
+  if (!saved || !Array.isArray(saved.keys) || !run) return null;
+  if ((saved.seed ?? null) !== (run.seed ?? null) || (run.buys ?? 0) < (saved.buys ?? 0)) return null;
+  return { keys: saved.keys, coming: saved.coming || null };
 }
 
 /** The shop's tiles in the order the Shop sheet shows them: the seed shelf, the goal, the window, then Next up. */
@@ -47,13 +55,21 @@ export const tileStamp = (el) => `${el.className}|${el.innerHTML.length}|${el.qu
 
 /** Starts the strip. door(): the shop's door (ui/shop.js shopDoor, null before a shop); rect(): the layout's `ups`
  *  rectangle in CSS px (ui/cockpit.js). Reads the shop four times a second; the copies are rebuilt only on a change. */
-export function startUps({ doc, win = doc.defaultView, door, rect, count = null, everyMs = 250 }) {
+export function startUps({ doc, win = doc.defaultView, door, rect, count = null, store = null, everyMs = 250 }) {
   if (!doc.getElementById('ck-ups-css')) { const st = doc.createElement('style'); st.id = 'ck-ups-css'; st.textContent = UPS_CSS; doc.head.appendChild(st); }
   const box = doc.createElement('div'); box.id = 'ck-ups'; box.setAttribute('role', 'toolbar'); box.setAttribute('aria-label', 'Shop');
   (doc.getElementById('world') || doc.body).appendChild(box);
   const root = doc.documentElement;
   const copies = new Map();   // key -> { el, stamp, src }
   let lastRect = '', shown = [];
+  // round seven: the places it shows, kept with the phone layout (store) so a reload shows the same tiles
+  let held = null, first = true, epoch;
+  const readHeld = () => {
+    try { const v = store?.read?.(); return v && Array.isArray(v.keys) ? { keys: v.keys.map(String), coming: v.coming ? String(v.coming) : null } : null; } catch { return null; }
+  };
+  // a new run (store.epoch() answers the run object) starts from what the store gives it, which is nothing for a new run
+  const fresh = () => { const e = store?.epoch?.(); if (e === epoch && held !== undefined) return; epoch = e; held = readHeld(); first = true; };
+  const calm = () => !!win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || !!doc.body?.classList?.contains('gentle');
   const keyOf = (el) => el.dataset.id || el.dataset.next || '';
 
   function copy(src, key) {
@@ -97,6 +113,7 @@ export function startUps({ doc, win = doc.defaultView, door, rect, count = null,
   }
 
   function tick() {
+    fresh();
     const r = rect?.();
     if (r) {
       const k = `${r.x},${r.y},${r.w},${r.h}`;
@@ -108,12 +125,25 @@ export function startUps({ doc, win = doc.defaultView, door, rect, count = null,
     }
     const shop = doc.getElementById('shop');
     const tiles = shop && !shop.hidden ? [...doc.querySelectorAll(UPS_SOURCES)].filter((el) => !el.classList.contains('out') && !el.classList.contains('fate-out')) : [];
-    const pick = pickUps(tiles.map((el) => ({ key: keyOf(el), buyable: el.classList.contains('buyable'), ghost: el.classList.contains('ghost'), el })), UPS_MAX);
+    const info = tiles.map((el) => ({ key: keyOf(el), buyable: el.classList.contains('buyable'), ghost: el.classList.contains('ghost'), el }));
+    const byKey = new Map(info.map((t) => [t.key, t]));
+    // before the shop exists, while it is hidden or before its rows are built (a reload) the strip keeps what it held
+    const live = !!shop && !shop.hidden && info.length > 0;
+    const st = live ? stickUps(held, info, UPS_MAX) : { keys: held?.keys || [], coming: held?.coming || null, added: [] };
+    const pick = st.keys.map((k) => byKey.get(k)).filter(Boolean);
+    const changed = !held || held.keys.join() !== st.keys.join() || held.coming !== st.coming;
+    if (live) {
+      held = { keys: st.keys, coming: st.coming };
+      if (changed) { try { store?.write?.(held); } catch { /* saved next change */ } }
+    }
     const want = pick.map((p) => entry(p.el));
     const keys = new Set(pick.map((p) => p.key));
     for (const k of [...copies.keys()]) if (!keys.has(k)) { copies.get(k).el.remove(); copies.delete(k); }
     want.forEach((c, i) => { if (box.children[i] !== c.el) box.insertBefore(c.el, box.children[i] || null); });
     shown = pick.map((p) => p.key);
+    // a tile taking a freed place arrives with the tag's pop (ui/cockpit.js TWEEN.tagIn); none on the first fill or a reload
+    if (!first && !calm()) for (const k of st.added) copies.get(k)?.el.animate?.([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
+    if (pick.length) first = false;
     // the owned count rides at the foot of the tile's icon, never over the price; a tile not on the strip shows none
     if (count) for (const p of pick) { const c = copies.get(p.key); if (c) paintCount(c.el, p.ghost ? null : count(p.key)); }
   }

@@ -58,7 +58,7 @@ export const KINDS = Object.freeze(['alive', 'timed', 'skill', 'passive']);
 /** The kind of an object from its descriptor: none (or an odd one) is an alive prop. */
 export const kindOf = (phone) => (phone && KINDS.includes(phone.kind) ? phone.kind : 'alive');
 /** It counts toward the six: everything but passive things, and only while it is a prop or a small or grown skill toy. */
-export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' || state === 'small' || state === 'grown' || state === 'big');
+export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' || state === 'small' || state === 'grown' || state === 'big' || state === 'free');
 
 /** The layout for a W x H viewport. inset = safe areas { top, bottom, left, right }. secondBanner: the top banner shows,
  *  so the top slots start under it; without it they start at y 189, under the power-up strip, and grow. hud: the real bottom of the counter block
@@ -454,3 +454,42 @@ export const PHONE_TIP_AVOID = Object.freeze(['#game-controls', '#counter', '#l-
  *  The counter block moves down by the row plus its gap and no more; layoutFor sees it through the measured hud. */
 export const TICKER_ROW_H = 20;
 export const TICKER_ROW_GAP = 2;
+
+/** Round seven: an alive or passive object may be left at any size between its rest and big. Within FREE_SNAP of its
+ *  resting width it settles back into its slot, within FREE_SNAP of big it lands big, in between it stays at the width
+ *  the fingers left it. Timed and skill toys keep their snap (pinchDecision). */
+export const FREE_SNAP = 0.10;
+export const freeSizes = (kind) => kind === 'alive' || kind === 'passive';
+/** The release of a free-sizing pinch: startW = the width when the fingers landed, restW its slot width, bigW its big
+ *  width, endW the width drawn when they let go, velocity scale per second. Answers { to: 'rest' | 'big' } or
+ *  { to: 'free', w } (screen px). A flick still throws it all the way. */
+export function pinchRelease({ startW = 0, restW = 0, bigW = 0, endW = 0, velocity = 0 } = {}, p = PINCH, snap = FREE_SNAP) {
+  if (velocity >= p.flick && endW >= startW * (1 + p.flickMin)) return { to: 'big' };
+  if (velocity <= -p.flick && endW <= startW * (1 - p.flickMin)) return { to: 'rest' };
+  if (!(endW > restW * (1 + snap))) return { to: 'rest' };
+  if (endW >= bigW * (1 - snap)) return { to: 'big' };
+  return { to: 'free', w: Math.round(endW) };
+}
+
+/** Round seven (owner 2026-11-29: "we never should remove tiles alredy shown"): the strip is sticky. prev = what it
+ *  showed ({ keys, coming }), tiles = the shop's tiles now in shop order ({ key, buyable, ghost }). A tile keeps its place,
+ *  affordable or not, until its row leaves the shop (bought, or retired by a fork or an ending); a stacking item's row
+ *  stays, so its tile does. Freed places close up and take the next buyable tiles in shop order; the last place is the
+ *  one coming (the first tile not yet buyable, else a Next up ghost), and a coming tile that turns buyable stays where
+ *  it is as a normal tile. With nothing before it, this is pickUps. Answers { keys, coming, added }. */
+export function stickUps(prev, tiles, max = UPS_MAX) {
+  const list = (tiles || []).filter((t) => t && t.key);
+  const by = new Map(list.map((t) => [t.key, t]));
+  const kept = [...new Set((prev?.keys || []).filter((k) => by.has(k)))];
+  let coming = prev?.coming && kept.includes(prev.coming) ? prev.coming : null;
+  if (coming && by.get(coming).buyable && !by.get(coming).ghost) coming = null;   // it arrived: a normal tile in place
+  const real = kept.filter((k) => k !== coming);
+  const taken = (t) => real.includes(t.key) || t.key === coming;
+  const next = coming ? null : list.find((t) => !t.ghost && !t.buyable && !taken(t)) || list.find((t) => t.ghost && !taken(t)) || null;
+  const room = max - (coming || next ? 1 : 0);
+  for (const t of list) { if (real.length >= room) break; if (t.buyable && !t.ghost && !taken(t)) real.push(t.key); }
+  if (!coming && next && real.length < max) coming = next.key;
+  const keys = coming ? [...real, coming] : real;
+  const was = new Set(prev?.keys || []);
+  return { keys, coming, added: keys.filter((k) => !was.has(k)) };
+}

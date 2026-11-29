@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -253,6 +253,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   function stateOf(s) {
     if (s.ck.docked) return 'docked';
     if (s.ckBig) return 'big';   // round four: an alive or passive object pinched open
+    if (s.ck.freeW > 0 && freeSizes(s.ckKind)) return 'free';   // round seven: left at a size between rest and big
     if (s.ckKind === 'timed') return timedView({ headsUp: opts.headsUp, open: s.ckOpen });
     if (s.ckKind === 'skill') return skillView({ grown: s.ckGrown });
     return 'prop';
@@ -351,6 +352,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     return f.k;
   }
   const posKey = (st) => (st === 'small' ? 'prop' : st);
+  // round seven: props in the slots stay at z 50 or under, a free-sized object draws at 55, an opened toy's glass far above
+  const PROP_Z_MAX = 50, FREE_Z = '55';
 
   /* ---- motion: one-shot tweens on transform and opacity (TWEEN at the top) ---- */
   const reducedQ = safe(() => win.matchMedia?.('(prefers-reduced-motion: reduce)'));
@@ -370,7 +373,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     } catch { return null; }
   }
   const rectOf = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
-  const TWEENED = new Set(['tag', 'open', 'small', 'grown', 'prop', 'big']);
+  const TWEENED = new Set(['tag', 'open', 'small', 'grown', 'prop', 'big', 'free']);
   /** A closing glass runs back into its tag: a light frame of the glass (the toy itself is already folded) shrinks onto
    *  the tag while the tag settles with a small bounce. */
   function ghostInto(from, to) {
@@ -481,13 +484,21 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       [box.x, box.y] = clampBox(box.x - 16, box.y, f.w + 32, f.h, { W: win.innerWidth, top, bottom: Math.max(top + f.h, bottom) });
       box.x += 16;
       r.style.zIndex = '2147480000';
+    } else if (st === 'free') {
+      // round seven: the width the fingers left it (reference px), laid out for real through its own fit so it stays
+      // sharp; no glass, no dim, no X; above the props in the slots (z 1 to 50) and under an opened toy's glass
+      dropGlass(s);
+      const w = Math.max(40, Math.min(s.ck.freeW * lay.sx, win.innerWidth - 8)), k = w / Math.max(1, natW);
+      const rect = lay.rects[s.ck.home] || lay.rects.pop;
+      box = { x: rect.x + rect.w / 2 - w / 2, y: rect.y + rect.h / 2 - (natH * k) / 2, w, h: natH * k, k };
+      r.style.zIndex = FREE_Z;
     } else {
       dropGlass(s);
       const rect = lay.rects[s.ck.home];
       if (!rect) { place(s); paint(s); return; }
       const minW = s.phone?.minW > 0 ? s.phone.minW * lay.sx : 0;
       box = fitWhole(rect, natW, natH, { minW });
-      r.style.zIndex = String(s.z || 1);
+      r.style.zIndex = String(Math.min(s.z || 1, PROP_Z_MAX));
     }
     if (!selfFit) box.k = fitZoom(s, box.k, `${st}|${s.ck.home}|${natW}|${win.innerWidth}x${win.innerHeight}`);
     s.scale = box.k;
@@ -542,6 +553,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (s.ckBig) unbig(s, { quiet: true });
     queue.forget(idOf(s));
     s.ck.docked = true; s.ck.home = null; s.ckNew = false; dropNew(s);
+    if (s.ck.freeW || s.ck.pos?.free) { s.ck.freeW = 0; const { free, ...rest } = s.ck.pos || {}; s.ck.pos = rest; }   // round seven: back at rest next time
     if (Number.isInteger(s.ckTag)) s.ckTag = null;
     paint(s); dock?.save?.(s);
     if (!quiet) relayoutPassives();
@@ -642,7 +654,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   const tidyFns = new Set();
   function tidy() {
-    for (const s of list) { if (!managed(s)) continue; s.ck.pos = {}; if (!s.ck.docked) paint(s); dock?.save?.(s); }
+    for (const s of list) { if (!managed(s)) continue; s.ck.pos = {}; s.ck.freeW = 0; if (!s.ck.docked) paint(s); dock?.save?.(s); }
     for (const fn of [...tidyFns]) safe(fn);
   }
   /** EMI stands small at the left foot of the main button zone, clear of the popup spot (guess, 2026-11-29). */
@@ -809,6 +821,33 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     }
     return bigBox({ W: win.innerWidth, top: lay.rects.ban2.y, bottom: lay.rects.strip.y - 10, side: 12 }, natW / natH, s.phone?.big || null, lay).w;
   }
+  /** Round seven: its resting width in its slot now, from the same fit the slot uses. */
+  function restWidth(s) {
+    const rect = lay.rects[s.ck.home]; if (!rect) return 0;
+    const natW = s.ckNatW || s.defaultW || 220, natH = s.ckNatH || natW;
+    return fitWhole(rect, natW, natH, { minW: s.phone?.minW > 0 ? s.phone.minW * lay.sx : 0 }).w;
+  }
+  /** Round seven: the release of an alive or passive object. It lands in its slot, big, or free at the width it was left. */
+  function freeRelease(s, p) {
+    const from = rectOf(s.root);   // the pinched picture, transform included
+    const rel = pinchRelease({ startW: p.r0.w, restW: p.restW, bigW: p.bigW, endW: p.r0.w * rubber(p.ratio, p.lo, p.hi), velocity: pinchVelocity(p.samples) });
+    p.decision = rel.to;
+    lastPinch = { owner: ownerOf(s), from: p.st, ratio: Math.round(p.ratio * 100) / 100, decision: rel.to, w: rel.w || null };
+    s.ckPinchHold = false;
+    s.root.style.transform = ''; s.root.style.transformOrigin = '';
+    touch(s);
+    if (rel.to === 'big') { s.ck.freeW = 0; if (s.ckBig || !bigIt(s, { asked: true })) paint(s); }
+    else if (rel.to === 'rest') { s.ck.freeW = 0; if (s.ckBig) unbig(s); else paint(s); }
+    else {
+      s.ck.freeW = rel.w / Math.max(1e-6, lay.sx);
+      s.ck.pos = { ...s.ck.pos, free: toRef([from.x, from.y], lay) };
+      if (s.ckBig) unbig(s); else paint(s);
+    }
+    dock?.save?.(s);
+    lastPinch.landed = stateOf(s);
+    // from where the fingers left it to where it lands (a free size lands where it was: next to no motion)
+    tween(s.root, [{ transform: flipFrom(from, rectOf(s.root)) }, { transform: 'none' }], { duration: TWEEN.close, easing: OVERSHOOT });
+  }
   function pinchStart(ev) {
     const [a, b] = [ev.touches[0], ev.touches[1]];
     const m0 = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
@@ -822,10 +861,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     running.get(s.root)?.cancel?.(); running.delete(s.root);
     if (s.gesture) paint(s);
     const r0 = rectOf(s.root), st = stateOf(s), expanded = isExpanded(st);
-    const big = expanded ? 1 : Math.max(1.05, expandedW(s) / Math.max(1, r0.w));
-    if (!expanded) s.ckRestW = r0.w;
-    const lo = expanded ? Math.min(0.95, Math.max(0.15, (s.ckRestW || r0.w * 0.5) / Math.max(1, r0.w))) : PINCH.restMin;
-    Object.assign(pinch, { r0, st, expanded, lo, hi: big });
+    if (freeSizes(s.ckKind) && st !== 'docked') {
+      // round seven: anywhere between its resting width and big, the rubber band past both ends
+      const restW = restWidth(s) || (st === 'prop' ? r0.w : s.ckRestW || r0.w * 0.5);
+      const bigW = st === 'big' ? r0.w : Math.max(r0.w * 1.05, expandedW(s));
+      s.ckRestW = restW;
+      Object.assign(pinch, { r0, st, expanded, free: true, restW, bigW, lo: Math.min(1, restW / Math.max(1, r0.w)), hi: Math.max(1, bigW / Math.max(1, r0.w)) });
+    } else {
+      const big = expanded ? 1 : Math.max(1.05, expandedW(s) / Math.max(1, r0.w));
+      if (!expanded) s.ckRestW = r0.w;
+      const lo = expanded ? Math.min(0.95, Math.max(0.15, (s.ckRestW || r0.w * 0.5) / Math.max(1, r0.w))) : PINCH.restMin;
+      Object.assign(pinch, { r0, st, expanded, lo, hi: big });
+    }
     s.ckPinch = true;
     s.root.style.transformOrigin = '0 0';
   }
@@ -843,6 +890,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     p.done = true;
     const s = p.s; if (!s) return;
     s.ckPinch = false;
+    if (p.free) { freeRelease(s, p); return; }
     const decision = pinchDecision({ expanded: p.expanded, ratio: p.ratio, velocity: pinchVelocity(p.samples) });
     p.decision = decision;
     lastPinch = { owner: ownerOf(s), from: p.st, ratio: Math.round(p.ratio * 100) / 100, decision };
@@ -924,7 +972,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     /** A new dock object. saved = its saved phone state ({ docked, home, pos }); fresh = bought just now. */
     register(s, { saved = null, fresh = false } = {}) {
       s.ckKind = kindOf(s.phone);
-      s.ck = { docked: false, home: null, pos: {}, ...(saved && typeof saved === 'object' ? { docked: !!saved.docked, home: saved.home || null, pos: saved.pos && typeof saved.pos === 'object' ? saved.pos : {} } : {}) };
+      s.ck = { docked: false, home: null, pos: {}, ...(saved && typeof saved === 'object' ? { docked: !!saved.docked, home: saved.home || null, pos: saved.pos && typeof saved.pos === 'object' ? saved.pos : {}, freeW: Number(saved.free) > 0 ? Number(saved.free) : 0 } : {}) };
       list.add(s);
       if (!managed(s)) return;
       // a tap on a resting skill toy grows it (its own controls wait until it is grown). The dock cancels touchstart on
@@ -953,9 +1001,11 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     },
     paint(s) { paint(s); paintNew(s); },
     /** Saved with the phone layout: whether it waits in the strip, its home slot, where the player put it. */
-    saved: (s) => (s.ck ? { docked: !!s.ck.docked, home: s.ck.home || null, pos: s.ck.pos || {} } : null),
+    saved: (s) => (s.ck ? { docked: !!s.ck.docked, home: s.ck.home || null, pos: s.ck.pos || {}, ...(s.ck.freeW > 0 ? { free: Math.round(s.ck.freeW) } : {}) } : null),
     // a toy on the glass is the one thing in play: nothing behind the glass moves until it folds
     canDrag: (s) => managed(s) && !!s.ck && !s.ck.docked && (!openS || openS === s),
+    /** Round seven: a passive thing moves on a plain drag, no hold (ui/dock.js FREE_DRAG_SLOP). */
+    freeDrag: (s) => managed(s) && !!s.ck && !s.ck.docked && s.ckKind === 'passive' && !s.ckBig && (!openS || openS === s),
     /** A press on it: least recently touched docks first; NEW goes; an opened toy stays open while touched. */
     touched(s) { if (!s.ck) return; touch(s); queue.touch(idOf(s), now()); if (s.ckNew) { s.ckNew = false; dropNew(s); } },
     /** A drag ended: remember where, per state, in reference px. */
