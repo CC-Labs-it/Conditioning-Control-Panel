@@ -374,4 +374,55 @@ public sealed class ChaosBrittleAndHeartTests
             return Task.CompletedTask;
         });
     }
+
+    [Fact]
+    public async Task Brittle_cracks_telegraph_grace_armed_frozen_and_mimic_ghost_ends_with_the_shatter()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            bool oldFreeze = BubbleOverlay.Field.FreezeChaos;
+            var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 400, 300), 1);
+            try
+            {
+                var b = new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 100,
+                    Spec = new EffectBubbleSpec { IsBrittle = true, MimicVariantId = "flash", Motion = ChaosMotion.FloatUp } };
+                BubbleOverlay.Field.Bubbles.Clear();
+                BubbleOverlay.Field.Bubbles.Add(b);
+                var layer = (global::Avalonia.Controls.Control)w.Content!;
+                layer.Measure(new Size(400, 300)); layer.Arrange(new Rect(0, 0, 400, 300));
+                using (var frame = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(400, 300))) frame.Render(layer);   // draw path does not throw
+
+                // WPF BubbleService.cs:4464-4474: 0.25 through the 900 ms grace.
+                Assert.True(b.BrittleArmRemainingMs > 0);
+                Assert.Equal(0.25, BubbleOverlayWindow.BrittleCrackOpacity(b));
+                while (b.BrittleArmRemainingMs > 0) b.Step(false, -1e6, -1e6);
+                // Armed: WPF's pulse 0.70 + 0.25 sin(t * 6), so it swings 0.45-0.95 around 0.70.
+                double armed = BubbleOverlayWindow.BrittleCrackOpacity(b);
+                Assert.InRange(armed, 0.45 - 1e-9, 0.95 + 1e-9);
+                Assert.NotEqual(0.25, armed);
+                // Frozen: steady 0.45.
+                BubbleOverlay.Field.FreezeChaos = true;
+                Assert.Equal(0.45, BubbleOverlayWindow.BrittleCrackOpacity(b));
+                BubbleOverlay.Field.FreezeChaos = false;
+
+                // No ghost until it shatters; then 0.6 fading to 0 as the pop finishes.
+                Assert.Equal(0, BubbleOverlayWindow.BrittleGhostOpacity(b));
+                Assert.Equal(AmbientBubble.Result.Shattered, b.Step(false, b.CenterX, b.CenterY));
+                Assert.Equal(0.6, BubbleOverlayWindow.BrittleGhostOpacity(b), 6);
+                using (var frame = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(400, 300))) frame.Render(layer);
+                int steps = 0;
+                while (b.Step() != AmbientBubble.Result.Done && ++steps < 100) { }
+                Assert.True(steps < 100);
+                Assert.Equal(0, BubbleOverlayWindow.BrittleGhostOpacity(b));
+            }
+            finally
+            {
+                BubbleOverlay.Field.Bubbles.Clear();
+                BubbleOverlay.Field.FreezeChaos = oldFreeze;
+                w.Close();
+            }
+            return Task.CompletedTask;
+        });
+    }
 }

@@ -111,6 +111,8 @@ namespace ConditioningControlPanel.Services
         public bool Deflating { get; private set; }
         private double _channelMs, _channelStartFuseSec;
         private double _brittleArmMs = Chaos.ChaosTuning.BRITTLE_ARM_MS;
+        /// <summary>The Brittle's arm grace left (WPF _brittleArmRemainingMs); 0 or less once a hover can shatter it.</summary>
+        public double BrittleArmRemainingMs => _brittleArmMs;
         private DateTime _channelStartUtc;
         // WPF Bubble motion rows (:3334-3361, :4095-4122); FloatUp needs only _top.
         // Ambient trigger bubbles fly their spec's chaos motion row; plain ambient bubbles use Motion (Bubbles v2).
