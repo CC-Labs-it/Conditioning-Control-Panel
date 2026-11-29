@@ -460,10 +460,12 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
   let wallCarry = 0;   // phone caps: the part of a wall hit not counted yet (whole hits only reach run.walls)
   /** times: on a capped phone (ui/phone-caps.js) one drawn copy stands for several owned ones, so its hit pays them all,
    *  exactly as that many hits would. Money takes the fractional share; counts stay whole: the remainder waits in
-   *  wallCarry (this page only, never saved) and the event says how many whole hits this one was (`hits`). */
-  function wallHit({ x, y, corner = false, times = 1 } = {}, owner = 'stray') {
+   *  wallCarry (this page only, never saved) and the event says how many whole hits this one was (`hits`).
+   *  multi: the hitting copy's rally (sim/economy.js rallyStep); out, if given, gets { ratio }, this hit's honest multi
+   *  (what it paid against the same hit with no rally), the same with or without `times`. */
+  function wallHit({ x, y, corner = false, times = 1, multi = 1, out = null } = {}, owner = 'stray') {
     if (paused || suspended || stopped) return 0;
-    let gain = E.wallHit(run, mods, now, owner, corner);
+    let gain = E.wallHit(run, mods, now, owner, corner, multi, out);
     let hits = 1;
     if (times > 1) {
       if (gain > 0) gain += E.earn(run, gain * (times - 1), 'wall');
