@@ -25,8 +25,9 @@ test('the cockpit never makes a thing that cannot enlarge big, by any route', ()
   assert.match(ck, /if \(s\.ckBig\) return true;\s+if \(!canEnlarge\(s\.phone\)\) return false;/, 'bigIt refuses');
   assert.match(ck, /if \(rel\.to === 'big' && !canEnlarge\(s\.phone\)\) rel = \{ to: 'free', w: Math\.round\(p\.bigW\) \};/, 'a pinch out lands at the cap');
   assert.match(ck, /const bigW = !canEnlarge\(s\.phone\) \? Math\.max\(restW \* 1\.05, capOf\(s\)\)/, 'the rubber band tops out at the cap');
-  // round thirteen: the band holds every middle size now, the feed's included
-  assert.match(ck, /if \(st === 'free'\) \{ const b = capBand\(\); cy = capY\(/, 'it stands between the strip and the main button');
+  // round fifteen (owner: "have them be able to put the images where they want"): the band is gone for every object,
+  // the feed's included; the feed keeps its size cap, its refusal to go big and its reset
+  assert.doesNotMatch(ck, /cy = capY\(/, 'nothing moves a middle size into a band any more');
   assert.match(ck, /const capBand = \(\) => \(\{ top: lay\.rects\.ban2\.y, bottom: lay\.rects\.main\.y - 8 \}\);/);
 });
 
@@ -50,8 +51,9 @@ test('a save stuck at a size past the cap comes back at rest on load', () => {
   assert.equal(freeOnLoad(150, 207), 150);
   assert.equal(freeOnLoad(0, 207), 0);
   const ck = src('../ui/cockpit.js');
-  // round thirteen: the feed (it cannot enlarge) still goes back to rest; an object that can is brought inside the cap
-  assert.match(ck, /if \(!freeOnLoad\(s\.ck\.freeW \* lay\.sx, cap\)\) \{\s+if \(canEnlarge\(s\.phone\)\) s\.ck\.freeW = cap \/ Math\.max\(1e-6, lay\.sx\);\s+else \{ s\.ck\.freeW = 0; const \{ free, \.\.\.rest \} = s\.ck\.pos \|\| \{\}; s\.ck\.pos = rest; \}\s+dock\?\.save\?\.\(s\); paint\(s\); return;/);
+  // round fifteen: back to round nine's rule, the feed only (an object that can enlarge has no cap)
+  assert.match(ck, /const cap = canEnlarge\(s\.phone\) \? Infinity : capOf\(s, natW, natH\);/);
+  assert.match(ck, /if \(!freeOnLoad\(s\.ck\.freeW \* lay\.sx, cap\)\) \{ s\.ck\.freeW = 0; const \{ free, \.\.\.rest \} = s\.ck\.pos \|\| \{\}; s\.ck\.pos = rest; dock\?\.save\?\.\(s\); paint\(s\); return; \}/);
 });
 
 test('layers on the cockpit: prints over an opened toy, phrases over the objects', () => {

@@ -116,6 +116,9 @@ export const BUDGET_DEFAULTS = Object.freeze({
   ckFitOnce: 0,       // 1: the dock's zoom on an object is written once per fit and then held
   ckTweens: 1,        // 0: the cockpit's tweens (round three) are instant changes
   toyDpr: 2,          // device scale cap for the backing store of a canvas drawn inside an opened or grown toy
+  /* Round fifteen (owner on his iPhone: "The button/bubble seems too big"): the main button's size on the phone cockpit
+     against round fourteen's (1 = that size), never under BTN_MIN_PX (ui/cockpit-rules.js mainButtonK). */
+  btnScale: 0.8,
 });
 
 const tune = heatTune();

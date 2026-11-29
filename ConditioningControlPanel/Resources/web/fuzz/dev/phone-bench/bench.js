@@ -274,6 +274,7 @@ async function runOne(def) {
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(def.qs || {})) params.set(k, String(v));
     if (q.get('safari-pinch')) params.set('safari-pinch', q.get('safari-pinch'));   // the bench link's own switch reaches the game
+    for (const [k, v] of q) if (k.startsWith('heat-')) params.set(k, v);   // round fifteen: so do the heat- numbers (heat-btnScale)
     frame = document.createElement('iframe');
     frame.setAttribute('allow', 'autoplay; fullscreen');
     frame.src = new URL(config.game, location.href).href + (params.toString() ? '?' + params : '');
@@ -390,6 +391,7 @@ async function playZero(fresh, def = ZERO_RUN) {
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(def.qs)) params.set(k, String(v));
     if (q.get('safari-pinch')) params.set('safari-pinch', q.get('safari-pinch'));   // the bench link's own switch reaches the game
+    for (const [k, v] of q) if (k.startsWith('heat-')) params.set(k, v);   // round fifteen: so do the heat- numbers (heat-btnScale)
     frame = document.createElement('iframe');
     frame.setAttribute('allow', 'autoplay; fullscreen');
     frame.src = new URL(config.game, location.href).href + '?' + params;

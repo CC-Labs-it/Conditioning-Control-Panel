@@ -19,12 +19,14 @@ test('a floater that answers a tap goes under the objects, a phrase stays over t
   assert.match(ck, /\.observe\(layer, \{ childList: true, subtree: true \}\)/, 'no style watching: floaters move every frame');
 });
 
-test('every middle size stops at the cap, alive or passive', () => {
+// Round thirteen's "every middle size stops at the cap" was taken back in round fifteen (owner on his iPhone: "have
+// them be able to put the images where they want, but the button stays on top"): only the feed is capped, and nothing
+// is moved into a band. Pinned the other way round here.
+test('round fifteen: only the feed is capped, nothing is moved into a band, a pinch lands where it ends', () => {
   const ck = src('../ui/cockpit.js');
-  assert.match(ck, /const cap = capOf\(s, natW, natH\);/, 'paint caps every free size');
-  assert.match(ck, /Math\.min\(s\.ck\.freeW \* lay\.sx, win\.innerWidth - 8, cap\)/);
-  assert.match(ck, /if \(rel\.to === 'free'\) rel = \{ to: 'free', w: Math\.min\(rel\.w, capOf\(s\)\) \};/, 'a pinch release lands at the cap at most');
-  assert.match(ck, /if \(st === 'free'\) \{ const b = capBand\(\); cy = capY\(/, 'held between the strip and the main button, dragged too');
+  assert.match(ck, /const cap = canEnlarge\(s\.phone\) \? Infinity : capOf\(s, natW, natH\);/, 'only what cannot enlarge');
+  assert.doesNotMatch(ck, /rel = \{ to: 'free', w: Math\.min\(rel\.w, capOf\(s\)\) \}/, 'no clamp on a pinch release');
+  assert.doesNotMatch(ck, /cy = capY\(/, 'no band in put, for a resting or a dragged object');
 });
 
 test('the banners turn every 10 s', () => {

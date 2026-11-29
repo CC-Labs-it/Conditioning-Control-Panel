@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, capY, floaterTier } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -196,7 +196,7 @@ html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visib
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
  *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
-export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', now = () => win.performance.now() }) {
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', btnScale = BTN_SCALE, now = () => win.performance.now() }) {
   const root = doc.documentElement, body = doc.body;
   body.classList.add('phone-cockpit');
   root.setAttribute('data-phone-cockpit', '');
@@ -288,11 +288,13 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const m = lay.rects.main;
     root.style.setProperty('--ck-main-x', m.x + 'px'); root.style.setProperty('--ck-main-y', m.y + 'px');
     root.style.setProperty('--ck-main-w', m.w + 'px'); root.style.setProperty('--ck-main-h', m.h + 'px');
-    /* the main button: as big as its zone allows, the biggest thing on screen */
+    /* the main button: round fourteen filled its zone; round fifteen draws it at btnScale of that (heat-btnScale, 1 = the
+       old size), never under BTN_MIN_PX. #btn-wrap scales about its centre, so the centre stays where it was */
     const b = $('btn');
     if (b && b.offsetWidth) {
-      const k = Math.max(0.8, Math.min(2.2, (m.w - 10) / b.offsetWidth, (m.h - 20) / b.offsetHeight));
-      root.style.setProperty('--ps-btn-k', String(Math.round(k * 100) / 100));
+      const fill = Math.max(0.8, Math.min(2.2, (m.w - 10) / b.offsetWidth, (m.h - 20) / b.offsetHeight));
+      const k = mainButtonK({ fill, scale: btnScale, w: b.offsetWidth, h: b.offsetHeight });
+      root.style.setProperty('--ps-btn-k', String(k));
     }
     root.style.setProperty('--ck-strip-h', (win.innerHeight - lay.rects.strip.y) + 'px');
     return changed;
@@ -547,18 +549,14 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       // round seven: the width the fingers left it (reference px), laid out for real through its own fit so it stays
       // sharp; no glass, no dim, no X; above the props in the slots (z 1 to 50) and under an opened toy's glass
       dropGlass(s);
-      // round thirteen (owner: "Never over the button"): every middle size stays under the cap the Swipe Feed got in
-      // round nine, whole between the power-up strip and the main button. A saved size above it (an older build's) is
-      // brought back inside it once, at the first layout, so the arrangement is kept; a thing that cannot enlarge (the
-      // feed) goes back to rest instead, as round nine pinned
-      const cap = capOf(s, natW, natH);
-      if (!s.ckCapChecked) {
+      // round nine: a thing that cannot enlarge (the Swipe Feed) stays under its cap; a saved size above it (an older
+      // build's) comes back at rest once, when it is first laid out. Round fifteen (owner, on his iPhone: "have them be
+      // able to put the images where they want, but the button stays on top"): round thirteen's cap for every other
+      // middle size is gone again, so only the feed is capped; a size round thirteen pulled in stays as it is
+      const cap = canEnlarge(s.phone) ? Infinity : capOf(s, natW, natH);
+      if (cap < Infinity && !s.ckCapChecked) {
         s.ckCapChecked = true;
-        if (!freeOnLoad(s.ck.freeW * lay.sx, cap)) {
-          if (canEnlarge(s.phone)) s.ck.freeW = cap / Math.max(1e-6, lay.sx);
-          else { s.ck.freeW = 0; const { free, ...rest } = s.ck.pos || {}; s.ck.pos = rest; }
-          dock?.save?.(s); paint(s); return;
-        }
+        if (!freeOnLoad(s.ck.freeW * lay.sx, cap)) { s.ck.freeW = 0; const { free, ...rest } = s.ck.pos || {}; s.ck.pos = rest; dock?.save?.(s); paint(s); return; }
       }
       const w = Math.max(40, Math.min(s.ck.freeW * lay.sx, win.innerWidth - 8, cap)), k = w / Math.max(1, natW);
       const rect = lay.rects[s.ck.home] || lay.rects.pop;
@@ -612,8 +610,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     // a window on the glass keeps its edge and its X on screen
     const m = st === 'open' || st === 'grown' ? 16 : st === 'big' ? 12 : 0;
     let [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
-    // round nine: a capped thing at a middle size stands between the power-up strip and the main button
-    if (st === 'free') { const b = capBand(); cy = capY(cy, h || TAG, b.top, b.bottom); }   // round thirteen: every middle size
+    /* round fifteen (owner: "the auto move of the images to not make them clip with the button doesnt work for me"): no
+       band any more, for any object, the feed included: a middle size stands where the player puts it, on screen and
+       above the strip (clampBox above); the main button draws over it (#stage 64 over #l-side 62) */
     const cx = cx0 + m;
     s.x = cx; s.y = cy;
     const r = s.root;
@@ -924,7 +923,6 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const from = rectOf(s.root);   // the pinched picture, transform included
     let rel = pinchRelease({ startW: p.r0.w, restW: p.restW, bigW: p.bigW, endW: p.r0.w * rubber(p.ratio, p.lo, p.hi), velocity: pinchVelocity(p.samples) });
     if (rel.to === 'big' && !canEnlarge(s.phone)) rel = { to: 'free', w: Math.round(p.bigW) };   // round nine: its cap, never big
-    if (rel.to === 'free') rel = { to: 'free', w: Math.min(rel.w, capOf(s)) };   // round thirteen: a middle size stops at the cap
     p.decision = rel.to;
     lastPinch = { owner: ownerOf(s), from: p.st, ratio: Math.round(p.ratio * 100) / 100, decision: rel.to, w: rel.w || null };
     s.ckPinchHold = false;

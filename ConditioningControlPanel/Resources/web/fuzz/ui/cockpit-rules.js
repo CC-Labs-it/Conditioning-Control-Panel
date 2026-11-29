@@ -429,6 +429,23 @@ export const BANNER_FADE_MS = 400;
 /** Which of n shown banners (0 or 1) stands in the bottom spot at time t: one alone always stays. */
 export const bannerTurn = (n, t, turnMs = BANNER_TURN_MS) => (n >= 2 && turnMs > 0 ? Math.floor(Math.max(0, t) / turnMs) % 2 : 0);
 
+/* ---- round fifteen (owner: "The button/bubble seems too big") ---- */
+
+/** The main button's size on the phone cockpit against round fourteen's, which filled its zone (1 = that size). The
+ *  page's own number is ui/perf.js BUDGET.btnScale (heat-btnScale on a tune host); this is the rule's default. */
+export const BTN_SCALE = 0.8;
+/** The smallest the main button is drawn, in px across its short side: a thumb pad is about 45 to 57 px, and a button
+ *  tapped ten times a second without looking drifts by about a pad's width, so twice a pad's lower bound. */
+export const BTN_MIN_PX = 96;
+/** The zoom on the main button: fill = round fourteen's zoom (fits its zone), scale = BTN_SCALE or the tuned number
+ *  (anything not above 0 is 1), w and h = the button at zoom 1. Never under BTN_MIN_PX, never above fill. Pure. */
+export function mainButtonK({ fill = 1, scale = BTN_SCALE, w = 0, h = 0, min = BTN_MIN_PX } = {}) {
+  const sc = Number(scale) > 0 ? Number(scale) : 1;
+  const short = Math.min(w, h);
+  const floor = short > 0 ? min / short : 0;
+  return Math.round(Math.min(fill, Math.max(fill * sc, floor)) * 100) / 100;
+}
+
 /* ---- round thirteen (owner: "Only phrases on top") ---- */
 
 /** The z a child of the floaters layer takes on the cockpit, where #l-floaters itself is not a stacking context any
