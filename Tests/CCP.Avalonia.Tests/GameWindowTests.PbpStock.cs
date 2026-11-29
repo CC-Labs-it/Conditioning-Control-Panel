@@ -20,21 +20,23 @@ public sealed partial class GameWindowTests
     private sealed class StockHttp : HttpMessageHandler
     {
         internal string? StockQuery;
+        internal int StockCalls;
+        internal string StockBody = "{\"tabs\":[{\"id\":\"chess\",\"later\":[{\"id\":\"chess.banner.crest\",\"from\":\"2026-11-30\"}]}]}";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.Query.Contains("caps="))
             {
                 StockQuery = request.RequestUri.Query;
+                StockCalls++;
                 Assert.Equal("test-token", request.Headers.GetValues(PbpNetRelay.TokenHeader).Single());
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
-                    "{\"tabs\":[{\"id\":\"chess\",\"later\":[{\"id\":\"chess.banner.crest\",\"from\":\"2026-11-30\"}]}]}") });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(StockBody) });
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
         }
     }
 
     [Fact]
-    public void PieceByPiece_ReadyPostsStockDates() => RunBoard(() =>
+    public void PieceByPiece_ReadyAndCounterClosePostStockDates() => RunBoard(() =>
     {
         var old = (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, CoreAccount.UnifiedUserId,
             CoreSecrets.RetrieveProvider, CoreSettings.Current.UnifiedId, CoreSettings.Current.OfflineMode);
@@ -60,6 +62,15 @@ public sealed partial class GameWindowTests
             Assert.Equal("2026-11-30", (string?)stock["later"]![0]!["from"]);
             Assert.Contains("unified_id=stock-user", handler.StockQuery);
             Assert.Contains("caps=chess2", handler.StockQuery);
+
+            // WPF PieceByPieceHostService.Wardrobe.cs OnCounterClosed: closing the counter pulls the dates again.
+            handler.StockBody = "{\"tabs\":[{\"id\":\"chess\",\"later\":[]}]}";
+            frames.Clear();
+            w.HandleMessage("{\"type\":\"open-prize-counter\",\"tab\":\"chess\"}");
+            GameWindow.OpenForTests(GameWindow.PrizeCounterId)!.CloseFor("back");
+            FinishEquip(w.PbpStockPending);
+            Assert.Equal(2, handler.StockCalls);
+            Assert.Empty((JArray)frames.Single(f => (string?)f["type"] == "pbp:stock")["later"]!);
         }
         finally
         {

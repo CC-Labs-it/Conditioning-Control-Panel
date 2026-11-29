@@ -19,6 +19,7 @@ internal sealed partial class GameWindow
     private readonly CancellationTokenSource _pbpEquipLifetime = new();
     private readonly SemaphoreSlim _pbpEquipWrites = new(1, 1);
     internal Task PbpEquipPending { get; private set; } = Task.CompletedTask;
+    internal Task PbpStockPending { get; private set; } = Task.CompletedTask;
     private CancellationTokenSource? _pbpOwnershipLifetime;
     private DateTime _pbpOwnershipDue;
     internal Task PbpOwnershipPending { get; private set; } = Task.CompletedTask;
