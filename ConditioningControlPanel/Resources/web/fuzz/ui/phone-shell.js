@@ -73,7 +73,7 @@ export function slotRect({ W, H, top, reserve, side = 12, gap = 8 }) {
   return { x: side, y, w: W - side * 2, h: Math.max(60, bottom - y) };
 }
 /** The main button's scale on the phone: obviously the thing to tap, at least about minW x minH, never smaller. */
-export const buttonScale = (w, h, minW = 230, minH = 84) => (w > 0 && h > 0 ? Math.round(Math.min(2.2, Math.max(1, Math.min(minW / w, minH / h))) * 100) / 100 : 1);
+export const buttonScale = (w, h, minW = 230, minH = 84) => (w > 0 && h > 0 ? Math.round(Math.min(2.2, Math.max(1, minW / w, minH / h)) * 100) / 100 : 1);
 /** The meters the HUD strip keeps on the main screen (what the player acts on during play); the rest go to the Shop sheet. */
 export const HUD_KEEP = Object.freeze(['fpsv', 'levels']);
 /** The counter's type scale so the whole line fits: never larger than 1, never under .45. */
