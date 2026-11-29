@@ -44,6 +44,7 @@ import { STICKER_BY_ID } from './data/content/stickers.js';
 import { herdRoster, llamaPortrait } from './data/content/llamas.js';
 import { expoFromMenu } from './ui/unlocks/fate/llama/ending.js';   // the menu's ready row: the ending's own entry
 import { TRANSMISSION_AT_LLAMAS } from './data/editions.js';
+import { devSpeedDoor } from './ui/dev-speed.js';   // the phone bench's speedrun lever, tune hosts only
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -374,6 +375,10 @@ function start(init) {
     tap(n = 1) { for (let i = 0; i < n; i++) engine.tap({}); },
     end(id = 'drop') { E.grant(run, id); run.ended = { id, at: run.clock }; engine.end(id); },
     newRun,
+    /** The phone bench's speedrun (ui/dev-speed.js): an income multiplier 1, 10 or 100, on a tune host only (null
+     *  elsewhere), never saved; and the rows owned / rows this run can own. */
+    speed: devSpeedDoor(location.hostname, E.setDevSpeed),
+    tally: () => E.ownableTally(run),
     /** Round ten: the audio context's reported latency (ms), read by the phone bench's result line. */
     get audioLatency() { return audio.latency; },
     prestige: { get p() { return life.prestige; }, get view() { return engine.prestige; }, renew: () => engine.renew() },

@@ -369,6 +369,44 @@ export function goal(s) {
 /** A row shows once the player has earned most of its price: strangers read what they can nearly have. */
 export const revealed = (s, cost) => cost <= Math.max(8, s.total * 1.5);
 
+/** BENCH TALLY (the speedrun's counter): rows owned against rows this run can own, as { owned, can }. Rows are the
+ *  run's plain items (endings, forks and Start left out; a stacking row counts once). `can` is what is owned plus what is
+ *  still reachable for the picks and fate so far, where an unpicked fork counts its biggest lane and an unpicked fate its
+ *  biggest set, so the number never promises two lanes of one fork. Pure. */
+export function ownableTally(s) {
+  const runRow = (it) => it.kind === 'item' && it.group === 'run' && it.id !== 'start' && !OFF_SHELF.has(it.id);
+  const owned = ITEMS.filter((it) => runRow(it) && has(s, it.id)).length;
+  const fate = fateOf(s);
+  const laneOk = (it) => { const f = FORK_OF_LANE[it.lane]; return !f || !s.picks[f] || s.picks[f] === it.lane; };
+  const fateOk = (it) => !it.fate || (fate ? it.fate === fate : fateAllows({ ...s, order: [] }, { ...it, step: 1 }));
+  const cand = ITEMS.filter((it) => runRow(it) && !sleeps(s, it.id) && laneOk(it) && fateOk(it));
+  const can = new Set(cand.filter((it) => has(s, it.id)).map((it) => it.id));
+  const ok = (id) => has(s, id) || can.has(id) || (BY_ID[id]?.kind === 'fork' && !sleeps(s, id));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const it of cand) {
+      if (can.has(it.id)) continue;
+      const n = needsOf(s, it);
+      if (n.req.every(ok) && (!n.any || n.any.some(ok))) { can.add(it.id); grew = true; }
+    }
+  }
+  /* an unpicked fork: only its biggest lane; an unpicked fate: only its biggest set (owned rows always stay) */
+  const drop = new Set();
+  for (const [f, fork] of Object.entries(FORKS)) {
+    if (s.picks[f]) continue;
+    const sizes = Object.keys(fork.opts).map((lane) => [lane, cand.filter((it) => it.lane === lane && can.has(it.id) && !has(s, it.id))]);
+    sizes.sort((a, b) => b[1].length - a[1].length);
+    for (const [, rows] of sizes.slice(1)) for (const it of rows) drop.add(it.id);
+  }
+  if (!fate) {
+    const sets = new Map();
+    for (const it of cand) if (it.fate && can.has(it.id) && !has(s, it.id)) (sets.get(it.fate) || sets.set(it.fate, []).get(it.fate)).push(it.id);
+    const bySize = [...sets.values()].sort((a, b) => b.length - a.length);
+    for (const ids of bySize.slice(1)) for (const id of ids) drop.add(id);
+  }
+  return { owned, can: owned + [...can].filter((id) => !has(s, id) && !drop.has(id)).length };
+}
+
 /** The rolling window: the goal plus the next few by price. */
 export function shopWindow(s, mods = null, size = 6, featured = []) {
   const g = goal(s);
@@ -386,8 +424,19 @@ function credit(s, amount, source) {
 
 export const lump = (s, amount, source = 'lump') => credit(s, Math.max(0, amount), source);
 
+/* BENCH SPEED (2026-11-30, the phone bench's speedrun, handoff-1129/tc-phone-cockpit/fix9/NOTES.md "Speedrun on the
+ * bench"): a multiplier on every planned income (taps, walls, per-second pay, and through them the side money and toy
+ * budgets), so a tester can reach late screens fast. It lives in this module only, never in a run or a save, and is 1
+ * until set. Only window.fuzz.speed sets it, and main.js hands that door out only on a tune host (ui/dev-speed.js). */
+export const DEV_SPEEDS = Object.freeze([1, 10, 100]);
+let devSpeed = 1;
+/** Set the bench speed: 1, 10 or 100 (anything else is 1). Answers what is now in force. */
+export function setDevSpeed(n) { devSpeed = DEV_SPEEDS.includes(n) ? n : 1; return devSpeed; }
+export const devSpeedNow = () => devSpeed;
+
 /** Planned income: taps, walls, per-second pay. Each bit also fills the side money budget and the toy budgets. */
 export function earn(s, amount, source = 'earn') {
+  if (devSpeed !== 1) amount *= devSpeed;
   s.side.budget += amount * CONFIG.SIDE_SHARE;
   accrueToys(s, amount);
   return credit(s, amount, source);

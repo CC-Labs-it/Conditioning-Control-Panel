@@ -10,11 +10,20 @@
  *   play:  every couple of seconds, and once more at the end, the game's keys are copied into ZERO_KEY;
  *   end:   the game's keys are cleared and the set-aside ones written back exactly as they were. A tab that dies
  *          mid-play leaves PRIOR_KEY behind, and the next bench load keeps run 0's game and puts the rest back.
- * "0 again" drops ZERO_KEY first. Pure on a Storage-like object (getItem, setItem, removeItem, key, length). */
+ * "0 again" drops ZERO_KEY first. Pure on a Storage-like object (getItem, setItem, removeItem, key, length).
+ * SLOTS (2026-11-30, the speedruns): the same keeping works for any bundle key (`slot`), so each speedrun keeps its own
+ * game beside run 0's. SLOT_LIVE names the bundle that is live while a game plays, so keep and recover put a game back
+ * into the slot it came from; with no SLOT_LIVE (a run 0 from before) it is ZERO_KEY. */
 
 export const ZERO_KEY = 'tcbench.zero.save.v1';
 export const PRIOR_KEY = 'tcbench.zero.prior.v1';
 export const ZERO_KEEP_MS = 2000;
+/** The speedruns' own bundles (bench.js SPEED_RUNS), and which bundle is live while a game plays. */
+export const SPEED_SMALL_KEY = 'tcbench.speed.small.save.v1';
+export const SPEED_FULL_KEY = 'tcbench.speed.full.save.v1';
+export const SLOT_LIVE = 'tcbench.zero.slot.v1';
+const SLOTS = [ZERO_KEY, SPEED_SMALL_KEY, SPEED_FULL_KEY];
+const liveSlot = (ls) => { const k = get(ls, SLOT_LIVE); return SLOTS.includes(k) ? k : ZERO_KEY; };
 /** The bench's own keys (results, prefs, the crumb, run 0's two) are never part of a game's bundle. */
 export const BENCH_PREFIX = 'tcbench.';
 
@@ -38,11 +47,13 @@ function putGame(ls, bundle) {
 }
 
 /** Before the game loads. fresh: start from zero (run 0's own bundle is dropped). Answers what the game will load. */
-export function zeroStart(ls, { fresh = false } = {}) {
+export function zeroStart(ls, { fresh = false, slot = ZERO_KEY } = {}) {
   zeroRecover(ls);   // a dead run 0 never sets aside run 0's own game as "the other save"
+  if (!SLOTS.includes(slot)) slot = ZERO_KEY;
   set(ls, PRIOR_KEY, JSON.stringify(gameKeys(ls)));
-  if (fresh) set(ls, ZERO_KEY, null);
-  const mine = parse(get(ls, ZERO_KEY));
+  set(ls, SLOT_LIVE, slot);
+  if (fresh) set(ls, slot, null);
+  const mine = parse(get(ls, slot));
   putGame(ls, mine);
   return mine && Object.keys(mine).length ? 'continue' : 'new';
 }
@@ -50,7 +61,7 @@ export function zeroStart(ls, { fresh = false } = {}) {
 /** While it plays and once at the end: run 0's game is kept. */
 export function zeroKeep(ls) {
   if (get(ls, PRIOR_KEY) == null) return false;   // run 0 is not live: never bottle someone else's keys
-  set(ls, ZERO_KEY, JSON.stringify(gameKeys(ls)));
+  set(ls, liveSlot(ls), JSON.stringify(gameKeys(ls)));
   return true;
 }
 
@@ -61,6 +72,7 @@ export function zeroEnd(ls) {
   if (prior == null) return false;
   putGame(ls, parse(prior) || {});
   set(ls, PRIOR_KEY, null);
+  set(ls, SLOT_LIVE, null);
   return true;
 }
 

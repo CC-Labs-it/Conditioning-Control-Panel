@@ -67,6 +67,9 @@
 
   /* What the bench reads from inside the game: the game's own modules (same urls, so the same instances main.js uses). */  var base = document.baseURI;
   window.__benchGame = {
+    /* The speedrun (bench.js speed bar): the game's own economy module, imported in this window so it is the very
+       instance main.js uses (a module imported from the bench page would be another copy with its own edition keys). */
+    economy: function () { return import(new URL('sim/economy.js', base).href); },
     perf: function () {
       return Promise.all([import(new URL('ui/perf.js', base).href), import(new URL('ui/edition.js', base).href)]).then(function (m) {
         var p = m[0], e = m[1], ed = e.editionState();

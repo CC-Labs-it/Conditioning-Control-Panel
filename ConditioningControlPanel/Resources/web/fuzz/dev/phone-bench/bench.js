@@ -15,10 +15,17 @@
 
 import { ROUTES, RUNS, ROBOT_TAPS_PER_S, SETTLE_MID_MS, SETTLE_LATE_MS, PICS_MAX_AGE_MS } from './presets.js';
 import { crumbText, pushTrail, diedLines, probeLine } from './crumbs.js';
-import { ZERO_KEY, ZERO_KEEP_MS, zeroStart, zeroKeep, zeroEnd, zeroRecover } from './zero.js';
+import { ZERO_KEY, ZERO_KEEP_MS, SPEED_SMALL_KEY, SPEED_FULL_KEY, zeroStart, zeroKeep, zeroEnd, zeroRecover } from './zero.js';
+import { offers, nextGrant, allStep, pillText, tallyText, toggleSpeed, ALL_MAX } from './speed.js';
 
 /** Run 0 (fix round five): a brand new game in the phone cockpit, free play, nothing measured, its own save. */
-const ZERO_RUN = Object.freeze({ id: '0', label: 'Play from zero: a new game in the phone cockpit, free play, kept between visits', edition: 'small', qs: Object.freeze({ 'phone-shell': 1 }) });
+const ZERO_RUN = Object.freeze({ id: '0', label: 'Play from zero: a new game in the phone cockpit, free play, kept between visits', edition: 'small', slot: ZERO_KEY, qs: Object.freeze({ 'phone-shell': 1 }) });
+/** The speedruns (2026-11-30, fix9/NOTES.md "Speedrun on the bench"): run 0's free play on a save slot of their own each,
+ *  with the speed bar behind the pill (Next, x10, x100, All). The full edition was never played in the phone layout. */
+const SPEED_RUNS = Object.freeze([
+  Object.freeze({ id: 'Fs', label: 'Speedrun, free edition', edition: 'small', slot: SPEED_SMALL_KEY, speed: true, qs: Object.freeze({ 'phone-shell': 1 }) }),
+  Object.freeze({ id: 'Ff', label: 'Speedrun, full edition (UNTESTED in the phone layout)', edition: 'full', slot: SPEED_FULL_KEY, speed: true, qs: Object.freeze({ 'phone-shell': 1 }) }),
+]);
 
 const RESULTS_KEY = 'tcbench.results.v1';
 const CRUMB_KEY = 'tcbench.live.v1';
@@ -372,16 +379,16 @@ async function runOne(def) {
   document.getElementById('results')?.firstElementChild?.scrollIntoView({ block: 'center' });
 }
 
-/* ---- run 0: a new game, free play, its own save (zero.js, fix round five) ---- */
-async function playZero(fresh) {
+/* ---- run 0 and the speedruns: a new game, free play, its own save slot (zero.js, fix round five) ---- */
+async function playZero(fresh, def = ZERO_RUN) {
   const view = $('runview'), strip = $('strip');
-  live = { def: ZERO_RUN, route: '-', startedAt: Date.now(), stopped: false, measureWall: 0, text: 'play', zero: true };
-  let frame = null, keep = null;
+  live = { def, route: '-', startedAt: Date.now(), stopped: false, measureWall: 0, text: 'play', zero: true };
+  let frame = null, keep = null, bar = null;
   try {
-    host.edition = ZERO_RUN.edition; host.frames = {}; host.feeds = 0; host.gw = null; host.fuzzUp = 0;
-    const how = zeroStart(localStorage, { fresh });
+    host.edition = def.edition; host.frames = {}; host.feeds = 0; host.gw = null; host.fuzzUp = 0;
+    const how = zeroStart(localStorage, { fresh, slot: def.slot });
     const params = new URLSearchParams();
-    for (const [k, v] of Object.entries(ZERO_RUN.qs)) params.set(k, String(v));
+    for (const [k, v] of Object.entries(def.qs)) params.set(k, String(v));
     if (q.get('safari-pinch')) params.set('safari-pinch', q.get('safari-pinch'));   // the bench link's own switch reaches the game
     frame = document.createElement('iframe');
     frame.setAttribute('allow', 'autoplay; fullscreen');
@@ -391,21 +398,86 @@ async function playZero(fresh) {
     document.body.style.overflow = 'hidden';
     // free play: the bench's strip starts as one small pill that never covers the game's controls row
     strip.classList.add('pill');
-    $('strip-text').textContent = `Run 0 · ${how === 'new' ? 'a new game' : 'your game from where you left it'} · free play, nothing measured`;
+    $('strip-text').textContent = `Run ${def.id} · ${how === 'new' ? 'a new game' : 'your game from where you left it'} · free play, nothing measured`;
+    if (def.speed) bar = speedBar(frame, def, how);
     keep = setInterval(() => zeroKeep(localStorage), ZERO_KEEP_MS);
     while (!live.stopped) await sleep(250);
   } finally {
     clearInterval(keep);
+    bar?.end();
     // the game copy saves on its way out: the frame goes first, then run 0's game is kept and the other save goes back
     if (frame) { try { frame.src = 'about:blank'; } catch { /* gone */ } frame.remove(); }
     await sleep(100);
     zeroEnd(localStorage);
-    strip.classList.remove('pill', 'open');
+    strip.classList.remove('pill', 'open', 'speedrun');
+    $('pill').textContent = '0';
     view.classList.remove('on');
     document.body.style.overflow = '';
     live = null;
     render();
   }
+}
+
+/* ---- the speed bar (speedruns only): Next, x10, x100, All behind the pill (speed.js holds the rules) ---- */
+function speedBar(frame, def, how) {
+  const strip = $('strip'), pill = $('pill'), text = $('strip-text');
+  strip.classList.add('speedrun');
+  let speed = 1, econ = null, busy = false, said = how === 'new' ? 'a new game' : 'your game from where you left it';
+  const gw = () => frame.contentWindow;
+  const ready = async () => {
+    const w = gw();
+    if (!w?.fuzz?.state || !w.__benchGame?.economy) return null;
+    if (!econ) econ = await w.__benchGame.economy();
+    return { f: w.fuzz, E: econ };
+  };
+  const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n)));
+  const show = () => {
+    let tally = '-';
+    try { tally = tallyText(gw()?.fuzz?.tally?.()); } catch { tally = '-'; }
+    text.textContent = `${def.id} ${tally} · ${speed > 1 ? 'x' + speed : 'normal speed'} · ${said}`;
+    pill.textContent = pillText(speed);
+    $('sp-x10').setAttribute('aria-pressed', String(speed === 10));
+    $('sp-x100').setAttribute('aria-pressed', String(speed === 100));
+  };
+  const setSpeed = (n) => {
+    const f = gw()?.fuzz;
+    if (typeof f?.speed !== 'function') { said = 'speed is off on this host'; speed = 1; show(); return; }
+    speed = f.speed(n);
+    said = speed > 1 ? `income x${speed}` : 'normal speed';
+    show();
+  };
+  $('sp-x10').onclick = () => setSpeed(toggleSpeed(speed, 10));
+  $('sp-x100').onclick = () => setSpeed(toggleSpeed(speed, 100));
+  $('sp-next').onclick = async () => {
+    const g = await ready(); if (!g) { said = 'the game is not up yet'; show(); return; }
+    const n = nextGrant(offers(g.E, g.f.state), g.f.state.fuzz);
+    if (!n) { said = 'nothing on offer'; show(); return; }
+    if (n.add > 0) g.f.add(n.add);
+    said = `next: ${n.kind === 'fork' ? 'a fork, ' : ''}${n.id} ${fmt(n.price)}` + (n.add > 0 ? ` (+${fmt(n.add)})` : ' (already affordable)');
+    show();
+  };
+  $('sp-all').onclick = async () => {
+    if (busy) return;
+    const g = await ready(); if (!g) { said = 'the game is not up yet'; show(); return; }
+    busy = true;
+    let bought = 0, why = 'none';
+    try {
+      for (let i = 0; i < ALL_MAX; i++) {
+        const st = allStep(offers(g.E, g.f.state), g.f.state.fuzz);
+        if (!st.buy) { why = st.stop === 'fork' ? `a fork waits (${st.fork})` : st.stop === 'poor' ? 'nothing affordable' : 'nothing on offer'; break; }
+        const r = g.f.buy(st.buy);
+        if (!r?.ok) { why = `${st.buy} refused (${r?.reason || '?'})`; break; }
+        bought++;
+        if (bought % 6 === 0) await sleep(40);   // the page draws between purchases
+      }
+    } finally { busy = false; }
+    said = `all: ${bought} bought, ${why}`;
+    show();
+  };
+  setSpeed(1);   // a new or continued speedrun always starts at normal speed
+  const tick = setInterval(show, 1000);
+  show();
+  return { end() { clearInterval(tick); try { gw()?.fuzz?.speed?.(1); } catch { /* gone */ } strip.classList.remove('speedrun'); } };
 }
 
 function envFacts() {
@@ -500,6 +572,19 @@ function render() {
     b.disabled = !ok;
     b.onclick = () => { if (!live) playZero(fresh); };
     rl.appendChild(b);
+  }
+  /* the speedruns: each on its own save slot beside run 0's, each with an "again" */
+  for (const def of SPEED_RUNS) {
+    let has = false; try { has = localStorage.getItem(def.slot) != null; } catch { /* private mode */ }
+    for (const [fresh, text, note] of [[false, `${def.id}. ${def.label}`, has ? 'continues your speedrun' : 'starts a new game'], [true, `${def.id} again. Start this speedrun over`, 'drops this speedrun and starts a new one']]) {
+      if (fresh && !has) continue;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'run'; b.dataset.run = def.id + (fresh ? 'new' : '');
+      b.textContent = text;
+      const s = document.createElement('small'); s.textContent = note + ' · the pill opens Next, x10, x100, All'; b.appendChild(s);
+      b.disabled = !ok;
+      b.onclick = () => { if (!live) playZero(fresh, def); };
+      rl.appendChild(b);
+    }
   }
   for (const def of RUNS) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'run'; b.dataset.run = def.id;

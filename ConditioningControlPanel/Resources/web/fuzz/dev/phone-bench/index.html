@@ -46,6 +46,15 @@
     #strip.pill:not(.open) > :not(#pill) { display: none; }
     #strip.pill #pill { display: block; min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: 20px; background: #000a; color: #fff; border-color: #fff8; font-size: 14px; text-align: center; }
     #strip.pill.open #pill { min-height: 30px; min-width: 30px; }
+    /* the speedruns (2026-11-30): the open strip is a speed bar at the bottom, above the game's own strip, big thumb
+       targets; it covers the game only while open, and folds back to the pill on Hide */
+    #speed { display: none; }
+    #strip.speedrun.open { top: auto; bottom: calc(60px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; padding: 6px; background: #000c; border-radius: 14px 14px 0 0; }
+    #strip.speedrun.open span { flex: 1 1 100%; font-size: 13px; white-space: normal; }
+    #strip.speedrun.open #speed { display: flex; flex: 1 1 100%; gap: 6px; }
+    #strip.speedrun.open #speed button, #strip.speedrun.open .stop, #strip.speedrun.open #hide { min-height: 48px; min-width: 56px; flex: 1; font-size: 16px; text-align: center; border-radius: 12px; }
+    #strip.speedrun.open #speed button[aria-pressed="true"] { background: #fff; color: #000; }
+    #strip.speedrun.open #pill { display: none; }
     #ask { position: fixed; inset: 0; background: #0008; display: none; align-items: center; justify-content: center; z-index: 9; padding: 16px; }
     #ask.on { display: flex; }
     #ask .box { background: #fff; border-radius: 16px; padding: 18px; width: 100%; max-width: 380px; }
@@ -82,7 +91,7 @@
   </main>
 
   <div id="runview">
-    <div id="strip"><button type="button" id="pill" aria-label="Bench">0</button><span id="strip-text"></span><button type="button" class="stop" id="stop">Stop</button><button type="button" id="hide">Hide</button></div>
+    <div id="strip"><button type="button" id="pill" aria-label="Bench">0</button><span id="strip-text"></span><div id="speed"><button type="button" id="sp-next">Next</button><button type="button" id="sp-x10" aria-pressed="false">x10</button><button type="button" id="sp-x100" aria-pressed="false">x100</button><button type="button" id="sp-all">All</button></div><button type="button" class="stop" id="stop">Stop</button><button type="button" id="hide">Hide</button></div>
   </div>
 
   <div id="ask" role="dialog" aria-modal="true"><div class="box">
