@@ -258,7 +258,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (Platform.FriendsHead.Identity() == null) { if (weak.TryGetTarget(out var shell)) BillboardOpenLogin(shell); return; }
                     if (game == Services.Lobby.LobbyGame.Chess) BillboardJoinChess(key);
                     else if (BillboardJoinGoon != null) BillboardJoinGoon(key);
-                    else Log.Information("Billboard: live goon join awaits Goon host (#5489)");
+                    // No Goon host yet (#5489): the Lobby tab shows the row with its Join visibly disabled.
+                    else if (weak.TryGetTarget(out var s)) s.ShowTab("availablesubjects");
                 }
                 catch (Exception ex) { Log.Warning(ex, "[Billboard] live join {Game} failed", game); }
             }
