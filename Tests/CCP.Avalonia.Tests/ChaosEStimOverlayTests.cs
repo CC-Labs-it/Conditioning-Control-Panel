@@ -8,6 +8,7 @@ using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
 
@@ -398,6 +399,45 @@ public sealed class ChaosEStimOverlayTests
             ChaosEStimOverlay.SkipPlatformChecksForTests = false;
             ChaosEStimOverlay.CanShow = oldCanShow;
             CoreSettings.ServiceProvider = oldProvider;
+        }
+    });
+
+    // WPF ChaosWindowZ.StageBounds (ChaosWindowZ.cs:96-104): every monitor with multi-monitor on, else the
+    // primary. The px-to-DIP scale is the one the window is sized with (the screen under the stage centre).
+    [Theory]
+    [InlineData(true, 0, 0, 5760, 2160, 2.0)]
+    [InlineData(false, 0, 0, 1920, 1080, 1.0)]
+    public void Stage_spans_every_monitor_only_with_multi_monitor_on_and_scales_like_its_window(
+        bool dual, int x, int y, int w, int h, double scale) => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var (canShow, query, oldDual) = (ChaosEStimOverlay.CanShow, ScreenList.QueryOverride, CoreSettings.Current.DualMonitorEnabled);
+        ChaosEStimOverlay.SkipPlatformChecksForTests = true;
+        ChaosEStimOverlay.CanShow = () => true;
+        CoreSettings.Current.DualMonitorEnabled = dual;
+        // Listed secondary first: the stage must pick the primary by IsPrimary, not by order.
+        ScreenList.QueryOverride = _ => new[]
+        {
+            MultiMonitorResultTests.MakeScreen(2, new PixelRect(1920, 0, 3840, 2160), new PixelRect(1920, 0, 3840, 2120), false),
+            MultiMonitorResultTests.MakeScreen(1, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), true),
+        };
+        try
+        {
+            ChaosEStimOverlay.EnsureCreated();
+            var stage = ChaosEStimOverlay.Active!;
+            Assert.Equal(new PixelRect(x, y, w, h), stage.StageBounds);
+            Assert.Equal(scale, stage.Scale);
+        }
+        finally
+        {
+            ChaosEStimOverlay.CloseActive();
+            ChaosEStimOverlay.CanShow = canShow;
+            ChaosEStimOverlay.SkipPlatformChecksForTests = false;
+            ScreenList.QueryOverride = query;
+            CoreSettings.Current.DualMonitorEnabled = oldDual;
         }
     });
 
