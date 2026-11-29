@@ -190,6 +190,9 @@ public sealed class CompanionAvatarLinkClaimTests
             var pendingForPanic = shell.NavigateCompanionUrlAsync("https://127.0.0.1/chip-before-panic");
             Assert.Equal(BrowserMediaSession.MediaOwner.AvatarLink, media.Owner);
             PanicSurfaces.All.Single(s => s.Id == "browser-media").Stop(shell);
+            // Released by the panic itself, before the cancelled navigation returns.
+            Assert.False(media.HoldsScreen);
+            Assert.False(media.TickArmed);
             Assert.Null(await pendingForPanic);
             Assert.False(media.HoldsScreen);
             Assert.False(media.TickArmed);
