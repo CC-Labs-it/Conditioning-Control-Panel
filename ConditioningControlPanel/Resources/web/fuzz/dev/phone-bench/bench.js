@@ -266,6 +266,7 @@ async function runOne(def) {
     await seedSave();
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(def.qs || {})) params.set(k, String(v));
+    if (q.get('safari-pinch')) params.set('safari-pinch', q.get('safari-pinch'));   // the bench link's own switch reaches the game
     frame = document.createElement('iframe');
     frame.setAttribute('allow', 'autoplay; fullscreen');
     frame.src = new URL(config.game, location.href).href + (params.toString() ? '?' + params : '');
@@ -380,6 +381,7 @@ async function playZero(fresh) {
     const how = zeroStart(localStorage, { fresh });
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(ZERO_RUN.qs)) params.set(k, String(v));
+    if (q.get('safari-pinch')) params.set('safari-pinch', q.get('safari-pinch'));   // the bench link's own switch reaches the game
     frame = document.createElement('iframe');
     frame.setAttribute('allow', 'autoplay; fullscreen');
     frame.src = new URL(config.game, location.href).href + '?' + params;
