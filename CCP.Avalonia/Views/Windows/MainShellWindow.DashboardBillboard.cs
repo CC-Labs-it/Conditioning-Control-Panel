@@ -167,9 +167,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Debug("Billboard snooze save failed: {E}", ex.Message); }
         }
 
-        /// <summary>WPF RunBillboardAction: Tab navigates, Link leaves through the one opener, Callback
-        /// goes back to its provider. Launch cards come from providers not on this head yet.</summary>
-        private void RunBillboardAction(DeckCard card)
+        /// <summary>WPF RunBillboardAction (MainWindow.DashboardBillboard.cs:118-139): Tab navigates, Link
+        /// leaves through the one opener, Launch starts a launcher game the way the launcher does,
+        /// Callback goes back to its provider.</summary>
+        internal void RunBillboardAction(DeckCard card)
         {
             try
             {
@@ -179,7 +180,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     case BillboardActionKind.Tab: ShowTab(action.Target); break;
                     case BillboardActionKind.Link: BillboardOpenUrl(action.Target); break;
                     case BillboardActionKind.Callback: card.Provider?.Invoke(action.Target); break;
-                    case BillboardActionKind.Launch: Log.Information("Billboard: launch {Id} not on this head", action.Target); break;
+                    case BillboardActionKind.Launch:
+                        if (!BillboardLaunchGame(this, action.Target)) Log.Information("Billboard: launch of {Id} was refused", action.Target);
+                        break;
                 }
             }
             catch (Exception ex) { Log.Warning(ex, "Dashboard billboard: card action failed ({Id})", card.Spec.Id); }
@@ -195,6 +198,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>The link opener (seam: tests never launch a browser).</summary>
         internal static Action<string> BillboardOpenUrl = url => Platform.ExternalOpener.Open(url);
+
+        /// <summary>WPF LauncherHost.LaunchGame (seam: tests never open the launcher).</summary>
+        internal static Func<MainShellWindow, string, bool> BillboardLaunchGame = LauncherWindow.LaunchGame;
 
         /// <summary>WPF TipProvider: the tier is all it reads.</summary>
         private sealed class TipCardsProvider : IBillboardProvider
