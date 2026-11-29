@@ -32,10 +32,11 @@ export function nextGrant(list, fuzz) {
 
 /** All, one step: buy the cheapest affordable row; when no row is affordable, stop and say why. A fork on offer is never
  *  chosen: once nothing else can be bought the run stops there for the player ('fork'). 'none' = nothing on offer at all,
- *  'poor' = rows on offer, none affordable yet. */
-export function allStep(list, fuzz) {
+ *  'poor' = rows on offer, none affordable yet. `skip`: rows the game refused this press (a story step, a guard that
+ *  waits for the player), passed over so the rest still get bought. */
+export function allStep(list, fuzz, skip = null) {
   const f = Number(fuzz) || 0;
-  const row = (list || []).find((o) => o.kind !== 'fork' && o.price <= f);
+  const row = (list || []).find((o) => o.kind !== 'fork' && o.price <= f && !skip?.has(o.id));
   if (row) return { buy: row.id };
   if (!list?.length) return { stop: 'none' };
   if (list.some((o) => o.kind === 'fork')) return { stop: 'fork', fork: list.find((o) => o.kind === 'fork').id };

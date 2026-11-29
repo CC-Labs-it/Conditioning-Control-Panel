@@ -462,17 +462,18 @@ function speedBar(frame, def, how) {
     const g = await ready(); if (!g) { said = 'the game is not up yet'; show(); return; }
     busy = true;
     let bought = 0, why = 'none';
+    const refused = new Map();   // rows the game refused this press (a story step, a guard): passed over, named below
     try {
       for (let i = 0; i < ALL_MAX; i++) {
-        const st = allStep(offers(g.E, g.f.state), g.f.state.fuzz);
+        const st = allStep(offers(g.E, g.f.state), g.f.state.fuzz, refused);
         if (!st.buy) { why = st.stop === 'fork' ? `a fork waits (${st.fork})` : st.stop === 'poor' ? 'nothing affordable' : 'nothing on offer'; break; }
         const r = g.f.buy(st.buy);
-        if (!r?.ok) { why = `${st.buy} refused (${r?.reason || '?'})`; break; }
+        if (!r?.ok) { refused.set(st.buy, r?.reason || '?'); continue; }
         bought++;
         if (bought % 6 === 0) await sleep(40);   // the page draws between purchases
       }
     } finally { busy = false; }
-    said = `all: ${bought} bought, ${why}`;
+    said = `all: ${bought} bought, ${why}` + (refused.size ? `; waits on you: ${[...refused].map(([id, r]) => id + ' (' + r + ')').join(', ')}` : '');
     show();
   };
   /* a new or continued speedrun always starts at normal speed: set once the game is up (the page reloads it at 1) */

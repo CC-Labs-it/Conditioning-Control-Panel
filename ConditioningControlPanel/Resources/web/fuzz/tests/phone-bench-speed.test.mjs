@@ -69,6 +69,7 @@ test('All buys the cheapest affordable row, never chooses a fork, and says why i
   assert.deepEqual(allStep([{ id: 'f1', kind: 'fork', price: 5 }, { id: 'a', kind: 'item', price: 100 }], 50), { stop: 'fork', fork: 'f1' });
   assert.deepEqual(allStep([{ id: 'a', kind: 'item', price: 100 }], 50), { stop: 'poor' });
   assert.deepEqual(allStep([], 50), { stop: 'none' });
+  assert.deepEqual(allStep([{ id: 'go_hive', kind: 'item', price: 5 }, { id: 'grid', kind: 'item', price: 9 }], 50, new Set(['go_hive'])), { buy: 'grid' }, 'a row the game refused is passed over');
   // on a real run with a deep wallet: All runs to the first fork and leaves it unpicked
   const s = E.createRun();
   E.lump(s, 1e12, 'dev');
