@@ -165,6 +165,38 @@ export function rallyStep(m, { cap = null, n = 0, journey = false, present = fal
   return corner ? cap : Math.min(cap, cur + t.rallyStep);
 }
 
+/* COPY PRICE (round ten, owner on his iPhone: "The bouncing buttons cost too little (im at 8 and yet they only cost a few
+ * hundreds)"). The catalog's copy price is 3 x 1.5^n, so by the twelfth it is 416 at a point where everything else costs a
+ * minute of income, and a copy pays itself back in seconds. A copy's pay grows with per-second income (its passive share)
+ * while that price does not, so no fixed ratio keeps it a decision for the whole run. With copyPayback on the tune row, a
+ * copy from the second on costs at least copyPayback seconds of the income-paced part of what it adds for a player who
+ * stays at the full rally, read from the base numbers (no timed buffs, so the price moves only when a purchase moves income). The first copy and
+ * the Journey keep their prices; 'off' has no copyPayback and is the game before, to the last digit. */
+/** What the (n+1)th copy adds per second for a present player at the full rally, from base numbers. */
+export function copyGain(s, n, t = tune) {
+  const k = rallyPer(false, t), cap = (m) => (k > 0 && m > 0 ? 1 + k * m : 1);
+  const share = s.base.fps * CONFIG.BOUNCE_PASSIVE_SHARE;
+  return CONFIG.WALLS_PER_STRAY * (s.base.wall + share * ((n + 1) * cap(n + 1) * copyGrowth(n + 1, t) - n * cap(n) * copyGrowth(n, t)));
+}
+/** The floor a further copy's price stands on: copyPayback seconds of the part of copyGain that keeps pace with income
+ *  (the passive share and its rally; the flat wall pay is left to the old 1.5^n curve, so the opening is the game before
+ *  round ten). 0 with no copyPayback, for the first copy and in a Journey. */
+export const copyFloor = (s, n, t = tune) => (t.copyPayback > 0 && n >= 1 && !s.store?.journey ? t.copyPayback * (copyGain(s, n, t) - CONFIG.WALLS_PER_STRAY * s.base.wall) : 0);
+
+/** Is the next copy priced by the floor rather than by the old 1.5^n curve? */
+export function copyOnFloor(s, t = tune) {
+  const it = BY_ID.stray, n = count(s, 'stray');
+  return copyFloor(s, n, t) >= it.cost * CONFIG.PRICE_SCALE * (t.price || 1) * Math.pow(it.grow.ratio, n);
+}
+/** The reference player's copy rule (sim/route.js). The rule before round ten: one copy's hit pay is back within
+ *  CONFIG.STRAY_PAYBACK_S. With copyPayback it also takes a copy priced by the floor, as it takes any other buy it can
+ *  afford (that copy pays back in copyPayback seconds, the range of the shop's other buys), so the opening, where the
+ *  1.5^n curve still prices the copies, is played as before. */
+export function takesCopy(s, c, rate, t = tune) {
+  if (c / Math.max(0.01, rate.walls * rate.bounce) < CONFIG.STRAY_PAYBACK_S) return true;
+  return t.copyPayback > 0 && !s.store?.journey && copyOnFloor(s, t);
+}
+
 /** Everything that decides income right now. walls = hits per second per bouncing button. bounce is what one copy's
  *  wall hit pays a present player: with a rally candidate on, at its full rally (rallyCap); `rally` is that cap. */
 export function rates(s, mods = null, now = s.clock) {
@@ -226,6 +258,7 @@ function unitPrice(s, it, mods, now) {
   /* The rally's own retune of the plain shop's prices (the Journey plans its prices from its income instead). */
   let v = it.cost * CONFIG.PRICE_SCALE * (s.store?.journey ? 1 : tune.price || 1);
   if (it.grow) v *= Math.pow(it.grow.ratio, count(s, it.id));
+  if (it.id === 'stray') v = Math.max(v, copyFloor(s, count(s, it.id)));   // round ten: a copy costs what it pays back
   return adjustPrice(s, it, v, mods, now);
 }
 

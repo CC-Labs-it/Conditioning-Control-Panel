@@ -229,7 +229,7 @@ test('Renewal is a full-edition thing, for everyone', () => {
 });
 
 test('the phone caps apply on a phone in small, nowhere else', () => {
-  assert.deepEqual(PHONE_CAPS, { bouncingButtons: 4, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
+  assert.deepEqual(PHONE_CAPS, { bouncingButtons: 12, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
   const phone = { matchMedia: (q) => ({ matches: q === PHONE_QUERY }) };
   const desk = { matchMedia: () => ({ matches: false }) };
   assert.equal(Ed.phoneCaps(phone, small), PHONE_CAPS);
