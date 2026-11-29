@@ -552,7 +552,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     if (s.seen !== false) { s.seen = false; paintNew(s); save(s); }
     return true;
   }
-  if (cockpit) cockpit.attach({ save, hide(s, off) { s.onMin?.(off); }, markNew(s) { if (s.seen !== true) { s.seen = false; paintNew(s); save(s); } } });
+  if (cockpit) cockpit.attach({ save, cancelGesture() { if (active) cancel(active); }, hide(s, off) { s.onMin?.(off); }, markNew(s) { if (s.seen !== true) { s.seen = false; paintNew(s); save(s); } } });
   function add({ edge, anchor = null, title = '', icon = '', order = 100000, chip = true, onChip = null, door = null,
     min, onMin = null, width: defaultWidth = null, reserveHeight = 0, allowUnderStrip = false, layout: original = {}, onLayout = null, owner = '', lane = '', phone = null }) {
     const saved = migrateLayout(original);

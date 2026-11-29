@@ -13,7 +13,8 @@
  * (prop, tag, open, small, grown; 'docked' while it waits in the strip). The dock never reaches inside a toy. */
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
-  popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom } from './cockpit-rules.js';
+  popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -108,6 +109,7 @@ body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
 html body.phone-cockpit #l-meters { zoom: .86; }
 html body.phone-cockpit #counter { margin-top: 0 !important; }   /* the ticker's room above it is gone on the phone: the counter sits under the controls, as the mockup has it */
 html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !important; overflow: hidden !important; }
+html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pan-y; }   /* round four: no page pinch zoom on the phone */
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
 #ck-scrim[hidden] { display: none; }
 body.phone-cockpit.ck-busy .ck-tag { box-shadow: 0 0 0 1.5px #4d4688, 0 0 0 3px #000a, 0 3px 6px #000c; }
@@ -202,6 +204,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const managed = (s) => !s.anchor && !s.door;
   function stateOf(s) {
     if (s.ck.docked) return 'docked';
+    if (s.ckBig) return 'big';   // round four: an alive or passive object pinched open
     if (s.ckKind === 'timed') return timedView({ headsUp: opts.headsUp, open: s.ckOpen });
     if (s.ckKind === 'skill') return skillView({ grown: s.ckGrown });
     return 'prop';
@@ -269,7 +272,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const x = doc.createElement('button'); x.type = 'button'; x.className = 'ck-x';
     x.setAttribute('aria-label', s.ckKind === 'skill' ? COCKPIT_COPY.shrink : COCKPIT_COPY.fold);
     x.innerHTML = X_SVG;
-    x.addEventListener('click', (ev) => { ev.stopPropagation(); if (s.ckKind === 'skill') shrink(s); else fold(s); });
+    x.addEventListener('click', (ev) => { ev.stopPropagation(); closeOpen(s, false); });
     s.root.prepend(g); s.root.appendChild(x); s.ckGlass = g; s.ckX = x;
   }
   function dropGlass(s) { s.ckGlass?.remove(); s.ckX?.remove(); s.ckGlass = null; s.ckX = null; }
@@ -301,7 +304,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     } catch { return null; }
   }
   const rectOf = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
-  const TWEENED = new Set(['tag', 'open', 'small', 'grown']);
+  const TWEENED = new Set(['tag', 'open', 'small', 'grown', 'prop', 'big']);
   /** A closing glass runs back into its tag: a light frame of the glass (the toy itself is already folded) shrinks onto
    *  the tag while the tag settles with a small bounce. */
   function ghostInto(from, to) {
@@ -332,8 +335,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       return;
     }
     if (!before) return;
-    const grows = (st === 'open' && prev === 'tag') || (st === 'grown' && prev === 'small');
-    const shrinks = st === 'small' && prev === 'grown';
+    // round four: any rest state into its expanded one and back (open, grown, big), from wherever a pinch left it
+    const grows = isExpanded(st) && !isExpanded(prev);
+    const shrinks = !isExpanded(st) && isExpanded(prev);
     if (!grows && !shrinks) return;
     const after = rectOf(r);
     tween(r, [{ transform: flipFrom(before, after) }, { transform: 'none' }], { duration: grows ? TWEEN.open : TWEEN.close, easing: OVERSHOOT });
@@ -344,6 +348,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (!managed(s)) return;
     const st = stateOf(s), prev = s.ckLastSt;
     const before = prev !== st && TWEENED.has(prev) && TWEENED.has(st) && !s.gesture?.held ? rectOf(s.root) : null;
+    // a pinch let go: the snap starts from where the fingers left it (measured above), then the object is laid out for real
+    if (s.ckPinchHold) { s.ckPinchHold = false; s.root.style.transform = ''; s.root.style.transformOrigin = ''; }
+    if (before && isExpanded(st) && !isExpanded(prev) && !(s.ckRestW > 0)) s.ckRestW = before.w;
     s.ckLastSt = st;
     layout(s, st);
     if (prev !== st) motion(s, prev, st, before);
@@ -388,7 +395,13 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     }
     s.ckNatW = natW; s.ckNatH = natH;
     let box;
-    if (st === 'open' || st === 'grown') {
+    if (st === 'big') {
+      // round four: the largest whole fit between the counter block and the strip, 12 px at the sides, on the same glass
+      ensureGlass(s);
+      const b = bigBox({ W: win.innerWidth, top: lay.rects.ban2.y, bottom: lay.rects.strip.y - 10, side: 12 }, natH > 0 ? natW / natH : 0, s.phone?.big || null, lay);
+      box = { ...b, k: b.w / natW };
+      r.style.zIndex = '2147480000';
+    } else if (st === 'open' || st === 'grown') {
       ensureGlass(s);
       const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
       // between the counter block and the main button (an opened timed toy) or the strip (a grown skill toy), with room
@@ -422,7 +435,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (s.gesture?.held && s.gesture.kind === 'object') at = [s.x, s.y];
     else if (s.ck.pos?.[k]) at = fromRef(s.ck.pos[k], lay);
     // a window on the glass keeps its edge and its X on screen
-    const m = st === 'open' || st === 'grown' ? 16 : 0;
+    const m = st === 'open' || st === 'grown' ? 16 : st === 'big' ? 12 : 0;
     const [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
     const cx = cx0 + m;
     s.x = cx; s.y = cy;
@@ -434,6 +447,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   function dockIt(s, { quiet = false } = {}) {
     if (s.ckOpen) fold(s, { quiet: true });
     if (s.ckGrown) shrink(s, { quiet: true });
+    if (s.ckBig) unbig(s, { quiet: true });
     queue.forget(idOf(s));
     s.ck.docked = true; s.ck.home = null; s.ckNew = false; dropNew(s);
     if (Number.isInteger(s.ckTag)) s.ckTag = null;
@@ -459,7 +473,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (queue.request(idOf(s), now())) openToy(s);
   }
   function openToy(s) {
-    if (openS && openS !== s) { if (openS.ckKind === 'skill') shrink(openS, { quiet: true }); else fold(openS, { quiet: true }); }
+    if (openS && openS !== s) closeOpen(openS);
     const t = s.root.getBoundingClientRect();
     s.ckFrom = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
     s.ckOpen = true; openS = s; touch(s);
@@ -483,9 +497,31 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
     if (!quiet || !s.ck.docked) paint(s);
   }
+  /** Round four: an alive or passive object (or a timed one standing as a prop) pinched open, on the glass, one at a time. */
+  function bigIt(s) {
+    if (s.ckBig) return true;
+    if (cardBig) return false;
+    if (openS && openS !== s) closeOpen(openS);
+    s.ckFrom = null; s.ckBig = true; openS = s; touch(s);
+    root.setAttribute('data-ck-open', '');
+    paint(s);
+    return true;
+  }
+  function unbig(s, { quiet = false } = {}) {
+    if (!s.ckBig) return;
+    s.ckBig = false; s.ckRestW = 0;
+    if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
+    if (!quiet) paint(s);
+  }
+  /** Puts the object on the glass back: a skill toy shrinks, a big one goes back to its place, a timed toy folds. */
+  function closeOpen(o, quiet = true) {
+    if (o.ckKind === 'skill' && o.ckGrown) shrink(o, { quiet });
+    else if (o.ckBig) unbig(o, { quiet });
+    else fold(o, { quiet });
+  }
   function grow(s) {
     if (s.ckGrown) return;
-    if (openS && openS !== s) { if (openS.ckKind === 'skill') shrink(openS, { quiet: true }); else fold(openS, { quiet: true }); }
+    if (openS && openS !== s) closeOpen(openS);
     const t = s.root.getBoundingClientRect();
     s.ckFrom = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
     s.ckGrown = true; openS = s; touch(s);
@@ -494,7 +530,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   function shrink(s, { quiet = false } = {}) {
     if (!s.ckGrown) return;
-    s.ckGrown = false;
+    s.ckGrown = false; s.ckRestW = 0;
     if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
     if (!quiet) paint(s);
   }
@@ -641,6 +677,109 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const tickId = win.setInterval(tick, 250);
   win.addEventListener('resize', () => { if (measure()) for (const s of list) paint(s); });
 
+  /* ---- round four: pinch to expand (handoff-1129/tc-phone-cockpit/FIX4-BRIEF.md) ----
+   * Two fingers on an object the cockpit manages: it follows them (transform only, rubber band at both ends) and on release
+   * snaps open (a timed toy opens, a skill toy grows, anything else goes big) or back. Tracked with touch events; the
+   * second finger cancels the dock's hold-to-drag and every tap, click and pointer event until all fingers are up, and
+   * Safari's own gesture events and any two-finger page zoom are cancelled for the whole page. */
+  let pinch = null, eatUntil = 0;
+  const fingers = new Map();   // touch pointers down now: pointerId -> target, so a pinch can cancel what they began
+  const pt = (t) => ({ x: t.clientX, y: t.clientY });
+  const objAt = (p) => {
+    const el = doc.elementFromPoint?.(p.x, p.y), r = el?.closest?.('.dk');
+    const s = r && [...list].find((o) => o.root === r);
+    return s && managed(s) && s.ck && !s.ck.docked && pinchable(s.phone) && (!openS || openS === s) ? s : null;
+  };
+  /** How wide the object is when expanded, for the top of the rubber band (an estimate from its last layout). */
+  function expandedW(s) {
+    const natW = s.ckNatW || s.defaultW || 220, natH = s.ckNatH || natW;
+    if (s.ckKind === 'skill' || (s.ckKind === 'timed' && stateOf(s) === 'tag')) {
+      const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
+      const top = lay.rects.ban2.y + 14, bottom = lay.rects.main.y - 14;
+      return fitWhole({ x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 32), h: Math.max(80, Math.min(g.h * lay.sy, bottom - top)) }, natW, natH).w;
+    }
+    return bigBox({ W: win.innerWidth, top: lay.rects.ban2.y, bottom: lay.rects.strip.y - 10, side: 12 }, natW / natH, s.phone?.big || null, lay).w;
+  }
+  function pinchStart(ev) {
+    const [a, b] = [ev.touches[0], ev.touches[1]];
+    const m0 = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    const s = pinchTarget(m0, pt(a), objAt);
+    pinch = { s, d0: Math.max(10, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), m0, samples: [], ratio: 1, done: false };
+    eatUntil = Infinity;
+    // the second finger ends the dock's hold-to-drag and whatever the first finger began inside a toy
+    dock?.cancelGesture?.();
+    for (const [id, target] of fingers) { try { target.dispatchEvent(new win.PointerEvent('pointercancel', { bubbles: true, pointerId: id, pointerType: 'touch' })); } catch { /* no PointerEvent */ } }
+    if (!s) return;
+    running.get(s.root)?.cancel?.(); running.delete(s.root);
+    if (s.gesture) paint(s);
+    const r0 = rectOf(s.root), st = stateOf(s), expanded = isExpanded(st);
+    const big = expanded ? 1 : Math.max(1.05, expandedW(s) / Math.max(1, r0.w));
+    if (!expanded) s.ckRestW = r0.w;
+    const lo = expanded ? Math.min(0.95, Math.max(0.15, (s.ckRestW || r0.w * 0.5) / Math.max(1, r0.w))) : PINCH.restMin;
+    Object.assign(pinch, { r0, st, expanded, lo, hi: big });
+    s.ckPinch = true;
+    s.root.style.transformOrigin = '0 0';
+  }
+  function pinchMove(ev) {
+    const p = pinch; if (!p?.s || ev.touches.length < 2) return;
+    const [a, b] = [ev.touches[0], ev.touches[1]];
+    const m = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    p.ratio = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.d0;
+    const t = now(); p.samples.push({ t, r: p.ratio }); while (p.samples.length > 12) p.samples.shift();
+    const k = rubber(p.ratio, p.lo, p.hi);
+    p.s.root.style.transform = pinchTransform(p.r0, p.m0, m, k);
+  }
+  function pinchEnd() {
+    const p = pinch; if (!p || p.done) return;
+    p.done = true;
+    const s = p.s; if (!s) return;
+    s.ckPinch = false;
+    const decision = pinchDecision({ expanded: p.expanded, ratio: p.ratio, velocity: pinchVelocity(p.samples) });
+    p.decision = decision;
+    s.ckPinchHold = true;   // the next paint measures the pinched picture first, then lays it out for real
+    let changed = false;
+    if (decision === 'expand') {
+      touch(s);
+      if (s.ckKind === 'skill') { grow(s); changed = !!s.ckGrown; }
+      else if (s.ckKind === 'timed' && stateOf(s) === 'tag') { if (!cardBig) { openToy(s); changed = true; } }
+      else changed = bigIt(s);
+    } else if (decision === 'close') { closeOpen(s, false); changed = true; }
+    if (changed && !s.ckPinchHold) return;
+    // back where it was (or a refused open): spring from the pinched picture to its rest
+    s.ckPinchHold = false;
+    const from = rectOf(s.root);
+    s.root.style.transform = ''; s.root.style.transformOrigin = '';
+    const to = rectOf(s.root);
+    tween(s.root, [{ transform: flipFrom(from, to) }, { transform: 'none' }], { duration: TWEEN.close, easing: OVERSHOOT });
+  }
+  const opt = { capture: true, passive: false };
+  doc.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length >= 2) { ev.preventDefault(); if (!pinch) pinchStart(ev); }
+  }, opt);
+  doc.addEventListener('touchmove', (ev) => {
+    if (ev.touches.length >= 2 || pinch) ev.preventDefault();   // no page zoom, no scroll under a pinch
+    if (pinch && !pinch.done) pinchMove(ev);
+  }, opt);
+  const touchUp = (ev) => {
+    if (!pinch) return;
+    ev.preventDefault();
+    if (ev.touches.length < 2) pinchEnd();
+    if (ev.touches.length === 0) { pinch = null; eatUntil = now() + 350; }
+  };
+  doc.addEventListener('touchend', touchUp, opt);
+  doc.addEventListener('touchcancel', touchUp, opt);
+  // Safari's own pinch: cancelled, the touch events above do the tracking
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) doc.addEventListener(type, (ev) => ev.preventDefault(), opt);
+  // while a pinch lasts (and a moment after), no finger taps, opens, plays or drags anything
+  const eat = (ev) => {
+    if (ev.type === 'pointerdown' && ev.pointerType === 'touch' && !pinch) fingers.set(ev.pointerId, ev.target);
+    if ((ev.type === 'pointerup' || ev.type === 'pointercancel') && ev.pointerType === 'touch') fingers.delete(ev.pointerId);
+    if (ev.type === 'pointercancel' || !(pinch || now() < eatUntil)) return;
+    if (ev.type !== 'click' && ev.pointerType !== 'touch') return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+  };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'click', 'contextmenu']) win.addEventListener(type, eat, true);
+
   /* ---- Options: Heads Up and how a ready tag opens ---- */
   let optRow = null;
   function paintOptions() {
@@ -710,6 +849,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     setVisible(s, on) { if (on) { if (s.ck.docked) bringOut(s, { force: false }); } else if (!s.ck.docked) { s.ckUserDocked = false; dockIt(s); } },
     /** The page steps at full rate while a toy is opened or grown (ui/app.js), and the budget seats it first. */
     get toyOpen() { return !!openS; },
+    /** Round four, proof and tests: the pinch now, or null. */
+    get pinch() { return pinch ? { owner: pinch.s ? ownerOf(pinch.s) : null, ratio: pinch.ratio, decision: pinch.decision || null, done: pinch.done } : null; },
     get openRoot() { return openS?.root || null; },
     /** The popup spot for the pile (ui/pile.js), and where an item of w x h sits in it. */
     popupRect: () => lay.rects.pop,

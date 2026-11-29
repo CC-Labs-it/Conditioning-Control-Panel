@@ -47,7 +47,7 @@ export const KINDS = Object.freeze(['alive', 'timed', 'skill', 'passive']);
 /** The kind of an object from its descriptor: none (or an odd one) is an alive prop. */
 export const kindOf = (phone) => (phone && KINDS.includes(phone.kind) ? phone.kind : 'alive');
 /** It counts toward the six: everything but passive things, and only while it is a prop or a small or grown skill toy. */
-export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' || state === 'small' || state === 'grown');
+export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' || state === 'small' || state === 'grown' || state === 'big');
 
 /** The layout for a W x H viewport. inset = safe areas { top, bottom, left, right }. secondBanner: the top banner shows,
  *  so the top slots start under it; without it they start at y 131 and grow. hud: the real bottom of the counter block
@@ -286,4 +286,68 @@ export function flipFrom(from, to) {
   const dx = (from.x + from.w / 2) - (to.x + to.w / 2), dy = (from.y + from.h / 2) - (to.y + to.h / 2);
   const sx = Math.max(0.02, from.w / to.w), sy = Math.max(0.02, from.h / to.h);
   return `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+}
+
+/* ---- round four: pinch to expand (2026-11-29, handoff-1129/tc-phone-cockpit/FIX4-BRIEF.md) ---- */
+
+/** The pinch's numbers: open past 1.25 of the starting size (or a fast spread), close under 0.8 (or a fast pinch in),
+ *  a resting object follows the fingers down to 0.85 of its size, `band` is how far past either end the rubber band
+ *  gives (a share of the end it passes), `flick` the spread speed in scale per second that opens or closes on its own
+ *  as long as the fingers moved at least `flickMin` that way. */
+export const PINCH = Object.freeze({ open: 1.25, close: 0.8, restMin: 0.85, band: 0.12, flick: 1.6, flickMin: 0.05 });
+
+/** The expanded state of each kind: a timed toy opens on the glass, a skill toy grows, anything else goes big. */
+export const EXPANDED = Object.freeze(['open', 'grown', 'big']);
+export const expandedState = (kind, state = '') => (kind === 'timed' && state !== 'prop' ? 'open' : kind === 'skill' ? 'grown' : 'big');
+export const isExpanded = (state) => EXPANDED.includes(state);
+/** A descriptor may opt out of the pinch with `pinch: false`. */
+export const pinchable = (phone) => phone?.pinch !== false;
+
+/** A soft clamp: x between lo and hi follows exactly, past either end it gives less and less, at most `band` of that end
+ *  more (or less), never a hard stop. */
+export function rubber(x, lo, hi, band = PINCH.band) {
+  if (!Number.isFinite(x)) return 1;
+  if (x > hi) { const c = Math.max(1e-6, hi * band); return hi + c * (1 - 1 / (1 + (x - hi) / c)); }
+  if (x < lo) { const c = Math.max(1e-6, lo * band); return lo - c * (1 - 1 / (1 + (lo - x) / c)); }
+  return x;
+}
+
+/** Where the pinched box draws: it scales by k around the fingers' starting midpoint m0 and travels with the midpoint m.
+ *  o = the box's own top left (transform-origin 0 0). Answers the CSS transform. */
+export function pinchTransform(o, m0, m, k) {
+  const tx = m.x - o.x - k * (m0.x - o.x), ty = m.y - o.y - k * (m0.y - o.y);
+  return `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${k.toFixed(4)})`;
+}
+
+/** The release: expanded = the object was expanded when the fingers landed; ratio = the fingers' spread against its
+ *  start; velocity = scale per second over the last moment. Answers 'expand', 'close' or 'back' (spring to where it was). */
+export function pinchDecision({ expanded = false, ratio = 1, velocity = 0 } = {}, p = PINCH) {
+  if (!expanded) return ratio >= p.open || (velocity >= p.flick && ratio >= 1 + p.flickMin) ? 'expand' : 'back';
+  return ratio <= p.close || (velocity <= -p.flick && ratio <= 1 - p.flickMin) ? 'close' : 'back';
+}
+
+/** Scale per second over the samples [{ t (ms), r }] of the last `windowMs`. */
+export function pinchVelocity(samples, windowMs = 100) {
+  if (!samples?.length) return 0;
+  const last = samples[samples.length - 1];
+  let first = last;
+  for (let i = samples.length - 1; i >= 0 && last.t - samples[i].t <= windowMs; i--) first = samples[i];
+  const dt = last.t - first.t;
+  return dt > 0 ? ((last.r - first.r) * 1000) / dt : 0;
+}
+
+/** Whose pinch it is: the object under the midpoint, else the one under the first finger (two fingers do not fit on a
+ *  40 px tag). hit(point) answers an object or null. */
+export const pinchTarget = (mid, first, hit) => hit(mid) || (first ? hit(first) : null) || null;
+
+/** An alive or passive object expanded: the largest whole fit of its aspect inside the free area (between the counter
+ *  block and the strip, `side` px at the sides), or the descriptor's own `big` size (reference px, scaled by sx and
+ *  sy) when that is smaller. Centred in the area. */
+export function bigBox({ W, top, bottom, side = 12 }, aspect, big = null, { sx = 1, sy = 1 } = {}) {
+  const area = { x: side, y: top, w: Math.max(40, W - side * 2), h: Math.max(40, bottom - top) };
+  const a = aspect > 0 ? aspect : area.w / area.h;
+  let w = Math.min(area.w, area.h * a);
+  if (big?.w > 0 && big?.h > 0) w = Math.min(w, big.w * sx, big.h * sy * a);
+  const h = w / a;
+  return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), w: Math.round(w), h: Math.round(h) };
 }
