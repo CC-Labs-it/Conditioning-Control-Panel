@@ -84,6 +84,7 @@ body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
 #ck-tidy { flex: none; min-width: 44px; height: 44px; padding: 0 9px; background: #d4d0c8; color: #171717; border: 2px outset #fff; font: 600 15px/1 var(--font); touch-action: manipulation; }
 #ck-tidy:active { border-style: inset; }
 html body.phone-cockpit #l-meters { zoom: .86; }
+html body.phone-cockpit #counter { margin-top: 0 !important; }   /* the ticker's room above it is gone on the phone: the counter sits under the controls, as the mockup has it */
 html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !important; overflow: hidden !important; }
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
 #ck-scrim[hidden] { display: none; }

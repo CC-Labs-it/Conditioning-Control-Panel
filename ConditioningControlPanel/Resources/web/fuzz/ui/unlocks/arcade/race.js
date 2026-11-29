@@ -52,7 +52,7 @@ export function mountRace(ctx) {
   `);
   phoneToyCss(ctx);
   // Phone cockpit: alive, always on screen as the whole card while it holds a place.
-  const dock = ctx.dock({ title: 'Racing Thoughts', width: 248, phone: { kind: 'alive', fits: true, aspect: 248 / 174, minW: 110 } });
+  const dock = ctx.dock({ title: 'Racing Thoughts', width: 248, phone: { kind: 'alive', fits: true, aspect: 1.18, minW: 110 }   /* measured whole at slot width, the Collect chip under the card (128 x 108) */ });
   const root = ctx.el('div', '', null, dock);
   root.dataset.dockSurface = '';
   root.dataset.arcade = 'mini_race';
