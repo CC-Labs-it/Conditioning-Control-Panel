@@ -312,6 +312,13 @@ public sealed class ChaosBrittleAndHeartTests
                 Assert.False(b1.Popping);
                 BubbleOverlay.HoldChaos(false);
 
+                // Releasing a hold after hover already exited leaves no stale cursor to phantom-shatter Brittle.
+                BubbleOverlay.PointerHold(true, b1.CenterX, b1.CenterY);
+                BubbleOverlay.ClearHover(0);
+                BubbleOverlay.PointerHold(false, b1.CenterX, b1.CenterY);
+                BubbleOverlay.Field.Step();
+                Assert.False(b1.Popping);
+
                 // Armed hover shatters it; shield absorbs the payload and spares the streak.
                 BubbleOverlay.SetHover(0, b1.CenterX, b1.CenterY);
                 BubbleOverlay.Field.Step();

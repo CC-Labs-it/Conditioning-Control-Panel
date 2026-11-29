@@ -654,6 +654,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void PointerHold(bool held, double x, double y)
         {
             Field.Held = held;
+            if (!held && _hoverScreen < 0)
+            {
+                Field.CursorX = double.PositiveInfinity;
+                Field.CursorY = double.PositiveInfinity;
+                return;
+            }
             Field.CursorX = x; Field.CursorY = y;
         }
         private static bool _chaosOpenedWindows;
