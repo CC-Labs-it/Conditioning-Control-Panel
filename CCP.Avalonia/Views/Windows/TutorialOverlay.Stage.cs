@@ -216,6 +216,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void Detach()
         {
             RemoveMainWindowDim();
+            RemoveCardWindow();
             try { _layerBoundsSub?.Dispose(); } catch { }
             _layerBoundsSub = null;
             if (_targetWindow != null)
@@ -248,6 +249,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // The monitor satellite fades with the card and closes in Teardown, as WPF's window does.
             RemoveInWindowDim();
             FadeOutMonitorDim();
+            FadeOutCardWindow();
             try { _spotlightDelayTimer?.Stop(); } catch { /* already stopped */ }
             _spotlightDelayTimer = null;
             UnsubscribeAdvanceTrigger();
@@ -277,6 +279,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void OnStageWindowClosed(object? sender, EventArgs e)
         {
             RemoveMainWindowDim();
+            RemoveCardWindow();
             // Scripted host swaps may close the old dialog before opening the next one.
             Dispatcher.UIThread.Post(() =>
             {

@@ -4,10 +4,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Tutorial;
+using TutorialStepPosition = ConditioningControlPanel.CoreTutorial.StepPosition;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -25,6 +27,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private Window? _monitorDimAnchor;
         private Window? _monitorDimHost;
         private bool _monitorDimFadedIn;
+        private Window? _cardWindow, _cardHost, _cardAnchor;
+        private bool _cardFadedIn;
+        private (Rect TargetBounds, TutorialStepPosition Position)? _lastCardTarget;
 
         /// <summary>Test seam: headless windows have no XID/HWND, so tests force the satellite on.</summary>
         internal static bool ForceMonitorDimForTests;
@@ -32,6 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Last region applied to the satellite, satellite-relative physical px (tests read it).</summary>
         internal PixelRect[]? MonitorDimRegion { get; private set; }
         internal Window? MonitorDimWindow => _monitorDim;
+        internal Window? MonitorCardWindow => _cardWindow;
 
         /// <summary>The host's client area in physical px from its own scaling, so a host on a
         /// different-DPI monitor than the satellite still leaves its real rect clear.</summary>
@@ -109,7 +115,132 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             X11Overlay.SetWindowInputRegion(win, rects);
             if (win.IsVisible) return;
             win.Show(host);   // owned: X11 WM_TRANSIENT_FOR, Win32 owner
+            if (_cardWindow is { IsVisible: true } card) X11Overlay.RestackAbove(card, win);
             if (_monitorDimPath.Opacity == 0 && !_fadingOut) _monitorDimPath.Opacity = 1;   // runs the fade-in
+        }
+
+        // WPF TutorialOverlay.xaml.cs:888-981: clamp/flip against monitor bounds, Center at bottom - 30 px on dialogs.
+        private bool TryPlaceCardOnMonitor(Rect? hostTargetBounds, TutorialStepPosition position)
+        {
+            if (!_live || !IsOnStage || _tornDown || _targetWindow is not { } host) { RemoveCardWindow(); return false; }
+            var backend = X11Overlay.BackendOf(host.TryGetPlatformHandle());
+            if (!ForceMonitorDimForTests && backend != OverlayBackend.Win32 && (backend != OverlayBackend.X11 || !X11Overlay.IsCompositing))
+            {
+                RemoveCardWindow();
+                return false;
+            }
+            var anchor = _tutorialMainWindow is { IsVisible: true } shell ? shell : host;
+            var screens = ScreenList.Enumerate(host);
+            if (screens.Count == 0 && !ReferenceEquals(anchor, host)) screens = ScreenList.Enumerate(anchor);
+            static PixelPoint CenterOf(Window w) => new(
+                w.Position.X + (int)(w.Bounds.Width * w.DesktopScaling / 2),
+                w.Position.Y + (int)(w.Bounds.Height * w.DesktopScaling / 2));
+            var screen = screens.FirstOrDefault(s => s.Bounds.Contains(CenterOf(host)))
+                ?? screens.FirstOrDefault(s => s.Bounds.Contains(CenterOf(anchor)))
+                ?? screens.FirstOrDefault(s => s.IsPrimary) ?? screens.FirstOrDefault();
+            if (screen == null) { RemoveCardWindow(); return false; }
+
+            var monitor = screen.Bounds;
+            var scale = screen.Scaling > 0 ? screen.Scaling : 1;
+            double monitorW = monitor.Width / scale, monitorH = monitor.Height / scale;
+            _lastCardTarget = hostTargetBounds is { } tb ? (tb, position) : null;
+            _textPanel.HorizontalAlignment = HorizontalAlignment.Left;
+            _textPanel.VerticalAlignment = VerticalAlignment.Top;
+            _textPanel.Margin = default;
+            var (panelW, panelH) = MeasureCardSize(monitorH);
+
+            if (_cardWindow == null)
+            {
+                if (_stage is Panel stagePanel) stagePanel.Children.Remove(_textPanel);
+                var w = new Window
+                {
+                    WindowDecorations = WindowDecorations.None, ShowInTaskbar = false, ShowActivated = false,
+                    Topmost = false, CanResize = false, Background = Brushes.Transparent,
+                    TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
+                    WindowStartupLocation = WindowStartupLocation.Manual, Title = "Tutorial", Content = _textPanel,
+                };
+                if (!_cardFadedIn) { _cardFadedIn = true; _textPanel.Opacity = 0; _textPanel.Transitions = OpacityFade(FadeInDuration); }
+                w.KeyDown += OnMonitorDimKeyDown;
+                X11Overlay.SetPassive(w);
+                X11Overlay.SetNoFrameShadow(w);
+                _cardWindow = w; _cardHost = host;
+                _cardAnchor = ReferenceEquals(anchor, host) ? null : anchor;
+                host.PositionChanged += OnCardHostMoved;
+                if (_cardAnchor != null) _cardAnchor.PositionChanged += OnCardHostMoved;
+            }
+            ApplyCardMonitorPlacement(_cardWindow, host, monitor, scale, monitorW, monitorH, hostTargetBounds, position, panelW, panelH);
+            if (!_cardWindow.IsVisible)
+            {
+                _cardWindow.Show(host);
+                if (_monitorDim is { IsVisible: true } dim) X11Overlay.RestackAbove(_cardWindow, dim);
+                if (_textPanel.Opacity == 0 && !_fadingOut) _textPanel.Opacity = 1;
+                _cardWindow.UpdateLayout();
+                var (actualW, actualH) = MeasureCardSize(monitorH);
+                if (Math.Abs(actualW - panelW) > 1 || Math.Abs(actualH - panelH) > 1)
+                    ApplyCardMonitorPlacement(_cardWindow, host, monitor, scale, monitorW, monitorH, hostTargetBounds, position, actualW, actualH);
+            }
+            return true;
+        }
+
+        private (double Width, double Height) MeasureCardSize(double monitorH)
+        {
+            _textPanel.Measure(new Size(460, Math.Max(1, monitorH - 40)));
+            var d = _textPanel.DesiredSize;
+            return (d.Width > 0 ? Math.Min(d.Width, 460) : (_textPanel.Bounds.Width > 0 ? _textPanel.Bounds.Width : 460),
+                    d.Height > 0 ? d.Height : (_textPanel.Bounds.Height > 0 ? _textPanel.Bounds.Height : 220));
+        }
+
+        private void ApplyCardMonitorPlacement(Window win, Window host, PixelRect monitor, double scale,
+            double monitorW, double monitorH, Rect? hostTargetBounds, TutorialStepPosition position, double panelW, double panelH)
+        {
+            double left, top;
+            if (hostTargetBounds is { } tb)
+            {
+                var hostOrigin = host.PointToScreen(default);
+                var hostScale = host.DesktopScaling > 0 ? host.DesktopScaling : 1;
+                var targetInMonitor = new Rect(
+                    (hostOrigin.X - monitor.X + tb.X * hostScale) / scale, (hostOrigin.Y - monitor.Y + tb.Y * hostScale) / scale,
+                    tb.Width * hostScale / scale, tb.Height * hostScale / scale);
+                (left, top) = ComputeClampedPanelPosition(targetInMonitor, position, panelW, panelH, monitorW, monitorH);
+            }
+            else
+            {
+                left = Math.Max(0, (monitorW - panelW) / 2);
+                top = _targetWindow is null or MainWindow or MainShellWindow
+                    ? Math.Max(0, (monitorH - panelH) / 2)
+                    : Math.Max(0, monitorH - panelH - 30);
+            }
+            win.Width = panelW; win.Height = panelH;
+            win.Position = new PixelPoint(monitor.X + (int)Math.Round(left * scale), monitor.Y + (int)Math.Round(top * scale));
+        }
+
+        private void OnCardHostMoved(object? sender, PixelPointEventArgs e)
+        {
+            if (_cardWindow == null || _tornDown) return;
+            if (_lastCardTarget is { } last) TryPlaceCardOnMonitor(last.TargetBounds, last.Position);
+            else TryPlaceCardOnMonitor(null, TutorialStepPosition.Center);
+        }
+
+        private void FadeOutCardWindow()
+        {
+            if (_cardWindow == null) return;
+            _textPanel.Transitions = OpacityFade(FadeOutDuration);
+            _textPanel.Opacity = 0;
+        }
+
+        private void RemoveCardWindow()
+        {
+            var w = _cardWindow;
+            if (w == null) return;
+            _cardWindow = null; _lastCardTarget = null;
+            if (_cardHost != null) _cardHost.PositionChanged -= OnCardHostMoved;
+            if (_cardAnchor != null) _cardAnchor.PositionChanged -= OnCardHostMoved;
+            _cardHost = null; _cardAnchor = null;
+            w.KeyDown -= OnMonitorDimKeyDown;
+            w.Content = null;
+            _textPanel.Transitions = null; _textPanel.Opacity = 1;
+            if (_stage is Panel stagePanel && !stagePanel.Children.Contains(_textPanel)) stagePanel.Children.Add(_textPanel);
+            try { w.Close(); } catch (Exception ex) { Serilog.Log.Debug("[Tutorial] card window close: {E}", ex.Message); }
         }
 
         private void OnMonitorDimMoved(object? sender, PixelPointEventArgs e)

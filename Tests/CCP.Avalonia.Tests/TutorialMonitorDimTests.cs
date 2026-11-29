@@ -3,7 +3,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Tours;
@@ -54,7 +57,8 @@ public class TutorialMonitorDimTests
         AssertLeavesClear(rects, new PixelRect(0, 0, 2560, 1440), new PixelRect(80, 100, 800, 600));
     }
 
-    private static Task WithDialogTour(Action<Window, Window, TutorialOverlay> check, bool hideMain = false) => AvaloniaTestDispatcher.RunAsync(() =>
+    private static Task WithDialogTour(Action<Window, Window, TutorialOverlay> check, bool hideMain = false,
+        double scale = 1.5, PixelPoint? dialogPos = null, Size? dialogSize = null, Func<Button>? makeTarget = null) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var previousStore = TutorialService.CompletionStore;
         var previousQuery = ScreenList.QueryOverride;
@@ -62,15 +66,19 @@ public class TutorialMonitorDimTests
         TutorialHead.Seed();
         TutorialHead.ResetForTests();
         var main = new Window { Width = 800, Height = 600, Content = new Button { Content = "Main" } };
-        var dialog = new Window { Width = 400, Height = 300, Content = new Button { Content = "Dialog" },
-            WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(300, 200) };
+        var size = dialogSize ?? new Size(400, 300);
+        var target = makeTarget?.Invoke();
+        var dialog = new Window { Width = size.Width, Height = size.Height,
+            Content = target != null ? new Canvas { Children = { target } } : (object)new Button { Content = "Dialog" },
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = dialogPos ?? new PixelPoint(300, 200) };
+        if (target?.Name is { } name) { var scope = new NameScope(); scope.Register(name, target); NameScope.SetNameScope(dialog, scope); }
         TutorialOverlay? overlay = null;
         TutorialStep? step = null;
         string? previousWindow = null;
         try
         {
             TutorialOverlay.ForceMonitorDimForTests = true;
-            ScreenList.QueryOverride = _ => new[] { MakeScreen(new PixelRect(0, 0, 1920, 1080), 1.5) };
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(new PixelRect(0, 0, 1920, 1080), scale) };
             TutorialHead.Service.Start(TutorialType.DeeperEditorInteractiveHTPart2);
             while (TutorialHead.Service.CurrentStep!.Id != "iht_play") TutorialHead.Service.Next();
             step = TutorialHead.Service.CurrentStep;
@@ -79,6 +87,7 @@ public class TutorialMonitorDimTests
             main.Show();
             if (hideMain) main.Hide();   // shell in the tray, editor opened without an owner
             dialog.Show();
+            dialog.UpdateLayout();
             overlay = new TutorialOverlay(dialog, main);
             overlay.Show();
             Dispatcher.UIThread.RunJobs();
@@ -204,5 +213,97 @@ public class TutorialMonitorDimTests
         // No dispatcher pump: the satellite is gone within the same tick.
         Assert.False(satellite.IsVisible);
         Assert.Null(overlay.MonitorDimWindow);
+    });
+
+    private static Rect CardDipRect(Window cardHost, double scale) =>
+        new(cardHost.Position.X / scale, cardHost.Position.Y / scale, cardHost.Width, cardHost.Height);
+
+    [Fact]
+    public Task SmallDialogClampsCardToMonitorAndFlipsWhenClampingOverlapsTarget() =>
+        WithDialogTour((_, dialog, overlay) =>
+        {
+            CoreTutorial.RaiseStepChanged(null, new CoreTutorial.Step
+            {
+                Id = "spot_bottom", Title = "Bottom step", Description = "Card sits below a small dialog on the monitor.",
+                TargetElementName = "DialogTarget", TextPosition = CoreTutorial.StepPosition.Bottom,
+                Advance = CoreTutorial.AdvanceTrigger.Manual, BlockBackgroundClicks = true,
+            });
+            Dispatcher.UIThread.RunJobs();
+            var card = overlay.MonitorCardWindow;
+            Assert.NotNull(card);
+            Assert.Same(dialog, card!.Owner);
+            Assert.False(card.ShowActivated);
+            Assert.False(card.Topmost);
+            Assert.False(card.ShowInTaskbar);
+            var targetRect = new Rect(730 + 150, 410 + 180, 160, 40);
+            var rect = CardDipRect(card, 1.0);
+            Assert.False(rect.Intersects(targetRect));
+            Assert.True(rect.Top >= targetRect.Bottom + 19);
+            Assert.True(rect.Bottom > 410 + 260);
+            Assert.InRange(rect.Left, 20, 1920 - rect.Width - 20);
+            Assert.InRange(rect.Top, 20, 1080 - rect.Height - 20);
+
+            dialog.Position = new PixelPoint(730, 810);
+            Dispatcher.UIThread.RunJobs();
+            var lowTarget = new Rect(730 + 150, 810 + 180, 160, 40);
+            var flipped = CardDipRect(card, 1.0);
+            Assert.False(flipped.Intersects(lowTarget));
+            Assert.True(flipped.Bottom <= lowTarget.Top - 19);
+        }, scale: 1.0, dialogPos: new PixelPoint(730, 410), dialogSize: new Size(460, 260), makeTarget: () =>
+        {
+            var t = new Button { Name = "DialogTarget", Content = "Target", Width = 160, Height = 40 };
+            Canvas.SetLeft(t, 150); Canvas.SetTop(t, 180);
+            return t;
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DialogCenterStepSitsAtBottomOfMonitorThirtyPxUp(bool blockBackground) => WithDialogTour((_, dialog, overlay) =>
+    {
+        CoreTutorial.RaiseStepChanged(null, new CoreTutorial.Step
+        {
+            Id = "center_step", Title = "Center step", Description = "Sits at the bottom of the monitor.",
+            TextPosition = CoreTutorial.StepPosition.Center, BlockBackgroundClicks = blockBackground,
+        });
+        Dispatcher.UIThread.RunJobs();
+        var card = overlay.MonitorCardWindow;
+        Assert.NotNull(card);
+        Assert.True(card!.IsVisible);
+        // 1920x1080 at 1.5x = 1280x720 DIPs; WPF TutorialOverlay.xaml.cs:968-981 places dialog Center steps 30 px above bottom.
+        var rect = CardDipRect(card, 1.5);
+        Assert.InRange(Math.Abs((rect.Left + rect.Width / 2) - 640), 0, 2);
+        Assert.InRange(Math.Abs(rect.Bottom - (720 - 30)), 0, 2);
+    });
+
+    [Theory]
+    [InlineData("panic")]
+    [InlineData("panic-surfaces")]
+    [InlineData("host-close")]
+    [InlineData("escape")]
+    [InlineData("hide-show")]
+    public Task MonitorCardClosesCleanlyOnPanicHostCloseEscapeAndHide(string mode) => WithDialogTour((_, dialog, overlay) =>
+    {
+        var card = overlay.MonitorCardWindow;
+        Assert.NotNull(card);
+        Assert.True(card!.IsVisible);
+        switch (mode)
+        {
+            case "panic": TutorialHead.OnPanic(); Assert.False(card.IsVisible); Assert.Null(overlay.MonitorCardWindow); return;
+            case "panic-surfaces": PanicSurfaces.StopAll("tutorial monitor card test"); Assert.False(card.IsVisible); Assert.Null(overlay.MonitorCardWindow); return;
+            case "host-close": dialog.Close(); Assert.False(card.IsVisible); Assert.Null(overlay.MonitorCardWindow); return;
+            case "escape":
+                card.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(CoreTutorial.IsActive);
+                PumpUntil(() => !card.IsVisible);
+                Assert.Null(overlay.MonitorCardWindow);
+                return;
+            case "hide-show":
+                overlay.Hide(); Assert.False(card.IsVisible); Assert.Null(overlay.MonitorCardWindow);
+                overlay.Show(); Dispatcher.UIThread.RunJobs();
+                Assert.NotNull(overlay.MonitorCardWindow); Assert.True(overlay.MonitorCardWindow!.IsVisible);
+                return;
+        }
     });
 }

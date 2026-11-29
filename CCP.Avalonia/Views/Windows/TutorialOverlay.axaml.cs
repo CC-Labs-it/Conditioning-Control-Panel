@@ -599,6 +599,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void PositionTextPanel(Rect targetBounds, TutorialStepPosition position)
         {
+            if (TryPlaceCardOnMonitor(targetBounds, position)) return;
+
             _textPanel.HorizontalAlignment = HorizontalAlignment.Left;
             _textPanel.VerticalAlignment = VerticalAlignment.Top;
 
@@ -606,16 +608,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var panelWidth = _textPanel.Bounds.Width > 0 ? _textPanel.Bounds.Width : 460;
             var panelHeight = _textPanel.Bounds.Height > 0 ? _textPanel.Bounds.Height : 220;
 
+            var (clampedLeft, clampedTop) = ComputeClampedPanelPosition(targetBounds, position, panelWidth, panelHeight, StageW, StageH);
+            _textPanel.Margin = new Thickness(clampedLeft, clampedTop, 0, 0);
+        }
+
+        private static (double left, double top) ComputeClampedPanelPosition(
+            Rect targetBounds, TutorialStepPosition position,
+            double panelWidth, double panelHeight, double areaWidth, double areaHeight)
+        {
             const double margin = 20;
 
             // Center the panel on the target along the perpendicular axis. With small targets like
             // buttons (width 120) and a much wider card (~460), edge-aligning made the card look
-            // "offset" — its center floated way off the target's center.
+            // offset because its center floated far off the target's center.
             var (left, top) = ComputePanelPosition(position, targetBounds, panelWidth, panelHeight, margin);
 
-            // Clamp to overlay extent.
-            double clampedLeft = Math.Max(margin, Math.Min(left, StageW - panelWidth - margin));
-            double clampedTop = Math.Max(margin, Math.Min(top, StageH - panelHeight - margin));
+            // Clamp to overlay extent (WPF TutorialOverlay.xaml.cs:908-909).
+            double clampedLeft = Math.Max(margin, Math.Min(left, areaWidth - panelWidth - margin));
+            double clampedTop = Math.Max(margin, Math.Min(top, areaHeight - panelHeight - margin));
 
             // If clamping moved us into / over the target (small overlay or target near an edge),
             // flip to the opposite side so the card never sits on top of the spotlighted control.
@@ -624,8 +634,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var flipped = FlipPosition(position);
                 var (altLeft, altTop) = ComputePanelPosition(flipped, targetBounds, panelWidth, panelHeight, margin);
-                double altClampedLeft = Math.Max(margin, Math.Min(altLeft, StageW - panelWidth - margin));
-                double altClampedTop = Math.Max(margin, Math.Min(altTop, StageH - panelHeight - margin));
+                double altClampedLeft = Math.Max(margin, Math.Min(altLeft, areaWidth - panelWidth - margin));
+                double altClampedTop = Math.Max(margin, Math.Min(altTop, areaHeight - panelHeight - margin));
                 var altRect = new Rect(altClampedLeft, altClampedTop, panelWidth, panelHeight);
                 if (!altRect.Intersects(targetBounds))
                 {
@@ -634,7 +644,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
             }
 
-            _textPanel.Margin = new Thickness(clampedLeft, clampedTop, 0, 0);
+            return (clampedLeft, clampedTop);
         }
 
         private static (double left, double top) ComputePanelPosition(
@@ -675,6 +685,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void CenterTextPanel()
         {
+            if (TryPlaceCardOnMonitor(null, TutorialStepPosition.Center)) return;
+
             _textPanel.HorizontalAlignment = HorizontalAlignment.Center;
             // MainShellWindow beside MainWindow: on this head the app shell is the tour's home
             // and the diagnostics MainWindow is not, so the centred card must follow the shell.
