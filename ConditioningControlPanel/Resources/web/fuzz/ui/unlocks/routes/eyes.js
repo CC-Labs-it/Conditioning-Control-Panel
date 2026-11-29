@@ -46,7 +46,9 @@ const wordColour = (ctx, c) => {
 function wordSlot(ctx, id, i) {
   const caps = capsFor(ctx.state);
   if (caps) ctx.css(STAND_IN_CSS);
-  return () => { if (!caps) return { draws: true, times: 1 }; const p = wordPlan((q) => ctx.has(q), caps.bouncingWords); return { draws: p.draws(id, i), times: p.times, plan: p, first: p.first === id + ':' + i }; };
+  return () => { if (!caps) return { draws: true, times: 1 }; const p = wordPlan((q) => ctx.has(q), caps.bouncingWords); return { draws: p.draws(id, i), times: p.times, plan: p, first: p.first === id + ':' + i,
+    // on the phone cockpit nothing that flies wears the owned count: it lives on the power-up tile (owner 2026-11-29)
+    cockpit: !!ctx.world?.ownerDocument?.body?.classList?.contains('phone-cockpit') }; };
 }
 function dvdWord(ctx, startText, { crossX = 8, crossY = 6, phase = 0, size = 1, slot = () => ({ draws: true, times: 1 }) } = {}) {
   const el = ctx.el('div',`position:absolute;left:0;top:0;color:${wordColour(ctx,0)};will-change:transform;`);
@@ -59,7 +61,7 @@ function dvdWord(ctx, startText, { crossX = 8, crossY = 6, phase = 0, size = 1, 
     el,
     step(dt) {
       const s = slot();
-      if (s.plan) { el.style.visibility = s.draws ? '' : 'hidden'; markStandIn(el, { owned: s.plan.owned, drawn: s.plan.drawn, first: s.first }); }
+      if (s.plan) { el.style.visibility = s.draws ? '' : 'hidden'; markStandIn(el, { owned: s.plan.owned, drawn: s.plan.drawn, first: s.first && !s.cockpit }); }
       if (!s.draws) return;
       const {w,h} = art.sync();
       const slow = ctx.gentle ? 0.5 : 1;

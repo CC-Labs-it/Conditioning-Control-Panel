@@ -205,7 +205,8 @@ function bouncer(ctx,index,share=null,present=()=>false) {
         const rt = ctx.rates(), was = rally, corner = hx && hy, out = {};
         rally = rallyStep(rally, { cap: rt.rally, present: present(), corner });
         const gain = ctx.wallHit({ x: x + W / 2, y: y + H / 2, corner, times: share?.times || 1, multi: rally, out });
-        badge.show(rallyRatio(rt, rally), corner && rally > was ? 'jump' : rally > was ? 'climb' : rally < was ? 'sink' : '');
+        // on the phone cockpit nothing that flies wears a badge (owner 2026-11-29): the rally shows only as the pop's tag
+        badge.show(onCockpit(ctx) ? 1 : rallyRatio(rt, rally), corner && rally > was ? 'jump' : rally > was ? 'climb' : rally < was ? 'sink' : '');
         if (gain) ctx.float(x + W / 2, y, `+${ctx.fmt(gain)}${rallyTag(out.ratio) ? ' ' + rallyTag(out.ratio) : ''}`, 'color:var(--stamp);');
       }
     },
@@ -236,12 +237,12 @@ export default {
       const caps = capsFor(ctx.state), share = { times: 1 };
       if (caps) ctx.css(STAND_IN_CSS);
       const grow = (n) => {
-        // the phone cockpit draws ONE copy (it stands for all of them, badge and pay share as the cap already does)
-        const cockpit = onCockpit(ctx);
-        const plan = capPlan(n, caps ? (cockpit ? Math.min(1, caps.bouncingButtons) : caps.bouncingButtons) : undefined);
+        // the phone draws its cap of copies, the cockpit too (owner 2026-11-29: several copies again), each paying its
+        // share of the rest; on the cockpit the owned count lives on the power-up tile, never on a copy that flies
+        const plan = capPlan(n, caps ? caps.bouncingButtons : undefined);
         share.times = plan.times;
         while (list.length < plan.drawn) list.push(bouncer(ctx,list.length,share,present));
-        if (caps) markStandIn(list[0]?.el, { owned: n, drawn: plan.drawn, first: true });
+        if (caps) markStandIn(list[0]?.el, { owned: n, drawn: plan.drawn, first: !onCockpit(ctx) });
       };
       grow(ctx.count);
       /* Owner 2026-11-08: copies that pass close spiral into each other and bounce apart. Arrives with Corner Bonus (the
