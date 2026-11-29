@@ -1062,6 +1062,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     touched(s) { if (!s.ck) return; touch(s); queue.touch(idOf(s), now()); if (s.ckNew) { s.ckNew = false; dropNew(s); } },
     /** A drag ended: remember where, per state, in reference px. */
     moved(s) { if (!s.ck) return; const st = stateOf(s); s.ck.pos = { ...s.ck.pos, [posKey(st)]: toRef([s.x, s.y], lay) }; if (s.ckDragFrom) paint(s); },   // round eight: the drag ended, so lay it out where it landed and drop the transform
+    /** Any drag or hold on it ended (ui/dock.js finish), moved or not: the lift never outlives the finger. */
+    dragEnd(s) { if (s.ck && s.ckDragFrom) paint(s); },
     chipClick,
     setVisible(s, on) { if (on) { if (s.ck.docked) bringOut(s, { force: false }); } else if (!s.ck.docked) { s.ckUserDocked = false; dockIt(s); } },
     /** The page steps at full rate while a toy is opened or grown (ui/app.js), and the budget seats it first. */

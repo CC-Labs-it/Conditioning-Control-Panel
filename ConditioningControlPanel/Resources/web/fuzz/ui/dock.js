@@ -422,6 +422,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
       for (const item of ordered()) save(item);
       syncTabDom();
     } else if ((d.kind === 'object' || d.kind === 'resize') && d.moved) { cockpit?.moved(s); save(s); moved(s); }
+    cockpit?.dragEnd?.(s);   // a hold that never moved (or a cancelled one) must not leave the drag's lift on the object
     if (d.kind === 'resize' && !s.gripHover) hideExtent(s);
     if (cancelled) s.root.classList.remove('holding');
   }
