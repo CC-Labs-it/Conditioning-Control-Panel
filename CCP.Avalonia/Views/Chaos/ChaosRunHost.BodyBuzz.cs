@@ -37,8 +37,10 @@ internal static partial class ChaosRunHost
     // WPF BubbleService.cs:445-485: free, non-chaining discharges shared with Body Buzz.
     private static void EStimBurstAt(Point fromPx, int maxArcs, double rangePx)
     {
-        var targets = BubbleOverlay.Field.Bubbles.Where(b => !b.Popping && b.Spec != null && !b.Spec.IsDarter && !b.Spec.IsFreeze && !b.Spec.IsTease && !b.Spec.IsBrittle
-                && !(b.Spec.IsChaperoneLive && b.Escort is { Popping: false } escort && BubbleOverlay.Field.Bubbles.Contains(escort)))
+        if (!BubbleOverlay.IsChaosActive || BubbleOverlay.Field.HoldChaos || maxArcs <= 0 || rangePx <= 0) return;
+        var targets = BubbleOverlay.Field.Bubbles.Where(b => !b.Popping && !b.AmbientTrigger
+                && b.Spec is { IsDarter: false, IsFreeze: false, IsTease: false, IsBrittle: false }
+                && !BubbleOverlay.IsShielded(b))
             .Select(b => (Bubble: b, Point: BubbleOverlay.CenterPx(b)))
             .Select(x => (x.Bubble, x.Point, Distance: Math.Pow(x.Point.X - fromPx.X, 2) + Math.Pow(x.Point.Y - fromPx.Y, 2)))
             .Where(x => x.Distance <= rangePx * rangePx).OrderBy(x => x.Distance).Take(maxArcs).ToArray();
@@ -51,18 +53,17 @@ internal static partial class ChaosRunHost
             {
                 hop.Stop();
                 BodyBuzzHops.Remove(hop);
-                if (BubbleOverlay.Field.Bubbles.Contains(target) && !target.Popping) BubbleOverlay.PopChaos(target);
+                if (!BubbleOverlay.Field.HoldChaos && BubbleOverlay.IsChaosActive
+                    && BubbleOverlay.Field.Bubbles.Contains(target) && !target.Popping && !BubbleOverlay.IsShielded(target))
+                    BubbleOverlay.PopChaos(target);
             };
             BodyBuzzHops.Add(hop);
             hop.Start();
         }
         if (bolts.Length > 0)
         {
-            // Gentle Visuals: the Skia bolt re-jitters every frame (flicker); the overlay path fades.
-            if (ChaosSkiaFxOverlay.Enabled && ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker)
-                ChaosSkiaFxOverlay.Strike(bolts);
-            else ChaosEStimOverlay.Strike(bolts.Select(x => (new PixelPoint((int)x.From.X, (int)x.From.Y), new PixelPoint((int)x.To.X, (int)x.To.Y))).ToArray());
-            var now = DateTime.UtcNow;
+            BubbleOverlay.StrikeEStimBolts(bolts);
+            var now = BubbleOverlay.Field.Clock();
             if ((now - _lastBodyBuzzZap).TotalMilliseconds >= 140)
             {
                 _lastBodyBuzzZap = now;
@@ -75,5 +76,6 @@ internal static partial class ChaosRunHost
     {
         foreach (var hop in BodyBuzzHops) hop.Stop();
         BodyBuzzHops.Clear();
+        _lastBodyBuzzZap = DateTime.MinValue;
     }
 }
