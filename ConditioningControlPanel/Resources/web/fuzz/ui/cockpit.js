@@ -745,6 +745,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       else if (s.ckKind === 'timed' && stateOf(s) === 'tag') { if (!cardBig) { openToy(s); changed = true; } }
       else changed = bigIt(s);
     } else if (decision === 'close') { closeOpen(s, false); changed = true; }
+    if (lastPinch) lastPinch.landed = changed ? stateOf(s) : 'back';
     if (changed && !s.ckPinchHold) return;
     // back where it was (or a refused open): spring from the pinched picture to its rest
     s.ckPinchHold = false;
@@ -894,7 +895,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     get stats() {
       const items = onScreen();
       return { onScreen: items.length, interactive: items.filter((i) => counts(i.kind, i.state)).length, tags: items.filter((i) => i.state === 'tag').length,
-        docked: [...list].filter((s) => managed(s) && s.ck.docked).length, open: openS ? (openS.root.dataset.fzOwner || openS.title) : null, line: queue.line.length, prefs: { ...opts } };
+        docked: [...list].filter((s) => managed(s) && s.ck.docked).length, open: openS ? (openS.root.dataset.fzOwner || openS.title) : null, line: queue.line.length, cardBig, prefs: { ...opts } };
     },
     stop() { win.clearInterval(tickId); },
   };
