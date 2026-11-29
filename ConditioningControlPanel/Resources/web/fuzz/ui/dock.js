@@ -680,6 +680,8 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
         if (paused()) return;
         if (door || onChip) { (door || onChip)(); return; }
         if (shell && !s.anchor) { sheetToggle(s); return; }
+        // An object anchored to EMI (her quiz) lives in the phone pile: its chip asks the pile for it (ui/pile.js).
+        if (shell && s.anchor) { shell.close?.(); if (win.CustomEvent) doc.dispatchEvent(new win.CustomEvent('fz-pile-front', { detail: { root } })); return; }
         // Open but under another object: the first press brings it up, the next one folds it.
         if (covered(s)) { raise(s); paint(s); return; }
         minimize(s, !s.min);

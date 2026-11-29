@@ -69,6 +69,16 @@ export function createPile({ breathMs = PILE_BREATH_MS, turnMs = PILE_TURN_MS } 
       }
       return { opened, closed };
     },
+    /** The player asked for it (its tab chip): first in line, and at once when the slot holds only a passive item. */
+    front(item, now) {
+      if (!item || item === active) return null;
+      const i = line.indexOf(item);
+      if (i >= 0) line.splice(i, 1);
+      line.unshift(item);
+      if (active && active.kind === 'pass') { const was = active; line.push(was); active = null; freeAt = now; return was; }
+      if (!active) freeAt = Math.min(freeAt, now);
+      return null;
+    },
     /** What the slot's count shows: everything waiting that has something to show. */
     waiting: (ready = () => true) => line.filter(ready).length,
   };
@@ -181,12 +191,22 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     for (const m of ms) for (const n of m.addedNodes) if (n.id === 'stk-notes' || n.id === 'tc-tips') mo.observe(n, { childList: true, subtree: true });
   });
   body.observe(doc.body, { childList: true });
+  /* A chip asks for its object (ui/dock.js under the shell, an object anchored to EMI such as her quiz). */
+  const onFront = (ev) => {
+    const el = ev?.detail?.root;
+    const it = el && (items.get(el) || track(el));
+    if (!it || !ready(it)) return;
+    const was = pile.front(it, now());
+    if (was) { was.el.setAttribute(PILE_WAIT, ''); unplace(was.el); if (placed === was) placed = null; }
+    scan();
+  };
+  doc.addEventListener('fz-pile-front', onFront);
   const id = win.setInterval(scan, scanMs);
   scan();
   return {
     scan, stats, pile,
     get waiting() { return pile.waiting(ready); },
     get active() { return pile.active?.el || null; },
-    stop() { win.clearInterval(id); mo.disconnect(); body.disconnect(); for (const el of items.keys()) { el.removeAttribute(PILE_WAIT); unplace(el); } items.clear(); frame.remove(); more.remove(); },
+    stop() { win.clearInterval(id); mo.disconnect(); body.disconnect(); doc.removeEventListener('fz-pile-front', onFront); for (const el of items.keys()) { el.removeAttribute(PILE_WAIT); unplace(el); } items.clear(); frame.remove(); more.remove(); },
   };
 }

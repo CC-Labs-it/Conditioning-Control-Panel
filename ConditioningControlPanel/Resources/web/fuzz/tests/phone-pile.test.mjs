@@ -153,3 +153,15 @@ test('an open toy is not held by the budget, even past the cap; the page behind 
   for (const el of els) assert.equal(el.hasAttribute(SEAT_OFF), el.owner !== 'wheel', el.owner);
   for (const a of anims) assert.equal(a.playState, a.effect.target.owner === 'wheel' ? 'running' : 'paused', a.effect.target.owner);
 });
+
+test('a chip that asks for its object brings it to the front, at once over a passive item, never over a card', () => {
+  const p = createPile();
+  const toast = pass('toast'), ad = card('ad'), quiz = card('quiz');
+  p.add(toast).add(ad).add(quiz); p.step(0);
+  assert.equal(p.front(quiz, 100).key, 'toast', 'the toast steps back');
+  assert.equal(p.step(100).opened, quiz);
+  assert.ok(p.line.includes(toast) && p.line.includes(ad), 'nothing lost');
+  const q = createPile(); q.add(ad).add(quiz); q.step(0);
+  assert.equal(q.front(quiz, 50), null, 'a card keeps the slot');
+  assert.equal(q.line[0], quiz);
+});
