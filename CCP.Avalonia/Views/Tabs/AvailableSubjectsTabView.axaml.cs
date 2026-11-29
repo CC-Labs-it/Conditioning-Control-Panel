@@ -47,6 +47,8 @@ public partial class AvailableSubjectsTabView : UserControl
         AvailableSubjectsList.ItemsSource = _open;
         LobbyPlayingList.ItemsSource = _playing;
         LobbyFriendsList.ItemsSource = _friends;
+        // Same rule as the Goon row door: the host pills open only once GameWindow.Games registers "goon".
+        BtnHostGoon.IsEnabled = BtnEmptyHostGoon.IsEnabled = GameWindow.Games.ContainsKey("goon");
         Repaint();
         InitializeSubjectsMotion();
         SizeChanged += (_, e) => SetNarrow(LobbyPageRules.IsNarrowWidth(e.NewSize.Width));
@@ -165,7 +167,6 @@ public partial class AvailableSubjectsTabView : UserControl
         RemoteHostLock.IsVisible = !gates.CanHost(LobbyGame.Remote);
         BtnBecomeASubject.Opacity = gates.CanHost(LobbyGame.Remote) ? 1 : 0.7;
         TxtBecomeASubjectSubtitle.IsVisible = gates.SignedIn && !gates.CanHost(LobbyGame.Remote);
-        // Goon host doors route through the shared launch seam until GameWindow.Goon registers LaunchToHost.
     }
 
     private static void UpdateCards(ObservableCollection<LobbyCardView> cards, IReadOnlyList<LobbyRow> rows, LobbyGates gates)

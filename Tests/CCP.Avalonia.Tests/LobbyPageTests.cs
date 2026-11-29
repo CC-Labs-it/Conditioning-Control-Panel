@@ -16,6 +16,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
@@ -433,7 +434,7 @@ public sealed class LobbyPageTests
     [InlineData("BtnEmptyHostChess")]
     [InlineData("BtnHostGoon")]
     [InlineData("BtnEmptyHostGoon")]
-    public void SignedOutHostButtonOpensSignIn(string button) => Run(() =>
+    public void SignedOutHostButtonOpensSignIn(string button) => Run(() => WithGoonRegistered(() =>
     {
         var shell = new MainShellWindow();
         shell.Show();
@@ -452,12 +453,39 @@ public sealed class LobbyPageTests
             foreach (var child in shell.OwnedWindows.ToArray()) child.Close();
             shell.Close();
         }
-    });
+    }));
 
     [Theory]
     [InlineData("BtnHostGoon")]
     [InlineData("BtnEmptyHostGoon")]
-    public void GoonHostButtonsRequireSignInThenPremiumBeforeLaunching(string button) => Run(() =>
+    public void GoonHostButtonsStayClosedUntilGoonIsRegistered(string button) => Run(() =>
+    {
+        var hadGoon = GameWindow.Games.Remove("goon", out var previous);
+        var shell = new MainShellWindow();
+        try { Assert.False(Named<Button>(Named<AvailableSubjectsTabView>(shell, "AvailableSubjectsTab"), button).IsEnabled); }
+        finally
+        {
+            shell.Close();
+            if (hadGoon) GameWindow.Games["goon"] = previous!;
+        }
+    });
+
+    private static void WithGoonRegistered(Action body)
+    {
+        var hadGoon = GameWindow.Games.TryGetValue("goon", out var previous);
+        GameWindow.Games["goon"] = new("goon", "launcher_game_goon_title", "");
+        try { body(); }
+        finally
+        {
+            if (hadGoon) GameWindow.Games["goon"] = previous!;
+            else GameWindow.Games.Remove("goon");
+        }
+    }
+
+    [Theory]
+    [InlineData("BtnHostGoon")]
+    [InlineData("BtnEmptyHostGoon")]
+    public void GoonHostButtonsRequireSignInThenPremiumBeforeLaunching(string button) => Run(() => WithGoonRegistered(() =>
     {
         var premium = CoreEntitlement.HasPremiumProvider;
         var free = CoreEntitlement.IsFreeTodayProvider;
@@ -511,7 +539,7 @@ public sealed class LobbyPageTests
             CoreEntitlement.ShowDeniedHandler = refusal;
             PlayTabView.LaunchGame = launch;
         }
-    });
+    }));
 
     [Fact]
     public void RemoteHostButtonChecksGateThenOpensConsentPageWithoutStartingSession() => Run(() =>
