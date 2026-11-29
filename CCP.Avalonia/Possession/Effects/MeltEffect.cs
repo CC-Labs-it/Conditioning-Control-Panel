@@ -48,6 +48,7 @@ internal sealed class MeltEffect : PossessionEffectBase
 
     private Control? _element;
     private Canvas? _layer;
+    private IAvaloniaPossessionHost? _host;
     private IFrameSource? _frames;
     private PossessionGhost? _ghost;
     private PossessionLease? _lease;
@@ -77,7 +78,7 @@ internal sealed class MeltEffect : PossessionEffectBase
     {
         if (ctx.Host is not IAvaloniaPossessionHost host || host.GhostLayer is not { } layer || target?.Visual is not Control element)
             return Task.CompletedTask;
-        _element = element; _layer = layer; _frames = host.PossessionFrames; _token = ct;
+        _element = element; _layer = layer; _host = host; _frames = host.PossessionFrames; _token = ct;
         _amplitude = ctx.Photosafe ? 0.5 : 1;
         element.PointerEntered += Enter;
         element.PointerExited += Leave;
@@ -171,6 +172,10 @@ internal sealed class MeltEffect : PossessionEffectBase
     private void Frame(TimeSpan now)
     {
         if (_ghost == null) return;
+        // The overlay follows the live control and goes when it is hidden (tab switch) or scrolled out of the tree.
+        if (_element == null || _host?.BoundsOnGhostLayer(_element) is not { } bounds) { DropOverlay(); _returned?.TrySetResult(); return; }
+        Canvas.SetLeft(_ghost.Image, bounds.X); Canvas.SetTop(_ghost.Image, bounds.Y);
+        if (_blurredImage != null) { Canvas.SetLeft(_blurredImage, bounds.X); Canvas.SetTop(_blurredImage, bounds.Y); }
         _start ??= now;
         double t = Math.Clamp((now - _start.Value).TotalMilliseconds / _duration, 0, 1);
         _amount = _from + (_to - _from) * (_to > _from ? HeadEffect.CubicOut(t) : HeadEffect.CubicInOut(t));
@@ -179,7 +184,7 @@ internal sealed class MeltEffect : PossessionEffectBase
         _blurSag?.Set(amount);
         if (_blurredImage != null) _blurredImage.Opacity = Math.Clamp(_amount, 0, 1);
         if (_returning && t >= 1) _returned?.TrySetResult();
-        else if (t >= 1 && _to == 0) { _lease?.ReleaseImmediate(); _lease = null; }   // firmed up: give the control back
+        else if (t >= 1 && _to == 0) DropOverlay();   // firmed up: give the control back; the next Enter re-captures
     }
 
     protected override async Task UndoCoreAsync(TimeSpan duration)
@@ -197,7 +202,7 @@ internal sealed class MeltEffect : PossessionEffectBase
         Finish();
     }
 
-    private void Finish()
+    private void DropOverlay()
     {
         _frames?.Unsubscribe(Frame);
         if (_blurredImage != null) _blurredImage.Source = null;
@@ -205,7 +210,13 @@ internal sealed class MeltEffect : PossessionEffectBase
         _lease?.ReleaseImmediate(); _lease = null;
         _blurredBitmap?.Dispose(); _blurredBitmap = null; _blurredImage = null;
         _sharpSag = _blurSag = null;
-        _element = null; _layer = null; _frames = null; _amount = 0; _start = null; _returning = false;
+        _amount = 0; _start = null;
+    }
+
+    private void Finish()
+    {
+        DropOverlay();
+        _element = null; _layer = null; _host = null; _frames = null; _returning = false;
         _returned?.TrySetResult(); _returned = null;
     }
 }

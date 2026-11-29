@@ -33,7 +33,7 @@ public sealed class PossessionMeltDissolveTests
         public Point PointerPosition => default;
         public PossessionPointer PossessionPointer { get; } = new();
         public Rect? BoundsOnGhostLayer(Control el) =>
-            layer != null && el.TransformToVisual(layer) is { } t ? new Rect(el.Bounds.Size).TransformToAABB(t) : null;
+            layer != null && el.IsEffectivelyVisible && el.TransformToVisual(layer) is { } t ? new Rect(el.Bounds.Size).TransformToAABB(t) : null;
         public IReadOnlyList<PossessionTarget> Targets => Array.Empty<PossessionTarget>();
         public bool IsUsable => true;
     }
@@ -163,10 +163,13 @@ public sealed class PossessionMeltDissolveTests
             frames.Frame(TimeSpan.FromMilliseconds(2000)); frames.Frame(TimeSpan.FromMilliseconds(2600));
             Assert.Equal(0, move.Y, 3); Assert.Equal(0, skew.AngleY, 3); Assert.Equal(1, scale.ScaleY, 3); Assert.Equal(0, blurred.Opacity, 3);
             Assert.False(PossessionLease.IsLeased(card)); Assert.Null(card.RenderTransform);
+            // Firmed up: the snapshot goes and the live control is shown again until the next hover.
+            Assert.Empty(layer.Children); Assert.Equal(0.75, card.Opacity, 3); Assert.Equal(0, frames.Count);
 
             window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
             frames.Frame(TimeSpan.FromMilliseconds(2700)); frames.Frame(TimeSpan.FromMilliseconds(3600));
-            Assert.Equal(6 * amp, move.Y, 3); Assert.Equal(1, blurred.Opacity, 3);
+            (sharp, blurred) = GetOverlayImages(layer);
+            Assert.Equal(6 * amp, GetTransforms(sharp).Translate.Y, 3); Assert.Equal(1, blurred.Opacity, 3); Assert.Equal(0, card.Opacity);
 
             Assert.True(PossessionLease.IsLeased(card));
             await effect.UndoAsync(TimeSpan.Zero);
@@ -348,5 +351,38 @@ public sealed class PossessionMeltDissolveTests
         window.MouseMove(new Point(5, 5)); window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
         Assert.Empty(layer.Children); Assert.Equal(0.7, card.Opacity, 3);
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task HidingTheControlWhileMeltedDropsTheOverlay() => Run(() => MakeTwoToneCard(opacity: 0.7), PossessionRole.Card, new Attribution(), false,
+        async (effect, card, window, layer, frames, target, ctx) =>
+    {
+        await effect.ApplyAsync(ctx, target, CancellationToken.None);
+        window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
+        frames.Frame(TimeSpan.FromMilliseconds(1000)); frames.Frame(TimeSpan.FromMilliseconds(1900));
+        Assert.Equal(2, layer.Children.Count);
+
+        card.IsVisible = false;   // tab switch hides the page under the melt
+        frames.Frame(TimeSpan.FromMilliseconds(2000));
+        Assert.Empty(layer.Children); Assert.False(PossessionLease.IsLeased(card)); Assert.Equal(0, frames.Count);
+        card.IsVisible = true;
+        Assert.Equal(0.7, card.Opacity, 3);
+    });
+
+    [Fact]
+    public Task MovingTheControlMovesTheOverlay() => Run(() => MakeTwoToneCard(), PossessionRole.Card, new Attribution(), false,
+        async (effect, card, window, layer, frames, target, ctx) =>
+    {
+        await effect.ApplyAsync(ctx, target, CancellationToken.None);
+        window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
+        frames.Frame(TimeSpan.FromMilliseconds(1000));
+        var (sharp, blurred) = GetOverlayImages(layer);
+        double x = Canvas.GetLeft(sharp), y = Canvas.GetTop(sharp);
+
+        card.Margin = new Thickness(0, 0, 0, 40);   // centred card shifts up 20 like a scroll
+        Dispatcher.UIThread.RunJobs();
+        frames.Frame(TimeSpan.FromMilliseconds(1100));
+        Assert.Equal(x, Canvas.GetLeft(sharp), 3); Assert.Equal(y - 20, Canvas.GetTop(sharp), 3);
+        Assert.Equal(Canvas.GetLeft(sharp), Canvas.GetLeft(blurred), 3); Assert.Equal(Canvas.GetTop(sharp), Canvas.GetTop(blurred), 3);
     });
 }
