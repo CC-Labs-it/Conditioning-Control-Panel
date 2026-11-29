@@ -174,6 +174,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 _isLoading = false;
             }
+            // WPF MainWindow.Awareness.cs:107 SyncKeywordRescuePanelUi: the drawer follows re-show and access changes.
+            KeywordPanel?.SyncFromSettings();
 
             // Assign only on a real difference: Avalonia raises IsCheckedChanged on a programmatic
             // set too, and every handler below is a live editor.
