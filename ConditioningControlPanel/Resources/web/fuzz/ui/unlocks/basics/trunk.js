@@ -16,6 +16,7 @@ import { setIconSet } from '../../icons.js';
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one ad strip drawn
 import { mediaSlot, themeLists, themeNiche } from '../../screens.js';
 import { createTunnelGL, cssRgb, mixRgb } from './warp-tunnel.js';
+import { HEAT, canvasDpr } from '../../perf.js';
 import { BURST_HOLD_MS, burstTiers, createTapWindow } from '../../../sim/tap-rate.js';
 import { dueThisRun, meterMult, METER_CELLS } from '../../../sim/stickers.js';
 import { STICKER_BY_ID } from '../../../data/content/stickers.js';
@@ -429,11 +430,15 @@ export default {
       colours();
       ctx.on('buy', colours);
       ctx.every(3000, colours);   // a theme pick or a Second Theme repaints the page; the tunnel follows within seconds
+      /* Phone heat (ui/perf.js HEAT, 0 on a desktop): the backing goes through the phone pixel cap (canvasDpr), the
+       * tunnel draws at most tunnelFps a second, and a still tunnel draws only when its size or colours change. */
+      const px = HEAT.tunnelPx > 0 ? HEAT.tunnelPx * canvasDpr() : 0.6 * (doc.defaultView.devicePixelRatio || 1);
+      let drawn = '';
       const size = () => {
         const { w, h } = ctx.bounds();
-        const k = Math.min(0.6 * (doc.defaultView.devicePixelRatio || 1), 1280 / Math.max(1, w));   // half-ish resolution: soft walls, cheap
+        const k = Math.min(px, 1280 / Math.max(1, w));   // half-ish resolution: soft walls, cheap
         const W = Math.max(64, Math.round(w * k)), H = Math.max(64, Math.round(h * k));
-        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; drawn = ''; }
       };
       size();
       const st = { t: 0, spin: 0, speed: 0.5, surge: 0, cx: 0.5, cy: 0.45, rings: [] };
@@ -444,11 +449,21 @@ export default {
       };
       [st.cx, st.cy] = aim();
       const draw = () => gl?.draw({ ...st, ...paint, alpha: 1, rings: st.rings.map((r) => r.z) });
+      const drawEvery = HEAT.tunnelFps > 0 ? 1 / HEAT.tunnelFps - 0.002 : 0;
+      let sinceDraw = Infinity;
+      const drawDue = (dt) => { sinceDraw += dt; if (sinceDraw < drawEvery) return false; sinceDraw = 0; return true; };
       if (gl) {
         ctx.after(30, () => { cv.style.opacity = '1'; });
         ctx.frame((dt) => {
           size();
-          if (still()) { st.rings.length = 0; draw(); return; }
+          if (still()) {
+            st.rings.length = 0;
+            if (!drawEvery) { draw(); return; }
+            const key = `${cv.width}x${cv.height} ${paint.a} ${paint.b} ${paint.d} ${st.t} ${st.cx} ${st.cy}`;
+            if (key !== drawn) { drawn = key; draw(); }
+            return;
+          }
+          drawn = '';
           const [ax, ay] = aim();
           st.cx += (ax - st.cx) * Math.min(1, dt * 2);
           st.cy += (ay - st.cy) * Math.min(1, dt * 2);
@@ -459,7 +474,7 @@ export default {
           // a ring leaves the far end (big depth) and rushes out toward the screen edge (small depth)
           for (const r of st.rings) r.z -= dt * r.z * 1.7;
           st.rings = st.rings.filter((r) => r.z > 0.25);
-          draw();
+          if (!drawEvery || drawDue(dt)) draw();
         });
       }
       ctx.on('tap', ({ auto }) => {
