@@ -1804,5 +1804,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-possession-melt-overlay-snapshot">2026-11-29: Possession Melt uses an overlay snapshot and once-baked Skia blur crossfade instead of BlurEffect (r3-5177-possession-melt; worker)</h2>
+<ul>
+<li>Decision: <code>CCP.Avalonia/Possession/Effects/MeltEffect.cs</code> captures the hovered card/button via <code>PossessionGhost.Capture</code> onto <code>GhostLayer</code>, hides the real control with <code>Opacity = 0</code> (leaving <code>IsHitTestVisible</code> intact so hover exit/re-entry and clicks keep working), bakes one static blurred copy via SkiaSharp <code>SKImageFilter.CreateBlur</code> at max radius <code>2 * amplitude</code> (2 normal, 1 photosafe), and animates bottom-center sag transforms plus the pre-blurred layer's <code>Opacity</code> (0 to 1) on frame ticks. <code>Visual.Effect</code> is never set on the target control or anywhere in the overlay tree, and no <code>BlurEffect.Radius</code> is mutated per frame.</li>
+<li>Why: Avalonia's <code>BlurEffect</code> on live controls and per-frame <code>BlurEffect.Radius</code> mutation are disallowed on this head (same compositor/render-cost rule as PR #5177's rejection and <code>EmberAttribution</code>). Crossfading a once-baked blurred bitmap over the sharp <code>RenderTargetBitmap</code> delivers the hover sag-and-soften look with zero per-frame blur filter work and leaves any existing target <code>Effect</code> and <code>RenderTransform</code> untouched.</li>
+<li>Visible difference: the blur crossfades linearly between the sharp and max-blur snapshots rather than smoothly sweeping Gaussian kernel radius each frame, and live dynamic content inside a card does not re-render while hidden for the melt hold. All bitmaps are disposed on <code>Finish()</code> and panic restores the control via <code>PossessionGhost.Dispose()</code>.</li>
+<li>Alternatives: setting <code>Visual.EffectProperty</code> to <code>BlurEffect</code> and animating <code>BlurEffect.Radius</code> per frame (rejected in PR #5177); omitting blur entirely (loses the soft-focus part of WPF <code>MeltEffect</code>).</li>
+</ul>
 </body>
 </html>
