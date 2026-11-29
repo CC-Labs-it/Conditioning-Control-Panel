@@ -428,10 +428,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // same two timers for the same reason.
             _speechTimer?.Stop();
             CancelTriggerAnimation();   // the log owns the bubble: no typing tick may write into it
-            _speechDelayGeneration++;
-            _pendingSpeechSource = null;
-            _cancelSpeechDelay();   // WPF ChatInput.cs:475 _speechDelayTimer.Stop (the queue stays)
-            _cancelSpeechDelay = NoSpeechDelay;
+            StopSpeechDelay();   // WPF ChatInput.cs:475 _speechDelayTimer.Stop (the queue stays)
             _isGiggling = false;
 
             _isShowingChatHistory = true;

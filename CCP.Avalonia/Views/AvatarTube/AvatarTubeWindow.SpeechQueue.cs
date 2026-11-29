@@ -73,10 +73,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (_speechQueue.Count == 0) { _isGiggling = false; return; }
             var next = _speechQueue.Dequeue();
             var remaining = SecondsUntilSpeechReady();
-            var generation = ++_speechDelayGeneration;
-            _cancelSpeechDelay();
-            _cancelSpeechDelay = NoSpeechDelay;
-            _pendingSpeechSource = null;
+            StopSpeechDelay();
+            var generation = _speechDelayGeneration;
             if (remaining > 0)
             {
                 _pendingSpeechSource = next.Source;
@@ -112,10 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             }
             if (_pendingSpeechSource == source)
             {
-                _pendingSpeechSource = null;
-                _speechDelayGeneration++;
-                _cancelSpeechDelay();
-                _cancelSpeechDelay = NoSpeechDelay;
+                StopSpeechDelay();
                 ProcessNextSpeech();
                 return;
             }
@@ -137,6 +132,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             CancelTriggerAnimation(); // panic, close and priority speech retire pending lead-in and typing
             _speechQueue.Clear();
+            StopSpeechDelay();
+        }
+
+        /// <summary>The one pending-speech cancel (WPF _speechDelayTimer.Stop): a fired stale callback sees the bumped generation.</summary>
+        private void StopSpeechDelay()
+        {
             _speechDelayGeneration++;
             _pendingSpeechSource = null;
             _cancelSpeechDelay();
