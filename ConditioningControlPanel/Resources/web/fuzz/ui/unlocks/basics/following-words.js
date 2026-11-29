@@ -1,8 +1,9 @@
 import {defaultLook,wordPalettes,wordScales,paintWord,wordFace} from './word-looks.js';
 import {createWordRibbon} from './word-ribbon.js';
 
-const words=['RELAX','SINK','DEEPER','LET GO','DROP','BLANK'];
-const wordSizes=[15,12,14,13,16,12];
+/* The tap form's word ring (touch-trail.js) stands the same words, in the same sizes. */
+export const words=['RELAX','SINK','DEEPER','LET GO','DROP','BLANK'];
+export const wordSizes=[15,12,14,13,16,12];
 
 export function createFollowingWords(){
   const ribbon=createWordRibbon(words.length);
