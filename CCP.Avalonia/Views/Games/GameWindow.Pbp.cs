@@ -134,7 +134,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!_pbpOpen) return;
             _pbpOpen = false;
-            if (_pbpCounterHooked) OpenCounterWindow()?._counterOnClosed.Remove(OnPbpCounterClosed);
+            if (_pbpCounterHooked) _counterOnClosed.Remove(OnPbpCounterClosed);
             _pbpCounterHooked = false;
             PrizeOwnership.GrantsChanged -= OnPbpGrantsChanged;
             CoreAccount.UnifiedIdentityChanged -= OnPbpIdentityChanged;
