@@ -70,3 +70,10 @@ test('a locked tile shows nothing of the thing, and the map asks the edition thr
   assert.match(wm, /import \{ lockedOnMap \} from '\.\/edition\.js';/);
   for (const src of [gm, wm]) assert.doesNotMatch(src, /data\/editions\.js/, 'the map never reads the lists itself');
 });
+
+test('the sea draws no shore round an island that is not drawn, and a small one round the locked island', () => {
+  const gm = readFileSync(new URL('../ui/guide-map.js', import.meta.url), 'utf8');
+  const sea = readFileSync(new URL('../ui/guide-sea.js', import.meta.url), 'utf8');
+  assert.match(sea, /const i = opts\.rim \? opts\.rim\(isl\) : isl;\s+if \(!i\) continue;/);
+  assert.match(gm, /rim: \(i\) => \(lockedIsl\.has\(i\.id\) \? \{ x: i\.x, y: i\.y, w: LOCKED_ISL\.w, h: LOCKED_ISL\.h \} : view && islandGone\(view, W, i\) \? null : i\)/);
+});

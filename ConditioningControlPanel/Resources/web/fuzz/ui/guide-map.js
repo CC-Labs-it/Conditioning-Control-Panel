@@ -28,13 +28,14 @@ import { FATE_GUIDE_CSS, fateClasses, fateMarks, LOCK_SVG } from './fate-look.js
 export const LOCKED_ROW_COPY = Object.freeze({ line: 'In the full game.' });
 /* Locked tiles and the locked island: the shop's lock (ui/fate-look.js LOCK_SVG) on a greyed stamp; nothing of the
    thing itself shows (no icon, badge, tick or fate mark), and its card holds the line and nothing else. */
+const LOCKED_ISL = Object.freeze({ w: 150, h: 120 });   // the locked island's size on the map (world px)
 const LOCKED_CSS = `
 .gr .tk.cut { background: #d9d3cb; border-style: dashed; box-shadow: none; opacity: .78; }
 .gr .tk.cut > :not(.cut-lock) { display: none !important; }
 .gr .tk.cut > .cut-lock { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: var(--paper); rotate: -10deg; pointer-events: none; }
 .gr .tk.cut > .cut-lock svg { width: 19px; height: 19px; }
 .gr .tk:not(.cut) > .cut-lock { display: none; }
-.gr .isl[data-tc-locked] { width: 150px !important; height: 120px !important; opacity: .7; filter: grayscale(1); }
+.gr .isl[data-tc-locked] { width: ${LOCKED_ISL.w}px !important; height: ${LOCKED_ISL.h}px !important; opacity: .7; filter: grayscale(1); }
 .gr .isl[data-tc-locked] > .tt { display: none; }
 .gr .tk.cut-isl { margin: -35px 0 0 -35px; }
 .gr .gr-card .hd.cut-hd .ic { color: var(--paper); background: var(--ink); border-radius: 50%; display: grid; place-items: center; }
@@ -363,8 +364,8 @@ export function createGuide(ctx) {
       const b = mk('button', 'tk cut cut-isl', world);
       b.type = 'button';
       b.dataset.cutIsl = i.id;
-      b.style.left = i.x + 75 + 'px';
-      b.style.top = i.y + 60 + 'px';
+      b.style.left = i.x + LOCKED_ISL.w / 2 + 'px';
+      b.style.top = i.y + LOCKED_ISL.h / 2 + 'px';
       b.setAttribute('aria-label', LOCKED_ROW_COPY.line);
       b.toggleAttribute('data-tc-gone', true);
       lockTokens[i.id] = b;
@@ -739,6 +740,8 @@ export function createGuide(ctx) {
     theme: () => THEME_PALETTES[ctx.state.picks?.f5] || null,
     words: () => [...(THEME_STRAY_WORDS[ctx.state.picks?.f5] || STRAY_WORDS)],
     shut: (i) => islandState(ctx.state, i) === 'shut',
+    /* small: no shore round an island that is not drawn, a small one round the locked island (round fourteen) */
+    rim: (i) => (lockedIsl.has(i.id) ? { x: i.x, y: i.y, w: LOCKED_ISL.w, h: LOCKED_ISL.h } : view && islandGone(view, W, i) ? null : i),
     font: win.getComputedStyle(root).fontFamily || 'sans-serif',
   });
   const resize = () => { if (shown) { sizeMini(); onView(); } };
