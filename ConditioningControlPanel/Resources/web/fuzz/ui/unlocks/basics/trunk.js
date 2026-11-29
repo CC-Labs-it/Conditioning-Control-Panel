@@ -124,6 +124,7 @@ export default {
          host's `achievement` frame. The old queue replayed every sticker the run already had when the row was bought
          ("about 15 sec of pings"): those now go on the meter and in the book quietly, with one silent summary card. */
       const toasts = createStickerToasts(ctx, {
+        onOpen: (id) => ctx.emit('sticker-book', { id }),   // a tap on the card opens the book on its sticker (owner 2026-11-29)
         onShow: () => {
           hop();
           const r = row.getBoundingClientRect();
@@ -143,6 +144,7 @@ export default {
       const earnedNow = (a, newInBook) => {
         if (newInBook) ctx.host?.('achievement', { id: a.id });
         toasts.add(a);
+        ctx.emit('sticker-earned', { id: a.id });   // the top row's book door lights its red dot (ui/sticker-book.js)
       };
       ctx.on('wall', ({ corner, hits = 1 }) => { if (corner) note('corner', hits); });   // hits: a capped phone copy's whole hits
       ctx.on('golden', () => { note('golden'); ctx.stickers.note('golden'); });
@@ -189,6 +191,7 @@ export default {
       for (const a of backlog) ctx.stickers.earn(a.id);
       const waiting = backlog.length + ctx.stickers.sync().length;
       if (waiting && fresh(ctx)) toasts.waiting(waiting);
+      ctx.emit('sticker-earned', { n: waiting });   // the purchase unlocked the book: its top row door appears
       check();
       ctx.every(1000, check);
       return {};
