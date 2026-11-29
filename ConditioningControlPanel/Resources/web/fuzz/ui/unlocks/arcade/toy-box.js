@@ -2,6 +2,7 @@ import { advanceBox, BOX_FLIP, BOX_PRIZE_BASE, boxPerks, boxPrizeMult, boxPrizeS
 import { sfx } from '../basics/fx.js';
 import { autopilotShare, peekRate, prizeMult } from '../prestige/boosts.js';  // prestige hooks (Renewal Sky, boosts lane)
 import { lostKeyRate } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
+import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
 
 const art = (id) => `assets/toy-box/${id}.png`;
 const names = { pawn: 'Pawn', rook: 'Rook', knight: 'Knight', bishop: 'Bishop', queen: 'Queen', king: 'King' };
@@ -30,7 +31,14 @@ function shapeImage(doc, id) {
 
 export function mountToyBox(ctx) {
   const doc = ctx.button.el.ownerDocument;
-  const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, onMin(hidden) { if (hidden) clearDrag(); } });
+  let state = null;
+  /* Timed on a phone: ready while the lid is open; the ring fills toward the next box on the box's own clock. */
+  const phone = timedPhone({ aspect: 282 / 315, minW: 120,
+    ready: () => state?.phase === 'play',
+    progress: () => (state?.phase === 'closed' ? 1 - state.nextIn / Math.max(1, state.interval) : 0) });
+  /* One play = the open window, packed or missed, and the lid's flip played out. */
+  const latch = playLatch({ played: phone.played, settleMs: 0 });
+  const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, phone: phone.phone, onMin(hidden) { if (hidden) clearDrag(); } });
   const root = ctx.el('div', 'width:100%;max-width:282px;margin:auto;pointer-events:auto;', null, dock);
   root.dataset.dockSurface = '';
   root.dataset.arcade = 'toy_box';
@@ -64,7 +72,8 @@ export function mountToyBox(ctx) {
     if (text != null) e.textContent = text;
     parent.appendChild(e); return e;
   };
-  let state = restoreBox(ctx.store.get('box')) || createToyBox(ctx.rng), selected = null, drag = null, boxAnimation = null;
+  state = restoreBox(ctx.store.get('box')) || createToyBox(ctx.rng);
+  let selected = null, drag = null, boxAnimation = null;
   let lastClock = ctx.state.clock, shownClock = '', shownFill = '';
   const save = () => ctx.store.set('box', state);
   const clock = make('p', 'tb-clock', root), windowMeter = make('div', 'tb-window', root), windowFill = make('i', '', windowMeter);
@@ -279,6 +288,7 @@ export function mountToyBox(ctx) {
     }
   }
   save(); render();
+  phoneFit(ctx, dock, root, 282);
   ctx.on('pause', clearDrag); ctx.on('suspend', clearDrag);
   ctx.frame(() => {
     /* The HUD clock is active real game time, so unrelated speed upgrades cannot shorten the window. */
@@ -287,6 +297,8 @@ export function mountToyBox(ctx) {
     swingCarry(elapsed);
     const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)));  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
     state = result.box; save();
+    if (before === 'closing' && state.phase === 'closed') latch.arm(ctx.state.clock);
+    latch.step(ctx.state.clock);
     if (result.timedOut && autopilotShare(ctx.prestige)) { const rt = ctx.rates(); ctx.pay(Math.max(rt.fps, rt.click * 2, 2) * boxPrizeSeconds(state.completed) * prizeMult(ctx.prestige) * autopilotShare(ctx.prestige), 'toy_box'); }  // prestige hook: Autopilot (idle_6)
     if (result.timedOut && state.phase === 'closing') closeBox();
     else if (before !== state.phase || result.opened) render();

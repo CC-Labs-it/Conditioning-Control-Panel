@@ -11,6 +11,7 @@ import { createBoard, restoreBoard, snapshot, slide, spawn, deal, canMove, deepe
 import { gameRank } from './game-rank.js';
 import { slotEffects } from './slot-effects.js';
 import { sfx } from '../basics/fx.js';
+import { phoneStateOf, watchPhoneState, phoneFit, growRequest } from '../phone-toy.js';  // phone cockpit
 
 // The board keeps its 212 px; Bigger Board (rank 1) fits five smaller cells in it.
 const BOARD = 212, GAP = 5, cellFor = (n) => (BOARD - GAP * (n + 1)) / n;
@@ -47,7 +48,12 @@ const CSS = `
 .mini-deep.calm .mde-tile{transition:opacity .3s}
 .mini-deep.calm .mde-tile.deep .mde-face,.mini-deep.still .mde-tile.deep .mde-face{animation:none}
 .mini-deep.still .mde-tile{transition:none}
+body.phone-cockpit .dk[data-phone-state=small] .mde-board,body.phone-cockpit .dk[data-phone-state=prop] .mde-board{pointer-events:none}
+body.phone-cockpit .dk[data-phone-state=small] .mini-deep,body.phone-cockpit .dk[data-phone-state=prop] .mini-deep{cursor:pointer}
 `;
+/* Phone cockpit (handoff-1129/tc-phone-cockpit): a skill toy. Small at rest, a press grows it to the full plate; small, the
+ * board takes no swipes, so a press is never a move on a board too small to aim at. */
+const PHONE = Object.freeze({ kind: 'skill', aspect: (BOARD + 24) / (BOARD + 52), minW: 96, grown: Object.freeze({ w: 300, h: 362 }) });
 
 
 /* The water: shallow aqua, through blue and violet, to near black at Blackout. */
@@ -57,7 +63,7 @@ const pad2 = (n) => String(Math.max(0, Math.min(17, n))).padStart(2, '0');
 export function mountDeepEnd(ctx) {
   ctx.css(CSS);
   let visible = true;
-  const dock = ctx.dock({ title: 'The Deep End', edge: 'right', width: BOARD + 24, reserveHeight: BOARD + 70, onMin(value) {
+  const dock = ctx.dock({ title: 'The Deep End', edge: 'right', width: BOARD + 24, reserveHeight: BOARD + 70, phone: PHONE, onMin(value) {
     visible = !value;
     if (value) effects.clear();
   } });
@@ -365,6 +371,9 @@ export function mountDeepEnd(ctx) {
     if (queued && ctx.state.clock >= lockedUntil && !busy()) { const q = queued; queued = null; move(q); }
     effects.draw();
   });
+  root.addEventListener('click', () => { const st = phoneStateOf(dock); if (st === 'small' || st === 'prop') growRequest(dock); });
+  watchPhoneState(ctx, dock, (st) => { grab = null; board.classList.remove('held'); if (st === 'grown') board.focus({ preventScroll: true }); });
+  phoneFit(ctx, dock, root, BOARD + 24, { setWidth: false });   // 212 board + 12 + 12 padding, its own width
   dealFaces();
   drawAll();
   persist();

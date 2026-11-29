@@ -13,6 +13,25 @@ import { createBoxFx } from './box-fx.js';
 import { CONFIG } from '../../../data/config.js';
 import { autopilotShare, boxHoldMs, frenzyMult, goldGapMult, goldStay, prizeMult } from '../prestige/boosts.js';  // prestige hooks (Renewal Sky, boosts lane)
 import { sunriseStay } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
+import { PHONE_SHELL } from '../../perf.js';
+import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
+
+/* Mystery Boxes on a phone (handoff-1129/tc-phone-cockpit): the boxes land in a small bed of their own, so the dock can
+ * fold them to a tag between drops and open the bed when one lands. The drop clock, the six-second wait and the pay are
+ * the same; only where the box lands changes. Off the phone `bed` is null and nothing here runs. */
+const BOX_BED_W = 150, BOX_BED_H = 104, BOX_EVERY_MS = 26000;
+/** Pure: where box number `i` (0..2) sits in the bed, so up to three stay whole and visible. */
+export const bedSpot = (i) => ({ x: 4 + (i % 3) * 29, y: 6 + (i % 2) * 6 });
+export function boxBed(ctx, { live, sinceDrop }) {
+  const t = timedPhone({ aspect: BOX_BED_W / BOX_BED_H, minW: 96,
+    ready: () => live() > 0,
+    progress: () => sinceDrop() / BOX_EVERY_MS });
+  const host = ctx.dock({ title: 'Mystery Boxes', width: BOX_BED_W, reserveHeight: BOX_BED_H, phone: t.phone });
+  const bed = ctx.el('div', `position:relative;width:100%;height:${BOX_BED_H}px;pointer-events:auto;`, null, host);
+  bed.dataset.dockSurface = '';
+  phoneFit(ctx, host, bed, BOX_BED_W);
+  return { bed, host, played: t.played, phone: t.phone };
+}
 
 const pick = (ctx, list) => list[Math.floor(ctx.rng() * list.length)];
 
@@ -166,7 +185,8 @@ export default {
         draw();
         return { draw, tip };
       };
-      const host = ctx.dock({ edge: 'left', width: 230 });
+      // Phone cockpit: a passive card that starts in the strip, not on screen (owner's sorting).
+      const host = ctx.dock({ edge: 'left', width: 230, phone: { kind: 'passive', aspect: 230 / 132, minW: 110, startDocked: true } });
       const paper = ctx.el('div', 'padding:7px;background:var(--panel);color:var(--ink);border-radius:6px;', null, host);
       paper.dataset.dockSurface = '';
       const card = build(paper);
@@ -230,22 +250,30 @@ export default {
   /* Mystery Boxes: fall in, wait six seconds, leave. Sparkle hooks in through the `box` event. The look and feel live in
    * box-fx.js (owner 2026-11-08): a crayon gift box that lands, idles, counts down on its paper tag, pops or poofs. */
   boxes: {
-    mount(ctx) {
-      let live = 0;
+    mount(ctx, { phoneShell = PHONE_SHELL } = {}) {
+      let live = 0, now = 0, droppedAt = 0, slotN = 0;
       const fx = createBoxFx(ctx);
+      const phone = phoneShell ? boxBed(ctx, { live: () => live, sinceDrop: () => now - droppedAt }) : null;
+      /* One play = a box opened or gone, its pop or poof played out. */
+      const latch = phone ? playLatch({ played: phone.played, settleMs: 950 }) : null;
+      if (phone) ctx.frame((_s, t) => { if (!droppedAt) droppedAt = t; now = t; latch.step(t); });
       const drop = () => {
+        droppedAt = now;
         if (live >= 3) return;
         const { w, h } = ctx.bounds();
-        const x = 20 + ctx.rng() * (w - 110), y = 80 + ctx.rng() * (h * 0.5);
+        let x = 20 + ctx.rng() * (w - 110), y = 80 + ctx.rng() * (h * 0.5);
+        const spot = phone ? bedSpot(slotN++) : null;
+        if (phone) { const r = phone.bed.getBoundingClientRect(); x = r.left + spot.x; y = r.top + spot.y; }
         live += 1;
         const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)));
+        if (phone) { phone.bed.appendChild(box.el); box.el.style.left = `${spot.x}px`; box.el.style.top = `${spot.y}px`; }
         const landMs = box.arrive();
         const life = 6000 + boxHoldMs(ctx.prestige);  // prestige hook: Hold On (luck_8)
         box.countdown(life);
         box.idle(landMs, life);
         let gone = false;
         if (!(ctx.gentle || ctx.reduced)) ctx.after(landMs, () => { if (!gone) sfx(ctx, 'sfx/thud.mp3', 0.15); });
-        const leave = () => { gone = true; live -= 1; };
+        const leave = () => { gone = true; live -= 1; latch?.arm(now); };
         const stop = ctx.after(life, () => {
           if (gone) return; leave(); box.expire(); ctx.say(themed(runThemes(ctx.state), 'boxExpired', pick(ctx, BOXES.expired)));
           if (autopilotShare(ctx.prestige)) ctx.pay(worth(ctx, 12) * prizeMult(ctx.prestige) * autopilotShare(ctx.prestige), 'boxes', box.center);  // prestige hook: Autopilot (idle_6)
@@ -299,7 +327,7 @@ export default {
   inbox: {
     mount(ctx) {
       let shown = 0, n = ctx.store.get('n') || 0;
-      const host = ctx.dock({ edge: 'right', width: 230 });
+      const host = ctx.dock({ edge: 'right', width: 230, phone: { kind: 'passive', aspect: 230 / 64, minW: 110 } });   // phone cockpit: ad-like notices
       ctx.css(".fz-inbox:empty::before{content:'Nothing new.';font-size:12px;color:var(--ink-soft);}");
       const tray = ctx.el('div', 'display:flex;flex-direction:column;gap:3px;padding:5px;background:var(--panel);border-radius:6px;', null, host);
       tray.className = 'fz-inbox'; tray.dataset.dockSurface = '';
@@ -340,7 +368,7 @@ export default {
   fakechat: {
     mount(ctx) {
       const css = 'display:flex;flex-direction:column;justify-content:flex-end;gap:3px;max-height:150px;padding:6px;background:#17132c;color:#fff;border-radius:4px;overflow:hidden;font:500 12px/1.2 var(--game-bubble-font,"Segoe UI",system-ui,sans-serif);';
-      const box = ctx.el('div', css, null, ctx.dock({ edge: 'right' }));
+      const box = ctx.el('div', css, null, ctx.dock({ edge: 'right', phone: { kind: 'passive', aspect: 1.5, minW: 100 } }));   // phone cockpit: decorative chatter
       const COLS = ['#ff9ccf', '#8fd4ff', '#ffe08a', '#a6f0b0'];
       const cap = 12;
       let n = 0;

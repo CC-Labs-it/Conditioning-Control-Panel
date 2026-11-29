@@ -8,6 +8,7 @@ import { rotateSpiralDeal } from '../../../../backroom/stations/slot/symbols.js'
 import { createReelOverlay } from './slot-reel-overlay.js';
 import { autopilot, SLOT_MEAN } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { wordsForEverywhere } from '../prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
+import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
 
 const CSS = `
 .mini-slot{position:relative;height:230px;color:var(--ink);font:600 12px/1.3 var(--font,system-ui)}
@@ -24,12 +25,27 @@ const MEDIA_SYMBOL=symbols.indexOf('gif0');
 const reelStrip=i=>symbols.map(id=>id==='spiral0'?`spiral${i}`:id);
 const words=['RELAX','DREAM','LET GO','SINK'];
 const SUB1=symbols.indexOf('sub1');
+/* Phone cockpit (handoff-1129/tc-phone-cockpit): the whole cabinet at slot width with Spin on the machine; the reel
+ * readout and the coin tray show only when it is opened on the glass. */
+const PHONE_CSS = `
+body.phone-cockpit .dk[data-phone-state] .mini-slot-spin{position:relative}
+body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-result,body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-bottom > div{visibility:hidden}
+body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-bottom{justify-content:center;bottom:6px}
+body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-spin{min-height:50px;padding:8px 26px;font-size:20px}
+`;
 
 export function mountSlots(ctx) {
-  ctx.css(CSS);
-  let visible=true, scene=null, alive=true, ready=false, art=null, pictureUrl=null, pending=null;
+  ctx.css(CSS);ctx.css(PHONE_CSS);phoneToyCss(ctx);
+  let visible=true, scene=null, alive=true, ready=false, art=null, pictureUrl=null, pending=null, s=null;
   const effects=slotEffects(ctx);
-  const dock=ctx.dock({title:'Mini Slots',edge:'right',width:230,reserveHeight:230,onMin(value){
+  // Timed on a phone: ready while a coin waits and no reel turns; the ring fills toward the next coin (the machine's own clock).
+  const phone=timedPhone({aspect:1,minW:100,
+    ready:()=>!!s&&s.coins>0&&!s.pending,
+    progress:()=>!s||s.pending?0:s.elapsed/coinMs(slotRank(ctx.state))});
+  // A play has finished once the reels stopped and the win's show (marquee, flight) has played out.
+  let rolling=false;
+  const latch=playLatch({played:phone.played,busy:()=>effects.active||rolling||!!s?.pending,settleMs:1400});
+  const dock=ctx.dock({title:'Mini Slots',edge:'right',width:230,reserveHeight:230,phone:phone.phone,onMin(value){
     visible=!value;
     if(value){effects.clear();holdArt();}else{scene?.resize();if(!art)loadPicture();}
   }});
@@ -44,11 +60,11 @@ export function mountSlots(ctx) {
   credit.style.cssText='position:absolute;right:6px;top:1px;padding:1px 4px;background:#211a32;color:white;font:10px system-ui;pointer-events:none';
   credit.hidden=true;
   const bottom=add('div','mini-slot-bottom'),wallet=add('div','',null,bottom),coins=add('div','mini-slot-coins',null,wallet),next=add('div','mini-slot-next',null,wallet);
-  const spin=add('button','mini-slot-spin','Spin',bottom);spin.type='button';
+  const spin=add('button','mini-slot-spin ph-hit','Spin',bottom);spin.type='button';
   root.title='Two wins in every six spins. Coins refill every 45 seconds. Drag the casing to move.';
-  const s=restoreSlot(ctx.store.get('machine'));ctx.store.set('machine',s);
+  s=restoreSlot(ctx.store.get('machine'));ctx.store.set('machine',s);
   const rank=()=>slotRank(ctx.state);  // read live: a rank can be bought while the machine is open
-  let clock=ctx.state.clock,rolling=false,calm=ctx.gentle||ctx.reduced;
+  let clock=ctx.state.clock,calm=ctx.gentle||ctx.reduced;
   // Trigger Words Everywhere (trig_7): the second word reel shows one of the player's words, a new one each pull.
   // Display only: the reel is painted on the cabinet canvas, so the word is not catchable there.
   const mine=wordsForEverywhere(ctx);let mineAt=Math.floor(ctx.rng()*Math.max(1,mine.length));
@@ -56,7 +72,7 @@ export function mountSlots(ctx) {
   const winWord=i=>i===SUB1&&mine.length?mine[mineAt%mine.length].toUpperCase():words[i%4];
   const auto=autopilot(ctx,{dueMs:coinMs(rank())});  // prestige hook: Autopilot (idle_6), a coin that could not land in a full tray
   const doc=root.ownerDocument;
-  const canShow=()=>alive&&visible&&!doc.hidden&&!ctx.paused&&!ctx.state.ended;
+  const canShow=()=>alive&&visible&&!phoneTag(dock)&&!doc.hidden&&!ctx.paused&&!ctx.state.ended;
   function media(){
     art?.tick(performance.now(),!canShow()||ctx.gentle||ctx.reduced);
     return art?.canvas || null;
@@ -130,6 +146,7 @@ export function mountSlots(ctx) {
     if(calm!==nextCalm){calm=nextCalm;effects.clear();media();refresh();scene?.skip();}
     const completed=finishSpin(s);
     if(completed){
+      latch.arm(ctx.state.clock);  // phone cockpit: folds back once the show below has played out
       rolling=false;scene?.settle();scene?.setStops(stops(s.last));scene?.reveal(completed.win);root.dataset.win=String(completed.win);
       if(completed.win){
         ctx.emit('sticker', { key: 'slots3' });  // Sticker Book: Three of a Kind
@@ -158,15 +175,19 @@ export function mountSlots(ctx) {
     if(s.pending&&!rolling)startVisual();
     overlay.update({scene,reels:s.last,mediaSymbol:MEDIA_SYMBOL,settled:ready&&!s.pending&&!rolling,show:alive&&visible&&!ctx.state.ended,still:ctx.gentle||ctx.reduced});
     effects.draw();draw();
+    latch.step(ctx.state.clock);
   });
   const observer=new ResizeObserver(()=>scene?.resize());observer.observe(canvas);
-  import('../../../../backroom/stations/slot/scene.js').then(({ createScene }) => createScene({canvas,reduced:false,stillFx:()=>ctx.gentle||ctx.reduced,now:()=>ctx.state.clock,paused:()=>ctx.paused||!visible||!root.getClientRects().length,
+  import('../../../../backroom/stations/slot/scene.js').then(({ createScene }) => createScene({canvas,reduced:false,stillFx:()=>ctx.gentle||ctx.reduced,now:()=>ctx.state.clock,paused:()=>ctx.paused||!visible||phoneTag(dock)||!root.getClientRects().length,
     frameWhole:true,caseDraggable:true,onControl:()=>dock.dock?.cancelMove(),handleStyle:0,variant:'rose',onReturn:()=>{},canPull:()=>ready&&!ctx.paused&&!s.pending&&s.coins>0,onLever:pull,onFreeze:freeze,onReelStop:()=>{}})).then(async loaded=>{
     if(!alive){loaded.dispose();return;}
     scene=loaded;if(scene.missing.length)throw Error('Missing cabinet parts');
     rotateSpiralDeal();scene.setStrips([reelStrip(0),reelStrip(1),reelStrip(2)]);refresh();scene.setHold?.(canHold(rank())?s.hold:null);await scene.rise();
     if(!alive)return;ready=true;root.dataset.cabinetReady='true';root.dataset.knight=String(scene.debug().customHandle);if(s.pending)startVisual();draw();
   }).catch(err=>{if(alive){result.textContent='Cabinet could not load. Reload to try again.';console.error('[mini-slot]',err);}});
+  /* Phone cockpit: drawn whole at the dock's width; folded to a tag the reels hold still and the picture waits. */
+  phoneFit(ctx,dock,root,230);
+  watchPhoneState(ctx,dock,()=>{syncArt();scene?.resize();});
   loadPicture();draw();
   ctx.cleanup(()=>{alive=false;holdArt();overlay.dispose();art?.dispose();doc.removeEventListener('visibilitychange',syncArt);observer.disconnect();effects.clear();scene?.dispose();dock.dock?.setReady(false);});
   return {};

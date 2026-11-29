@@ -5,27 +5,36 @@ import { createWheelMedia } from './prize-wheel-media.js';
 import { bindWheelDrag } from './prize-wheel-drag.js';
 import { autopilot, wheelMean } from '../arcade/autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { sfx } from './fx.js';
+import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneToyCss } from '../phone-toy.js';  // phone cockpit
 
 const firstAngle = wheelAngle(-(SECTORS[0].start + SECTORS[0].end) / 2);
 
 export function mountPrizeWheel(ctx) {
-  let gesture;
-  const dock = ctx.dock({ width: 272, onMin: hidden => { if (hidden) gesture?.cancel(); } });
+  let gesture, round = null, wait = 0, holding = false, media = null;
+  phoneToyCss(ctx);
+  /* Timed on a phone: ready when a free spin waits; the ring fills through the wheel's own wait. */
+  const phone = timedPhone({ aspect: 272 / 324, minW: 110,
+    ready: () => !round && !holding && wait === 0,
+    progress: () => (round ? 0 : 1 - wait / WHEEL_WAIT) });
+  /* One play = the spin, its payout and the landing show (media) played out. */
+  const latch = playLatch({ played: phone.played, busy: () => !!round || !!media?.busy, settleMs: 1200 });
+  const dock = ctx.dock({ width: 272, phone: phone.phone, onMin: hidden => { if (hidden) gesture?.cancel(); } });
   const hostDocument = dock.ownerDocument;
   /* Journey ranks, read live (a rank can be bought while the wheel is open): 1 Respin, 2 Big Wedge. */
   const face = () => sectorsFor(wheelRank(ctx.state) >= 2);
   const sectorsOf = spinRound => sectorsFor(spinRound?.big === true);
   const view = createPrizeWheelView(ctx, dock, face());
-  const media = createWheelMedia(ctx, dock, view);
+  media = createWheelMedia(ctx, dock, view);
   const { spinButton, result, baseLabel } = view;
-  let round = restoreWheelSpin(ctx.store.get('spin'));
+  spinButton.classList.add('ph-hit');
+  round = restoreWheelSpin(ctx.store.get('spin'));
   const oldWait = Number(ctx.store.get('wait'));
-  let wait = Number.isFinite(oldWait) ? Math.min(WHEEL_WAIT, Math.max(0, oldWait)) : 0;
+  wait = Number.isFinite(oldWait) ? Math.min(WHEEL_WAIT, Math.max(0, oldWait)) : 0;
   const oldAngle = ctx.store.get('angle');
   let angle = Number.isFinite(oldAngle) ? wheelAngle(oldAngle) : firstAngle;
   let available = wheelBase(ctx.state, ctx.rates());
   let previousWait = -1, wasVisible = false, wasGentle = false;
-  let holding = false, handTurn = 0, handSpeed = 0, releaseTurn = 0;
+  let handTurn = 0, handSpeed = 0, releaseTurn = 0;
   const auto = autopilot(ctx, { dueMs: WHEEL_WAIT * 1000 });  // prestige hook: Autopilot (idle_6), a spin left untaken
   const last = ctx.store.get('receipt');
   const resultText = (id, amount) => id === 'nothing' && !amount ? 'Nothing' : '+' + ctx.brand.money(Math.round(amount));
@@ -45,7 +54,7 @@ export function mountPrizeWheel(ctx) {
   }
 
   function pose() {
-    if (dock.dock?.visible === false || hostDocument.hidden) { wasVisible = false; return; }
+    if (dock.dock?.visible === false || phoneTag(dock) || hostDocument.hidden) { wasVisible = false; return; }
     const gentle = ctx.gentle || ctx.reduced;
     const progress = round ? Math.min(1, round.elapsed / round.duration) : 1;
     const travel = round && !gentle ? wheelTravel(round, progress) : null;
@@ -86,6 +95,7 @@ export function mountPrizeWheel(ctx) {
     controls();
     pose();
     media.landed(sector);
+    latch.arm(ctx.state.clock);
   }
 
   /* Autopilot (idle_6): a free spin left untaken for a whole cooldown pays half the wheel's average prize, uses the spin. */
@@ -99,6 +109,7 @@ export function mountPrizeWheel(ctx) {
     ctx.store.set('receipt', { id: 'auto', amount });
     result.textContent = 'Autopilot +' + ctx.brand.money(Math.round(amount));
     controls();
+    latch.arm(ctx.state.clock);
   }
 
   function spin(omega, respin = false) {
@@ -143,11 +154,13 @@ export function mountPrizeWheel(ctx) {
   if (view.dispose) ctx.cleanup(() => view.dispose());
   controls();
   pose();
+  watchPhoneState(ctx, dock, () => pose());
   ctx.every(1000, () => { if (!round && wait === 0) controls(); });
   return {
     show() { dock.dock?.setVisible(true); dock.dock?.bringToFront(); pose(); },
     tick(dt) {
-      const visible = dock.dock?.visible !== false && !hostDocument.hidden;
+      const visible = dock.dock?.visible !== false && !phoneTag(dock) && !hostDocument.hidden;
+      latch.step(ctx.state.clock);
       const changedField = visible && !ctx.gentle && !ctx.reduced && view.advanceFields(dt);
       if (holding) handSpeed = Math.abs(handSpeed) < .0001 ? 0 : handSpeed * Math.exp(-dt * 10);
       if (wait > 0) {
