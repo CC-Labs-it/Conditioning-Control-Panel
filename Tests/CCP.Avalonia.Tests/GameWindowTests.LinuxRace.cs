@@ -29,7 +29,7 @@ public sealed partial class GameWindowTests
         {
             GameWindow.UseLinuxRaceCard = () => true;   // RunGlassroad restores it
             LinuxRaceHost.Shell = () => shell;
-            GameWindow.LaunchRaceShell = (w, _) => host = new LinuxRaceHost(w, p, panic, () => listening);
+            GameWindow.LaunchRaceShell = (w, _, _) => System.Threading.Tasks.Task.FromResult<LinuxRaceHost?>(host = new LinuxRaceHost(w, p, panic, () => listening));
             var w = room == null ? GameWindow.Launch(GameWindow.GlassroadId) : GameWindow.LaunchFriendRace(room);
             body(shell, w!, host!, p, observer);
         }
@@ -60,7 +60,7 @@ public sealed partial class GameWindowTests
             Assert.True(tube.BubbleWindow!.IsVisible);
             GameActivity.GameActiveChanged += changed;
             GameWindow.UseLinuxRaceCard = () => true;
-            GameWindow.LaunchRaceShell = (w, _) => host = new LinuxRaceHost(w, process);
+            GameWindow.LaunchRaceShell = (w, _, _) => System.Threading.Tasks.Task.FromResult<LinuxRaceHost?>(host = new LinuxRaceHost(w, process));
             var race = GameWindow.Launch(GameWindow.GlassroadId);
             Assert.NotNull(race);
             Assert.False(race!.IsVisible);
@@ -121,8 +121,8 @@ public sealed partial class GameWindowTests
         try
         {
             GameWindow.UseLinuxRaceCard = () => true;
-            GameWindow.LaunchRaceShell = (w, _) => mode == 2 ? ClosedInput(w) : mode == 1 ? new LinuxRaceHost(w, LinuxRaceHostTests.StartCat("/bin/true")).StartReading()
-                : throw new System.ComponentModel.Win32Exception("setsid unavailable");
+            GameWindow.LaunchRaceShell = (w, _, _) => System.Threading.Tasks.Task.FromResult<LinuxRaceHost?>(mode == 2 ? ClosedInput(w) : mode == 1 ? new LinuxRaceHost(w, LinuxRaceHostTests.StartCat("/bin/true")).StartReading()
+                : throw new System.ComponentModel.Win32Exception("setsid unavailable"));
             GameWindow.Launch(GameWindow.GlassroadId);
             GameWindow? card = null;
             Assert.True(System.Threading.SpinWait.SpinUntil(() =>
@@ -263,11 +263,13 @@ public sealed partial class GameWindowTests
         System.IO.File.WriteAllText(engine, $"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\nIFS= read -r line\nprintf '%s' \"$line\" > '{frame}'\nsleep 60\n");
         System.IO.File.SetUnixFileMode(engine, System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite | System.IO.UnixFileMode.UserExecute);
         var url = new Uri("http://127.0.0.1:1234/race?token=fake-test-token");
+        var oldProbe = LinuxRaceHost.ProbeEngine;
         LinuxRaceHost? host = null;
         try
         {
-            Assert.Null(LinuxRaceHost.TryLaunch(new GameWindow(), url, System.IO.Path.Combine(dir, "missing"), shellJs));
-            host = LinuxRaceHost.TryLaunch(new GameWindow(), url, engine, shellJs);
+            LinuxRaceHost.ProbeEngine = (_, _, _) => System.Threading.Tasks.Task.FromResult<string?>(null);
+            Assert.Null(LinuxRaceHost.TryLaunchAsync(new GameWindow(), url, System.IO.Path.Combine(dir, "missing"), shellJs).GetAwaiter().GetResult());
+            host = LinuxRaceHost.TryLaunchAsync(new GameWindow(), url, engine, shellJs).GetAwaiter().GetResult();
             Assert.NotNull(host);
             Assert.True(System.Threading.SpinWait.SpinUntil(() => System.IO.File.Exists(frame) && new System.IO.FileInfo(frame).Length > 0, 10000));
             Assert.DoesNotContain("fake-test-token", System.IO.File.ReadAllText(args));
@@ -275,7 +277,7 @@ public sealed partial class GameWindowTests
             Assert.Equal("launch", (string?)launch["type"]);
             Assert.Equal(url.AbsoluteUri, (string?)launch["url"]);
         }
-        finally { host?.Dispose(); System.IO.Directory.Delete(dir, true); }
+        finally { host?.Dispose(); LinuxRaceHost.ProbeEngine = oldProbe; System.IO.Directory.Delete(dir, true); }
     });
     [Fact]
     public void LinuxShell_PanicKillsExactShellAndItsProcessGroup() => RunGlassroad((_, _, _) =>
