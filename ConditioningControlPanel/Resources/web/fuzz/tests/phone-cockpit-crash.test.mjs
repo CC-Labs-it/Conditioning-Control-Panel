@@ -97,3 +97,12 @@ test('the bench switches are budget numbers: on by default on the phone, tunable
   assert.match(s, /const moving = \(\) => tweens && tweensOn\(/);
   assert.match(s, /if \(glass\) \(\$\('l-side'\) \|\| body\)\.appendChild\(dim\);/);
 });
+
+test('the reel pictures of an opened Mini Slots take the toyDpr cap on a phone and keep 2 everywhere else', async () => {
+  const { budgetFor, BUDGET } = await import('../ui/perf.js');
+  assert.equal(budgetFor({ shell: true }).toyDpr, 2);
+  assert.equal(budgetFor({ shell: true, hostname: 'localhost', search: '?heat-toyDpr=1' }).toyDpr, 1);
+  assert.equal(BUDGET.toyDpr, 0);   // no shell here: the overlay falls back to its old 2
+  const s = src('../ui/unlocks/arcade/slot-reel-overlay.js');
+  assert.match(s, /const dpr = Math\.min\(BUDGET\.toyDpr \|\| 2, doc\.defaultView\?\.devicePixelRatio \|\| 1\);/);
+});
