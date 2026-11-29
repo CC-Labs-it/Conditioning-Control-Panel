@@ -39,6 +39,7 @@ import { runThemes, themed } from './theme-text.js';
 import { nextFrame, frameRect, HEAT, PHONE_SHELL, BUDGET } from './perf.js';
 import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phone-shell.js';
 import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
+import { startPile } from './pile.js';
 import { startLoopSweep } from './loop-sweep.js';
 import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
@@ -575,7 +576,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   let rafId = 0, glideAt = 0;
   function frame(t) {
     rafId = win.requestAnimationFrame(frame);
-    if (loopMs && last && t - last < loopMs - 2) {
+    /* A toy open in the phone sheet is never watered down: the page steps at full rate while it is the star. */
+    const stepMs = shell?.toyOpen ? 0 : loopMs;
+    if (stepMs && last && t - last < stepMs - 2) {
       const gdt = Math.min(100, t - (glideAt || last));
       glideAt = t;
       if (!engine.paused && !engine.suspended && !engine.stopped) glideSpirals(gdt / 1000 * (engine.speedFactor?.() ?? 1));
@@ -679,6 +682,8 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         /* The live budget (ui/live-budget.js): seats for canvases, loops and videos, the sheet's object first. */
         const st = doc.createElement('style'); st.id = 'live-budget-css'; st.textContent = LIVE_BUDGET_CSS; doc.head.appendChild(st);
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
+        /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
+        ui.pile = startPile({ doc, win, slot: () => shell.slotRect() });
         /* Once per device, a little after the run starts: one card in the queue, one button. Options can show it again. */
         const storage = (() => { try { return win.localStorage; } catch { return null; } })();
         shell.mountNoticeRow({ cards, storage });

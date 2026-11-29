@@ -54,7 +54,7 @@ const FRAME_SEL = '#stage,#game-controls,#phone-tabs,#phone-sheet,#cards,.backdr
 /* A canvas on the stage (the score flame) is an ambient effect like any other: only cards, endings and the pause card
  * keep theirs whatever happens. */
 const FRAME_CANVAS_SEL = '#phone-sheet,#cards,.backdrop,#l-ending,#pause,.endfade';
-const TOUCH_SEL = '#l-over,#l-banner';
+const TOUCH_SEL = '#l-over,#l-banner,[data-pile-on]';
 
 /** Starts the seat sweep. budget = ui/perf.js BUDGET; sheet() answers the dock root open in the phone sheet (or null)
  *  and whether a sheet is open at all. held(): the game holds itself (pause), nothing is woken then. */
@@ -66,6 +66,8 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
   const where = (el, sh, frameSel = FRAME_SEL) => {
     if (!el?.closest) return { frame: true };
     if (sh.root && sh.root.contains(el)) return { sheet: true };
+    /* the open toy's own elements outside its casing (a flash canvas in #l-fx) are the toy too: never held */
+    if (sh.owner && el.closest('[data-fz-owner]')?.dataset?.fzOwner === sh.owner) return { sheet: true };
     if (el.closest(frameSel)) return { frame: true };
     if (el.closest('.dk')) return { touch: true };   // a dock object on the page (the picture strip, an anchored quiz)
     if (el.closest(TOUCH_SEL)) return { touch: true };
