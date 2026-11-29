@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -47,9 +48,13 @@ public class RecoveredProfileReconcileTests
         var notifications = 0;
         sync.RecoveredProgressionChanged = () => notifications++;
         sync.MarkLoaded(null);
+        var seasonNudges = 0;
+        Action<AppSettings> seen = x => { if (ReferenceEquals(x, settings.Current)) seasonNudges++; };
+        ProfileAdopt.SeasonAdvanced += seen;
         try
         {
             Assert.Equal(readOk, await sync.PushAsync("test"));
+            Assert.Equal(readOk && season == "2026-01" ? 1 : 0, seasonNudges);
             Assert.Equal(readOk && (season == "2026-01" || serverXp == 1000000) ? 1 : 0, notifications);
             Assert.Equal(markerExpected, File.Exists(marker));
             Assert.Equal(markerExpected, settings.RestoredFromBackup);
@@ -84,6 +89,7 @@ public class RecoveredProfileReconcileTests
         }
         finally
         {
+            ProfileAdopt.SeasonAdvanced -= seen;
             sync.Reset(); CoreSettings.ServiceProvider = oldSettings; CoreAccount.IsLoggedInProvider = oldLogin;
             // The push arms a 500 ms debounced save on the shared settings.json; left armed it lands
             // after this restore, inside whichever test runs next (SessionRunnerTests' ledger read).
