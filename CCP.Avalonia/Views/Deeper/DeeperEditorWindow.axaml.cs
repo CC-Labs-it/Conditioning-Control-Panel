@@ -807,8 +807,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// <para><b>The time source crosses.</b> No document-created injection exists, but
         /// <c>WebHost.InvokeScriptAsync</c> does, so <see cref="PollBrowserTimeAsync"/> reads
         /// currentTime/duration/paused off the page on the playhead timer instead of receiving them
-        /// over WebMessage. Fullscreen and zoom do not - see the stub region at the foot of the
-        /// file.</para>
+        /// over WebMessage. Preview fullscreen uses WebHost's native fullscreen
+        /// signal (see <see cref="EnterPreviewFullscreen"/>).</para>
         /// </summary>
         private Task InitializeBrowserAsync(string url)
         {
@@ -3088,17 +3088,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// Relinks the project to a new media source, first offering to switch to whichever
         /// project that media already carries.
         ///
-        /// PORTED whole apart from one probe and one button. The embedded probe
-        /// (EnhancementMediaBundler.TryExtract) and the sidecar probe are both Core-backed and run
-        /// for real. ponytail: the third probe - App.EnhancementLibrary.FindMatch over a scan of
-        /// the enhancements folder - does not. FindMatch is the one member of that head-only
-        /// service this window cannot reduce to a few lines, so a project that lives in the library
-        /// but is neither embedded in nor sitting beside the media is not offered here.
-        ///
-        /// WPF's "use the matching project?" prompt was Yes/No/Cancel; MessageDialog is OK/Cancel,
-        /// so OK still switches projects and Cancel now means WPF's No - relink the open project.
-        /// The lost branch is Cancel-out-entirely; a user who wanted that re-picks the old media.
-        /// Nothing is written to disk on either path, so no work is lost either way.
+        /// Probes embedded, sidecar, then library matches, and asks Yes/No/Cancel as WPF does
+        /// (DeeperEditorWindow.xaml.cs:4871-4948). Nothing is written to disk on any path.
         /// </summary>
         internal Func<Task<UnsavedChangesDialog.Choice>>? ReplaceProjectPromptOverride { get; set; }
 
@@ -3469,9 +3460,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// <summary>WPF also detached the WebView2 handlers and disposed the CoreWebView2
         /// environment; WebHost owns its control's lifetime, so the page is blanked instead. The
         /// blank matters on a media swap, not on close - without it a swap away from a URL leaves
-        /// the old page's audio running behind whatever replaces it.
-        /// ponytail: exiting preview fullscreen first has nothing to exit - see the stub region at
-        /// the foot of the file.</summary>
+        /// the old page's audio running behind whatever replaces it. Preview fullscreen exits
+        /// first so BrowserPreview is back in PreviewHost (WPF DeeperEditorWindow.xaml.cs:5194).</summary>
         private void TeardownPreview()
         {
             if (_isPreviewFullscreen || _previewFullscreenWindow != null) ExitPreviewFullscreen();
