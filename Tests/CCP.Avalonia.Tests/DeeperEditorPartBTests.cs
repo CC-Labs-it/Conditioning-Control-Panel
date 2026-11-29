@@ -146,6 +146,8 @@ public sealed class DeeperEditorPartBTests
         editor.BrowserPreview.OnWebMessage("ccp_editor_key:R:0:0"); Assert.Empty(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.R, KeyModifiers.None); Assert.Single(Model(editor).Regions);
         Assert.True(wants(Key.Delete, KeyModifiers.None) && wants(Key.Escape, KeyModifiers.None) && wants(Key.D, KeyModifiers.Control) && !wants(Key.F11, KeyModifiers.None));
+        SetField(editor, "_isPreviewFullscreen", true); Assert.True(wants(Key.Escape, KeyModifiers.None) && wants(Key.F11, KeyModifiers.None));
+        Assert.False(wants(Key.Left, KeyModifiers.None) || wants(Key.Delete, KeyModifiers.None) || wants(Key.Z, KeyModifiers.Control)); SetField(editor, "_isPreviewFullscreen", false);
         editor.BrowserPreview.OnNativeKeyDown(Key.D, KeyModifiers.Control); Assert.Equal(2, Model(editor).Regions.Count);
         editor.BrowserPreview.OnNativeKeyDown(Key.Z, KeyModifiers.Control); Assert.Single(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.A, KeyModifiers.Control); Assert.True(wants(Key.C, KeyModifiers.Control) && wants(Key.X, KeyModifiers.Control));

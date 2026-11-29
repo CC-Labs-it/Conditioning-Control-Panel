@@ -80,13 +80,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // stay with it unless the editor acts on them (xaml.cs:838, 5054, 5059, 5078).
         internal static bool IsPreviewAcceleratorKey(Key key, KeyModifiers mods, bool hasSetSelection, bool hasAnySelection, bool previewFullscreen)
         {
+            if (previewFullscreen) return key is Key.Escape or Key.F11; // WPF xaml.cs:836-843: the rest goes to the page
             if ((mods & KeyModifiers.Alt) != 0) return false;
             if ((mods & KeyModifiers.Control) != 0)
                 return key is Key.D0 or Key.NumPad0 or Key.Z or Key.Y or Key.V or Key.A or Key.S or Key.E
                     || (hasSetSelection && key is Key.C or Key.X) || (hasAnySelection && key == Key.D);
             if ((mods & KeyModifiers.Shift) != 0) return key is Key.Left or Key.Right;
             return key is Key.Home or Key.End or Key.Left or Key.Right
-                || (hasAnySelection && key is Key.Delete or Key.Escape) || (previewFullscreen && key is Key.Escape or Key.F11);
+                || (hasAnySelection && key is Key.Delete or Key.Escape);
         }
 
         private bool IsPreviewAcceleratorKey(Key key, KeyModifiers mods) =>
@@ -126,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         var ed=e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
         if(ed&&!(e.key==='Escape'&&inFs()))return;
         var k=map[e.code];if(!k)return;
-        var want=e.ctrlKey?/^(A|E|S|V|Y|Z)$/.test(k):(e.shiftKey?(k==='Left'||k==='Right'):(/^(Home|End|Left|Right)$/.test(k)||(inFs()&&(k==='Escape'||k==='F11'))));
+        var want=inFs()?(k==='Escape'||k==='F11'):e.ctrlKey?/^(A|E|S|V|Y|Z)$/.test(k):(e.shiftKey?(k==='Left'||k==='Right'):(/^(Home|End|Left|Right)$/.test(k)));
         if(want&&send('ccp_editor_key:'+k+':'+(e.ctrlKey?1:0)+':'+(e.shiftKey?1:0))){e.preventDefault();e.stopImmediatePropagation();}
     },true);
 })();";
