@@ -29,12 +29,15 @@ test('without the second banner the top slots start at 131 and grow', () => {
   assert.deepEqual(a.rects.L2, b.rects.L2);
 });
 
-test('a counter block taller than the table pushes the top banner and the top slots down, never into the second row', () => {
-  const a = layoutFor({ secondBanner: true, hud: 160 });
+test('a counter block taller than the table pushes the banner down and both slot rows share the loss above the button', () => {
+  const plain = layoutFor({ secondBanner: true }), a = layoutFor({ secondBanner: true, hud: 160 });
   assert.equal(a.rects.ban2.y, 170);
-  assert.equal(a.rects.L1.y, 170 + 60);
-  assert.ok(a.rects.L1.y + a.rects.L1.h <= 341 + 0.5, 'L1 keeps its bottom edge');
-  assert.deepEqual(a.rects.L2, layoutFor({ secondBanner: true }).rects.L2);
+  assert.equal(a.rects.L1.y, 230);
+  const shrink = (k) => a.rects[k].h / plain.rects[k].h;
+  assert.ok(Math.abs(shrink('L1') - shrink('L2')) < 0.03, 'both rows squeezed alike');
+  assert.ok(shrink('C1') > 0.7, 'never crushed');
+  for (const k of ['L2', 'R2', 'pop']) assert.ok(a.rects[k].y + a.rects[k].h <= a.rects.main.y, k + ' stays above the button');
+  assert.ok(a.rects.L1.y + a.rects.L1.h <= a.rects.L2.y, 'rows never overlap');
   const b = layoutFor({ hud: 100 });
   assert.equal(b.rects.L1.y, 131, 'a short counter block changes nothing');
 });

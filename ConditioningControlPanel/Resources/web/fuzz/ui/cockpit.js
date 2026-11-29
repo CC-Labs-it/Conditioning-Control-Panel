@@ -82,6 +82,7 @@ body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
 #ck-pills .dk-new-tag { top: -4px; left: 4px; }
 #ck-tidy { flex: none; min-width: 44px; height: 44px; padding: 0 9px; background: #d4d0c8; color: #171717; border: 2px outset #fff; font: 600 15px/1 var(--font); touch-action: manipulation; }
 #ck-tidy:active { border-style: inset; }
+html body.phone-cockpit #l-meters { zoom: .86; }
 html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !important; overflow: hidden !important; }
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
 #ck-scrim[hidden] { display: none; }

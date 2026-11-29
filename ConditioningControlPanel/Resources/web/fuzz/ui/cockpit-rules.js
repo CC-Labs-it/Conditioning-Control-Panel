@@ -51,8 +51,9 @@ export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' |
 
 /** The layout for a W x H viewport. inset = safe areas { top, bottom, left, right }. secondBanner: the top banner shows,
  *  so the top slots start under it; without it they start at y 131 and grow. hud: the real bottom of the counter block
- *  (CSS px); when it reaches lower than the table's, the top banner and the top slots start 10 px under it and the top
- *  slots give up that height. Answers rects { x, y, w, h } in CSS px, tag centres, and the scale. */
+ *  (CSS px); when it reaches lower than the table's, the top banner starts 10 px under it and the two rows of slots and
+ *  the popup spot share the loss (the band down to the main button is squeezed evenly, never one row crushed). Answers
+ *  rects { x, y, w, h } in CSS px, tag centres, and the scale. */
 export function layoutFor({ W = REF.W, H = REF.H, inset = {}, secondBanner = false, hud = 0 } = {}) {
   const t = inset.top || 0, b = inset.bottom || 0, l = inset.left || 0, rt = inset.right || 0;
   const sx = Math.max(0.5, (W - l - rt) / REF.W), sy = Math.max(0.5, (H - t - b) / REF.H);
@@ -66,8 +67,15 @@ export function layoutFor({ W = REF.W, H = REF.H, inset = {}, secondBanner = fal
   const first = secondBanner ? out.rects.ban2 : out.rects.L1;
   const push = Math.max(0, Math.round(hud + 10 - first.y));
   if (push) {
-    out.rects.ban2 = { ...out.rects.ban2, y: out.rects.ban2.y + push };
-    for (const k of TOP_SLOTS) { const r0 = out.rects[k]; out.rects[k] = { ...r0, y: r0.y + push, h: Math.max(40, r0.h - push) }; }
+    const gap = Math.round(10 * sy), end = out.rects.main.y - gap;
+    let y0 = out.rects.L1.y, n0 = y0 + push;
+    if (secondBanner) { out.rects.ban2 = { ...out.rects.ban2, y: out.rects.ban2.y + push }; }
+    const f = Math.max(0.3, (end - n0) / Math.max(1, end - y0));
+    for (const k of [...TOP_SLOTS, 'L2', 'R2', 'pop']) {
+      const r0 = out.rects[k];
+      const y = Math.round(n0 + (r0.y - y0) * f), b = Math.round(n0 + (r0.y + r0.h - y0) * f);
+      out.rects[k] = { ...r0, y, h: Math.max(30, b - y) };
+    }
   }
   // the strip sits on the safe area's edge: its own height stays 52 plus the inset under it
   out.rects.strip = { x: 0, y: Math.round(H - b - 52), w: W, h: 52 + b };
