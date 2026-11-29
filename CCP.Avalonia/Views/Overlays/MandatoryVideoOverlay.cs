@@ -785,6 +785,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // ---- grace pause (WPF TryGracePauseFromPanic / DoGracePause / ResumeFromGrace, #735) ----
 
         internal bool GracePaused => _gracePaused;
+        internal bool CountsForDares => IsLiveForDares;
         /// <summary>WPF DareMeterHooks.AppLive video predicate: playing unpaused primary clip or any floating instance.</summary>
         internal bool IsLiveForDares => (Scheduler.IsPlaying && !_gracePaused && !PrimaryPaused && _playback?.IsPlaying == true) || _floaters.Count > 0;
 

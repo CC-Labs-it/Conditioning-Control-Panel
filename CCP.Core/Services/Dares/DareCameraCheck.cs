@@ -1,5 +1,4 @@
 using System;
-using Serilog;
 
 namespace ConditioningControlPanel.Services.Dares;
 
@@ -53,7 +52,7 @@ public sealed class DareCameraCheck
             if (_openedByUs)
             {
                 _openedByUs = false;
-                try { _probe.Stop(); } catch (Exception ex) { Log.Debug("Dares camera stop failed: {E}", ex.Message); }
+                try { _probe.Stop(); } catch (Exception ex) { Serilog.Log.Debug("Dares camera stop failed: {E}", ex.Message); }
             }
             State = DareCameraState.Idle;
             return false;
