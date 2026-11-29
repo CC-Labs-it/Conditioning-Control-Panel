@@ -74,26 +74,52 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         internal static bool IsZoomResetKey(Key key, KeyModifiers mods) =>
             (mods & KeyModifiers.Control) != 0 && (key == Key.D0 || key == Key.NumPad0);
 
+        // WPF xaml.cs:5016-5145. Pure: engine input thread decides which preview keys belong to the editor.
+        internal static bool IsPreviewAcceleratorKey(Key key, KeyModifiers mods)
+        {
+            if ((mods & KeyModifiers.Alt) != 0) return false;
+            if ((mods & KeyModifiers.Control) != 0)
+                return key is Key.D0 or Key.NumPad0 or Key.D or Key.Z or Key.Y or Key.C or Key.X or Key.V or Key.A or Key.S or Key.E;
+            if ((mods & KeyModifiers.Shift) != 0) return key is Key.Left or Key.Right;
+            return key is Key.Space or Key.Home or Key.End or Key.Left or Key.Right
+                or Key.R or Key.H or Key.Delete or Key.Escape or Key.F11 or Key.OemOpenBrackets or Key.OemCloseBrackets;
+        }
+
         // Keys pressed in the preview, in any frame, never bubble to Avalonia: the engine's own input
         // signal takes them (WebHost.NativeKeyFilter), as WPF routes preview keys at xaml.cs:5006.
         private void HookPreviewZoomKeys()
         {
             BrowserPreview.AllFramesDocumentStartScript = PreviewWheelScript;
-            BrowserPreview.NativeKeyFilter = IsZoomResetKey;
-            BrowserPreview.NativeKeyDown += (_, _) => SetZoom(1.0);
+            BrowserPreview.NativeKeyFilter = IsPreviewAcceleratorKey;
+            BrowserPreview.NativeKeyDown += OnPreviewNativeKeyDown;
+            BrowserPreview.NativeFullscreenEntered += EnterPreviewFullscreen;
+            BrowserPreview.NativeFullscreenExited += () => ExitPreviewFullscreen();
         }
 
-        // Fallback where the engine has no key signal (WPE): a top-level page listener after each
-        // navigation, as in EnhancementPlayerWindow.Fullscreen.cs. It cannot see cross-origin frames.
+        private void OnPreviewNativeKeyDown(Key key, KeyModifiers mods) =>
+            DeeperEditorWindow_KeyDown(BrowserPreview, new KeyEventArgs { Key = key, KeyModifiers = mods });
+
+        // Top-level page bridge: WPE key fallback + WPF xaml.cs:546-605 dblclick/fullscreenchange exit safety net.
         internal const string PreviewZoomScript = @"(function(){
     if(window.__ccpEditorZoomBound)return;window.__ccpEditorZoomBound=true;
+    function send(m){var w=window.chrome&&window.chrome.webview;if(w&&w.postMessage)w.postMessage(m);else if(window.invokeCSharpAction)window.invokeCSharpAction(m);else return false;return true;}
+    function inFs(){return !!(document.fullscreenElement||document.webkitFullscreenElement||window._ccpForcedFs);}
+    function exitFs(n){if(n<=0||!(document.fullscreenElement||document.webkitFullscreenElement))return;try{var p=(document.exitFullscreen||document.webkitExitFullscreen).call(document);if(p&&p.then)p.then(function(){exitFs(n-1);},function(){setTimeout(function(){exitFs(n-1);},30);});else setTimeout(function(){exitFs(n-1);},30);}catch(_){setTimeout(function(){exitFs(n-1);},30);}}
+    function dbl(e){if(!inFs())return;try{e.stopImmediatePropagation();e.preventDefault();}catch(_){}exitFs(5);send('ccp_exit_fullscreen');}
+    document.addEventListener('dblclick',dbl,true);document.addEventListener('dblclick',dbl,false);window.addEventListener('dblclick',dbl,true);
+    function bindV(){try{document.querySelectorAll('video').forEach(function(v){if(v._ccpBound)return;v._ccpBound=true;v.addEventListener('dblclick',dbl,true);v.addEventListener('dblclick',dbl,false);});}catch(_){}}
+    bindV();setInterval(function(){if(inFs())bindV();},1000);
+    function fsChg(){if(!(document.fullscreenElement||document.webkitFullscreenElement)&&window._ccpForcedFs)send('ccp_exit_fullscreen');}
+    document.addEventListener('fullscreenchange',fsChg);document.addEventListener('webkitfullscreenchange',fsChg);
+    var map={Space:'Space',Home:'Home',End:'End',ArrowLeft:'Left',ArrowRight:'Right',Delete:'Delete',Escape:'Escape',F11:'F11',BracketLeft:'OemOpenBrackets',BracketRight:'OemCloseBrackets',KeyA:'A',KeyC:'C',KeyD:'D',KeyE:'E',KeyH:'H',KeyR:'R',KeyS:'S',KeyV:'V',KeyX:'X',KeyY:'Y',KeyZ:'Z'};
     window.addEventListener('keydown',function(e){
-        if(!e.ctrlKey||(e.code!=='Digit0'&&e.code!=='Numpad0'))return;
-        var w=window.chrome&&window.chrome.webview;
-        if(w&&w.postMessage)w.postMessage('ccp_editor_zoom_fit');
-        else if(window.invokeCSharpAction)window.invokeCSharpAction('ccp_editor_zoom_fit');
-        else return;
-        e.preventDefault();e.stopImmediatePropagation();
+        if(e.ctrlKey&&(e.code==='Digit0'||e.code==='Numpad0')){if(send('ccp_editor_zoom_fit')){e.preventDefault();e.stopImmediatePropagation();}return;}
+        if(e.altKey)return;
+        var ed=e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+        if(ed&&!(e.key==='Escape'&&inFs()))return;
+        var k=map[e.code];if(!k)return;
+        var want=e.ctrlKey?/^(A|C|D|E|S|V|X|Y|Z)$/.test(k):(e.shiftKey?(k==='Left'||k==='Right'):/^(Space|Home|End|Left|Right|R|H|Delete|Escape|F11|OemOpenBrackets|OemCloseBrackets)$/.test(k));
+        if(want&&send('ccp_editor_key:'+k+':'+(e.ctrlKey?1:0)+':'+(e.shiftKey?1:0))){e.preventDefault();e.stopImmediatePropagation();}
     },true);
 })();";
 
@@ -119,12 +145,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private void PreviewZoom_NavigationCompleted(Uri uri)
         {
             _ = BrowserPreview.InvokeScriptAsync(PreviewZoomScript + PreviewWheelScript);
+            if (_isPreviewFullscreen) _ = BrowserPreview.InvokeScriptAsync("window._ccpForcedFs = true;");
         }
 
         private void PreviewZoom_WebMessage(string message)
         {
-            switch (message.Trim().Trim('"'))
+            var trimmed = message.Trim().Trim('"');
+            if (trimmed.StartsWith("ccp_editor_key:", StringComparison.Ordinal))
             {
+                var p = trimmed.Split(':');
+                if (p.Length == 4 && Enum.TryParse<Key>(p[1], out var key))
+                {
+                    var mods = (p[2] == "1" ? KeyModifiers.Control : KeyModifiers.None) | (p[3] == "1" ? KeyModifiers.Shift : KeyModifiers.None);
+                    if (IsPreviewAcceleratorKey(key, mods)) OnPreviewNativeKeyDown(key, mods);
+                }
+                return;
+            }
+            switch (trimmed)
+            {
+                case "ccp_exit_fullscreen": if (_isPreviewFullscreen || _previewFullscreenWindow != null) ExitPreviewFullscreen(); break;
                 case "ccp_editor_zoom_fit": SetZoom(1.0); break;
                 case "ccp_zoom_in": AdjustPreviewZoom(0.10); break;
                 case "ccp_zoom_out": AdjustPreviewZoom(-0.10); break;
@@ -138,11 +177,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// handled, so Avalonia's automatic ContextMenu opening still fires; the menu items read
         /// <see cref="_rightClickSeconds"/> to compute the drop location.
         /// </summary>
+        private object? _ctxItem;
+        private ContextMenu? _itemCtxMenu;
+
+        private ContextMenu EnsureItemContextMenu()
+        {
+            if (_itemCtxMenu != null) return _itemCtxMenu;
+            MenuItem Make(string name, string key, KeyGesture? g, EventHandler<RoutedEventArgs> click)
+            { var mi = new MenuItem { Name = name, Header = Loc.Get(key), InputGesture = g }; mi.Click += click; return mi; }
+            return _itemCtxMenu = new ContextMenu
+            {
+                Background = Res("DarkerBgBrush"), BorderBrush = Res("DeeperAccentBrush"),
+                BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Padding = new Thickness(4),
+                Items =
+                {
+                    Make("CtxItemDuplicate", "deeper_editor_ctx_item_duplicate", new(Key.D, KeyModifiers.Control), (_, _) => DuplicateSelection()),
+                    Make("CtxItemCopy", "deeper_editor_ctx_item_copy", new(Key.C, KeyModifiers.Control), (_, _) => { EnsurePrimaryInSelectionSet(); CopySelection(); }),
+                    Make("CtxItemCut", "deeper_editor_ctx_item_cut", new(Key.X, KeyModifiers.Control), (_, _) => { EnsurePrimaryInSelectionSet(); CutSelection(); }),
+                    Make("CtxItemDelete", "deeper_editor_ctx_item_delete", new(Key.Delete), (_, _) => DeleteCurrentSelection()),
+                    Make("CtxItemJump", "deeper_editor_ctx_item_jump", null, (_, _) => { if (ItemStartSeconds(_ctxItem) is double t && _totalSeconds > 0) SeekToFraction(t / _totalSeconds); }),
+                }
+            };
+        }
+
         private void TimelineCanvas_MouseRightButtonDown(PointerPressedEventArgs e)
         {
             try
             {
                 _rightClickSeconds = MouseToSeconds(e);
+
+                if (TrySelectItemUnderRightClick(e))
+                {
+                    var itemMenu = EnsureItemContextMenu();
+                    foreach (var mi in itemMenu.Items.OfType<MenuItem>())
+                        if (mi.Name is "CtxItemCopy" or "CtxItemCut") mi.IsEnabled = _ctxItem is not EnhancementRule;
+                    TimelineCanvas.ContextMenu = itemMenu;
+                    return;
+                }
 
                 // Move the playhead to the click point. Most users right-clicking on the timeline
                 // want to drop something there.
@@ -161,12 +232,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
                 // Refresh the audio-mode hide-of-video-only triggers per open.
                 ApplyAudioModeToContextMenu(TimelineCtxMenu);
+                TimelineCanvas.ContextMenu = TimelineCtxMenu;
             }
             catch (Exception ex)
             {
                 Log.Debug("DeeperEditor: ctx menu prep error: {Error}", ex.Message);
             }
         }
+
+        private bool TrySelectItemUnderRightClick(PointerPressedEventArgs e)
+        {
+            object? tag = null;
+            for (var cur = e.Source as StyledElement; cur != null && !ReferenceEquals(cur, TimelineCanvas); cur = cur.Parent)
+                if (cur is Control c && c.Tag != null) { tag = c.Tag; break; }
+            switch (tag)
+            {
+                case Region r: HandleSelectionClick(r, e.KeyModifiers); if (FindRuleByRegionConstraint(r.Id) is { } a) SelectRule(a); else SelectRegion(r); _ctxItem = r; return true;
+                case ValueTuple<HapticTrack, HapticEvent> t: HandleSelectionClick(t.Item2, e.KeyModifiers); SelectHaptic(t.Item1, t.Item2); _ctxItem = t.Item2; return true;
+                case TimelineItem ti: HandleSelectionClick(ti, e.KeyModifiers); SelectEffect(ti); _ctxItem = ti; return true;
+                case EnhancementRule rule: if (!IsCtrlDown(e.KeyModifiers)) _selectionSet.Clear(); SelectRule(rule); _ctxItem = rule; return true;
+                default: return false;
+            }
+        }
+
+        private double? ItemStartSeconds(object? item) => item switch
+        {
+            Region r => r.Start, HapticEvent ev => ev.Start, TimelineItem ti => ti.Start,
+            EnhancementRule rule when rule.Trigger is TimeReachedTrigger tr => Math.Max(0, tr.Time),
+            EnhancementRule rule => _enhancement.Regions.FirstOrDefault(x => x != null && x.Id == rule.RegionConstraint)?.Start,
+            _ => null,
+        };
 
         private void ApplyAudioModeToContextMenu(ContextMenu? menu)
         {

@@ -33,9 +33,19 @@ internal sealed class WebKeySignal(Action detach) : IDisposable {
         return new WebKeySignal(() => { live = false; g_signal_handler_disconnect(view, id); g_object_unref(view); GC.KeepAlive(callback); });
     }
 
-    // Only the keys a caller of this signal needs today; anything else stays with the page.
+    // Keys used by Deeper editor preview accelerators; unmapped keys stay with the page.
     internal static (Key, KeyModifiers) FromGdk(uint keyval, uint state) {
-        var key = keyval switch { 0x030 => Key.D0, 0xffb0 => Key.NumPad0, _ => Key.None };   // GDK_KEY_0, GDK_KEY_KP_0
+        var key = keyval switch {
+            0x020 => Key.Space, 0x030 => Key.D0, 0xffb0 => Key.NumPad0,
+            0x05b => Key.OemOpenBrackets, 0x05d => Key.OemCloseBrackets,
+            0x041 or 0x061 => Key.A, 0x043 or 0x063 => Key.C, 0x044 or 0x064 => Key.D,
+            0x045 or 0x065 => Key.E, 0x048 or 0x068 => Key.H, 0x052 or 0x072 => Key.R,
+            0x053 or 0x073 => Key.S, 0x056 or 0x076 => Key.V, 0x058 or 0x078 => Key.X,
+            0x059 or 0x079 => Key.Y, 0x05a or 0x07a => Key.Z,
+            0xff1b => Key.Escape, 0xff50 => Key.Home, 0xff51 => Key.Left,
+            0xff53 => Key.Right, 0xff57 => Key.End, 0xffc8 => Key.F11, 0xffff => Key.Delete,
+            _ => Key.None,
+        };
         var mods = KeyModifiers.None;
         if ((state & 1) != 0) mods |= KeyModifiers.Shift;      // GDK_SHIFT_MASK
         if ((state & 4) != 0) mods |= KeyModifiers.Control;    // GDK_CONTROL_MASK
@@ -44,7 +54,15 @@ internal sealed class WebKeySignal(Action detach) : IDisposable {
     }
 
     internal static (Key, KeyModifiers) FromVirtualKey(uint vk, bool ctrl, bool shift, bool alt) {
-        var key = vk switch { 0x30 => Key.D0, 0x60 => Key.NumPad0, _ => Key.None };           // VK_0, VK_NUMPAD0
+        var key = vk switch {
+            0x1B => Key.Escape, 0x20 => Key.Space, 0x23 => Key.End, 0x24 => Key.Home,
+            0x25 => Key.Left, 0x27 => Key.Right, 0x2E => Key.Delete,
+            0x30 => Key.D0, 0x60 => Key.NumPad0, 0x7A => Key.F11,
+            0x41 => Key.A, 0x43 => Key.C, 0x44 => Key.D, 0x45 => Key.E, 0x48 => Key.H,
+            0x52 => Key.R, 0x53 => Key.S, 0x56 => Key.V, 0x58 => Key.X, 0x59 => Key.Y, 0x5A => Key.Z,
+            0xDB => Key.OemOpenBrackets, 0xDD => Key.OemCloseBrackets,
+            _ => Key.None,
+        };
         var mods = KeyModifiers.None;
         if (shift) mods |= KeyModifiers.Shift;
         if (ctrl) mods |= KeyModifiers.Control;
