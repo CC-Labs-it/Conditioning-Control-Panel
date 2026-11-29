@@ -134,6 +134,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF Launch(ShopPath) (:75-158): windowed, the panel stays where it is (this is browsing).</summary>
+        private bool _justDropCapsHeld;   // a valid caps-request sent before the first navigation completed
+
         private void LoadJustDrop()
         {
             var nextPath = Spec.Query ?? JustDropHandoff.ShopPath;
@@ -150,6 +152,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Web.NavigationCompleted += uri =>
             {
                 if (JustDropHandoff.IsSite(uri)) _ = Web.InvokeScriptAsync(JustDropEscapeScript);
+            };
+            Web.NavigationStarting += () => _justDropCapsHeld = false;
+            Web.NavigationFinished += (url, ok) =>
+            {
+                var held = _justDropCapsHeld;
+                _justDropCapsHeld = false;
+                if (held && ok && !_closing && JustDropHandoff.IsSite(url)) HandleJustDropHostAsk("caps-request", null);
             };
             BuildJustDropChrome();
             WatchJustDropToys();

@@ -30,7 +30,7 @@ public sealed class JustDropHostBridgeTests
 {
     private static readonly Uri LiveShopUrl = new("https://app.cclabs.app/express/play?order=X");
 
-    private static void RunWithJustDropWindow(Action<GameWindow, List<JObject>, HapticService> body, bool hapticsEnabled = true, bool remoteConsent = false, string mediaSource = "local")
+    private static void RunWithJustDropWindow(Action<GameWindow, List<JObject>, HapticService> body, bool hapticsEnabled = true, bool remoteConsent = false, string mediaSource = "local", bool completeNavigation = true)
     {
         AvaloniaTestDispatcher.Run(() =>
         {
@@ -70,7 +70,7 @@ public sealed class JustDropHostBridgeTests
                 Assert.NotNull(win);
                 win!.Posted += json => posted.Add(JObject.Parse(json));
                 // Simulate completed navigation to the live site.
-                win.Web.OnNavigationCompleted(LiveShopUrl);
+                if (completeNavigation) win.Web.OnNavigationCompleted(LiveShopUrl);
 
                 body(win, posted, haptics);
             }
@@ -134,6 +134,24 @@ public sealed class JustDropHostBridgeTests
         Assert.False((bool)caps["payload"]!["haptics"]!);
         Assert.Equal("local", (string?)caps["payload"]!["mediaSource"]);
     }, hapticsEnabled: false, remoteConsent: false, mediaSource: "mixed");
+
+    [Fact]
+    public void CapsRequest_SentDuringFirstNavigation_IsAnsweredOnceItCompletes() => RunWithJustDropWindow((win, posted, _) =>
+    {
+        Assert.Null(win.Web.CurrentUrl);
+        win.Web.RecordAllowedNavigation(LiveShopUrl);
+        win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":2,\"type\":\"caps-request\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(posted, m => (string?)m["type"] == "caps");
+
+        win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":1,\"type\":\"caps-request\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(posted, m => (string?)m["type"] == "caps");
+
+        win.Web.OnNavigationCompleted(LiveShopUrl);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Single(posted, m => (string?)m["type"] == "caps");
+    }, completeNavigation: false);
 
     [Fact]
     public void CapsRequest_RefusesBadEnvelopeAndNonSiteOrigin() => RunWithJustDropWindow((win, posted, _) =>

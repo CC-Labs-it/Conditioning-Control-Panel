@@ -469,6 +469,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 {
                     var early = JObject.Parse(Unwrap(json));
                     if ((string?)early["type"] == "ccp-host-escape") HandleJustDrop(early);
+                    // The shop asks for caps on mount and never posts ready (WPF JustDropHostService.cs:320-322).
+                    else if ((string?)early["type"] == "caps-request" && JustDropBridge.IsPageEnvelope(early)) _justDropCapsHeld = true;
                 }
                 catch (Exception ex) { Log.Debug("[Game] unreadable early message: {E}", ex.Message); }
                 return;
