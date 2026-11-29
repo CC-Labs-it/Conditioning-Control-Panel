@@ -522,11 +522,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _hoverScreen = screen;
             _hoverX = x;
             _hoverY = y;
+            Field.CursorX = x;
+            Field.CursorY = y;
         }
 
         internal static void ClearHover(int screen)
         {
-            if (_hoverScreen == screen) _hoverScreen = -1;
+            if (_hoverScreen != screen) return;
+            _hoverScreen = -1;
+            if (!Field.Held) { Field.CursorX = double.PositiveInfinity; Field.CursorY = double.PositiveInfinity; }
         }
 
         // WPF BubbleService.IsCursorOverLiveChaosBubble: scan all armed lives, even behind a treat.
@@ -543,6 +547,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         private static Func<AmbientBubble, bool>? _chaosCanChannel;
         private static Action<AmbientBubble>? _chaosTeaseTouched;
+        private static Action<AmbientBubble>? _chaosBrittleShattered;
 
         // WPF BubbleService.cs:1640-1664, 1722-1736: expanding player wavefronts.
         private sealed class PlayerRipple
@@ -619,6 +624,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (ChaosSkiaFxOverlay.Enabled)
                     ChaosSkiaFxOverlay.Burst(CenterPx(b), Color.FromRgb(0xFF, 0x3D, 0x5A), 1.4);
                 _chaosTeaseTouched?.Invoke(b);
+                RequestFrame();
+                return;
+            }
+            // WPF BubbleService.cs:4677-4684: deliberate press shatters Brittle even during arm grace or freeze.
+            if (b.Spec?.IsBrittle == true)
+            {
+                if (Field.HoldChaos || b.Popping) return;
+                b.Popping = true;
+                AnchorPop(b);
+                _chaosBrittleShattered?.Invoke(b);
                 RequestFrame();
                 return;
             }
@@ -731,14 +746,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Action<AmbientBubble>? onDefuse = null, Action<AmbientBubble>? onDetonate = null,
             Func<AmbientBubble, bool>? canChannel = null,
             Action<AmbientBubble>? onTeaseTouched = null, Action<AmbientBubble>? onTeaseDenied = null,
-            Action<AmbientBubble>? onTreatExpired = null, Action<AmbientBubble>? onBoundEnraged = null)
+            Action<AmbientBubble>? onTreatExpired = null, Action<AmbientBubble>? onBoundEnraged = null,
+            Action<AmbientBubble>? onBrittleShattered = null)
         {
             _chaosPopped = onPop;
             _chaosBoundEnraged = onBoundEnraged;
             Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
             _chaosCanChannel = canChannel;
             _chaosTeaseTouched = onTeaseTouched;
+            _chaosBrittleShattered = onBrittleShattered;
             Field.ChaosTeaseDenied = onTeaseDenied == null ? null : b => { AnchorPop(b); onTeaseDenied(b); };
+            Field.ChaosBrittleShattered = onBrittleShattered == null ? null : b => { AnchorPop(b); onBrittleShattered(b); RequestFrame(); };
             Field.Held = false;
             Field.ChaosDefused = onDefuse == null ? null : b =>
             {
@@ -773,6 +791,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
             ChaosResidues.Clear();
             _hoverScreen = -1;
+            Field.CursorX = double.PositiveInfinity;
+            Field.CursorY = double.PositiveInfinity;
             foreach (var w in Windows) w.Sync();
             RequestFrame();
         }
@@ -792,11 +812,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             RabbitTrailSteps.Clear();
             ChaosRunHost.ClearBodyBuzzHops();
             _hoverScreen = -1;
+            Field.CursorX = double.PositiveInfinity;
+            Field.CursorY = double.PositiveInfinity;
             _chaosPopped = null;
             _chaosCanChannel = null;
             _chaosTeaseTouched = null;
+            _chaosBrittleShattered = null;
             _chaosBoundEnraged = null;
             Field.ChaosTeaseDenied = null;
+            Field.ChaosBrittleShattered = null;
             Field.ChaosDefused = Field.ChaosDetonated = Field.ChaosTreatExpired = null;
             Field.Held = false;
             PlayerRipples.Clear();

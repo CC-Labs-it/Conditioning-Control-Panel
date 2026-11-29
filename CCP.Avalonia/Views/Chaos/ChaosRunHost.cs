@@ -44,9 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// ponytail: their flare, bolt, bounce-out and 8 s life come with #3986 (Core StepDarter); until then
     /// a darter roams like any RoamBounce bubble until caught or the field clears.</para>
     ///
-    /// <para>ponytail: still NOT here: the Brittle,
-    /// the lucky golden (and its gold/Gold Digger droplets), the heart and the behavioral bubbles
-    /// (Echo/Bound) - SpawnTick spawns treats, plain live variants, the Tease and the Chaperone; every
+    /// <para>ponytail: still NOT here: the Echo behavioral bubble; every
     /// motion other than FloatUp, RainDown and Chaperone roaming, chain reaction, cam-girl tips,
     /// treat lessons, the announcer and the achievement credit; slow-mo,
     /// the perf backoff on the cadence; Gif Rain and bouncing text payloads fire; the
@@ -171,6 +169,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static double _slowMoRemainingSec, _pendulumFireAt;
         private static int _pendulumWave;
         private static bool _pendulumFired, _pendulumSlowActive, _slowMoCueOn;
+        private static int _heartRolledWave;
+        private static double _heartFireAtProgress;
+        private static bool _heartArmedThisWave;
         internal static double SlowMoRemainingSec => _slowMoRemainingSec;
         /// <summary>WPF :1703: x3 pay rides only the pendulum's own swing, and only with Focus Here.</summary>
         internal static double PendulumMultiplier =>
@@ -302,7 +303,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
             _spawnSerial = _ordinarySpawns = _teaseDenied = 0; _teaseStreakBarked = false;   // WPF :466
             _pendulumWave = 0;   // WPF :402: the swing re-rolls its beat for wave 1
-            if (_overlay != null) BubbleOverlay.BeginChaos(_overlay, OnBubblePopped, OnDefused, OnDetonated, CanChannelDefuse, OnTeaseTouched, OnTeaseDenied, OnTreatExpired, OnBoundEnraged);
+            _heartRolledWave = 0; _heartArmedThisWave = false;   // WPF :403: pop-up heart re-rolls too
+            if (_overlay != null) BubbleOverlay.BeginChaos(_overlay, OnBubblePopped, OnDefused, OnDetonated, CanChannelDefuse, OnTeaseTouched, OnTeaseDenied, OnTreatExpired, OnBoundEnraged, OnBrittleShattered);
             RefreshRippleInput();
             _ripplePointer?.Dispose();   // never two grabs if a run restarts without EndField
             _ripplePointer = RipplePointer.Start(OnRippleRightDown);
@@ -404,6 +406,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     ChaosMeta.MarkDiscovered("bubble:prism");
                     BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildPrism(effIntensity, cfg.EffectIntensity,
                         treatOnly: _state.PrismTreatOnly), hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
+                }
+
+                // WPF ChaosModeService.cs:1182-1199: The Brittle rides alongside ordinary spawns from Tempted+, half odds on Gentle.
+                if (ChaosMeta.AtLeast(ChaosRank.Tempted)
+                    && Rng.NextDouble() < ChaosTuning.BRITTLE_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
+                {
+                    if (!ChaosMeta.State.SeenBrittle)
+                    {
+                        ChaosMeta.State.SeenBrittle = true;
+                        ChaosMeta.Save();
+                        ChaosAnnouncerOverlay.Announce(
+                            $"{Loc.Get("chaos_brittle_title")}: {Loc.Get("chaos_brittle_hint")}",
+                            ChaosAnnounceKind.Temptation, artKey: "brittle", subText: Loc.Get("chaos_brittle_hint"));
+                        _state.PushEvent(Loc.Get("chaos_brittle_event"));
+                    }
+                    ChaosMeta.MarkDiscovered("bubble:brittle");
+                    var brittle = ChaosBubbleVariants.BuildBrittle(effIntensity, cfg.EffectIntensity, _state.BubbleScale);
+                    BubbleOverlay.SpawnChaos(brittle, motion: brittle.Motion, hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
                 }
             }
             // WPF :1202-1212: darters roll on their own, independent of the bubble cap.
@@ -530,6 +550,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _state.PushEvent($"{IconMap.Bound} {Loc.Get("chaos_bound_enraged_event")}");
         }
 
+        // WPF ChaosModeService.cs:1367-1390 and BubbleService.cs:5004: glass mine shatters on hover or press;
+        // resistance can absorb the payload, and streak is always spared (never counts as a detonation).
+        internal static void OnBrittleShattered(AmbientBubble b)
+        {
+            var spec = b.Spec;
+            if (_state == null || spec == null || _manualPaused || _lessonCardPaused || _draftPaused) return;
+            Label(b, ChaosBubbleVariants.PopWordFor("brittle"), Color.FromRgb(0xCF, 0xEC, 0xFF));
+            ChaosOverlayWindow.ChaosSfx.PlayGlassShatter();
+            if (_state.Shields >= 1)
+            {
+                _state.Shields -= 1;
+                _state.Heat = Math.Max(0, _state.Heat - 0.2);
+                ChaosOverlayWindow.ChaosSfx.Play(_state.Shields == 0 ? "resist_crumble" : "resist_absorb", 0.6f);
+                _state.PushEvent(Loc.GetF("chaos_brittle_absorbed", spec.Payload.DisplayName));
+            }
+            else
+            {
+                FirePayloadForDetonation(spec);
+                _state.EffectsFired++;
+                double s = spec.Strength / 100.0;
+                Shake(0.25 + s * 0.35, 300);
+                _hud?.FlashShields(false);
+                _state.PushEvent(Loc.GetF("chaos_brittle_shattered", spec.Payload.DisplayName));
+            }
+            Pulse(Color.FromRgb(0xBF, 0xE6, 0xFF), 0.32);
+        }
+
         internal static AmbientBubble SpawnChaperone(double intensity)
         {
             var state = _state!;
@@ -586,6 +633,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 return;
             }
             CountRegenPop();   // WPF ChaosModeService :1768
+            // WPF ChaosModeService.cs:1774-1783: Pop-up Notification heart pays +1 resistance and focus, outside score/combo.
+            if (spec.IsHeart)
+            {
+                _state.Shields += 1;
+                _state.Focus += ChaosTuning.FOCUS_PER_HEART;
+                _state.PushEvent(Loc.Get("chaos_heart_event"));
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_announce_resist"), ChaosAnnounceKind.PowerUp, artKey: "resistance");
+                Pulse(ShieldGainColor, 0.25);
+                ChaosOverlayWindow.ChaosSfx.Play("resist_absorb", 0.55f);
+                return;
+            }
             // WPF ChaosModeService.cs:1786-1820: gold pickups bypass score and combo.
             if (spec.IsGolden || spec.IsDroplet)
             {
@@ -1170,6 +1228,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (_slowMoRemainingSec <= 0) EndSlowMo();
             }
             TickPendulum();
+            TickPopupHeart();
             _hud?.SetCursorOnLive(BubbleOverlay.CursorOnLive);
             // WPF ChaosModeService.cs:984-989: gather only while the run clock advances.
             if (_state.RippleCooldown > 0)
@@ -1742,6 +1801,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _state.PushEvent(Loc.Get("chaos_pendulum_swing"));
         }
 
+        /// <summary>WPF ChaosModeService.cs:2972-2985: once per loop (60%), a heart drifts down at 20-80% progress.</summary>
+        private static void TickPopupHeart()
+        {
+            if (_state == null || !_spawning || !_state.Config.PopupHeartEnabled) return;
+            if (_state.WaveIndex != _heartRolledWave)
+            {
+                _heartRolledWave = _state.WaveIndex;
+                _heartArmedThisWave = Rng.NextDouble() < 0.60;
+                _heartFireAtProgress = 0.20 + Rng.NextDouble() * 0.60;
+            }
+            if (!_heartArmedThisWave || _state.WaveProgress < _heartFireAtProgress) return;
+            _heartArmedThisWave = false;
+            var heart = ChaosBubbleVariants.BuildHeart();
+            BubbleOverlay.SpawnChaos(heart, motion: heart.Motion, hitboxScale: _state.Config.HitboxScale, liveMagnet: _state.MagnetEnabled);
+            PlayChime(0.22f);   // WPF :2984
+        }
+
         /// <summary>WPF ActivateSlowMo (:2414): the chaos field drifts and burns slower, spawns stretch,
         /// payloads linger. A refresh never replays the warp-in cue.</summary>
         internal static void ActivateSlowMo(double durationSec, bool pendulum, string bannerLabel)
@@ -1866,6 +1942,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _lessonCardsAfterDraft = false;
             _pendingLessonCards.Clear();
             _endingSoonFired = false;
+            _heartRolledWave = 0;
+            _heartArmedThisWave = false;
         }
     }
 }
