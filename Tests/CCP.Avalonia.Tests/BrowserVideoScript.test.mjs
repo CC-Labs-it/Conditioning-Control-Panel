@@ -6,7 +6,7 @@ const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""')
 function page(play = () => Promise.resolve(), primary = true, paused = false) {
   let now = 0, nextId = 0;
   const timers = new Map(), messages = [], listeners = new Map();
-  const video = { paused: false, ended: false, currentTime: 0, play, pause() { this.paused = true; } };
+  const video = { paused: false, ended: false, currentTime: 0, src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; } };
   const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener) => listeners.set(type, listener) };
   const schedule = (f, ms, repeat) => {
     const id = ++nextId;
@@ -147,4 +147,17 @@ test('a page loaded under a host pause stays paused until resumed', () => {
   assert.deepEqual(p.messages, []);
   p.controls.resume();
   assert.equal(plays, 1);
+});
+
+test('stop unloads the decoder, stops the watchdog and silences the page', () => {
+  const p = page();
+  assert.equal(p.video.src, 'http://localhost/video.mp4');
+  p.controls.stop();
+  assert.equal(p.video.paused, true);
+  assert.equal(p.video.src, '');
+  assert.equal(p.video.loads, 1);
+  p.video.error = { code: 4 };
+  p.video.onerror();
+  p.advance(60000);
+  assert.deepEqual(p.messages, []);
 });
