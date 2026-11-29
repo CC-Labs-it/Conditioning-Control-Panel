@@ -1402,6 +1402,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }, TimeSpan.FromMilliseconds(ms));
         });
 
+        internal void CloseMessages() { foreach (var w in _messages.ToList()) { try { w.Close(); } catch { } } _messages.Clear(); }
+
         // Tests supply an owner without replacing the headless application's lifetime.
         internal static Func<Window?> NoVideosOwner = () =>
             (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
