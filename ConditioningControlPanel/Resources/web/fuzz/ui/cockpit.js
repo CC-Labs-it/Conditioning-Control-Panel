@@ -265,7 +265,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (s.ckTagEl) s.ckTagEl.hidden = true;
     r.style.height = '';
     const natW = s.defaultW || 220;
-    const selfFit = s.phone?.aspect > 0;
+    // only a toy that fits itself (ui/unlocks/phone-toy.js phoneFit marks its root) goes without the dock's zoom; a
+    // described object drawn in fixed pixels (A Window, theme panels) is zoomed whole like one with no descriptor
+    const selfFit = s.phone?.aspect > 0 && s.root.hasAttribute('data-phone-fit');
     let natH;
     if (selfFit) {
       // the toy fits itself inside the width the dock gives its root: no dock zoom, no desktop width on the body
@@ -546,6 +548,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
         if (stateOf(s) === 'small' || now() - (s.ckGrewAt || -1e9) < 450) { ev.preventDefault(); ev.stopPropagation(); }
       }, true);
       s.root.addEventListener('fz-phone-grow', () => { if (stateOf(s) === 'small') grow(s); });
+      s.root.addEventListener('fz-phone-fit', () => { if (s.ck && !s.ck.docked) paint(s); });
       if (saved && typeof saved === 'object') {
         if (s.ck.docked) { paint(s); return; }
         const clash = s.ck.home && onScreen().some((i) => i.id !== idOf(s) && i.slot === s.ck.home);

@@ -20,6 +20,7 @@
 export const PHONE_KINDS = Object.freeze(['alive', 'timed', 'skill', 'passive']);
 export const PHONE_STATES = Object.freeze(['prop', 'tag', 'open', 'small', 'grown']);
 export const GROW_EVENT = 'fz-phone-grow';
+export const FIT_EVENT = 'fz-phone-fit';   // phoneFit marks the root data-phone-fit and says so once
 
 const clamp01 = (n) => (Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0);
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
@@ -101,6 +102,13 @@ export const fitZoom = (width, naturalW) => (width > 0 && naturalW > 0 ? Math.ro
 export function phoneFit(ctx, body, inner, naturalW, { setWidth = true } = {}) {
   const win = inner?.ownerDocument?.defaultView;
   if (!win) return { refit() {} };
+  // tell the dock this toy fits itself (data-phone-fit on its root): only such a toy is laid out by width alone; any
+  // other object keeps the dock's own zoom, so a toy drawn in fixed pixels never spills out of its slot
+  const root = rootOf(body);
+  if (root?.dataset && !('phoneFit' in root.dataset)) {
+    root.dataset.phoneFit = '';
+    if (win.CustomEvent) root.dispatchEvent(new win.CustomEvent(FIT_EVENT, { bubbles: true, detail: { root } }));
+  }
   const refit = () => {
     const on = !!phoneStateOf(body) && inner.ownerDocument.body?.classList.contains('phone-cockpit');
     if (!on) {
