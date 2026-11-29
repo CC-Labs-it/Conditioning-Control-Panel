@@ -94,6 +94,13 @@ const EXPO_CUT = new Set(SMALL_CUT.expo);
 export const expoHole = (ed = editionState()) => ed?.edition === 'full' && ed.platform !== 'desktop' && ed.expo?.state !== 'ready';
 const cutHere = (id, ed) => (ed.edition === 'small' ? CUT.has(id) : EXPO_CUT.has(id) && expoHole(ed));
 
+/* LOCKED TILES ON THE GUIDE MAP (owner 2026-11-29, "Locked tiles, no names"): in small a cut row stands on the map where
+ * the full game has it, as a locked tile with no name, icon, words or price. Never the rows that are a desktop thing by
+ * nature (SMALL_CUT.desktop: a lie on a phone) or the Llama Expo's two (SMALL_CUT.expo: a tease), which stay gone. */
+const NEVER_LOCKED = new Set([...SMALL_CUT.desktop, ...SMALL_CUT.expo]);
+/** True when the Guide map shows this row as a locked tile here: small, cut, and not a desktop or Expo row. */
+export const lockedOnMap = (id, ed = editionState()) => ed?.edition === 'small' && CUT.has(id) && !NEVER_LOCKED.has(id);
+
 /** True when this row is never offered here. A save that owns one keeps it, asleep (CONTRACT.md 6.4). */
 export const isCut = (id, ed = editionState()) => cutHere(id, ed);
 /** A list of row ids without the ones cut here (fold riders, any-lists, shop shelves). */

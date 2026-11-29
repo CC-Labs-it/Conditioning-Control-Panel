@@ -43,13 +43,15 @@ export function fitWrite({ cur, k, log = [], t = 0, max = FIT_MAX, eps = FIT_EPS
   return { write: true, k, log: [...recent, t] };
 }
 
-/** Words a player reads. DRAFTS (2026-11-29), not approved: change them here and only here. */
+/** Words a player reads, changed here and only here. APPROVED by the owner on 2026-11-29 in the question dialog and FROZEN:
+ *  show the old words against the new and ask before any change ("Back to size" replaced the draft "Shrink it back").
+ *  The one exception is tidyTitle, the Tidy button's title text, which was not in front of him: still a DRAFT. */
 export const COCKPIT_COPY = Object.freeze({
-  tidy: 'Tidy', tidyTitle: 'Put everything back in its place',
+  tidy: 'Tidy', tidyTitle: 'Put everything back in its place',   // tidyTitle: DRAFT, not approved
   shop: 'Shop',
   headsUp: 'Heads Up', headsUpLine: 'It comes to you when it is ready.',
   auto: 'Opens by itself', manual: 'I open it', when: 'When it is ready',
-  fold: 'Fold it back', shrink: 'Shrink it back',
+  fold: 'Fold it back', shrink: 'Back to size',
 });
 export const COCKPIT_PREFS = Object.freeze({ headsUp: true, mode: 'auto' });
 /** Reads the saved preferences: anything odd falls back to the defaults. */
