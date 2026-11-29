@@ -7,9 +7,11 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Services.Haptics;
 using ConditioningControlPanel.Services.JustDrop;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -150,6 +152,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (JustDropHandoff.IsSite(uri)) _ = Web.InvokeScriptAsync(JustDropEscapeScript);
             };
             BuildJustDropChrome();
+            WatchJustDropToys();
             Web.Navigate(PageUrl);
             Log.Information("[Game] justdrop: launched (shop)");   // never the url: it names the account
         }
@@ -285,16 +288,95 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
-        /// <summary>WPF OnPageMessage (:227): the raw envelope to Core, so the source/version checks stay in one place.</summary>
+        private EventHandler<bool>? _justDropToyWatch;
+
+        /// <summary><c>haptics-changed</c> while the window is up; a toy that leaves also stops ours
+        /// (WPF JustDropHostService.WatchToys, commits 58c5f96b0b / 580f972720).</summary>
+        private void WatchJustDropToys()
+        {
+            var haptics = CoreHaptics.Service;
+            if (haptics == null || _justDropToyWatch != null) return;
+            _justDropToyWatch = (_, connected) =>
+            {
+                if (!connected) JustDropHapticDirector.Stop();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_closing) return;
+                    Post(JustDropBridge.Envelope("haptics-changed",
+                        new { haptics = connected && JustDropHapticDirector.Ready }));
+                });
+            };
+            haptics.ConnectionChanged += _justDropToyWatch;
+        }
+
+        private void StopJustDropHaptics()
+        {
+            JustDropHapticDirector.Stop();
+            try
+            {
+                if (_justDropToyWatch != null && CoreHaptics.Service != null)
+                    CoreHaptics.Service.ConnectionChanged -= _justDropToyWatch;
+            }
+            catch { }
+            _justDropToyWatch = null;
+        }
+
+        /// <summary>WPF OnPageMessage: caps-request, haptic and assets-request are taken only from the live site
+        /// in the v1 justdrop envelope; session-exit/complete stop haptics; everything else goes to Core JustDropService.</summary>
         private void HandleJustDrop(JObject o)
         {
-            if ((string?)o["type"] == "ccp-host-escape")
+            var type = (string?)o["type"];
+            if (type == "ccp-host-escape")
             {
                 SetJustDropFullscreen(false);
                 return;
             }
-            try { JustDropService.HandleWebMessage(o.ToString(Formatting.None)); }
+            try
+            {
+                switch (type)
+                {
+                    case "caps-request":
+                    case "haptic":
+                    case "assets-request":
+                        if (!JustDropBridge.IsSiteSource(Web.CurrentUrl?.AbsoluteUri) || !JustDropBridge.IsPageEnvelope(o))
+                        {
+                            Log.Debug("[Game] justdrop: '{Type}' refused (not the site's envelope)", type);
+                            return;
+                        }
+                        HandleJustDropHostAsk(type, o["payload"] as JObject);
+                        return;
+                    case "session-exit":
+                    case "session-complete":
+                        JustDropHapticDirector.Stop();
+                        break;
+                }
+                JustDropService.HandleWebMessage(o.ToString(Formatting.None));
+            }
             catch (Exception ex) { Log.Warning(ex, "[Game] justdrop: message handling failed"); }
+        }
+
+        private void HandleJustDropHostAsk(string type, JObject? payload)
+        {
+            if (_closing) return;
+            switch (type)
+            {
+                case "haptic":
+                    if (JustDropBridge.ParseHaptic(payload) is { } h) JustDropHapticDirector.OnHaptic(h);
+                    break;
+                case "caps-request":
+                    var s = CoreSettings.Service?.Current;
+                    // shortcut: local asset counts come from JustDropAssetHost in s19-justdrop-host-b; report 0/0 until then.
+                    Post(JustDropBridge.Caps(JustDropHapticDirector.Ready, CoreHaptics.Service?.IsConnected == true,
+                        images: 0, videos: 0,
+                        JustDropBridge.EffectiveMediaSource(s?.MediaSource, s?.HasRemoteMediaConsent ?? false)));
+                    break;
+                case "assets-request":
+                    if (JustDropBridge.ParseAssets(payload) is not { } ask) return;
+                    // shortcut: asset serving lands in s19-justdrop-host-b; answer with an empty list so the page never hangs.
+                    var kind = ask.Video ? "video" : "image";
+                    Post(JustDropBridge.Envelope("assets", new { kind, items = Array.Empty<object>() }));
+                    break;
+            }
         }
     }
 }
