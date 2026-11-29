@@ -177,16 +177,24 @@ public sealed class LeashHolderFxTests
             Assert.Equal(0, sheet.Opacity, 3); Assert.Equal(10, move.Y, 3);
             Assert.Single(BeatLoop.Running, l => ReferenceEquals(l.Owner, sheet));
             Step(time, 110); Assert.InRange(sheet.Opacity, 0.1, 0.99); Assert.InRange(move.Y, 0.1, 9.9);
-            Step(time, 150); Assert.Equal(1, sheet.Opacity, 3); Assert.Equal(0, move.Y, 3);
+            Step(time, 150); Assert.Equal(1, sheet.Opacity, 3); Assert.Equal(0, move.Y, 3); Assert.Null(sheet.RenderTransform);
             Assert.DoesNotContain(BeatLoop.Running, l => ReferenceEquals(l.Owner, sheet));
             card.Update(held);
             var rebuilt = Find<Control>(card, "leash-sheet:assign");
             Assert.Equal(1, rebuilt.Opacity, 3);
             Assert.DoesNotContain(BeatLoop.Running, l => ReferenceEquals(l.Owner, rebuilt));
+            // Detaching mid-stagger settles opacity and clears RenderTransform so reattaching never leaves a hidden/offset sheet.
+            Click(card, "leash-btn:punish");
+            var mid = Find<Control>(card, "leash-sheet:punish");
+            Step(time, 50); Assert.True(mid.Opacity < 1);
+            window.Content = null; Dispatcher.UIThread.RunJobs();
+            window.Content = card; Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, mid.Opacity, 3); Assert.Null(mid.RenderTransform);
+            Assert.DoesNotContain(BeatLoop.Running, l => ReferenceEquals(l.Owner, mid));
             s.GentleVisuals = true; Click(card, "leash-btn:reward");
             var gentleSheet = Find<Control>(card, "leash-sheet:reward");
             Step(time, 220); Assert.True(gentleSheet.Opacity < 1);
-            Step(time, 80); Assert.Equal(1, gentleSheet.Opacity, 3);
+            Step(time, 80); Assert.Equal(1, gentleSheet.Opacity, 3); Assert.Null(gentleSheet.RenderTransform);
             Assert.DoesNotContain(BeatLoop.Running, l => ReferenceEquals(l.Owner, gentleSheet));
             (s.MotionLevel, s.GentleVisuals) = (MotionLevel.Off, false);
             Click(card, "leash-btn:punish");
@@ -216,7 +224,7 @@ public sealed class LeashHolderFxTests
             Assert.Equal(8, sparks.Count);
             Assert.All(sparks, d => Assert.True(ReferenceEquals(d.Fill, FriendsDrawer.Red) || ReferenceEquals(d.Fill, FriendsDrawer.Gold)));
             Step(time, 100); Assert.Equal(1.18, scale.ScaleX, 3); Assert.Equal(1.18, scale.ScaleY, 3);
-            Step(time, 260); Assert.Equal(1, scale.ScaleX, 3);
+            Step(time, 260); Assert.Equal(1, scale.ScaleX, 3); Assert.False(ReferenceEquals(chip.RenderTransform, scale));
             Assert.DoesNotContain(BeatLoop.Running, l => ReferenceEquals(l.Owner, chip));
             svc.Hold.SetResult(new LeashSendResult(LeashSendStatus.Sent)); svc.Hold = null; Dispatcher.UIThread.RunJobs();
             Assert.NotEmpty(fx.Children);
@@ -251,7 +259,7 @@ public sealed class LeashHolderFxTests
             window.Content = null; Dispatcher.UIThread.RunJobs();
             Assert.Empty(fx.Children);
             Assert.DoesNotContain(BeatLoop.Running, l => ReferenceEquals(l.Owner, fx) || ReferenceEquals(l.Owner, sticker));
-            svc.Hold.SetResult(new LeashSendResult(LeashSendStatus.Sent));
+            svc.Hold.SetResult(new LeashSendResult(LeashSendStatus.Sent)); Dispatcher.UIThread.RunJobs();
         }
         finally { window.Close(); }
     });

@@ -483,7 +483,7 @@ public sealed class LeashHolderCard : Border
             : result.Status == LeashSendStatus.Dnd && result.DndUntil is { } until
                 ? Loc.GetF("leash_res_dnd_until", _held.Who.Name, R.DndUntilText(until)) : Loc.Get(R.ResultKey(result.Status));
         _resultTimer.Stop();
-        _resultTimer.Start();
+        if (Attached) _resultTimer.Start();
         Render();
     }
 
@@ -511,15 +511,21 @@ public sealed class LeashHolderCard : Border
         var move = new TranslateTransform(0, 10);
         (sheet.RenderTransform, sheet.Opacity) = (move, 0);
         double fadeMs = GentleVisuals.RiseMs(220, CoreSettings.Current.GentleVisuals), riseMs = 260, endMs = Math.Max(fadeMs, riseMs);
-        void Settle() { sheet.Opacity = 1; move.Y = 0; StopStagger(); }
         (_stagger = new BeatLoop(sheet, s =>
         {
             double ms = s * 1000, fp = Math.Clamp(ms / fadeMs, 0, 1), rp = Math.Clamp(ms / riseMs, 0, 1);
             sheet.Opacity = 1 - (1 - fp) * (1 - fp); move.Y = 10 * (1 - rp) * (1 - rp);
-            if (ms >= endMs) Settle();
-        }) { OnParked = Settle }).Start();
+            if (ms >= endMs) StopStagger();
+        }) { OnParked = StopStagger }).Start();
     }
-    private void StopStagger() { _stagger?.Stop(); _stagger = null; }
+    private void StopStagger()
+    {
+        _stagger?.Stop(); _stagger = null;
+        if (_sheetPanel == null) return;
+        _sheetPanel.Opacity = 1;
+        if (_sheetPanel.RenderTransform is TranslateTransform m) m.Y = 0;
+        _sheetPanel.ClearValue(RenderTransformProperty);
+    }
 
     private void StartPop(Control chip)
     {
@@ -542,7 +548,11 @@ public sealed class LeashHolderCard : Border
     {
         _pop?.Stop(); _pop = null;
         if (_popScale != null) { _popScale.ScaleX = _popScale.ScaleY = 1; _popScale = null; }
-        if (_popChip != null) { _popChip.ClearValue(TransitionsProperty); _popChip = null; }
+        if (_popChip != null)
+        {
+            _popChip.ClearValue(RenderTransformProperty); _popChip.ClearValue(RenderTransformOriginProperty);
+            _popChip.ClearValue(TransitionsProperty); _popChip = null;
+        }
     }
 
     private void EmitSparks(Control from, int baseCount, IBrush first, IBrush second)
