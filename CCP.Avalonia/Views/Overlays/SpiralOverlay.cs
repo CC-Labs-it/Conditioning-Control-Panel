@@ -707,6 +707,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     internal sealed class SpiralOverlayWindow : Window
     {
         private readonly Panel _layers;
+        private readonly List<IDisposable> _tileBindings = new();
+        private Rect[] _tileRects = Array.Empty<Rect>();
         private WhirlpoolCanvas? _pool;
         private PixelRect _px;
         private double _scale = 1;
@@ -760,6 +762,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// centred full-window image.</summary>
         internal void LayoutTiles(IReadOnlyList<Rect> tiles)
         {
+            if (tiles.SequenceEqual(_tileRects)) return; // WPF ChaosFlashOverlay.cs:331
+            _tileRects = tiles.ToArray();
+            foreach (var b in _tileBindings) b.Dispose();
+            _tileBindings.Clear();
             foreach (var extra in _layers.Children.OfType<Image>().Where(i => i != Spiral).ToList()) _layers.Children.Remove(extra);
             if (tiles.Count <= 1)
             {
@@ -775,7 +781,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (i > 0)
                 {
                     img = new Image { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
-                    img.Bind(Image.SourceProperty, Spiral.GetObservable(Image.SourceProperty));
+                    _tileBindings.Add(img.Bind(Image.SourceProperty, Spiral.GetObservable(Image.SourceProperty)));
                     _layers.Children.Insert(i, img);
                 }
                 img.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
