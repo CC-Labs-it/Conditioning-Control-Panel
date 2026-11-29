@@ -360,13 +360,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>One flash on screen plus what WPF SpawnFlashWindow pays for it: the lucky roll
         /// before the show (FlashService.cs:1851) and its glow (1881-1967).</summary>
         internal static bool Show(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
-            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion = null, bool notify = true, BurstLifetime? timing = null, bool suppressHaptic = false, bool preview = false)
+            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion = null, bool notify = true, BurstLifetime? timing = null, bool suppressHaptic = false)
         {
-            return ShowOwned(bmp, rect, path, screen, alpha, fade, lifetime, clickable, ambient, hydraGeneration, inheritMotion, notify, timing, null, suppressHaptic, preview);
+            return ShowOwned(bmp, rect, path, screen, alpha, fade, lifetime, clickable, ambient, hydraGeneration, inheritMotion, notify, timing, null, suppressHaptic);
         }
 
         private static bool ShowOwned(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
-            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic, bool preview = false)
+            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic)
         {
             var s = CoreSettings.Current;
             if (OnScreen >= Cap(s, ambient)) { Drop(bmp); return false; }
@@ -374,7 +374,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (multiplier > 1) LuckyProc(App.Mods?.GetLuckyFlashLabel() ?? ConditioningControlPanel.Localization.Loc.Get("skill_lucky_flash"), multiplier);
             var isClickable = MouseClickable(s, clickable);
             // WPF FlashService.cs:1878-1890: about 1 in 10 clickable flashes turns red when ChasterFlashDodge is on and Natasha can be booked.
-            var natasha = hydraGeneration == 0 && !preview
+            var natasha = hydraGeneration == 0
                 && NatashasFavourite.FlashMayRoll(s.ChasterFlashDodge, isClickable, IdleSeconds())
                 && ChasterHead.Service?.CanBook(NatashasFavourite.EventId) == true
                 && NatashasFavourite.Roll(Rng);

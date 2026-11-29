@@ -110,12 +110,12 @@ public sealed class FlashNatashaTests
         });
 
     private static Screen? _screen;
-    private static FlashOverlayWindow ShowOne(TimeSpan? lifetime = null, bool clickable = true, int hydra = 0, bool preview = false)
+    private static FlashOverlayWindow ShowOne(TimeSpan? lifetime = null, bool clickable = true, int hydra = 0)
     {
         if (_screen is null) { var p = new Window(); _screen = p.Screens.All[0]; p.Close(); }
         var pic = new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
         Assert.True(FlashOverlay.Show(pic, new PixelRect(100, 100, 400, 300), "a.png", _screen, 1, TimeSpan.Zero,
-            lifetime ?? TimeSpan.FromSeconds(2), clickable, ambient: false, hydra, preview: preview));
+            lifetime ?? TimeSpan.FromSeconds(2), clickable, ambient: false, hydra));
         return FlashOverlay.Active[^1].Window;
     }
 
@@ -194,7 +194,6 @@ public sealed class FlashNatashaTests
         s.FlashSolidMode = true; Assert.False(ShowOne(clickable: true).IsNatasha); FlashOverlay.CloseAll(false); s.FlashSolidMode = false;
         FlashOverlay.IdleSeconds = () => NatashasFavourite.DodgeIdleSec; Assert.False(ShowOne().IsNatasha); FlashOverlay.CloseAll(false); FlashOverlay.IdleSeconds = () => 0;
         Assert.False(ShowOne(hydra: 1).IsNatasha); FlashOverlay.CloseAll(false);
-        Assert.False(ShowOne(preview: true).IsNatasha); FlashOverlay.CloseAll(false);
         FlashOverlay.DeckOn = () => true;
         var red = ShowOne();
         Assert.True(red.IsNatasha);
