@@ -14,6 +14,7 @@
  * present. A breadcrumb in localStorage says which run was live, so a tab iOS kills still reports on the next load. */
 
 import { ROUTES, RUNS, ROBOT_TAPS_PER_S, SETTLE_MID_MS, SETTLE_LATE_MS, PICS_MAX_AGE_MS } from './presets.js';
+import { crumbText, pushTrail, diedLines, probeLine } from './crumbs.js';
 
 const RESULTS_KEY = 'tcbench.results.v1';
 const CRUMB_KEY = 'tcbench.live.v1';
@@ -239,7 +240,10 @@ async function seedSave() {
 let live = null;
 function crumb(phase, extra = {}) {
   if (!live) return;
-  store.set(CRUMB_KEY, { id: live.def.id, label: live.def.label, route: live.route, startedAt: live.startedAt, beatAt: Date.now(), phase, measureFrom: live.measureWall || 0, ...extra });
+  // the 2 s heartbeat carries the trail and the per-10 s fps too, so a death right after a beat still reports them
+  if (extra.trail) live.trail = extra.trail;
+  if (extra.soak) live.soak = extra.soak;
+  store.set(CRUMB_KEY, { id: live.def.id, label: live.def.label, route: live.route, startedAt: live.startedAt, beatAt: Date.now(), phase, measureFrom: live.measureWall || 0, ...extra, trail: live.trail || [], soak: live.soak || [] });
 }
 
 async function runOne(def) {
@@ -305,11 +309,20 @@ async function runOne(def) {
     const soak = [];
     const snaps = [];
     let next = 10;
+    /* the breadcrumb trail: the game copy's probe read once a second and kept in the crumb, so a dead tab still tells
+       the next load what its last seconds looked like (crumbs.js) */
+    let trail = [];
+    const probes = [];
+    gw.__tcProbe?.sample?.();   // starts a clean second
     ticker = setInterval(() => {
       try {
         const now = gw.performance.now(), el = (now - from) / 1000;
         const last = p.times.filter((x) => x > now - 1000).length;
         status(`measuring ${Math.min(seconds, Math.floor(el))}/${seconds} s · ${last} fps`);
+        const s = gw.__tcProbe?.sample?.() || null;
+        if (s) probes.push(s);
+        trail = pushTrail(trail, crumbText(s, Math.floor(el)));
+        crumb('measure', { soak, trail });
       } catch { /* gone */ }
     }, 1000);
     while (!live.stopped) {
@@ -319,7 +332,7 @@ async function runOne(def) {
         const st = frameStats(p.times, a, b);
         soak.push(st.avg);
         if (def.soak || snaps.length < 6) snaps.push(snapshot(gw));
-        crumb('measure', { soak });
+        crumb('measure', { soak, trail });
         next += 10;
       }
       if (el >= seconds) break;
@@ -335,6 +348,7 @@ async function runOne(def) {
     result.peak = { dom: Math.max(result.snap.dom, ...snaps.map((s) => s.dom)), animsRunning: Math.max(result.snap.animsRunning, ...snaps.map((s) => s.animsRunning)) };
     if (def.soak || soak.length > 1) result.per10 = soak;
     result.host = { feeds: host.feeds, niches: host.niches, frames: host.frames };
+    result.probe = probeLine(probes);
   } catch (e) {
     result.error = String(e?.message || e);
   } finally {
@@ -377,7 +391,7 @@ function addResult(r) { const all = results(); all.unshift(r); store.set(RESULTS
 
 function line(r) {
   const head = `#${r.id} ${r.edition} ${r.route} ${r.at?.slice(0, 16).replace('T', ' ')} LPM:${r.lpm || '?'}`;
-  if (r.died) return `${head} | TAB DIED in ${r.phase || '?'} after ${r.diedAfter} s` + (r.per10?.length ? ` | fps/10s ${r.per10.join(' ')}` : '');
+  if (r.died) return [`${head} | TAB DIED in ${r.phase || '?'} after ${r.diedAfter} s` + (r.per10?.length ? ` | fps/10s ${r.per10.join(' ')}` : ''), ...diedLines(r.trail)].join('\n');
   if (r.error && !r.fps) return `${head} | ERROR ${r.error}`;
   const f = r.fps || {}, s = r.snap || {}, pf = r.perf || {}, h = pf.heat || {};
   const heat = h && Object.values(h).some((v) => v) ? Object.entries(h).filter(([, v]) => v).map(([k, v]) => k + v).join(',') : 'off';
@@ -389,6 +403,7 @@ function line(r) {
     ` LITE ${+!!pf.lite} CAPS ${+!!pf.caps} TABLET ${+!!pf.tablet} phoneCaps ${+!!pf.phoneCaps} shell ${+!!pf.shell} ed ${pf.edition} | heat ${heat} | boot ${Math.round((r.bootMs || 0) / 100) / 10}s`,
   ];
   if (r.per10?.length > 1) parts.push(` fps/10s ${r.per10.join(' ')}`);
+  if (r.probe) parts.push(r.probe);
   if (r.error) parts.push(` error ${r.error}`);
   return parts.join('\n');
 }
@@ -463,7 +478,7 @@ async function boot() {
   const c = store.get(CRUMB_KEY, null);
   if (c && c.id) {
     addResult({ id: c.id, label: c.label, route: c.route, edition: RUNS.find((r) => r.id === c.id)?.edition || '?', at: new Date(c.startedAt).toISOString(), died: true, phase: c.phase,
-      diedAfter: Math.round(((c.beatAt || c.startedAt) - (c.phase === 'measure' && c.measureFrom ? c.measureFrom : c.startedAt)) / 1000), per10: c.soak || [], env: envFacts() });
+      diedAfter: Math.round(((c.beatAt || c.startedAt) - (c.phase === 'measure' && c.measureFrom ? c.measureFrom : c.startedAt)) / 1000), per10: c.soak || [], trail: c.trail || [], env: envFacts() });
     store.del(CRUMB_KEY);
   }
   try { config = await loadJson('bench.json'); } catch { config = null; }
