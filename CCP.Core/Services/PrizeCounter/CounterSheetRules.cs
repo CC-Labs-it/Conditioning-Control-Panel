@@ -1,8 +1,17 @@
 using System;
-using System.Windows;
 using ConditioningControlPanel.Models;
 
 namespace ConditioningControlPanel.Services.PrizeCounter;
+
+internal readonly record struct SheetSize(double Width, double Height);
+
+internal readonly record struct SheetRect(double Left, double Top, double Width, double Height)
+{
+    public double Right => Left + Width;
+    public double Bottom => Top + Height;
+    public bool IsEmpty => Width < 0 || Height < 0;
+    public static SheetRect Empty => new(double.PositiveInfinity, double.PositiveInfinity, double.NegativeInfinity, double.NegativeInfinity);
+}
 
 /// <summary>
 /// The 2D counter SHEET (owner 2026-11-17): a wallet door slides the counter down INSIDE its own window,
@@ -12,6 +21,9 @@ namespace ConditioningControlPanel.Services.PrizeCounter;
 /// </summary>
 internal static class CounterSheetRules
 {
+    /// <summary>The reason a sheet gives when its page died (the counter closes as failed).</summary>
+    public const string WhyFailed = "failed";
+
     /// <summary>The sheet page; the game doors keep <see cref="PrizeCounterHostService.StartUrl"/>.</summary>
     public const string SheetUrl = "https://ccp.game/prizecounter/sheet.html";
 
@@ -54,8 +66,8 @@ internal static class CounterSheetRules
     /// or when a sheet cannot open), the sheet under a wallet bar, or the sheet inside the game window.</summary>
     public enum Surface { None, Window, DoorSheet, GameSheet }
 
-    /// <summary>A door named in <see cref="PrizeCounterHostService.GameDoors"/>.</summary>
-    public static bool IsGameDoor(string? from) => from != null && Array.IndexOf(PrizeCounterHostService.GameDoors, from) >= 0;
+    /// <summary>A door named in <see cref="PrizeCounterRules.GameDoors"/>.</summary>
+    public static bool IsGameDoor(string? from) => from != null && Array.IndexOf(PrizeCounterRules.GameDoors, from) >= 0;
 
     /// <summary>The surface a door asks for. Every game door gets the sheet over its own game, paused
     /// under it or not; <paramref name="force3D"/> (DEBUG <c>CCP_COUNTER_3D=1</c>) gives it the old window back.</summary>
@@ -80,7 +92,7 @@ internal static class CounterSheetRules
     /// <summary>Why a sheet that asks to go closes the counter, as the game under it hears it: a dead
     /// page is <c>failed</c>; the scrim, the door hiding or closing and no room are a plain back.</summary>
     public static string SheetCloseReason(string? why)
-        => why == Controls.CounterSheetView.WhyFailed ? PrizeCounterHostService.CloseFailed : PrizeCounterHostService.CloseBack;
+        => why == WhyFailed ? PrizeCounterRules.CloseFailed : PrizeCounterRules.CloseBack;
 
     /// <summary>The strip over a game window's top edge the sheet hangs from (DIPs), dimmed with the scrim.</summary>
     public const double GameTopDip = 28;
@@ -103,7 +115,7 @@ internal static class CounterSheetRules
     /// <paramref name="sideInset"/> short of its right edge. Null when that leaves less than the minimum or
     /// the measures make no sense: the caller opens the counter window instead.
     /// </summary>
-    public static Rect? Frame(Size client, Rect bar, double sideInset, double bottomInset, double minWidth, double minHeight)
+    public static SheetRect? Frame(SheetSize client, SheetRect bar, double sideInset, double bottomInset, double minWidth, double minHeight)
     {
         if (!double.IsFinite(client.Width) || !double.IsFinite(client.Height) || client.Width <= 0 || client.Height <= 0) return null;
         if (bar.IsEmpty || !double.IsFinite(bar.Left) || !double.IsFinite(bar.Bottom)) return null;
@@ -112,7 +124,7 @@ internal static class CounterSheetRules
         double top = Math.Max(0, bar.Bottom);
         double bottom = client.Height - Math.Max(0, bottomInset);
         if (right - left < minWidth || bottom - top < minHeight) return null;
-        return new Rect(left, top, right - left, bottom - top);
+        return new SheetRect(left, top, right - left, bottom - top);
     }
 
     public enum Press { Open, Close }
