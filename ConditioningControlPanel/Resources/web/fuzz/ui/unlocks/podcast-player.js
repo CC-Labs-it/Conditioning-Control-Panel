@@ -265,6 +265,7 @@ body.phone-cockpit .dk[data-phone-state] .pc-tape span{display:-webkit-box;-webk
 body.phone-cockpit .dk[data-phone-state] .pc-tape span+span{display:none}
 body.phone-cockpit .dk[data-phone-state] .pc-tape i{display:block}
 body.phone-cockpit .dk[data-phone-state] .pc-pill .pc-play{position:relative;width:2.3em;height:2.3em}
+body.phone-cockpit .dk[data-phone-state=big] .pc-pill{font-size:clamp(17px,6.5cqw,24px)}
 `;
 
 const PLAYER_CSS = `
