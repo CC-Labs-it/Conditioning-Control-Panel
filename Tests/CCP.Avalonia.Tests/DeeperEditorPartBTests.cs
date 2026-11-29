@@ -134,12 +134,17 @@ public sealed class DeeperEditorPartBTests
         Assert.Equal((Key.D, KeyModifiers.Control), WebKeySignal.FromVirtualKey(0x44, true, false, false)); Assert.Equal((Key.End, KeyModifiers.None), WebKeySignal.FromVirtualKey(0x23, false, false, false));
         Assert.Equal(Key.None, WebKeySignal.FromVirtualKey(0x31, true, false, false).Item1);
         SetField(editor, "_totalSeconds", 60d); SetField(editor, "_currentSeconds", 10d); var wants = editor.BrowserPreview.NativeKeyFilter!;
-        Assert.True(wants(Key.Space, KeyModifiers.None) && wants(Key.R, KeyModifiers.None) && wants(Key.D, KeyModifiers.Control) && wants(Key.Right, KeyModifiers.Shift));
+        Assert.True(wants(Key.Home, KeyModifiers.None) && wants(Key.Escape, KeyModifiers.None) && wants(Key.D, KeyModifiers.Control) && wants(Key.Right, KeyModifiers.Shift));
         Assert.False(wants(Key.D0, KeyModifiers.None) || wants(Key.D1, KeyModifiers.Control));
+        // WPF only sees WebView2 accelerator keys: typing keys, and Ctrl+C/X with nothing selected, stay with the page.
+        Assert.False(wants(Key.R, KeyModifiers.None) || wants(Key.H, KeyModifiers.None) || wants(Key.Space, KeyModifiers.None) || wants(Key.OemOpenBrackets, KeyModifiers.None));
+        Assert.False(wants(Key.C, KeyModifiers.Control) || wants(Key.X, KeyModifiers.Control));
+        editor.BrowserPreview.OnWebMessage("ccp_editor_key:R:0:0"); Assert.Empty(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.R, KeyModifiers.None); Assert.Single(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.D, KeyModifiers.Control); Assert.Equal(2, Model(editor).Regions.Count);
         editor.BrowserPreview.OnNativeKeyDown(Key.Z, KeyModifiers.Control); Assert.Single(Model(editor).Regions);
-        editor.BrowserPreview.OnNativeKeyDown(Key.A, KeyModifiers.Control); editor.BrowserPreview.OnNativeKeyDown(Key.Delete, KeyModifiers.None); Assert.Empty(Model(editor).Regions);
+        editor.BrowserPreview.OnNativeKeyDown(Key.A, KeyModifiers.Control); Assert.True(wants(Key.C, KeyModifiers.Control) && wants(Key.X, KeyModifiers.Control));
+        editor.BrowserPreview.OnNativeKeyDown(Key.Delete, KeyModifiers.None); Assert.Empty(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.End, KeyModifiers.None); Assert.Equal(60d, (double)Field(editor, "_currentSeconds")!, 6);
         editor.BrowserPreview.OnWebMessage("ccp_editor_key:Home:0:0"); Assert.Equal(0d, (double)Field(editor, "_currentSeconds")!, 6);
         editor.BrowserPreview.OnWebMessage("ccp_editor_key:End:1:0"); Assert.Equal(0d, (double)Field(editor, "_currentSeconds")!, 6);
