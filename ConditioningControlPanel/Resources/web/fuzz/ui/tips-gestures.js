@@ -17,12 +17,23 @@ export function gestureObject(list, rectOf, win) {
   return null;
 }
 
-/** The first pill in the bottom strip whose feature has made a sound, whole on screen, or null. */
-export function soundPill(list, rectOf, win, hasSound) {
+/** The first pill in the bottom strip whose feature has made a sound, whole on screen, or null. With anywhere, the
+ *  first such pill even scrolled out of view along the strip (the tip brings it into view when it shows). */
+export function soundPill(list, rectOf, win, hasSound, { anywhere = false } = {}) {
+  let first = null;
   for (const el of list || []) {
     const owner = el.dataset?.fzOwner;
     if (!owner || !hasSound(owner)) continue;
     if (onScreen(rectOf(el), win)) return el;
+    first ??= el;
   }
-  return null;
+  return anywhere ? first : null;
+}
+
+/** How far to scroll the strip so the pill stands whole in it, `pad` px in from the nearer edge (0 when it already does). */
+export function stripShift(pill, strip, pad = 12) {
+  if (!pill || !strip) return 0;
+  if (pill.left < strip.left + pad) return pill.left - strip.left - pad;
+  if (pill.right > strip.right - pad) return pill.right - strip.right + pad;
+  return 0;
 }

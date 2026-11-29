@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { TIP_IDS, TIP_TIMING, PHONE_GESTURE_TIPS, ALL_TIP_IDS, createTipSchedule, triggered } from '../ui/tips-schedule.js';
 import { readTipsSeen, writeTipsSeen } from '../ui/tips.js';
 import { TIP_COPY } from '../data/content/tips.js';
-import { gestureObject, soundPill, PINCH_STATES } from '../ui/tips-gestures.js';
+import { gestureObject, soundPill, stripShift, PINCH_STATES } from '../ui/tips-gestures.js';
 import { PHONE_TIP_TARGETS } from '../ui/cockpit-rules.js';
 
 const MIN = TIP_TIMING.gestureAtMs;
@@ -91,4 +91,16 @@ test('the volume tip points at the first pill whose feature has made a sound, wh
   const list = [pill('guide', 10), pill('radio', 400), pill('quiz', 80)];
   assert.equal(soundPill(list, rectOf, win, (o) => loud.has(o)), list[2], 'the radio pill is scrolled past the edge');
   assert.equal(soundPill([pill('guide', 10)], rectOf, win, (o) => loud.has(o)), null);
+});
+
+test('a sounding pill scrolled out along the strip still counts, and the strip is moved just enough to show it', () => {
+  const pill = (owner, left) => ({ dataset: { fzOwner: owner }, box: { left, top: 740, width: 60, height: 36 } });
+  const list = [pill('guide', 10), pill('radio', 500), pill('quiz', 640)];
+  const loud = (o) => o !== 'guide';
+  assert.equal(soundPill(list, rectOf, win, loud), null);
+  assert.equal(soundPill(list, rectOf, win, loud, { anywhere: true }), list[1]);
+  const strip = { left: 0, right: 428 };
+  assert.equal(stripShift({ left: 500, right: 560 }, strip), 560 - 428 + 12);
+  assert.equal(stripShift({ left: -30, right: 30 }, strip), -42);
+  assert.equal(stripShift({ left: 100, right: 160 }, strip), 0);
 });

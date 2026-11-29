@@ -10,7 +10,7 @@ import { brandText } from '../data/brand.js';
 import { setRich } from './rich-text.js';
 import { TIP_COPY } from '../data/content/tips.js';
 import { ALL_TIP_IDS, createTipSchedule } from './tips-schedule.js';
-import { gestureObject, soundPill } from './tips-gestures.js';
+import { gestureObject, soundPill, stripShift } from './tips-gestures.js';
 import { soundOwners, ownerSources } from './dock-volume.js';
 import { canMoveFrom } from './dock.js';
 import { PHONE_TIP_TARGETS, PHONE_TIP_AVOID } from './cockpit-rules.js';
@@ -267,8 +267,16 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
       }
     });
   }
+  /* The volume tip's pill may sit scrolled out along the strip: bring it in once, as the tip shows (never while it stays). */
+  function bringPillIn() {
+    const el = soundPill(doc.querySelectorAll('#ck-pills .dk-chip'), rectOf, win, hasSound, { anywhere: true });
+    const strip = el?.closest?.('#ck-pills');
+    const dx = stripShift(rectOf(el), rectOf(strip));
+    if (dx) strip.scrollBy?.({ left: dx, behavior: 'instant' });
+  }
   function show(id, hasTarget) {
     drop(true);
+    if (id === 'volume' && hasTarget) bringPillIn();
     const t = hasTarget ? target(id) : null;
     const group = doc.createElement('div');
     group.className = 'tip-group';
@@ -307,6 +315,8 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
       if (id === 'resize') {   // read without touching the grip class
         const el = objs[objs.length - 1];
         has.resize = !shellOff(id) && !!el?.querySelector(':scope > .dk-resize');
+      } else if (id === 'volume') {   // a sounding pill scrolled out along the strip still counts: show() brings it in
+        has.volume = cockpitOn() && !!soundPill(doc.querySelectorAll('#ck-pills .dk-chip'), rectOf, win, hasSound, { anywhere: true });
       } else has[id] = !!target(id);
     }
     if (cockpitOn() && volumeOpen()) done.add('volume');
