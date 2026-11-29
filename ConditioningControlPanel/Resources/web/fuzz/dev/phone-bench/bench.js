@@ -350,6 +350,7 @@ async function runOne(def) {
     result.longtasks = p.longtaskApi ? { n: p.long.length, ms: Math.round(p.long.reduce((a, b) => a + b, 0)) } : null;
     result.glLost = p.glLost;
     result.snap = snapshot(gw);
+    try { result.audio = gw.fuzz?.audioLatency || null; } catch { result.audio = null; }   // round ten: what the phone's audio reports
     result.peak = { dom: Math.max(result.snap.dom, ...snaps.map((s) => s.dom)), animsRunning: Math.max(result.snap.animsRunning, ...snaps.map((s) => s.animsRunning)) };
     if (def.soak || soak.length > 1) result.per10 = soak;
     result.host = { feeds: host.feeds, niches: host.niches, frames: host.frames };
@@ -445,6 +446,7 @@ function line(r) {
   ];
   if (r.per10?.length > 1) parts.push(` fps/10s ${r.per10.join(' ')}`);
   if (r.probe) parts.push(r.probe);
+  if (r.audio) parts.push(` audio base ${r.audio.base} ms out ${r.audio.output} ms ${r.audio.state} ${r.audio.rate} Hz`);
   if (r.error) parts.push(` error ${r.error}`);
   return parts.join('\n');
 }

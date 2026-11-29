@@ -4,7 +4,7 @@
  * Buses: sfx, ambient, voice, podcast.
  * ==========================================================================*/
 
-import { createCueBudget } from './repetition.js';
+import { createCueBudget, TAP_STEAL_MS } from './repetition.js';
 import { createMixer } from './mixer.js';
 
 /* Owner 2026-11-08: every sound effect and the hums lower (sfx 0.3 -> 0.18, ambient 0.2 -> 0.12); lo-fi radio and podcasts half. */
@@ -191,14 +191,15 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
 
   function arm({retryStreams = false} = {}) {
     if (armed) {
-      if (ctx.state === 'suspended' && !held) ctx.resume().catch(() => {});
+      if (ctx.state !== 'running' && ctx.state !== 'closed' && !held) ctx.resume().catch(() => {});   // iOS also says 'interrupted'
       if (retryStreams && !held) {
         for (const s of streams) if (s.wanted && s.el.paused && !s.el.ended) playStream(s);
       }
       return true;
     }
     try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      try { ctx = new AC({ latencyHint: 'interactive' }); } catch { ctx = new AC(); }   // the lowest latency the device offers
       master = ctx.createGain();
       master.gain.value = level();
       master.connect(ctx.destination);
@@ -218,11 +219,20 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
     if (bus === 'sfx' && !ticket) return;
     const buf = await load(url);
     if (!buf || !armed || !level() || !sourceLevel(source) || signal?.aborted || issued !== generation || now() - requestedAt > (bus === 'sfx' ? 250 : 1500)) return;
-    const release = bus === 'sfx' ? cueBudget.start(ticket, now()) : () => {};
+    /* Round ten: a stealing cue (the tap click) fades its oldest copy instead of dropping this one. While the context is
+       not running yet (iOS resumes it a moment after the press), only one copy waits, so a burst never lands in a heap. */
+    let src = null, g = null;
+    const fade = () => {
+      if (!src || !g) return;
+      const t = ctx.currentTime;
+      try { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + TAP_STEAL_MS / 1000); src.stop(t + TAP_STEAL_MS / 1000 + .005); } catch { /* already ended */ }
+    };
+    const t2 = ticket?.steal && ctx.state !== 'running' ? { ...ticket, voices: 1 } : ticket;
+    const release = bus === 'sfx' ? cueBudget.start(t2, now(), fade) : () => {};
     if (!release) return;
-    const src = ctx.createBufferSource();
+    src = ctx.createBufferSource();
     src.buffer = buf; src.playbackRate.value = rate;
-    const g = ctx.createGain();
+    g = ctx.createGain();
     const peak = (BUS[bus] ?? BUS.sfx) * gain * (ticket?.scale ?? 1);
     const duration = Number.isFinite(buf.duration) ? buf.duration / Math.max(.01, Math.abs(rate)) : 0;
     const attack = Math.min(duration / 2, Math.max(0, fadeInMs) / 1000);
@@ -311,6 +321,12 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
       else ctx.resume?.().catch(() => {});
     },
     get armed() { return armed; },
+    /** Round ten: what the device reports, for the phone bench's result line (ms; null where it says nothing). */
+    get latency() {
+      if (!armed) return null;
+      const ms = (v) => (Number.isFinite(v) ? Math.round(v * 10000) / 10 : null);
+      return { base: ms(ctx.baseLatency), output: ms(ctx.outputLatency), state: ctx.state, rate: ctx.sampleRate || null };
+    },
     get needsGesture() {
       return level() > 0 && (armed ? ctx.state === 'suspended' : !!(globalThis.AudioContext || globalThis.webkitAudioContext));
     },

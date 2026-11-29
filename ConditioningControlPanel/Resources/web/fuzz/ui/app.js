@@ -42,6 +42,7 @@ import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phon
 import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
+import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
 import { startLoopSweep } from './loop-sweep.js';
 import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
@@ -80,7 +81,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   let engine = null, shop = null, purchaseFeel = null, stage = null;
   let particles = 0, dims = { w: win.innerWidth, h: win.innerHeight };
   let lockUntil = 0, swapUntil = 0, toastEl = null, tickerBusy = 0, tickerAnim = null, tickerHeld = false;
-  let downTimer = 0;
+  let downTimer = 0, downAt = -Infinity;
   const skins = [];
   /* Double Wielding (ui/hands.js): one entry per mounted scope, each with its right-hand juice. Empty = left button only. */
   const hands = [];
@@ -283,6 +284,10 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       if (hand === 'right') rightHand(ev, gain);
     };
     el.btn.addEventListener('pointerdown', down);
+    // round ten: the pressed look follows the finger (ui/press-feel.js), so each press of a fast burst shows on its own
+    const lift = () => { if (!el.btn.classList.contains('down')) return; clearTimeout(downTimer); downTimer = setTimeout(() => el.btn.classList.remove('down'), pressUpDelay(downAt, win.performance.now())); };
+    el.btn.addEventListener('pointerup', lift);
+    el.btn.addEventListener('pointercancel', lift);
     el.btn.addEventListener('pointermove', (ev) => { if (ev.button >= 0 && hands.length) down(ev); });  // a chord: the other button joins
     el.btn.addEventListener('click', (ev) => { if (ev.detail === 0) engine.tap({ via: 'key' }); });  // keyboard
     el.btn.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -613,7 +618,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     parts: Object.freeze({ shop: $('shop'), buttonWrap: el.wrap, counter: el.counter, stage: el.stage }),
     bounds: () => dims,
     buttonFor, buttonLocked: () => lockUntil > 0, inPress,
-    pressed() { el.btn.classList.add('down'); clearTimeout(downTimer); downTimer = setTimeout(() => el.btn.classList.remove('down'), 90); },
+    pressed() { el.btn.classList.add('down'); downAt = win.performance.now(); clearTimeout(downTimer); downTimer = setTimeout(() => el.btn.classList.remove('down'), PRESS_TIMER_MS); },
     holdWorld, holdLate,
     paid, float, toast, say, holdSayRate, draw,
     modal: (spec) => cards.open(spec),

@@ -374,6 +374,8 @@ function start(init) {
     tap(n = 1) { for (let i = 0; i < n; i++) engine.tap({}); },
     end(id = 'drop') { E.grant(run, id); run.ended = { id, at: run.clock }; engine.end(id); },
     newRun,
+    /** Round ten: the audio context's reported latency (ms), read by the phone bench's result line. */
+    get audioLatency() { return audio.latency; },
     prestige: { get p() { return life.prestige; }, get view() { return engine.prestige; }, renew: () => engine.renew() },
   };
 

@@ -69,19 +69,27 @@ export function contactSparks(ctx, event = {}, hero = false) {
   }
 }
 
-/** The sound unlock owns this phrase. Silence or a break starts a new little sentence. */
-export function createTapPhrase() {
+/** Round ten (owner: "if I spam it i dont see the rapid clicks on time"): two presses closer than this share one click.
+ *  40 ms lets every press through up to 25 a second; it was 100, which dropped every other press at 12 a second. */
+export const TAP_SOUND_GAP_MS = 40;
+/** The sound unlock owns this phrase. Silence or a break starts a new little sentence.
+ *  now = the game clock (it moves once a frame, so two presses in one long frame read 0 ms apart); real = the page's own
+ *  clock, which does move between them. The gap is the larger of the two, so a slow frame never swallows a press. */
+export function createTapPhrase({ real = () => globalThis.performance?.now?.() ?? NaN } = {}) {
   const notes = [3, 5, 6, 8, 6, 5, 3, 1];
-  let last = -Infinity, lastBody = -Infinity, step = 0, taps = 0;
+  let last = -Infinity, lastBody = -Infinity, lastReal = -Infinity, step = 0, taps = 0;
   return {
     tap(now, auto = false) {
-      if (auto || now - lastBody < 100) return null;
-      lastBody = now;
+      if (auto) return null;
+      const r = real();
+      const gap = Math.max(now - lastBody, Number.isFinite(r) ? r - lastReal : -Infinity);
+      if (gap < TAP_SOUND_GAP_MS) return null;
+      lastBody = now; lastReal = Number.isFinite(r) ? r : -Infinity;
       if (now - last > 1100) { step = 0; taps = 0; }
       last = now;
       const note = taps++ % 4 === 0 ? notes[step++ % notes.length] : null;
       return { note, gain: .18 };
     },
-    reset() { last = lastBody = -Infinity; step = taps = 0; },
+    reset() { last = lastBody = lastReal = -Infinity; step = taps = 0; },
   };
 }
