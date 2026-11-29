@@ -57,6 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // A method, not a lambda: a lambda here would capture cardHost/this into the display class
             // the static OpenBackRoom already holds (via `weak`), rooting the closed shell.
             Closed += ReleaseBillboard;
+            HookBillboardLobbyLease();
             var deck = new BillboardDeck(() => providers, BillboardContextNow, snoozes, SaveBillboardSnoozes);
             var cardHost = new BillboardCardHost(deck);
             cardHost.ActionRequested += RunBillboardAction;
@@ -67,12 +68,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private IBillboardProvider[] _billboardProviders = Array.Empty<IBillboardProvider>();
+        private IDisposable? _billboardLobbyLease;
+        private bool _billboardLobbyHooked;
+
+        /// <summary>WPF MainWindow.Lobby.cs:31-72: slow badge lease on App.Lobby while visible and not minimized.</summary>
+        private void HookBillboardLobbyLease()
+        {
+            if (!_billboardLobbyHooked) { _billboardLobbyHooked = true; Opened += OnBillboardWindowOpened; PropertyChanged += OnBillboardWindowPropertyChanged; }
+            SyncBillboardLobbyLease();
+        }
+
+        private void OnBillboardWindowOpened(object? sender, EventArgs e) => SyncBillboardLobbyLease();
+
+        private void OnBillboardWindowPropertyChanged(object? sender, global::Avalonia.AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty) SyncBillboardLobbyLease();
+        }
+
+        private void SyncBillboardLobbyLease()
+        {
+            if (App.Lobby is { } lobby && IsEffectivelyVisible && WindowState != WindowState.Minimized) _billboardLobbyLease ??= lobby.WatchBadge();
+            else { _billboardLobbyLease?.Dispose(); _billboardLobbyLease = null; }
+        }
 
         /// <summary>A set per shell (WPF has one per process): a closed shell unhooks its providers from
         /// the long-lived services (P41/P68) and its art frees its player.</summary>
         private void ReleaseBillboard(object? sender, EventArgs e)
         {
             foreach (var p in _billboardProviders) (p as BillboardProviderBase)?.Detach();
+            _billboardLobbyLease?.Dispose(); _billboardLobbyLease = null;
+            if (_billboardLobbyHooked) { _billboardLobbyHooked = false; Opened -= OnBillboardWindowOpened; PropertyChanged -= OnBillboardWindowPropertyChanged; }
             _billboardHost?.ReleaseArt();
         }
 
@@ -98,7 +123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _ = ShowcaseArt.Value;
             var providers = new IBillboardProvider[]
             {
-                new HouseProvider(), MakeShowcase(), new WaitingProvider(head), new ResumeProvider(head), new EventProvider(head), new TipCardsProvider(),
+                new HouseProvider(), MakeShowcase(), new LiveCardsProvider(weak), new WaitingProvider(head), new ResumeProvider(head), new EventProvider(head), new TipCardsProvider(),
             };
             foreach (var p in providers)
                 p.Changed += (_, _) => Dispatcher.UIThread.Post(() => Shell()?._billboardHost?.MarkDirty());
@@ -195,6 +220,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>The link opener (seam: tests never launch a browser).</summary>
         internal static Action<string> BillboardOpenUrl = url => Platform.ExternalOpener.Open(url);
+        /// <summary>Live card join seams (tests observe joins and login prompts without launching windows).</summary>
+        internal static Action<MainShellWindow> BillboardOpenLogin = shell => _ = shell.OpenUnifiedLoginDialog();
+        internal static Action<string> BillboardJoinChess = key => Views.Games.GameWindow.OpenChessLobby("join", key);
+        internal static Action<string>? BillboardJoinGoon;
+
+        /// <summary>WPF LiveProvider (LiveProvider.cs:113-139 on origin/main): reads App.Lobby
+        /// and joins through each game's door (Goon host join waits on #5489).</summary>
+        private sealed class LiveCardsProvider(WeakReference<MainShellWindow> weak) : BillboardProviderBase
+        {
+            private Services.Lobby.LobbyPoll? _hooked;
+            private Action<Services.Lobby.LobbySnapshot>? _onChanged;
+
+            public override string Id => "live";
+
+            public override IEnumerable<BillboardCardSpec> Current(BillboardContext context) => Safe(() =>
+            {
+                var lobby = App.Lobby;
+                if (lobby == null) return Array.Empty<BillboardCardSpec>();
+                if (!ReferenceEquals(_hooked, lobby))
+                {
+                    if (_hooked != null && _onChanged != null) _hooked.Changed -= _onChanged;
+                    Action<Services.Lobby.LobbySnapshot> changed = _ => RaiseChanged();
+                    lobby.Changed += changed;
+                    _hooked = lobby; _onChanged = changed;
+                    OnDetach(() => { lobby.Changed -= changed; if (ReferenceEquals(_hooked, lobby)) { _hooked = null; _onChanged = null; } });
+                }
+                var card = LiveCards.Decide(lobby.Snapshot, Loc);
+                return card == null ? Array.Empty<BillboardCardSpec>() : new[] { card };
+            });
+
+            public override void Invoke(string actionTarget)
+            {
+                if (!LiveCards.TryParseTarget(actionTarget, out var game, out var key)) return;
+                try
+                {
+                    if (Platform.FriendsHead.Identity() == null) { if (weak.TryGetTarget(out var shell)) BillboardOpenLogin(shell); return; }
+                    if (game == Services.Lobby.LobbyGame.Chess) BillboardJoinChess(key);
+                    else if (BillboardJoinGoon != null) BillboardJoinGoon(key);
+                    else Log.Information("Billboard: live goon join awaits Goon host (#5489)");
+                }
+                catch (Exception ex) { Log.Warning(ex, "[Billboard] live join {Game} failed", game); }
+            }
+        }
 
         /// <summary>WPF TipProvider: the tier is all it reads.</summary>
         private sealed class TipCardsProvider : IBillboardProvider
