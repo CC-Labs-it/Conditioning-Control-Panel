@@ -2172,3 +2172,47 @@ namespace ConditioningControlPanel.Avalonia
             try { Platform.ScrolllerAwayHost.Stop(); } catch { /* WPF App.OnExit:6308 */ }
             try { Platform.DareHead.Shutdown(); } catch { }
             try { Platform.DareMeterHead.Stop(); } catch { /* WPF App.OnExit:6726 _dareHooks.Dispose */ }
+            try { Platform.LeashTaskHost.Stop(); } catch { /* WPF App.OnExit: the task and its window go first */ }
+            try { Platform.LeashHead.Stop(); } catch { /* WPF App.OnExit:6289-6292, before the friends poll it rides */ }
+            try { Platform.ScreenMirrorHead.Shutdown(); } catch { /* WPF App.OnExit:6505 */ }
+            try { DiscordRpc?.Dispose(); } catch { /* WPF App.OnExit:6296 */ }
+            try { Platform.FriendsLanding.Stop(); } catch { /* WPF FriendsLanding.Stop on the panel's Closed: no card outlives the app */ }
+            try { (Platform.FriendsHead.Service as IDisposable)?.Dispose(); } catch { /* WPF App.OnExit: the friends poll stops */ }
+            ReleasePrivacyLedger();
+            ExitStep("companion, AI and Ollama");
+            try { Brain?.Dispose(); } catch { /* WPF App.OnExit:6121; flushes the turn log */ }
+            try { Ai?.Dispose(); } catch { /* WPF App.OnExit:6250 (#629): unloads the local Ollama model */ }
+            // WPF App.OnExit:6336: only the `ollama serve` this app spawned; a user's own server is untouched.
+            try { ConditioningControlPanel.Services.AIService.OllamaSetupService.StopSpawnedServer(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Failed to stop spawned Ollama server"); }
+            ExitStep("haptics, overlays, games and webcam");
+            // WPF App.OnExit:6013/6173: zero the toys first (a Lovense level has no timeout), then dispose.
+            try { CoreHaptics.Service?.Dispose(); } catch { }
+            try { Views.Overlays.KeywordHighlightOverlay.CloseAll(); } catch { }
+            try { Views.Overlays.BlinkTrainerSession.Stop(); } catch { /* WPF Application.Exit += Stop */ }
+            try { Views.Chaos.ChaosRunHost.ForceShutdown(); } catch { /* WPF App.OnExit:6241 Chaos.ForceShutdown */ }
+            try { Views.Games.GameWindow.CloseCounterForExit(); } catch { /* WPF App.OnExit:6433 CloseFor(CloseAppExit) */ }
+            try { Views.Games.GameWindow.DrainGoonInboxForExit(TimeSpan.FromSeconds(3)); } catch { /* partner media never outlives the app */ }
+            try { global::ConditioningControlPanel.Avalonia.Possession.PossessionAvaloniaHead.Warden?.Dispose(); } catch { }
+            try { Possession?.Dispose(); } catch { /* WPF App.OnExit:6527: every haunted control back, ember stripped */ }
+            // WPF CleanupTempPackFiles (FlashService.cs:4322, VideoService.cs:8508, BubbleCountService.cs:83):
+            // a clean exit leaves no decrypted pack file (a crash's leftovers go at the next startup sweep).
+            try { ContentPackStore.Current?.CleanupTempFiles(); } catch { }
+            try { _gazeDrift?.Dispose(); } catch { }
+            try { Platform.WebcamTracker.Instance.Stop(); } catch { /* WPF App.OnExit:6185 Webcam.Dispose */ }
+            try { Platform.Win32PanicKey.Stop(); } catch { /* WPF GlobalKeyboardHook.Dispose; no-op off Windows */ }
+
+            // Roadmap is lazy: do not construct it merely to dispose it on a profile that never
+            // opened the quest page.
+            try { Views.Windows.MainShellWindow.DisposeRoadmapIfCreated(); }
+            catch { /* one service cannot prevent the head from exiting */ }
+
+            Descent?.Reset();
+            Views.Windows.EmiDesk.EmiBookOffer.Stop();   // its dispatcher timer must not fire past exit
+            DescentCountdown?.Dispose();   // its pool timer outlives the dispatcher otherwise
+            ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance.Stop();   // same
+            _desktopDispatch?.Stop();
+            ExitStep("after OnDesktopExit (Program end, ProcessExit handlers)");
+        }
+    }
+}
