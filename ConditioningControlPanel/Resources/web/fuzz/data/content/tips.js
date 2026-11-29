@@ -11,9 +11,9 @@ export const TIP_COPY = Object.freeze({
   map: 'The map shows what comes next.',
   wake: 'Wake Up pauses everything. Esc too.',
   keep: 'Trying to move this? Keep pressed.',
-  /* DRAFTS for the owner (2026-11-29), phone cockpit only; alternatives in handoff-1129/tc-phone-cockpit/trails/NOTES.md */
+  /* Phone cockpit only. Both lines picked by the owner 2026-11-29 (question dialog): frozen, show old vs new before any change. */
   pinch: 'Pinch with two fingers to resize it.',
-  volume: 'Keep pressed on a tab for its volume.',
+  volume: 'Press and hold a tab. Its volume opens above it.',
 });
 
 /* The Guide header button that plays them all again. */
