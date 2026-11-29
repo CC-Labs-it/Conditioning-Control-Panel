@@ -215,8 +215,26 @@ public class TutorialMonitorDimTests
         Assert.Null(overlay.MonitorDimWindow);
     });
 
+    // The panel's rect: the card window carries a 20 DIP transparent ring for the BoxShadow glow.
     private static Rect CardDipRect(Window cardHost, double scale) =>
-        new(cardHost.Position.X / scale, cardHost.Position.Y / scale, cardHost.Width, cardHost.Height);
+        new(cardHost.Position.X / scale + 20, cardHost.Position.Y / scale + 20, cardHost.Width - 40, cardHost.Height - 40);
+
+    [Fact]
+    public Task MonitorCardWindowLeavesTwentyPxRingForTheGlow() => WithDialogTour((_, dialog, overlay) =>
+    {
+        var card = overlay.MonitorCardWindow;
+        Assert.NotNull(card);
+        card!.UpdateLayout();
+        var panel = Assert.IsAssignableFrom<Control>(card.Content);
+        Assert.Equal(new Thickness(20), panel.Margin);
+        Assert.Equal(new Point(20, 20), panel.Bounds.Position);
+        Assert.InRange(Math.Abs(card.Width - (panel.Bounds.Width + 40)), 0, 1);
+        Assert.InRange(Math.Abs(card.Height - (panel.Bounds.Height + 40)), 0, 1);
+        // The ring sits outside the clamped panel: the panel's top-left stays inside the 20 DIP monitor clamp.
+        var rect = CardDipRect(card, 1.5);
+        Assert.InRange(rect.Left, 20, 1280 - rect.Width - 20);
+        Assert.InRange(rect.Top, 20, 720 - rect.Height - 20);
+    });
 
     [Fact]
     public Task SmallDialogClampsCardToMonitorAndFlipsWhenClampingOverlapsTarget() =>
@@ -282,6 +300,7 @@ public class TutorialMonitorDimTests
     [InlineData("host-close")]
     [InlineData("escape")]
     [InlineData("hide-show")]
+    [InlineData("card-closed-outside")]
     public Task MonitorCardClosesCleanlyOnPanicHostCloseEscapeAndHide(string mode) => WithDialogTour((_, dialog, overlay) =>
     {
         var card = overlay.MonitorCardWindow;
@@ -298,6 +317,13 @@ public class TutorialMonitorDimTests
                 Assert.False(CoreTutorial.IsActive);
                 PumpUntil(() => !card.IsVisible);
                 Assert.Null(overlay.MonitorCardWindow);
+                return;
+            case "card-closed-outside":
+                card.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(card.IsVisible);
+                Assert.Null(overlay.MonitorCardWindow);
+                Assert.False(CoreTutorial.IsActive);
                 return;
             case "hide-show":
                 overlay.Hide(); Assert.False(card.IsVisible); Assert.Null(overlay.MonitorCardWindow);

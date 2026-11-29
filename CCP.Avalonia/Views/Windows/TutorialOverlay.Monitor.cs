@@ -146,7 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _lastCardTarget = hostTargetBounds is { } tb ? (tb, position) : null;
             _textPanel.HorizontalAlignment = HorizontalAlignment.Left;
             _textPanel.VerticalAlignment = VerticalAlignment.Top;
-            _textPanel.Margin = default;
+            _textPanel.Margin = new Thickness(CardGlow); // room for the BoxShadow halo (WPF DropShadowEffect BlurRadius=20)
             var (panelW, panelH) = MeasureCardSize(monitorH);
 
             if (_cardWindow == null)
@@ -161,6 +161,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 };
                 if (!_cardFadedIn) { _cardFadedIn = true; _textPanel.Opacity = 0; _textPanel.Transitions = OpacityFade(FadeInDuration); }
                 w.KeyDown += OnMonitorDimKeyDown;
+                w.Closed += OnCardWindowClosed;
                 X11Overlay.SetPassive(w);
                 X11Overlay.SetNoFrameShadow(w);
                 _cardWindow = w; _cardHost = host;
@@ -182,10 +183,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return true;
         }
 
+        private const double CardGlow = 20;
+
+        // WPF OnClosed skips the tour; on X11 Alt+F4 can close the focused card window from outside.
+        private void OnCardWindowClosed(object? sender, EventArgs e)
+        {
+            if (!ReferenceEquals(sender, _cardWindow)) return;
+            RemoveCardWindow();
+            Close();
+        }
+
         private (double Width, double Height) MeasureCardSize(double monitorH)
         {
-            _textPanel.Measure(new Size(460, Math.Max(1, monitorH - 40)));
-            var d = _textPanel.DesiredSize;
+            _textPanel.Measure(new Size(460 + 2 * CardGlow, Math.Max(1, monitorH - 40 + 2 * CardGlow)));
+            var d = _textPanel.DesiredSize - new Size(2 * CardGlow, 2 * CardGlow);
             return (d.Width > 0 ? Math.Min(d.Width, 460) : (_textPanel.Bounds.Width > 0 ? _textPanel.Bounds.Width : 460),
                     d.Height > 0 ? d.Height : (_textPanel.Bounds.Height > 0 ? _textPanel.Bounds.Height : 220));
         }
@@ -210,8 +221,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ? Math.Max(0, (monitorH - panelH) / 2)
                     : Math.Max(0, monitorH - panelH - 30);
             }
-            win.Width = panelW; win.Height = panelH;
-            win.Position = new PixelPoint(monitor.X + (int)Math.Round(left * scale), monitor.Y + (int)Math.Round(top * scale));
+            win.Width = panelW + 2 * CardGlow; win.Height = panelH + 2 * CardGlow;
+            win.Position = new PixelPoint(monitor.X + (int)Math.Round((left - CardGlow) * scale), monitor.Y + (int)Math.Round((top - CardGlow) * scale));
         }
 
         private void OnCardHostMoved(object? sender, PixelPointEventArgs e)
@@ -237,6 +248,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_cardAnchor != null) _cardAnchor.PositionChanged -= OnCardHostMoved;
             _cardHost = null; _cardAnchor = null;
             w.KeyDown -= OnMonitorDimKeyDown;
+            w.Closed -= OnCardWindowClosed;
             w.Content = null;
             _textPanel.Transitions = null; _textPanel.Opacity = 1;
             if (_stage is Panel stagePanel && !stagePanel.Children.Contains(_textPanel)) stagePanel.Children.Add(_textPanel);
