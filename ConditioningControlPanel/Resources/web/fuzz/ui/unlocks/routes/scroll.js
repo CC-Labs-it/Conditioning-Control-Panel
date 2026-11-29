@@ -13,6 +13,9 @@ let feed = null;
 const hooks = { swipe: [], doubleTap: [], pull: [], tile: [] };
 
 const KINDS = ['pretty', 'close'];
+/** The feed on the phone cockpit: height / width, and its descriptor (ui/cockpit-rules.js canEnlarge). */
+export const FEED_PHONE_RATIO = 1.3;
+export const FEED_PHONE = Object.freeze({ kind: 'alive', role: 'feed', aspect: Math.round(1000 / FEED_PHONE_RATIO) / 1000, minW: 90, enlarge: false });
 
 const isReady = tile => {
   const media = tile?.media;
@@ -20,7 +23,13 @@ const isReady = tile => {
 };
 
 function makeFeed(ctx) {
-  const scr = screen(ctx, { handle: true, ratio: 1.75, hint: !ctx.store.get('spot') });
+  /* Phone cockpit (round nine, owner: "it should Not enlarge"): the feed is an object among the others. It takes a prop
+     slot (alive: its swipes pay), in a shape that fills a slot (FEED_PHONE_RATIO), pinches to middle sizes under the
+     cockpit's cap and never goes big or full screen (enlarge: false, and open() below stays shut). */
+  const onCockpit = !!ctx.layer('over').ownerDocument.body?.classList.contains('phone-cockpit');
+  const ratio = onCockpit ? FEED_PHONE_RATIO : 1.75;
+  const scr = screen(ctx, { handle: true, ratio, hint: !ctx.store.get('spot'),
+    ...(onCockpit ? { phone: FEED_PHONE } : {}) });
   const shell = scr.body;
   const root = ctx.el('div', 'position:absolute;inset:0;background:#111;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;pointer-events:auto;', null, shell);
   const col = ctx.el('div', 'position:absolute;left:0;right:0;top:0;transition:transform .28s ease-out;will-change:transform;', null, root);
@@ -41,7 +50,7 @@ function makeFeed(ctx) {
 
   const f = { scr, root, shell, col, hud, footer, tiles: [], index: 0, h: 0, swipes: 0, fullscreen: false, sheetClose: null };
   ctx.css('.routes-small .scr-card{justify-content:flex-start;padding-top:6px}.routes-small .scr-card b{display:none}.routes-small .routes-big{display:none !important}.routes-full .routes-fy{top:48px !important;right:8px}.routes-full .routes-endbox{bottom:72px !important}.routes-full .routes-hint{bottom:auto !important;top:58%}');
-  const sizeMode = () => { root.classList.toggle('routes-small', !railsRoom(ctx) && !f.fullscreen); hint.textContent = (!railsRoom(ctx) && !f.fullscreen) ? ROUTE_COPY.feedPress : ROUTE_COPY.feedSwipe; };
+  const sizeMode = () => { const press = !onCockpit && !railsRoom(ctx) && !f.fullscreen; root.classList.toggle('routes-small', !railsRoom(ctx) && !f.fullscreen); hint.textContent = press ? ROUTE_COPY.feedPress : ROUTE_COPY.feedSwipe; };
   sizeMode();
   f.sizeMode = sizeMode;
 
@@ -220,7 +229,7 @@ function makeFeed(ctx) {
       const now = performance.now();
       if (now - lastTapAt < 340) { lastTapAt = 0; for (const fn of hooks.doubleTap) fn({ x: e.clientX, y: e.clientY }); return; }
       lastTapAt = now;
-      if (!railsRoom(ctx) && !f.fullscreen) open();
+      if (!railsRoom(ctx) && !f.fullscreen && !onCockpit) open();
     }
   };
   root.addEventListener('pointerup', up);
@@ -238,6 +247,7 @@ function makeFeed(ctx) {
   back.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); close(); });
   const count = ctx.el('div', 'position:absolute;left:10px;top:10px;font:700 18px Arial,Helvetica,sans-serif;color:#fff;text-shadow:0 1px 3px #000;display:none;z-index:6;', '', hud);
   function open() {
+    if (onCockpit) return;   // round nine: never full screen on the phone cockpit
     f.fullscreen = true;
     root.style.cssText += ';position:fixed;inset:0;border-radius:0;border:0;';
     ctx.layer('over').appendChild(root);

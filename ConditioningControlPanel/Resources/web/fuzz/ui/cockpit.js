@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, capY } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -120,7 +120,14 @@ html[data-ck-open] #l-side { z-index: 69; }
 html[data-phone-cockpit] #l-over { z-index: 66; }   /* round five: EMI and her bubble draw above the main button (#stage 64) */
 /* round eight (owner: "clicking on the fake ads doesnt seem to do anything"): a tap's answer (the +time and NOPE floats,
    ui/app.js float, drawn in #l-fx) was hidden under #l-over since round five, so a pop-up ad's own floats stood behind it */
-html[data-phone-cockpit] #l-fx { z-index: 67; }
+/* round nine (owner: "images from the slot should come from the slot and stay on top"): the slot's and the dispenser's
+   prints (ui/unlocks/arcade/*-effects.js, canvases in #l-fx) draw over the objects and over an opened toy (#l-side 69),
+   still under the toasts (70, later in the page), the cards, the pause card and the top row */
+html[data-phone-cockpit] #l-fx { z-index: 70; }
+/* round nine (owner: "Those phrases should be on top of the features"): the floating words and lines (#l-floaters: the
+   routes' lines and flashes, praise, whispers, lucky words) over the objects in their slots (#l-side 62), under the stage
+   (64: counter, main button), the pop-ups and EMI (#l-over 66) and an opened toy (#l-side 69 while one is open) */
+html[data-phone-cockpit] #l-floaters { z-index: 63; }
 html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
@@ -506,7 +513,14 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       // round seven: the width the fingers left it (reference px), laid out for real through its own fit so it stays
       // sharp; no glass, no dim, no X; above the props in the slots (z 1 to 50) and under an opened toy's glass
       dropGlass(s);
-      const w = Math.max(40, Math.min(s.ck.freeW * lay.sx, win.innerWidth - 8)), k = w / Math.max(1, natW);
+      // round nine: a thing that cannot enlarge (the Swipe Feed) stays under its cap; a saved size above it (an older
+      // build's) comes back at rest once, when it is first laid out
+      const cap = canEnlarge(s.phone) ? Infinity : capOf(s, natW, natH);
+      if (cap < Infinity && !s.ckCapChecked) {
+        s.ckCapChecked = true;
+        if (!freeOnLoad(s.ck.freeW * lay.sx, cap)) { s.ck.freeW = 0; const { free, ...rest } = s.ck.pos || {}; s.ck.pos = rest; dock?.save?.(s); paint(s); return; }
+      }
+      const w = Math.max(40, Math.min(s.ck.freeW * lay.sx, win.innerWidth - 8, cap)), k = w / Math.max(1, natW);
       const rect = lay.rects[s.ck.home] || lay.rects.pop;
       box = { x: rect.x + rect.w / 2 - w / 2, y: rect.y + rect.h / 2 - (natH * k) / 2, w, h: natH * k, k };
       r.style.zIndex = FREE_Z;
@@ -557,7 +571,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     else if (s.ck.pos?.[k]) at = fromRef(s.ck.pos[k], lay);
     // a window on the glass keeps its edge and its X on screen
     const m = st === 'open' || st === 'grown' ? 16 : st === 'big' ? 12 : 0;
-    const [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
+    let [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
+    // round nine: a capped thing at a middle size stands between the power-up strip and the main button
+    if (st === 'free' && !canEnlarge(s.phone)) { const b = capBand(); cy = capY(cy, h || TAG, b.top, b.bottom); }
     const cx = cx0 + m;
     s.x = cx; s.y = cy;
     const r = s.root;
@@ -633,6 +649,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /** Round four: an alive or passive object (or a timed one standing as a prop) pinched open, on the glass, one at a time. */
   function bigIt(s, { asked = false } = {}) {
     if (s.ckBig) return true;
+    if (!canEnlarge(s.phone)) return false;   // round nine: never big by any route (the Swipe Feed)
     if (cardBig && !asked) return false;
     if (openS && openS !== s) closeOpen(openS);
     s.ckFrom = null; s.ckBig = true; openS = s; touch(s);
@@ -850,6 +867,12 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     }
     return bigBox({ W: win.innerWidth, top: lay.rects.ban2.y, bottom: lay.rects.strip.y - 10, side: 12 }, natW / natH, s.phone?.big || null, lay).w;
   }
+  /** Round nine: the band a capped thing keeps to (under the power-up strip, above the main button) and its widest size. */
+  const capBand = () => ({ top: lay.rects.ban2.y, bottom: lay.rects.main.y - 8 });
+  function capOf(s, natW = s.ckNatW || s.defaultW || 220, natH = s.ckNatH || natW) {
+    const b = capBand();
+    return freeCap({ natW, natH, W: win.innerWidth, top: b.top, bottom: b.bottom });
+  }
   /** Round seven: its resting width in its slot now, from the same fit the slot uses. */
   function restWidth(s) {
     const rect = lay.rects[s.ck.home]; if (!rect) return 0;
@@ -859,7 +882,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /** Round seven: the release of an alive or passive object. It lands in its slot, big, or free at the width it was left. */
   function freeRelease(s, p) {
     const from = rectOf(s.root);   // the pinched picture, transform included
-    const rel = pinchRelease({ startW: p.r0.w, restW: p.restW, bigW: p.bigW, endW: p.r0.w * rubber(p.ratio, p.lo, p.hi), velocity: pinchVelocity(p.samples) });
+    let rel = pinchRelease({ startW: p.r0.w, restW: p.restW, bigW: p.bigW, endW: p.r0.w * rubber(p.ratio, p.lo, p.hi), velocity: pinchVelocity(p.samples) });
+    if (rel.to === 'big' && !canEnlarge(s.phone)) rel = { to: 'free', w: Math.round(p.bigW) };   // round nine: its cap, never big
     p.decision = rel.to;
     lastPinch = { owner: ownerOf(s), from: p.st, ratio: Math.round(p.ratio * 100) / 100, decision: rel.to, w: rel.w || null };
     s.ckPinchHold = false;
@@ -893,7 +917,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (freeSizes(s.ckKind) && st !== 'docked') {
       // round seven: anywhere between its resting width and big, the rubber band past both ends
       const restW = restWidth(s) || (st === 'prop' ? r0.w : s.ckRestW || r0.w * 0.5);
-      const bigW = st === 'big' ? r0.w : Math.max(r0.w * 1.05, expandedW(s));
+      const bigW = !canEnlarge(s.phone) ? Math.max(restW * 1.05, capOf(s)) : st === 'big' ? r0.w : Math.max(r0.w * 1.05, expandedW(s));
       s.ckRestW = restW;
       Object.assign(pinch, { r0, st, expanded, free: true, restW, bigW, lo: Math.min(1, restW / Math.max(1, r0.w)), hi: Math.max(1, bigW / Math.max(1, r0.w)) });
     } else {

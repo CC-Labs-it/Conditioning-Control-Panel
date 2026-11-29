@@ -518,3 +518,19 @@ export function pinchOwner({ mode = 'always', paused = false, own = false } = {}
 export const refuseSafariZoom = (scale) => Number.isFinite(scale) && scale > 1;
 /** The page's touch-action for a mode: pinch-zoom has to be allowed for Safari to see the pinch at all. */
 export const safariPinchTouchAction = (mode, paused = false) => (mode === 'always' || (mode === 'pause' && paused)) ? 'manipulation' : 'pan-x pan-y';
+
+/* ---- round nine (2026-11-29) ---- */
+/** An object may go big on the glass unless its descriptor says `enlarge: false` (the Swipe Feed, owner: "it should Not
+ *  enlarge"). Such an object still takes middle sizes, under freeCap. */
+export const canEnlarge = (phone) => phone?.enlarge !== false;
+/** The widest an object that cannot enlarge may be pinched, in screen px: whole between top (under the power-up strip)
+ *  and bottom (above the main button), side px in from each edge. natW/natH = its natural size. */
+export function freeCap({ natW = 0, natH = 0, W = REF.W, top = 0, bottom = 0, side = 12 } = {}) {
+  const wMax = Math.max(40, W - side * 2);
+  if (!(natW > 0) || !(natH > 0) || !(bottom > top)) return wMax;
+  return Math.max(40, Math.min(wMax, Math.floor(((bottom - top) * natW) / natH)));
+}
+/** A free size saved by an earlier build is kept only while it is under the cap; above it the object comes back at rest. */
+export const freeOnLoad = (freeW, cap) => (freeW > 0 && cap > 0 && freeW <= cap + 1 ? freeW : 0);
+/** The y a capped object may stand at: its box stays between top and bottom when it fits. */
+export const capY = (y, h, top, bottom) => (h <= bottom - top ? Math.min(Math.max(y, top), bottom - h) : top);
