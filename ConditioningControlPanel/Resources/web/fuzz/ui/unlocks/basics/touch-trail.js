@@ -29,6 +29,7 @@ export const TOUCH_TRAIL = Object.freeze({
   wordGap: 280,         // ms: taps closer than this add no new word ring (about 3.5 rings a second at most)
   wordRings: 2,         // word rings alive; a third lets the oldest go
   labelDim: .22,        // a word over the button's label is drawn at this share of its alpha
+  edge: Object.freeze({ x: 34, y: 18 }),   // px a word ring keeps from the screen's edges (about half a word)
 });
 
 const TAU = Math.PI * 2;
@@ -83,6 +84,16 @@ export function wordRadii(x, y, rect, cfg = TOUCH_TRAIL) {
   return { rx: Math.max(r, dx * Math.SQRT2), ry: Math.max(r * .8, dy * Math.SQRT2) };
 }
 
+/** A word ring kept on screen: radii no wider than the view allows, and the centre moved in just enough that no word
+ *  is cut by an edge. view = {width, height} or null (no limit). */
+export function fitRing(x, y, rx, ry, view, cfg = TOUCH_TRAIL) {
+  if (!view || !(view.width > 0) || !(view.height > 0)) return { x, y, rx, ry };
+  const { x: mx, y: my } = cfg.edge;
+  const fx = Math.max(8, Math.min(rx, view.width / 2 - mx)), fy = Math.max(8, Math.min(ry, view.height / 2 - my));
+  const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+  return { x: clamp(x, mx + fx, view.width - mx - fx), y: clamp(y, my + fy, view.height - my - fy), rx: fx, ry: fy };
+}
+
 export function inRect(x, y, rect, pad = 0) {
   return !!rect && x >= rect.left - pad && x <= rect.left + rect.width + pad && y >= rect.top - pad && y <= rect.top + rect.height + pad;
 }
@@ -128,14 +139,14 @@ export function createWordRings(cfg = TOUCH_TRAIL) {
   const gate = tapGate({ gap: cfg.wordGap });
   let rings = [], serial = 0;
   return {
-    add(x, y, now, { button = null, label = null, words = 6 } = {}) {
+    add(x, y, now, { button = null, label = null, words = 6, view = null } = {}) {
       if (!gate.accept(now)) return null;
       rings = rings.filter((r) => !ringDone(r, now, cfg));
       const live = rings.filter((r) => r.releasedAt == null);
       for (let k = 0; k <= live.length - cfg.wordRings; k++) live[k].releasedAt = now;
-      const { rx, ry } = wordRadii(x, y, button, cfg);
+      const { rx, ry } = wordRadii(x, y, button, cfg), fit = fitRing(x, y, rx, ry, view, cfg);
       const n = serial++;
-      const ring = { x, y, rx, ry, at: now, releasedAt: null, count: Math.min(cfg.wordsPerRing, words),
+      const ring = { x: fit.x, y: fit.y, rx: fit.rx, ry: fit.ry, at: now, releasedAt: null, count: Math.min(cfg.wordsPerRing, words),
         first: (n * cfg.wordsPerRing) % Math.max(1, words), phase: -Math.PI / 2 + n * .61, turn: n % 2 ? -1 : 1, label };
       rings.push(ring);
       return ring;

@@ -22,7 +22,7 @@ export function registerTrailDemos(){
       kit.frame((dt,time)=>{
         const now=time*1000;
         if(touch){
-          if(now>=next){const [fx,fy]=TAPS[tapN++%TAPS.length];trail.tap(kit.W*fx,kit.H*fy,now,{withWords:tier==='word_comet'});next=now+900;}
+          if(now>=next){const [fx,fy]=TAPS[tapN++%TAPS.length];trail.tap(kit.W*fx,kit.H*fy,now,{withWords:tier==='word_comet',view:{width:kit.W,height:kit.H}});next=now+900;}
           g.clearRect(0,0,kit.W,kit.H);trail.draw(g,now,colors);
           return;
         }

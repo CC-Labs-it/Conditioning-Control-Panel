@@ -47,9 +47,10 @@ export function mountCursorTrail(ctx) {
     if(renderer)clear();
     renderKey=nextKey;
     canvas??=ctx.el('canvas','position:fixed;inset:0;width:100%;height:100%;pointer-events:none;',null,'fx');
-    /* The phone's live budget (ui/live-budget.js) seats two painting canvases and hid this one between its turns, so a
-       trail showed nothing under a finger. It costs nothing at rest (hidden, no draw, from the frame after its last
-       particle) and paints only the second after a touch, under the tap caps in touch-trail.js, so it sits free. */
+    /* The phone's live budget (ui/live-budget.js) seats two painting canvases and takes turns among the rest, so in a
+       busy late game a short trail would wait out other owners' turns hidden. It costs nothing at rest (hidden, no draw,
+       from the frame after its last particle) and paints only about a second after a touch, under the tap caps in
+       touch-trail.js, so it sits free. */
     canvas.setAttribute('data-seat-free','');
     g=canvas.getContext('2d');renderer=createTrailRenderer(effect,stage);
     canvas.hidden=false;canvas.dataset.cursorTrail=effect;canvas.dataset.trailStage=String(stage);canvas.dataset.particles='0';
@@ -68,7 +69,7 @@ export function mountCursorTrail(ctx) {
     if(!renderer||!touchWanted({pointerType:e.pointerType,paused:ctx.paused||ctx.state.ended,calm:ctx.gentle||ctx.reduced,hidden:doc.hidden,covered:covered(e)}))return;
     const near=ctx.button?.el?.getBoundingClientRect?.();
     const button=near&&near.width?{left:near.left,top:near.top,width:near.width,height:near.height}:null;
-    if(renderer.tap(e.clientX,e.clientY,ctx.state.clock,{withWords:wordsOn(),button})){dirty=true;if(canvas.hidden)canvas.hidden=false;}
+    if(renderer.tap(e.clientX,e.clientY,ctx.state.clock,{withWords:wordsOn(),button,view:{width:win.innerWidth,height:win.innerHeight}})){dirty=true;if(canvas.hidden)canvas.hidden=false;}
   }
   const lift=e=>{if(e.pointerType==='touch')renderer?.leave();};
   const leave=()=>renderer?.leave();

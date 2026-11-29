@@ -21,10 +21,10 @@ export function createTrailRenderer(tier, stage=1) {
     move:particles.move,
     /* The tap form (touch-trail.js): this trail's own particles on the tap's circle, and, with words on, a word ring.
        button: the main button's box when the tap landed near it, so the words stand clear of its label. */
-    tap(x,y,now,{withWords=false,button=null}={}){
+    tap(x,y,now,{withWords=false,button=null,view=null}={}){
       overlay.leave();
       const laid=bursts.accept(now)?particles.ring(x,y,now):0;
-      const ring=withWords?rings.add(x,y,now,{button,label:button,words:trailWords.length}):null;
+      const ring=withWords?rings.add(x,y,now,{button,label:button,words:trailWords.length,view}):null;
       return laid>0||!!ring;
     },
     leave(){particles.leave();overlay.leave();},

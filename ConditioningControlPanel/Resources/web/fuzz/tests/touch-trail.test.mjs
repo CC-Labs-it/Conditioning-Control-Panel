@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TOUCH_TRAIL, trailForm, touchWanted, ringPoints, ringSamples, tapGate, wordRadii, inRect,
-  ringAlpha, ringDone, wordRingLayout, createWordRings,
+  ringAlpha, ringDone, wordRingLayout, createWordRings, fitRing,
 } from '../ui/unlocks/basics/touch-trail.js';
 import { createTrailRenderer } from '../ui/unlocks/basics/trail-renderer.js';
 import { trailCollection } from '../data/trail-collection.js';
@@ -155,4 +155,21 @@ test('a mouse path draws as it did: the tap form adds nothing until a tap', () =
   const ga = fakeContext(), gb = fakeContext();
   assert.equal(a.draw(ga, 500, palette, false), b.draw(gb, 500, palette, false));
   assert.deepEqual(ga.calls, gb.calls);
+});
+
+test('a word ring stays on screen: near an edge it moves in, on a narrow screen it narrows', () => {
+  const view = { width: 428, height: 781 };
+  assert.deepEqual(fitRing(214, 400, 56, 56, view), { x: 214, y: 400, rx: 56, ry: 56 });
+  const left = fitRing(20, 400, 56, 56, view);
+  assert.equal(left.x, C.edge.x + 56);
+  const wide = fitRing(214, 564, 300, 131, view);
+  assert.equal(wide.rx, view.width / 2 - C.edge.x);
+  assert.ok(wide.x - wide.rx >= C.edge.x - 1e-9 && wide.x + wide.rx <= view.width - C.edge.x + 1e-9);
+  assert.deepEqual(fitRing(5, 5, 56, 56, null), { x: 5, y: 5, rx: 56, ry: 56 });
+  const rings = createWordRings();
+  const r = rings.add(410, 770, 0, { view });
+  for (const w of wordRingLayout(r, C.wordIn + 200)) {
+    assert.ok(w.x >= C.edge.x - C.wobble - 1 && w.x <= view.width - C.edge.x + C.wobble + 1, 'x ' + w.x);
+    assert.ok(w.y >= C.edge.y - C.wobble - 1 && w.y <= view.height - C.edge.y + C.wobble + 1, 'y ' + w.y);
+  }
 });
