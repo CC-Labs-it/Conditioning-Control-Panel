@@ -140,7 +140,7 @@ test('the phone notice shows once per device, through the card queue, with one b
 
 test('with phone mode off the notice, the shell and the budget are never started', () => {
   const app = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
-  assert.match(app, /const shell = PHONE_SHELL \? createPhoneShell\(\{ doc \}\) : null;/);
+  assert.match(app, /const shell = PHONE_SHELL \? createPhoneShell\(\{ doc, cockpit: \(\) => cockpit \}\) : null;/);
   // every notice, budget and shell call sits behind `if (shell)` or `shell?.`
   const block = app.slice(app.indexOf('if (shell) {'), app.indexOf('}', app.indexOf('showPhoneNotice({ cards, storage }), PHONE_NOTICE_DELAY_MS')) + 1);
   assert.match(block, /startLiveBudget/);

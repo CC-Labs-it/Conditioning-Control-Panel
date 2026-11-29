@@ -1,0 +1,211 @@
+/* ui/cockpit-rules.js - the phone cockpit's rules with no page (2026-11-29, handoff-1129/tc-phone-cockpit/BRIEF.md).
+ * The layout table of the approved mockup in a 428 x 781 reference screen, scaled to the real one; where a prop fits
+ * whole; which slot a newcomer takes and who docks to make room (six interactive things at most); the timed toy's view;
+ * the queue of opened toys (one at a time, the others wait their turn). ui/cockpit.js does the page side. */
+
+export const REF = Object.freeze({ W: 428, H: 781 });
+/** Six interactive things on screen at most: alive props and skill toys. Tags and passive things do not count. */
+export const LIMIT = 6;
+/** A timed toy opened by itself folds back after this long untouched. */
+export const FOLD_MS = 8000;
+/** A breath between one opened toy folding and the next opening. */
+export const OPEN_BREATH_MS = 700;
+/** The tag is a 40 px circle whatever the screen. */
+export const TAG = 40;
+/** A timed toy opened on the glass, or a skill toy grown, without its own grown size (reference px). */
+export const OPEN_BOX = Object.freeze({ w: 230, h: 254 });
+
+const r = (x, y, w, h) => Object.freeze([x, y, w, h]);
+/** The mockup's table (BRIEF.md "Layout"), reference px [x, y, w, h]. */
+export const LAYOUT = Object.freeze({
+  ctl: r(12, 11, 404, 44),
+  counter: r(12, 65, 404, 56),
+  ban2: r(54, 131, 320, 50),
+  L1: r(12, 191, 124, 150),
+  L2: r(12, 351, 124, 108),
+  C1: r(146, 191, 136, 116),
+  pop: r(146, 317, 136, 142),
+  R1: r(292, 191, 124, 130),
+  R2: r(292, 331, 124, 128),
+  BL: r(12, 469, 100, 96),
+  BR1: r(316, 469, 100, 52),
+  BR2: r(316, 531, 100, 78),
+  main: r(120, 469, 188, 190),
+  ban1: r(54, 669, 320, 50),
+  strip: r(0, 729, 428, 52),
+});
+/** Tag homes: the centres of five 40 px circles (the table gives their top-left corners). */
+export const TAG_HOMES = Object.freeze([[16, 573], [62, 573], [39, 619], [324, 619], [370, 619]].map(([x, y]) => Object.freeze([x + 20, y + 20])));
+/** The prop slots in the order a newcomer fills them, then the small slot, then the passive spots. */
+export const PROP_SLOTS = Object.freeze(['L1', 'C1', 'R1', 'R2', 'L2']);
+export const SMALL_SLOT = 'BL';
+export const PASSIVE_SPOTS = Object.freeze(['BR1', 'BR2']);
+/** The top slots that grow upward into the second banner's room when that banner is not shown. */
+const TOP_SLOTS = ['L1', 'C1', 'R1'];
+
+export const KINDS = Object.freeze(['alive', 'timed', 'skill', 'passive']);
+/** The kind of an object from its descriptor: none (or an odd one) is an alive prop. */
+export const kindOf = (phone) => (phone && KINDS.includes(phone.kind) ? phone.kind : 'alive');
+/** It counts toward the six: everything but passive things, and only while it is a prop or a small or grown skill toy. */
+export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' || state === 'small' || state === 'grown');
+
+/** The layout for a W x H viewport. inset = safe areas { top, bottom, left, right }. secondBanner: the top banner shows,
+ *  so the top slots start under it; without it they start at y 131 and grow. hud: the real bottom of the counter block
+ *  (CSS px); when it reaches lower than the table's, the top banner starts 10 px under it and the two rows of slots and
+ *  the popup spot share the loss (the band down to the main button is squeezed evenly, never one row crushed). Answers
+ *  rects { x, y, w, h } in CSS px, tag centres, and the scale. */
+export function layoutFor({ W = REF.W, H = REF.H, inset = {}, secondBanner = false, hud = 0 } = {}) {
+  const t = inset.top || 0, b = inset.bottom || 0, l = inset.left || 0, rt = inset.right || 0;
+  const sx = Math.max(0.5, (W - l - rt) / REF.W), sy = Math.max(0.5, (H - t - b) / REF.H);
+  const box = ([x, y, w, h]) => ({ x: Math.round(l + x * sx), y: Math.round(t + y * sy), w: Math.round(w * sx), h: Math.round(h * sy) });
+  const out = { sx, sy, rects: {}, tags: [] };
+  for (const [k, v] of Object.entries(LAYOUT)) {
+    let [x, y, w, h] = v;
+    if (!secondBanner && TOP_SLOTS.includes(k)) { y -= 60; h += 60; }
+    out.rects[k] = box([x, y, w, h]);
+  }
+  const first = secondBanner ? out.rects.ban2 : out.rects.L1;
+  const push = Math.max(0, Math.round(hud + 10 - first.y));
+  if (push) {
+    const gap = Math.round(10 * sy), end = out.rects.main.y - gap;
+    let y0 = out.rects.L1.y, n0 = y0 + push;
+    if (secondBanner) { out.rects.ban2 = { ...out.rects.ban2, y: out.rects.ban2.y + push }; }
+    const f = Math.max(0.3, (end - n0) / Math.max(1, end - y0));
+    for (const k of [...TOP_SLOTS, 'L2', 'R2', 'pop']) {
+      const r0 = out.rects[k];
+      const y = Math.round(n0 + (r0.y - y0) * f), b = Math.round(n0 + (r0.y + r0.h - y0) * f);
+      out.rects[k] = { ...r0, y, h: Math.max(30, b - y) };
+    }
+  }
+  // the strip sits on the safe area's edge: its own height stays 52 plus the inset under it
+  out.rects.strip = { x: 0, y: Math.round(H - b - 52), w: W, h: 52 + b };
+  out.tags = TAG_HOMES.map(([x, y]) => ({ x: Math.round(l + x * sx - TAG / 2), y: Math.round(t + y * sy - TAG / 2), w: TAG, h: TAG }));
+  return out;
+}
+
+/** A spare tag home past the five: along the row above the strip, from the left, never over the main button. */
+export function tagHome(i, lay) {
+  if (i < lay.tags.length) return lay.tags[i];
+  const main = lay.rects.main, strip = lay.rects.strip;
+  const y = strip.y - TAG - 8, k = i - lay.tags.length;
+  const xs = [];
+  for (let x = 12; x + TAG <= main.x - 4; x += TAG + 6) xs.push(x);
+  for (let x = main.x + main.w + 4; x + TAG <= lay.rects.strip.w - 12; x += TAG + 6) xs.push(x);
+  const x = xs.length ? xs[k % xs.length] : 12;
+  return { x, y: y - Math.floor(k / Math.max(1, xs.length)) * (TAG + 6), w: TAG, h: TAG };
+}
+
+/** Fit a whole prop of natural size natW x natH into a rect: scaled to fit (never cropped), centred. minW: grow to it
+ *  when the rect is wide enough and the height still fits, so its control stays a 44 px target. */
+export function fitWhole(rect, natW, natH, { minW = 0, grow = 2.5 } = {}) {
+  if (!(natW > 0)) return { x: rect.x, y: rect.y, w: rect.w, h: rect.h, k: 1 };
+  let k = Math.min(grow, rect.w / natW, natH > 0 ? rect.h / natH : grow);
+  if (minW > 0 && natW * k < minW && minW <= rect.w && (!(natH > 0) || (minW / natW) * natH <= rect.h)) k = minW / natW;
+  const w = natW * k, h = natH > 0 ? natH * k : 0;
+  return { x: Math.round(rect.x + (rect.w - w) / 2), y: Math.round(rect.y + (h ? (rect.h - h) / 2 : 0)), w: Math.round(w), h: Math.round(h), k };
+}
+
+/** The best free slot for a kind. free = set of free slot keys; rects = the layout's rects; aspect = width / height
+ *  of the whole prop (0 = unknown). Passive: its spots, then any prop slot from the end. Skill: the small slot first.
+ *  Alive and timed: the prop slot where it shows biggest, then the small slot. Null when none fits. */
+export function pickSlot(kind, free, { rects = layoutFor().rects, aspect = 0 } = {}) {
+  const has = (k) => free.has(k);
+  if (kind === 'passive') return PASSIVE_SPOTS.find(has) || [...PROP_SLOTS].reverse().find(has) || null;
+  if (kind === 'skill') return has(SMALL_SLOT) ? SMALL_SLOT : PROP_SLOTS.find(has) || null;
+  const open = PROP_SLOTS.filter(has);
+  if (!open.length) return has(SMALL_SLOT) ? SMALL_SLOT : null;
+  if (!(aspect > 0)) return open[0];
+  const area = (k) => { const f = fitWhole(rects[k], aspect * 100, 100); return f.w * f.h; };
+  return open.reduce((best, k) => (area(k) > area(best) + 1 ? k : best), open[0]);
+}
+
+/** Room for a newcomer. items: what is on screen [{ id, kind, state, slot, touched }]; newcomer { id, kind, aspect };
+ *  force: the player asked for it (its pill), so someone docks to make room; a fresh purchase without room waits in
+ *  the strip instead. Answers { slot, dock: [ids] } or { strip: true }. Passive things dock first when a slot is
+ *  wanted; the six limit docks the least recently touched interactive thing. A tag takes no slot. */
+export function admit(items, newcomer, { slots = [...PROP_SLOTS, SMALL_SLOT, ...PASSIVE_SPOTS], rects, force = false, limit = LIMIT } = {}) {
+  const kind = newcomer.kind || 'alive';
+  const taken = new Set(items.filter((i) => i.slot).map((i) => i.slot));
+  const free = new Set(slots.filter((k) => !taken.has(k)));
+  const dock = [];
+  const lru = (list) => list.slice().sort((a, b) => (a.touched || 0) - (b.touched || 0))[0];
+  const live = items.filter((i) => counts(i.kind, i.state));
+  const interactive = kind !== 'passive';
+  if (interactive && live.length >= limit) {
+    if (!force) return { strip: true };
+    const old = lru(live); dock.push(old.id); if (old.slot) free.add(old.slot);
+  }
+  let slot = pickSlot(kind, free, { rects, aspect: newcomer.aspect || 0 });
+  if (!slot && interactive) {
+    // passive things in a prop slot are the first to give it up
+    const pass = items.filter((i) => i.kind === 'passive' && i.slot && PROP_SLOTS.includes(i.slot) && !dock.includes(i.id));
+    if (pass.length) { const p = lru(pass); dock.push(p.id); free.add(p.slot); slot = pickSlot(kind, free, { rects, aspect: newcomer.aspect || 0 }); }
+  }
+  if (!slot && force) {
+    const pool = items.filter((i) => i.slot && !dock.includes(i.id) && (kind === 'passive' ? i.kind === 'passive' : counts(i.kind, i.state)));
+    if (pool.length) { const p = lru(pool); dock.push(p.id); free.add(p.slot); slot = pickSlot(kind, free, { rects, aspect: newcomer.aspect || 0 }); }
+  }
+  if (!slot) return { strip: true, dock: [] };
+  return { slot, dock };
+}
+
+/** What a timed toy shows. headsUp off: a whole prop like any other. On: a tag while recharging, opened on the glass. */
+export const timedView = ({ headsUp = true, open = false } = {}) => (!headsUp ? 'prop' : open ? 'open' : 'tag');
+/** What a skill toy shows. */
+export const skillView = ({ grown = false } = {}) => (grown ? 'grown' : 'small');
+
+/** The queue of opened toys: one opened at a time, the others wait their turn in order.
+ *  auto: "Opens by itself" (a ready toy joins the line on its own); manual: "I open it" (only a tap opens one).
+ *  step(now) folds the opened one after FOLD_MS untouched and opens the next after a breath. */
+export function createOpenQueue({ foldMs = FOLD_MS, breathMs = OPEN_BREATH_MS } = {}) {
+  const line = [];
+  let open = null, touchedAt = 0, freeAt = 0;
+  const api = {
+    get open() { return open; },
+    get line() { return line.slice(); },
+    /** It became ready. auto: it waits its turn (once). */
+    ready(id, auto = true) { if (auto && id !== open && !line.includes(id)) line.push(id); return api; },
+    /** It is not ready any more, or it docked: out of the line. */
+    forget(id) { const i = line.indexOf(id); if (i >= 0) line.splice(i, 1); return api; },
+    /** The player tapped its tag: opens now when nothing is opened, else first in line. Answers true when it opened. */
+    request(id, now) {
+      if (open === id) return false;
+      api.forget(id);
+      if (!open) { open = id; touchedAt = now; return true; }
+      line.unshift(id); return false;
+    },
+    touch(id, now) { if (open === id) touchedAt = now; },
+    /** Folded (played, its X, docked): the next waits a breath. */
+    close(id, now) { if (open !== id) return false; open = null; freeAt = now + breathMs; return true; },
+    /** Mode switch: manual empties the line (tags show the red dot instead). */
+    clear() { line.length = 0; },
+    step(now, { canOpen = () => true } = {}) {
+      let opened = null, closed = null;
+      if (open && now - touchedAt >= foldMs) { closed = open; open = null; freeAt = now + breathMs; }
+      if (!open && now >= freeAt) {
+        const i = line.findIndex(canOpen);
+        if (i >= 0) { open = line.splice(i, 1)[0]; touchedAt = now; opened = open; }
+      }
+      return { opened, closed };
+    },
+  };
+  return api;
+}
+
+/** The popup spot: the pile's item scaled down to the spot, never under `minK` (a card stays readable), never wider than
+ *  the screen less its sides, never down into the main button zone. */
+export function popupPlace(spot, w, h, { W, side = 12, floorY = Infinity, minK = 0.62 } = {}) {
+  let k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
+  k = Math.max(k, Math.min(1, minK));
+  k = Math.min(k, (W - side * 2) / Math.max(1, w), Math.max(0.2, (floorY - spot.y) / Math.max(1, h)));
+  const x = Math.round(Math.max(side, Math.min(W - side - w * k, spot.x + (spot.w - w * k) / 2)));
+  const y = Math.round(Math.max(0, Math.min(floorY - h * k, spot.y + Math.max(0, spot.h - h * k) / 2)));
+  return { k, x, y };
+}
+
+/** Phone positions are kept in reference px, so a turned phone or another phone puts them back in the same place. */
+export const toRef = ([x, y], lay) => [Math.round(x / lay.sx), Math.round(y / lay.sy)];
+export const fromRef = ([x, y], lay) => [Math.round(x * lay.sx), Math.round(y * lay.sy)];
+/** Keep a box of w x h on the screen, its top under `top` and its bottom over `bottom`. */
+export const clampBox = (x, y, w, h, { W, top = 0, bottom = Infinity }) =>
+  [Math.round(Math.max(0, Math.min(W - w, x))), Math.round(Math.max(top, Math.min(bottom - h, y)))];

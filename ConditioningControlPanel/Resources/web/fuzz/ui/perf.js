@@ -101,6 +101,7 @@ export const BUDGET_DEFAULTS = Object.freeze({
   videos: 1,          // videos playing; the rest hold their frame
   turnS: 20,          // seconds each ambient effect plays before the next one takes its turn
   seatMs: 1000,       // how often the seats are handed out again
+  glassBlur: 10,      // the phone cockpit's glass window: backdrop blur in px behind an opened toy (0 = no blur, a plain tint)
 });
 
 const tune = heatTune();
