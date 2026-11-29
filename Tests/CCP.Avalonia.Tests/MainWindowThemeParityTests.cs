@@ -51,6 +51,181 @@ public sealed class MainWindowThemeParityTests
         return Task.CompletedTask;
     });
 
+    // WPF Resources/Theme/MainWindow.xaml:388-399: BlinkTrainerGradientSlider 16px pink thumb carries
+    // an 8px 0.8 pink glow (BoxShadow via InputFx rather than DropShadowEffect, P82), unclipped.
+    [Fact]
+    public Task BlinkTrainerSliderThumbDrawsPinkGlowAndFollowsAccent() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var view = new BlinkTrainerTabView();
+        var host = new Window { Width = 900, Height = 700, Content = view };
+        host.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var accent = (Color)host.FindResource("PinkColor")!;
+            foreach (var name in new[] { "SliderBlinkTrainerDurationNew", "SliderBlinkTrainerOpacityNew" })
+            {
+                var slider = view.FindControl<Slider>(name)!;
+                Assert.False(slider.ClipToBounds);
+                Assert.False(Assert.IsType<Grid>(slider.GetVisualChildren().Single()).ClipToBounds);
+                var track = slider.GetVisualDescendants().OfType<Track>().Single();
+                Assert.False(track.ClipToBounds);
+                var thumb = slider.GetVisualDescendants().OfType<Thumb>().Single();
+                Assert.False(thumb.ClipToBounds);
+                var body = Assert.Single(thumb.GetVisualChildren().OfType<Border>());
+                Assert.Null(body.Effect);
+                Assert.False(body.ClipToBounds);
+                Assert.Equal(16, body.Width);
+                Assert.Equal(16, body.Height);
+                Assert.Equal(new CornerRadius(8), body.CornerRadius);
+                Assert.Equal(new Thickness(1.5), body.BorderThickness);
+                Assert.Equal(1, body.BoxShadow.Count);
+                Assert.Equal(8, body.BoxShadow[0].Blur);
+                Assert.Equal(0, body.BoxShadow[0].OffsetX);
+                Assert.Equal(0, body.BoxShadow[0].OffsetY);
+                Assert.Equal(Color.FromArgb(204, accent.R, accent.G, accent.B), body.BoxShadow[0].Color);
+            }
+
+            var modAccent = Color.FromRgb(0x18, 0xB8, 0xE0);
+            host.Resources["PinkColor"] = modAccent;
+            Dispatcher.UIThread.RunJobs();
+            var durationBody = view.FindControl<Slider>("SliderBlinkTrainerDurationNew")!
+                .GetVisualDescendants().OfType<Thumb>().Single().GetVisualChildren().OfType<Border>().Single();
+            Assert.Equal(Color.FromArgb(204, modAccent.R, modAccent.G, modAccent.B), durationBody.BoxShadow[0].Color);
+        }
+        finally { host.Close(); }
+        return Task.CompletedTask;
+    });
+
+    // WPF Resources/Theme/MainWindow.xaml:1355-1357 & Inputs.xaml:118-122: ComboBox popup slides in
+    // over 150ms on open (targeting the Visual child, never a Transform), closes immediately, and skips at MotionLevel.Off.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ComboPopupSlidesOnOpenAndSkipsAtMotionOff(bool compact) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var runs = new System.Collections.Generic.List<(global::Avalonia.Animation.Animation Animation, Control Child, TaskCompletionSource Done)>();
+        var priorRunner = global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation;
+        var settings = global::ConditioningControlPanel.CoreSettings.Current;
+        var priorMotion = settings.MotionLevel;
+        global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation = (animation, child, token) =>
+        {
+            var done = new TaskCompletionSource();
+            runs.Add((animation, child, done));
+            return done.Task.WaitAsync(token);
+        };
+        var combo = new ComboBox { Width = 200, ItemsSource = new[] { "one", "two" }, SelectedIndex = 0 };
+        if (compact) combo.Theme = (ControlTheme)Application.Current!.FindResource("DarkComboBoxStyle")!;
+        var host = new Window { Width = 400, Height = 300, Content = combo };
+        try
+        {
+            settings.MotionLevel = global::ConditioningControlPanel.Models.MotionLevel.Full;
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
+
+            combo.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            var enter = Assert.Single(runs);
+            Assert.Same(popup.Child, enter.Child);
+            Assert.IsType<TranslateTransform>(enter.Child.RenderTransform);
+            Assert.Equal(TimeSpan.FromMilliseconds(150), enter.Animation.Duration);
+            var start = Assert.IsType<Setter>(Assert.Single(enter.Animation.Children[0].Setters));
+            var end = Assert.IsType<Setter>(Assert.Single(enter.Animation.Children[1].Setters));
+            Assert.Equal(TranslateTransform.YProperty, start.Property);
+            Assert.Equal(-12d, start.Value);
+            Assert.Equal(TranslateTransform.YProperty, end.Property);
+            Assert.Equal(0d, end.Value);
+            enter.Done.SetResult();
+            await global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.Pending(popup);
+
+            // Closing a Slide popup is immediate with no reverse slide animation.
+            combo.IsDropDownOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(popup.IsOpen);
+            Assert.Single(runs);
+
+            // MotionLevel.Off skips the slide animation completely.
+            runs.Clear();
+            settings.MotionLevel = global::ConditioningControlPanel.Models.MotionLevel.Off;
+            combo.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(popup.IsOpen);
+            Assert.Empty(runs);
+            combo.IsDropDownOpen = false;
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+            global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation = priorRunner;
+            settings.MotionLevel = priorMotion;
+        }
+    });
+
+    // Safety path: Panic closes an open ComboBox popup immediately (both mid-slide and at MotionLevel.Off).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ComboPopupClosesImmediatelyOnPanic(bool compact) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var runs = new System.Collections.Generic.List<(global::Avalonia.Animation.Animation Animation, Control Child, TaskCompletionSource Done)>();
+        var priorRunner = global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation;
+        var settings = global::ConditioningControlPanel.CoreSettings.Current;
+        var priorMotion = settings.MotionLevel;
+        global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation = (animation, child, token) =>
+        {
+            var done = new TaskCompletionSource();
+            runs.Add((animation, child, done));
+            return done.Task.WaitAsync(token);
+        };
+        var combo = new ComboBox { Width = 200, ItemsSource = new[] { "one", "two" }, SelectedIndex = 0 };
+        if (compact) combo.Theme = (ControlTheme)Application.Current!.FindResource("DarkComboBoxStyle")!;
+        var host = new Window { Width = 400, Height = 300, Content = combo };
+        try
+        {
+            settings.MotionLevel = global::ConditioningControlPanel.Models.MotionLevel.Full;
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
+
+            combo.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(popup.IsOpen);
+            global::ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All
+                .Single(s => s.Id == "input-popups").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(popup.IsOpen);
+            Assert.False(combo.IsDropDownOpen);
+            await global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.Pending(popup);
+            Assert.Single(runs);
+
+            // Also closes immediately on panic when MotionLevel is Off (no animation started).
+            runs.Clear();
+            settings.MotionLevel = global::ConditioningControlPanel.Models.MotionLevel.Off;
+            combo.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(popup.IsOpen);
+            Assert.Empty(runs);
+            global::ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All
+                .Single(s => s.Id == "input-popups").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(popup.IsOpen);
+            Assert.False(combo.IsDropDownOpen);
+        }
+        finally
+        {
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+            global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation = priorRunner;
+            settings.MotionLevel = priorMotion;
+        }
+    });
+
     [Fact]
     public Task CollapsibleCardChevronUsesExpandAndCollapseTransition() => AvaloniaTestDispatcher.RunAsync(() =>
     {

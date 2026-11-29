@@ -926,16 +926,17 @@
     <Style Selector="^:disabled /template/ Thumb#SliderThumb"><Setter Property="Opacity" Value="0.35"/></Style>
   </ControlTheme>
 
-  <!-- MainWindow.xaml:350. Same parts, heavier: 6px track, pink->purple gradient fill, 16px pink
-       thumb with a white ring. The thumb's DropShadowEffect glow is dropped. -->
+  <!-- MainWindow.xaml:350-407. Same parts, heavier: 6px track, pink->purple gradient fill, 16px pink
+       thumb with a white ring and 8px 0.8 pink glow (BoxShadow via InputFx rather than DropShadowEffect, P82). -->
   <ControlTheme x:Key="BlinkTrainerGradientSlider" TargetType="Slider">
+    <Setter Property="ClipToBounds" Value="False"/>
     <Setter Property="MinHeight" Value="22"/>
     <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="Slider">
-        <Grid Height="22">
+        <Grid Height="22" ClipToBounds="False">
           <Border Height="6" CornerRadius="3" Background="#22FFFFFF" VerticalAlignment="Center"/>
-          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center"
+          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center" ClipToBounds="False"
                  Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                  Value="{TemplateBinding Value, Mode=TwoWay}" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
             <Track.DecreaseButton>
@@ -951,10 +952,12 @@
             <Track.IncreaseButton>
               <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFillButton}" Background="Transparent" Height="6"/>
             </Track.IncreaseButton>
-            <Thumb Width="16" Height="16" Cursor="Hand">
+            <Thumb x:Name="SliderThumb" Width="16" Height="16" Cursor="Hand" ClipToBounds="False">
               <Thumb.Template>
                 <ControlTemplate TargetType="Thumb">
-                  <Ellipse Fill="{DynamicResource PinkBrush}" Stroke="White" StrokeThickness="1.5"/>
+                  <Border x:Name="ThumbBody" Width="16" Height="16" CornerRadius="8" ClipToBounds="False"
+                          Background="{DynamicResource PinkBrush}" BorderBrush="White" BorderThickness="1.5"
+                          fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="8" fx:InputFx.GlowOpacity="0.8"/>
                 </ControlTemplate>
               </Thumb.Template>
             </Thumb>
@@ -1148,6 +1151,7 @@
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
           <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
                  IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                 fx:InputPopupFx.Animation="Slide"
                  MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
                  PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
             <Border x:Name="PopupBorder" Margin="0,4,0,0" CornerRadius="10" Padding="4"
