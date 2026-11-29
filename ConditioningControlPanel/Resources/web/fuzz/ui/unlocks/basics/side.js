@@ -269,7 +269,9 @@ export default {
         const spot = phone ? bedSpot(slotN++) : null;
         if (phone) { const r = phone.bed.getBoundingClientRect(); x = r.left + spot.x; y = r.top + spot.y; }
         live += 1;
-        const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)));
+        // phone cockpit (round five, shot 4): the paper tag hangs toward the bed's middle, never by where on the screen
+        // the bed stood folded when the box landed (it opens somewhere else on the glass)
+        const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)), phone ? { side: spot.x + 42 > BOX_BED_W / 2 ? 'left' : 'right' } : undefined);
         if (phone) { phone.bed.appendChild(box.el); box.el.style.left = `${spot.x}px`; box.el.style.top = `${spot.y}px`; }
         const landMs = box.arrive();
         const life = 6000 + boxHoldMs(ctx.prestige);  // prestige hook: Hold On (luck_8)

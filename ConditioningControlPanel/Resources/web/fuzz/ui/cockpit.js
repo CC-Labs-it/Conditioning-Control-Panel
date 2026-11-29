@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -100,6 +100,7 @@ html[data-ck-open] .ck-dim { display: block; }
 .ck-x svg { width: 14px; height: 14px; }
 .ck-new { position: absolute; z-index: 3; left: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ff6fb5; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 html[data-ck-open] #l-side { z-index: 69; }
+html[data-phone-cockpit] #l-over { z-index: 66; }   /* round five: EMI and her bubble draw above the main button (#stage 64) */
 html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
@@ -466,6 +467,32 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     s.scale = box.k;
     r.style.width = Math.round(natW * box.k) + 'px';
     put(s, st, box.x, box.y, box.w, box.h);
+    keepWhole(s, st);
+  }
+  /** Round five: an opened, grown or big object is whole on screen with its glass and X. The box maths above trusts the
+   *  object's natural size; this reads what was really drawn (the root and every part inside it, some of which hang
+   *  past its box) and moves it back in. Checked in WebKit too, where rects under zoom read differently (crash lane). */
+  let keptMoves = 0;
+  function keepWhole(s, st = stateOf(s)) {
+    if (!isExpanded(st) || s.gesture?.held || s.pinching || s.root.getAnimations?.().length) return;   // a tween's rect is not where it lands
+    const a = s.root.getBoundingClientRect();
+    if (!a.width) return;
+    let x0 = a.left, y0 = a.top, x1 = a.right, y1 = a.bottom;
+    // everything it draws: its glass and X, and parts that hang past its box (Mystery Boxes' paper tag, shot 4)
+    const parts = s.root.querySelectorAll('*');
+    for (let i = 0; i < parts.length && i < 400; i++) {
+      const b = parts[i].getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      x0 = Math.min(x0, b.left); y0 = Math.min(y0, b.top); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom);
+    }
+    const m = 4;
+    // a part bigger than the screen (a full-screen effect inside a toy) says nothing about where the toy is: leave it
+    if (x1 - x0 > win.innerWidth - m * 2 || y1 - y0 > lay.rects.strip.y - m * 2) return;
+    const { dx, dy } = onScreenShift({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { W: win.innerWidth, top: 0, bottom: lay.rects.strip.y, m });
+    if (!dx && !dy) return;
+    s.x += dx; s.y += dy;
+    s.root.style.left = s.x + 'px'; s.root.style.top = s.y + 'px';
+    keptMoves += 1;
   }
   /** Where it stands: being dragged, where the player left it (reference px, per state), or its home. */
   function put(s, st, x, y, w, h) {
@@ -654,7 +681,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       }
       s.chip?.classList.toggle('ck-ready', st === 'docked' && ready);
     }
-    const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS && !cardBig; } });
+    const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS && !cardBig && shell?.open !== 'shop'; } });
     if (closed) { const s = byId(closed); if (s) fold(s); }
     if (opened) { const s = byId(opened); if (s && !openS) openToy(s); else queue.close(opened, t); }
     if (t - lastSlow >= 1000) { lastSlow = t; slow(); }
@@ -662,6 +689,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   function slow() {
     placeBanners();
     if (measure()) for (const s of list) paint(s);
+    if (openS) keepWhole(openS);   // round five: a toy's own layout can grow after it opened
     busyBackground();
     shopBtn.setAttribute('aria-expanded', String(shell?.open === 'shop'));
   }
@@ -848,6 +876,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     setPrefs,
     /** ui/dock.js hands over its hooks. */
     attach(hooks) { dock = hooks; },
+    /** Round five: the Shop sheet opens over everything, so the object on the glass goes back first (a timed toy folds,
+     *  a grown skill toy shrinks, a big object goes back to its place). */
+    foldOpen() { if (openS) { const o = openS; closeOpen(o, false); } },
     /** A new dock object. saved = its saved phone state ({ docked, home, pos }); fresh = bought just now. */
     register(s, { saved = null, fresh = false } = {}) {
       s.ckKind = kindOf(s.phone);
@@ -919,6 +950,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       toRef: (p) => { const [x, y] = toRef([p.x, p.y], lay); return { x, y }; },
       fromRef: (p) => { const [x, y] = fromRef([p.x, p.y], lay); return { x, y }; },
       bottom: () => lay.rects.strip.y,
+      /** Round five: where her speech bubble of w x h goes (screen px) when she stands at rect: above her, inside the
+       *  screen and off the main button zone (ui/cockpit-rules.js emiBubbleAt). */
+      bubble: (rect, w, h) => emiBubbleAt({ emi: rect, w, h, W: win.innerWidth, main: lay.rects.main, top: lay.rects.ctl.y + lay.rects.ctl.h + 4 }),
       onTidy(fn) { tidyFns.add(fn); return () => tidyFns.delete(fn); },
     }),
     mountOptions,
@@ -935,7 +969,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     get stats() {
       const items = onScreen();
       return { onScreen: items.length, interactive: items.filter((i) => counts(i.kind, i.state)).length, tags: items.filter((i) => i.state === 'tag').length,
-        docked: [...list].filter((s) => managed(s) && s.ck.docked).length, open: openS ? (openS.root.dataset.fzOwner || openS.title) : null, line: queue.line.length, cardBig, prefs: { ...opts } };
+        docked: [...list].filter((s) => managed(s) && s.ck.docked).length, open: openS ? (openS.root.dataset.fzOwner || openS.title) : null, line: queue.line.length, cardBig, prefs: { ...opts }, keptMoves };
     },
     stop() { win.clearInterval(tickId); },
   };

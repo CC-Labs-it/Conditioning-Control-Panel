@@ -15,6 +15,8 @@
  * it is answered or its own code takes it away. Cards in ui/cards.js keep their own rules and never come here.
  * Pure rules first, so tests need no page. */
 
+import { countCorner } from './cockpit-rules.js';
+
 export const PILE_BREATH_MS = 650;
 /** A passive item's turn in the slot before it goes to the back of the line (only when something else waits). */
 export const PILE_TURN_MS = 9000;
@@ -185,6 +187,13 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     const n = pile.waiting(ready);
     stats.peak = Math.max(stats.peak, n);
     more.hidden = !n; more.textContent = n ? `+${n}` : '';
+    /* round five (shots 1 and 5): the count sits on the shown card's top right corner, half outside it, wherever the
+       card stands and whatever its size; with no card shown it keeps the slot's corner */
+    const card = n && placed?.el?.isConnected ? placed.el.getBoundingClientRect() : null;
+    if (card && card.width) {
+      const at = countCorner({ x: card.left, y: card.top, w: card.width, h: card.height }, { w: more.offsetWidth || 44, h: more.offsetHeight || 30 }, { W: win.innerWidth, H: win.innerHeight });
+      more.style.setProperty('left', at.x + 'px'); more.style.setProperty('top', at.y + 'px');
+    } else { more.style.removeProperty('left'); more.style.removeProperty('top'); }
     k1.hidden = n < 2; k2.hidden = n < 1;
     if (!placed) gone?.();
   }

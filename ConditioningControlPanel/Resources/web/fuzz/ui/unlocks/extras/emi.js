@@ -112,12 +112,14 @@ export function getEmi(ctx) {
     return wide ? fit(railWidth(w) + 126, h - size - 16) : fit(2, Math.max(38, ctxs.button.el.getBoundingClientRect().top - 4));
   };
   const pos = { ...home(), s: 1 };
+  let aimBubble = null;   // the phone cockpit places her bubble itself (round five)
   const place = () => {
     el.style.transform = `translate(${pos.x}px,${pos.y}px) scale(${pos.s})`;
     const { w, h } = ctxs.bounds();
     el.toggleAttribute('data-above', pos.y > (wide ? Math.min(130, h / 2) : h / 2));
     el.toggleAttribute('data-align-right', pos.x + size * pos.s / 2 > w / 2);
     for (const align of placements) align();
+    aimBubble?.();
   };
   place();
 
@@ -183,6 +185,15 @@ export function getEmi(ctx) {
       bubble.style.transform = `scale(${scale})`;
       bubble.style.setProperty('--emi-gap', controls.childElementCount && controls.style.display !== 'none' ? '34px' : '4px');
       const b = bubble;
+      /* Round five, the phone cockpit: above her, inside the screen and off the main button (FIX5-BRIEF.md shot 3) */
+      if (ck?.bubble) {
+        aimBubble = () => {
+          if (!b.isConnected) return;
+          const s = pos.s || 1, at = ck.bubble({ x: pos.x, y: pos.y, w: size * s, h: size * s }, b.offsetWidth, b.offsetHeight);
+          Object.assign(b.style, { left: `${Math.round((at.x - pos.x) / s)}px`, top: `${Math.round((at.y - pos.y) / s)}px`, right: 'auto', bottom: 'auto', transformOrigin: 'left top' });
+        };
+        aimBubble();
+      }
       ctxs.anim(b, [{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }], { duration: 160, easing: 'ease-out' });
       bubbleOff = ctxs.after(ms, () => { b.remove(); if (bubble === b) bubble = null; });
     },

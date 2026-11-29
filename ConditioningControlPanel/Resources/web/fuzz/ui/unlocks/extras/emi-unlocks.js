@@ -255,7 +255,9 @@ export const EMI_UNLOCKS = {
         /* Curled up to the left of the number, with room for it to grow, so it stays readable. */
         const s = Math.min(1, 46 / e.size);
         const y = c.bottom - e.size * s - 4;
-        e.moveTo(Math.max(2, c.left - e.size * s - 26), y, s, 600);
+        /* the phone cockpit (round five, shot 2): left of the number is the controls row's corner there, so she naps
+           where she stands */
+        if (!ctx.cockpit?.emi) e.moveTo(Math.max(2, c.left - e.size * s - 26), y, s, 600);
         e.mood('sleep');
         e.say(asleep(), 2600);
         snore = ctx.every(1600, () => {
