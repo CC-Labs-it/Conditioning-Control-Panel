@@ -134,13 +134,18 @@ public sealed class DeeperEditorPartBTests
         Assert.Equal((Key.D, KeyModifiers.Control), WebKeySignal.FromVirtualKey(0x44, true, false, false)); Assert.Equal((Key.End, KeyModifiers.None), WebKeySignal.FromVirtualKey(0x23, false, false, false));
         Assert.Equal(Key.None, WebKeySignal.FromVirtualKey(0x31, true, false, false).Item1);
         SetField(editor, "_totalSeconds", 60d); SetField(editor, "_currentSeconds", 10d); var wants = editor.BrowserPreview.NativeKeyFilter!;
-        Assert.True(wants(Key.Home, KeyModifiers.None) && wants(Key.Escape, KeyModifiers.None) && wants(Key.D, KeyModifiers.Control) && wants(Key.Right, KeyModifiers.Shift));
+        Assert.True(wants(Key.Home, KeyModifiers.None) && wants(Key.Right, KeyModifiers.Shift));
+        // WPF handles Delete, Escape, F11 and Ctrl+D only when it acts on them: with no selection and no fullscreen they reach the page.
+        Assert.False(wants(Key.Delete, KeyModifiers.None) || wants(Key.Escape, KeyModifiers.None) || wants(Key.F11, KeyModifiers.None) || wants(Key.D, KeyModifiers.Control));
+        SetField(editor, "_isPreviewFullscreen", true); Assert.True(wants(Key.Escape, KeyModifiers.None) && wants(Key.F11, KeyModifiers.None));
+        Assert.False(wants(Key.Delete, KeyModifiers.None) || wants(Key.D, KeyModifiers.Control)); SetField(editor, "_isPreviewFullscreen", false);
         Assert.False(wants(Key.D0, KeyModifiers.None) || wants(Key.D1, KeyModifiers.Control));
         // WPF only sees WebView2 accelerator keys: typing keys, and Ctrl+C/X with nothing selected, stay with the page.
         Assert.False(wants(Key.R, KeyModifiers.None) || wants(Key.H, KeyModifiers.None) || wants(Key.Space, KeyModifiers.None) || wants(Key.OemOpenBrackets, KeyModifiers.None));
         Assert.False(wants(Key.C, KeyModifiers.Control) || wants(Key.X, KeyModifiers.Control));
         editor.BrowserPreview.OnWebMessage("ccp_editor_key:R:0:0"); Assert.Empty(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.R, KeyModifiers.None); Assert.Single(Model(editor).Regions);
+        Assert.True(wants(Key.Delete, KeyModifiers.None) && wants(Key.Escape, KeyModifiers.None) && wants(Key.D, KeyModifiers.Control) && !wants(Key.F11, KeyModifiers.None));
         editor.BrowserPreview.OnNativeKeyDown(Key.D, KeyModifiers.Control); Assert.Equal(2, Model(editor).Regions.Count);
         editor.BrowserPreview.OnNativeKeyDown(Key.Z, KeyModifiers.Control); Assert.Single(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.A, KeyModifiers.Control); Assert.True(wants(Key.C, KeyModifiers.Control) && wants(Key.X, KeyModifiers.Control));
