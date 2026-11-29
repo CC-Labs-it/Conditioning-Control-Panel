@@ -206,7 +206,7 @@ export function makeContext(engine, scope) {
       return release;
     },
     toast: (text) => ui.toast(brandTokens(text)),
-    float: (x, y, text, css) => ui.float(x, y, brandTokens(text), css),
+    float: (x, y, text, css, look) => ui.float(x, y, brandTokens(text), css, look),
     /* A card nobody answers lets go of the page. It waits while the player is at it; left alone it takes its last button,
      * the way out, unless the spec says the choice must not be made for them (noDefault). A card with `ms` runs its own time. */
     modal(spec) {

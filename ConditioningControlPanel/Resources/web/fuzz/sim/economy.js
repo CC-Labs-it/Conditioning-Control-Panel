@@ -105,6 +105,20 @@ export function recalc(s) {
   return s.base;
 }
 
+/** Each owned row's own per-second pay, exactly as recalc adds it into s.base.fps ({ id: fps }; a sleeping row and a row
+ *  with no fps are absent). Its share of base.fps is that row's honest share of the live per-second rate (the passive
+ *  pops, ui/passive-pops.js). Pure. */
+export function fpsByItem(s) {
+  const out = {};
+  const pay = moodOf(s)?.pay;
+  for (const id of s.order) {
+    const it = BY_ID[id];
+    if (!it || !it.fps || (s[RULES] && sleepsHere(id, s[RULES]))) continue;
+    out[id] = (out[id] || 0) + (pay ? pay(it.fps, it) : it.fps);
+  }
+  return out;
+}
+
 function fold(field, value, s, mods, now, item) {
   if (!mods) return value;
   for (const m of mods) {

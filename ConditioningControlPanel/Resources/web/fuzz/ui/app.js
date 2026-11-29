@@ -115,7 +115,8 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     el.counter.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
   }
 
-  function float(x, y, text, css = '') {
+  /* look: the passive pops' faint variant (ui/passive-pops.js) { opacity, rise, ms }; a tap pop passes none. */
+  function float(x, y, text, css = '', look = null) {
     if (particles >= CONFIG.MAX_PARTICLES) return;
     particles += 1;
     const f = doc.createElement('div');
@@ -123,7 +124,8 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     if (css) f.style.cssText = css;
     setRich(f, text);
     el.fx.appendChild(f);
-    const a = f.animate([{ transform: `translate(${x}px,${y}px) translate(-50%,0)`, opacity: 1 }, { transform: `translate(${x}px,${y - 30}px) translate(-50%,0)`, opacity: 0 }], { duration: 750, easing: 'ease-out' });
+    const o = look?.opacity ?? 1, rise = look?.rise ?? 30;
+    const a = f.animate([{ transform: `translate(${x}px,${y}px) translate(-50%,0)`, opacity: o }, { transform: `translate(${x}px,${y - rise}px) translate(-50%,0)`, opacity: 0 }], { duration: look?.ms ?? 750, easing: 'ease-out' });
     a.onfinish = a.oncancel = () => { f.remove(); particles -= 1; };
   }
 
