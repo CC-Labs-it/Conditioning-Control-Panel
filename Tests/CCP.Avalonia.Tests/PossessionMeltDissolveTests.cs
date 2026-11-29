@@ -148,7 +148,7 @@ public sealed class PossessionMeltDissolveTests
             Assert.Equal(0, card.Opacity);
             Assert.True(card.IsHitTestVisible);
             Assert.Same(prior, card.Effect);
-            Assert.Null(card.RenderTransform);
+            Assert.True(PossessionLease.IsLeased(card));   // WPF MeltEffect.cs:69-90: the melt owns the control's lease
             AssertNoBlurEffectInTree(layer);
 
             var (sharp, blurred) = GetOverlayImages(layer);
@@ -162,12 +162,15 @@ public sealed class PossessionMeltDissolveTests
             window.MouseMove(new Point(5, 5)); Dispatcher.UIThread.RunJobs();
             frames.Frame(TimeSpan.FromMilliseconds(2000)); frames.Frame(TimeSpan.FromMilliseconds(2600));
             Assert.Equal(0, move.Y, 3); Assert.Equal(0, skew.AngleY, 3); Assert.Equal(1, scale.ScaleY, 3); Assert.Equal(0, blurred.Opacity, 3);
+            Assert.False(PossessionLease.IsLeased(card)); Assert.Null(card.RenderTransform);
 
             window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
             frames.Frame(TimeSpan.FromMilliseconds(2700)); frames.Frame(TimeSpan.FromMilliseconds(3600));
             Assert.Equal(6 * amp, move.Y, 3); Assert.Equal(1, blurred.Opacity, 3);
 
+            Assert.True(PossessionLease.IsLeased(card));
             await effect.UndoAsync(TimeSpan.Zero);
+            Assert.False(PossessionLease.IsLeased(card)); Assert.Null(card.RenderTransform);
             Assert.Empty(layer.Children); Assert.Equal(0.75, card.Opacity, 3); Assert.Same(prior, card.Effect);
             Assert.Equal(0, frames.Count); Assert.False(target.IsLive); Assert.False(effect.IsLive);
         });
@@ -284,6 +287,22 @@ public sealed class PossessionMeltDissolveTests
             Assert.False(target.IsLive); Assert.Equal(0, frames.Count);
         });
     }
+
+    [Fact]
+    public Task ControlLeasedByAnotherEffectIsNotMelted() => Run(() => MakeTwoToneCard(opacity: 0.9), PossessionRole.Card, new Attribution(), false,
+        async (effect, card, window, layer, frames, target, ctx) =>
+    {
+        await effect.ApplyAsync(ctx, target, CancellationToken.None);
+        var other = PossessionLease.Take(card)!;   // another possession effect claims the control after apply
+        window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
+        frames.Frame(TimeSpan.FromMilliseconds(1000)); frames.Frame(TimeSpan.FromMilliseconds(1900));
+        Assert.Empty(layer.Children); Assert.Equal(0.9, card.Opacity, 3);
+
+        await effect.UndoAsync(TimeSpan.Zero);
+        Assert.True(PossessionLease.IsLeased(card));   // the melt never took a share, so undo leaves the owner's lease alone
+        other.ReleaseImmediate();
+        Assert.False(PossessionLease.IsLeased(card)); Assert.Null(card.RenderTransform);
+    });
 
     [Fact]
     public Task SoftButtonRemainsClickableWhileMelted()

@@ -50,6 +50,7 @@ internal sealed class MeltEffect : PossessionEffectBase
     private Canvas? _layer;
     private IFrameSource? _frames;
     private PossessionGhost? _ghost;
+    private PossessionLease? _lease;
     private Bitmap? _blurredBitmap;
     private Image? _blurredImage;
     private Sag? _sharpSag, _blurSag;
@@ -94,6 +95,12 @@ internal sealed class MeltEffect : PossessionEffectBase
         {
             await ChargeAndPossessAsync(element, token).ConfigureAwait(true);
             if (token.IsCancellationRequested || _element != element) return;
+            // WPF MeltEffect.cs:69-70: the lease is the ownership claim; another effect holding it means no melt.
+            if (_lease == null)
+            {
+                if (PossessionLease.IsLeased(element)) return;
+                _lease = PossessionLease.Take(element);
+            }
             if (_ghost == null && !InstallOverlay(element)) return;
             AnimateTo(1, 900);
         }
@@ -172,6 +179,7 @@ internal sealed class MeltEffect : PossessionEffectBase
         _blurSag?.Set(amount);
         if (_blurredImage != null) _blurredImage.Opacity = Math.Clamp(_amount, 0, 1);
         if (_returning && t >= 1) _returned?.TrySetResult();
+        else if (t >= 1 && _to == 0) { _lease?.ReleaseImmediate(); _lease = null; }   // firmed up: give the control back
     }
 
     protected override async Task UndoCoreAsync(TimeSpan duration)
@@ -194,6 +202,7 @@ internal sealed class MeltEffect : PossessionEffectBase
         _frames?.Unsubscribe(Frame);
         if (_blurredImage != null) _blurredImage.Source = null;
         _ghost?.Dispose(); _ghost = null;
+        _lease?.ReleaseImmediate(); _lease = null;
         _blurredBitmap?.Dispose(); _blurredBitmap = null; _blurredImage = null;
         _sharpSag = _blurSag = null;
         _element = null; _layer = null; _frames = null; _amount = 0; _start = null; _returning = false;
