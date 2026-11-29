@@ -402,14 +402,18 @@ export function onScreenShift(rect, { W, top = 0, bottom = Infinity, m = 0 }) {
 }
 
 /** EMI's speech bubble on the phone: above her, centred on her and inside the screen; when that covers the main
- *  button zone it moves sideways off it if it can, else above the zone; with no room above, under her. Screen px. */
-export function emiBubbleAt({ emi, w, h, W, main = null, gap = 6, side = 6, top = 0 }) {
+ *  button zone it moves sideways off it if it fits there, else it asks to be narrowed to the wider side column
+ *  (answer `w`, at least `minW`: the caller sets that width, measures again and asks again), else it goes above the
+ *  zone; with no room above, under her. Screen px. */
+export function emiBubbleAt({ emi, w, h, W, main = null, gap = 6, side = 6, top = 0, minW = 96 }) {
   const clampX = (x) => Math.round(Math.max(side, Math.min(W - side - w, x)));
   const hits = (x, y) => !!main && x < main.x + main.w && x + w > main.x && y < main.y + main.h && y + h > main.y;
   let x = clampX(emi.x + emi.w / 2 - w / 2), y = Math.round(emi.y - gap - h);
   if (hits(x, y)) {
-    if (main.x - gap - w >= side) x = clampX(Math.min(x, main.x - gap - w));
-    else if (main.x + main.w + gap + w <= W - side) x = clampX(Math.max(x, main.x + main.w + gap));
+    const left = main.x - gap - side, right = W - side - (main.x + main.w + gap);
+    if (w <= left) x = clampX(Math.min(x, main.x - gap - w));
+    else if (w <= right) x = clampX(Math.max(x, main.x + main.w + gap));
+    else if (Math.max(left, right) >= minW) return { x: left >= right ? side : main.x + main.w + gap, y, w: Math.floor(Math.max(left, right)) };
     else y = Math.round(Math.min(y, main.y - gap - h));
   }
   if (y < top) y = Math.round(emi.y + emi.h + gap);

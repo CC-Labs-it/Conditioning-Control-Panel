@@ -85,12 +85,16 @@ test('an expanded object is moved back whole on screen', () => {
 test("EMI's bubble goes above her, inside the screen, and off the main button zone", () => {
   const lay = layoutFor(), main = lay.rects.main;
   const emi = { x: main.x - 6, y: main.y + main.h - 46 + 2, w: 46, h: 46 };   // her phone home (ui/cockpit.js emiAt)
-  for (const w of [90, 160, 230]) {
-    const at = emiBubbleAt({ emi, w, h: 40, W: 428, main, top: 59 });
-    const box = { x: at.x, y: at.y, w, h: 40 };
+  for (const w0 of [90, 160, 230]) {
+    let w = w0, h = 40, at = emiBubbleAt({ emi, w, h, W: 428, main, top: 59 });
+    // asked to narrow to the side column: it wraps to more lines and asks again
+    if (at.w) { assert.ok(at.w >= 96 && at.w < w0, 'narrowed to the column beside the button'); h = Math.ceil(40 * w0 / at.w); w = at.w; at = emiBubbleAt({ emi, w, h, W: 428, main, top: 59 }); }
+    assert.equal(at.w, undefined, 'it fits the second time');
+    const box = { x: at.x, y: at.y, w, h };
     assert.ok(!overlap(box, main), `a ${w} px bubble stays off the button`);
     assert.ok(at.x >= 6 && at.x + w <= 422, 'inside the screen');
-    assert.ok(at.y + 40 <= emi.y, 'above her');
+    assert.ok(at.y + h <= emi.y, 'above her');
+    assert.ok(emi.y - (at.y + h) <= 6, 'right above her, not across the screen');
   }
   const free = emiBubbleAt({ emi: { x: 200, y: 150, w: 46, h: 46 }, w: 120, h: 40, W: 428, main, top: 59 });
   assert.equal(free.y, 150 - 6 - 40, 'right above her when nothing is in the way');

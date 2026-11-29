@@ -189,7 +189,11 @@ export function getEmi(ctx) {
       if (ck?.bubble) {
         aimBubble = () => {
           if (!b.isConnected) return;
-          const s = pos.s || 1, at = ck.bubble({ x: pos.x, y: pos.y, w: size * s, h: size * s }, b.offsetWidth, b.offsetHeight);
+          const s = pos.s || 1, me = { x: pos.x, y: pos.y, w: size * s, h: size * s };
+          b.style.maxWidth = '';
+          let at = ck.bubble(me, b.offsetWidth, b.offsetHeight);
+          // too wide for the column beside the button: narrowed to it, measured again, placed again
+          if (at.w) { b.style.maxWidth = `${at.w}px`; at = ck.bubble(me, b.offsetWidth, b.offsetHeight); }
           Object.assign(b.style, { left: `${Math.round((at.x - pos.x) / s)}px`, top: `${Math.round((at.y - pos.y) / s)}px`, right: 'auto', bottom: 'auto', transformOrigin: 'left top' });
         };
         aimBubble();
