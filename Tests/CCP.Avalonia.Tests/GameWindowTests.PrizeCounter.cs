@@ -354,7 +354,7 @@ public sealed partial class GameWindowTests
             CoreAccount.UnifiedUserId = s.UnifiedId;
             s.ChessLook = null;
             PrizeOwnership.ResetHeld();
-            PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.chess.set.royal-capes", "cos.prime.banner.arena", "cos.chess.finish.opal" });
+            PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.chess.set.royal-capes", "cos.prime.banner.arena", "cos.chess.insignia.star" });
 
             var board = GameWindow.Launch(GameWindow.PbpId)!;
             board.PbpOsAnimations = () => Task.FromResult(true);
@@ -391,10 +391,10 @@ public sealed partial class GameWindowTests
             Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Insignia);
 
             // Queued chess wear is cancelled on panic.
-            w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.finish.opal\"}");
+            w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.insignia.star\"}");
             GameWindow.CloseAllForPanic();
             Dispatcher.UIThread.RunJobs();
-            Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Finish);
+            Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Insignia);
             Assert.False(w.IsVisible);
         }
         finally

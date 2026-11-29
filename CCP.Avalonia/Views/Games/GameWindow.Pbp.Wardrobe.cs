@@ -118,9 +118,6 @@ internal sealed partial class GameWindow
         "set" => look.Set == id,
         "banner" => look.Banner == id,
         "insignia" => look.Insignia == id,
-        "finish" => look.Finish == id,
-        "board" => look.Board == id,
-        "companion" => look.Companion == id,
         _ => false,
     };
     private HttpRequestMessage PbpEquipRequest(HttpMethod method, string url, string uid, string token, ChessLook look)
