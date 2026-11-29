@@ -19,7 +19,7 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class ChaosHubPolishTests
 {
-    // WPF ChaosHubWindow.Bench.cs:166-171,196: rank-short bench rows dim to 0.6 with DeeperTip +
+    // WPF ChaosHubWindow.Bench.cs:221-225,251: rank-short bench rows dim to 0.6 with DeeperTip +
     // RankSpecifics hover cards (no inner lock tooltip); unlocked rows sit at 1.0 with item.Line + gold title.
     [Fact]
     public Task Bench_rows_dim_rank_short_and_attach_themed_hover_cards() => Run(() =>
@@ -141,76 +141,21 @@ public sealed class ChaosHubPolishTests
         Assert.Contains(mantraTip, t => t.Text == "click to whisper it on the way down.");
     });
 
-    // WPF ChaosHubWindow.xaml.cs:1378-1396,1434-1455,1494-1534: seen codex rows resolve bubble art
-    // via ChaosArt, fall back to the glyph when art is absent, attach ChaosTips, and never leak unseen art.
+    // WPF ChaosHubWindow.xaml.cs:1514: seen codex rows carry a ChaosTips card; unseen rows have none.
     [Fact]
-    public Task Codex_bubble_entries_render_art_fallback_to_glyph_and_hide_unseen() => Run(() =>
+    public Task Codex_rows_tip_only_when_seen() => Run(() =>
     {
         var flash = ChaosBubbleVariants.All.First(v => v.Id == "flash");
         ChaosMeta.State.DiscoveredCodexIds.Add("bubble:flash");
-        ChaosMeta.State.DiscoveredCodexIds.Add("bubble:darter");
+        using var hub = new Hub();
+        var host = hub.Window.FindControl<StackPanel>("DiaryHost")!;
+        int first = host.Children.ToList().FindIndex(c => c is TextBlock tb && tb.Text == "WHAT YOU'VE MET") + 1;
+        Control Icon(int i) => ((StackPanel)((Border)host.Children[i]).Child!).Children[0];
 
-        static (Border Flash, Border Darter, Border Golden) CodexRows(ChaosHubWindow w)
-        {
-            var host = w.FindControl<StackPanel>("DiaryHost")!;
-            int metIdx = host.Children.ToList().FindIndex(c => c is TextBlock tb && tb.Text == "WHAT YOU'VE MET");
-            int firstBubble = metIdx + 1;
-            int flashOffset = ChaosBubbleVariants.All.ToList().FindIndex(v => v.Id == "flash");
-            int extrasStart = firstBubble + ChaosBubbleVariants.All.Count;
-            return (
-                (Border)host.Children[firstBubble + flashOffset],
-                (Border)host.Children[extrasStart],       // darter = White Rabbit
-                (Border)host.Children[extrasStart + 1]    // golden = Lucky Bubble
-            );
-        }
-
-        static Control RowIcon(Border row) => ((StackPanel)row.Child!).Children[0];
-
-        // 1. Shipped bubble art resolves for seen entries; unseen stays hidden ("?") without art or tooltip.
-        ChaosArt.ResetForTest();
-        using (var hub = new Hub())
-        {
-            var (flashRow, darterRow, goldenRow) = CodexRows(hub.Window);
-
-            var flashIcon = RowIcon(flashRow);
-            var flashImg = Assert.Single(flashIcon.GetLogicalDescendants().OfType<Image>());
-            Assert.NotNull(flashImg.Source);
-            var flashTip = TipLines(flashIcon);
-            Assert.Equal(flash.Name, flashTip[0].Text);
-            Assert.Equal(ChaosBubbleVariants.DescriptionFor("flash"), flashTip[1].Text);
-
-            var darterIcon = RowIcon(darterRow);
-            var darterImg = Assert.Single(darterIcon.GetLogicalDescendants().OfType<Image>());
-            Assert.NotNull(darterImg.Source);
-            var darterTip = TipLines(darterIcon);
-            Assert.Equal("White Rabbit", darterTip[0].Text);
-
-            var goldenIcon = RowIcon(goldenRow);
-            Assert.Empty(goldenIcon.GetLogicalDescendants().OfType<Image>());
-            Assert.Equal("?", Assert.Single(goldenIcon.GetLogicalDescendants().OfType<TextBlock>()).Text);
-            Assert.Contains(goldenRow.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "???");
-            Assert.Null(ToolTip.GetTip(goldenIcon));
-        }
-
-        // 2. When no art exists under the configured roots, seen entries fall back to IconGlyph.
-        var emptyDir = Path.Combine(Path.GetTempPath(), "ccp-codex-empty-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(emptyDir);
-        try
-        {
-            ChaosArt.ResetForTest();
-            ChaosArt.RootsOverride = () => new[] { emptyDir };
-            using var hub = new Hub();
-            var (flashRow, _, _) = CodexRows(hub.Window);
-            var flashIcon = RowIcon(flashRow);
-            Assert.Empty(flashIcon.GetLogicalDescendants().OfType<Image>());
-            Assert.Single(flashIcon.GetLogicalDescendants().OfType<IconGlyph>());
-            Assert.Equal(flash.Name, TipLines(flashIcon)[0].Text);
-        }
-        finally
-        {
-            ChaosArt.ResetForTest();
-            Directory.Delete(emptyDir, true);
-        }
+        var tip = TipLines(Icon(first + ChaosBubbleVariants.All.ToList().IndexOf(flash)));
+        Assert.Equal(flash.Name, tip[0].Text);
+        Assert.Equal(ChaosBubbleVariants.DescriptionFor("flash"), tip[1].Text);
+        Assert.Null(ToolTip.GetTip(Icon(first + ChaosBubbleVariants.All.Count + 1)));   // golden, unseen
     });
 
     private static List<TextBlock> TipLines(Control target)

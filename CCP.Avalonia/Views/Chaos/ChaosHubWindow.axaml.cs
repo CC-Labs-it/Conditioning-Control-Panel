@@ -1612,7 +1612,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(10),
                 Margin = new Thickness(0, 0, 0, 6),
-                Opacity = rankShort ? 0.6 : 1.0,   // WPF Bench.cs:166
+                Opacity = rankShort ? 0.6 : 1.0,   // WPF Bench.cs:221
             };
             if (rankShort) AttachChaosTip(card, item.Label, DeeperTip,
                 item.RankNeed.HasValue ? ChaosRanks.RankSpecifics(item.RankNeed.Value, Live.RunsCompleted) : null);
@@ -1769,11 +1769,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             foreach (var v in DiaryVerbs) host.Children.Add(VerbRow(v.Glyph, v.Name, v.Desc, maxWidth));
             host.Children.Add(SubHeader("WHAT YOU'VE MET"));
             foreach (var v in ChaosBubbleVariants.All)
-                host.Children.Add(CodexRow("bubble:" + v.Id, v.Name, ChaosBubbleVariants.DescriptionFor(v.Id), v.Id, "●",
+                host.Children.Add(CodexRow("bubble:" + v.Id, v.Name, ChaosBubbleVariants.DescriptionFor(v.Id), "●",
                     Color.FromRgb((byte)(v.Tint >> 16), (byte)(v.Tint >> 8), (byte)v.Tint), maxWidth));
             // Not part of the weighted pool table; listed explicitly (WPF xaml.cs:1381-1395).
             foreach (var (id, name, glyph, accent) in CodexExtras)
-                host.Children.Add(CodexRow("bubble:" + id, name, ChaosBubbleVariants.DescriptionFor(id), id, glyph, accent, maxWidth));
+                host.Children.Add(CodexRow("bubble:" + id, name, ChaosBubbleVariants.DescriptionFor(id), glyph, accent, maxWidth));
         }
 
         private static readonly (string Id, string Name, string Glyph, Color Accent)[] CodexExtras =
@@ -1820,27 +1820,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _diaryPopout.Show(this);
         }
 
-        /// <summary>WPF ChaosHubWindow.xaml.cs:1434: square art cut to rounded corners with its accent ring on top.</summary>
-        private static Border ArtIcon(IImage src, double size, double radius, Color accent, double ring = 2.5) => new()
-        {
-            Width = size, Height = size,
-            Child = new Grid
-            {
-                Clip = new RectangleGeometry(new Rect(0, 0, size, size)) { RadiusX = radius, RadiusY = radius },
-                Children =
-                {
-                    new Image { Source = src, Stretch = Stretch.UniformToFill },
-                    new Border
-                    {
-                        CornerRadius = new CornerRadius(radius),
-                        BorderBrush = new SolidColorBrush(accent),
-                        BorderThickness = new Thickness(ring),
-                        IsHitTestVisible = false,
-                    },
-                }
-            },
-        };
-
         private static TextBlock SubHeader(string text) => new()
         {
             Text = text, Foreground = new SolidColorBrush(BoonAccent),
@@ -1885,26 +1864,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ? new IconGlyph { Kind = k, Variant = IconVariant.Filled, Foreground = fg, Size = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
             : new TextBlock { Text = "?", Foreground = fg, FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
-        private static Border CodexRow(string codexId, string name, string desc, string artId, string glyph, Color accent, double maxWidth)
+        private static Border CodexRow(string codexId, string name, string desc, string glyph, Color accent, double maxWidth)
         {
             bool seen = ChaosMeta.IsDiscovered(codexId);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var iconSrc = seen ? ChaosArt.Resolve("bubbles", artId) : null;
-            Border icon;
-            if (seen && iconSrc != null)
-                icon = ArtIcon(iconSrc, 39, 9, accent);
-            else
-                icon = new Border
-                {
-                    Width = 39, Height = 39, CornerRadius = new CornerRadius(9),
-                    Background = new SolidColorBrush(seen ? Color.FromArgb(60, accent.R, accent.G, accent.B) : Color.FromArgb(40, 120, 120, 140)),
-                    BorderBrush = new SolidColorBrush(seen ? accent : Color.FromRgb(90, 90, 110)), BorderThickness = new Thickness(1),
-                    Child = seen
-                        ? new IconGlyph { Emoji = glyph, Foreground = new SolidColorBrush(accent), Size = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-                        : SlotGlyph(null, new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xA0)), 19)
-                };
-            icon.VerticalAlignment = VerticalAlignment.Center;
-            icon.Margin = new Thickness(0, 0, 12, 0);
+            var icon = new Border
+            {
+                Width = 39, Height = 39, CornerRadius = new CornerRadius(9),
+                Background = new SolidColorBrush(seen ? Color.FromArgb(60, accent.R, accent.G, accent.B) : Color.FromArgb(40, 120, 120, 140)),
+                BorderBrush = new SolidColorBrush(seen ? accent : Color.FromRgb(90, 90, 110)), BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0),
+                Child = seen
+                    ? new IconGlyph { Emoji = glyph, Foreground = new SolidColorBrush(accent), Size = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    : SlotGlyph(null, new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xA0)), 19)
+            };
             if (seen) AttachChaosTip(icon, name, desc, accent: accent);
             row.Children.Add(icon);
 
