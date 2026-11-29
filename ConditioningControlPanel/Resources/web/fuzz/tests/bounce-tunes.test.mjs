@@ -65,16 +65,20 @@ test('the rally in the plain shop: x1 to 1 + 0.25 a copy, climbing while the pla
   assert.equal(E.rallyStep(9, { n: 4, present: true }), 2, 'never over the cap, even from a stale value');
   assert.equal(E.rallyStep(NaN, { n: 4, present: true }), 1.25);
   const s = late(), r = E.rates(s);
+  /* Round twelve (copy worth): the row's growth lifts the share of every copy by 1.09 per further copy, x2.58 with twelve. */
+  const G = (1 + rw.growth) ** 11;
+  assert.equal(rw.growth, 0.09);
+  near(E.copyGrowth(12), G, 'copy worth with twelve copies');
   assert.equal(r.rally, 4);
   assert.equal(r.wall, offWall, 'the flat wall pay is never multiplied');
-  near(r.bounce - r.wall, offShare * 4, 'rates().bounce is the full rally');
-  near(E.hitAt(r, 1), offWall + offShare, 'x1 pays the old hit');
-  near(E.hitAt(r, 2.5), offWall + offShare * 2.5, 'x2.5');
+  near(r.bounce - r.wall, offShare * G * 4, 'rates().bounce is the full rally');
+  near(E.hitAt(r, 1), offWall + offShare * G, 'x1 pays the old hit times the copy worth');
+  near(E.hitAt(r, 2.5), offWall + offShare * G * 2.5, 'x2.5');
   near(E.hitAt(r, 40), r.bounce, 'clamped to the cap');
   near(E.hitAt(r, 0), E.hitAt(r, 1), 'clamped to x1');
   const before = s.total;
   E.wallHit(s, null, s.clock, 'stray', false, 3);
-  near(s.total - before, offWall + offShare * 3, 'wallHit pays hitAt');
+  near(s.total - before, offWall + offShare * G * 3, 'wallHit pays hitAt');
 });
 
 test('its retune: every plain-shop price x1.07, the Journey never', (t) => {
