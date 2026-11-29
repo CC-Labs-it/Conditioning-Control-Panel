@@ -445,6 +445,7 @@ export const pileCounts = (kind) => kind === 'card';
 export const PHONE_TIP_TARGETS = Object.freeze({
   move: null, resize: null, keep: null, map: null,
   sound: '#audio-mute', wake: '#wake', active: '#btn', choices: '#cards .card.fork',
+  pinch: '#l-side .dk[data-phone-state]', volume: '#ck-pills .dk-chip',   // the gesture tips (ui/tips.js)
 });
 /** What a tip's note never covers on the phone cockpit, besides its own target. */
 export const PHONE_TIP_AVOID = Object.freeze(['#game-controls', '#counter', '#l-meters', '#ck-ups', '#btn-zone', '#ck-strip']);
