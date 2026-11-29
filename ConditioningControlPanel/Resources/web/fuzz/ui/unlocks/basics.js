@@ -216,7 +216,9 @@ export default {
       const caps = capsFor(ctx.state), share = { times: 1 };
       if (caps) ctx.css(STAND_IN_CSS);
       const grow = (n) => {
-        const plan = capPlan(n, caps?.bouncingButtons);
+        // the phone cockpit draws ONE copy (it stands for all of them, badge and pay share as the cap already does)
+        const cockpit = ctx.world?.ownerDocument?.body?.classList?.contains('phone-cockpit');
+        const plan = capPlan(n, caps ? (cockpit ? Math.min(1, caps.bouncingButtons) : caps.bouncingButtons) : undefined);
         share.times = plan.times;
         while (list.length < plan.drawn) list.push(bouncer(ctx,list.length,share));
         if (caps) markStandIn(list[0]?.el, { owned: n, drawn: plan.drawn, first: true });

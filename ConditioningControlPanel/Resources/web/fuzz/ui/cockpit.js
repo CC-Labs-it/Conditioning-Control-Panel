@@ -91,6 +91,8 @@ html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !im
 body.phone-cockpit.ck-busy .ck-tag { box-shadow: 0 0 0 1.5px #4d4688, 0 0 0 3px #000a, 0 3px 6px #000c; }
 body.phone-cockpit.ck-busy #counter { text-shadow: 0 0 3px #000, 0 2px 4px #000; }
 html[data-phone-shell] body.phone-cockpit .xe { transform: translate(var(--pile-emi-x, 4px), var(--pile-emi-y, 260px)) scale(.7) !important; transform-origin: 0 0 !important; }
+/* EMI's buttons (Pet EMI, Hat) only for a few seconds after she is tapped (guess, 2026-11-29 integration) */
+html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visibility: hidden !important; }
 .ck-opt small { display: block; font-size: 12px; opacity: .8; margin: 2px 0 0 26px; }
 .ck-seg { display: flex; gap: 4px; margin: 4px 0 8px 26px; }
 .ck-seg button { min-height: 38px; padding: 0 12px; border-radius: 999px; }
@@ -128,6 +130,14 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* ---- the scrim under the cockpit on busy backgrounds ---- */
   const scrim = doc.createElement('div'); scrim.id = 'ck-scrim'; scrim.hidden = true; scrim.setAttribute('aria-hidden', 'true');
   ($('world') || body).appendChild(scrim);
+
+  /* ---- EMI wakes her buttons for 4 s when tapped ---- */
+  let emiTimer = 0;
+  doc.addEventListener('pointerdown', (ev) => {
+    const xe = ev.target?.closest?.('.xe'); if (!xe) return;
+    xe.setAttribute('data-ck-awake', ''); win.clearTimeout(emiTimer);
+    emiTimer = win.setTimeout(() => xe.removeAttribute('data-ck-awake'), 4000);
+  }, true);
 
   /* ---- geometry ---- */
   const probe = doc.createElement('div'); probe.setAttribute('aria-hidden', 'true');
@@ -620,7 +630,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     /** The pile cleared its card (or showed a small one): toys may open again. */
     popupGone: () => { cardBig = false; },
     /** EMI sits small at the popup spot's lower left corner. */
-    emiAt: () => ({ x: lay.rects.pop.x - 6, y: lay.rects.pop.y + lay.rects.pop.h - 40 }),
+    /** EMI stands small at the left foot of the main button zone, clear of the popup spot (guess, 2026-11-29). */
+    emiAt: () => ({ x: lay.rects.main.x - 6, y: lay.rects.main.y + lay.rects.main.h - 44 }),
     mountOptions,
     tidy,
     /** Dev and proof only: give the objects of one owner a descriptor (lane B adds the real ones). */
