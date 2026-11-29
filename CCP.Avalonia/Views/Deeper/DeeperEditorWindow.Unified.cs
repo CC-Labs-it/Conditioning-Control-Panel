@@ -122,7 +122,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     // shortcut: the page cannot see the timeline selection, so Ctrl+C/X/D and Delete stay with it here; WPE-only fallback.
     var map={Home:'Home',End:'End',ArrowLeft:'Left',ArrowRight:'Right',Escape:'Escape',F11:'F11',KeyA:'A',KeyE:'E',KeyS:'S',KeyV:'V',KeyY:'Y',KeyZ:'Z'};
     window.addEventListener('keydown',function(e){
-        if(e.ctrlKey&&(e.code==='Digit0'||e.code==='Numpad0')){if(send('ccp_editor_zoom_fit')){e.preventDefault();e.stopImmediatePropagation();}return;}
+        if(!inFs()&&e.ctrlKey&&(e.code==='Digit0'||e.code==='Numpad0')){if(send('ccp_editor_zoom_fit')){e.preventDefault();e.stopImmediatePropagation();}return;}
         if(e.altKey)return;
         var ed=e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
         if(ed&&!(e.key==='Escape'&&inFs()))return;
@@ -173,7 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             switch (trimmed)
             {
                 case "ccp_exit_fullscreen": if (_isPreviewFullscreen || _previewFullscreenWindow != null) ExitPreviewFullscreen(); break;
-                case "ccp_editor_zoom_fit": SetZoom(1.0); break;
+                case "ccp_editor_zoom_fit": if (!_isPreviewFullscreen) SetZoom(1.0); break;
                 case "ccp_zoom_in": AdjustPreviewZoom(0.10); break;
                 case "ccp_zoom_out": AdjustPreviewZoom(-0.10); break;
             }

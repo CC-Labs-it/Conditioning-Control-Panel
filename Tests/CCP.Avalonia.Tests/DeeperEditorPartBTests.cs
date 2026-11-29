@@ -138,7 +138,10 @@ public sealed class DeeperEditorPartBTests
         // WPF handles Delete, Escape, F11 and Ctrl+D only when it acts on them: with no selection and no fullscreen they reach the page.
         Assert.False(wants(Key.Delete, KeyModifiers.None) || wants(Key.Escape, KeyModifiers.None) || wants(Key.F11, KeyModifiers.None) || wants(Key.D, KeyModifiers.Control));
         SetField(editor, "_isPreviewFullscreen", true); Assert.True(wants(Key.Escape, KeyModifiers.None) && wants(Key.F11, KeyModifiers.None));
-        Assert.False(wants(Key.Delete, KeyModifiers.None) || wants(Key.D, KeyModifiers.Control)); SetField(editor, "_isPreviewFullscreen", false);
+        Assert.False(wants(Key.Delete, KeyModifiers.None) || wants(Key.D, KeyModifiers.Control)); 
+        // WPF's fullscreen window leaves Ctrl+0 to the page: the hidden editor's timeline zoom stays put.
+        SetField(editor, "_zoomFactor", 2.0); editor.BrowserPreview.OnWebMessage("ccp_editor_zoom_fit"); Assert.Equal(2.0, (double)Field(editor, "_zoomFactor")!, 6);
+        SetField(editor, "_isPreviewFullscreen", false);
         Assert.False(wants(Key.D0, KeyModifiers.None) || wants(Key.D1, KeyModifiers.Control));
         // WPF only sees WebView2 accelerator keys: typing keys, and Ctrl+C/X with nothing selected, stay with the page.
         Assert.False(wants(Key.R, KeyModifiers.None) || wants(Key.H, KeyModifiers.None) || wants(Key.Space, KeyModifiers.None) || wants(Key.OemOpenBrackets, KeyModifiers.None));
