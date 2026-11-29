@@ -117,7 +117,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private Border BuildTakeawayReceipt(JustDropOrdersService.Order order, bool row)
         {
-            var chip = TakeawayChip(row ? "SdTakeawayRow" : "SdTakeawayChip", () => GameWindow.LaunchJustDropReplay(order.Code, this));
+            var chip = TakeawayChip(row ? "SdTakeawayRow" : "SdTakeawayChip", () =>
+            {
+                // WPF MainWindow.Takeaway.cs:604-615: a failed replay never escapes the click.
+                try { GameWindow.LaunchJustDropReplay(order.Code, this); }
+                catch (Exception ex) { Log.Error(ex, "Failed to replay a Takeaway order"); }
+            });
             if (!row) TakeawayTab?.PrepareChipFx(chip); // WPF MainWindow.Takeaway.cs:244
             chip.Tag = order;
             ToolTip.SetTip(chip, Loc.Get("tooltip_takeaway_replay"));

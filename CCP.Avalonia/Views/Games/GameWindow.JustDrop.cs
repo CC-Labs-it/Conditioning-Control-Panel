@@ -224,6 +224,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (live is not null) { live.FocusJustDropPage(); return live; }
             }
             var window = new GameWindow(Games[JustDropId] with { Query = JustDropHandoff.ReplayPath(code) });
+            try { return ShowJustDropReplay(window, shell); }
+            catch (Exception ex)
+            {
+                // WPF JustDropHostService.cs:160-164: a failed launch disposes the half-built host.
+                Log.Error(ex, "[Game] justdrop replay launch failed");
+                window.Close();
+                return null;
+            }
+        }
+
+        private static GameWindow ShowJustDropReplay(GameWindow window, Windows.MainShellWindow shell)
+        {
             window.LoadJustDrop();
             var state = shell.WindowState;
             bool duck = shell.IsVisible && state != global::Avalonia.Controls.WindowState.Minimized;
