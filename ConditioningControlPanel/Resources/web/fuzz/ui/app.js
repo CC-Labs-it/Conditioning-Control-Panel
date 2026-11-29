@@ -697,12 +697,14 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         else if (!rafId) rafId = win.requestAnimationFrame(frame);
       });
       if (HEAT.sweepMs) startLoopSweep({ doc, win, every: HEAT.sweepMs, held: () => engine.paused || engine.suspended });
+      /* Rounds eleven and twelve (ui/arrival-guard.js): a card in #cards that arrives inside a burst on the main button takes
+         no tap for a moment, on the phone cockpit and on the desktop (owner: "Yes, cards in a burst"). On the cockpit the
+         pile also guards the notices it opens (below); the desktop has no pile and its sticker card keeps its corner. */
+      if (cockpit || !shell) ui.arrivalGuard = createArrivalGuard({ doc, win });
       if (shell) {
         /* The live budget (ui/live-budget.js): seats for canvases, loops and videos, the sheet's object first. */
         const st = doc.createElement('style'); st.id = 'live-budget-css'; st.textContent = LIVE_BUDGET_CSS; doc.head.appendChild(st);
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
-        /* Round eleven (ui/arrival-guard.js): a surface that arrives unasked takes no tap while a burst on the main button runs. */
-        if (cockpit) ui.arrivalGuard = createArrivalGuard({ doc, win });
         /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
         ui.pile = cockpit
           ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(),
