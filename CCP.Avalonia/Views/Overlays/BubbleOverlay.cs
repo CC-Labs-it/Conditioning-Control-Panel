@@ -1500,9 +1500,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return effect;
         }
 
-        /// <summary>WPF BubbleService.cs:4464-4474: faint through the arm grace, a sharp pulse once a hover is lethal, steady while frozen.</summary>
-        internal static double BrittleCrackOpacity(AmbientBubble b) =>
-            b.BrittleArmRemainingMs > 0 ? 0.25 : BubbleOverlay.Field.FreezeChaos ? 0.45 : 0.70 + 0.25 * Math.Sin(Environment.TickCount64 / 1000.0 * 6);
+        internal static double BrittleCrackOpacity(AmbientBubble b) => b.BrittleCrackOpacity(BubbleOverlay.Field.FreezeChaos);
 
         /// <summary>WPF Shatter (:4994-5002): the mimic's sprite ghosts out 0.6 -> 0 under the burst; gone with the bubble.</summary>
         internal static double BrittleGhostOpacity(AmbientBubble b) =>

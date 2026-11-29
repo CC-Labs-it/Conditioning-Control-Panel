@@ -396,11 +396,14 @@ public sealed class ChaosBrittleAndHeartTests
                 // WPF BubbleService.cs:4464-4474: 0.25 through the 900 ms grace.
                 Assert.True(b.BrittleArmRemainingMs > 0);
                 Assert.Equal(0.25, BubbleOverlayWindow.BrittleCrackOpacity(b));
-                while (b.BrittleArmRemainingMs > 0) b.Step(false, -1e6, -1e6);
-                // Armed: WPF's pulse 0.70 + 0.25 sin(t * 6), so it swings 0.45-0.95 around 0.70.
-                double armed = BubbleOverlayWindow.BrittleCrackOpacity(b);
-                Assert.InRange(armed, 0.45 - 1e-9, 0.95 + 1e-9);
-                Assert.NotEqual(0.25, armed);
+                int ticks = 0;
+                while (b.BrittleArmRemainingMs > 0) { b.Step(false, -1e6, -1e6); ticks++; }
+                // Armed: WPF's pulse 0.70 + 0.25 sin(_timeAlive * 6) on the bubble clock (+0.02 per step, :3965), not wall time.
+                for (int i = 0; i < 40; i++, ticks++)
+                {
+                    Assert.Equal(0.70 + 0.25 * Math.Sin(ticks * 0.02 * 6), BubbleOverlayWindow.BrittleCrackOpacity(b), 9);
+                    b.Step(false, -1e6, -1e6);
+                }
                 // Frozen: steady 0.45.
                 BubbleOverlay.Field.FreezeChaos = true;
                 Assert.Equal(0.45, BubbleOverlayWindow.BrittleCrackOpacity(b));
