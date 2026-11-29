@@ -24,6 +24,53 @@ export const seatOff = (el) => !!el?.hasAttribute?.(SEAT_OFF);
 export const SEAT_FREE = 'data-seat-free';
 export const seatFree = (el) => !!el?.hasAttribute?.(SEAT_FREE);
 
+/* HELD CANVASES (follow-up of fix round five, 2026-11-29): a prop the cockpit shows whole must never show a blank where
+ * its drawing was. A canvas without a seat that belongs to an object in one of these states keeps its last painted frame
+ * on screen (data-seat-hold beside data-seat-off) and stops being repainted: its 2D drawing calls turn into no-ops on that
+ * one context until a seat comes back, so a painter that never asks seatOff() (the Lo-fi Radio's desk) costs nothing
+ * either. Only a canvas whose 2D context this module saw being made is frozen that way; a WebGL canvas or one of unknown
+ * kind is hidden as before, since nothing here can stop its painter. Canvases anywhere else keep today's behaviour. */
+export const SEAT_HOLD = 'data-seat-hold';
+export const WHOLE_STATES = Object.freeze(['prop', 'small', 'open', 'grown', 'big']);
+export const EXPANDED_STATES = Object.freeze(['open', 'grown', 'big']);
+/** The cockpit state of the dock object a surface belongs to ('' when it is not in one). */
+export const phoneStateOf = (el) => el?.closest?.('.dk[data-phone-state]')?.dataset?.phoneState || '';
+/** True: a held canvas there keeps its last frame instead of being hidden. */
+export const holdsFrame = (state) => WHOLE_STATES.includes(state);
+/** Seat order inside the touch class: the object the player opened or grew first (a wheel mid-spin must not freeze),
+ *  then the props standing whole in the cockpit's places, then everything else the player can touch. */
+export const touchRank = (state) => (EXPANDED_STATES.includes(state) ? 0 : WHOLE_STATES.includes(state) ? 1 : 2);
+
+/** The drawing calls a held 2D context ignores. Path building and state changes stay (they paint nothing). */
+export const FREEZE_CALLS = Object.freeze(['clearRect', 'fillRect', 'strokeRect', 'fillText', 'strokeText', 'drawImage', 'putImageData', 'fill', 'stroke', 'drawFocusIfNeeded', 'reset']);
+const noop = () => {};
+/** Freezes (on = true) or thaws one 2D context in place: own no-op properties shadow the prototype's methods. */
+export function freezeContext(g, on) {
+  if (!g) return false;
+  for (const m of FREEZE_CALLS) {
+    if (on) { if (typeof g[m] === 'function' || m in g) g[m] = noop; }
+    else if (Object.prototype.hasOwnProperty.call(g, m) && g[m] === noop) delete g[m];
+  }
+  return true;
+}
+
+/* Which kind of context each canvas made, recorded as it happens, so freezing never makes a context itself (a 2D one
+ * made on a canvas meant for WebGL would break it). Installed once when this module loads, before any toy mounts. */
+const kinds = new WeakMap();
+export const contextKindOf = (c) => kinds.get(c) || null;
+export function watchContexts(proto) {
+  if (!proto || proto.getContext?.__seatWatch) return;
+  const orig = proto.getContext;
+  const wrapped = function getContext(type, ...rest) {
+    const g = orig.call(this, type, ...rest);
+    if (g && !kinds.has(this)) kinds.set(this, String(type));
+    return g;
+  };
+  wrapped.__seatWatch = true;
+  proto.getContext = wrapped;
+}
+if (typeof HTMLCanvasElement !== 'undefined') watchContexts(HTMLCanvasElement.prototype);
+
 /** Classes, best first. frame and sheet are never held. */
 export const CLASS = Object.freeze({ frame: 0, sheet: 1, touch: 2, ambient: 3 });
 
@@ -47,7 +94,9 @@ export function planSeats(items, { cap = 0, turn = null, sheetOpen = false } = {
   let used = 0;
   for (const it of items) if (it.cls <= CLASS.sheet) { seated.add(it); used++; }
   if (sheetOpen) return seated;
-  for (const it of items) if (it.cls === CLASS.touch && used < cap) { seated.add(it); used++; }
+  const touch = items.filter((it) => it.cls === CLASS.touch);
+  if (touch.some((it) => it.rank != null)) touch.sort((a, b) => (a.rank ?? 2) - (b.rank ?? 2));   // stable: page order within a rank
+  for (const it of touch) if (used < cap) { seated.add(it); used++; }
   for (const it of items) if (it.cls === CLASS.ambient && it.owner === turn && used < cap) { seated.add(it); used++; }
   return seated;
 }
@@ -79,7 +128,8 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     return {};
   };
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const stats = { canvases: 0, loops: 0, videos: 0, turn: null, held: { canvases: 0, loops: 0, videos: 0 } };
+  const stats = { canvases: 0, kept: 0, loops: 0, videos: 0, turn: null, held: { canvases: 0, loops: 0, videos: 0 } };
+  const thaw = (c) => { if (contextKindOf(c) === '2d') freezeContext(c.getContext('2d'), false); c.removeAttribute(SEAT_HOLD); };
   const holdVideo = (v) => {
     if (watched.has(v)) return;
     watched.add(v);
@@ -93,17 +143,27 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     /* canvases: every connected canvas with a size or one we hid */
     for (const c of doc.querySelectorAll(`canvas[${SEAT_FREE}][${SEAT_OFF}]`)) c.removeAttribute(SEAT_OFF);
     const cvs = [...doc.querySelectorAll('canvas')].filter((c) => c.isConnected && !seatFree(c) && (c.hasAttribute(SEAT_OFF) || shown(c)));
-    const cItems = cvs.map((el) => ({ el, cls: classOf(where(el, sh, FRAME_CANVAS_SEL)), owner: ownerOf(el) }));
+    const cItems = cvs.map((el) => { const cls = classOf(where(el, sh, FRAME_CANVAS_SEL)), state = phoneStateOf(el); return { el, cls, owner: ownerOf(el), state, rank: cls === CLASS.touch ? touchRank(state) : null }; });
     const turn = turnOf(cItems.filter((i) => i.cls === CLASS.ambient).map((i) => i.owner), t, turnMs);
     stats.turn = turn;
     const cSeat = planSeats(cItems, { cap: budget.canvases, turn, sheetOpen: sh.open });
-    let n = 0;
+    let n = 0, kept = 0;
     for (const it of cItems) {
       const on = cSeat.has(it);
-      if (on) { if (it.el.hasAttribute(SEAT_OFF)) it.el.removeAttribute(SEAT_OFF); n++; }
-      else if (!it.el.hasAttribute(SEAT_OFF)) it.el.setAttribute(SEAT_OFF, '');
+      if (on) {
+        if (it.el.hasAttribute(SEAT_HOLD)) { thaw(it.el); }
+        if (it.el.hasAttribute(SEAT_OFF)) it.el.removeAttribute(SEAT_OFF);
+        n++;
+        continue;
+      }
+      // no seat: a whole prop's 2D canvas keeps its last frame, frozen; anything else is hidden as before
+      const hold = holdsFrame(it.state) && contextKindOf(it.el) === '2d';
+      if (hold && !it.el.hasAttribute(SEAT_HOLD)) { freezeContext(it.el.getContext('2d'), true); it.el.setAttribute(SEAT_HOLD, ''); }
+      else if (!hold && it.el.hasAttribute(SEAT_HOLD)) thaw(it.el);
+      if (hold) kept++;
+      if (!it.el.hasAttribute(SEAT_OFF)) it.el.setAttribute(SEAT_OFF, '');
     }
-    stats.canvases = n; stats.held.canvases = cItems.length - n;
+    stats.canvases = n; stats.held.canvases = cItems.length - n; stats.kept = kept;
     /* videos */
     const vids = [...doc.querySelectorAll('video')].filter((v) => v.isConnected);
     const vItems = vids.map((el) => ({ el, cls: classOf(where(el, sh)), owner: ownerOf(el) }))
@@ -145,10 +205,11 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
       win.clearInterval(id);
       for (const a of mineLoops) if (a.playState === 'paused') a.play();
       mineLoops.clear();
+      for (const c of doc.querySelectorAll(`canvas[${SEAT_HOLD}]`)) thaw(c);
       for (const c of doc.querySelectorAll(`[${SEAT_OFF}]`)) c.removeAttribute(SEAT_OFF);
     },
   };
 }
 
 /** A canvas without a seat keeps its box (nothing shifts when a seat moves); a held video keeps showing its frame. */
-export const LIVE_BUDGET_CSS = `canvas[${SEAT_OFF}] { visibility: hidden !important; }`;
+export const LIVE_BUDGET_CSS = `canvas[${SEAT_OFF}]:not([${SEAT_HOLD}]) { visibility: hidden !important; }`;
