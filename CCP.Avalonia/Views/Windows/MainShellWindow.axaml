@@ -965,13 +965,16 @@
                                     Opacity="0" IsHitTestVisible="False"/>
                             <Grid x:Name="BannerDrum" ClipToBounds="True" Margin="2,0">
                             <Grid Margin="12,0">
-                            <!-- WPF MainWindow.xaml:1132-1146: the Hyperlink trims with the lead. Same embedded
-                                 DockPanel as the web beat below, since Avalonia never trims an inline. -->
-                            <TextBlock x:Name="TxtBannerPrimary" Foreground="{DynamicResource PinkButtonHoveredBrush}"
-                                       FontSize="14" FontStyle="Italic"
-                                       HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Opacity="1">
+                            <!-- WPF MainWindow.xaml:1132-1193: all four beats carry a PinkColor glow (BlurRadius 8,
+                                 Offset 0,0, Opacity 0.6), painted via GlowTextBlock without Visual.Effect (P82) so it
+                                 follows the drum roll and pop transforms without per-frame re-blur.
+                                 Primary/Web use an embedded DockPanel since Avalonia never trims an inline. -->
+                            <fx:GlowTextBlock x:Name="TxtBannerPrimary" Foreground="{DynamicResource PinkButtonHoveredBrush}"
+                                              GlowColor="{DynamicResource PinkColor}" GlowRadius="8" GlowOpacity="0.6"
+                                              FontSize="14" FontStyle="Italic"
+                                              HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                              TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                                              Opacity="1">
                                 <InlineUIContainer BaselineAlignment="Center">
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Left" FontSize="14" FontStyle="Italic"
@@ -988,13 +991,14 @@
                                         </fx:SafeHyperlinkButton>
                                     </DockPanel>
                                 </InlineUIContainer>
-                            </TextBlock>
-                            <TextBlock x:Name="TxtBannerSecondary" Foreground="{DynamicResource PinkButtonHoveredBrush}"
-                                       FontSize="14" FontStyle="Italic"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Opacity="0" IsHitTestVisible="False"
-                                       Text="{loc:Str login_welcome_back}"/>
+                            </fx:GlowTextBlock>
+                            <fx:GlowTextBlock x:Name="TxtBannerSecondary" Foreground="{DynamicResource PinkButtonHoveredBrush}"
+                                              GlowColor="{DynamicResource PinkColor}" GlowRadius="8" GlowOpacity="0.6"
+                                              FontSize="14" FontStyle="Italic"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                                              Opacity="0" IsHitTestVisible="False"
+                                              Text="{loc:Str login_welcome_back}"/>
                             <!-- v6.8.0 One Account beat. In the rotation ONLY until acted on:
                                  InitializeBannerRotation includes it while SeenFeatureIntros lacks
                                  "banner-web", and RetireWebBannerBeat spends that key from the
@@ -1005,11 +1009,12 @@
                             <!-- Stretch, not Center: a Center TextBlock sizes itself from the inline
                                  button's first measure (4 DIP short), clipping "app" to "ap".
                                  TextAlignment centres the line just the same. -->
-                            <TextBlock x:Name="TxtBannerWeb" Foreground="{DynamicResource PinkButtonHoveredBrush}"
-                                       FontSize="14" FontStyle="Italic"
-                                       HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Opacity="0" IsHitTestVisible="False">
+                            <fx:GlowTextBlock x:Name="TxtBannerWeb" Foreground="{DynamicResource PinkButtonHoveredBrush}"
+                                              GlowColor="{DynamicResource PinkColor}" GlowRadius="8" GlowOpacity="0.6"
+                                              FontSize="14" FontStyle="Italic"
+                                              HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                              TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                                              Opacity="0" IsHitTestVisible="False">
                                 <!-- WPF Hyperlink + RequestNavigate (MainWindow.xaml:1174) -> an inline
                                      SafeHyperlinkButton (ExternalOpener); Click retires the beat.
                                      WPF's CharacterEllipsis trims the whole line, Hyperlink included,
@@ -1036,13 +1041,14 @@
                                         </fx:SafeHyperlinkButton>
                                     </DockPanel>
                                 </InlineUIContainer>
-                            </TextBlock>
+                            </fx:GlowTextBlock>
                             <!-- WPF's optional authored pool beat: no line means no rotation slot. -->
-                            <TextBlock x:Name="TxtBannerPool" Foreground="{DynamicResource PinkButtonHoveredBrush}"
-                                       FontSize="14" FontStyle="Italic"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Opacity="0" IsHitTestVisible="False"/>
+                            <fx:GlowTextBlock x:Name="TxtBannerPool" Foreground="{DynamicResource PinkButtonHoveredBrush}"
+                                              GlowColor="{DynamicResource PinkColor}" GlowRadius="8" GlowOpacity="0.6"
+                                              FontSize="14" FontStyle="Italic"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                                              Opacity="0" IsHitTestVisible="False"/>
                             </Grid>
                             </Grid>
                             <!-- Chrome FX (PR-1): one-shot sheen pass over the banner when the
