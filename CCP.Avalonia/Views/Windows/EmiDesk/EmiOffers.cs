@@ -12,7 +12,7 @@ using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 
-// WPF Services/EmiDesk/EmiOffers.cs:42,267,437-478,536,581-711. Unsupported effects stay infeasible.
+// WPF Services/EmiDesk/EmiOffers.cs:42,267,414-511,536,581-711. Unsupported effects stay infeasible.
 internal static class EmiOffers
 {
     private static readonly string[] VideoExts = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv", ".m4v" };
@@ -37,6 +37,21 @@ internal static class EmiOffers
     }
 
     internal static bool HasVideos() => Videos().Count > 0;
+    internal static bool HasImages() => EmiGifRain.Images().Count > 0;
+
+    // WPF EmiOffers.cs:683-697: up to n distinct random local images.
+    internal static List<string> RandomImages(int n)
+    {
+        var all = EmiGifRain.Images();
+        var picks = new List<string>(Math.Min(n, all.Count));
+        var used = new HashSet<int>();
+        for (int guard = 0; picks.Count < n && used.Count < all.Count && guard < n * 8; guard++)
+        {
+            int i = Rng.Next(all.Count);
+            if (used.Add(i)) picks.Add(all[i]);
+        }
+        return picks;
+    }
     internal static string? RandomVideo() { var all = Videos(); return all.Count == 0 ? null : all[Rng.Next(all.Count)]; }
 
     // WPF EmiOffers.cs:700: a file name a line can speak, never empty.
@@ -79,7 +94,8 @@ internal static class EmiOffers
             var id = e.Substring(7);
             return desk.IsTargetAvailable(id) && !EmiState.Current.Pins.Contains(id, StringComparer.OrdinalIgnoreCase);
         }
-        return (e.Equals("rain", StringComparison.OrdinalIgnoreCase) && EmiGifRain.Images().Count > 0) ||
+        return ((e.Equals("rain", StringComparison.OrdinalIgnoreCase) || e.Equals("burst", StringComparison.OrdinalIgnoreCase)) && HasImages()) ||
+            e.Equals("spiral", StringComparison.OrdinalIgnoreCase) ||
             e.Equals("none", StringComparison.OrdinalIgnoreCase) ||
             (e.Equals("video", StringComparison.OrdinalIgnoreCase) && HasVideos()) ||
             (e.Equals("bedtime", StringComparison.OrdinalIgnoreCase) && !EmiLineEngine.BedtimeSet);
@@ -92,10 +108,9 @@ internal static class EmiOffers
         var desk = EmiDeskService.Instance;
         if (e.StartsWith("open:", StringComparison.OrdinalIgnoreCase)) desk.OpenTarget(e.Substring(5));
         else if (e.StartsWith("pinTop:", StringComparison.OrdinalIgnoreCase)) desk.PinTop(e.Substring(7));
-        else if (e.Equals("rain", StringComparison.OrdinalIgnoreCase))
-        {
-            if (EmiGifRain.Start(desk.Window)) desk.Fire("effectFired", new { channel = "rain", fromAsk });
-        }
+        else if (e.Equals("rain", StringComparison.OrdinalIgnoreCase)) FireRain(fromAsk, desk.Window);
+        else if (e.Equals("spiral", StringComparison.OrdinalIgnoreCase)) FireSpiral(fromAsk, desk.Window);
+        else if (e.Equals("burst", StringComparison.OrdinalIgnoreCase)) FireBurst(fromAsk, desk.Window);
         else if (e.Equals("video", StringComparison.OrdinalIgnoreCase)) FireVideo(fromAsk, host: desk.Window);
         else if (e.Equals("bedtime", StringComparison.OrdinalIgnoreCase))
         {
@@ -124,6 +139,47 @@ internal static class EmiOffers
             FireMoment("videoRunning", VideoCtx(path, fromAsk));
         }
         catch (Exception ex) { Log.Warning(ex, "[EmiDesk] video effect failed"); }
+    }
+
+    // WPF EmiOffers.cs:416-433: six seconds of the app's spiral at the user's opacity.
+    internal static void FireSpiral(bool fromAsk, EmiDeskWindow? host = null)
+    {
+        try
+        {
+            if (PanicAftermath.TriggersSilenced()) return;
+            var win = host ?? EmiDeskService.Instance.Window;
+            if (win == null) return;
+            EmiDeskWindow.GlassSpiralEffect(win);
+            FireMoment("effectFired", new { channel = "spiral", fromAsk });
+        }
+        catch (Exception ex) { Log.Warning(ex, "[EmiDesk] spiral effect failed"); }
+    }
+
+    // WPF EmiOffers.cs:481-500: four flashes, the user's duration and size, no haptic.
+    internal static void FireBurst(bool fromAsk, EmiDeskWindow? host = null)
+    {
+        try
+        {
+            if (PanicAftermath.TriggersSilenced()) return;
+            var win = host ?? EmiDeskService.Instance.Window;
+            if (win == null) return;
+            int? durationMs = CoreSettings.Current.FlashDuration > 0 ? CoreSettings.Current.FlashDuration * 1000 : null;
+            FlashOverlay.TriggerOnce(win, amount: 4, durationMs: durationMs, suppressHaptic: true);
+            FireMoment("effectFired", new { channel = "burst", fromAsk });
+        }
+        catch (Exception ex) { Log.Warning(ex, "[EmiDesk] burst effect failed"); }
+    }
+
+    // WPF EmiOffers.cs:502-511: the Chaos cascade's own rain.
+    internal static void FireRain(bool fromAsk, EmiDeskWindow? host = null)
+    {
+        try
+        {
+            if (PanicAftermath.TriggersSilenced()) return;
+            if (EmiGifRain.Start(host ?? EmiDeskService.Instance.Window))
+                FireMoment("effectFired", new { channel = "rain", fromAsk });
+        }
+        catch (Exception ex) { Log.Warning(ex, "[EmiDesk] rain effect failed"); }
     }
 
     // WPF EmiDeskWindow.Glass.cs:570,579-594 (_emiOwnsTheVideo): videoEnded only for the video she started.

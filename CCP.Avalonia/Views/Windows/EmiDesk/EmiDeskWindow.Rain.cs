@@ -128,7 +128,8 @@ public partial class EmiDeskWindow
         if (!_rainGlass) return;
         handled = true;
         CloseRainGlass();
-        EmiGifRain.Start(this);
+        EmiOffers.FireRain(fromAsk: false, host: this);
+        MaybeLandWrong();
     }
 
     private void CloseRainGlass()
