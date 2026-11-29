@@ -84,8 +84,8 @@ export function placeIn(slot, w, h) {
 export const PILE_CSS = `
 [${PILE_WAIT}] { display: none !important; }
 #ps-pile { position: fixed; z-index: 1; pointer-events: none; left: var(--pile-x, 12px); top: var(--pile-y, 300px); width: var(--pile-w, 300px); height: var(--pile-h, 300px); }
-#ps-pile .pk { position: absolute; left: 7%; right: 7%; top: 50%; height: min(170px, 70%); transform: translateY(-50%) rotate(-3deg); background: #bdb8b0; border: 2px outset #fff; box-shadow: 2px 2px 0 #0006; }
-#ps-pile .pk.k2 { transform: translateY(-50%) rotate(4deg) translate(4px, -10px); background: #2a0f33; border-color: #5a3a66; }
+#ps-pile .pk { position: absolute; right: 18px; top: -6px; width: 46%; height: 14px; transform: rotate(-2deg); background: #bdb8b0; border: 2px outset #fff; box-shadow: 2px 2px 0 #0006; }
+#ps-pile .pk.k2 { right: 30px; top: -12px; transform: rotate(3deg); background: #2a0f33; border-color: #5a3a66; }
 #ps-pile .pk[hidden] { display: none; }
 #ps-more { position: fixed; z-index: 89; pointer-events: none; left: calc(var(--pile-x, 12px) + var(--pile-w, 300px) - 46px); top: calc(var(--pile-y, 300px) - 12px); min-width: 44px; height: 30px; padding: 0 9px; box-sizing: border-box;
   border-radius: 15px; background: #e0245e; color: #fff; font: 700 17px/30px Fredoka, ShopRound, system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff, 0 3px 6px #0008; }
@@ -136,7 +136,8 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     set('position', 'fixed'); set('left', '0px'); set('top', '0px'); set('right', 'auto'); set('bottom', 'auto'); set('margin', '0px');
     set('transform', 'none'); set('translate', 'none'); set('rotate', 'none'); set('scale', 'none'); set('transform-origin', '0 0');
     const r = el.getBoundingClientRect();
-    const p = placeIn(rect, r.width, r.height);
+    // a strip whose content overflows its own box (an ad wider than its host) is measured whole
+    const p = placeIn(rect, Math.max(r.width, el.scrollWidth || 0), Math.max(r.height, el.scrollHeight || 0));
     set('left', `${p.x - r.left}px`); set('top', `${p.y - r.top}px`);
     set('transform', `scale(${p.k})`);
     placed = it; placedAt = now();
@@ -147,7 +148,9 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     rect = slot() || rect;
     root.style.setProperty('--pile-x', rect.x + 'px'); root.style.setProperty('--pile-y', rect.y + 'px');
     root.style.setProperty('--pile-w', rect.w + 'px'); root.style.setProperty('--pile-h', rect.h + 'px');
-    root.style.setProperty('--pile-emi-x', Math.round(rect.x - 6) + 'px'); root.style.setProperty('--pile-emi-y', Math.round(rect.y - 46) + 'px');
+    /* EMI is pinned beside the main button, left of it in the button zone: her quiz and her speech come through the slot */
+    const z = doc.getElementById('btn-zone')?.getBoundingClientRect?.();
+    if (z && z.height) { root.style.setProperty('--pile-emi-x', '4px'); root.style.setProperty('--pile-emi-y', Math.round(z.top + Math.max(0, (z.height - 66) / 2)) + 'px'); }
     for (const el of doc.querySelectorAll(PILE_SELECTOR)) track(el);
     for (const [el, it] of [...items]) {
       if (!el.isConnected) { items.delete(el); if (pile.drop(it, t)) stats.gone++; if (placed === it) placed = null; continue; }

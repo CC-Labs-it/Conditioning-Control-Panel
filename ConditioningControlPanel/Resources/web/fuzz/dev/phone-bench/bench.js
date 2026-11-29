@@ -154,6 +154,8 @@ function snapshot(gw) {
     videos: vids.length, videosPlaying: vids.filter((v) => !v.paused).length,
     scrolllerImgs: imgs.length, scrolllerShown: imgs.filter((i) => i.complete && i.naturalWidth > 0).length,
     scrolllerVideos: vids.filter((v) => isCdn(v.currentSrc || v.src)).length,
+    waitingTiles: [...d.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && /Waiting for Scrolller/.test(e.textContent || '')).length,
+    pileWaiting: gw.fuzz?.ui?.pile ? gw.fuzz.ui.pile.waiting : null,
     credits: [...d.querySelectorAll('.scr-credit')].filter((c) => /via Scrolller/.test(c.textContent || '')).length,
     owned: Object.keys(gw.fuzz?.state?.owned || {}).length,
     memMB: gw.performance?.memory ? +(gw.performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
@@ -180,6 +182,45 @@ async function grant(gw, fraction, picks, all = picks) {
   out.owned = Object.keys(f.state.owned).length;
   out.route = { ...f.state.picks };
   out.ended = !!f.state.ended;
+  return out;
+}
+
+/** The real late run: the reference player on the run's own Journey shop (sim/journey.js plan), row by row, up to the
+ *  ending, or `limit` purchases. A dev wallet can make the next fork's gate ready early, so a planned row on the shelf is
+ *  bought before that fork, as a player paying their way would. Rows the shop stops offering are granted in plan order. */
+async function realRun(gw, route, limit = Infinity) {
+  const f = gw.fuzz, e = f.engine, want = Object.fromEntries(route), out = { bought: 0, forks: [], stop: null, rest: 0 };
+  for (let n = 0; n < 400; n++) {
+    if (out.bought >= limit) { out.stop = 'half'; break; }
+    const sh = e.shop(8);
+    let goal = sh.goal;
+    if (goal?.kind === 'fork') goal = (sh.rows || []).find((it) => it.kind !== 'fork' && it.kind !== 'end') || goal;
+    if (!goal) { out.stop = 'empty'; break; }
+    if (goal.kind === 'end') { out.stop = 'end ' + goal.id; break; }
+    f.add(e.price(goal.id) + 10);
+    if (goal.kind === 'fork') {
+      const lanes = Object.keys(f.forks[goal.id]?.opts || {});
+      const r = f.pick(goal.id, lanes.includes(want[goal.id]) ? want[goal.id] : lanes[0]);
+      out.forks.push(goal.id); if (!r?.ok) { out.stop = 'fork ' + goal.id; break; }
+    } else {
+      const r = f.buy(goal.id, goal.options?.[0]?.[0]);
+      if (!r?.ok) { out.stop = 'buy ' + goal.id; break; }
+      out.bought++;
+    }
+    if (n % 4 === 0) await sleep(60);
+  }
+  if (out.stop === 'empty') {
+    const game = new URL(config.game, location.href);
+    const J = await import(new URL('sim/journey.js', game).href), E = await import(new URL('sim/economy.js', game).href);
+    const st = f.state;
+    for (const x of J.buildPlan(st.picks, undefined, 1, E.fateOf(st), E.runEdition(st))) {
+      if (x.item.kind !== 'item' || x.rank || x.item.options || E.count(st, x.item.id) >= x.occurrence) continue;
+      try { if (f.grant(x.item.id)?.length) out.rest++; } catch { /* not here */ }
+      await sleep(30);
+    }
+  }
+  out.owned = Object.keys(f.state.owned).length;
+  out.route = { ...f.state.picks };
   return out;
 }
 
@@ -237,12 +278,12 @@ async function runOne(def) {
     try { gw.__benchStopPress?.(); } catch { /* old copy */ }
     result.perf = await gw.__benchGame.perf().catch((e) => ({ error: String(e) }));
     const picks = ROUTES[route].picks;
-    live.phase = 'grant'; status('granting half the shop'); crumb('grant');
-    result.mid = await grant(gw, 0.5, picks.slice(0, 3), picks);
+    live.phase = 'grant'; status(def.real ? 'playing the first half of the plan' : 'granting half the shop'); crumb('grant');
+    result.mid = def.real ? await realRun(gw, picks, 32) : await grant(gw, 0.5, picks.slice(0, 3), picks);
     status('settling'); await sleep(SETTLE_MID_MS);
     if (live.stopped) throw new Error('stopped');
-    status('granting the rest'); crumb('grant');
-    result.late = await grant(gw, 1.0, picks);
+    status(def.real ? 'playing the plan to its end' : 'granting the rest'); crumb('grant');
+    result.late = def.real ? await realRun(gw, picks) : await grant(gw, 1.0, picks);
     for (const id of ROUTES[route].show || []) { try { gw.fuzz.engine.scopes.get(id)?.ret?.show?.(); } catch { /* not mounted */ } }
     status('settling'); await sleep(SETTLE_LATE_MS);
     if (live.stopped) throw new Error('stopped');
@@ -344,7 +385,7 @@ function line(r) {
   const parts = [
     head + (r.stopped ? ' STOPPED' : '') + ` | ${r.measured}s qs ${qs}`,
     ` fps avg ${f.avg} worst-s ${f.worst} 1%low ${f.low1} p99 ${f.p99ms}ms max ${f.maxms}ms >50ms ${f.over50} | longtask ${r.longtasks ? r.longtasks.n + '/' + r.longtasks.ms + 'ms' : 'n/a'} | glLost ${r.glLost}`,
-    ` canvas ${s.canvasesShown}/${s.canvases} ${s.canvasMpxShown}/${s.canvasMpx}Mpx | dom ${s.dom} (peak ${r.peak?.dom}) | anims ${s.animsRunning}/${s.anims} loops ${s.loopsRunning ?? '?'} (peak run ${r.peak?.animsRunning}) | video ${s.videosPlaying}/${s.videos} | pics ${s.scrolllerShown}/${s.scrolllerImgs} img ${s.scrolllerVideos} vid ${s.credits} credits | owned ${s.owned}` + (s.memMB != null ? ` | heap ${s.memMB}MB` : ''),
+    ` canvas ${s.canvasesShown}/${s.canvases} ${s.canvasMpxShown}/${s.canvasMpx}Mpx | dom ${s.dom} (peak ${r.peak?.dom}) | anims ${s.animsRunning}/${s.anims} loops ${s.loopsRunning ?? '?'} (peak run ${r.peak?.animsRunning}) | video ${s.videosPlaying}/${s.videos} | pics loaded ${s.scrolllerShown}/${s.scrolllerImgs} img (waiting tiles ${s.waitingTiles ?? '?'}) ${s.scrolllerVideos} vid ${s.credits} credits | owned ${s.owned}` + (s.memMB != null ? ` | heap ${s.memMB}MB` : ''),
     ` LITE ${+!!pf.lite} CAPS ${+!!pf.caps} TABLET ${+!!pf.tablet} phoneCaps ${+!!pf.phoneCaps} shell ${+!!pf.shell} ed ${pf.edition} | heat ${heat} | boot ${Math.round((r.bootMs || 0) / 100) / 10}s`,
   ];
   if (r.per10?.length > 1) parts.push(` fps/10s ${r.per10.join(' ')}`);
@@ -368,7 +409,7 @@ function card(r) {
   c.appendChild(big);
   const kv = document.createElement('div'); kv.className = 'kv';
   if (r.died) kv.textContent = `The tab died during run ${r.id} (${r.phase}) after ${r.diedAfter} seconds. ${r.route} route, ${r.at?.slice(11, 16)} UTC.`;
-  else if (r.fps) kv.textContent = `worst second ${r.fps.worst} · slowest 1% ${r.fps.low1} fps · ${r.fps.over50} frames over 50 ms · ${r.snap?.canvasesShown} canvases ${r.snap?.canvasMpxShown} Mpx · ${r.snap?.dom} nodes · ${r.snap?.animsRunning} running animations · ${r.snap?.scrolllerShown} Scrolller pictures · ${r.route} · Low Power ${r.lpm}` + (r.stopped ? ' · stopped by hand' : '') + (r.error ? ' · ' + r.error : '');
+  else if (r.fps) kv.textContent = `worst second ${r.fps.worst} · slowest 1% ${r.fps.low1} fps · ${r.fps.over50} frames over 50 ms · ${r.snap?.canvasesShown} canvases ${r.snap?.canvasMpxShown} Mpx · ${r.snap?.dom} nodes · ${r.snap?.animsRunning} running animations · ${r.snap?.scrolllerShown} of ${r.snap?.scrolllerImgs} Scrolller pictures loaded · ${r.snap?.waitingTiles ?? '?'} tiles still waiting · ${r.route} · Low Power ${r.lpm}` + (r.stopped ? ' · stopped by hand' : '') + (r.error ? ' · ' + r.error : '');
   else kv.textContent = r.error || '';
   c.appendChild(kv);
   if (r.per10?.length > 1) { const t = document.createElement('div'); t.className = 'kv'; t.textContent = 'every 10 s: ' + r.per10.join(' · '); c.appendChild(t); }
