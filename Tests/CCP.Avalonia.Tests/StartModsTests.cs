@@ -43,6 +43,7 @@ public sealed class StartModsTests
             Assert.Equal(BuiltInMods.CCPDefaultId, CoreMods.ActiveModId);   // unseeded fallback
 
             AvApp.StartMods();
+            Assert.Equal((Action)AvApp.RefreshVoiceLineIndex, CoreModsHooks.RefreshVoiceLineIndex);   // WPF App.xaml.cs:370
 
             Assert.Equal(BuiltInMods.BambiSleepId, CoreMods.ActiveModId);   // from settings.json
             Assert.Same(AvApp.Mods!.ActiveMod, CoreMods.ActiveModPackage);
