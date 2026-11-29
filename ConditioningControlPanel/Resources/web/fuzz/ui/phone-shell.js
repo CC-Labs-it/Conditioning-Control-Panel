@@ -105,7 +105,7 @@ html[data-phone-shell] .dk-resize { display: none !important; }
 html[data-phone-shell] #shop { position: fixed; left: 10px; right: 10px; top: var(--ps-body, 200px); bottom: var(--ps-bottom, 180px); max-width: none; min-height: 0;
   margin: 0; visibility: hidden; pointer-events: none !important; }
 html[data-phone-shell] #shop * { pointer-events: none !important; }
-html[data-phone-shell][data-phone-sheet=shop] #shop { visibility: visible; z-index: 67; pointer-events: auto !important; }
+html[data-phone-shell][data-phone-sheet=shop] #shop { visibility: visible; z-index: 86; pointer-events: auto !important; bottom: calc(var(--ps-bottom, 180px) + var(--ps-looks-h, 0px)); margin-top: 0; padding-top: 12px; }
 html[data-phone-shell][data-phone-sheet=shop] #shop :where(.row, #more, button) { pointer-events: auto !important; }
 html[data-phone-shell][data-phone-sheet] #l-side { z-index: 67; }
 html[data-phone-shell][data-phone-sheet] .dk.ps-strip:not(.ps-in), html[data-phone-shell][data-phone-nostrip] .dk.ps-strip:not(.ps-in) { visibility: hidden; }
@@ -125,6 +125,11 @@ html[data-phone-shell] .dk.ps-in > .dk-b { overflow: auto; }
 #phone-sheet .ps-x { min-width: 44px; min-height: 44px; background: #d4d0c8; color: #111; border: 2px outset #fff; font: 800 17px/1 system-ui, sans-serif; touch-action: manipulation; }
 #phone-sheet .ps-list { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 6px; }
 #phone-sheet .ps-list[hidden] { display: none; }
+/* round five (2026-11-29): the Shop sheet is UI, above every cockpit object (props, tags, an opened toy and its glass,
+   EMI and her bubble, popups, the bouncing copy all live in #world under z 70), and its items come first: the looks
+   (cursor shop, colours, Dark) sit at its foot, under the scrolling items */
+html[data-phone-shell][data-phone-sheet=shop] #phone-sheet { z-index: 85; }
+#phone-sheet .ps-list[data-tab=shop] { order: 2; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
 #phone-sheet .ps-list .dk-chip { flex: 0 1 auto; height: 44px; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px 0 6px; font-size: 13px; touch-action: manipulation; }
 #phone-sheet .ps-list .dk-chip.on { background: color-mix(in srgb, var(--niche) 28%, var(--panel)); border-color: var(--niche); }
 body[data-tc-ending] #phone-tabs, body[data-tc-ending] #phone-sheet { visibility: hidden; pointer-events: none; }
@@ -132,14 +137,10 @@ body[data-tc-ending] #phone-tabs, body[data-tc-ending] #phone-sheet { visibility
 html[data-phone-shell] #stage { padding-top: calc(var(--ps-ctl-h, 52px) + 2px) !important; }
 html[data-phone-shell] #l-ticker { visibility: hidden !important; }
 html[data-phone-shell] #l-meters { flex-direction: column; flex-wrap: nowrap; align-items: center; row-gap: 2px; }
-html[data-phone-shell]:not([data-phone-sheet=shop]) #l-meters > :not(${HUD_KEEP.map((id) => `[data-fz-owner="${id}"]`).join(',')}) { display: none !important; }
+html[data-phone-shell] #l-meters > :not(${HUD_KEEP.map((id) => `[data-fz-owner="${id}"]`).join(',')}) { display: none !important; }
 html[data-phone-shell] #btn-wrap { scale: var(--ps-btn-k, 1); }
 html[data-phone-shell] #btn-zone { --zone-h: var(--ps-zone-h, 108px) !important; }
-html[data-phone-shell][data-phone-sheet=shop] #stage, html[data-phone-shell][data-phone-sheet=sound] #stage { z-index: 68; }
-html[data-phone-shell][data-phone-sheet=shop] #l-meters { position: fixed; left: 10px; right: 10px; top: var(--ps-body, 200px); max-height: 38vh; overflow: auto; z-index: 1; padding: 6px 4px;
-  background: var(--panel); border-bottom: 1px solid var(--line); }
-html[data-phone-shell][data-phone-sheet=shop] #l-meters * { pointer-events: auto; }
-html[data-phone-shell][data-phone-sheet=shop] #shop { top: calc(var(--ps-body, 200px) + var(--ps-meters-h, 0px)); }
+html[data-phone-shell][data-phone-sheet=sound] #stage { z-index: 68; }
 html[data-phone-shell][data-phone-sheet=sound] #l-ticker { visibility: visible !important; position: fixed; left: 10px; right: 10px; top: var(--ps-body, 200px); z-index: 1; height: 34px; line-height: 34px; }
 html[data-phone-shell][data-phone-sheet=sound] .audio-mixer { top: calc(var(--ps-body, 200px) + 40px); }
 html[data-phone-shell][data-phone-sheet] [data-pile-on], html[data-phone-shell][data-phone-sheet] #ps-pile, html[data-phone-shell][data-phone-sheet] #ps-more { visibility: hidden !important; }
@@ -216,7 +217,7 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     paintToy();
     measure();
     if (tab === 'sound' && !inSheet.size && mixer()?.hidden) mixerToggle()?.click();
-    if (tab === 'shop') dock?.onShop?.();
+    if (tab === 'shop') { cockpit()?.foldOpen?.(); dock?.onShop?.(); }   // round five: an opened toy goes back first
   }
   nav.addEventListener('click', (ev) => {
     const b = ev.target.closest?.('[data-tab]');
@@ -233,6 +234,10 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     const reserve = zone && zone.height ? Math.max(120, Math.round(H - zone.top + 6)) : 170;
     const c = $('counter')?.getBoundingClientRect?.();
     const top = Math.max(96, Math.round((c?.bottom || 120) + 6));
+    /* round five: the Shop sheet starts under the whole counter block (the per second line, Level and Collect stay
+       outside it, as in play) */
+    const hudM = $('l-meters')?.getBoundingClientRect?.();
+    const sheetTop = Math.max(top, hudM && hudM.height ? Math.round(hudM.bottom + 6) : 0);
     const ctl = $('game-controls')?.getBoundingClientRect?.();
     const top0 = Math.round((ctl && ctl.height ? ctl.bottom : 50) + 4);
     root.style.setProperty('--ps-ctl-h', top0 + 'px');
@@ -244,11 +249,10 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
       root.style.setProperty('--ps-btn-k', String(k));
       root.style.setProperty('--ps-zone-h', Math.max(96, Math.round(b.offsetHeight * k + 18)) + 'px');
     }
-    if (open === 'shop') root.style.setProperty('--ps-meters-h', ($('l-meters')?.offsetHeight || 0) + 'px');
     root.style.setProperty('--ps-reserve', reserve + 'px');
     // the Shop sheet runs down to the cockpit's strip
     root.style.setProperty('--ps-bottom', (cockpit() ? Math.round(H - (cockpit().layout?.rects?.strip?.y ?? H - 52)) : reserve) + 'px');
-    root.style.setProperty('--ps-top', top + 'px');
+    root.style.setProperty('--ps-top', (cockpit() ? sheetTop : top) + 'px');
     root.style.setProperty('--dock-h', reserve + 'px');
     /* The strip stands under the counter and its meters; with no room above the button zone it waits (Pictures tab). */
     const m = $('l-meters')?.getBoundingClientRect?.();
@@ -261,11 +265,17 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     if (room) for (const e of doc.querySelectorAll('.dk.ps-strip.open')) { const r = e.getBoundingClientRect(); if (r.height) under = Math.max(under, Math.round(r.bottom)); }
     slot = slotRect({ W, H, top: under, reserve });
     let body = top + 120;
-    if (open && lists[open]) {
+    let looks = 0;
+    if (open === 'shop' && lists.shop) {
+      // the items start under the sheet's head; the looks keep their own height at the sheet's foot
+      body = Math.round(head.getBoundingClientRect().bottom + 2);
+      looks = lists.shop.hidden ? 0 : Math.round(lists.shop.getBoundingClientRect().height + 4);
+    } else if (open && lists[open]) {
       const l = lists[open].getBoundingClientRect();
       body = Math.round((l.height ? l.bottom : head.getBoundingClientRect().bottom) + 4);
     }
     root.style.setProperty('--ps-body', body + 'px');
+    root.style.setProperty('--ps-looks-h', looks + 'px');
     const changed = geo.W !== W || geo.H !== H || geo.top !== top || geo.body !== body || geo.reserve !== reserve || geo.stripTop !== stripTop;
     geo = { W, H, top, body, reserve, stripTop };
     if (changed) dock?.repaint?.();
