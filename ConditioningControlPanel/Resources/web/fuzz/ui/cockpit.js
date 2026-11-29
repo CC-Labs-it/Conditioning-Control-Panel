@@ -80,7 +80,9 @@ body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
 #ck-pills .dk-ready { top: 1px; right: 3px; width: 10px; height: 10px; }
 #ck-pills .dk-chip.ck-ready::before { content: ''; position: absolute; top: 1px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 1.5px #fff; }
 #ck-pills .dk-new-tag { top: -4px; left: 4px; }
-#ck-tidy { font: 600 15px/1 var(--font); }
+#ck-tidy { flex: none; min-width: 44px; height: 44px; padding: 0 9px; background: #d4d0c8; color: #171717; border: 2px outset #fff; font: 600 15px/1 var(--font); touch-action: manipulation; }
+#ck-tidy:active { border-style: inset; }
+html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !important; overflow: hidden !important; }
 #ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
 #ck-scrim[hidden] { display: none; }
 body.phone-cockpit.ck-busy .dk:is([data-phone-state=prop],[data-phone-state=small]) > .dk-b { filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 3px 4px #000c); }
@@ -135,7 +137,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const cs = win.getComputedStyle?.(probe);
     const px = (v) => parseFloat(v) || 0;
     const inset = cs ? { top: px(cs.paddingTop), right: px(cs.paddingRight), bottom: px(cs.paddingBottom), left: px(cs.paddingLeft) } : {};
-    const next = layoutFor({ W: win.innerWidth, H: win.innerHeight, inset, secondBanner: banners >= 2 });
+    // the counter block's real bottom: the counter and the HUD lines under it (per second, Level and Collect)
+    let hud = 0;
+    for (const id of ['counter', 'l-meters']) { const r = $(id)?.getBoundingClientRect?.(); if (r && r.height) hud = Math.max(hud, r.bottom); }
+    const next = layoutFor({ W: win.innerWidth, H: win.innerHeight, inset, secondBanner: banners >= 2, hud });
     const changed = JSON.stringify(next.rects) !== JSON.stringify(lay.rects);
     lay = next;
     const m = lay.rects.main;
@@ -450,10 +455,17 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* a spiral, a tunnel or a wall of pictures behind the cockpit: a soft dark scrim and a dark edge on what stands on it */
   function busyBackground() {
     const W = win.innerWidth, H = win.innerHeight;
-    // busy = moving or picture surfaces behind the cockpit cover more than half the screen (one spiral, or many tiles)
+    // busy = moving or picture surfaces behind the cockpit cover more than half the screen (a spiral, a tunnel, a wall of
+    // pictures, or many tiles): a whole surface in the back layer, or its pictures added up
     let area = 0;
+    for (const el of $('l-back')?.children || []) {
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < W * H * 0.5) continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.15 && el.querySelector('canvas, video, img, [style*="background-image"]')) { area = W * H; break; }
+    }
     for (const id of ['l-back', 'l-wash', 'l-screens']) {
-      const l = $(id); if (!l) continue;
+      const l = $(id); if (!l || area > W * H * 0.5) continue;
       for (const el of l.querySelectorAll('canvas, video, img')) {
         const r = el.getBoundingClientRect();
         const w = Math.max(0, Math.min(W, r.right) - Math.max(0, r.left)), h = Math.max(0, Math.min(H, r.bottom) - Math.max(0, r.top));

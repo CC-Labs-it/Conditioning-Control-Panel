@@ -29,6 +29,16 @@ test('without the second banner the top slots start at 131 and grow', () => {
   assert.deepEqual(a.rects.L2, b.rects.L2);
 });
 
+test('a counter block taller than the table pushes the top banner and the top slots down, never into the second row', () => {
+  const a = layoutFor({ secondBanner: true, hud: 160 });
+  assert.equal(a.rects.ban2.y, 170);
+  assert.equal(a.rects.L1.y, 170 + 60);
+  assert.ok(a.rects.L1.y + a.rects.L1.h <= 341 + 0.5, 'L1 keeps its bottom edge');
+  assert.deepEqual(a.rects.L2, layoutFor({ secondBanner: true }).rects.L2);
+  const b = layoutFor({ hud: 100 });
+  assert.equal(b.rects.L1.y, 131, 'a short counter block changes nothing');
+});
+
 test('the layout scales to a real phone and keeps the safe areas', () => {
   const lay = layoutFor({ W: 390, H: 844, inset: { top: 47, bottom: 34 } });
   assert.ok(lay.rects.ctl.y >= 47, 'under the notch');

@@ -50,9 +50,10 @@ export const kindOf = (phone) => (phone && KINDS.includes(phone.kind) ? phone.ki
 export const counts = (kind, state) => kind !== 'passive' && (state === 'prop' || state === 'small' || state === 'grown');
 
 /** The layout for a W x H viewport. inset = safe areas { top, bottom, left, right }. secondBanner: the top banner shows,
- *  so the top slots start under it; without it they start at y 131 and grow. Answers rects { x, y, w, h } in CSS px,
- *  tag centres, and the scale. */
-export function layoutFor({ W = REF.W, H = REF.H, inset = {}, secondBanner = false } = {}) {
+ *  so the top slots start under it; without it they start at y 131 and grow. hud: the real bottom of the counter block
+ *  (CSS px); when it reaches lower than the table's, the top banner and the top slots start 10 px under it and the top
+ *  slots give up that height. Answers rects { x, y, w, h } in CSS px, tag centres, and the scale. */
+export function layoutFor({ W = REF.W, H = REF.H, inset = {}, secondBanner = false, hud = 0 } = {}) {
   const t = inset.top || 0, b = inset.bottom || 0, l = inset.left || 0, rt = inset.right || 0;
   const sx = Math.max(0.5, (W - l - rt) / REF.W), sy = Math.max(0.5, (H - t - b) / REF.H);
   const box = ([x, y, w, h]) => ({ x: Math.round(l + x * sx), y: Math.round(t + y * sy), w: Math.round(w * sx), h: Math.round(h * sy) });
@@ -61,6 +62,12 @@ export function layoutFor({ W = REF.W, H = REF.H, inset = {}, secondBanner = fal
     let [x, y, w, h] = v;
     if (!secondBanner && TOP_SLOTS.includes(k)) { y -= 60; h += 60; }
     out.rects[k] = box([x, y, w, h]);
+  }
+  const first = secondBanner ? out.rects.ban2 : out.rects.L1;
+  const push = Math.max(0, Math.round(hud + 10 - first.y));
+  if (push) {
+    out.rects.ban2 = { ...out.rects.ban2, y: out.rects.ban2.y + push };
+    for (const k of TOP_SLOTS) { const r0 = out.rects[k]; out.rects[k] = { ...r0, y: r0.y + push, h: Math.max(40, r0.h - push) }; }
   }
   // the strip sits on the safe area's edge: its own height stays 52 plus the inset under it
   out.rects.strip = { x: 0, y: Math.round(H - b - 52), w: W, h: 52 + b };
