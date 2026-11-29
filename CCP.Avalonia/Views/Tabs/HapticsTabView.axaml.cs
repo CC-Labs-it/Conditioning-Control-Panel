@@ -39,7 +39,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     Controls.AppSettings.AudioSettingsBinder.RaiseChanged();   // Settings shows the pair only while the row is on
                 });
             ToyCardsList.ItemsSource = _toyCards;
-            PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) SyncLiveStatusTimer(); };
 
             ApplyFeatureArt();
             LoadHapticsSettingsToUi();
@@ -51,6 +50,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreMods.ModChanged += OnModChanged;
             ApplyFeatureArt();
             _attached = true;
+            // WPF IsVisible is ancestor-aware (StudioTabView.Haptics.cs:40-47): leaving Studio must stop the poll and the preview.
+            _visibilityWatch?.Dispose();
+            _visibilityWatch = ConditioningControlPanel.Avalonia.Controls.EffectiveVisibility.Watch(this, SyncLiveStatusTimer);
             HookHapticService(true);
             RefreshHapticToys();
             SyncLiveStatusTimer();
@@ -60,6 +62,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             CoreMods.ModChanged -= OnModChanged;
             _attached = false;
+            _visibilityWatch?.Dispose();
+            _visibilityWatch = null;
             HookHapticService(false);
             SyncLiveStatusTimer();
             base.OnDetachedFromVisualTree(e);
