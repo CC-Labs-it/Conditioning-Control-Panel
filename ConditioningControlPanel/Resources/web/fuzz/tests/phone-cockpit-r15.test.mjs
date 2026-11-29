@@ -9,12 +9,13 @@ const src = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('the button is four fifths of its old size, never under the thumb floor, never bigger than before', () => {
   assert.equal(BTN_SCALE, 0.8);
-  assert.equal(BTN_MIN_PX, 96);
+  assert.equal(BTN_MIN_PX, 72);
   assert.equal(mainButtonK({ fill: 1.5, w: 120, h: 120 }), 1.2);
   assert.equal(mainButtonK({ fill: 1.5, scale: 1, w: 120, h: 120 }), 1.5, 'heat-btnScale=1 is the old size');
   assert.equal(mainButtonK({ fill: 1.5, scale: 0, w: 120, h: 120 }), 1.5, 'a 0 reads as the old size, never a vanished button');
-  assert.equal(mainButtonK({ fill: 1, scale: 0.5, w: 120, h: 120 }), 0.8, 'the floor: 96 px across the short side');
-  assert.equal(mainButtonK({ fill: 0.7, scale: 0.8, w: 120, h: 120 }), 0.7, 'the floor never makes it bigger than it was');
+  assert.equal(mainButtonK({ fill: 1, scale: 0.5, w: 120, h: 120 }), 0.6, 'the floor: 72 px across the short side');
+  assert.equal(mainButtonK({ fill: 1.35, w: 132, h: 72 }), 1.08, 'the trance pendulum seen on the phone: 0.8 of 1.35');
+  assert.equal(mainButtonK({ fill: 0.5, scale: 0.8, w: 120, h: 120 }), 0.5, 'the floor never makes it bigger than it was');
   assert.equal(BUDGET_DEFAULTS.btnScale, 0.8);
   assert.equal(budgetFor({ shell: true, hostname: '127.0.0.1', search: '?heat-btnScale=1' }).btnScale, 1, 'a tune host takes heat-btnScale');
   assert.equal(budgetFor({ shell: true, hostname: 'tc.cclabs.app', search: '?heat-btnScale=1' }).btnScale, 0.8, 'the live site ignores it');

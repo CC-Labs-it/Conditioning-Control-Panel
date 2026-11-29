@@ -434,9 +434,10 @@ export const bannerTurn = (n, t, turnMs = BANNER_TURN_MS) => (n >= 2 && turnMs >
 /** The main button's size on the phone cockpit against round fourteen's, which filled its zone (1 = that size). The
  *  page's own number is ui/perf.js BUDGET.btnScale (heat-btnScale on a tune host); this is the rule's default. */
 export const BTN_SCALE = 0.8;
-/** The smallest the main button is drawn, in px across its short side: a thumb pad is about 45 to 57 px, and a button
- *  tapped ten times a second without looking drifts by about a pad's width, so twice a pad's lower bound. */
-export const BTN_MIN_PX = 96;
+/** The smallest the main button is drawn, in px across its short side: Apple's 44 pt touch target plus 28 px, about half
+ *  a thumb pad, for a thumb that drifts while it taps ten times a second without looking. (96 was tried first: on the
+ *  wide trance pendulum, 132 x 72 at zoom 1, it held the button at 0.98 of its old size, so 0.8 never showed.) */
+export const BTN_MIN_PX = 72;
 /** The zoom on the main button: fill = round fourteen's zoom (fits its zone), scale = BTN_SCALE or the tuned number
  *  (anything not above 0 is 1), w and h = the button at zoom 1. Never under BTN_MIN_PX, never above fill. Pure. */
 export function mainButtonK({ fill = 1, scale = BTN_SCALE, w = 0, h = 0, min = BTN_MIN_PX } = {}) {
