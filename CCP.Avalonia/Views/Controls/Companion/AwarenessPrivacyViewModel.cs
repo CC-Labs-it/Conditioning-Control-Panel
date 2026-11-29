@@ -24,7 +24,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
     /// ON edge goes through <see cref="MainShellWindow.SetAwarenessEnabled"/> (entitlement, then the
     /// consent dialog). Nothing widens because a segment was pressed.
     ///
-    /// The observer seam keeps the legacy warning until v2 is enabled.
+    /// Follows <see cref="AwarenessObserver.IsEnabled"/> for the legacy-pipeline warning and wire state.
     /// </summary>
     public sealed class AwarenessPrivacyViewModel : INotifyPropertyChanged
     {
@@ -269,7 +269,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 var s = CoreSettings.Current;
                 bool on = s.AwarenessModeEnabled && s.AwarenessConsentGiven;
                 _isPaused = AwarenessPause.IsPaused();
-                _isLegacyPipeline = on && !AwarenessLive.ObserverEnabled;
+                _isLegacyPipeline = on && !AwarenessObserver.IsEnabled;
                 _retentionDays = s.AwarenessRetentionDays;
                 _intensity = !on ? AwarenessIntensity.Off
                     : (s.AwarenessTitleAllowList?.Count ?? 0) > 0 ? AwarenessIntensity.Everything

@@ -637,6 +637,7 @@ public class TestIsolationTests
     public System.Threading.Tasks.Task PrivacyFrameTestRestoresGlobalState() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var provider = CoreSettings.ServiceProvider;
+        var entitlement = ConditioningControlPanel.Services.Awareness.AwarenessObserver.EntitlementProvider;
         var observer = ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled;
         var pause = ConditioningControlPanel.Services.Awareness.AwarenessPause.PausedUntil;
         var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
@@ -651,6 +652,8 @@ public class TestIsolationTests
             var service = new ConditioningControlPanel.Services.SettingsService();
             CoreSettings.ServiceProvider = () => service;
             var expectedProvider = CoreSettings.ServiceProvider;
+            System.Func<bool> expectedEntitlement = () => false;
+            ConditioningControlPanel.Services.Awareness.AwarenessObserver.EntitlementProvider = expectedEntitlement;
             ConditioningControlPanel.Services.Awareness.AwarenessPause.Resume();
             ConditioningControlPanel.Services.Awareness.AwarenessPause.Pause(System.TimeSpan.FromMinutes(10));
             var expectedPause = ConditioningControlPanel.Services.Awareness.AwarenessPause.PausedUntil;
@@ -659,7 +662,9 @@ public class TestIsolationTests
             var expectedAt = ConditioningControlPanel.Services.Awareness.AwarenessLive.LastFrameAt;
             ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = true;
             await new AwarenessPrivacyCardTests().PublishedAdultFrameUsesProjection();
+            await new AwarenessPrivacyCardTests().LegacyPipelineFollowsAwarenessObserverIsEnabled();
             Assert.Same(expectedProvider, CoreSettings.ServiceProvider);
+            Assert.Same(expectedEntitlement, ConditioningControlPanel.Services.Awareness.AwarenessObserver.EntitlementProvider);
             Assert.Same(expectedFrame, ConditioningControlPanel.Services.Awareness.AwarenessLive.LastFrame);
             Assert.Equal(expectedAt, ConditioningControlPanel.Services.Awareness.AwarenessLive.LastFrameAt);
             Assert.Equal(expectedPause, ConditioningControlPanel.Services.Awareness.AwarenessPause.PausedUntil);
@@ -669,6 +674,7 @@ public class TestIsolationTests
         {
             lock (gate) { frame.SetValue(null, oldFrame); at.SetValue(null, oldAt); }
             ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = observer;
+            ConditioningControlPanel.Services.Awareness.AwarenessObserver.EntitlementProvider = entitlement;
             ConditioningControlPanel.Services.Awareness.AwarenessPause.Resume();
             if (pause is { } until) ConditioningControlPanel.Services.Awareness.AwarenessPause.Pause(System.TimeSpan.FromTicks(1), until.AddTicks(-1));
             CoreSettings.ServiceProvider = provider;
