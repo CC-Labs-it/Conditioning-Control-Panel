@@ -13,7 +13,22 @@
  * (prop, tag, open, small, grown; 'docked' while it waits in the strip). The dock never reaches inside a toy. */
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
-  popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER } from './cockpit-rules.js';
+  popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom } from './cockpit-rules.js';
+
+/** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
+ *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
+export const TWEEN = Object.freeze({
+  tagIn: 220,        // a tag arriving pops from 0.6 to 1 with a small overshoot
+  open: 260,         // a timed toy grows out of its tag (a skill toy out of its small rectangle), content fading in over the last half
+  close: 200,        // back into the tag (or the small rectangle)
+  settle: 200,       // the tag's small bounce as the closing glass lands in it
+  ready: 260,        // "I open it": one short bounce as a tag's red badge appears
+  pulse: 1600,       // the red badge's slow pulse, one shared keyframe
+});
+export const PULSE_SCALE = 1.12;
+const OVERSHOOT = 'cubic-bezier(.34,1.4,.64,1)';
+/** EMI on the phone: her size in px (the desktop's small 66 at 0.7, as the old pinned scale drew her). */
+export const EMI_PHONE_SIZE = 46;
 
 /** Words a player reads. DRAFTS (2026-11-29), not approved: change them here and only here. */
 export const COCKPIT_COPY = Object.freeze({
@@ -52,7 +67,14 @@ body.phone-cockpit .dk.dragging { filter: drop-shadow(0 12px 12px #000c); }
 .ck-tag > .ck-ring { position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); pointer-events: none; }
 .ck-tag > .ck-ico { display: grid; place-items: center; width: 64%; height: 64%; pointer-events: none; }
 .ck-tag > .ck-ico > * { width: 100%; height: 100%; }
-.ck-tag.ready::after { content: ''; position: absolute; top: -4px; right: -4px; width: 13px; height: 13px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff, 0 2px 4px #0008; }
+.ck-badge { position: absolute; top: -5px; right: -5px; display: none; place-items: center; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #e33d49;
+  color: #fff; font: 700 12px/1 var(--font, system-ui), system-ui, sans-serif; box-shadow: 0 0 0 2px #fff, 0 2px 4px #0008; pointer-events: none; }
+.ck-badge:empty { top: -4px; right: -4px; min-width: 0; width: 13px; height: 13px; padding: 0; border-radius: 50%; }
+.ck-tag.ready > .ck-badge { display: grid; animation: ck-pulse ${TWEEN.pulse}ms ease-in-out infinite; }
+body.phone-cockpit #ps-more:not([hidden]) { animation: ck-pulse ${TWEEN.pulse}ms ease-in-out infinite; }
+@keyframes ck-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(${PULSE_SCALE}); } }
+body.gentle .ck-tag.ready > .ck-badge, body.gentle #ps-more { animation: none !important; }
+.ck-ghost { position: fixed; z-index: 2147480001; pointer-events: none; box-sizing: border-box; border-radius: 22px; background: #140f3259; border: 1px solid #ffffff4d; box-shadow: 0 12px 28px #0009; }
 .ck-glass { position: absolute; inset: -12px; z-index: -1; border-radius: 22px; pointer-events: auto; touch-action: none; background: #140f3259;
   border: 1px solid #ffffff4d; box-shadow: 0 0 0 9999px #0b09241a, 0 12px 28px #0009, inset 0 1px 0 #ffffff26; }
 .ck-x { position: absolute; z-index: 4; left: -10px; top: -10px; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #fff; border: 2px solid #2a2031;
@@ -90,14 +112,13 @@ html body.phone-cockpit #l-ticker { position: absolute !important; height: 0 !im
 #ck-scrim[hidden] { display: none; }
 body.phone-cockpit.ck-busy .ck-tag { box-shadow: 0 0 0 1.5px #4d4688, 0 0 0 3px #000a, 0 3px 6px #000c; }
 body.phone-cockpit.ck-busy #counter { text-shadow: 0 0 3px #000, 0 2px 4px #000; }
-html[data-phone-shell] body.phone-cockpit .xe { transform: translate(var(--pile-emi-x, 4px), var(--pile-emi-y, 260px)) scale(.7) !important; transform-origin: 0 0 !important; }
 /* EMI's buttons (Pet EMI, Hat) only for a few seconds after she is tapped (guess, 2026-11-29 integration) */
 html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visibility: hidden !important; }
 .ck-opt small { display: block; font-size: 12px; opacity: .8; margin: 2px 0 0 26px; }
 .ck-seg { display: flex; gap: 4px; margin: 4px 0 8px 26px; }
 .ck-seg button { min-height: 38px; padding: 0 12px; border-radius: 999px; }
 .ck-seg button[aria-pressed=true] { font-weight: 700; outline: 2px solid currentColor; }
-@media (prefers-reduced-motion: reduce) { .ck-tag, .ck-glass { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .ck-tag, .ck-glass { transition: none !important; } .ck-badge, #ps-more { animation: none !important; } }
 `;
 
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
@@ -221,7 +242,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (!s.ckTagEl) {
       const t = doc.createElement('button'); t.type = 'button'; t.className = 'ck-tag'; t.setAttribute('data-ck-grip', '');
       t.setAttribute('aria-label', s.title || 'Toy');
-      t.innerHTML = ringSvg + '<span class="ck-ico"></span>';
+      t.innerHTML = ringSvg + '<span class="ck-ico"></span><span class="ck-badge" data-seat-free aria-hidden="true"></span>';
       // the dock cancels touchstart on a surface it can move (a tag is one), so a finger tap brings no click: the release
       // that was no drag opens it, and the click a mouse still sends is not counted twice
       t.addEventListener('pointerup', (ev) => {
@@ -261,9 +282,73 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     return { w: Math.max(0, (right - a.left) / z), h: Math.max(0, (bottom - a.top) / z) };
   }
   const posKey = (st) => (st === 'small' ? 'prop' : st);
+
+  /* ---- motion: one-shot tweens on transform and opacity (TWEEN at the top) ---- */
+  const reducedQ = safe(() => win.matchMedia?.('(prefers-reduced-motion: reduce)'));
+  const moving = () => tweensOn({ reduced: !!reducedQ?.matches, gentle: !!body.classList?.contains('gentle') });
+  const running = new WeakMap();
+  /** Starts one tween on el, cancelling the one it had. Finite and unfilled: the live budget never holds it (it holds only
+   *  endless loops) and it leaves nothing behind. */
+  function tween(el, frames, opts) {
+    if (!el) return null;
+    running.get(el)?.cancel?.(); running.delete(el);
+    if (typeof el.animate !== 'function' || !moving()) return null;
+    try {
+      const a = el.animate(frames, { iterations: 1, fill: 'none', ...opts });
+      running.set(el, a);
+      a.addEventListener?.('finish', () => { if (running.get(el) === a) running.delete(el); });
+      return a;
+    } catch { return null; }
+  }
+  const rectOf = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
+  const TWEENED = new Set(['tag', 'open', 'small', 'grown']);
+  /** A closing glass runs back into its tag: a light frame of the glass (the toy itself is already folded) shrinks onto
+   *  the tag while the tag settles with a small bounce. */
+  function ghostInto(from, to) {
+    if (!moving()) return;
+    const box = { x: from.x - 12, y: from.y - 12, w: from.w + 24, h: from.h + 24 };
+    const g = doc.createElement('div'); g.className = 'ck-ghost'; g.setAttribute('aria-hidden', 'true');
+    g.style.left = Math.round(box.x) + 'px'; g.style.top = Math.round(box.y) + 'px';
+    g.style.width = Math.round(box.w) + 'px'; g.style.height = Math.round(box.h) + 'px';
+    body.appendChild(g);
+    const a = tween(g, [{ transform: 'none', opacity: 1 }, { transform: flipFrom(to, box), opacity: 0.15 }],
+      { duration: TWEEN.close, easing: 'cubic-bezier(.5,0,.75,.4)' });
+    const gone = () => g.remove();
+    if (a) { a.addEventListener?.('finish', gone); a.addEventListener?.('cancel', gone); } else gone();
+    win.setTimeout(gone, TWEEN.close + 400);
+  }
+  /** What the eye sees when an object changes state: IN for a tag, a toy opening or growing; OUT back to it. */
+  function motion(s, prev, st, before) {
+    const r = s.root;
+    if (st === 'tag') {
+      if (prev === 'open' && before) {
+        ghostInto(before, rectOf(r));
+        tween(r, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }],
+          { duration: TWEEN.settle, delay: Math.round(TWEEN.close * 0.75), fill: 'backwards', easing: 'ease-out' });
+      } else {
+        tween(r, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }],
+          { duration: TWEEN.tagIn, easing: 'ease-out' });
+      }
+      return;
+    }
+    if (!before) return;
+    const grows = (st === 'open' && prev === 'tag') || (st === 'grown' && prev === 'small');
+    const shrinks = st === 'small' && prev === 'grown';
+    if (!grows && !shrinks) return;
+    const after = rectOf(r);
+    tween(r, [{ transform: flipFrom(before, after) }, { transform: 'none' }], { duration: grows ? TWEEN.open : TWEEN.close, easing: OVERSHOOT });
+    if (st === 'open') tween(s.body, [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: TWEEN.open, easing: 'linear' });
+  }
+
   function paint(s) {
     if (!managed(s)) return;
-    const st = stateOf(s);
+    const st = stateOf(s), prev = s.ckLastSt;
+    const before = prev !== st && TWEENED.has(prev) && TWEENED.has(st) && !s.gesture?.held ? rectOf(s.root) : null;
+    s.ckLastSt = st;
+    layout(s, st);
+    if (prev !== st) motion(s, prev, st, before);
+  }
+  function layout(s, st) {
     const r = s.root;
     r.dataset.phoneKind = s.ckKind;
     r.dataset.phoneState = st;
@@ -427,9 +512,13 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       if (place(s)) paint(s); else s.ck.docked = true;
     }
   }
+  const tidyFns = new Set();
   function tidy() {
     for (const s of list) { if (!managed(s)) continue; s.ck.pos = {}; if (!s.ck.docked) paint(s); dock?.save?.(s); }
+    for (const fn of [...tidyFns]) safe(fn);
   }
+  /** EMI stands small at the left foot of the main button zone, clear of the popup spot (guess, 2026-11-29). */
+  const emiAt = () => ({ x: lay.rects.main.x - 6, y: lay.rects.main.y + lay.rects.main.h - EMI_PHONE_SIZE + 2 });
   /** Heads Up or the mode changed: timed toys fold to tags or stand as whole props. */
   function applyPrefs() {
     if (opts.mode === 'manual') queue.clear();
@@ -473,8 +562,15 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
         s.ckReady = ready;
         if (ready && st === 'tag') queue.ready(idOf(s), opts.mode === 'auto');
         if (!ready) queue.forget(idOf(s));
+        // "I open it": one short bounce as the red badge appears
+        if (ready && st === 'tag' && opts.mode === 'manual' && s.ckTagEl && !s.ckTagEl.classList.contains('ready')) {
+          tween(s.ckTagEl, [{ transform: 'none' }, { transform: 'scale(1.18)', offset: 0.35 }, { transform: 'scale(.94)', offset: 0.7 }, { transform: 'none' }], { duration: TWEEN.ready, easing: 'ease-out' });
+        }
       }
       if (st === 'tag' && s.ckTagEl) {
+        // the badge carries the toy's own stock of plays when it has one (descriptor `count`), else a plain dot
+        const badge = s.ckTagEl.querySelector('.ck-badge'), text = ready ? badgeText(s.phone) : '';
+        if (badge && badge.textContent !== text) badge.textContent = text;
         s.ckTagEl.classList.toggle('ready', ready);
         const p = ready ? 1 : Math.max(0, Math.min(1, Number(safe(() => s.phone?.progress?.())) || 0));
         const arc = s.ckTagEl.querySelector('.ck-arc');
@@ -629,9 +725,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     },
     /** The pile cleared its card (or showed a small one): toys may open again. */
     popupGone: () => { cardBig = false; },
-    /** EMI sits small at the popup spot's lower left corner. */
-    /** EMI stands small at the left foot of the main button zone, clear of the popup spot (guess, 2026-11-29). */
-    emiAt: () => ({ x: lay.rects.main.x - 6, y: lay.rects.main.y + lay.rects.main.h - 44 }),
+    emiAt,
+    /** EMI's side of the cockpit (ui/unlocks/extras/emi.js): her size and home, her saved spot in reference px under a
+     *  phone-only key, the floor above the strip, and Tidy. */
+    emi: Object.freeze({
+      key: EMI_PHONE_LAYOUT_KEY,
+      size: EMI_PHONE_SIZE,
+      home: () => emiAt(),
+      toRef: (p) => { const [x, y] = toRef([p.x, p.y], lay); return { x, y }; },
+      fromRef: (p) => { const [x, y] = fromRef([p.x, p.y], lay); return { x, y }; },
+      bottom: () => lay.rects.strip.y,
+      onTidy(fn) { tidyFns.add(fn); return () => tidyFns.delete(fn); },
+    }),
     mountOptions,
     tidy,
     /** Dev and proof only: give the objects of one owner a descriptor (lane B adds the real ones). */

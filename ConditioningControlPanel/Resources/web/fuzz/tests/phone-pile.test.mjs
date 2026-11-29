@@ -100,7 +100,7 @@ test('the pile never starts off the phone: only inside the shell block of ui/app
   const block = app.lastIndexOf('if (shell) {', at);
   assert.ok(block > 0 && app.slice(block, at).split('{').length > app.slice(block, at).split('}').length, 'startPile sits inside if (shell)');
   const css = readFileSync(new URL('../ui/pile.js', import.meta.url), 'utf8');
-  assert.ok(/html\[data-phone-shell\] \.xe/.test(css), 'EMI is pinned only under the shell attribute');
+  assert.ok(/html\[data-phone-shell\] body:not\(\.phone-cockpit\) \.xe/.test(css), 'EMI is pinned only under the shell attribute, and never on the cockpit (fix round three: she is dragged there)');
 });
 
 test('a toy in the sheet is shown whole: scaled to fit, never cropped', () => {

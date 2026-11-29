@@ -343,6 +343,8 @@ export function makeContext(engine, scope) {
       ui.modal({ title: AD_ASK.title, front: true, buttons: [{ label: AD_ASK.open, onPress: open }, { label: AD_ASK.stay }] });
       return false;
     },
+    /** The phone cockpit (ui/cockpit.js) when the page runs it, else null: EMI asks it for her phone spot. */
+    get cockpit() { return ui.cockpit || null; },
     get hosted() { return !!host.isHosted; },
     get caps() { return engine.env.caps || {}; },
     /** {displayName} when the host signed the player in (web /tc), else null. Never an id or a token. */

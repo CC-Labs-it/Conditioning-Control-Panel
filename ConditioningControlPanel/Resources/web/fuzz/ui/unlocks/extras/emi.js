@@ -6,6 +6,7 @@ export {drawFace} from './emi-face.js';
 import { dragLine } from '../../../data/content/emi-takeover.js';
 import { HOLD_SLOP, railWidth } from '../../dock.js';
 import { FONT, h } from './kit.js';
+import { emiLayoutKey } from '../../cockpit-rules.js';
 
 const POSE = { happy: 'body-idle', glee: 'body-pet', annoyed: 'body-smug', rage: 'body-shock', sleep: 'body-sad' };
 const SWAY = ['body-sway1', 'body-sway2', 'body-sway3', 'body-sway4'];
@@ -59,7 +60,10 @@ export function getEmi(ctx) {
   if (emi?.el.isConnected) return emi;
   ctx.css(CSS);
   const wide = ctx.bounds().w >= 1040;
-  const baseSize = wide ? 104 : 66;
+  /* The phone cockpit (fix round three, 2026-11-29): she stands small at the left foot of the main button and the player
+   * can drag her like anywhere else; her spot is kept apart from the desktop's, in reference px, and Tidy sends her home. */
+  const ck = ctx.cockpit?.emi || null;
+  const baseSize = wide ? 104 : ck ? ck.size : 66;
   let size = baseSize;
   const el = ctx.el('div', `width:${size}px;height:${size}px;z-index:3;font-size:${size / 36}px;`, null, ctx.layer('over'));
   el.className = 'xe';
@@ -80,25 +84,30 @@ export function getEmi(ctx) {
 
   /* Home: bottom-left on a wide screen, tucked left of the counter on a phone. */
   let ctxs = ctx;
-  const layoutKey = 'em_head:mascot';
+  const layoutKey = emiLayoutKey(!!ck);
   let resting = ctx.store.getLayout(layoutKey);
-  const legacyQuiz = ctx.store.getLayout('quiz:_dock1');
+  const legacyQuiz = ck ? {} : ctx.store.getLayout('quiz:_dock1');
   if (!Number.isFinite(resting.x) && !legacyQuiz.attached && Number.isFinite(legacyQuiz.x) && Number.isFinite(legacyQuiz.y)) {
     resting = { x: legacyQuiz.x + 8, y: legacyQuiz.y + 28 };
     ctx.store.setLayout(layoutKey, resting);
   }
+  /* on the phone the saved spot is in reference px: read it for this screen, write it back the same way */
+  const restingNow = () => (ck && Number.isFinite(resting.x) && Number.isFinite(resting.y) ? ck.fromRef(resting) : resting);
+  const rest = (p) => { resting = ck ? ck.toRef(p) : p; ctx.store.setLayout(layoutKey, resting); };
   const placements = new Set();
   let grab = null, lastRide = '';
   const fit = (x, y, scale = 1) => {
     const { w, h } = ctxs.bounds();
-    const strip = el.ownerDocument.getElementById('dock-strip')?.offsetHeight || 0;
+    const floor = ck ? ck.bottom() : h - (el.ownerDocument.getElementById('dock-strip')?.offsetHeight || 0);
     return {
       x: Math.round(Math.max(0, Math.min(x, w - size * scale))),
-      y: Math.round(Math.max(0, Math.min(y, h - strip - size * scale))),
+      y: Math.round(Math.max(0, Math.min(y, floor - size * scale))),
     };
   };
   const home = () => {
-    if (Number.isFinite(resting.x) && Number.isFinite(resting.y)) return fit(resting.x, resting.y);
+    const r = restingNow();
+    if (Number.isFinite(r.x) && Number.isFinite(r.y)) return fit(r.x, r.y);
+    if (ck) { const at = ck.home(); return fit(at.x, at.y); }
     const { w, h } = ctxs.bounds();
     return wide ? fit(railWidth(w) + 126, h - size - 16) : fit(2, Math.max(38, ctxs.button.el.getBoundingClientRect().top - 4));
   };
@@ -129,9 +138,9 @@ export function getEmi(ctx) {
     },
     onPlace(fn) { placements.add(fn); return () => placements.delete(fn); },
     shift(dx, dy) {
-      resting = fit(pos.x + dx, pos.y + dy);
-      ctx.store.setLayout(layoutKey, resting);
-      self.moveTo(resting.x, resting.y, 1, 0);
+      const p = fit(pos.x + dx, pos.y + dy);
+      rest(p);
+      self.moveTo(p.x, p.y, 1, 0);
     },
     lastTouch: ctxs.state.clock,
     get held() { return grab !== null; },
@@ -247,10 +256,7 @@ export function getEmi(ctx) {
     el.removeAttribute('data-held');
     if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
     if (moved) {
-      if (released) {
-        resting = fit(pos.x, pos.y);
-        ctx.store.setLayout(layoutKey, resting);
-      }
+      if (released) rest(fit(pos.x, pos.y));
       if (!self.napping && !self.blocking) self.goHome(0);
       else if (!released) self.moveTo(previous.x, previous.y, previous.s, 0);
     } else if (released && tapBody) {
@@ -264,8 +270,14 @@ export function getEmi(ctx) {
   for (const type of ['pause','suspend','ending']) ctx.on(type, cancel);
   win.addEventListener('resize', boundsChange);
   win.addEventListener('blur', cancel);
+  /* Tidy on the phone: her saved spot goes and she walks home (unless she is napping or sitting on the button) */
+  const offTidy = ck?.onTidy?.(() => {
+    resting = {}; ctx.store.setLayout(layoutKey, {});
+    if (!self.napping && !self.blocking) self.goHome(320);
+  });
   ctx.cleanup(() => {
     cancel();
+    offTidy?.();
     win.removeEventListener('resize', boundsChange);
     win.removeEventListener('blur', cancel);
   });

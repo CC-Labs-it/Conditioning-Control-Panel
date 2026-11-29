@@ -100,7 +100,7 @@ export const PILE_CSS = `
 #ps-more { position: fixed; z-index: 89; pointer-events: none; left: calc(var(--pile-x, 12px) + var(--pile-w, 300px) - 46px); top: calc(var(--pile-y, 300px) - 12px); min-width: 44px; height: 30px; padding: 0 9px; box-sizing: border-box;
   border-radius: 15px; background: #e0245e; color: #fff; font: 700 17px/30px Fredoka, ShopRound, system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff, 0 3px 6px #0008; }
 #ps-more[hidden] { display: none; }
-html[data-phone-shell] .xe { transform: translate(var(--pile-emi-x, 4px), var(--pile-emi-y, 260px)) !important; transition: none !important; }
+html[data-phone-shell] body:not(.phone-cockpit) .xe { transform: translate(var(--pile-emi-x, 4px), var(--pile-emi-y, 260px)) !important; transition: none !important; }
 `;
 
 /** Starts the pile on the page. slot(): the slot rectangle { x, y, w, h }. Answers the hooks the live budget and the
@@ -116,6 +116,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
   const page = doc.getElementById('page');
   (page?.parentElement || doc.body).insertBefore(frame, page?.nextSibling || null);
   const more = doc.createElement('div'); more.id = 'ps-more'; more.hidden = true; more.setAttribute('aria-hidden', 'true');
+  more.setAttribute('data-seat-free', '');   // its slow pulse (ui/cockpit.js) is never held by the live budget
   doc.body.appendChild(more);
 
   const pile = createPile();

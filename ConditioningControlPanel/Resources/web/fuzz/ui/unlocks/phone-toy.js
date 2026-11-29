@@ -4,7 +4,8 @@
  * `data-phone-kind` and `data-phone-state` on the object's root. Everything here only reads those hooks: off the phone the
  * attributes never exist, so every check below is false and every rule scoped under `body.phone-cockpit` never matches.
  *
- *   timedPhone({ aspect, minW, progress, ready })  -> { phone, played }   play, then wait (folds to a tag while recharging)
+ *   timedPhone({ aspect, minW, progress, ready, count }) -> { phone, played }   play, then wait (folds to a tag while
+ *                                                     recharging); count: only a toy with a real stock of plays
  *   playLatch({ played, busy, settleMs })          -> arm(now) when the sim says a play ended, step(now) every frame:
  *                                                     `played` fires once, after the payout show (busy) has finished
  *   phoneStateOf(body) / phoneTag(body)            -> '' off the phone, else the root's data-phone-state
@@ -40,8 +41,10 @@ export function playedSignal() {
   };
 }
 
-/** The descriptor of a timed toy. `progress` and `ready` read the toy's real machine; `played()` is called by the toy. */
-export function timedPhone({ aspect = 1, minW = 96, progress, ready }) {
+/** The descriptor of a timed toy. `progress` and `ready` read the toy's real machine; `played()` is called by the toy.
+ *  `count` (fix round three, 2026-11-29) only for a toy that holds a real stock of plays: how many it holds now, for the
+ *  number on the tag's red badge. A toy without one keeps a plain dot, so never pass one that is not a real stock. */
+export function timedPhone({ aspect = 1, minW = 96, progress, ready, count }) {
   const sig = playedSignal();
   const isReady = () => !!safe(ready, false);
   const phone = Object.freeze({
@@ -49,6 +52,7 @@ export function timedPhone({ aspect = 1, minW = 96, progress, ready }) {
     progress: () => (isReady() ? 1 : clamp01(safe(progress, 0))),
     ready: isReady,
     onPlayed: (fn) => sig.subscribe(fn),
+    ...(typeof count === 'function' ? { count: () => { const n = Math.floor(Number(safe(count, 0))); return Number.isFinite(n) && n > 0 ? n : 0; } } : {}),
   });
   return { phone, played: sig.fire, signal: sig };
 }

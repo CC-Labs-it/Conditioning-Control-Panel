@@ -22,8 +22,10 @@ import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone coc
 const BOX_BED_W = 150, BOX_BED_H = 104, BOX_EVERY_MS = 26000;
 /** Pure: where box number `i` (0..2) sits in the bed, so up to three stay whole and visible. */
 export const bedSpot = (i) => ({ x: 4 + (i % 3) * 29, y: 6 + (i % 2) * 6 });
-/** Phone cockpit: Mystery Boxes are timed. Ready while a box waits in the bed; the ring fills toward the next drop. */
+/** Phone cockpit: Mystery Boxes are timed. Ready while a box waits in the bed; the ring fills toward the next drop. The
+ *  boxes waiting in the bed (up to three) are a real stock: the badge shows how many. */
 export const boxesPhone = (live, sinceDrop) => timedPhone({ aspect: BOX_BED_W / BOX_BED_H, minW: 96,
+  count: () => live(),
   ready: () => live() > 0,
   progress: () => sinceDrop() / BOX_EVERY_MS });
 export function boxBed(ctx, { live, sinceDrop }) {

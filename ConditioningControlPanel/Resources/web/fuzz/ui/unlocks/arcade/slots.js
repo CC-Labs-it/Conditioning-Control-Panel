@@ -36,8 +36,10 @@ body.phone-cockpit .dk[data-phone-state=prop] .mini-slot-spin{min-height:50px;pa
 `;
 
 /** Phone cockpit: Mini Slots is timed. Ready while a coin waits and no reel turns; the ring fills toward the next coin.
- *  machine() answers the saved slot (sim/arcade.js), coinMsNow() the live coin time for the rank. */
+ *  machine() answers the saved slot (sim/arcade.js), coinMsNow() the live coin time for the rank. Its coins (up to 3)
+ *  are a real stock of spins: the badge shows how many. */
 export const slotsPhone=(machine,coinMsNow)=>timedPhone({aspect:1,minW:100,
+  count:()=>machine()?.coins||0,
   ready:()=>{const m=machine();return !!m&&m.coins>0&&!m.pending;},
   progress:()=>{const m=machine();return !m||m.pending?0:m.elapsed/coinMsNow();}});
 

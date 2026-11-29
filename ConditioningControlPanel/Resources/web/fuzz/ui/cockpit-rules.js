@@ -257,3 +257,33 @@ export const fromRef = ([x, y], lay) => [Math.round(x * lay.sx), Math.round(y * 
 /** Keep a box of w x h on the screen, its top under `top` and its bottom over `bottom`. */
 export const clampBox = (x, y, w, h, { W, top = 0, bottom = Infinity }) =>
   [Math.round(Math.max(0, Math.min(W - w, x))), Math.round(Math.max(top, Math.min(bottom - h, y)))];
+
+/* ---- fix round three (2026-11-29, handoff-1129/tc-phone-cockpit/FIX3-BRIEF.md) ---- */
+
+/** EMI's resting spot. The phone keeps its own key, in reference px, so a visit on the phone never moves her on the
+ *  desktop (the phone store is apart already; the key keeps a phone spot from being read as desktop pixels too). */
+export const EMI_LAYOUT_KEY = 'em_head:mascot';
+export const EMI_PHONE_LAYOUT_KEY = 'em_head:mascot:phone';
+export const emiLayoutKey = (phone) => (phone ? EMI_PHONE_LAYOUT_KEY : EMI_LAYOUT_KEY);
+
+/** What a ready tag's red badge says: '' = a plain dot. A timed toy with a real stock of plays (descriptor `count`)
+ *  shows its number from 1 up, '9+' past nine; anything odd, zero or missing keeps the dot. */
+export function badgeText(phone) {
+  if (typeof phone?.count !== 'function') return '';
+  let n;
+  try { n = Math.floor(Number(phone.count())); } catch { return ''; }
+  if (!Number.isFinite(n) || n < 1) return '';
+  return n > 9 ? '9+' : String(n);
+}
+
+/** The cockpit's one-shot tweens run only when neither reduced motion nor the game's gentle mode is on. */
+export const tweensOn = ({ reduced = false, gentle = false } = {}) => !reduced && !gentle;
+
+/** The transform that lays a box drawn at `to` over the box `from` (both { x, y, w, h }, transform-origin at the
+ *  centre): the first frame of a tween that grows out of `from`, or the last one of a tween that shrinks into it. */
+export function flipFrom(from, to) {
+  if (!from || !to || !(to.w > 0) || !(to.h > 0)) return 'none';
+  const dx = (from.x + from.w / 2) - (to.x + to.w / 2), dy = (from.y + from.h / 2) - (to.y + to.h / 2);
+  const sx = Math.max(0.02, from.w / to.w), sy = Math.max(0.02, from.h / to.h);
+  return `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+}
