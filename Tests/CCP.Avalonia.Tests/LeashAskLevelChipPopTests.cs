@@ -188,7 +188,8 @@ public sealed class LeashAskLevelChipPopTests
             ClickLevel(card, 0);
             ClickLevel(card, 1);
             Assert.True(HasPopLoop(card));
-            host.Close();
+            // The card closes by leaving its host while the window stays open (BeatLoop itself only stops on window close).
+            host.Content = null;
             Dispatcher.UIThread.RunJobs();
             Assert.False(HasPopLoop(card));
         });
