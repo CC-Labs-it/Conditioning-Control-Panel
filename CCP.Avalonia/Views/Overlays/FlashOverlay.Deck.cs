@@ -57,7 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var s = CoreSettings.Current;
             var owned = PrizeOwnership.OwnsFlashV2();
-            if (!FlickerDeck.Applies(DeckOn(), usesLayer: true, clickable, previewV2: false, w.IsRemix, isNatasha: false,
+            if (!FlickerDeck.Applies(DeckOn(), usesLayer: true, clickable, previewV2: false, w.IsRemix, w.IsNatasha,
                     dragOwnedOn: s.FlashDraggable && owned, shatterOwnedOn: s.FlashShatterEnabled && owned))
                 return 0;
             // Fewest / Most flips (ccp-bugs #1636): unset ends follow the older single slider (WPF :2744).
