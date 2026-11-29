@@ -57,13 +57,14 @@ test('follow-up: on the phone the slots never make room for a second banner, so 
 });
 
 test('follow-up: the two banners take turns in the bottom spot, one alone stays', () => {
-  assert.equal(BANNER_TURN_MS, 20000);
+  assert.equal(BANNER_TURN_MS, 10000);   // round thirteen: was 20000
   assert.equal(bannerTurn(0, 99999), 0);
   assert.equal(bannerTurn(1, 45000), 0, 'one banner never leaves');
   assert.equal(bannerTurn(2, 0), 0);
-  assert.equal(bannerTurn(2, 19999), 0);
-  assert.equal(bannerTurn(2, 20000), 1);
-  assert.equal(bannerTurn(2, 40000), 0);
+  assert.equal(bannerTurn(2, 9999), 0);
+  assert.equal(bannerTurn(2, 10000), 1);
+  assert.equal(bannerTurn(2, 20000), 0);
+  assert.equal(bannerTurn(2, 20000, 20000), 1, 'a turn length passed in still rules');
   const css = readFileSync(new URL('../ui/cockpit.js', import.meta.url), 'utf8');
   assert.match(css, /\[data-ck-ban-off\] \* \{ pointer-events: none !important; \}/, 'the waiting one takes no touch');
   assert.match(css, /prefers-reduced-motion: reduce\) \{ body\.phone-cockpit #l-banner > \[data-ck-ban\] \{ transition: none; \}/, 'instant under reduced motion');

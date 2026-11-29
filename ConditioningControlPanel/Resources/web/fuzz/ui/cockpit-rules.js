@@ -422,12 +422,21 @@ export function emiBubbleAt({ emi, w, h, W, main = null, gap = 6, side = 6, top 
 
 /* ---- round five follow-up (2026-11-29): the two banners take turns in the bottom spot ---- */
 
-/** How long each banner shows before the other takes its turn, and the cross-fade between them (ms). The turn length
- *  is the coordinator's guess for the owner to confirm (fix5/NOTES.md "Follow-up"). */
-export const BANNER_TURN_MS = 20000;
+/** How long each banner shows before the other takes its turn, and the cross-fade between them (ms). Round thirteen
+ *  (owner pick "Faster turns", fix9/NOTES.md): 10 s, was 20 s. */
+export const BANNER_TURN_MS = 10000;
 export const BANNER_FADE_MS = 400;
 /** Which of n shown banners (0 or 1) stands in the bottom spot at time t: one alone always stays. */
 export const bannerTurn = (n, t, turnMs = BANNER_TURN_MS) => (n >= 2 && turnMs > 0 ? Math.floor(Math.max(0, t) / turnMs) % 2 : 0);
+
+/* ---- round thirteen (owner: "Only phrases on top") ---- */
+
+/** The z a child of the floaters layer takes on the cockpit, where #l-floaters itself is not a stacking context any
+ *  more: a phrase (nothing in it answers a tap) draws above the objects in their slots (#l-side 62) as in round nine;
+ *  anything a player taps (a stray word, a Side Hustle box, side2's buttons and panel, the "onemore" ending panel) goes
+ *  back to the layer's old height, 20, and one that set its own z above 0 keeps standing over its tappable siblings. */
+export const FLOATER_Z = { phrase: 63, tap: 20, tapUp: 21 };
+export const floaterTier = ({ tappable, z = 0 }) => (!tappable ? 'phrase' : Number(z) > 0 ? 'tapUp' : 'tap');
 
 /* ---- round six (2026-11-29, the owner's first play from zero) ---- */
 /** The Shop on the phone is the customisation shop only: the looks row the desktop keeps under the counter (#fz-tools:

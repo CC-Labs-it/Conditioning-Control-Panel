@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, capY } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, capY, floaterTier } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -127,7 +127,13 @@ html[data-phone-cockpit] #l-fx { z-index: 70; }
 /* round nine (owner: "Those phrases should be on top of the features"): the floating words and lines (#l-floaters: the
    routes' lines and flashes, praise, whispers, lucky words) over the objects in their slots (#l-side 62), under the stage
    (64: counter, main button), the pop-ups and EMI (#l-over 66) and an opened toy (#l-side 69 while one is open) */
-html[data-phone-cockpit] #l-floaters { z-index: 63; }
+/* round thirteen (owner: "Only phrases on top"): only the phrases stay there. The layer stops being a stacking context
+   (z auto) so each child takes its own z in #world: a phrase 63, anything that answers a tap back to the layer's old 20
+   (21 for one that set its own z, so the ending panel stays over the stray words). The tier is set by watchFloaters */
+html[data-phone-cockpit] #l-floaters { z-index: auto; }
+html[data-phone-cockpit] #l-floaters > * { z-index: 63 !important; }
+html[data-phone-cockpit] #l-floaters > [data-ck-tier="tap"] { z-index: 20 !important; }
+html[data-phone-cockpit] #l-floaters > [data-ck-tier="tapUp"] { z-index: 21 !important; }
 html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
@@ -224,6 +230,32 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* the dim under an opened toy, in the same stacking context as the toys (#l-side) */
   const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
   if (glass) ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
+
+  /* ---- round thirteen: which floaters answer a tap (they go back under the objects; the phrases stay over them) ---- */
+  watchFloaters();
+  function watchFloaters() {
+    const layer = $('l-floaters'); if (!layer || !win.MutationObserver) return;
+    const taps = (el) => {
+      const nodes = [el, ...el.querySelectorAll('*')].slice(0, 200);
+      return nodes.some((n) => safe(() => win.getComputedStyle(n).pointerEvents) !== 'none');
+    };
+    const sort = (el) => {
+      if (el.parentNode !== layer || el.getAttribute('data-ck-tier')?.startsWith('tap')) return;   // once a tap, always a tap
+      const tier = floaterTier({ tappable: taps(el), z: parseInt(el.style.zIndex, 10) || 0 });
+      if (el.getAttribute('data-ck-tier') !== tier) el.setAttribute('data-ck-tier', tier);
+    };
+    for (const c of layer.children) sort(c);
+    new win.MutationObserver((list) => {
+      const seen = new Set();
+      for (const m of list) {
+        let n = m.target === layer ? null : m.target;
+        while (n && n.parentNode !== layer) n = n.parentNode;
+        if (n) seen.add(n);
+        if (m.target === layer) for (const a of m.addedNodes) if (a.nodeType === 1) seen.add(a);
+      }
+      for (const el of seen) sort(el);
+    }).observe(layer, { childList: true, subtree: true });
+  }
 
   /* ---- EMI wakes her buttons for 4 s when tapped ---- */
   let emiTimer = 0;
@@ -513,12 +545,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       // round seven: the width the fingers left it (reference px), laid out for real through its own fit so it stays
       // sharp; no glass, no dim, no X; above the props in the slots (z 1 to 50) and under an opened toy's glass
       dropGlass(s);
-      // round nine: a thing that cannot enlarge (the Swipe Feed) stays under its cap; a saved size above it (an older
-      // build's) comes back at rest once, when it is first laid out
-      const cap = canEnlarge(s.phone) ? Infinity : capOf(s, natW, natH);
-      if (cap < Infinity && !s.ckCapChecked) {
+      // round thirteen (owner: "Never over the button"): every middle size stays under the cap the Swipe Feed got in
+      // round nine, whole between the power-up strip and the main button. A saved size above it (an older build's) is
+      // brought back inside it once, at the first layout, so the arrangement is kept; a thing that cannot enlarge (the
+      // feed) goes back to rest instead, as round nine pinned
+      const cap = capOf(s, natW, natH);
+      if (!s.ckCapChecked) {
         s.ckCapChecked = true;
-        if (!freeOnLoad(s.ck.freeW * lay.sx, cap)) { s.ck.freeW = 0; const { free, ...rest } = s.ck.pos || {}; s.ck.pos = rest; dock?.save?.(s); paint(s); return; }
+        if (!freeOnLoad(s.ck.freeW * lay.sx, cap)) {
+          if (canEnlarge(s.phone)) s.ck.freeW = cap / Math.max(1e-6, lay.sx);
+          else { s.ck.freeW = 0; const { free, ...rest } = s.ck.pos || {}; s.ck.pos = rest; }
+          dock?.save?.(s); paint(s); return;
+        }
       }
       const w = Math.max(40, Math.min(s.ck.freeW * lay.sx, win.innerWidth - 8, cap)), k = w / Math.max(1, natW);
       const rect = lay.rects[s.ck.home] || lay.rects.pop;
@@ -573,7 +611,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const m = st === 'open' || st === 'grown' ? 16 : st === 'big' ? 12 : 0;
     let [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
     // round nine: a capped thing at a middle size stands between the power-up strip and the main button
-    if (st === 'free' && !canEnlarge(s.phone)) { const b = capBand(); cy = capY(cy, h || TAG, b.top, b.bottom); }
+    if (st === 'free') { const b = capBand(); cy = capY(cy, h || TAG, b.top, b.bottom); }   // round thirteen: every middle size
     const cx = cx0 + m;
     s.x = cx; s.y = cy;
     const r = s.root;
@@ -884,6 +922,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const from = rectOf(s.root);   // the pinched picture, transform included
     let rel = pinchRelease({ startW: p.r0.w, restW: p.restW, bigW: p.bigW, endW: p.r0.w * rubber(p.ratio, p.lo, p.hi), velocity: pinchVelocity(p.samples) });
     if (rel.to === 'big' && !canEnlarge(s.phone)) rel = { to: 'free', w: Math.round(p.bigW) };   // round nine: its cap, never big
+    if (rel.to === 'free') rel = { to: 'free', w: Math.min(rel.w, capOf(s)) };   // round thirteen: a middle size stops at the cap
     p.decision = rel.to;
     lastPinch = { owner: ownerOf(s), from: p.st, ratio: Math.round(p.ratio * 100) / 100, decision: rel.to, w: rel.w || null };
     s.ckPinchHold = false;

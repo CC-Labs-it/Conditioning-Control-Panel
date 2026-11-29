@@ -25,7 +25,8 @@ test('the cockpit never makes a thing that cannot enlarge big, by any route', ()
   assert.match(ck, /if \(s\.ckBig\) return true;\s+if \(!canEnlarge\(s\.phone\)\) return false;/, 'bigIt refuses');
   assert.match(ck, /if \(rel\.to === 'big' && !canEnlarge\(s\.phone\)\) rel = \{ to: 'free', w: Math\.round\(p\.bigW\) \};/, 'a pinch out lands at the cap');
   assert.match(ck, /const bigW = !canEnlarge\(s\.phone\) \? Math\.max\(restW \* 1\.05, capOf\(s\)\)/, 'the rubber band tops out at the cap');
-  assert.match(ck, /if \(st === 'free' && !canEnlarge\(s\.phone\)\) \{ const b = capBand\(\); cy = capY\(/, 'it stands between the strip and the main button');
+  // round thirteen: the band holds every middle size now, the feed's included
+  assert.match(ck, /if \(st === 'free'\) \{ const b = capBand\(\); cy = capY\(/, 'it stands between the strip and the main button');
   assert.match(ck, /const capBand = \(\) => \(\{ top: lay\.rects\.ban2\.y, bottom: lay\.rects\.main\.y - 8 \}\);/);
 });
 
@@ -49,15 +50,23 @@ test('a save stuck at a size past the cap comes back at rest on load', () => {
   assert.equal(freeOnLoad(150, 207), 150);
   assert.equal(freeOnLoad(0, 207), 0);
   const ck = src('../ui/cockpit.js');
-  assert.match(ck, /if \(!freeOnLoad\(s\.ck\.freeW \* lay\.sx, cap\)\) \{ s\.ck\.freeW = 0; const \{ free, \.\.\.rest \} = s\.ck\.pos \|\| \{\}; s\.ck\.pos = rest; dock\?\.save\?\.\(s\); paint\(s\); return; \}/);
+  // round thirteen: the feed (it cannot enlarge) still goes back to rest; an object that can is brought inside the cap
+  assert.match(ck, /if \(!freeOnLoad\(s\.ck\.freeW \* lay\.sx, cap\)\) \{\s+if \(canEnlarge\(s\.phone\)\) s\.ck\.freeW = cap \/ Math\.max\(1e-6, lay\.sx\);\s+else \{ s\.ck\.freeW = 0; const \{ free, \.\.\.rest \} = s\.ck\.pos \|\| \{\}; s\.ck\.pos = rest; \}\s+dock\?\.save\?\.\(s\); paint\(s\); return;/);
 });
 
 test('layers on the cockpit: prints over an opened toy, phrases over the objects', () => {
   const ck = src('../ui/cockpit.js'), css = src('../styles.css');
   const z = (re, s = ck) => Number(s.match(re)[1]);
-  const fx = z(/html\[data-phone-cockpit\] #l-fx \{ z-index: (\d+); \}/), floaters = z(/html\[data-phone-cockpit\] #l-floaters \{ z-index: (\d+); \}/);
+  // round thirteen (owner: "Only phrases on top"): the layer is no stacking context on the cockpit; a phrase in it takes
+  // the round nine height, anything that answers a tap the layer's old one
+  assert.match(ck, /html\[data-phone-cockpit\] #l-floaters \{ z-index: auto; \}/);
+  const fx = z(/html\[data-phone-cockpit\] #l-fx \{ z-index: (\d+); \}/), floaters = z(/html\[data-phone-cockpit\] #l-floaters > \* \{ z-index: (\d+) !important; \}/);
+  const tap = z(/#l-floaters > \[data-ck-tier="tap"\] \{ z-index: (\d+) !important; \}/), tapUp = z(/#l-floaters > \[data-ck-tier="tapUp"\] \{ z-index: (\d+) !important; \}/);
+  const oldFloaters = z(/#l-floaters \{ z-index: (\d+); \}/, css), screens = z(/#l-screens \{ z-index: (\d+); \}/, css);
+  assert.equal(tap, oldFloaters, 'a tappable floater goes back to the height it had before round nine');
   const sideOpen = z(/html\[data-ck-open\] #l-side \{ z-index: (\d+); \}/), over = z(/html\[data-phone-cockpit\] #l-over \{ z-index: (\d+); \}/);
   const side = z(/#l-side \{ position: absolute; inset: 0; z-index: (\d+);/, css), toast = z(/#l-toast \{[^}]*z-index: (\d+);/, css);
+  assert.ok(tapUp > tap && tapUp < side && tap > screens, `taps ${tap}/${tapUp} under the objects ${side}, over the screens ${screens}`);
   const stage = z(/html\[data-phone-shell\] #stage \{ z-index: (\d+); \}/, src('../ui/phone-shell.js'));
   assert.ok(fx > sideOpen && fx <= toast, `prints ${fx} over an opened toy ${sideOpen}, not over the toasts ${toast}`);
   assert.ok(floaters > side && floaters < stage && floaters < over && floaters < sideOpen, `phrases ${floaters} over the objects ${side}, under the stage, the pop-ups and an opened toy`);
