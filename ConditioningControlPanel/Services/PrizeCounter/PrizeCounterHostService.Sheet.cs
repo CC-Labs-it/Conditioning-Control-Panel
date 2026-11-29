@@ -152,6 +152,7 @@ internal sealed class SheetCounterSurface : ICounterSurface
     }
 
     public Window? Window => _view.DoorWindow;
+    object? ICounterSurface.Window => _view.DoorWindow;
     public bool IsReady => _view.IsPageReady(_session);
     public bool IsForeground => _view.IsForeground(_session);
     public void NavigatePage(string url, Action ready, Action<Newtonsoft.Json.Linq.JObject> message) => _view.Load(_session, url, ready, message);

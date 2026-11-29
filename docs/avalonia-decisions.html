@@ -1815,5 +1815,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: Avalonia does not have an <code>OwnProfileLook</code> service yet. Parameterizing <code>ShopPreviewBackend.Wire(Action&lt;ShopPreviewBackend&gt;? onEnabled = null)</code> keeps <code>CCP.Core</code> free of WPF's <code>OwnProfileLook</code> while preserving WPF's exact preview overlay via <code>ConditioningControlPanel/App.xaml.cs</code>.</li>
 <li>Follow-up: once <code>OwnProfileLook</code> is ported to Avalonia/Core, pass its preview binding into <code>App.WireShopPreview</code>.</li>
 </ul>
+<h2 id="2026-11-29-counter-surface-core-window-object">2026-11-29: Core ICounterSurface.Window is typed object? instead of System.Windows.Window? (pc-1124-40; worker)</h2>
+<ul>
+<li>Decision: <code>CCP.Core/Services/PrizeCounter/CounterSurface.cs</code> defines <code>ICounterSurface.Window</code> as <code>object?</code> rather than WPF's <code>System.Windows.Window?</code>; each head's surface implementations keep their concrete window property and explicitly implement <code>object? ICounterSurface.Window</code>, and sign-in callers cast at the head boundary (<code>_host.Window as Window</code> in WPF <code>PrizeCounterHostService.cs</code>, <code>_counterSurface.Window as Window</code> in Avalonia <code>GameWindow.PrizeCounter.cs</code>, pc-1124-40b).</li>
+<li>Why: <code>CCP.Core</code> targets plain <code>net10.0</code> and cannot reference <code>System.Windows</code> or <code>Avalonia.Controls</code> (enforced by <code>core-guards.sh</code>). Keeping <code>ICounterSurface</code> in Core avoids duplicating the transport contract across heads while keeping both heads compile-clean and type-safe at their own dialog boundary.</li>
+<li>Alternatives: duplicate <code>ICounterSurface</code> per head (rejected: drifts from shared transport seam); introduce a generic <code>ICounterSurface&lt;TWindow&gt;</code> (rejected: unnecessary generics for one sign-in owner property).</li>
+</ul>
 </body>
 </html>

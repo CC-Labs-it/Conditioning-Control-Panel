@@ -571,7 +571,7 @@ internal static partial class PrizeCounterHostService
         if (!SignedInSince(_opener, BackRoomApi.AppIdentity()?.UnifiedId))
         {
             _signingIn = true;
-            try { RequestSignIn(_host.Window); }
+            try { RequestSignIn(_host.Window as Window); }
             catch (Exception ex) { Diag.Swallowed(ex, "prizecounter sign-in"); }
             finally { _signingIn = false; }
         }
