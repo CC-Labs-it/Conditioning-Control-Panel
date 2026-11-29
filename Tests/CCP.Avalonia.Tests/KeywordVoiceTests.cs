@@ -62,6 +62,31 @@ public class KeywordVoiceTests
         return Task.CompletedTask;
     });
 
+    // WPF AutonomyService.VoiceCommands.cs:491,505: Start/Stop only flip the listen gate, so the screen read resumes.
+    [Fact]
+    public Task VoiceOnResumesTheScreenReadVoiceOffStopped() => WithShell(async shell =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.KeywordTriggersEnabled, s.ScreenOcrEnabled, s.ScreenOcrIntervalMs, KeywordTriggerHead.OcrSource);
+        var scans = 0;
+        try
+        {
+            s.KeywordTriggersEnabled = true; s.ScreenOcrEnabled = true; s.ScreenOcrIntervalMs = 60000;
+            KeywordTriggerHead.OcrSource = _ => { scans++; return Task.FromResult<IReadOnlyList<ScreenOcrService.Word>>([]); };
+            KeywordTriggerHead.Sync();
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(1, scans);
+            Speak(shell, "trigger words off");
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(1, scans);
+            Speak(shell, "trigger words on");
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(2, scans);
+        }
+        finally
+        {
+            KeywordTriggerHead.Stop();
+            (s.KeywordTriggersEnabled, s.ScreenOcrEnabled, s.ScreenOcrIntervalMs, KeywordTriggerHead.OcrSource) = saved;
+        }
+    });
+
     [Fact]
     public Task VoiceOnChecksAccessAndLeavesTheSavedSwitchAlone() => WithShell(shell =>
     {

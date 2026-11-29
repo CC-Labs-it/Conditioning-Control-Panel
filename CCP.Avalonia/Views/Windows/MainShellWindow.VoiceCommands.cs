@@ -155,6 +155,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Platform.KeywordTriggerHead.Start();
                 Platform.KeywordTriggerHead.AttachKeyboard();
+                Platform.KeywordTriggerHead.SyncOcr();   // WPF keeps its scanner across Stop; ours stopped it
             },
             "mantra" => () => { }, // Core returns this intent to the existing spoken-mantra funnel.
             "lock_once" when CoreLockCard.ShowHandler != null => () => CoreLockCard.Show(),
