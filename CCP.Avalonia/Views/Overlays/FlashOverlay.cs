@@ -125,7 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> flashes;
                 if (ReferenceEquals(LoadPicturesAsync, DefaultLoadPicturesAsync))
                 {
-                    var decodeMax = ComputeDecodeMaxDim(s, size);
+                    var decodeMax = ComputeDecodeMaxDim(s);
                     var genToken = CurrentGenerationToken();
                     using var linked = owner != null ? CancellationTokenSource.CreateLinkedTokenSource(genToken, owner.Token) : null;
                     flashes = await LoadPicturesOffThreadAsync(burstCount, screens, targets, s, occupied, size, decodeMax, linked?.Token ?? genToken);
@@ -981,11 +981,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static string ImagesPath() => Path.Combine(CorePaths.EffectiveAssets, "images");
 
-        /// <summary>WPF FlashService.ComputeDecodeMaxDim (:1494-1500): tier cap scaled by effective scale, clamped 256..2048.
+        /// <summary>WPF FlashService.ComputeDecodeMaxDim (:1494-1500): tier cap scaled by ImageScale (never the per-burst size), clamped 256..2048.
         /// Read before entering a worker thread because CurrentTier inspects live overlay counts.</summary>
-        internal static int ComputeDecodeMaxDim(AppSettings s, int? size = null) =>
+        internal static int ComputeDecodeMaxDim(AppSettings s) =>
             FlashFrames.ComputeDecodeMaxDim(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier,
-                size is > 0 ? size.Value : s.ImageScale);
+                s.ImageScale);
 
         /// <summary>
         /// Up to <paramref name="count"/> placed pictures, dealt from <see cref="DiskBag"/> over the enabled
@@ -996,7 +996,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// </summary>
         private static readonly Func<int, IReadOnlyList<Screen>, int[], AppSettings, List<PixelRect>, int?, Task<List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>>> DefaultLoadPicturesAsync =
             (count, screens, targets, settings, occupied, size) =>
-                LoadPicturesOffThreadAsync(count, screens, targets, settings, occupied, size, ComputeDecodeMaxDim(settings, size), CurrentGenerationToken());
+                LoadPicturesOffThreadAsync(count, screens, targets, settings, occupied, size, ComputeDecodeMaxDim(settings), CurrentGenerationToken());
 
         internal static Func<int, IReadOnlyList<Screen>, int[], AppSettings, List<PixelRect>, int?, Task<List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>>> LoadPicturesAsync =
             DefaultLoadPicturesAsync;
@@ -1007,7 +1007,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> LoadPictures(int count, IReadOnlyList<Screen> screens,
             int[] targets, AppSettings s, List<PixelRect> occupied, int? size) =>
-            LoadPicturesCore(count, screens, targets, s, occupied, size, ComputeDecodeMaxDim(s, size), CurrentGenerationToken());
+            LoadPicturesCore(count, screens, targets, s, occupied, size, ComputeDecodeMaxDim(s), CurrentGenerationToken());
 
         private static List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> LoadPicturesCore(int count, IReadOnlyList<Screen> screens,
             int[] targets, AppSettings s, List<PixelRect> occupied, int? size, int decodeMax, CancellationToken cancellationToken)
