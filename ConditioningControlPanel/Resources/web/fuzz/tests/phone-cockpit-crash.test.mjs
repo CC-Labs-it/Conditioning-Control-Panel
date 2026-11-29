@@ -65,3 +65,17 @@ test('phoneFit never writes a zoom that has not changed', () => {
   // it observes the body and writes the zoom on `inner`, never on what it observes
   assert.match(s, /ro\?\.observe\(body\);/);
 });
+
+test('the glass carries no spread shadow: the dim is one fixed layer under the opened toy', async () => {
+  const { COCKPIT_CSS } = await import('../ui/cockpit.js');
+  const glass = COCKPIT_CSS.slice(COCKPIT_CSS.indexOf('.ck-glass {'), COCKPIT_CSS.indexOf('}', COCKPIT_CSS.indexOf('.ck-glass {')));
+  assert.doesNotMatch(glass, /9999px/);
+  assert.doesNotMatch(COCKPIT_CSS, /0 0 0 \d{4,}px/);
+  // the same tint the spread shadow gave, shown only while a toy is open or grown
+  assert.match(COCKPIT_CSS, /\.ck-dim \{ position: fixed; inset: 0; z-index: 2147479999; display: none; pointer-events: none; background: #0b09241a; \}/);
+  assert.match(COCKPIT_CSS, /html\[data-ck-open\] \.ck-dim \{ display: block; \}/);
+  // under the opened toy (z 2147480000) and after the two rails app.js reads as #l-side's first children
+  const s = src('../ui/cockpit.js');
+  assert.match(s, /\(\$\('l-side'\) \|\| body\)\.appendChild\(dim\);/);
+  assert.match(s, /r\.style\.zIndex = '2147480000';/);
+});

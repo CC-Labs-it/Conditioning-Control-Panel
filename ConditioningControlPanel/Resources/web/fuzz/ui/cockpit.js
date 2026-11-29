@@ -88,7 +88,11 @@ body.phone-cockpit #ps-more:not([hidden]) { animation: ck-pulse ${TWEEN.pulse}ms
 body.gentle .ck-tag.ready > .ck-badge, body.gentle #ps-more { animation: none !important; }
 .ck-ghost { position: fixed; z-index: 2147480001; pointer-events: none; box-sizing: border-box; border-radius: 22px; background: #140f3259; border: 1px solid #ffffff4d; box-shadow: 0 12px 28px #0009; }
 .ck-glass { position: absolute; inset: -12px; z-index: -1; border-radius: 22px; pointer-events: auto; touch-action: none; background: #140f3259;
-  border: 1px solid #ffffff4d; box-shadow: 0 0 0 9999px #0b09241a, 0 12px 28px #0009, inset 0 1px 0 #ffffff26; }
+  border: 1px solid #ffffff4d; box-shadow: 0 12px 28px #0009, inset 0 1px 0 #ffffff26; }
+/* the dim behind an opened toy: one fixed full-screen layer just under it (it was a 9999 px spread shadow on the glass,
+   which made the glass a 20,252 px square layer, 410 Mpx at scale 1, crash lane 2026-11-29) */
+.ck-dim { position: fixed; inset: 0; z-index: 2147479999; display: none; pointer-events: none; background: #0b09241a; }
+html[data-ck-open] .ck-dim { display: block; }
 .ck-x { position: absolute; z-index: 4; left: -10px; top: -10px; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #fff; border: 2px solid #2a2031;
   box-shadow: 0 2px 6px #0008; pointer-events: auto; touch-action: manipulation; }
 .ck-x::before { content: ''; position: absolute; inset: -5px; }
@@ -163,6 +167,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* ---- the scrim under the cockpit on busy backgrounds ---- */
   const scrim = doc.createElement('div'); scrim.id = 'ck-scrim'; scrim.hidden = true; scrim.setAttribute('aria-hidden', 'true');
   ($('world') || body).appendChild(scrim);
+  /* the dim under an opened toy, in the same stacking context as the toys (#l-side) */
+  const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
+  ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
 
   /* ---- EMI wakes her buttons for 4 s when tapped ---- */
   let emiTimer = 0;
