@@ -285,7 +285,7 @@ export default {
         frame.next(niches[Math.floor(ctx.rng() * niches.length)]);
       };
       const buildFrame = (id) => {
-        const dock = ctx.dock({ edge: 'left', title: THEMES[id].label, width: 190, phone: { kind: 'passive', aspect: 190 / 150, minW: 90 },   // phone cockpit: a picture frame
+        const dock = ctx.dock({ edge: 'left', title: THEMES[id].label, width: 190, phone: { kind: 'passive', role: 'frame', aspect: 190 / 150, minW: 90 },   // phone cockpit: a picture frame
           onMin(hidden) {
             visible = !hidden;
             frame?.sync();

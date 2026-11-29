@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { REF, LAYOUT, LIMIT, TAG, layoutFor, tagHome, fitWhole, pickSlot, admit, kindOf, counts, timedView, skillView,
-  createOpenQueue, FOLD_MS, OPEN_BREATH_MS, popupPlace, toRef, fromRef, clampBox, PROP_SLOTS } from '../ui/cockpit-rules.js';
+  createOpenQueue, FOLD_MS, OPEN_BREATH_MS, popupPlace, toRef, fromRef, clampBox, PROP_SLOTS, HOMES, FRAME_SLOTS, TAG_ORDER } from '../ui/cockpit-rules.js';
 
 const inside = (a, W, H) => a.x >= 0 && a.y >= 0 && a.x + a.w <= W && a.y + a.h <= H;
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -114,7 +114,26 @@ test('tags and passive things never count toward the six, and passives are the f
   const r2 = admit(full, { id: 'g', kind: 'alive' });
   assert.deepEqual(r2.dock, ['d'], 'the passive in a prop slot docks, even though it was touched last');
   assert.equal(r2.slot, 'R2');
-  assert.equal(admit(full, { id: 'q', kind: 'passive' }).slot, 'BR2', 'a passive takes a passive spot');
+  assert.deepEqual(admit(full, { id: 'q', kind: 'passive' }), { strip: true, dock: [] }, 'an unnamed passive starts in the strip');
+  assert.equal(admit(full, { id: 'q', kind: 'passive' }, { force: true }).slot, 'BR2', 'its pill brings it to a passive spot');
+});
+
+test('the approved homes: named toys by owner, the podcast, three frames, the tag order', () => {
+  assert.equal(admit([], { id: 'r', kind: 'alive', owner: 'lofi_radio' }).slot, 'L1');
+  assert.equal(admit([], { id: 'r', kind: 'alive', owner: 'mini_race' }).slot, 'R1');
+  assert.equal(admit([], { id: 'r', kind: 'skill', owner: 'mini_breakout' }).slot, 'R2');
+  assert.equal(admit([], { id: 'r', kind: 'skill', owner: 'mini_deep' }).slot, 'BL');
+  assert.equal(admit([], { id: 'p', kind: 'passive', role: 'podcast' }).slot, 'BR1');
+  const frames = [];
+  for (const want of FRAME_SLOTS) { const r = admit(frames, { id: want, kind: 'passive', role: 'frame' }); assert.equal(r.slot, want); frames.push({ ...on(want, 'passive', want, 1), role: 'frame' }); }
+  assert.deepEqual(admit(frames, { id: 'f4', kind: 'passive', role: 'frame' }), { strip: true, dock: [] }, 'a fourth frame starts in the strip');
+  const borrowed = [{ ...on('m', 'alive', 'L1', 1), home: null }];
+  assert.deepEqual(admit(borrowed, { id: 'r', kind: 'alive', owner: 'lofi_radio' }), { slot: 'L1', dock: ['m'] }, 'a borrower gives the home back');
+  const r = admit([], { id: 'm', kind: 'alive', owner: 'metronome' });
+  assert.ok(!Object.values(HOMES).includes(r.slot), 'an unnamed thing leaves the homes free while others are free');
+  const pushed = admit([{ ...on('f', 'passive', 'L2', 1), role: 'frame' }, on('a', 'alive', 'L1', 1), on('b', 'alive', 'C1', 1), on('c', 'alive', 'R1', 1), on('d', 'alive', 'R2', 1), on('e', 'skill', 'BL', 1, 'small')], { id: 'm', kind: 'alive' });
+  assert.deepEqual(pushed, { slot: 'L2', dock: ['f'] }, 'an alive thing pushes a frame into the strip');
+  assert.deepEqual([...TAG_ORDER], ['mini_slots', 'dispenser', 'toy_box', 'wheel', 'boxes']);
 });
 
 test('a passive never pushes an interactive thing off the screen', () => {

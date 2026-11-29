@@ -333,7 +333,7 @@ export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1,
   // open: show it at once on a phone too when there is free room (no room: a NEW tab); a saved layout still wins.
   // Phone cockpit (handoff-1129/tc-phone-cockpit): a picture frame is passive, just the picture and its credit, filling gaps.
   const host = ctx.dock({ width, layout: legacy, edge, title, ...(open ? { min: false } : {}), onMin: () => syncVisibility(),
-    phone: phone || { kind: 'passive', aspect: Math.round(1000 / ratio) / 1000, minW: 90 } });
+    phone: phone || { kind: 'passive', role: 'frame', aspect: Math.round(1000 / ratio) / 1000, minW: 90 } });
   const el = ctx.el('div', '', null, host);
   el.className = handle ? 'scr handle' : 'scr';
   el.dataset.dockSurface = '';

@@ -13,7 +13,7 @@
  * (prop, tag, open, small, grown; 'docked' while it waits in the strip). The dock never reaches inside a toy. */
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
-  popupPlace, toRef, fromRef, clampBox } from './cockpit-rules.js';
+  popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER } from './cockpit-rules.js';
 
 /** Words a player reads. DRAFTS (2026-11-29), not approved: change them here and only here. */
 export const COCKPIT_COPY = Object.freeze({
@@ -173,28 +173,34 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (s.ckKind === 'skill') return skillView({ grown: s.ckGrown });
     return 'prop';
   }
-  const onScreen = () => [...list].filter((s) => managed(s) && !s.ck.docked).map((s) => ({ id: idOf(s), kind: s.ckKind, state: stateOf(s), slot: s.ck.home, touched: s.ckTouched || 0 }));
+  const ownerOf = (s) => s.owner || s.root?.dataset?.fzOwner || '';
+  const roleOf = (s) => s.phone?.role || '';
+  const onScreen = () => [...list].filter((s) => managed(s) && !s.ck.docked).map((s) => ({ id: idOf(s), kind: s.ckKind, state: stateOf(s), slot: s.ck.home, touched: s.ckTouched || 0, role: roleOf(s), home: homeOf({ owner: ownerOf(s), role: roleOf(s) }) }));
   const aspectOf = (s) => (s.phone?.aspect > 0 ? s.phone.aspect : s.ckNatH > 0 ? s.ckNatW / s.ckNatH : 0);
 
   /** Finds it a place: its slot (docking others to make room when the player asked for it), a tag, or the strip. */
   function place(s, { force = false, fresh = false } = {}) {
     if (s.ckKind === 'timed' && opts.headsUp) { s.ck.home = null; s.ck.docked = false; tagIndex(s); return true; }
     const others = onScreen().filter((i) => i.id !== idOf(s));
-    const r = admit(others, { id: idOf(s), kind: s.ckKind, aspect: aspectOf(s) }, { rects: lay.rects, force, limit: LIMIT });
-    for (const id of r.dock || []) { const o = byId(id); if (o) dockIt(o, { quiet: true }); }
+    const r = admit(others, { id: idOf(s), kind: s.ckKind, aspect: aspectOf(s), owner: ownerOf(s), role: roleOf(s) }, { rects: lay.rects, force, limit: LIMIT });
+    for (const id of r.dock || []) { const o = byId(id); if (o) { dockIt(o, { quiet: true }); o.ckBumped = true; } }
     if (r.strip) {
       s.ck.home = null; s.ck.docked = true;
       if (fresh) dock?.markNew?.(s);
       return false;
     }
     s.ck.home = r.slot; s.ck.docked = false;
-    if (fresh) s.ckNew = true;
+    // NEW: one purchase of the last 30 s of play, gone on first touch; a burst of grants or a load shows none
+    if (fresh) { s.ckNew = true; s.ckNewAt = now(); freshBurst.push(s); }
     return true;
   }
+  const freshBurst = [];
   function tagIndex(s) {
     if (Number.isInteger(s.ckTag)) return s.ckTag;
+    const fixed = TAG_ORDER.indexOf(ownerOf(s));
+    if (fixed >= 0) { s.ckTag = fixed; return fixed; }
     const used = new Set([...list].filter((o) => o !== s && Number.isInteger(o.ckTag) && !o.ck.docked).map((o) => o.ckTag));
-    let i = 0; while (used.has(i)) i++;
+    let i = TAG_ORDER.length; while (used.has(i)) i++;
     s.ckTag = i; return i;
   }
 
@@ -272,7 +278,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const natW = s.defaultW || 220;
     // only a toy that fits itself (ui/unlocks/phone-toy.js phoneFit marks its root) goes without the dock's zoom; a
     // described object drawn in fixed pixels (A Window, theme panels) is zoomed whole like one with no descriptor
-    const selfFit = s.phone?.aspect > 0 && s.root.hasAttribute('data-phone-fit');
+    const selfFit = s.phone?.aspect > 0 && (s.phone.fits === true || s.root.hasAttribute('data-phone-fit'));
     let natH;
     if (selfFit) {
       // the toy fits itself inside the width the dock gives its root: no dock zoom, no desktop width on the body
@@ -416,10 +422,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   function applyPrefs() {
     if (opts.mode === 'manual') queue.clear();
     for (const s of list) {
-      if (!managed(s) || s.ckKind !== 'timed' || s.ck.docked) continue;
+      // a timed toy the player docked stays docked; one the cockpit docked comes back
+      if (!managed(s) || s.ckKind !== 'timed' || (s.ck.docked && s.ckUserDocked)) continue;
       if (s.ckOpen) fold(s, { quiet: true });
-      s.ckTag = null; place(s); paint(s); dock?.save?.(s);
+      s.ckTag = null; s.ck.docked = false; place(s); paint(s); dock?.save?.(s);
     }
+    // things docked to make room for whole timed props come back when the room is free again
+    for (const s of list) {
+      if (!managed(s) || !s.ck.docked || !s.ckBumped || s.ckUserDocked || s.ckKind === 'timed') continue;
+      s.ck.docked = false;
+      if (place(s)) { s.ckBumped = false; paint(s); dock?.save?.(s); } else s.ck.docked = true;
+    }
+    relayoutPassives();
   }
   function setPrefs(next) {
     opts = cockpitPrefs({ ...opts, ...next });
@@ -431,6 +445,14 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   let lastSlow = 0;
   function tick() {
     const t = now();
+    // NEW: three or more things arriving within 3 s are a grant or a load, not a purchase: none of them is marked;
+    // a mark goes after 30 s
+    if (freshBurst.length) {
+      const recent = freshBurst.filter((o) => t - o.ckNewAt < 3000);
+      if (recent.length >= 3) for (const o of recent) { o.ckNew = false; dropNew(o); }
+      freshBurst.splice(0, freshBurst.length, ...recent);
+    }
+    for (const s of list) if (s.ckNew && t - (s.ckNewAt || 0) > 30000) { s.ckNew = false; dropNew(s); }
     for (const s of list) {
       if (!managed(s) || s.ckKind !== 'timed') continue;
       const ready = safe(() => s.phone?.ready?.()) === true;
@@ -570,7 +592,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     paint(s) { paint(s); paintNew(s); },
     /** Saved with the phone layout: whether it waits in the strip, its home slot, where the player put it. */
     saved: (s) => (s.ck ? { docked: !!s.ck.docked, home: s.ck.home || null, pos: s.ck.pos || {} } : null),
-    canDrag: (s) => managed(s) && !!s.ck && !s.ck.docked,
+    // a toy on the glass is the one thing in play: nothing behind the glass moves until it folds
+    canDrag: (s) => managed(s) && !!s.ck && !s.ck.docked && (!openS || openS === s),
     /** A press on it: least recently touched docks first; NEW goes; an opened toy stays open while touched. */
     touched(s) { if (!s.ck) return; touch(s); queue.touch(idOf(s), now()); if (s.ckNew) { s.ckNew = false; dropNew(s); } },
     /** A drag ended: remember where, per state, in reference px. */

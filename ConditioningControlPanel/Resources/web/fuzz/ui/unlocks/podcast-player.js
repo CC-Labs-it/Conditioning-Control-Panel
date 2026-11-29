@@ -310,7 +310,7 @@ const PLAYER_CSS = `
 function drawPlayer(ctx, { show, hue }) {
   ctx.css(PLAYER_CSS); ctx.css(PHONE_CSS); phoneToyCss(ctx);
   /* The audio keeps its existing playback behavior when its compact player is hidden. Phone cockpit: a passive pill. */
-  const host = ctx.dock({ edge: 'right', title: 'Podcast', width: 280, reserveHeight: 260, order: -500 + ctx.state.order.indexOf(ctx.item.id), phone: { kind: 'passive', aspect: 100 / 52, minW: 96 } });
+  const host = ctx.dock({ edge: 'right', title: 'Podcast', width: 280, reserveHeight: 260, order: -500 + ctx.state.order.indexOf(ctx.item.id), phone: { kind: 'passive', role: 'podcast', fits: true, aspect: 100 / 52, minW: 96 } });
   const card = ctx.el('div', '', null, host);
   card.className = 'pc-card';
   card.dataset.dockSurface = '';

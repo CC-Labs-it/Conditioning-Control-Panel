@@ -119,16 +119,64 @@ export function pickSlot(kind, free, { rects = layoutFor().rects, aspect = 0 } =
   return open.reduce((best, k) => (area(k) > area(best) + 1 ? k : best), open[0]);
 }
 
-/** Room for a newcomer. items: what is on screen [{ id, kind, state, slot, touched }]; newcomer { id, kind, aspect };
- *  force: the player asked for it (its pill), so someone docks to make room; a fresh purchase without room waits in
- *  the strip instead. Answers { slot, dock: [ids] } or { strip: true }. Passive things dock first when a slot is
- *  wanted; the six limit docks the least recently touched interactive thing. A tag takes no slot. */
+/** The approved mockup's homes (review4.png, owner 2026-11-29), by owner id: a named toy always comes back to its slot,
+ *  and a slot whose toy is not owned is free for the next object. A role is set in a descriptor (`phone.role`). */
+export const HOMES = Object.freeze({ lofi_radio: 'L1', mini_race: 'R1', mini_breakout: 'R2', mini_deep: 'BL' });
+export const ROLE_HOMES = Object.freeze({ podcast: 'BR1' });
+/** Picture frames: three on screen at most, in these slots; further frames start in the strip. */
+export const FRAME_SLOTS = Object.freeze(['L2', 'C1', 'BR2']);
+/** The five tag homes in this order; any other timed toy takes the spare homes after them. */
+export const TAG_ORDER = Object.freeze(['mini_slots', 'dispenser', 'toy_box', 'wheel', 'boxes']);
+export const homeOf = ({ owner = '', role = '' } = {}) => HOMES[owner] || ROLE_HOMES[role] || null;
+
+/** Room for a newcomer. items: what is on screen [{ id, kind, state, slot, touched, home, role }]; newcomer
+ *  { id, kind, aspect, owner, role }; force: the player asked for it (its pill), so someone docks to make room; a fresh
+ *  purchase without room waits in the strip instead. Answers { slot, dock: [ids] } or { strip: true }.
+ *  A named toy takes its home, docking whoever borrowed it. A frame takes a frame slot. Any other passive thing starts
+ *  in the strip (its pill brings it out). An alive or skill thing takes a free slot, else pushes a frame to the strip.
+ *  The six limit docks the least recently touched interactive thing. A tag takes no slot. */
 export function admit(items, newcomer, { slots = [...PROP_SLOTS, SMALL_SLOT, ...PASSIVE_SPOTS], rects, force = false, limit = LIMIT } = {}) {
   const kind = newcomer.kind || 'alive';
   const taken = new Set(items.filter((i) => i.slot).map((i) => i.slot));
   const free = new Set(slots.filter((k) => !taken.has(k)));
   const dock = [];
   const lru = (list) => list.slice().sort((a, b) => (a.touched || 0) - (b.touched || 0))[0];
+  const home = homeOf(newcomer);
+  if (home && slots.includes(home)) {
+    const at = items.find((i) => i.slot === home);
+    if (!at) return { slot: home, dock };
+    if (at.home !== home) {
+      // a borrower gives the slot back; an interactive newcomer still minds the six
+      if (kind !== 'passive' && !counts(at.kind, at.state) && items.filter((i) => counts(i.kind, i.state)).length >= limit) {
+        if (!force) return { strip: true };
+        const old = lru(items.filter((i) => counts(i.kind, i.state))); dock.push(old.id);
+      }
+      return { slot: home, dock: [...dock, at.id] };
+    }
+    // its home holds its twin (a second podcast): it is any other thing of its kind from here on
+  }
+  if (newcomer.role === 'frame') {
+    const f = FRAME_SLOTS.find((k) => free.has(k) && slots.includes(k));
+    if (f) return { slot: f, dock };
+    if (!force) return { strip: true, dock: [] };
+    const pool = items.filter((i) => i.role === 'frame' && FRAME_SLOTS.includes(i.slot));
+    if (!pool.length) return { strip: true, dock: [] };
+    const p = lru(pool); return { slot: p.slot, dock: [p.id] };
+  }
+  if (kind === 'passive' && !force) return { strip: true, dock: [] };
+  if (kind !== 'passive') {
+    // named homes stay free for their toys; an unnamed thing borrows one only when nothing else is left
+    const own = new Set(Object.values(HOMES));
+    const spare = [...PROP_SLOTS, SMALL_SLOT].filter((k) => free.has(k) && !own.has(k));
+    if (spare.length && items.filter((i) => counts(i.kind, i.state)).length < limit) {
+      const pick = pickSlot(kind, new Set(spare), { rects, aspect: newcomer.aspect || 0 });
+      if (pick) return { slot: pick, dock };
+    }
+    const frames = items.filter((i) => i.role === 'frame' && PROP_SLOTS.includes(i.slot));
+    if (!free.size || ![...PROP_SLOTS, SMALL_SLOT].some((k) => free.has(k))) {
+      if (frames.length && items.filter((i) => counts(i.kind, i.state)).length < limit) { const p = lru(frames); return { slot: p.slot, dock: [p.id] }; }
+    }
+  }
   const live = items.filter((i) => counts(i.kind, i.state));
   const interactive = kind !== 'passive';
   if (interactive && live.length >= limit) {
