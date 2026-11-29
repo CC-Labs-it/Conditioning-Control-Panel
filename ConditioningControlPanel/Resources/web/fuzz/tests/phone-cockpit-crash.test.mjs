@@ -1,0 +1,67 @@
+// The phone cockpit crash lane (handoff-1129/tc-phone-cockpit/CRASH-BRIEF.md, 2026-11-29): the fit loop that refitted
+// the Trance frames every frame (WebKit drove their zoom to 0.00005, Chromium swung them between two sizes), and the
+// guards that keep any engine from doing it again.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fitWrite, FIT_EPS, FIT_MAX } from '../ui/cockpit.js';
+import { fitWhole } from '../ui/cockpit-rules.js';
+
+const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+
+test('the old natural size fed each fit into the next one when the engine reads the box unzoomed', () => {
+  // A Trance frame 200 px wide drawing 240 px tall, in a 124 x 150 slot. WebKit answers getBoundingClientRect under
+  // `zoom` in the element's own unzoomed px; the old code divided that by the zoom again.
+  const rect = { x: 0, y: 0, w: 124, h: 150 }, natW = 200, H0 = 240;
+  let z = 1;
+  for (let i = 0; i < 30; i++) z = fitWhole(rect, natW, H0 / z).k;   // old: h = rect / zoom, rect already unzoomed
+  assert.ok(z < 0.001, 'collapses towards zero: ' + z);
+  // measured at zoom 1 the answer does not depend on the zoom at all: one step, then the same number for ever
+  const once = fitWhole(rect, natW, H0).k;
+  assert.equal(fitWhole(rect, natW, H0).k, once);
+  assert.ok(Math.abs(once - 0.62) < 0.01);
+});
+
+test('natural() reads the body with the zoom taken off, and puts it back', () => {
+  const s = src('../ui/cockpit.js');
+  const body = s.slice(s.indexOf('function natural(s) {'), s.indexOf('function fitZoom('));
+  assert.match(body, /if \(z0\) s\.body\.style\.zoom = '';/);
+  assert.match(body, /if \(z0\) s\.body\.style\.zoom = z0;/);
+  assert.doesNotMatch(body, /\/ z\b/);
+  // the dock's zoom goes only through the guard
+  assert.equal(s.split('s.body.style.zoom = String(').length - 1, 1);
+  assert.match(s, /if \(f\.write\) s\.body\.style\.zoom = String\(f\.k\);/);
+});
+
+test('a zoom is written only when it changes by more than the epsilon', () => {
+  assert.equal(FIT_EPS, 0.002);
+  assert.deepEqual(fitWrite({ cur: 0.5, k: 0.5015, t: 10 }), { write: false, k: 0.5, log: [] });
+  assert.equal(fitWrite({ cur: 0.5, k: 0.51, t: 10 }).write, true);
+  assert.equal(fitWrite({ cur: NaN, k: 0.5, t: 10 }).write, true);   // no zoom yet: always the first write
+});
+
+test('a fit that keeps moving holds its last zoom after FIT_MAX writes in a second, whatever the engine says', () => {
+  let log = [], cur = NaN, writes = 0;
+  for (let f = 0; f < 60; f++) {                      // one second at 60 fps, the answer swinging every frame
+    const r = fitWrite({ cur, k: f % 2 ? 0.35 : 0.59, log, t: f * 16.7 });
+    log = r.log; if (r.write) { writes++; cur = r.k; }
+  }
+  assert.equal(writes, FIT_MAX);
+  // a second later it may move again, a few times
+  const later = fitWrite({ cur, k: 0.7, log, t: 2100 });
+  assert.equal(later.write, true);
+  // held after the first pass for good (the bench switch heat-ckFitOnce=1)
+  let once = fitWrite({ cur: NaN, k: 0.4, t: 0, max: 1, windowMs: Infinity });
+  assert.equal(once.write, true);
+  once = fitWrite({ cur: 0.4, k: 0.9, log: once.log, t: 60000, max: 1, windowMs: Infinity });
+  assert.deepEqual([once.write, once.k], [false, 0.4]);
+});
+
+test('phoneFit never writes a zoom that has not changed', () => {
+  const s = src('../ui/unlocks/phone-toy.js');
+  const fit = s.slice(s.indexOf('const refit = () => {'), s.indexOf('const ro = win.ResizeObserver'));
+  assert.match(fit, /Math\.abs\(cur - z\) <= 0\.002\) return;/);
+  assert.ok(fit.indexOf('Math.abs(cur - z)') < fit.indexOf('inner.style.zoom = String(z)'));
+  // it observes the body and writes the zoom on `inner`, never on what it observes
+  assert.match(s, /ro\?\.observe\(body\);/);
+});

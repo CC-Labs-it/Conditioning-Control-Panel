@@ -29,6 +29,18 @@ export const PULSE_SCALE = 1.12;
 const OVERSHOOT = 'cubic-bezier(.34,1.4,.64,1)';
 /** EMI on the phone: her size in px (the desktop's small 66 at 0.7, as the old pinned scale drew her). */
 export const EMI_PHONE_SIZE = 46;
+/** The dock's zoom on an object's body: a change smaller than this is not written; a fit is rewritten at most this often a
+ *  second (crash lane, 2026-11-29: the Trance frames were refitted every frame in both engines). */
+export const FIT_EPS = 0.002;
+export const FIT_MAX = 4;
+/** Pure: whether to write a fit's zoom. cur = the zoom on the body now (NaN or 0 = none), k = the fit's answer, log = the
+ *  times of this fit's earlier writes (kept for windowMs). Answers { write, k (the zoom in force), log }. */
+export function fitWrite({ cur, k, log = [], t = 0, max = FIT_MAX, eps = FIT_EPS, windowMs = 1000 }) {
+  const recent = log.filter((x) => t - x < windowMs);
+  if (cur > 0 && Math.abs(cur - k) <= eps) return { write: false, k: cur, log: recent };
+  if (cur > 0 && recent.length >= max) return { write: false, k: cur, log: recent };
+  return { write: true, k, log: [...recent, t] };
+}
 
 /** Words a player reads. DRAFTS (2026-11-29), not approved: change them here and only here. */
 export const COCKPIT_COPY = Object.freeze({
@@ -123,7 +135,7 @@ html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visib
 
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none). */
-export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, now = () => win.performance.now() }) {
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, fitOnce = false, now = () => win.performance.now() }) {
   const root = doc.documentElement, body = doc.body;
   body.classList.add('phone-cockpit');
   root.setAttribute('data-phone-cockpit', '');
@@ -273,13 +285,29 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     s.root.prepend(g); s.root.appendChild(x); s.ckGlass = g; s.ckX = x;
   }
   function dropGlass(s) { s.ckGlass?.remove(); s.ckX?.remove(); s.ckGlass = null; s.ckX = null; }
-  /** How tall the body draws at zoom 1, children hanging below it included. */
+  /** How tall the body draws at zoom 1, children hanging below it included. Measured with the zoom taken off for the
+   *  read (crash lane, 2026-11-29): WebKit and Chromium disagree about getBoundingClientRect under `zoom`, and dividing
+   *  by the zoom fed every fit back into the next one. In WebKit the Trance frames shrank to zoom 0.00005 and were
+   *  refitted every frame; in Chromium they swung between two sizes every frame. At zoom 1 both engines read the same. */
   function natural(s) {
-    const z = parseFloat(s.body.style.zoom) || 1;
+    const z0 = s.body.style.zoom;
+    if (z0) s.body.style.zoom = '';
     const a = s.body.getBoundingClientRect();
     let bottom = a.bottom, right = a.right;
     for (const c of s.body.children) { const r = c.getBoundingClientRect(); if (r.height) { bottom = Math.max(bottom, r.bottom); right = Math.max(right, r.right); } }
-    return { w: Math.max(0, (right - a.left) / z), h: Math.max(0, (bottom - a.top) / z) };
+    if (z0) s.body.style.zoom = z0;
+    return { w: Math.max(0, right - a.left), h: Math.max(0, bottom - a.top) };
+  }
+  /** Writes the dock's zoom on an object's body only when it really changes (more than FIT_EPS), and at most
+   *  FIT_MAX times a second for one fit (state, slot, size): a fit that keeps moving whatever the engine reports holds
+   *  its last zoom instead of refitting every frame. fitOnce (bench switch heat-ckFitOnce=1) holds it after the first
+   *  write. Answers the zoom in force. */
+  function fitZoom(s, k, key) {
+    if (s.ckFitKey !== key) { s.ckFitKey = key; s.ckFitLog = []; }
+    const f = fitWrite({ cur: parseFloat(s.body.style.zoom), k, log: s.ckFitLog, t: now(), max: fitOnce ? 1 : FIT_MAX, windowMs: fitOnce ? Infinity : 1000 });
+    s.ckFitLog = f.log;
+    if (f.write) s.body.style.zoom = String(f.k);
+    return f.k;
   }
   const posKey = (st) => (st === 'small' ? 'prop' : st);
 
@@ -410,8 +438,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       box = fitWhole(rect, natW, natH, { minW });
       r.style.zIndex = String(s.z || 1);
     }
+    if (!selfFit) box.k = fitZoom(s, box.k, `${st}|${s.ck.home}|${natW}|${win.innerWidth}x${win.innerHeight}`);
     s.scale = box.k;
-    if (!selfFit) s.body.style.zoom = String(box.k);
     r.style.width = Math.round(natW * box.k) + 'px';
     put(s, st, box.x, box.y, box.w, box.h);
   }
