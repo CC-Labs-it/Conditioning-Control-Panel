@@ -116,7 +116,7 @@ test('a Museum exhibit asks only for art that ships; the rest keep their drawn c
 test('on the phone a floating pop keeps clear of the screen edges', async () => {
   const { FLOAT_EDGE } = await import('../ui/cockpit-rules.js');
   assert.equal(FLOAT_EDGE, 34);
-  assert.match(src('../ui/app.js'), /if \(PHONE_SHELL\) x = Math\.max\(FLOAT_EDGE, Math\.min\(\(win\.innerWidth \|\| 0\) - FLOAT_EDGE, x\)\);/);
+  assert.match(src('../ui/app.js'), /if \(PHONE_SHELL\) x = Math\.max\(FLOAT_EDGE, Math\.min\(viewSize\(\)\.w - FLOAT_EDGE, x\)\);/);   // the viewport read once (ui/perf.js viewSize)
 });
 
 test('the cockpit strip, the power-up strip and Tidy step aside for the Expo and its ticket', () => {

@@ -1,7 +1,7 @@
 import {createFollowingWords} from './following-words.js';
 import {createCollectionTrail} from './collection-trail.js';
 import {words as trailWords,wordSizes} from './following-words.js';
-import {defaultLook,wordPalettes,wordScales,paintWord,wordFace} from './word-looks.js';
+import {defaultLook,wordPalettes,wordScales,paintWord,stampWord,wordFace} from './word-looks.js';
 import {TOUCH_TRAIL,createWordRings,wordRingLayout,tapGate} from './touch-trail.js';
 
 const styles = {
@@ -50,7 +50,10 @@ function drawWordRings(g,rings,now,palette,look=defaultLook){
       if(w.alpha<=.006)continue;
       const index=(ring.first+w.slot)%trailWords.length;
       g.save();g.translate(w.x,w.y);g.rotate(w.tilt);
-      paintWord(g,{text:trailWords[index],x:0,y:0,size:wordSizes[index]*scale*w.grow,slot:w.slot,time:now,alpha:w.alpha,colors,style:look.style,face});
+      // A Bold word is stamped from its sprite (word-looks.js stampWord); the moving looks paint live.
+      const text=trailWords[index],size=wordSizes[index]*scale;
+      if(!stampWord(g,{text,size,grow:w.grow,slot:w.slot,alpha:w.alpha,colors,style:look.style,face}))
+        paintWord(g,{text,x:0,y:0,size:size*w.grow,slot:w.slot,time:now,alpha:w.alpha,colors,style:look.style,face});
       g.restore();drawn++;
     }
   }

@@ -244,6 +244,14 @@ export function createScoreMotion() {
   return { step, reset };
 }
 
+/* Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf lane A): every write of a custom property restyles the node
+ * and what inherits from it, and the counter's were written on every frame with the same rounded value. A property is
+ * written only when its value changed (compared with the node's own inline value, so a property removed elsewhere is
+ * written again), and the tint not at all while the ink's strength is 0%, where the dye it picks is mixed in at 0%. */
+function setVar(node, name, value) {
+  if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
+}
+
 // Apply solid ink to the real glyphs. Each numeral catches the moving sheen
 // in sequence. A single-span counter samples the same light at the midpoint.
 export function paintScoreInk(score, digits, pose, seconds) {
@@ -252,8 +260,9 @@ export function paintScoreInk(score, digits, pose, seconds) {
     const phase=(position*.82-seconds*.57)*TAU;
     const blend=.5+.5*Math.cos(phase);
     const glint=.5+.5*Math.cos(phase*1.45+.8);
-    node.style.setProperty('--score-ink-tint', Math.round(100*blend)+'%');
-    node.style.setProperty('--score-ink-strength', Math.round(pose.charge*(43+34*glint))+'%');
+    const strength=Math.round(pose.charge*(43+34*glint));
+    if (strength!==0) setVar(node,'--score-ink-tint', Math.round(100*blend)+'%');
+    setVar(node,'--score-ink-strength', strength+'%');
   }
   shade(score,.5);
   for(let i=0;i<n;i++) shade(digits[i],n===1?.5:i/(n-1));
@@ -328,7 +337,7 @@ export function mountScoreHeat(ctx) {
       const position = digits.length===1 ? .5 : i/(digits.length-1);
       const distance = Math.min(1,Math.abs(position-head)/.25);
       const light = .5+.5*Math.cos(Math.PI*distance);
-      digits[i].style.setProperty('--score-crest',light.toFixed(3));
+      setVar(digits[i],'--score-crest',light.toFixed(3));
     }
   }
   /* #stage[data-score-heat] stands beside #counter[data-score-heat] for the ticker rule above (no rule on #stage tests
@@ -399,9 +408,9 @@ export function mountScoreHeat(ctx) {
       paintScoreInk(counter,counter.querySelectorAll('#fz-roll > .d'),pose,now/1000);
       nextInkPaint=now+1000/30;
     }
-    counter.style.setProperty('--score-scale',pose.scaleX.toFixed(4)+' '+pose.scaleY.toFixed(4));
-    counter.style.setProperty('--score-tilt',pose.tilt.toFixed(3)+'deg');
-    counter.style.setProperty('--score-lift',pose.lift.toFixed(3)+'px');
+    setVar(counter,'--score-scale',pose.scaleX.toFixed(4)+' '+pose.scaleY.toFixed(4));   // only a changed value (setVar)
+    setVar(counter,'--score-tilt',pose.tilt.toFixed(3)+'deg');
+    setVar(counter,'--score-lift',pose.lift.toFixed(3)+'px');
     setLevel(pose.heat>.70?'blaze':pose.heat>.23?'hot':'warm');
     if (pose.heat>.13 && now>=paintTime) {
       if (!seatOff(canvas)) paintScoreHeat(g,width,height,pose.heat,now/1000,ctx.palette(),pose.impact,SCORE_FIRE_HEADROOM);   // phone budget: no seat, no paint

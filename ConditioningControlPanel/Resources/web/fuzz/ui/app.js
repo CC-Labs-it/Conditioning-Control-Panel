@@ -37,7 +37,8 @@ import { handFor, copyHandFor } from './hands.js';
 import { createTapWindow, emiBell } from '../sim/tap-rate.js';
 import { createAwayClock } from './away.js';
 import { runThemes, themed } from './theme-text.js';
-import { nextFrame, frameRect, HEAT, PHONE_SHELL, BUDGET, SAFARI_PINCH } from './perf.js';
+import { nextFrame, frameRect, viewSize, HEAT, PHONE_SHELL, BUDGET, SAFARI_PINCH } from './perf.js';
+import { TAP_POOL, poolTake, poolGive } from './unlocks/basics/fx.js';
 import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phone-shell.js';
 import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
@@ -121,34 +122,43 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     el.counter.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
   }
 
+  /* Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf lane A): a float is a pooled .fl in #l-fx (fx.js poolTake),
+     hidden when idle and taken back with a fresh animation, not a new element per tap; the cap is MAX_PARTICLES as before.
+     The lever heat-tapPool=0 on a tune host gives a new one each time. */
+  function floatNode(css) {
+    const make = () => { const f = doc.createElement('div'); f.className = 'fl'; el.fx.appendChild(f); return f; };
+    const f = TAP_POOL ? poolTake(el.fx, make) : make();
+    f.style.cssText = css || '';
+    return f;
+  }
+  const floatDone = (f) => { if (TAP_POOL) poolGive(f); else f.remove(); };
+
   /* look: the passive pops' faint variant (ui/passive-pops.js) { opacity, rise, ms }; a tap pop passes none. */
   function float(x, y, text, css = '', look = null) {
     if (particles >= CONFIG.MAX_PARTICLES) return;
     particles += 1;
     /* lane FULL (2026-11-30): on the phone a pop is centred on its x, and the bouncing copies hit the screen's edges, so a
-       wall hit's "+6.2 ×1.2" stood half off the screen at x -10; there it keeps FLOAT_EDGE px from each side */
-    if (PHONE_SHELL) x = Math.max(FLOAT_EDGE, Math.min((win.innerWidth || 0) - FLOAT_EDGE, x));
-    const f = doc.createElement('div');
-    f.className = 'fl';
-    if (css) f.style.cssText = css;
+       wall hit's "+6.2 ×1.2" stood half off the screen at x -10; there it keeps FLOAT_EDGE px from each side
+       (the viewport read once, ui/perf.js viewSize: innerWidth is a layout read) */
+    if (PHONE_SHELL) x = Math.max(FLOAT_EDGE, Math.min(viewSize().w - FLOAT_EDGE, x));
+    const f = floatNode(css);
     setRich(f, text);
-    el.fx.appendChild(f);
     const o = look?.opacity ?? 1, rise = look?.rise ?? 30;
     const a = f.animate([{ transform: `translate(${x}px,${y}px) translate(-50%,0)`, opacity: o }, { transform: `translate(${x}px,${y - rise}px) translate(-50%,0)`, opacity: 0 }], { duration: look?.ms ?? 750, easing: 'ease-out' });
-    a.onfinish = a.oncancel = () => { f.remove(); particles -= 1; };
+    let done = false;   // finish then cancel would hand a pooled float back twice
+    a.onfinish = a.oncancel = () => { if (done) return; done = true; floatDone(f); particles -= 1; };
   }
 
   /** A lump flies to the counter from where it was earned. */
   function paid(amount, at) {
     if (!at || particles >= CONFIG.MAX_PARTICLES || gentle()) { bumpCounter(); return; }
     particles += 1;
-    const r = el.counter.getBoundingClientRect();
-    const f = doc.createElement('div');
-    f.className = 'fl';
+    const r = frameRect(el.counter);   // this frame's rect (ui/perf.js), no forced layout
+    const f = floatNode('');
     f.textContent = `+${whole(amount)}`;
-    el.fx.appendChild(f);
     const a = f.animate([{ transform: `translate(${at.x}px,${at.y}px)`, opacity: 1 }, { transform: `translate(${r.left + r.width / 2}px,${r.top + r.height / 2}px)`, opacity: 0.4 }], { duration: 520, easing: 'cubic-bezier(.5,0,.8,.4)' });
-    a.onfinish = a.oncancel = () => { f.remove(); particles -= 1; bumpCounter(); };
+    let done = false;
+    a.onfinish = a.oncancel = () => { if (done) return; done = true; floatDone(f); particles -= 1; bumpCounter(); };
   }
 
   function toast(text) {

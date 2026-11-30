@@ -3,7 +3,7 @@ import {trailCollection} from '../../../data/trail-collection.js';
 import {createTrailRenderer} from './trail-renderer.js';
 import {gateOpen} from '../../shop-gates.js';
 import {touchWanted} from './touch-trail.js';
-import {frameRect} from '../../perf.js';
+import {frameRect,viewSize} from '../../perf.js';
 
 /* fix1 (2026-11-30, owner on the phone beta: "pressing the button makes the bouncing buttons skip a frame"): the trail's
  * canvas covers the screen, and it left the page the frame after its last particle, so every press of a steady tapping
@@ -76,7 +76,8 @@ export function mountCursorTrail(ctx) {
     if(!renderer||!touchWanted({pointerType:e.pointerType,paused:ctx.paused||ctx.state.ended,calm:ctx.gentle||ctx.reduced,hidden:doc.hidden,covered:covered(e)}))return;
     const near=ctx.button?.el?frameRect(ctx.button.el):null;   // fix1: this frame's rect, no reflow inside the press
     const button=near&&near.width?{left:near.left,top:near.top,width:near.width,height:near.height}:null;
-    if(renderer.tap(e.clientX,e.clientY,ctx.state.clock,{withWords:wordsOn(),button,view:{width:win.innerWidth,height:win.innerHeight}})){dirty=true;if(canvas.hidden)canvas.hidden=false;}
+    const vs=viewSize();   // hectic-run round: the viewport read once (ui/perf.js), never a layout read inside the press
+    if(renderer.tap(e.clientX,e.clientY,ctx.state.clock,{withWords:wordsOn(),button,view:{width:vs.w,height:vs.h}})){dirty=true;if(canvas.hidden)canvas.hidden=false;}
   }
   const lift=e=>{if(e.pointerType==='touch')renderer?.leave();};
   const leave=()=>renderer?.leave();
@@ -93,9 +94,9 @@ export function mountCursorTrail(ctx) {
     if(ctx.gentle||ctx.reduced){if(!calm)clear();calm=true;return;}
     calm=false;
     if(!dirty){if(!canvas.hidden&&win.performance.now()-lastLive>=TRAIL_LINGER_MS)canvas.hidden=true;return;}
-    const dpr=Math.min(2,win.devicePixelRatio||1);
-    if(width!==win.innerWidth||height!==win.innerHeight||dpr!==density){
-      width=win.innerWidth;height=win.innerHeight;density=dpr;
+    const dpr=Math.min(2,win.devicePixelRatio||1),vs=viewSize();   // no innerWidth read (a layout read) in the frame
+    if(width!==vs.w||height!==vs.h||dpr!==density){
+      width=vs.w;height=vs.h;density=dpr;
       canvas.width=Math.ceil(width*dpr);canvas.height=Math.ceil(height*dpr);g.setTransform(dpr,0,0,dpr,0,0);
     }
     g.clearRect(0,0,width,height);

@@ -1,4 +1,4 @@
-import {defaultLook,wordPalettes,wordScales,paintWord,wordFace} from './word-looks.js';
+import {defaultLook,wordPalettes,wordScales,paintWord,stampWord,wordFace} from './word-looks.js';
 import {createWordRibbon} from './word-ribbon.js';
 
 /* The tap form's word ring (touch-trail.js) stands the same words, in the same sizes. */
@@ -29,8 +29,9 @@ export function createFollowingWords(){
     for(let slot=0;slot<ribbon.links.length;slot++){
       const link=ribbon.links[slot];if(link.opacity<=.006)continue;
       const index=(first+slot)%words.length;
-      paintWord(g,{text:words[index],x:link.x,y:link.y,size:wordSizes[index]*scale,slot,
-        time:now,alpha:link.opacity,colors,style:look.style,face});
+      const word={text:words[index],x:link.x,y:link.y,size:wordSizes[index]*scale,slot,
+        time:now,alpha:link.opacity,colors,style:look.style,face};
+      if(!stampWord(g,word))paintWord(g,word);   // a Bold word from its sprite (word-looks.js), the moving looks live
     }
   }
   return {move:ribbon.move,draw,clear:ribbon.clear,leave:ribbon.leave,alive:ribbon.alive};
