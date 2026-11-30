@@ -199,7 +199,7 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     const r = t.rect;
     /* round six: on the phone cockpit a note never covers the controls row, the power-up strip, the main button's zone
        or the bottom strip (its arrow still reaches its target) */
-    const phoneAvoid = cockpitOn() ? PHONE_TIP_AVOID.map((sel) => rectOf(doc.querySelector(sel))) : [];
+    const phoneAvoid = cockpitOn() ? PHONE_TIP_AVOID.map((sel) => rectOf(doc.querySelector(sel))).filter(Boolean) : [];   // a place not on the page yet (no power-up strip early) has no rect
     const avoid = [r, rectOf(doc.getElementById('game-controls')), ...phoneAvoid].filter(Boolean);
     const cx = (r.left + r.right) / 2 - w / 2, cy = (r.top + r.bottom) / 2 - h / 2;
     const tries = [
