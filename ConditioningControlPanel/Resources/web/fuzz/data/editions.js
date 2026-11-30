@@ -82,3 +82,7 @@ export const LLAMA8_GAP_MS = 300000;
 export const EXPO_FAIL_REASONS = Object.freeze(['offline', 'disk', 'refused']);
 /** Where the Expo's files load from when they sit in the tree (a local preview). A desktop host names its own base. */
 export const EXPO_DEFAULT_BASE = 'assets/expo/';
+/** The only hosts a WEB host's Expo base may name (contract C1, handoff-1130/tc-phone-beta/BRIEF.md, 2026-11-30): the
+ *  live game's own host and the beta game's. The web pack streams from there as plain files (no download step). A beta
+ *  served from another hostname is added here by name, never by a wildcard. */
+export const EXPO_WEB_HOSTS = Object.freeze(['tc.cclabs.app', 'tc-beta.cclabs.app']);
