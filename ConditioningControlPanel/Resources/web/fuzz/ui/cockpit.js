@@ -12,6 +12,7 @@
  * Styling hooks (the contract): body.phone-cockpit; each object root carries data-phone-kind and data-phone-state
  * (prop, tag, open, small, grown; 'docked' while it waits in the strip). The dock never reaches inside a toy. */
 
+import { spawnIn, spawnFrames } from './juice.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
@@ -492,9 +493,16 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
         tween(r, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }],
           { duration: TWEEN.settle, delay: Math.round(TWEEN.close * 0.75), fill: 'backwards', easing: 'ease-out' });
       } else {
-        tween(r, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }],
-          { duration: TWEEN.tagIn, easing: 'ease-out' });
+        // the spring pop of ui/juice.js (0.6 to 1, one overshoot, settles): gentle and reduced motion get a fade
+        const sp = spawnFrames('pop');
+        if (!tween(r, sp.frames, { duration: sp.ms, easing: sp.easing })) spawnIn(r, 'fade', { gentle: true });
       }
+      return;
+    }
+    /* A new object that arrives in any other state (a prop on the pile, a small toy) pops into its place as well. */
+    if (prev == null) {
+      const sp = spawnFrames('pop');
+      if (!tween(r, sp.frames, { duration: sp.ms, easing: sp.easing })) spawnIn(r, 'fade', { gentle: true });
       return;
     }
     if (!before) return;

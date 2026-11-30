@@ -16,6 +16,7 @@ import { linkCap, linkRecord } from './run-links.js';
 import { paletteOf } from './palette.js';
 import { earnSticker, noteLife, syncLife } from '../sim/stickers.js';
 import { slotOrder } from './dock.js';
+import { spawnIn, spawnKindFor } from './juice.js';
 import { incomeFeel } from './income-feel.js';
 import { iconFor } from './icons.js';
 import { noteSound, soundOwners } from './dock-volume.js';
@@ -138,6 +139,12 @@ export function makeContext(engine, scope) {
       if (text != null) setRich(e, text);
       const host_ = typeof parent === 'string' ? ui.layer(parent) : (parent || ui.layer('floaters'));
       host_.appendChild(e);
+      /* Something a fresh buy puts straight on a layer arrives with an IN (ui/juice.js): a placed thing pops into its
+       * spot, a full-screen layer fades. Not on a reload, and not for what a mount builds inside its own parts. */
+      if (scope.mounting && !scope.restored && typeof parent !== 'object') {
+        const kind = spawnKindFor(tag, cssText);
+        if (kind) spawnIn(e, kind, { gentle: !!ui.gentle?.() });
+      }
       return addEl(e);
     },
     css(text) {
