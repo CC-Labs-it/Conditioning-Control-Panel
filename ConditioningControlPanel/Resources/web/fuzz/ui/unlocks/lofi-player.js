@@ -7,13 +7,14 @@ import { phoneTag, phoneToyCss } from './phone-toy.js';  // phone cockpit
 /* lane T (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md call 5, owner: "make them bigger (44 px tap pads with a gap
  * between them). The art is styled to them, so enlarging the art is fine. NO topmost behaviour"): Play, Next and Back are
  * 44 px buttons whose 44 px pads never touch (an 8 px gap), the Play disc and the Next and Back marks drawn to that size;
- * the waveform keeps the rest of the row and drops under the buttons where the row is too narrow for it; the track line
+ * the buttons stand on the waveform, which fills the row behind them (the owner's earlier "play/pause and skip clearly visible on it"); the track line
  * keeps a 12 px floor (call 7). Phone cockpit only: the desktop radio is untouched, and it is never raised over anything. */
 const LANE_T_RADIO_CSS = `
-body.phone-cockpit .dk[data-phone-state] .fm-object .fm-controls{gap:8px;flex-wrap:wrap;justify-content:flex-start;row-gap:4px}
-body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.fm-toggle,.fm-next,.fm-prev){width:44px;height:44px;font-size:21px}
-body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.fm-next,.fm-prev){background:#ece4da;color:var(--fm-ink,#39303a)}
-body.phone-cockpit .dk[data-phone-state] .fm-object .fm-wave{flex:1 1 56px;height:44px;margin:0}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill{padding-left:3px;padding-right:3px}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-controls{position:relative;gap:8px;flex-wrap:nowrap;justify-content:flex-start;min-height:44px}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.fm-toggle,.fm-next,.fm-prev){z-index:1;width:44px;height:44px;font-size:21px}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.fm-next,.fm-prev){background:#ece4dae6;color:var(--fm-ink,#39303a)}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-wave{position:absolute;inset:0;width:100%;height:100%;margin:0}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-display{font-size:max(12px,.82em)}
 `;
 const PHONE_CSS = `

@@ -416,9 +416,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const chipOf = new Map(byArrival.map((c) => [keyOf.get(c), c]));
     const want = stripOrder(byArrival.map((c) => keyOf.get(c)), readStrip()).map((k) => chipOf.get(k));
     if (want.some((c, i) => list[i] !== c)) {
-      const sl = pills.scrollLeft, anchor = sl > 0 ? list.find((c) => c.offsetLeft + c.offsetWidth > sl) : null, at = anchor ? anchor.offsetLeft : 0;
+      // a tile that is new to the strip shows: the strip goes back to its start, where it entered (never under a finger)
+      const fresh = want.some((c) => !(savedStrip || []).includes(keyOf.get(c)));
       placeChips(want);
-      if (anchor) pills.scrollLeft = sl + (anchor.offsetLeft - at);
+      if (fresh && pills.scrollLeft > 0) pills.scrollLeft = 0;
     }
     saveStrip(keyOf);
   }

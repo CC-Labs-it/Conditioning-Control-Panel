@@ -128,7 +128,7 @@ const NUMBERS = `(() => {
   const cs = getComputedStyle(document.documentElement), bs = getComputedStyle(document.body);
   return {
     overscroll: { html: cs.overscrollBehaviorY || cs.overscrollBehavior || null, body: bs.overscrollBehaviorY || bs.overscrollBehavior || null },
-    radio: p ? { play: p, next: n, padGap: pp && np ? Math.round(np.x - (pp.x + pp.w)) : null } : null,
+    radio: p ? { play: p, next: n, padGap: pp && np && Math.abs(p.y - n.y) < 4 ? Math.round(np.x - (pp.x + pp.w)) : 'not on one row', object: R(radio), slot: R(radio.closest('.dk')) } : null,
     topRow: row, wake: (() => { const w = document.getElementById('wake'); if (!w) return null; const s = getComputedStyle(w); return { color: s.color, bg: s.backgroundColor, size: R(w) }; })(),
     strip: [...document.querySelectorAll('#ck-pills .dk-chip')].map((c) => (c.querySelector('.dk-label')?.textContent || '').trim().slice(0, 18)),
   };
@@ -156,6 +156,23 @@ const HOLD = (sel, ms, dx) => `(async () => {
 })()`;
 const LIFT = `(() => { const h = window.__held; if (!h) return; (document.elementFromPoint(h.x, h.y) || h.el).dispatchEvent(new PointerEvent('pointerup', h.o('up', h.x))); window.__held = null; })()`;
 
+/* a toy opened from its tag (a timed toy) or from the strip: its X sampled from the tap through the open, in ms of the
+   page's clock */
+const TOY_X = `(async () => {
+  const tag = [...document.querySelectorAll('.ck-tag')].find((t) => !t.hidden && t.getBoundingClientRect().width > 0);
+  const pills = [...document.querySelectorAll('#ck-pills .dk-chip')];
+  const p = tag ? null : pills.find((x) => !x.classList.contains('on') && ['dispenser', 'toy_box', 'wheel', 'mini_slots'].includes(x.dataset.fzOwner));
+  if (!tag && !p) return null;
+  (tag || p).click();
+  const out = []; let tt = 0;
+  for (const t of [0, 40, 80, 120, 200, 400, 800, 1500]) {
+    while (tt < t) { window.__vt.advance(20); tt += 20; await new Promise((res) => { const ch = new MessageChannel(); ch.port1.onmessage = res; ch.port2.postMessage(0); }); }
+    const x = [...document.querySelectorAll('.ck-x')].find((e) => e.getBoundingClientRect().width > 0);
+    const r = x && x.getBoundingClientRect();
+    out.push(r ? [t, Math.round(r.left), Math.round(r.top)] : [t, null, null]);
+  }
+  return { owner: (tag ? tag.closest('.dk') : p)?.dataset?.fzOwner || null, via: tag ? 'tag' : 'strip', samples: out };
+})()`;
 async function shoot(set) {
   const S = SETS[set], key = `${set}-${edition}`, t0 = Date.now();
   const rec = { key, W: S.W, H: S.H, engine: S.engine, mm: S.mm, states: {}, log: [] };
@@ -185,22 +202,7 @@ async function shoot(set) {
       await run(page, 0.5); await snap(rec, page, 'mid-menu');
       await page.evaluate(() => document.getElementById('audio-toggle')?.click()); await run(page, 0.5);
     }
-    /* a docked toy opened from the strip: its X sampled from the tap through the open */
-    const xs = await page.evaluate(async () => {
-      const pills = [...document.querySelectorAll('#ck-pills .dk-chip')];
-      const p = pills.find((x) => !x.classList.contains('on') && ['dispenser', 'toy_box', 'wheel', 'mini_slots'].includes(x.dataset.fzOwner)) || pills.find((x) => !x.classList.contains('on'));
-      if (!p) return null;
-      p.click();
-      const out = [];
-      for (const t of [0, 40, 80, 120, 200, 400, 800, 1500]) {
-        while ((window.__tt || 0) < t) { window.__vt.advance(20); window.__tt = (window.__tt || 0) + 20; await new Promise((res) => { const ch = new MessageChannel(); ch.port1.onmessage = res; ch.port2.postMessage(0); }); }
-        const x = [...document.querySelectorAll('.ck-x')].find((e) => e.getBoundingClientRect().width > 0);
-        const r = x && x.getBoundingClientRect();
-        out.push(r ? [t, Math.round(r.left), Math.round(r.top)] : [t, null, null]);
-      }
-      window.__tt = 0;
-      return { owner: p.dataset.fzOwner, samples: out };
-    });
+    const xs = await page.evaluate(TOY_X);
     if (xs) { await snap(rec, page, 'mid-toy', { x: xs }); await page.evaluate(() => [...document.querySelectorAll('.ck-x')].find((e) => e.getBoundingClientRect().width > 0)?.click()); await run(page, 1); }
     /* on to the end of the Journey shop, then LATE: the plan's rest granted, as the phone bench builds it */
     for (let n = 0; n < 400 && !stop; n++) {
@@ -218,13 +220,15 @@ async function shoot(set) {
     });
     await run(page, 3, 4); await page.evaluate(CLEAR); await run(page, 4, 8); await page.evaluate(CLEAR); await run(page, 1);
     await snap(rec, page, 'late');
+    const lx = await page.evaluate(TOY_X);
+    if (lx) { await snap(rec, page, 'late-toy', { x: lx }); await page.evaluate(() => [...document.querySelectorAll('.ck-x')].find((e) => e.getBoundingClientRect().width > 0)?.click()); await run(page, 1); }
     const clip2 = await page.evaluate(() => { const o = document.querySelector('.fm-object'); if (!o) return null; const r = o.getBoundingClientRect(); return r.width && r.top >= 0 ? { x: Math.max(0, r.left - 8), y: Math.max(0, r.top - 8), width: r.width + 16, height: Math.min(r.height + 16, 260) } : null; });
     if (clip2) await page.screenshot({ path: join(OUT, `${key}-late-radio.jpg`), type: 'jpeg', quality: 80, clip: clip2 });
     /* a long press on the third tile of the strip, then a drag to the right, shot while the finger is still down */
     const held = await page.evaluate(() => { const p = [...document.querySelectorAll('#ck-pills .dk-chip')]; const c = p[Math.min(2, p.length - 1)]; if (!c) return false; c.setAttribute('data-lt-hold', '1'); return true; });
     if (held) {
       const before = await page.evaluate(NUMBERS);
-      const h = await page.evaluate(HOLD('[data-lt-hold]', 700, 70));
+      const h = await page.evaluate(HOLD('[data-lt-hold]', 700, 160));
       await snap(rec, page, 'late-arrange', { hold: h, stripBefore: before.strip });
       await page.evaluate(LIFT); await run(page, 0.3);
       rec.states['late-arrange'].stripAfter = (await page.evaluate(NUMBERS)).strip;

@@ -99,7 +99,7 @@ test('call 4: one X in one fixed corner for whatever toy is open', () => {
 test('call 5: the radio\'s Play and Next are 44 px pads with a gap, never raised', () => {
   const lofi = src('../ui/unlocks/lofi-player.js');
   assert.match(lofi, /\.fm-pill \.fm-controls :is\(\.fm-toggle, ?\.fm-next, ?\.fm-prev\)\{width:44px;height:44px/);
-  assert.match(lofi, /\.fm-controls\{gap:8px/);
+  assert.match(lofi, /\.fm-controls\{position:relative;gap:8px;flex-wrap:nowrap/, 'an 8 px gap between the two 44 px pads, on one row');
   assert.doesNotMatch(lofi, /z-?index|bringToFront|raise\(/, 'no topmost behaviour');
 });
 
