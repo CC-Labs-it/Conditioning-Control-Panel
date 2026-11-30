@@ -80,3 +80,9 @@ test('on the phone the fake desktop has no icon column and the Voice Reactions o
 test('during an ending show the Tidy button leaves the row', () => {
   assert.match(COCKPIT_CSS, /body\[data-tc-ending\] #ck-tidy \{ display: none; \}/);
 });
+
+test('on the phone a floating pop keeps clear of the screen edges', async () => {
+  const { FLOAT_EDGE } = await import('../ui/cockpit-rules.js');
+  assert.equal(FLOAT_EDGE, 34);
+  assert.match(src('../ui/app.js'), /if \(PHONE_SHELL\) x = Math\.max\(FLOAT_EDGE, Math\.min\(\(win\.innerWidth \|\| 0\) - FLOAT_EDGE, x\)\);/);
+});

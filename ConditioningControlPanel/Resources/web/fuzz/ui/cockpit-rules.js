@@ -608,3 +608,5 @@ export const rowStep = ({ avail = 0, widths = [], gap = 0 } = {}) => {
   const need = widths.reduce((a, w) => a + (Number(w) || 0), 0) + Math.max(0, widths.length - 1) * gap;
   return need <= avail + 0.5 ? 0 : 1;
 };
+/** Lane FULL (2026-11-30): on the phone a floating pop's centre keeps this many px from each side of the screen (ui/app.js float). */
+export const FLOAT_EDGE = 34;
