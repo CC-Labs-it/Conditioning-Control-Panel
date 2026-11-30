@@ -702,14 +702,22 @@ export function deckTagHome(i, lay) {
 }
 /** Which way a tag in home i leans: 'l', 'r' or '' (not in the deck). */
 export const deckTilt = (i) => (i === 0 ? 'l' : i === 1 ? 'r' : '');
-/** Where an opened toy may stand: under the deck's top edge (room for its glass and X), above the main button. */
-export function openBand(lay, gap = 14) {
-  return { top: deckRect(lay).y + gap, bottom: lay.rects.main.y - gap };
+/** Where an opened toy may stand: under the deck's top edge (room for its glass and X), above the main button. mainY
+ *  the main button's top as drawn (buttonTop), the zone's top when not given. */
+export function openBand(lay, gap = 14, mainY = lay.rects.main.y) {
+  return { top: deckRect(lay).y + gap, bottom: mainY - gap };
+}
+/** The main button's top as drawn, steadied: heat grows the button past its zone (mainButtonK), so its drawn top can sit
+ *  above the zone's. seen holds the last few readings (CSS px); the lowest of them is used, so a rise counts only once it
+ *  lasts (a pop pulse is over in one reading) and a press squish never lowers it under the zone's top. Pure. */
+export function buttonTop(lay, seen = []) {
+  const ok = (seen || []).filter((v) => Number.isFinite(v));
+  return ok.length ? Math.min(lay.rects.main.y, Math.max(...ok)) : lay.rects.main.y;
 }
 /** A big card (the quiz, a fork card) from the pile: whole, centred across, its top at the deck's top (under the counter,
  *  as far from the main button as it goes), never down into the main button zone. w x h its natural size. */
-export function bigCardPlace(lay, w, h, { W, side = 16, gap = 8 }) {
-  const top = deckRect(lay).y, bottom = lay.rects.main.y - gap;
+export function bigCardPlace(lay, w, h, { W, side = 16, gap = 8, mainY = lay.rects.main.y }) {
+  const top = deckRect(lay).y, bottom = mainY - gap;
   const k = Math.min(1, (W - side * 2) / Math.max(1, w), (bottom - top) / Math.max(1, h));
   return { k, x: Math.round((W - w * k) / 2), y: Math.round(top), big: true };
 }

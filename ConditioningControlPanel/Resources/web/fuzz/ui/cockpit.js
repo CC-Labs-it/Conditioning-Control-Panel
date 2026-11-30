@@ -17,7 +17,7 @@ import { untilt, viewSize } from './perf.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
-import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome } from './cockpit-rules.js';   // lane S
+import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop } from './cockpit-rules.js';   // lane S
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -400,6 +400,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const queue = createOpenQueue();
   let dock = null;          // the dock's hooks: { paint(s), save(s), hide(s, on), markNew(s), locked() }
   let cardBig = false;      // a big pile card shows where an opened toy would stand: no toy opens meanwhile
+  let btnSeen = [];          // lane S: the main button's drawn top, the last three slow-tick readings (buttonTop)
+  const mainY = () => buttonTop(lay, btnSeen);
   let deckBusy = false;     // lane S: a small pile card stands in the deck's centre, so the banners wait their turn
   let openS = null;         // the toy opened on the glass or the skill toy grown (one at a time)
   const idOf = (s) => s.serial;
@@ -639,7 +641,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
       // between the counter block and the main button (an opened timed toy) or the strip (a grown skill toy), with room
       // for the glass edge (12 px) and its X all round
-      const { top, bottom } = openBand(lay);   // lane S (call 3): under the deck's top, above the main button
+      const { top, bottom } = openBand(lay, 14, mainY());   // lane S (call 3): under the deck's top, above the main button
       const room = { x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 32), h: Math.max(80, Math.min(g.h * lay.sy, bottom - top)) };
       const f = awayScale(fitWhole(room, natW, natH), s.ckAway);
       // it grows from where it rested: its tag, its slot
@@ -720,7 +722,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     else if (s.ck.pos?.[k]) at = fromRef(s.ck.pos[k], lay);
     // a window on the glass keeps its edge and its X on screen
     const m = st === 'open' || st === 'grown' ? 16 : st === 'big' ? 12 : 0;
-    let [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: lay.rects.strip.y });
+    /* lane S (call 3): an opened or grown toy stays above the main button wherever it was saved or dragged, so it never
+       opens over the button and is moved off it later (audit: a saved spot opened the wheel on the button) */
+    const floor = st === 'open' || st === 'grown' ? awayBottom(st) - m : lay.rects.strip.y;
+    let [cx0, cy] = clampBox(at[0] - m, at[1], (w || TAG) + m * 2, h || TAG, { W: win.innerWidth, top: m, bottom: floor });
     /* round fifteen (owner: "the auto move of the images to not make them clip with the button doesnt work for me"): no
        band any more, for any object, the feed included: a middle size stands where the player puts it, on screen and
        above the strip (clampBox above); the main button draws over it (#stage 64 over #l-side 62) */
@@ -872,7 +877,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   /** Where an expanded object's drawn parts must end: an opened timed toy or a grown skill toy stays above the main
    *  button zone; a big object (the player pinched it open) keeps the strip as its floor, as before. */
-  const awayBottom = (st) => (st === 'open' || st === 'grown' ? lay.rects.main.y - 6 : lay.rects.strip.y);
+  const awayBottom = (st) => (st === 'open' || st === 'grown' ? mainY() - 6 : lay.rects.strip.y);
   /** Read phase: an opened toy drawn taller than its band is due a smaller draw (applied by the slow tick). */
   function awayCheck(s, st, drawnH, bottom) {
     if (st !== 'open' && st !== 'grown') return;
@@ -897,6 +902,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   function driftRead() {
     const b = safe(() => untilt($('btn')));
     if (!b || !b.width) return null;
+    btnSeen = [...btnSeen, b.top].slice(-3);   // the bands follow the button as drawn (buttonTop)
     const t = now(), items = [];
     for (const s of list) {
       if (!managed(s) || !s.ck || s.ck.docked || s.ckDrift) continue;
@@ -1228,7 +1234,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const natW = s.ckNatW || s.defaultW || 220, natH = s.ckNatH || natW;
     if (s.ckKind === 'skill' || (s.ckKind === 'timed' && stateOf(s) === 'tag')) {
       const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
-      const top = lay.rects.ban2.y + 14, bottom = lay.rects.main.y - 14;
+      const { top, bottom } = openBand(lay, 14, mainY());   // lane S: the same band an opened toy is laid out in
       return fitWhole({ x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 32), h: Math.max(80, Math.min(g.h * lay.sy, bottom - top)) }, natW, natH).w;
     }
     return bigBox({ W: win.innerWidth, top: lay.rects.ban2.y, bottom: lay.rects.strip.y - 10, side: 12 }, natW / natH, s.phone?.big || null, lay).w;
@@ -1474,9 +1480,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       /* lane S (call 3): the deck's centre under the counter, where the ads stand; a card too big for it shows whole with
          its top at the deck's top, as far from the main button as it goes */
       const spot = deckParts(lay).center, k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
-      if (k >= 0.75) { cardBig = false; deckBusy = true; root.removeAttribute('data-ck-card-big'); return popupPlace(spot, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }); }
+      if (k >= 0.75) { cardBig = false; deckBusy = true; root.removeAttribute('data-ck-card-big'); return popupPlace(spot, w, h, { W: win.innerWidth, floorY: mainY() - 8 }); }
       cardBig = true; deckBusy = false; root.setAttribute('data-ck-card-big', '');
-      return bigCardPlace(lay, w, h, { W: win.innerWidth });
+      return bigCardPlace(lay, w, h, { W: win.innerWidth, mainY: mainY() });
     },
     /** The pile cleared its card (or showed a small one): toys may open again. */
     popupGone: () => { cardBig = false; deckBusy = false; if (root.hasAttribute('data-ck-card-big')) root.removeAttribute('data-ck-card-big'); },
