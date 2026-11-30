@@ -930,16 +930,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* fix1 (2026-11-30, owner on the beta: something clipped over the llama counter): the pen lives in #world, and late
    * themes transform #world (tilt, sway, zoom) while the row stays outside it, so the pen's layout box said x 4 to 42 and
    * the pen stood at 14 to 53 on screen under Tidy. The row now starts right of the pen's ON-SCREEN box as well as its
-   * layout box, keeps the widest edge it has seen (penEdge) so a sway does not make it jitter, and a slow check
+   * layout box: the world's push (how far right of its layout box the pen stands on screen) is kept at the widest seen
+   * (penPush) so a sway does not make it jitter, and added to the pen's layout box at every step, and a slow check
    * (watchRow, once a second, a few rect reads) refits when the pen or a button has grown past the room. If the last step
    * still does not fit, the row wraps to a second line on the right (data-ck-row-wrap) instead of spilling left over the
    * pen. The key below is read without layout, so a mutation that changes nothing the fit depends on costs no reflow. */
-  let rowStepNow = -1, rowKey = '', penEdge = 0, rowLeftNow = 0;
-  const penRight = (pen) => {
-    if (!pen || !pen.offsetWidth) return 0;
-    const r = safe(() => pen.getBoundingClientRect());   // on screen: #world's transform included
-    // the layout box (the herd's hops move children, never this) and the box on screen
-    return rowLeftOf({ box: pen.offsetLeft + pen.offsetWidth, screen: r && r.width ? r.right : 0 }) - 2;
+  let rowStepNow = -1, rowKey = '', penPush = 0, rowLeftNow = 0;
+  /** The pen's layout box right edge (the herd's hops move children, never this) and how far right of it the pen stands
+   *  on screen now (#world's transform), 0 when it does not. */
+  const penBox = (pen) => {
+    if (!pen || !pen.offsetWidth) return null;
+    const box = pen.offsetLeft + pen.offsetWidth, r = safe(() => pen.getBoundingClientRect());
+    return { box, push: r && r.width ? Math.max(0, r.right - box) : 0 };
   };
   function fitRow(force = false) {
     const row = $('game-controls');
@@ -948,14 +950,14 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     // what the fit depends on, none of which its own steps change: the screen, the herd, which buttons are in the row
     const key = `${win.innerWidth}|${$('llama-pen')?.textContent || ''}|${[...row.children].filter((c) => !c.hidden).map((c) => c.id || c.className).join(',')}`;
     if (!force && key === rowKey) return;
-    if (key !== rowKey) penEdge = 0;   // a new screen, herd or button set measures the pen afresh
+    if (key !== rowKey) penPush = 0;   // a new screen, herd or button set measures the pen afresh
     rowKey = key;
     root.removeAttribute('data-ck-row-wrap');
     for (let k = 0; k <= ROW_STEPS; k++) {
       if (k) root.setAttribute('data-ck-row', String(k)); else root.removeAttribute('data-ck-row');
-      const pen = $('llama-pen');
-      penEdge = Math.max(penEdge, penRight(pen));
-      rowLeftNow = rowLeftOf({ seen: penEdge });
+      const p = penBox($('llama-pen'));   // this step's pen (step 3 slims its chip)
+      if (p) penPush = Math.max(penPush, p.push);
+      rowLeftNow = p ? rowLeftOf({ box: p.box, screen: p.box + penPush }) : 0;
       root.style.setProperty('--ck-row-left', rowLeftNow + 'px');
       const gap = parseFloat(win.getComputedStyle(row).columnGap) || 0;
       const fits = rowStep({ avail: row.clientWidth, widths: kids().map((c) => c.offsetWidth), gap }) === 0;
@@ -966,11 +968,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   function watchRow() {
     const row = $('game-controls');
     if (!row || !row.offsetWidth) return;   // hidden (an ending, the Expo): nothing to fit
-    const pen = $('llama-pen');
-    const right = penRight(pen);
+    const p = penBox($('llama-pen'));
     const first = [...row.children].find((c) => c.offsetWidth > 0);
     const spill = first ? first.getBoundingClientRect().left < row.getBoundingClientRect().left - 0.5 : false;
-    if (right > penEdge + 0.5 || spill) fitRow(true);
+    if ((p && p.push > penPush + 0.5) || spill) fitRow(true);
   }
   win.setInterval(watchRow, 1000);
   if (win.MutationObserver) {

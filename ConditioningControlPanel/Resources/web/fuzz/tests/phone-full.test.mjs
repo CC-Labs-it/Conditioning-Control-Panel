@@ -28,7 +28,7 @@ test('the row starts right of the pen, steps tighter, and the account chip and m
   assert.match(COCKPIT_CSS, /#ck-account #account-chip span \{ display: inline !important; \}/, 'the name shows on the pause card');
   const cockpit = src('../ui/cockpit.js');
   assert.match(cockpit, /function seatAccount\(\)/);
-  assert.match(cockpit, /rowLeftOf\(\{ box: pen\.offsetLeft \+ pen\.offsetWidth, screen: /, 'the pen\'s layout box and its box on screen (fix1)');
+  assert.match(cockpit, /rowLeftOf\(\{ box: p\.box, screen: p\.box \+ penPush \}\)/, 'the pen\'s layout box plus the push of a transformed world (fix1)');
   assert.match(src('../ui/app.js'), /cockpit\?\.seatAccount\?\.\(\);/);
 });
 

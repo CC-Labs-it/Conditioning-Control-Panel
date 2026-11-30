@@ -40,7 +40,8 @@ test('with the row starting there, the late 375 px row still fits in one line, a
 test('a theme that moves the pen later is caught by a slow check, and the row box itself never takes the pen\'s taps', () => {
   const cockpit = src('../ui/cockpit.js');
   assert.match(cockpit, /win\.setInterval\(watchRow, 1000\);/);
-  assert.match(cockpit, /if \(right > penEdge \+ 0\.5 \|\| spill\) fitRow\(true\);/);
+  assert.match(cockpit, /if \(\(p && p\.push > penPush \+ 0\.5\) \|\| spill\) fitRow\(true\);/);
+  assert.match(cockpit, /const box = pen\.offsetLeft \+ pen\.offsetWidth, r = safe\(\(\) => pen\.getBoundingClientRect\(\)\);/, 'the push is measured on screen, #world\'s transform included');
   assert.match(COCKPIT_CSS, /html\[data-phone-cockpit\] body\.phone-cockpit #game-controls \{ pointer-events: none; \}/);
   assert.match(COCKPIT_CSS, /html\[data-phone-cockpit\] body\.phone-cockpit #game-controls > \* \{ pointer-events: auto; \}/);
 });
