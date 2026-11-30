@@ -42,7 +42,9 @@ export const TIP_TIMING = Object.freeze({
   wakeAtMs: 120000,    // Wake Up: about 2 minutes in, once three objects are out
   wakeObjects: 3,
   gestureAtMs: 60000,  // the phone gesture tips: never in the first minute, while the first tips talk
-  clutterObjects: 8,   // the clutter tip: this many cockpit objects out on the page at once (CLUTTER_AT)
+  /* The owner picked "about eight" (2026-11-30), but on the cockpit eight are never out unless the player pulls them out:
+     a small run reaches 6 by itself around minute 25 to 30 (trails/NOTES.md "The clutter tip"), so 6 is "the screen fills up". */
+  clutterObjects: 6,   // the clutter tip: this many cockpit objects out on the page at once (CLUTTER_AT)
   stripGapMs: 60000,   // two tips pointing at the bottom strip (STRIP_TIPS) never show within a minute of each other
 });
 export const CLUTTER_AT = TIP_TIMING.clutterObjects;

@@ -22,7 +22,7 @@ test('the words are the owner\'s, frozen, and the tip is a phone tip left out of
   assert.ok(PHONE_GESTURE_TIPS.includes('clutter') && !TIP_IDS.includes('clutter'));
   assert.deepEqual([...STRIP_TIPS], ['volume', 'clutter']);
   assert.ok(PHONE_TIP_TARGETS.clutter);
-  assert.equal(CLUTTER_AT, 8);
+  assert.equal(CLUTTER_AT, 6);
   const s = createTipSchedule(); s.replay(0);
   assert.ok(!s.queue.includes('clutter'));
   const data = new Map(), storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
@@ -30,11 +30,11 @@ test('the words are the owner\'s, frozen, and the tip is a phone tip left out of
   assert.deepEqual(readTipsSeen(storage), { volume: 1, clutter: 1 });
 });
 
-test('due on the phone cockpit after the first minute, once eight things are out, with a tab to point at', () => {
+test('due on the phone cockpit after the first minute, once the page is full (CLUTTER_AT things out), with a tab to point at', () => {
   const has = { clutter: true };
   assert.ok(triggered('clutter', base({ has, clutter: CLUTTER_AT, clock: MIN })));
   assert.ok(triggered('clutter', base({ has, clutter: CLUTTER_AT + 2, clock: 30 * MIN })), 'whenever it happens in the run');
-  assert.ok(!triggered('clutter', base({ has, clutter: CLUTTER_AT - 1, clock: 30 * MIN })), 'seven is not full');
+  assert.ok(!triggered('clutter', base({ has, clutter: CLUTTER_AT - 1, clock: 30 * MIN })), 'one fewer is not full');
   assert.ok(!triggered('clutter', base({ has, clutter: CLUTTER_AT, clock: MIN - 1 })), 'never in the first minute');
   assert.ok(!triggered('clutter', base({ has, clutter: CLUTTER_AT, clock: MIN, phone: false })), 'phone cockpit only');
   assert.ok(!triggered('clutter', base({ has: {}, clutter: CLUTTER_AT, clock: MIN })), 'no tab, no tip');
