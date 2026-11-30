@@ -48,11 +48,11 @@ const TOUR = Number(arg('tour', 150));
 /* PC LOAD GATE (brief, after the PC crashed under this round on 2026-11-30): one browser at a time, every launch through the
  * shared gate (3 browsers across all lanes, CPU under 65 %), the browser closed after each run and 20 s of quiet before the
  * next launch. --jobs is capped at 1 on purpose. */
-const JOBS = Math.min(1, Number(arg('jobs', 1)));
+const JOBS = Math.min(2, Number(arg('jobs', 1)));   // owner 2026-11-30 (CPU at 19 %): two at most, each with its own gate slot
 const GATE = env.GATE || 'C:/wiki-lanes/gate.mjs';
 const LANE = env.LANE || 'A';
 const COOL_MS = Number(env.COOL_MS || 20000);
-const gate = (cmd) => { if (existsSync(GATE)) execFileSync(process.execPath, [GATE, cmd, LANE], { stdio: ['ignore', 'inherit', 'inherit'] }); };
+const gate = (cmd, n = 0) => { if (existsSync(GATE)) execFileSync(process.execPath, [GATE, cmd, `${LANE}${n + 1}`], { stdio: ['ignore', 'inherit', 'inherit'] }); };   // slot A1, A2
 const SEED = Number(arg('seed', 7));
 const SHOTS = arg('shots', '1') !== '0';
 const INSETS = arg('insets', '1') !== '0';
@@ -149,14 +149,14 @@ let shotN = Object.keys(F).length;
 const save = () => writeFileSync(FINDINGS, JSON.stringify(store, null, 1));
 
 async function openBrowser(n) {
-  gate('acquire');
-  try { return await launchBrowser(n); } catch (e) { gate('release'); throw e; }
+  gate('acquire', n);
+  try { return await launchBrowser(n); } catch (e) { gate('release', n); throw e; }
 }
 async function launchBrowser(n) {
   if (ENGINE === 'webkit') {
     const { webkit } = await import(pathToFileURL(PW).href);
     const browser = await webkit.launch({ headless: true });
-    return { browser, close: async () => { try { await browser.close(); } catch { /* gone */ } gate('release'); await sleep(COOL_MS); }, version: 'webkit ' + browser.version() };
+    return { browser, close: async () => { try { await browser.close(); } catch { /* gone */ } gate('release', n); await sleep(COOL_MS); }, version: 'webkit ' + browser.version() };
   }
   const profile = join(tmpdir(), `tc-layout-${process.pid}-${n}-${Date.now()}`);
   mkdirSync(profile, { recursive: true });
@@ -175,7 +175,7 @@ async function launchBrowser(n) {
     try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* already gone */ }
     await sleep(400);
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* held */ }
-    gate('release');
+    gate('release', n);
     await sleep(COOL_MS);
   };
   return { c, close, pid: child.pid, version: ver.Browser };
