@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { layoutFor, tagHome, TAG, DRIFT_MS, DRIFT_REST_MS, DRIFT_GAP, DECK_TILT, DECK_TAGS, deckRect, deckParts, deckTagHome, deckTilt, openBand,
-  bigCardPlace, driftTarget, driftAt, driftMay, shopOrder, awayScale, awayNext } from '../ui/cockpit-rules.js';
+  bigCardPlace, driftTarget, driftAt, driftMay, shopOrder, awayScale, awayNext, emiHome } from '../ui/cockpit-rules.js';
 import { SHOP_TABS, shopTabFor, shopButtonState, SHOP_SHEET_CSS } from '../ui/phone-shell.js';
 import { tileWord, SHOP_GRID_CSS, SHOP_GRID_SOURCES } from '../ui/phone-shop.js';
 import { LANE_S_CSS } from '../ui/cockpit.js';
@@ -148,4 +148,14 @@ test('phone cockpit only: every new rule is scoped to it, and the desktop starts
   assert.match(ck, /const spot = deckParts\(lay\)\.center;   \/\/ lane S: the ads stand in the deck/, 'so are the ads');
   assert.match(ck, /mark\(el, 'data-ck-ban-off', i !== on \|\| deckBusy \? '' : null\);/, 'and they take turns with a small card');
   assert.match(src('../ui/unlocks/basics/side.js'), /rect\('#ck-ups'\) \|\| rect\('#ck-deck'\)/, 'a Mystery Box lands under the deck');
+});
+
+test('EMI rests beside the main button, never on it, and clear of the tags and the deck', () => {
+  for (const [W, H] of SIZES) {
+    const lay = layoutFor({ W, H }), at = emiHome(lay, 46), box = { ...at, w: 46, h: 46 };
+    assert.ok(clear(box, lay.rects.main), `${W}x${H}: off the main button zone`);
+    for (const i of [2, 3, 4]) assert.ok(clear(box, deckTagHome(i, lay)), `${W}x${H}: clear of tag home ${i}`);
+    assert.ok(box.x >= 0 && box.y + 46 <= lay.rects.strip.y, 'on the screen, above the strip');
+  }
+  assert.match(src('../ui/cockpit.js'), /const emiAt = \(\) => emiHome\(lay, EMI_PHONE_SIZE\);/);
 });

@@ -768,3 +768,10 @@ export function awayNext(away, drawnH, room, min = 0.5) {
   const next = Math.max(min, Math.floor(a * (room / drawnH) * 0.98 * 1000) / 1000);
   return next < a - 0.005 ? next : null;
 }
+/** EMI's home on the phone cockpit (lane S): the tag home the deck freed (the table's second, left of the main button),
+ *  centred on it, so neither she nor the buttons she wakes lie on the main button. size = her px. Pure. */
+export function emiHome(lay, size = 46) {
+  const t = lay.tags[1];
+  const below = lay.tags[2];   // the tag home under it: she stands clear of it on a short screen too
+  return { x: Math.round(t.x + (TAG - size) / 2), y: Math.round(Math.min(t.y + (TAG - size) / 2, below ? below.y - size - 4 : Infinity)) };
+}

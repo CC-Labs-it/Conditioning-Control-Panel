@@ -17,7 +17,7 @@ import { untilt, viewSize } from './perf.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
-import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext } from './cockpit-rules.js';   // lane S
+import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome } from './cockpit-rules.js';   // lane S
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -948,7 +948,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
 
   /** EMI stands small at the left foot of the main button zone, clear of the popup spot (guess, 2026-11-29). */
-  const emiAt = () => ({ x: lay.rects.main.x - 6, y: lay.rects.main.y + lay.rects.main.h - EMI_PHONE_SIZE + 2 });
+  /* lane S (2026-12-01, call 3): she stood on the main button zone's left foot and her Pet and Hat buttons lay over the
+     button (lane A: 207 sightings); her home is now the tag home the deck freed, left of the button and clear of it */
+  const emiAt = () => emiHome(lay, EMI_PHONE_SIZE);
   /** Heads Up or the mode changed: timed toys fold to tags or stand as whole props. */
   function applyPrefs() {
     if (opts.mode === 'manual') queue.clear();
