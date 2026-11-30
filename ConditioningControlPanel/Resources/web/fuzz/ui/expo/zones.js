@@ -6,10 +6,46 @@ import {createDoors,loadDoorHardware,streamingPriority} from './doors.js';
 import {batchArchiveHousings,fitArchiveBays,retireArchiveBays} from './archive-furniture.js';
 import {createRoomVisibility} from './room-visibility.js';
 import {createRoomDecoder} from './room-decoder.js';
+import {createTextureDecoder,capsOf} from './texture-decoder.js';
+import {levelBytes} from './basis-transcode.js';
 
 import {assetURL} from './asset-base.js';
+import {editionState} from '../edition.js';
 const url = name => assetURL('zones/' + name);
 const faces = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
+/* The web pack (dev/expo-light/build.mjs) names KTX2 maps where the desktop pack names WebP; a room may hold both. */
+const sharedMap = /^textures\/[a-f0-9]+\.(webp|ktx2)$/;
+const isKtx2 = name => /\.ktx2$/i.test(name);
+/* Phones hold at most this many rooms at once, the walker's own included: the web pack's memory table
+ * (handoff-1130/tc-phone-beta/expo/NOTES.md) is sized for the worst three. Desktop keeps no ceiling. */
+export const PHONE_ROOM_CEILING = 3;
+
+const GPU_FORMATS = {
+  ASTC_4x4: THREE.RGBA_ASTC_4x4_Format, BC7: THREE.RGBA_BPTC_Format, BC1: THREE.RGBA_S3TC_DXT1_Format, BC3: THREE.RGBA_S3TC_DXT5_Format,
+  ETC2_RGB: THREE.RGB_ETC2_Format, ETC2_RGBA: THREE.RGBA_ETC2_EAC_Format, RGBA32: THREE.RGBAFormat,
+};
+/** A transcoded KTX2 map (basis-transcode.js) as a Three texture with its own mip chain. */
+function compressedTexture(result) {
+  const texture = new THREE.CompressedTexture(result.levels, result.width, result.height, GPU_FORMATS[result.format], THREE.UnsignedByteType);
+  texture.generateMipmaps = false;
+  texture.minFilter = result.levels.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.flipY = false;
+  texture.userData.gpuBytes = levelBytes(result);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Which resident room to let go of so that a nearer one can load under the ceiling: the farthest that nothing holds,
+ *  and only when it is farther than the one waiting. rooms: [{ id, distance, held }]. Answers an id or null. */
+export function roomToRelease(rooms, current, wantedDistance) {
+  let pick = null, far = wantedDistance;
+  for (const room of rooms) {
+    if (room.id === current || room.held || !(room.distance > far)) continue;
+    pick = room.id; far = room.distance;
+  }
+  return pick;
+}
 
 export async function loadPlan(signal) {
   const [plan,archiveRoute]=await Promise.all([
@@ -48,6 +84,9 @@ function disposeGroup(group) {
 export function createZones({ scene, renderer, walker, exhibits, plan, lite, report, ctx={},camera,compileRoom,play }) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const geometryDecoder=createRoomDecoder(MeshoptDecoder);
+  let textureDecoder=null;
+  const ktx2=()=>textureDecoder||=createTextureDecoder({caps:capsOf(renderer.extensions)});
+  const ceiling=lite&&editionState().platform!=='desktop'?PHONE_ROOM_CEILING:Infinity;   // the CCP app keeps its own streaming
   const known = new Map(plan.zones.map(z => [z.id, z]));
   const resident = new Map(), pending = new Map(), retries = new Map();
   const photoSources = new Map();
@@ -82,11 +121,17 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
     const response=await request(name,signal);
     return createImageBitmap(await response.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
   }
+  async function blocks(name,signal){
+    const response=await request(name,signal);
+    const result=await ktx2().decode(await response.arrayBuffer());
+    if(signal.aborted)throw new DOMException('Visit ended','AbortError');
+    return compressedTexture(result);
+  }
   function zoneLoader(zone,signal) {
     const manager=new THREE.LoadingManager();
     // The exporter gives each shared PBR image its immutable content hash. Reuse its decoded pixels
     // and GPU Source across GLBs, while the glTF loader still owns UV channels and sampler settings.
-    manager.addHandler(/^textures\/[a-f0-9]+\.webp$/,{
+    manager.addHandler(sharedMap,{
       load(uri,done,_progress,fail) {
         if(signal.aborted){fail(new DOMException('Visit ended','AbortError'));return;}
         let entry=photoSources.get(uri);
@@ -94,15 +139,17 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
           const relative=uri.slice(url('').length);
           entry={references:0,source:null,controller:new AbortController()};
           const item=entry;
-          item.promise=pixels(relative,item.controller.signal).then(bitmap=>{
-            if(item.controller.signal.aborted){bitmap.close();throw new DOMException('Visit ended','AbortError');}
-            item.source=new THREE.Source(bitmap);
-          });
+          item.promise=isKtx2(relative)
+            ? blocks(relative,item.controller.signal).then(base=>{item.base=base;item.source=base.source;item.bytes=base.userData.gpuBytes;})
+            : pixels(relative,item.controller.signal).then(bitmap=>{
+              if(item.controller.signal.aborted){bitmap.close();throw new DOMException('Visit ended','AbortError');}
+              item.source=new THREE.Source(bitmap);item.bytes=Math.round(bitmap.width*bitmap.height*4*4/3);
+            });
           photoSources.set(uri,item);
         } else sharedHits++;
         if(!zone.sources.has(uri)){entry.references++;zone.sources.set(uri,entry);}
         entry.promise.then(()=>{
-          const texture=new THREE.Texture();
+          const texture=entry.base?entry.base.clone():new THREE.Texture();
           texture.source=entry.source;texture.userData.expoSharedSource=true;texture.needsUpdate=true;done(texture);
         }).catch(error=>{zone.materialError ||= error;fail(error);});
       }
@@ -159,11 +206,15 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
       hardware,
       view().then(group => { zone.view = group; }),
       bytes(def.collision||roomAsset(def,'-collision.glb')).then(parse).then(group=>{zone.collider=group;}),
-      image(roomAsset(def,'-light.webp')).then(img => {
-        const light = zone.light = new THREE.Texture(img);
-        light.channel = 1; light.flipY = false; light.colorSpace = THREE.SRGBColorSpace;
-        light.generateMipmaps = true; light.minFilter = THREE.LinearMipmapLinearFilter; light.needsUpdate = true;
-      }),
+      (isKtx2(roomAsset(def,'-light.webp'))
+        ? blocks(roomAsset(def,'-light.webp'),signal).then(light => {
+          zone.light = light; light.channel = 1; light.colorSpace = THREE.SRGBColorSpace;
+        })
+        : image(roomAsset(def,'-light.webp')).then(img => {
+          const light = zone.light = new THREE.Texture(img);
+          light.channel = 1; light.flipY = false; light.colorSpace = THREE.SRGBColorSpace;
+          light.generateMipmaps = true; light.minFilter = THREE.LinearMipmapLinearFilter; light.needsUpdate = true;
+        })),
       ...faces.map((face, i) => image(roomAsset(def,'-probe-'+face+'.webp')).then(img => {
         (zone.faces ||= [])[i] = img;
       })),
@@ -291,6 +342,12 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
     if(next)for(const job of pending.values()){
       if(job.speculative&&job.outsideSince&&now-job.outsideSince>1200)job.controller.abort();
     }
+    if (next && resident.size+pending.size>=ceiling) {
+      // Phones: a nearer room may take the place of the farthest one nothing holds; otherwise it waits.
+      const rooms=[...resident.keys()].map(id=>({id,distance:streamingPriority(walker.zone,id,walker.feet,lite,direction).distance,held:doors.holds(id)}));
+      const release=pending.size?null:roomToRelease(rooms,walker.zone,score);
+      if (release) unload(release); else next=null;
+    }
     if (next && (!pending.size||score<3.1&&pending.size<2)) ensure(next.id,true).catch(error => {
       if (disposed || error.name === 'AbortError') return;
       retries.set(next.id, performance.now() + 6000);
@@ -299,9 +356,10 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
   }
   return { ensure, stream, resident, visibility, doors:doors.debug,doorOpening:doors.opening,registerDoorLeaf:doors.registerLeaf,
     textureStats:()=>({residentSources:photoSources.size,sharedHits,fullDetailMaps:[...photoSources.values()].filter(e=>e.source).length,pendingDetailMaps:0,
-      decodedBytes:[...photoSources.values()].reduce((n,e)=>n+(e.source?e.source.data.width*e.source.data.height*4:0),0)}),
+      decodedBytes:[...photoSources.values()].reduce((n,e)=>n+(e.source?e.bytes||0:0),0),
+      lightBytes:[...resident.values()].reduce((n,z)=>n+(z.light?.userData?.gpuBytes||(z.light?.image?Math.round(z.light.image.width*z.light.image.height*4*4/3):0)),0)}),
     dispose() {
-    clearEntrance();doorController.abort();geometryDecoder.dispose();
+    clearEntrance();doorController.abort();geometryDecoder.dispose();textureDecoder?.dispose();
     disposed = true;
     for (const { controller } of pending.values()) controller.abort();
     for (const id of resident.keys()) unload(id);
