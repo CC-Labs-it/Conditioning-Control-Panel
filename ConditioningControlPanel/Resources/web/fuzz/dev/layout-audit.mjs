@@ -391,9 +391,39 @@ buildReport();
 /* ---------------------------------------------------------------- the report ---------------------------------------- */
 function buildReport() {
   const st = JSON.parse(readFileSync(join(OUT, 'findings.json'), 'utf8'));
-  const all = Object.values(st.findings);
+  let all = Object.values(st.findings);
+  /* Things that move by design (the bouncing words, a word to catch: rule moving-target) are judged once each, as what they
+   * drift over: every overlap or cover they take part in folds into one drift-over finding per mover, and their own edge,
+   * notch and cover findings are dropped (they leave by themselves). */
+  const movers = new Set(all.filter((f) => f.rule === 'moving-target').map((f) => f.sig));
+  const strayRe = /\[fzOwner=stray\]/;
+  const moverOf = (sg) => { if (!sg) return null; if (strayRe.test(sg)) return sg.slice(0, sg.search(strayRe) + '[fzOwner=stray]'.length); for (const m of movers) if (sg === m || sg.startsWith(m + ' > ')) return m; return null; };
+  const drift = new Map();
+  const keep = [];
+  for (const f of all) {
+    const self = moverOf(f.sig), other = moverOf(f.pair || f.first?.other?.sig);
+    if (self && /^(safe-area|offscreen|covered|covered-part)$/.test(f.rule)) continue;
+    if (/^(overlap|covered|covered-part)$/.test(f.rule) && (self || other)) {
+      const m = self || other, victim = self ? (f.pair || f.first?.other?.sig) : f.sig;
+      let d = drift.get(m);
+      if (!d) drift.set(m, d = { key: 'drift-over | ' + m, rule: 'drift-over', sig: m, pair: null, moment: 'play', n: 0, runs: [], sizes: [], editions: [], profiles: [], routes: [], minutes: [], labels: [], victims: {}, first: null, shot: null });
+      d.n += f.n; for (const k of ['runs', 'sizes', 'editions', 'profiles', 'routes']) for (const v of f[k]) if (!d[k].includes(v)) d[k].push(v);
+      const vn = (victim || '?').split(' > ').pop(); d.victims[vn] = (d.victims[vn] || 0) + f.n;
+      if (!d.shot && f.shot) { d.shot = f.shot; d.first = { ...f.first }; }
+      continue;
+    }
+    keep.push(f);
+  }
+  for (const d of drift.values()) {
+    const v = Object.entries(d.victims).sort((x, y) => y[1] - x[1]);
+    d.labels = v.slice(0, 6).map(([k]) => k);
+    d.detail = `drifts over ${v.length} control${v.length > 1 ? 's' : ''}: ${v.slice(0, 5).map(([k, c]) => `${k} (${c}x)`).join(', ')}`;
+    if (d.first) d.first.detail = d.detail; else d.first = { detail: d.detail };
+    keep.push(d);
+  }
+  all = keep;
   const runs = st.runs.length || 1;
-  const WEIGHT = { 'overscroll': 9, 'panel-offscreen': 7, 'no-label': 3, 'moving-target': 2, 'card-stuck': 10, 'covered': 8, 'tab-dead': 8, 'sheet-stuck': 8, 'moves': 7, 'card-stack': 6, 'offscreen': 6, 'safe-area': 5, 'covered-part': 4, 'text-clip': 4, 'overlap': 3, 'small-target': 2, 'text-spill': 2, 'text-ellipsis': 1 };
+  const WEIGHT = { 'drift-over': 3, 'overscroll': 9, 'panel-offscreen': 7, 'no-label': 3, 'moving-target': 2, 'card-stuck': 10, 'covered': 8, 'tab-dead': 8, 'sheet-stuck': 8, 'moves': 7, 'card-stack': 6, 'offscreen': 6, 'safe-area': 5, 'covered-part': 4, 'text-clip': 4, 'overlap': 3, 'small-target': 2, 'text-spill': 2, 'text-ellipsis': 1 };
   /* the research lane (C/RESEARCH.md): taps near the edges and corners land less accurately than in the middle, so a
    * small or crowded target there weighs more */
   const EDGE = { corner: 2, edge: 1.5 };
