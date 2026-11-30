@@ -186,7 +186,9 @@ function start(init) {
   engine = createEngine({
     run, life, ui, audio, registry: REGISTRY, save: persist,
     host: { send: bridge.send, isHosted: bridge.isHosted, on: bridge.on },
-    env: { journey: JOURNEY_PREVIEW, featuredShop: [...EMI_UPGRADES.slice(1), ...(feedPreview ? ['d_autoscroll'] : []), ...(trailPreview ? ['starburst', 'word_comet'] : [])], caps: init.caps || {}, identity: typeof init.identity?.displayName === 'string' && init.identity.displayName.trim() ? { displayName: init.identity.displayName.trim().slice(0, 40) } : null, mod: init.mod || 'default', hosted: bridge.isHosted, pictureSource: pictureDoor || 'none' },
+    /* lofi_radio (owner 2026-11-30, phone beta): the radio always reaches the shelf in the first minutes, whatever path.
+     * Without it the plain shop lists open rows in data order and on the Watch path the eye rows filled every tile. */
+    env: { journey: JOURNEY_PREVIEW, featuredShop: ['lofi_radio', ...EMI_UPGRADES.slice(1), ...(feedPreview ? ['d_autoscroll'] : []), ...(trailPreview ? ['starburst', 'word_comet'] : [])], caps: init.caps || {}, identity: typeof init.identity?.displayName === 'string' && init.identity.displayName.trim() ? { displayName: init.identity.displayName.trim().slice(0, 40) } : null, mod: init.mod || 'default', hosted: bridge.isHosted, pictureSource: pictureDoor || 'none' },
   });
   engine.env.claimLifetime = claimLifetime;
   engine.subscribe('wave-equipped', persist);

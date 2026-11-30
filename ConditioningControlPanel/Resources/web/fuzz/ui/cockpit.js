@@ -209,7 +209,7 @@ html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pa
 html[data-phone-cockpit][data-safari-pinch=always], html[data-phone-cockpit][data-safari-pinch=always] body,
 html[data-phone-cockpit][data-safari-pinch=pause]:has(#pause:not([hidden])), html[data-phone-cockpit][data-safari-pinch=pause]:has(#pause:not([hidden])) body { touch-action: manipulation; }
 html[data-ck-open][data-ck-card-big] [data-pile-on] { visibility: hidden !important; }   /* round four: a pinched-open toy over a big pile card */   /* round four: no page pinch zoom on the phone */
-#ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b0924b3, #0b092480 70%); }
+#ck-scrim { position: fixed; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0b092426, #0b092466 75%); }   /* owner 2026-11-30: the spiral read as barely there under the old 70% centre; light middle, darker rim behind the tags */
 #ck-scrim[hidden] { display: none; }
 body.phone-cockpit.ck-busy .ck-tag { box-shadow: 0 0 0 1.5px #4d4688, 0 0 0 3px #000a, 0 3px 6px #000c; }
 body.phone-cockpit.ck-busy #counter { text-shadow: 0 0 3px #000, 0 2px 4px #000; }
