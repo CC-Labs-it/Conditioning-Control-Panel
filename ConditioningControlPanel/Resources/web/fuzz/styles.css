@@ -760,3 +760,4 @@ body.gentle .lp-walk { animation: none; }
 /* The iPhone home screen tip (ui/phone.js): once, over the dock strip, gone on a tap. */
 #home-tip { position: fixed; left: 50%; bottom: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + 12px); z-index: 90; transform: translateX(-50%); max-width: calc(100vw - 24px); min-height: 44px; padding: 6px 14px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); box-shadow: 2px 3px 0 #0003; font: 15px/1.3 var(--font); touch-action: manipulation; animation: home-tip-in .3s ease-out; }
 @keyframes home-tip-in { from { opacity: 0; } }
+body:has(.expo-root, .expo-ticket, .expo-worm) #home-tip { visibility: hidden; pointer-events: none; }  /* lane FULL 2026-11-30: it covered the Expo HUD; it comes back when the Expo closes */

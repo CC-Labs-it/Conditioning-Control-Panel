@@ -81,6 +81,26 @@ test('during an ending show and on the Llama wormhole card the Tidy button leave
   assert.ok(COCKPIT_CSS.includes('body[data-tc-ending] #ck-tidy, body:has(.expo-worm) #ck-tidy { display: none; }'));
 });
 
+test('rows-and-text surfaces open on a darker glass; the toys and minis keep the faint one', async () => {
+  const { DENSE_GLASS, DENSE_GLASS_BG, denseGlassCss } = await import('../ui/cockpit-rules.js');
+  assert.deepEqual([...DENSE_GLASS], ['toy_box', 'inbox', 'fakechat', 'screen']);
+  for (const id of ['mini_slots', 'wheel', 'dispenser', 'mini_deep', 'mini_breakout', 'mini_race', 'boxes']) assert.ok(!DENSE_GLASS.includes(id), id + ' keeps the faint glass');
+  assert.ok(COCKPIT_CSS.includes(denseGlassCss()), 'the one rule is in the cockpit CSS');
+  assert.ok(denseGlassCss().includes('.dk[data-fz-owner="toy_box"] > .ck-glass'));
+  assert.match(DENSE_GLASS_BG, /^#140f32[0-9a-f]{2}$/);
+  assert.ok(parseInt(DENSE_GLASS_BG.slice(-2), 16) > 0x59, 'denser than the faint glass (#140f3259)');
+});
+
+test('the approved phone notice is frozen word for word', async () => {
+  const { PHONE_NOTICE } = await import('../ui/phone-shell.js');
+  assert.deepEqual({ ...PHONE_NOTICE }, { title: 'Phone edition', body: 'The same game, rearranged for one thumb, so a few things take turns instead of piling up.', button: 'Fine' });
+  assert.match(src('../ui/phone-shell.js'), /approved by the owner 2026-11-30 and\s+\*\s+frozen/);
+});
+
+test('the home-screen tip waits while the Expo, its ticket or the wormhole card is up', () => {
+  assert.ok(src('../styles.css').includes('body:has(.expo-root, .expo-ticket, .expo-worm) #home-tip { visibility: hidden; pointer-events: none; }'));
+});
+
 test('a Museum exhibit asks only for art that ships; the rest keep their drawn card', async () => {
   const { DOCUMENTARY_ART_FILES, hasDocumentaryArt, STORY_ART_SLOTS } = await import('../ui/documentary/model.js');
   const { readdirSync } = await import('node:fs');

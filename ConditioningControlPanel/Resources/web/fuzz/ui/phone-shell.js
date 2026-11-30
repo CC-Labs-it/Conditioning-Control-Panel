@@ -28,8 +28,8 @@ export const TABS = Object.freeze([
   Object.freeze({ id: 'sound', label: 'Sound', icon: 'lofi_radio' }),
 ]);
 
-/** The one-time notice, the first time the shell starts on a device. DRAFT wording (2026-11-29), not approved yet:
- *  change it here and only here. */
+/** The one-time notice, the first time the shell starts on a device. Wording approved by the owner 2026-11-30 and
+ *  frozen: never change it without his word. It lives here and only here. */
 export const PHONE_NOTICE = Object.freeze({
   title: 'Phone edition',
   body: 'The same game, rearranged for one thumb, so a few things take turns instead of piling up.',
