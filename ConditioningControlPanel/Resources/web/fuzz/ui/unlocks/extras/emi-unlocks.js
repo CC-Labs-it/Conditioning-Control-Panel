@@ -202,7 +202,7 @@ export const EMI_UNLOCKS = {
         const m = { el, x: 40 + i * 90, y: 0, tx: 0, ty: 0, state: 'walk', wait: 0, dir: i % 2 ? -1 : 1 };
         return m;
       });
-      const floorY = () => ctx.parts.buttonWrap.getBoundingClientRect().bottom + 22 - size;
+      const floorY = () => frameRect(ctx.parts.buttonWrap).bottom + 22 - size;   // the frame's one geometry answer (hectic-run round)
       for (const m of minis) { m.y = floorY(); m.x = Math.min(ctx.bounds().w - size, m.x); }
       let turn = 0;
       ctx.every(3400, () => {

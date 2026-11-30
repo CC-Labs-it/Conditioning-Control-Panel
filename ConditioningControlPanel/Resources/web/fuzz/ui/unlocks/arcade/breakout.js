@@ -7,6 +7,7 @@ import { bubbleInk } from './canvas-lettering.js';
 const CLEAR_PAY = 2;
 import { breakoutAudio, createBrickPhoto, drawDrop, drawSpecialBrick } from './breakout-core/presentation.js';
 import { phoneStateOf, phoneTag, watchPhoneState, phoneFit, growRequest, phoneToyCss } from '../phone-toy.js';  // phone cockpit
+import { frameRect, viewSize } from '../../perf.js';
 
 /* Phone cockpit (handoff-1129/tc-phone-cockpit): a skill toy. At rest it is the whole cabinet, autoplaying, with a Play chip on
  * the board; a tap asks the dock to grow it, and grown the player has the paddle (Take control) at the full game. */
@@ -181,11 +182,13 @@ export function mountBreakout(ctx) {
   }
   function leaveWindow() { hovered = false; audio.audible(false); }
   doc.defaultView.addEventListener('blur', leaveWindow);
-  function measure() {
-    const r=canvas.getBoundingClientRect();
+  /* fresh: an event (the observer, a dock move, pause) reads the box now; the 400 ms timer reads it through frameRect, the
+   * frame's one geometry answer, and the viewport from viewSize() (hectic-run round, 2026-11-30). */
+  function measure(fresh = true) {
+    const r=fresh ? canvas.getBoundingClientRect() : frameRect(canvas), view=viewSize();
     // A cabinet taken by Override keeps its layout box while the visible game is gone.
     visible = r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 &&
-      r.left < doc.defaultView.innerWidth && r.top < doc.defaultView.innerHeight &&
+      r.left < view.w && r.top < view.h &&
       doc.defaultView.getComputedStyle(canvas).visibility === 'visible';
     syncAudio();
     if (!onScreen() && pictures.effects.active) pictures.effects.clear();
@@ -196,7 +199,7 @@ export function mountBreakout(ctx) {
   ctx.on('ending',()=>{ending=true;measure();});
   ctx.on('pause',measure); ctx.on('suspend',measure); ctx.on('resume',measure);
   ctx.on('pictures',draw);
-  ctx.every(400, () => { measure(); controls(); });
+  ctx.every(400, () => { measure(false); controls(); });
   ctx.every(1000, save);
   ctx.on('pause', save); ctx.on('suspend', save);
   ctx.frame((dt) => {

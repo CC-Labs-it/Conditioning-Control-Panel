@@ -349,6 +349,14 @@ function drawPlayer(ctx, { show, hue }) {
   ctx.el('div', '', null, stage).className = 'pc-tint';
   const cv = ctx.el('canvas', '', null, stage);
   const g = cv.getContext?.('2d');
+  /* Hectic-run round (2026-11-30): the sizes tick() draws with come from a ResizeObserver, and from a fresh look after the
+   * tape's text changes (label() observes the tape again, which reports it once), so a frame reads no layout. Without a
+   * ResizeObserver tick() reads them itself, as before. */
+  const box = { w: 0, h: 0, half: 0, room: 0 };
+  const measureBox = () => { box.w = cv.clientWidth; box.h = cv.clientHeight; box.half = tape.scrollWidth / 2; box.room = display.clientWidth; };
+  const RO = cv.ownerDocument?.defaultView?.ResizeObserver;
+  const ro = typeof RO === 'function' ? new RO(measureBox) : null;
+  if (ro) { ro.observe(cv); ro.observe(display); ro.observe(tape); ctx.cleanup?.(() => ro.disconnect()); }
 
   let name = show, title = '', onAir = false, level = 0, tapeX = 0, lastNow = 0, capWord = null, onCatch = null;
   const lit = [0, 0];
@@ -361,6 +369,7 @@ function drawPlayer(ctx, { show, hue }) {
       if (capWord) capLabel(span);
     }
     tapeX = 0;
+    if (ro) { ro.unobserve(tape); ro.observe(tape); }   // new text: the tape is measured again after the next layout
   }
   /* The player's word on the tape (Everywhere): a small paper chip, a button when it can be caught. */
   function capLabel(span) {
@@ -401,15 +410,16 @@ function drawPlayer(ctx, { show, hue }) {
 
   function tick(now, src, want, waves) {
     if (!g || host.dock?.visible === false) return;
-    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!ro) measureBox();
+    const w = box.w, h = box.h;
     if (!w || !h) return;
     const dt = Math.min(.1, (now - (lastNow || now)) / 1000);
     lastNow = now;
     const still = !!(ctx.gentle || ctx.reduced);
     card.classList.toggle('pc-still', still);
     if (!still) {
-      const half = tape.scrollWidth / 2;
-      if (half > display.clientWidth) { tapeX = (tapeX + dt * 24) % half; tape.style.transform = `translateX(${-tapeX}px)`; }
+      const half = box.half;
+      if (half > box.room) { tapeX = (tapeX + dt * 24) % half; tape.style.transform = `translateX(${-tapeX}px)`; }
       else tape.style.transform = '';
     }
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);

@@ -125,16 +125,25 @@ export function faceFit(natW, natH, k) {
  * deck card, a reset), and every copy re-clones on the next frame it sees a new count. The pendulum's per-frame swing is
  * left out of the count and mirrored instead, as are EMI's blink and mood picture. */
 const faceWatch = new WeakMap();
+/* Hectic-run round (2026-11-30): `all` counts every change at all, the mirrored ones too (the swing, EMI's blink picture and
+ * expression), so a copy whose live face did not change since its last look skips the look. Only class and style changes
+ * outside the swing count in `v`, as before: a blink or a new expression is mirrored, never re-cloned. */
+const MIRRORED_ATTRS = new Set(['src', 'data-expression']);
 function watchFace(live) {
   let w = faceWatch.get(live);
   if (w) return w;
-  w = {v:0};
+  w = {v:0, all:0, live:false, flush() {}};
   const Obs = live.ownerDocument.defaultView?.MutationObserver;
-  if (Obs) new Obs((records) => {
-    const moved = (r) => r.type === 'attributes' ? !r.target.closest?.('.tc-pend')
+  if (Obs) {
+    const moved = (r) => r.type === 'attributes' ? !MIRRORED_ATTRS.has(r.attributeName) && !r.target.closest?.('.tc-pend')
       : r.type !== 'childList' || ![...r.addedNodes, ...r.removedNodes].every((n) => n.classList?.contains('tc-emi-heart'));
-    if (records.some(moved)) w.v += 1;
-  }).observe(live, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style']});
+    const take = (records) => { w.all += 1; if (records.some(moved)) w.v += 1; };
+    const obs = new Obs(take);
+    obs.observe(live, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style','src','data-expression']});
+    /* A change made earlier in this same frame has not been delivered yet: take it now, so a copy is never a frame behind. */
+    w.flush = () => { const r = obs.takeRecords?.(); if (r?.length) take(r); };
+    w.live = true;   // without an observer nothing is counted, so a copy looks every frame as it always did
+  }
   faceWatch.set(live, w);
   return w;
 }
@@ -148,12 +157,16 @@ function mirrorPairs(live, copy) {
   return pairs;
 }
 const RECLONE_MS = 150;
+/** A face copy whose art has no size yet (a picture still loading) measures again this often, never every frame. */
+const MEASURE_RETRY_MS = 250;
 
 // Apply only on a preference, size or skin change. Wall hits use the same painted bounds.
 export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption = '', shrink = null} = {}) {
-  let kind, mood, skin, width, height, k0, measured = false;
+  let kind, mood, skin, width, height, k0, measured = false, measureAt = -Infinity;
   let textLayout = bounceTextLayout(word || caption || 'T&C');
-  let live = null, watch = null, seen = 0, clonedAt = -1e9, pairs = [];
+  let live = null, watch = null, seen = 0, clonedAt = -1e9, pairs = [], allSeen = -1, stillSeen = null;
+  /** The face changed: measure it once, at once. */
+  const remeasure = () => { measured = false; measureAt = -Infinity; };
   const size = {w:0,h:0};
   const button = ctx.button.el;
   function follow() {
@@ -162,24 +175,32 @@ export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption 
     seen = watch?.v ?? 0;
     clonedAt = ctx.state.clock;
     pairs = live && node.firstElementChild ? mirrorPairs(live, node.firstElementChild) : [];
+    allSeen = -1;   // a fresh clone gets its first full look
   }
   /** Follow the live face: re-clone on a content change (at most every RECLONE_MS), mirror the swing and EMI's face. */
   function mirror() {
-    const current = button.dataset.artFace === skin ? button.querySelector(':scope > .fz-face') : null;
+    const still = !!(ctx.gentle || ctx.reduced);
+    watch?.flush();
+    /* The same face is still on the button and nothing in it changed since the last full look: nothing to do. A re-clone
+     * that waits out RECLONE_MS (v ahead of seen) and the look after a flinch (allSeen reset) go the whole way. */
+    const kept = !!live && live.parentNode === button && button.dataset.artFace === skin;   // a new face replaces the old one
+    if (kept && watch?.live && watch.v === seen && watch.all === allSeen && still === stillSeen && !node.dataset.flinch) return;
+    const current = kept ? live : button.dataset.artFace === skin ? button.querySelector(':scope > .fz-face') : null;
     if (current !== live || (watch && watch.v !== seen && ctx.state.clock - clonedAt >= RECLONE_MS)) {
       renderBounce(node,kind,mood,word,caption,button,skin);
-      measured = false;
+      remeasure();
       follow();
       return;
     }
-    if (node.dataset.flinch) return;
-    const still = ctx.gentle || ctx.reduced;
+    if (node.dataset.flinch) { allSeen = -1; return; }
+    const all = watch?.all ?? -1;
     for (const [a, b, what] of pairs) {
       if (still && what !== 'src') continue;
       if (what === 'rot') { if (b.style.transform !== a.style.transform) b.style.transform = a.style.transform; }
       else if (what === 'src') { const s = a.getAttribute('src'); if (s && b.getAttribute('src') !== s) b.setAttribute('src', s); }
       else if (a.dataset.expression) b.paint?.(a.dataset.expression);
     }
+    allSeen = all; stillSeen = still;
   }
   function sync() {
     const prefs = ctx.state.store.bubble;
@@ -188,20 +209,26 @@ export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption 
     const pose = next === 'emi' ? emiPose(prefs,index) : '';
     const face = next === 'face' ? worn : '';
     if (kind !== next || mood !== pose || skin !== face) {
-      kind = next; mood = pose; skin = face; measured = false;
+      kind = next; mood = pose; skin = face; remeasure();
       renderBounce(node,kind,pose,word,caption,button,face);
       if (kind === 'face') follow(); else { live = watch = null; pairs = []; }
     } else if (kind === 'face') mirror();
     const base = word ? Math.max(20,Math.min(46,ctx.bounds().w * .05))*scale : 1;
     // shrink(): the phone cockpit draws the little copies smaller (ui/unlocks/basics.js PHONE_COPY_SIZE); 1 everywhere else
     const k = word ? 1 : copyScale(prefs) * (typeof shrink === 'function' ? shrink() || 1 : 1);
-    if (k !== k0) { k0 = k; measured = false; }
+    if (k !== k0) { k0 = k; remeasure(); }
     let w, h, fontSize = word ? base : 16 * k;
     if (kind === 'face') {
       if (measured) return size;
-      const art = node.firstElementChild;
-      const fit = faceFit(art?.offsetWidth, art?.offsetHeight, k);
-      if (art && fit.z) { art.style.transform = 'scale('+fit.z+')'; measured = true; }
+      /* Hectic-run round: one layout read when the face changed, then a retry four times a second while the art has no
+       * size yet (until then the copy keeps the size an unmeasured face gets). It used to read on every step. */
+      const art = node.firstElementChild, clock = ctx.state.clock;
+      let fit;
+      if (clock >= measureAt) {
+        fit = faceFit(art?.offsetWidth, art?.offsetHeight, k);
+        if (art && fit.z) { art.style.transform = 'scale('+fit.z+')'; measured = true; }
+        else measureAt = clock + MEASURE_RETRY_MS;
+      } else fit = faceFit(0, 0, k);
       w = fit.w; h = fit.h;
     }
     else if (kind === 'dvd') {

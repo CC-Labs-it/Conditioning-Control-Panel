@@ -17,7 +17,7 @@ import { setIconSet } from '../../icons.js';
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one ad strip drawn
 import { mediaSlot, themeLists, themeNiche } from '../../screens.js';
 import { createTunnelGL, cssRgb, mixRgb } from './warp-tunnel.js';
-import { HEAT, canvasDpr } from '../../perf.js';
+import { HEAT, canvasDpr, fixOn } from '../../perf.js';
 import { BURST_HOLD_MS, burstTiers, createTapWindow } from '../../../sim/tap-rate.js';
 import { dueThisRun, meterMult, METER_CELLS } from '../../../sim/stickers.js';
 import { STICKER_BY_ID } from '../../../data/content/stickers.js';
@@ -365,7 +365,10 @@ export default {
        * so the backdrop turns with the page and still covers every corner of the viewport at the full lean (2.2 degrees needs
        * about 2% of the width; 10vmax is a wide margin). Layers keep their own clipping, so nothing inside them spills out. */
       ctx.css('#world{overflow:visible;background:inherit}');
-      ctx.el('div', 'position:absolute;inset:-10vmax;z-index:-1;pointer-events:none;background:inherit;', null, ctx.world);
+      /* Hectic-run round (lever layerFit): the box stays at -10vmax, so the copied gradients sit exactly where they did, but
+       * only 3vmax past the world edge is painted. At 2.2 degrees the screen's corners reach at most 1.92vmax past it
+       * (long side / 2 x sin 2.2), so nothing that can show is cut, and the world's layer shrinks by the rest. */
+      ctx.el('div', `position:absolute;inset:-10vmax;z-index:-1;pointer-events:none;background:inherit;${fixOn('layerFit') ? 'clip-path:inset(7vmax);' : ''}`, null, ctx.world);
       /* The theme backdrops (spirals, washes, galleries) live in the back and wash layers, which end at the viewport edge, so
        * the lean still showed a bare wedge at the top (owner 2026-11-10). Those two layers grow from their centre by exactly
        * what a 2.2 degree turn needs on this screen shape (cos + long/short * sin), a little over. Their children keep their
