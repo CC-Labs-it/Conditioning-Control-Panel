@@ -9,17 +9,18 @@
 // (Shop, Toys, Pictures, Sound) and checks the sheet. Findings are deduplicated by rule + element + moment (open card or
 // sheet); the first sighting of each gets one picture with the boxes outlined.
 //
-//   node dev/layout-audit.mjs                       full sweep (5 sizes x 2 editions x routes x 2 styles), JOBS browsers
+//   node dev/layout-audit.mjs                       full sweep (5 sizes x 2 editions x routes x 2 styles), one browser at a time
 //   node dev/layout-audit.mjs --sizes 390x844 --editions full --routes 0 --profiles person --maxmin 20
 //   node dev/layout-audit.mjs --report              rebuild REPORT data, reel.html and reel-index.json from findings.json
 //
 // Flags: --sizes "360x780,375x667,390x844,412x915,430x932"  --editions small,full  --routes 0,3,5 (index into measure.mjs's
 //   route spread, or literal "eyes,sweet,slides,sell,trance")  --profiles person,lazy  --maxmin 70  --every 5 (game s between
-//   checks)  --tour 150 (game s between bottom-bar tours, 0 = never)  --jobs 4  --seed 7  --out <folder>  --shots 1
+//   checks)  --tour 150 (game s between bottom-bar tours, 0 = never)  --jobs 1 (the cap, PC LOAD GATE)  --dpr 1.5 (2 at most)  --seed 7  --out <folder>  --shots 1
 //   --insets 1 (emulate the notch / home bar on the sizes that have one)
 // Env: BROWSER (Chrome or Edge), PICS_KIT (the private picture kit; real Scrolller pictures are part of every capture),
 //   FALLBACK (a second web root, as dev/hectic-perf.mjs).
-// One headless Chromium per job, muted, on a temp profile outside the repo, killed by its own PID only.
+// ENGINE=webkit: Playwright WebKit (PW = its playwright-core), every page muted by WK_MUTE. GATE, LANE, COOL_MS: the PC load gate.
+// One headless Chromium per run, muted, on a temp profile outside the repo, killed by its own PID only.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -44,13 +45,20 @@ const TAPS = { person: 4, lazy: 2 };
 const MAX_MIN = Number(arg('maxmin', 70));
 const EVERY = Number(arg('every', 5));
 const TOUR = Number(arg('tour', 150));
-const JOBS = Number(arg('jobs', 4));
+/* PC LOAD GATE (brief, after the PC crashed under this round on 2026-11-30): one browser at a time, every launch through the
+ * shared gate (3 browsers across all lanes, CPU under 65 %), the browser closed after each run and 20 s of quiet before the
+ * next launch. --jobs is capped at 1 on purpose. */
+const JOBS = Math.min(1, Number(arg('jobs', 1)));
+const GATE = env.GATE || 'C:/wiki-lanes/gate.mjs';
+const LANE = env.LANE || 'A';
+const COOL_MS = Number(env.COOL_MS || 20000);
+const gate = (cmd) => { if (existsSync(GATE)) execFileSync(process.execPath, [GATE, cmd, LANE], { stdio: ['ignore', 'inherit', 'inherit'] }); };
 const SEED = Number(arg('seed', 7));
 const SHOTS = arg('shots', '1') !== '0';
 const INSETS = arg('insets', '1') !== '0';
 /* Layout is in CSS px whatever the density; only canvases read it (ui/perf.js canvasDpr). 1.5 keeps the pictures sharp enough to read
  * and costs a quarter of the raster of an iPhone 3x. --dpr 3 for the real density. */
-const DPR = Number(arg('dpr', 1.5));
+const DPR = Math.min(2, Number(arg('dpr', 1.5)));   // PC LOAD GATE (brief): never above 2
 const ENGINE = (env.ENGINE || arg('engine', 'chromium')) === 'webkit' ? 'webkit' : 'chromium';
 const PW = env.PW || 'C:/Users/Admin/glop-art/draft01/web/node_modules/playwright-core/index.mjs';   // matches webkit-2215
 const PICS_KIT = env.PICS_KIT || 'C:/Projects/ccp-trailer/tc-news-ad/rough3/rig/pics';
@@ -141,10 +149,14 @@ let shotN = Object.keys(F).length;
 const save = () => writeFileSync(FINDINGS, JSON.stringify(store, null, 1));
 
 async function openBrowser(n) {
+  gate('acquire');
+  try { return await launchBrowser(n); } catch (e) { gate('release'); throw e; }
+}
+async function launchBrowser(n) {
   if (ENGINE === 'webkit') {
     const { webkit } = await import(pathToFileURL(PW).href);
     const browser = await webkit.launch({ headless: true });
-    return { browser, close: async () => { try { await browser.close(); } catch { /* gone */ } }, version: 'webkit ' + browser.version() };
+    return { browser, close: async () => { try { await browser.close(); } catch { /* gone */ } gate('release'); await sleep(COOL_MS); }, version: 'webkit ' + browser.version() };
   }
   const profile = join(tmpdir(), `tc-layout-${process.pid}-${n}-${Date.now()}`);
   mkdirSync(profile, { recursive: true });
@@ -163,6 +175,8 @@ async function openBrowser(n) {
     try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* already gone */ }
     await sleep(400);
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* held */ }
+    gate('release');
+    await sleep(COOL_MS);
   };
   return { c, close, pid: child.pid, version: ver.Browser };
 }
@@ -213,7 +227,7 @@ const WK_MUTE = `(() => { const hush = (e) => { const m = e.target; if (m instan
   for (const k of ['AudioContext', 'webkitAudioContext']) { const A = window[k]; if (!A) continue; const M = class extends A { constructor(...a) { super(...a); try { this.suspend(); } catch (e) {} } resume() { return Promise.resolve(); } }; window[k] = M; } })();`;
 async function openPageWebkit(b, job, dev, row) {
   const [W, H] = job.size;
-  const ctx = await b.browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: UAS.iphone });
+  const ctx = await b.browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: UAS.iphone });
   await ctx.addInitScript(WK_MUTE);   // on the context: every page it ever opens is muted (owner: no unmuted run of any kind)
   const page = await ctx.newPage();
   const errors = [];
@@ -241,7 +255,7 @@ async function openPageWebkit(b, job, dev, row) {
     const r = await Promise.race([page.evaluate(expr), sleep(timeout).then(() => { throw new Error('evaluate timed out: ' + expr.slice(0, 60)); })]);
     return r;
   };
-  const shot = () => page.screenshot({ type: 'jpeg', quality: 70, scale: 'css' });
+  const shot = () => page.screenshot({ type: 'jpeg', quality: 62, scale: 'device' });
   const dispose = async () => { try { await ctx.close(); } catch { /* gone */ } };
   return { ev, shot, errors, dispose };
 }
@@ -356,10 +370,11 @@ let next = 0;
 async function worker(w) {
   let b = null;
   try {
-    b = await openBrowser(w);
     while (next < jobs.length) {
       const job = jobs[next++];
+      b = await openBrowser(w);           // a fresh browser per run, closed (and the gate released) right after it
       const row = await oneRun(b, job);
+      await b.close(); b = null;
       store.runs.push(row); save();
       say(`[${w}] ${row.id}: ${row.report ? `${Math.round(row.report.t / 60)} min, ended ${row.report.ended || 'no'}` : 'FATAL ' + row.fatal} ${row.checks} checks, ${row.findings} findings, ${row.shots} new pictures, ${row.wallS} s wall${row.errors.length ? ', page errors ' + row.errors.length : ''}`);
     }
