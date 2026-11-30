@@ -61,7 +61,7 @@ test('which arriving surfaces are guarded', () => {
 test('wired on the phone cockpit: the pile guards what it opens, cards that arrive in a burst are guarded', () => {
   const app = src('../ui/app.js'), pile = src('../ui/pile.js'), g = src('../ui/arrival-guard.js');
   assert.match(app, /if \(cockpit \|\| !shell\) ui\.arrivalGuard = createArrivalGuard\(\{ doc, win \}\);/);
-  assert.match(app, /arrive: \(el, src\) => \{ if \(arrivalGuarded\(src\)\) ui\.arrivalGuard\?\.guard\(el\); \}/);
+  assert.match(app, /arrive: \(el, src\) => \{ if \(arrivalGuarded\(src\)\) ui\.arrivalGuard\?\.guard\(el, \{ hold: holdFor\(src\) \}\); \}/);
   assert.match(pile, /if \(opened\) \{ stats\.opened\+\+; place\(opened\); try \{ arrive\?\.\(opened\.el, opened\.src\); \}/);
   assert.match(g, /for \(const n of m\.addedNodes\) if \(n\.nodeType === 1\) guard\(n, \{ onlyInBurst: true \}\);/);
   assert.match(g, /doc\.addEventListener\('pointerdown', onDown, true\);/, 'it reads the presses, never changes them');
@@ -104,5 +104,5 @@ test('desktop: a card opened on purpose, or with no burst running, is never guar
 test('desktop wiring: the guard starts without the cockpit check, the pile part stays cockpit only', () => {
   const app = src('../ui/app.js');
   assert.match(app, /if \(cockpit \|\| !shell\) ui\.arrivalGuard = createArrivalGuard\(\{ doc, win \}\);/);
-  assert.match(app, /arrive: \(el, src\) => \{ if \(arrivalGuarded\(src\)\) ui\.arrivalGuard\?\.guard\(el\); \}/);
+  assert.match(app, /arrive: \(el, src\) => \{ if \(arrivalGuarded\(src\)\) ui\.arrivalGuard\?\.guard\(el, \{ hold: holdFor\(src\) \}\); \}/);
 });

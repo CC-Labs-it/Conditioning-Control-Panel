@@ -44,7 +44,7 @@ import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
 import { FLOAT_EDGE } from './cockpit-rules.js';
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
-import { createArrivalGuard, arrivalGuarded } from './arrival-guard.js';
+import { createArrivalGuard, arrivalGuarded, holdFor } from './arrival-guard.js';
 import { startLoopSweep } from './loop-sweep.js';
 import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
@@ -713,7 +713,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
         ui.pile = cockpit
           ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(),
-            arrive: (el, src) => { if (arrivalGuarded(src)) ui.arrivalGuard?.guard(el); } })
+            arrive: (el, src) => { if (arrivalGuarded(src)) ui.arrivalGuard?.guard(el, { hold: holdFor(src) }); } })
           : startPile({ doc, win, slot: () => shell.slotRect() });
         ui.cockpit = cockpit;
         cockpit?.mountOptions();

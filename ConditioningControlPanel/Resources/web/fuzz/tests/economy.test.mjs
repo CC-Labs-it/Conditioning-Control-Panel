@@ -86,16 +86,16 @@ test('a fork below its price is refused', () => {
   assert.equal(E.choose(s, 'f1', 'eyes').reason, 'short');
 });
 
-/* Was 3000 before the Bouncing Button rally's x1.07 retune of the plain shop (owner pick 2026-11-29). */
-test('Pick a Theme opens at 3210 without spending it or changing the saved Bambi id', () => {
+/* 2504 since the owner's phone beta price smoothing (2026-11-30, f5 cost 1560). Was 3210, and 3000 before the Bouncing Button rally's x1.07 retune of the plain shop (owner pick 2026-11-29). */
+test('Pick a Theme opens at 2504 without spending it or changing the saved Bambi id', () => {
   const s = E.createRun();
   E.grant(s, 'ticker');
-  assert.equal(E.price(s, 'f5'), 3210);
-  s.fuzz = 3209;
+  assert.equal(E.price(s, 'f5'), 2504);
+  s.fuzz = 2503;
   assert.equal(E.choose(s, 'f5', 'bimbo').reason, 'short');
-  s.fuzz = 3210;
+  s.fuzz = 2504;
   assert.equal(E.choose(s, 'f5', 'bimbo').ok, true);
-  assert.equal(s.fuzz, 3210);
+  assert.equal(s.fuzz, 2504);
   assert.equal(s.picks.f5, 'bimbo');
 });
 

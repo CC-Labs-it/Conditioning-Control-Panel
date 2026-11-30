@@ -35,7 +35,8 @@ export function createArrivalGuard({ doc, win = doc.defaultView, now = () => win
   const onDown = (ev) => { if (ev.target?.closest?.('#btn')) presses = notePress(presses, now(), a); };
   doc.addEventListener('pointerdown', onDown, true);
   const stats = { guarded: 0, released: 0 };
-  function guard(el, { onlyInBurst = false } = {}) {
+  /** hold: a floor in ms on top of the rules above, whatever the burst does (HOLD_MS, a sticker note: owner 2026-11-30). */
+  function guard(el, { onlyInBurst = false, hold = 0 } = {}) {
     if (!el) return () => {};
     const arrivedAt = now();
     if (onlyInBurst && !inBurstAt(presses, arrivedAt, a)) return () => {};
@@ -46,7 +47,7 @@ export function createArrivalGuard({ doc, win = doc.defaultView, now = () => win
     const tick = () => {
       if (done) return;
       if (!el.isConnected) { release(); return; }
-      const end = guardEnd({ arrivedAt, ...presses }, a);
+      const end = Math.max(guardEnd({ arrivedAt, ...presses }, a), arrivedAt + hold);
       const left = end - now();
       if (left <= 0) release(); else timer = win.setTimeout(tick, Math.max(16, left));
     };
@@ -72,4 +73,9 @@ export function createArrivalGuard({ doc, win = doc.defaultView, now = () => win
 /** Which of the pile's sources (ui/pile.js PILE_SOURCES) are guarded: every one a tap answers. EMI's speech hangs on EMI
  *  (inline) and the floating lines take no tap, so they are left alone. */
 export const GUARDED_SOURCES = Object.freeze(['.xq-dock', '#l-over > [data-fz-owner^="o_"]', '#l-toast > .toast', '#stk-notes > .stk-note']);
+/** Owner 2026-11-30 (phone beta): "a Popup of the Sticker book appear, but since we are mashing the button we just insta
+ *  dismiss it, put a guard so those popups stay for about 2 sec at least". The burst rule's 1.2 s ceiling let a mashing
+ *  thumb through, so a sticker note takes no tap for its first 2 s however the presses go. */
+export const HOLD_MS = Object.freeze({ '#stk-notes > .stk-note': 2000 });
+export const holdFor = (src) => (src && HOLD_MS[src.sel]) || 0;
 export const arrivalGuarded = (src) => !!src && !src.inline && GUARDED_SOURCES.includes(src.sel);
