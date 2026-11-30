@@ -610,3 +610,10 @@ export const rowStep = ({ avail = 0, widths = [], gap = 0 } = {}) => {
 };
 /** Lane FULL (2026-11-30): on the phone a floating pop's centre keeps this many px from each side of the screen (ui/app.js float). */
 export const FLOAT_EDGE = 34;
+/** Owner pick 2026-11-30 (lane FULL follow-up 2): an opened surface made of rows and text stands on a darker glass so
+ *  it reads over a busy page: the Toy Box, the Inbox, the fake chat and Your Permanent Record. Slots, Wheel, Dispenser,
+ *  the minis and everything else keep the faint glass. (The Renewal sheet is the pause card's own opaque paper card,
+ *  never on this glass.) */
+export const DENSE_GLASS = Object.freeze(['toy_box', 'inbox', 'fakechat', 'screen']);
+export const DENSE_GLASS_BG = '#140f32e6';
+export const denseGlassCss = () => DENSE_GLASS.map((id) => `.dk[data-fz-owner="${id}"] > .ck-glass`).join(', ') + ` { background: ${DENSE_GLASS_BG}; }`;

@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -132,6 +132,7 @@ body.gentle .ck-tag.ready > .ck-badge, body.gentle #ps-more { animation: none !i
 .ck-ghost { position: fixed; z-index: 2147480001; pointer-events: none; box-sizing: border-box; border-radius: 22px; background: #140f3259; border: 1px solid #ffffff4d; box-shadow: 0 12px 28px #0009; }
 .ck-glass { position: absolute; inset: -12px; z-index: -1; border-radius: 22px; pointer-events: auto; touch-action: none; background: #140f3259;
   border: 1px solid #ffffff4d; box-shadow: 0 12px 28px #0009, inset 0 1px 0 #ffffff26; }
+${denseGlassCss()}
 /* the dim behind an opened toy: one fixed full-screen layer just under it (it was a 9999 px spread shadow on the glass,
    which made the glass a 20,252 px square layer, 410 Mpx at scale 1, crash lane 2026-11-29) */
 .ck-dim { position: fixed; inset: 0; z-index: 2147479999; display: none; pointer-events: none; background: #0b09241a; }
