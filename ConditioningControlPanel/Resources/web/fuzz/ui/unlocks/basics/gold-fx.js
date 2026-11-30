@@ -7,7 +7,7 @@
 
 import { CONFIG } from '../../../data/config.js';
 import { docOf, play, rings, sfx, spawn } from './fx.js';
-import { frameRect } from '../../perf.js';
+import { fixOn, frameRect } from '../../perf.js';
 
 const GOLD = '#f6cf3a', GOLD_DEEP = '#d9a10f', GOLD_INK = '#3a2a00', STAMP = '#d42f86';
 const SIZE = 84;
@@ -434,10 +434,16 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
 
   /* ---- 5. per-prize looks ---- */
   let ring = null, deepRing = null, veil = null, chip = null, lastSpark = 0, lastFloat = 0, chipLevel = 0;
+  /* Hectic-run round (lever layerFit): the Deep veil is as big as the screen and sits at opacity 0 between Deeps, so it is
+   * off the page then. It comes back one frame before its fade in starts, and leaves once its .9 s fade out has run
+   * (real time, the CSS transition does not follow the game clock). */
+  const veilFit = fixOn('layerFit'), VEIL_OUT_MS = 1000;
+  const realNow = () => docOf(ctx).defaultView?.performance?.now?.() ?? Date.now();
+  let veilOffAt = 0;
   function ensure() {
     if (!ring) { ring = ctx.el('div', 'display:none;', null, 'over'); ring.className = 'fz-gold-ring'; }
     if (!deepRing) { deepRing = ctx.el('div', 'display:none;width:30px;height:30px;', null, 'over'); deepRing.className = 'fz-gold-ring'; }
-    if (!veil) { veil = ctx.el('div', '', null, 'over'); veil.className = 'fz-gold-veil'; }
+    if (!veil) { veil = ctx.el('div', '', null, 'over'); veil.className = 'fz-gold-veil'; if (veilFit) veil.hidden = true; }
     if (!chip) { chip = ctx.el('div', 'display:none;', null, 'over'); chip.className = 'fz-gold-combo'; }
   }
   /** Free buy: a gold ticket flies to the shop and sticks for a moment. */
@@ -484,7 +490,8 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
     } else if (ring.style.display !== 'none') ring.style.display = 'none';
     const c = counterCenter();
     if (deepLeft > 0) {
-      veil.classList.add('on');
+      if (veil.hidden) veil.hidden = false;   // shown at 0 this frame: the fade in starts on the next
+      else veil.classList.add('on');
       if (c) {
         deepRing.style.display = 'block';
         deepRing.style.transform = `translate(${c.r.right + 8}px,${c.y - 15}px)`;
@@ -500,7 +507,8 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
         if (f) f.textContent = `+${fmt(perSecond)}`;
       }
     } else {
-      veil.classList.remove('on');
+      if (veil.classList.contains('on')) { veil.classList.remove('on'); veilOffAt = realNow() + VEIL_OUT_MS; }
+      else if (veilFit && !veil.hidden && realNow() >= veilOffAt) veil.hidden = true;
       if (deepRing.style.display !== 'none') deepRing.style.display = 'none';
     }
     /* ---- 6. the combo chip: two buffs at once show what they make together ---- */

@@ -44,11 +44,28 @@ export function middleCells(cols, rows, cell, w, h, count) {
   return new Set(Array.from({ length: cols * rows }, (_, i) => i).sort((a, b) => d(a) - d(b) || a - b).slice(0, count));
 }
 
+/* Hectic-run round (2026-11-30): a Wall tile's picture is decoded before the tile shows it. A CSS background decodes on the
+ * frame that first paints it, so a turnover used to pay the decode inside a frame; now the swap waits for decode(), at most
+ * DECODE_WAIT_MS (a slow load then swaps as before), and a picture that cannot decode swaps at once, as before. */
+const DECODE_WAIT_MS = 1500;
+function decodeFirst(doc, url) {
+  const win = doc?.defaultView, Img = win?.Image;
+  if (!url || typeof Img !== 'function') return Promise.resolve(null);
+  const img = new Img();
+  img.decoding = 'async';
+  img.src = url;
+  if (typeof img.decode !== 'function') return Promise.resolve(img);
+  return Promise.race([
+    img.decode().then(() => img, () => img),
+    new Promise((done) => win.setTimeout(() => done(img), DECODE_WAIT_MS)),
+  ]);
+}
+
 /** One background tile, for the Wall: too many to be real screens. Null draws a hatch in the theme's colour. */
 function wallSlot(ctx, parent, hold = false) {
   const box = ctx.el('div', 'position:relative;width:100%;height:100%;overflow:hidden;', null, parent);
   const creditEl = ctx.el('div', 'position:absolute;right:2px;bottom:1px;font:10px Arial,Helvetica,sans-serif;color:#fff;text-shadow:0 1px 2px #000;z-index:2;', '', box);
-  let top = null, ask = 0, version = -1;
+  let top = null, ask = 0, version = -1, held = null;
   const fading = new Set();
   const layer = (pic) => {
     const e = ctx.el('div', 'position:absolute;inset:0;overflow:hidden;', null, box);
@@ -79,6 +96,9 @@ function wallSlot(ctx, parent, hold = false) {
       }
       const pic = await ctx.pictures.next({ niche, still: true, allowScrolller: true });
       if (mine !== ask || revision !== ctx.pictures.rewardRevision || !box.isConnected) return;
+      const ready = await decodeFirst(box.ownerDocument, pic?.url);
+      if (mine !== ask || revision !== ctx.pictures.rewardRevision || !box.isConnected) return;
+      held = ready;   // the decoded copy stays referenced while its tile shows it
       const e = layer(pic);
       box.insertBefore(e, creditEl);
       creditEl.textContent = pic?.credit || '';

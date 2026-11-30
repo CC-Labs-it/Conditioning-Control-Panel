@@ -7,8 +7,60 @@ import { bindBounce, FACE_CSS } from '../../bouncing-art.js';
 import { ROUTE_COPY } from './copy.js';
 import { capsFor, markStandIn, STAND_IN_CSS, wordPlan } from '../../phone-caps.js';   // small on a phone: one word drawn
 import { mountCountUp } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky): Count Up ending, spirals pay more
+import { fixOn } from '../../perf.js';
 
 const COLOURS = ['#ff69b4', '#7bd0ff', '#ffd24d', '#9dff9d', '#d9a6ff'];
+
+/* Pink Pulse's glow as a small picture (hectic-run round, 2026-11-30, lever layerFit). The glow was a 150vmax div with a
+ * CSS gradient, one layer of 1266 x 1266 CSS px on a phone (55 MB at 3x) blended every frame. The same gradient is
+ * painted once into a PULSE_PX square picture and shown in the same box: an <img> with nothing else on it goes to the
+ * screen as its own picture and is stretched by the compositor, so its layer holds PULSE_PX x PULSE_PX pixels. Where
+ * the browser has the separate `scale` property, the box itself is also cut PULSE_K times and scaled back up by a
+ * transform, so the spring pop on a fresh buy (an animation of `scale`) still multiplies the full size. The geometry is
+ * the old one: centre at 50% / 30% of the wash layer, 150vmax across, CSS `circle` = farthest corner, clear past 62%
+ * (inside the old round clip, which therefore cut nothing). */
+const PULSE_PX = 128, PULSE_K = 8;
+let pulseUrl = null;
+/** The glow, drawn once per page; '' where nothing can draw it (no canvas: the old div stays). */
+function pulsePicture(doc) {
+  if (pulseUrl !== null) return pulseUrl;
+  pulseUrl = '';
+  try {
+    const c = doc?.createElement?.('canvas');
+    const g = c?.getContext?.('2d');
+    if (!g || typeof c.toDataURL !== 'function' || typeof g.createRadialGradient !== 'function') return pulseUrl;
+    c.width = c.height = PULSE_PX;
+    const m = PULSE_PX / 2, grad = g.createRadialGradient(m, m, 0, m, m, m * Math.SQRT2);
+    /* CSS mixes gradient colours premultiplied and a canvas does not: the first leg (two colours) is sampled premultiplied.
+     * The second leg keeps one colour, so both ways agree there. */
+    const a = [255, 180, 220, 0.55], b = [255, 105, 180, 0.42];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10, al = a[3] + (b[3] - a[3]) * t;
+      const ch = (k) => ((a[k] * a[3] + (b[k] * b[3] - a[k] * a[3]) * t) / al).toFixed(2);
+      grad.addColorStop(0.3 * t, `rgba(${ch(0)},${ch(1)},${ch(2)},${al.toFixed(4)})`);
+    }
+    grad.addColorStop(0.62, 'rgba(255,105,180,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, PULSE_PX, PULSE_PX);
+    const url = c.toDataURL('image/png');
+    pulseUrl = typeof url === 'string' && url.startsWith('data:image/png') ? url : '';
+  } catch { pulseUrl = ''; }
+  return pulseUrl;
+}
+function pulseGlow(ctx) {
+  const pic = fixOn('layerFit') ? pulsePicture(docOf(ctx)) : '';
+  if (!pic) return ctx.el('div', 'position:absolute;left:50%;top:30%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;border-radius:50%;background:radial-gradient(circle,rgba(255,180,220,.55) 0,rgba(255,105,180,.42) 30%,rgba(255,105,180,0) 62%);opacity:.25;', null, 'wash');
+  let k = 1;
+  try { if (docOf(ctx).defaultView?.CSS?.supports?.('scale', '1')) k = PULSE_K; } catch { k = 1; }
+  const side = 150 / k;
+  const img = ctx.el('img', `position:absolute;left:50%;top:30%;width:${side}vmax;height:${side}vmax;margin:-${side / 2}vmax 0 0 -${side / 2}vmax;display:block;opacity:.25;`, null, 'wash');
+  img.alt = '';
+  img.draggable = false;
+  img.decoding = 'sync';
+  img.src = pic;
+  if (k > 1) img.style.transform = `scale(${k})`;   // after ctx.el: a fresh buy's pop is still the one the plain box got
+  return img;
+}
 
 /* Owner 2026-11-07: the bouncing words sing like mini Breakout. Every wall bounce plays the Breakout brick one step higher
  * on a major pentatonic, shared by all bouncing words so they climb one melody together; a corner resolves it with the
@@ -269,7 +321,7 @@ export default {
   /* Pink Pulse: the page breathes pink, four seconds a round, and the button breathes with it. */
   e_pulse: {
     mount(ctx) {
-      const glow = ctx.el('div', 'position:absolute;left:50%;top:30%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;border-radius:50%;background:radial-gradient(circle,rgba(255,180,220,.55) 0,rgba(255,105,180,.42) 30%,rgba(255,105,180,0) 62%);opacity:.25;', null, 'wash');
+      const glow = pulseGlow(ctx);
       ctx.anim(glow, [{ opacity: 0.12 }, { opacity: 0.8 }], { duration: 2000, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
       if (!ctx.gentle) ctx.anim(ctx.button.el, [{ transform: 'scale(.94)' }, { transform: 'scale(1.08)' }], { duration: 2000, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out', composite: 'add' });
       const word = ctx.el('div', 'font:600 15px Arial,Helvetica,sans-serif;color:var(--accent-soft);width:30px;', 'In', meterRow(ctx));
@@ -284,18 +336,29 @@ export default {
     mount(ctx) {
       // Page Tilt extends the backdrop. Its dark veil must cover the same corners without the over layer's clip.
       const v = ctx.el('div', 'position:absolute;inset:0;z-index:63;pointer-events:none;transform:scale(var(--tilt-grow,1));transform-origin:50% 50%;background:radial-gradient(ellipse at 50% 22%,transparent 22%,rgba(0,0,0,.9) 72%);opacity:0;', null, ctx.world);
-      let dark = 0;
+      /* Hectic-run round (lever layerFit): a veil as big as the screen that shows nothing is off the page. It is hidden while
+       * its darkest corner would move the page by under a step and a half of 255 (dark under FAINT: at rest that is the
+       * first 200 ms after a tap, and all through a mash, where every tap starts it again), never while a tap's fade runs. */
+      const fit = fixOn('layerFit'), FAINT = 1.5 / 255 / (0.82 * 0.9);
+      let dark = 0, fade = null;
+      const keep = () => {
+        if (!fit) return;
+        const on = dark >= FAINT || fade?.playState === 'running' || fade?.playState === 'paused';
+        if (v.hidden === on) v.hidden = !on;
+      };
+      keep();
       ctx.on('tap', ({ x, y, auto }) => {
         if (auto || dark < 0.15) { if (!auto) dark = 0; return; }
         const r = ctx.rates(), at = btnCentre(ctx);
         ctx.pay(Math.max(r.fps, r.click) * dark * 12, 'edges', { x: x ?? at.x, y: y ?? at.y });
         if (dark > 0.6) { ring(ctx, at.x, at.y, 260, '#fff', 600, 'over'); ctx.voice('release', { gain: 0.6 }); }
-        ctx.anim(v, [{ opacity: dark * 0.82 }, { opacity: 0 }], { duration: 300, easing: 'ease-out' });
+        fade = ctx.anim(v, [{ opacity: dark * 0.82 }, { opacity: 0 }], { duration: 300, easing: 'ease-out' });
         dark = 0;
       });
       ctx.every(200, () => {
         dark = Math.min(1, dark + 0.2 / 28);
         v.style.opacity = String(dark * 0.82);
+        keep();
       });
       return {};
     },

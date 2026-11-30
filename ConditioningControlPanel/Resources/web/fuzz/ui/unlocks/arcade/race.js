@@ -5,6 +5,7 @@ import { gameRank } from './game-rank.js';
 import { sfx } from '../basics/fx.js';
 import { autopilot } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { phoneTag, watchPhoneState, phoneToyCss } from '../phone-toy.js';  // phone cockpit
+import { frameRect, viewSize } from '../../perf.js';
 
 export const RACE_COURSES = Object.freeze(['threshold','mainframe','boudoir','keep','goonworks']);
 const courseTitles = {threshold:'Threshold', mainframe:'Mainframe', boudoir:'Boudoir', keep:'The Keep', goonworks:'GOONWORKS'};
@@ -218,9 +219,11 @@ export function mountRace(ctx) {
       if (!dead && video===player) { hasFrame=false;paintMedia(); }
     }).finally(()=>{ if(video===player)pendingPlay=false; });
   }
-  function measure() {
-    const r = film.getBoundingClientRect();
-    visible = !phoneTag(dock) && r.width>0 && r.height>0 && r.bottom>0 && r.right>0 && r.top<doc.defaultView.innerHeight && r.left<doc.defaultView.innerWidth;
+  /* fresh: an event (a dock move, the phone state, resume) reads the box now; the 500 ms timer reads it through frameRect,
+   * the frame's one geometry answer, and the viewport from viewSize() (hectic-run round, 2026-11-30). */
+  function measure(fresh = true) {
+    const r = fresh ? film.getBoundingClientRect() : frameRect(film), view = viewSize();
+    visible = !phoneTag(dock) && r.width>0 && r.height>0 && r.bottom>0 && r.right>0 && r.top<view.h && r.left<view.w;
     sync();
     if (!canPlay() || needsNext) return;
     const time = video.currentTime;
@@ -250,7 +253,7 @@ export function mountRace(ctx) {
   ctx.on('suspend', sync);
   ctx.on('ending', () => { ended = true; sync(); });
   ctx.on('buy', sync); // An ending purchase stops footage before the ending fade.
-  ctx.every(500, measure); // Covers display:none trays and collapsed dock bodies too.
+  ctx.every(500, () => measure(false)); // Covers display:none trays and collapsed dock bodies too.
   ctx.every(500, paintPicker);
   paintPicker();
   ctx.frame(() => {

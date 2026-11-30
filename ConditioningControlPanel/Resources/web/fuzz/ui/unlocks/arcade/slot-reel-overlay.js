@@ -5,7 +5,7 @@
 // working) and is hidden while the reels spin. Gentle and reduced motion get a still.
 // Only display: nothing here reads pixels back, so a tainted canvas is fine.
 
-import { BUDGET } from '../../perf.js';
+import { BUDGET, frameRect } from '../../perf.js';
 
 const CSS = `
 .mini-slot-reel-pics{position:absolute;inset:0;pointer-events:none;overflow:hidden}
@@ -38,6 +38,12 @@ export function createReelOverlay(ctx, root, before) {
     return {el:w, face:null, on:false, w:0, h:0, drawnAt:-Infinity};
   });
   let art = null, calm = null, placedAt = -Infinity, playing = false;
+  /* Hectic-run round (2026-11-30): the root's layout width comes from a ResizeObserver (read inside its report, where the
+   * layout is fresh) and its box through frameRect, so place() forces no layout between a frame's writes. */
+  let rootW = 0;
+  const RO = doc.defaultView?.ResizeObserver;
+  const ro = typeof RO === 'function' ? new RO(() => { rootW = root.offsetWidth; }) : null;
+  ro?.observe(root);
 
   function buildFaces() {
     for (const win of wins) { win.face?.remove(); win.face = null; win.drawnAt = -Infinity; }
@@ -63,9 +69,10 @@ export function createReelOverlay(ctx, root, before) {
     catch { /* a frame that is not ready yet draws next time */ }
   }
   function place(scene) {
-    const rr = root.getBoundingClientRect();
+    const rr = frameRect(root);
     if (!rr.width || !rr.height) return;
-    const k = root.offsetWidth / rr.width || 1;
+    if (!ro || !rootW) rootW = root.offsetWidth;   // no observer, or no report yet: read it as before
+    const k = rootW / rr.width || 1;
     // The landed cell fills the glass top to bottom (four symbols round a drum), so the window
     // takes the glass's height; portrait() alone gives the flat cell, which reads too short.
     const top = scene?.project?.('reel_window', true), mid = scene?.project?.('reel_window');
@@ -120,6 +127,6 @@ export function createReelOverlay(ctx, root, before) {
     },
     /** The current element for a 2D still (display only), or null. */
     get element() { return art?.element || null; },
-    dispose() { this.setArt(null); layer.remove(); },
+    dispose() { this.setArt(null); layer.remove(); ro?.disconnect(); },
   };
 }
