@@ -1,7 +1,7 @@
 // Round nine: the phone's live budget counted in what things cost (ui/live-budget.js planCost), not in a count of two.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planCost, canvasCost, canvasMp, paintsOn, CLASS } from '../ui/live-budget.js';
+import { planCost, canvasCost, canvasMp, restGate, CLASS } from '../ui/live-budget.js';
 import { BUDGET_DEFAULTS, budgetFor } from '../ui/perf.js';
 
 const it = (owner, cls, cost, extra = {}) => ({ owner, cls, cost, rest: extra.rest ?? cost, rank: extra.rank ?? null });
@@ -23,9 +23,9 @@ test('a canvas costs its backing megapixels; a resting 2D one counts at its slow
   assert.deepEqual(canvasCost(1, '2d', 2), { cost: 1, rest: 0.5 });
   assert.deepEqual(canvasCost(1, 'webgl', 2), { cost: 1, rest: 1 });
   assert.deepEqual(canvasCost(1, '2d', 1), { cost: 1, rest: 1 });
-  const on = [0, 1, 2, 3, 4, 5].filter((f) => paintsOn(f, 1, 2));
-  assert.deepEqual(on, [1, 3, 5], 'one frame in two, on its own phase');
-  assert.ok([0, 1, 2].every((f) => paintsOn(f, 0, 1)));
+  assert.equal(restGate(0, 2).closed, false, 'phase 0 starts open');
+  assert.equal(restGate(1, 2).closed, true, 'phase 1 starts closed, so full-rate painters spread over the frames');
+  assert.equal(restGate(1, 1).closed, false, 'no resting: always open');
 });
 
 test('no budget: everything plays at full rate', () => {

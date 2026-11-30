@@ -84,6 +84,7 @@ function guardResize(g) {
       get() { return d.get.call(this); },
       set(v) {
         d.set.call(this, v);
+        gates.get(g)?.reopen();   // a resting canvas: open until the slow tick decides again (RESTING CANVASES below)
         if (!wanted.has(g)) return;
         shadow(g, false);
         nextFrame(el, () => { if (wanted.has(g)) shadow(g, true); });
@@ -98,6 +99,63 @@ export function freezeContext(g, on) {
   shadow(g, on);
   if (on) { wanted.add(g); guardResize(g); } else wanted.delete(g);
   return true;
+}
+
+/* RESTING CANVASES (owner call 2026-11-30, handoff-1130/tc-beta-perf): a resting 2D canvas used to be frozen on every
+ * other frame by the frame's parity. A painter that draws 30 times a second on a 60 Hz screen draws on the same parity
+ * every time, so per run it got every paint through or none at all: the palette fade at a theme pick stood still and
+ * jumped to its end colour, and the Spiral Colours drift on a resting spiral could freeze. Now the gate follows the
+ * painter: a paint that gets through closes the gate, and it opens again once the painter has lost `every - 1` paints
+ * to it (or after `REST_HOLD_MAX` frames per lost paint, so a painter that paints now and then is never made to wait
+ * long). Every painter at any rate gets about one paint in `every` through, never none, and a painter at full rate
+ * keeps the old saving. The gate turns over at frame edges (the budget's own rAF), so a paint is never cut in half. */
+export const REST_HOLD_MAX = 4;
+/** One frame edge of a resting canvas's gate. st: { closed, land, drop, held, lost } where land and drop count the
+ *  drawing calls that got through or were dropped since the last edge. Returns st, changed in place. */
+export function restStep(st, every = 2, holdMax = REST_HOLD_MAX * Math.max(1, every - 1)) {
+  if (!(every > 1)) st.closed = false;
+  else if (st.closed) {
+    st.held++;
+    if (st.drop > 0) st.lost++;
+    if (st.lost >= every - 1 || st.held >= holdMax) st.closed = false;
+  } else if (st.land > 0) { st.closed = true; st.held = 0; st.lost = 0; }
+  st.land = st.drop = 0;
+  return st;
+}
+/** A new gate. phase spreads the resting canvases over the frames as before: phase 0 starts open, phase k > 0 starts
+ *  closed and opens after every - k lost paints, so painters at full rate land on different frames. */
+export const restGate = (phase = 0, every = 2) => {
+  const k = every > 1 ? ((phase % every) + every) % every : 0;
+  return { closed: k > 0, land: 0, drop: 0, held: 0, lost: k > 0 ? k - 1 : 0 };
+};
+const gates = new WeakMap();   // context -> { st, own: Map(method -> gate function), reopen() }
+/** Puts a resting gate on a 2D context (own properties that count and pass or drop each drawing call); returns its state. */
+export function gateContext(g, phase = 0, every = 2) {
+  if (!g) return null;
+  let r = gates.get(g);
+  if (!r) {
+    const st = restGate(phase, every), own = new Map();
+    for (const m of FREEZE_CALLS) {
+      if (!(typeof g[m] === 'function' || m in g)) continue;
+      own.set(m, function (...a) {
+        if (st.closed) { st.drop++; return undefined; }
+        st.land++;
+        return Object.getPrototypeOf(this)[m].apply(this, a);
+      });
+    }
+    r = { st, own, reopen() { st.closed = false; } };
+    gates.set(g, r);
+    guardResize(g);
+  }
+  for (const [m, fn] of r.own) g[m] = fn;
+  return r.st;
+}
+/** Takes the gate off: the context draws through its prototype again (a hold's own no-ops are left alone). */
+export function ungateContext(g) {
+  const r = g && gates.get(g);
+  if (!r) return;
+  gates.delete(g);
+  for (const [m, fn] of r.own) if (Object.prototype.hasOwnProperty.call(g, m) && g[m] === fn) delete g[m];
 }
 
 /* Which kind of context each canvas made, recorded as it happens, so freezing never makes a context itself (a 2D one
@@ -190,8 +248,6 @@ export function planCost(items, { budget = 0, now = 0, rotateMs = 0, sheetOpen =
 export const canvasMp = (c) => ((c?.width || 0) * (c?.height || 0)) / 1e6;
 /** What a canvas costs per frame: full, and resting (a 2D one is slowed to every Nth frame; any other kind cannot be). */
 export const canvasCost = (mp, kind, restEvery = 2) => ({ cost: mp, rest: kind === '2d' && restEvery > 1 ? mp / restEvery : mp });
-/** True on the frames a slowed canvas paints: one in `every`, each canvas on its own phase so they spread out. */
-export const paintsOn = (frame, phase, every) => !(every > 1) || ((frame + phase) % every) === 0;
 
 /** An animation the budget may hold: it loops for ever (same rule as ui/loop-sweep.js sweepable). */
 export const holdable = (a) => !!a && a.effect?.getTiming?.().iterations === Infinity;
@@ -231,19 +287,26 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
   /* round nine: the cost budget (heat-seatCost=0 brings back the two-seat rule) */
   const costMode = budget.seatCost > 0;
   const every = Math.max(1, Math.round(budget.restEvery || 1)), rotateMs = (budget.rotateS || 0) * 1000, videoTurnMs = (budget.videoTurnS || 0) * 1000;
-  /* resting 2D canvases paint one frame in `every`: frozen between, each on its own phase */
-  const slowed = new Map();   // canvas -> phase
-  let frameNo = 0, raf = 0, phaseNext = 0;
+  /* resting 2D canvases get about one paint in `every` through: a gate on each context that closes after a paint lands
+     and opens once the painter has lost a paint to it (RESTING CANVASES above), each canvas on its own starting phase */
+  const slowed = new Map();   // canvas -> its gate's state
+  let raf = 0, phaseNext = 0;
   const g2 = (c) => (contextKindOf(c) === '2d' ? c.getContext('2d') : null);
   function slowTick() {
     raf = 0;
     if (!slowed.size) return;
-    frameNo++;
-    for (const [c, ph] of slowed) freezeContext(g2(c), !paintsOn(frameNo, ph, every));
+    for (const st of slowed.values()) restStep(st, every);
     raf = win.requestAnimationFrame(slowTick);
   }
-  const slow = (c) => { if (slowed.has(c) || !g2(c)) return; slowed.set(c, phaseNext++ % every); c.setAttribute('data-seat-rest', ''); if (!raf) raf = win.requestAnimationFrame(slowTick); };
-  const unslow = (c) => { if (!slowed.has(c)) return; slowed.delete(c); c.removeAttribute('data-seat-rest'); freezeContext(g2(c), false); };
+  const slow = (c) => {
+    const g = slowed.has(c) ? null : g2(c);
+    if (!g) return;
+    freezeContext(g, false);   // a held frame's no-ops give way to the gate
+    slowed.set(c, gateContext(g, phaseNext++ % every, every));
+    c.setAttribute('data-seat-rest', '');
+    if (!raf) raf = win.requestAnimationFrame(slowTick);
+  };
+  const unslow = (c) => { if (!slowed.has(c)) return; slowed.delete(c); c.removeAttribute('data-seat-rest'); ungateContext(g2(c)); freezeContext(g2(c), false); };
   const thaw = (c) => { if (contextKindOf(c) === '2d') freezeContext(c.getContext('2d'), false); c.removeAttribute(SEAT_HOLD); };
   const holdVideo = (v) => {
     if (watched.has(v)) return;
