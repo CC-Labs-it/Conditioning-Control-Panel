@@ -44,13 +44,59 @@ export const touchRank = (state) => (EXPANDED_STATES.includes(state) ? 0 : WHOLE
 /** The drawing calls a held 2D context ignores. Path building and state changes stay (they paint nothing). */
 export const FREEZE_CALLS = Object.freeze(['clearRect', 'fillRect', 'strokeRect', 'fillText', 'strokeText', 'drawImage', 'putImageData', 'fill', 'stroke', 'drawFocusIfNeeded', 'reset']);
 const noop = () => {};
-/** Freezes (on = true) or thaws one 2D context in place: own no-op properties shadow the prototype's methods. */
-export function freezeContext(g, on) {
-  if (!g) return false;
+function shadow(g, on) {
   for (const m of FREEZE_CALLS) {
     if (on) { if (typeof g[m] === 'function' || m in g) g[m] = noop; }
     else if (Object.prototype.hasOwnProperty.call(g, m) && g[m] === noop) delete g[m];
   }
+}
+/* A RESIZE WIPES THE FRAME (owner on his iPhone, 2026-11-30: "after unlocking the theme (picker trance) the spiral is not
+ * visible anymore (i see a deep blue bg)"). Setting a canvas's width or height clears it, and that is not a drawing call, so
+ * a frozen context let the clear through and dropped the paint after it. The spiral backdrop rests (one frame in two) and
+ * paints its still frame exactly once, right after it changes size at the end of a palette fade: when that paint fell on a
+ * frozen frame, the spiral stayed black for good, a dark sheet at 55% over the theme's deep blue page. A frozen canvas
+ * that is resized has no last frame left to keep, so the resize thaws its context until the next frame, and the painter's
+ * own repaint lands; then the freeze comes back if the budget still wants it. Only the size setters of a canvas this
+ * module froze are wrapped, once, on that element. */
+const wanted = new WeakSet();          // contexts the budget wants frozen right now
+const guarded = new WeakSet();         // canvases whose width and height setters thaw their frozen context
+function sizeSetter(el, prop) {
+  for (let p = Object.getPrototypeOf(el); p; p = Object.getPrototypeOf(p)) {
+    const d = Object.getOwnPropertyDescriptor(p, prop);
+    if (d) return d.set && d.get ? d : null;
+  }
+  return null;
+}
+function nextFrame(el, fn) {
+  const w = el.ownerDocument?.defaultView || globalThis;
+  if (typeof w.requestAnimationFrame === 'function') w.requestAnimationFrame(fn); else setTimeout(fn, 16);
+}
+function guardResize(g) {
+  const el = g.canvas;
+  if (!el || typeof el !== 'object' || guarded.has(el)) return;
+  const ds = ['width', 'height'].map((prop) => [prop, sizeSetter(el, prop)]).filter(([, d]) => d);
+  if (!ds.length) return;
+  guarded.add(el);
+  for (const [prop, d] of ds) {
+    Object.defineProperty(el, prop, {
+      configurable: true,
+      enumerable: d.enumerable,
+      get() { return d.get.call(this); },
+      set(v) {
+        d.set.call(this, v);
+        if (!wanted.has(g)) return;
+        shadow(g, false);
+        nextFrame(el, () => { if (wanted.has(g)) shadow(g, true); });
+      },
+    });
+  }
+}
+/** Freezes (on = true) or thaws one 2D context in place: own no-op properties shadow the prototype's methods. A frozen
+ *  context's canvas that changes size paints again until the next frame (see A RESIZE WIPES THE FRAME above). */
+export function freezeContext(g, on) {
+  if (!g) return false;
+  shadow(g, on);
+  if (on) { wanted.add(g); guardResize(g); } else wanted.delete(g);
   return true;
 }
 
