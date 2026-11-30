@@ -202,7 +202,13 @@ async function shoot(set) {
       return { owner: p.dataset.fzOwner, samples: out };
     });
     if (xs) { await snap(rec, page, 'mid-toy', { x: xs }); await page.evaluate(() => [...document.querySelectorAll('.ck-x')].find((e) => e.getBoundingClientRect().width > 0)?.click()); await run(page, 1); }
-    /* LATE: the plan's rest granted, as the phone bench builds it */
+    /* on to the end of the Journey shop, then LATE: the plan's rest granted, as the phone bench builds it */
+    for (let n = 0; n < 400 && !stop; n++) {
+      const r = await page.evaluate(BUY_ONE);
+      if (r.stop) { stop = r; rec.log.push(`late after ${buys} rows: ${JSON.stringify(r)}`); break; }
+      if (r.id && r.ok) buys++;
+      await run(page, STEP_S, 4); await page.evaluate(CLEAR);
+    }
     await page.evaluate(async () => {
       const f = window.fuzz, J = await import('/fuzz/sim/journey.js'), E = await import('/fuzz/sim/economy.js'), st = f.state;
       for (const x of J.buildPlan(st.picks, undefined, 1, E.fateOf(st), E.runEdition(st))) {
