@@ -19,6 +19,7 @@ import { SHOP_READY_CSS, hop, nextNudge, readyStep, NUDGE_GAP_MS } from './shop-
 import { offerBadge, paintBadges, repeatBadgeCss } from './repeat-badge.js';
 import { devicePlatform, offeredWindow } from './platform.js';
 import { NEXT_MAX, SECRET, ghostsFor, stripKey } from './shop-next-model.js';
+import { spawnIn, spawnOut } from './juice.js';
 
 const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
@@ -271,6 +272,22 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
     }
   }
 
+  /* A tile that leaves (bought, or out of the window) shrinks and fades as a copy where it stood, so the grid closes up
+   * at once and nothing waits on it; the tiles that come in rise into their places (ui/juice.js). The first draw of a
+   * page is not news, so it has no IN. */
+  let rowsDrawn = false;
+  function leave(node) {
+    if (!rowsDrawn || !node?.isConnected || !moving() && !doc.body.classList.contains('gentle')) return;
+    const b = node.getBoundingClientRect();
+    if (!(b.width > 8 && b.height > 8) || b.bottom <= 0 || b.top >= doc.defaultView.innerHeight) return;
+    const g = node.cloneNode(true);
+    g.removeAttribute('id');
+    g.setAttribute('aria-hidden', 'true');
+    g.style.cssText += `;position:fixed;left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px;margin:0;pointer-events:none;z-index:80;`;
+    doc.body.appendChild(g);
+    spawnOut(g, { gentle: !moving(), done: () => g.remove() });
+    doc.defaultView.setTimeout(() => g.remove(), 700);
+  }
   function draw() {
     const run = engine.run;
     if (run.ended) { tip.hide(); box.hidden = true; return; }
@@ -288,13 +305,15 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
     if (goalRow) paint(goalRow, true);
 
     const want = new Set(win.rows.map((i) => i.id));
-    for (const [id, r] of rows) if (!want.has(id)) { r.el.remove(); rows.delete(id); }
+    for (const [id, r] of rows) if (!want.has(id)) { leave(r.el); r.el.remove(); rows.delete(id); }
+    let arrived = 0;
     win.rows.forEach((item, i) => {
       let r = rows.get(item.id);
-      if (!r) { r = makeRow(item, false); rows.set(item.id, r); }
+      if (!r) { r = makeRow(item, false); rows.set(item.id, r); if (rowsDrawn) spawnIn(r.el, 'rise', { gentle: !moving(), delay: 60 + 45 * arrived++ }); }
       if (rowsEl.children[i] !== r.el) rowsEl.insertBefore(r.el, rowsEl.children[i] || null);
       paint(r, false);
     });
+    rowsDrawn = true;
     keepEnds();
     drawNext(win);
     nudge();

@@ -78,7 +78,10 @@ test('the tweens switch off under reduced motion and gentle mode, and move only 
   const cockpit = src('../ui/cockpit.js');
   const part = cockpit.slice(cockpit.indexOf('/* ---- motion'), cockpit.indexOf('  function paint(s) {'));
   const frames = [...part.matchAll(/\[(\{ [^\]]*\})\]/g)].map((m) => m[1]);
-  assert.ok(frames.length >= 5, 'found the keyframe lists');
+  // juice (2026-11-30): a tag's IN is the shared spring pop of ui/juice.js (spawnFrames, scale and opacity only, pinned
+  // in tests/juice.test.mjs), so one literal list left this block
+  assert.ok(frames.length >= 4, 'found the keyframe lists');
+  assert.match(part, /const sp = spawnFrames\('pop'\);/);
   for (const f of frames) for (const [, key] of f.matchAll(/(\w+):/g)) assert.ok(['transform', 'opacity', 'offset'].includes(key), 'keyframe key ' + key);
   // the pulse: one shared keyframe on transform, held still under reduced motion and gentle mode
   assert.match(COCKPIT_CSS, /@keyframes ck-pulse \{ 0%, 100% \{ transform: scale\(1\); \} 50% \{ transform: scale\(1\.12\); \} \}/);
