@@ -173,17 +173,19 @@ test('an opened toy folds after about 8 seconds untouched; a touch keeps it open
   assert.equal(q.open, null);
 });
 
-test('in "I open it" only a tap opens one, and a tap while another is open goes first in line', () => {
+test('in "I open it" only a tap opens one, and a tap while another is open opens it now (toybox lane, 2026-11-30)', () => {
   const q = createOpenQueue();
   q.ready('a', false);
   assert.equal(q.step(0).opened, null, 'manual: nothing opens by itself');
   assert.equal(q.request('a', 0), true);
   assert.equal(q.open, 'a');
   q.ready('b'); q.ready('c');
-  assert.equal(q.request('c', 1), false);
-  assert.deepEqual(q.line, ['c', 'b']);
-  q.forget('b'); assert.deepEqual(q.line, ['c']);
-  q.clear(); assert.deepEqual(q.line, []);
+  assert.equal(q.request('c', 1), true, 'the tapped one opens over the opened one');
+  assert.equal(q.open, 'c');
+  assert.deepEqual(q.line, ['b']);
+  assert.equal(q.request('c', 2), false, 'the opened one tapped again opens nothing new');
+  q.forget('b'); assert.deepEqual(q.line, []);
+  q.ready('d'); q.clear(); assert.deepEqual(q.line, []);
 });
 
 test('the popup spot: scaled to fit, never unreadably small, never into the main button or off the sides', () => {

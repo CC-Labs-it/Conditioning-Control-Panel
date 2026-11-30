@@ -688,10 +688,15 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       if (s.ckKind === 'timed' && opts.headsUp && safe(() => s.phone?.ready?.())) { s.ckReady = true; tapTag(s); }
     } else { s.ckUserDocked = true; dockIt(s); }
   }
+  /** A tap on a tag opens it now: whatever stands on the glass folds (a ready timed toy it folded waits its turn again in
+   *  "Opens by itself"). A tag still recharging opens too, so the tap always shows something: the toy's own clock. */
   function tapTag(s) {
     if (stateOf(s) !== 'tag') return;
     touch(s);
-    if (queue.request(idOf(s), now())) openToy(s);
+    const prev = openS;
+    if (!queue.request(idOf(s), now())) return;
+    openToy(s);
+    if (prev && prev !== s && prev.ckKind === 'timed' && stateOf(prev) === 'tag' && safe(() => prev.phone?.ready?.()) === true) queue.ready(idOf(prev), opts.mode === 'auto' && autoOpen);
   }
   function openToy(s) {
     if (openS && openS !== s) closeOpen(openS);
