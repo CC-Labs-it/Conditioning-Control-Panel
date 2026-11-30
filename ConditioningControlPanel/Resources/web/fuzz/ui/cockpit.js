@@ -164,6 +164,7 @@ html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
 body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
+body[data-tc-ending] #ck-tidy { display: none; }   /* lane FULL (2026-11-30): nothing on the page to tidy during an ending show */
 #ck-shop { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px 0 6px; border-radius: 22px; background: linear-gradient(#ffe39b, #ffd27a);
   border: 2px solid #3a2a12; color: #2a1c06; font: 700 15px/1 var(--font); box-shadow: 6px 0 8px -2px #120e28; touch-action: manipulation; }
 #ck-shop svg { width: 32px; height: 32px; pointer-events: none; }

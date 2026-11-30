@@ -76,3 +76,7 @@ test('on the phone the fake desktop has no icon column and the Voice Reactions o
   assert.match(side2, /classList\.contains\('phone-cockpit'\)\) \{ orb\.style\.left = `\$\{Math\.round\(c\.x - c\.w \/ 2 - 14\)\}px`;/);
   assert.match(side2, /else \{ orb\.style\.left = '10px'; orb\.style\.top = `\$\{c\.y - 18\}px`; \}/, 'the desktop keeps its place');
 });
+
+test('during an ending show the Tidy button leaves the row', () => {
+  assert.match(COCKPIT_CSS, /body\[data-tc-ending\] #ck-tidy \{ display: none; \}/);
+});
