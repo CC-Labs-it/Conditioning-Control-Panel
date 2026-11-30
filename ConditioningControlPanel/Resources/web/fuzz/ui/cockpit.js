@@ -13,7 +13,7 @@
  * (prop, tag, open, small, grown; 'docked' while it waits in the strip). The dock never reaches inside a toy. */
 
 import { spawnIn, spawnFrames } from './juice.js';
-import { frameRect, viewSize } from './perf.js';
+import { untilt, viewSize } from './perf.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
@@ -352,7 +352,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const inset = cs ? { top: px(cs.paddingTop), right: px(cs.paddingRight), bottom: px(cs.paddingBottom), left: px(cs.paddingLeft) } : {};
     // the counter block's real bottom: the counter and the HUD lines under it (per second, Level and Collect)
     let hud = 0;
-    for (const id of ['counter', 'l-meters']) { const el = $(id), r = el && safe(() => (fresh ? el.getBoundingClientRect() : frameRect(el))); if (r && r.height) hud = Math.max(hud, r.bottom); }
+    for (const id of ['counter', 'l-meters']) { const el = $(id), r = el && safe(() => untilt(el, fresh)); if (r && r.height) hud = Math.max(hud, r.bottom); }   // as laid out: Page Tilt moves no slot (ui/perf.js untilt)
     const b = $('btn');
     return { inset, hud, b, bw: b?.offsetWidth || 0, bh: b?.offsetHeight || 0 };
   }

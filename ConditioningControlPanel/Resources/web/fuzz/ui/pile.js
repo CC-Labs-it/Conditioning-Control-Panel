@@ -16,7 +16,7 @@
  * Pure rules first, so tests need no page. */
 
 import { countCorner, pileCounts, pileCountShown, setVar } from './cockpit-rules.js';
-import { viewSize } from './perf.js';
+import { untilt, untiltRect, viewSize } from './perf.js';
 
 /* Round seven (owner on his iPhone: the gold buttons "fliker and sre almost invisible most of the time (we see the shadow
  * tho)"): the golden button no longer comes through the pile. Waiting in the line it was display:none while its glint and
@@ -160,7 +160,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     const set = (p, v) => el.style.setProperty(p, v, 'important');
     set('position', 'fixed'); set('left', '0px'); set('top', '0px'); set('right', 'auto'); set('bottom', 'auto'); set('margin', '0px');
     set('transform', 'none'); set('translate', 'none'); set('rotate', 'none'); set('scale', 'none'); set('transform-origin', '0 0');
-    const r = el.getBoundingClientRect();
+    const r = untilt(el);   // as laid out in #world: the slot is in the world's own place (ui/perf.js untilt)
     // a strip whose content overflows its own box (an ad wider than its host) is measured whole
     const w = Math.max(r.width, el.scrollWidth || 0), h = Math.max(r.height, el.scrollHeight || 0);
     const p = fit ? fit(w, h) : placeIn(rect, w, h);
@@ -181,10 +181,10 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     rect = slot() || rect;
     const at = emi?.();
     /* EMI is pinned beside the main button, left of it in the button zone: her quiz and her speech come through the slot */
-    const z = at ? null : doc.getElementById('btn-zone')?.getBoundingClientRect?.();
+    const z = at ? null : untilt(doc.getElementById('btn-zone'));
     const was = placed?.el?.isConnected ? placed : null;
     const wasRect = was && !was.src.inline ? was.el.getBoundingClientRect() : null;
-    const wasKey = wasRect ? sizeKey(was.el, wasRect) + '|' + JSON.stringify(rect) : '';
+    const wasKey = wasRect ? sizeKey(was.el, untiltRect(was.el, wasRect)) + '|' + JSON.stringify(rect) : '';   // Page Tilt alone never places it again
     let moreSize = { hidden: more.hidden, text: more.textContent, w: more.offsetWidth || 44, h: more.offsetHeight || 30 };
     const { w: W, h: H } = view();
     /* the writes */

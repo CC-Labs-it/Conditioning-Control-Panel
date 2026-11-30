@@ -227,3 +227,55 @@ export function frameRect(el) {
   cache.set(el, { epoch, rect });
   return rect;
 }
+
+/* PAGE TILT KEEPS THE SLOTS STILL (owner call 2026-11-30, handoff-1130/tc-beta-perf): Page Tilt turns #world, so an element
+ * inside it has an on-screen box that shifts 1 to 4 px about every 2 s (and grows by width x sin of the lean). The slots
+ * the phone shell, the cockpit and the pile measure from it (--ps-top, --ps-body, --ck-ups-y, --pile-*) followed it, and
+ * each change restyled the whole page about 2.4 times a second. Those slots live inside #world themselves, so they turn
+ * with it: they want the box as laid out, before the world's turn. untilt() takes the world's own transform out of a
+ * box read inside it (every other transform, a counter's scale say, stays in), so with no tilt it is the same box. */
+let tiltAt = { epoch: -1, t: -1, world: null, m: null };
+/** The world's current turn as { a, b, c, d, e, f, ox, oy } (origin in viewport px), or null when it has none. */
+export function worldTurn(world) {
+  if (!world || !win?.getComputedStyle) return null;
+  const t = win.performance?.now?.() ?? 0;
+  if (tiltAt.world === world && tiltAt.epoch === epoch && t - tiltAt.t < 16) return tiltAt.m;
+  let m = null;
+  try {
+    const cs = win.getComputedStyle(world);
+    const tr = cs.transform;
+    if (tr && tr !== 'none') {
+      const n = /matrix\(([^)]+)\)/.exec(tr)?.[1]?.split(',').map(Number);
+      if (n && n.length === 6 && n.every(Number.isFinite) && !(n[0] === 1 && n[1] === 0 && n[2] === 0 && n[3] === 1 && n[4] === 0 && n[5] === 0)) {
+        const o = String(cs.transformOrigin || '').split(' ').map(parseFloat);
+        m = { a: n[0], b: n[1], c: n[2], d: n[3], e: n[4], f: n[5], ox: (world.offsetLeft || 0) + (o[0] || 0), oy: (world.offsetTop || 0) + (o[1] || 0) };
+      }
+    }
+  } catch { m = null; }
+  tiltAt = { epoch, t, world, m };
+  return m;
+}
+/** A box read inside a turned box, put back where it is laid out (pure: tests feed it the turn). */
+export function unturn(r, m) {
+  if (!r || !m) return r;
+  const { a, b, c, d } = m;
+  const det = a * d - b * c, adet = Math.abs(a) * Math.abs(d) - Math.abs(b) * Math.abs(c);
+  if (!(Math.abs(det) > 0.5 && adet > 0.5)) return r;   // a turn this module does not expect (a quarter turn): as read
+  const q = (v) => Math.round(v * 64) / 64;   // layout units, so a value on a half pixel never flips a rounding
+  const W = r.width, H = r.height;
+  const w = (Math.abs(d) * W - Math.abs(c) * H) / adet, h = (Math.abs(a) * H - Math.abs(b) * W) / adet;
+  const px = r.left + W / 2 - m.ox - m.e, py = r.top + H / 2 - m.oy - m.f;
+  const cx = m.ox + (d * px - c * py) / det, cy = m.oy + (-b * px + a * py) / det;
+  const width = q(Math.max(0, w)), height = q(Math.max(0, h)), left = q(cx - width / 2), top = q(cy - height / 2);
+  return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height };
+}
+/** The element's box with #world's turn taken out (fresh: getBoundingClientRect, else frameRect). Outside #world, as read. */
+export function untilt(el, fresh = true) {
+  if (!el) return null;
+  return untiltRect(el, fresh ? el.getBoundingClientRect() : frameRect(el));
+}
+/** The same for a box already read from el. */
+export function untiltRect(el, r) {
+  const world = el?.closest?.('#world');
+  return world && world !== el ? unturn(r, worldTurn(world)) : r;
+}

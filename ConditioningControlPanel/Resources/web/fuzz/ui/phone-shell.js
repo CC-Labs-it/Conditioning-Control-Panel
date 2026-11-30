@@ -19,7 +19,7 @@
 import { BY_ID } from '../data/items.js';
 import { iconFor } from './icons.js';
 import { customShopOpen, customShopDot, setVar } from './cockpit-rules.js';
-import { frameRect, viewSize } from './perf.js';
+import { untilt, viewSize } from './perf.js';
 
 /** The four tabs (owner approved the names 2026-11-29). icon = the item whose clip art the tab wears (as the mockup). */
 export const TABS = Object.freeze([
@@ -295,8 +295,9 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
   view();   // its resize hooks go in before the shell's own below
   function measure(fresh = true) {
     const { w: W, h: H } = view();
-    const rect = (el) => (el ? (fresh ? el.getBoundingClientRect?.() : frameRect(el)) : null);
-    const zone = $('btn-zone')?.getBoundingClientRect?.();
+    /* slots inside the leaning world read the box as laid out (ui/perf.js untilt: Page Tilt moves no slot) */
+    const rect = (el) => (el ? untilt(el, fresh) : null);
+    const zone = untilt($('btn-zone'));
     const c = rect($('counter'));
     /* round five: the Shop sheet starts under the whole counter block (the per second line, Level and Collect stay
        outside it, as in play) */
@@ -305,15 +306,15 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     const b = $('btn');
     const bw = b?.offsetWidth || 0, bh = b?.offsetHeight || 0;
     /* the strip's open screens and the open sheet: read now, and again after the writes if one of them moved things */
-    const stripBottoms = () => [...doc.querySelectorAll('.dk.ps-strip.open')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).map((r) => Math.round(r.bottom));
+    const stripBottoms = () => [...doc.querySelectorAll('.dk.ps-strip.open')].map((e) => untilt(e)).filter((r) => r.height).map((r) => Math.round(r.bottom));
     const sheetReads = () => {
       if (open === 'shop' && lists.shop) {
         // the items start under the sheet's head; the looks keep their own height at the sheet's foot
-        return { body: Math.round(head.getBoundingClientRect().bottom + 2), looks: Math.round((lists.shop.hidden ? 0 : lists.shop.getBoundingClientRect().height) + foot.getBoundingClientRect().height + 4) };
+        return { body: Math.round(untilt(head).bottom + 2), looks: Math.round((lists.shop.hidden ? 0 : untilt(lists.shop).height) + untilt(foot).height + 4) };
       }
       if (open && lists[open]) {
-        const l = lists[open].getBoundingClientRect();
-        return { body: Math.round((l.height ? l.bottom : head.getBoundingClientRect().bottom) + 4), looks: 0 };
+        const l = untilt(lists[open]);
+        return { body: Math.round((l.height ? l.bottom : untilt(head).bottom) + 4), looks: 0 };
       }
       return null;
     };
