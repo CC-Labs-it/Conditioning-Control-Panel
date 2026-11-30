@@ -145,6 +145,7 @@ html[data-ck-open] .ck-dim { display: block; }
 .ck-new { position: absolute; z-index: 3; left: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ff6fb5; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 html[data-ck-open] #l-side { z-index: 69; }
 html[data-phone-cockpit] #ck-boxes { z-index: 71; }   /* round sixteen: Mystery Boxes, over everything a player arranges */
+html[data-phone-cockpit][data-ck-open] #ck-boxes { z-index: 68; }   /* 2026-11-30: but under a toy opened on the glass (a "Heavy box" lay over the Toy Box's pieces) */
 html[data-phone-cockpit] #l-over { z-index: 66; }   /* round five: EMI and her bubble draw above the main button (#stage 64) */
 /* round eight (owner: "clicking on the fake ads doesnt seem to do anything"): a tap's answer (the +time and NOPE floats,
    ui/app.js float, drawn in #l-fx) was hidden under #l-over since round five, so a pop-up ad's own floats stood behind it */
