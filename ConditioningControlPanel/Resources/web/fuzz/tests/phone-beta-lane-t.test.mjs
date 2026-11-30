@@ -106,6 +106,7 @@ test('call 5: the radio\'s Play and Next are 44 px pads with a gap, never raised
 test('call 7: the credit at a fixed size whatever the zoom, on the phone only', () => {
   assert.match(COCKPIT_CSS, /html\[data-phone-cockpit\] :is\(\.scr-credit, \.mde-credit, \.mini-slot-credit, \.tb-credit, \.et-credit, \.fz-credit\) \{ font-size: calc\(11px \* var\(--ck-inv, 1\) \* var\(--pfi, 1\)\) !important;/);
   assert.match(src('../ui/cockpit.js'), /setInv\(s\.body, f\.k\);/, 'the dock zoom tells its inverse');
+  assert.match(COCKPIT_CSS, /\.fz-credit\) \{ font-size: [^}]*white-space: normal; max-width: calc\(100% - 4px\)/, 'a slot narrower than the credit breaks it over two lines instead of cutting it');
   assert.match(src('../ui/unlocks/routes/slides.js'), /creditEl\.classList\.add\('fz-credit'\)/);
   assert.match(src('../ui/unlocks/routes/scroll.js'), /credit\.classList\.add\('fz-credit'\)/);
 });

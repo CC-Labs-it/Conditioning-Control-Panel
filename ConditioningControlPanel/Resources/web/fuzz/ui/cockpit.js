@@ -109,7 +109,7 @@ html[data-ck-arrange] body.gentle #ck-pills .dk-chip { animation: none !importan
 html[data-ck-open]:not([data-ck-x-wait]) #ck-xfix { display: grid; }
 /* lane T call 7: a 12 px floor for text a player reads in the cockpit's own chrome, and the "via Scrolller" credit at a
    fixed 11 px whatever the zoom of its picture (--ck-inv: 1 / the dock's zoom on the object; --pfi: 1 / a toy's own fit) */
-html[data-phone-cockpit] :is(.scr-credit, .mde-credit, .mini-slot-credit, .tb-credit, .et-credit, .fz-credit) { font-size: calc(11px * var(--ck-inv, 1) * var(--pfi, 1)) !important; line-height: 1.2 !important; white-space: nowrap; }
+html[data-phone-cockpit] :is(.scr-credit, .mde-credit, .mini-slot-credit, .tb-credit, .et-credit, .fz-credit) { font-size: calc(11px * var(--ck-inv, 1) * var(--pfi, 1)) !important; line-height: 1.2 !important; white-space: normal; max-width: calc(100% - 4px); box-sizing: border-box; text-align: right; }
 html[data-phone-cockpit] .mbo-credit { font-size: max(11px, calc(11px * var(--pfi, 1))) !important; }
 html[data-phone-cockpit] #dock-vol :is(.dv-src, .dv-val) { font-size: 12px; }
 /* the Level line and its Collect button under the counter: drawn at #l-meters' .86, so 14 px reads 12 */
