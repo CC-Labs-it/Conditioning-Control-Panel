@@ -169,10 +169,12 @@ async function shoot(set) {
     let buys = 0, stop = null;
     for (let n = 0; n < 400 && buys < MID_BUYS; n++) {
       const r = await page.evaluate(BUY_ONE);
+      if (n < 4 || r.stop || !r.ok) rec.log.push(JSON.stringify(r));
       if (r.stop) { stop = r; break; }
       if (r.id && r.ok) buys++;
       await run(page, STEP_S, 4); await page.evaluate(CLEAR);
     }
+    rec.log.push(`mid after ${buys} rows`);
     await run(page, 4, 8); await page.evaluate(CLEAR); await run(page, 1);
     await snap(rec, page, 'mid');
     /* the radio close-up */

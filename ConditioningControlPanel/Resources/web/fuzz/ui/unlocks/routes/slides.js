@@ -65,6 +65,7 @@ function decodeFirst(doc, url) {
 function wallSlot(ctx, parent, hold = false) {
   const box = ctx.el('div', 'position:relative;width:100%;height:100%;overflow:hidden;', null, parent);
   const creditEl = ctx.el('div', 'position:absolute;right:2px;bottom:1px;font:10px Arial,Helvetica,sans-serif;color:#fff;text-shadow:0 1px 2px #000;z-index:2;', '', box);
+  creditEl.classList.add('fz-credit');   // lane T (phone beta fix round, call 7): a fixed readable size on the phone cockpit
   let top = null, ask = 0, version = -1, held = null;
   const fading = new Set();
   const layer = (pic) => {

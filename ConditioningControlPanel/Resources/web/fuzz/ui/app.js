@@ -44,6 +44,7 @@ import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
 import { FLOAT_EDGE } from './cockpit-rules.js';
+import { STRIP_ORDER_KEY } from './cockpit-strip.js';   // lane T
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
 import { createPress, createRings, wireSmallPresses, PRESS_CSS } from './juice.js';
 import { createArrivalGuard, arrivalGuarded, holdFor } from './arrival-guard.js';
@@ -68,7 +69,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
      strip of pills holds the rest, timed toys fold to tags. Heads Up and its mode are kept with the phone layouts. */
   cockpit = PHONE_SHELL ? createCockpit({ doc, win, shell, blur: BUDGET.glassBlur,
     glass: !!BUDGET.ckGlass, autoOpen: !!BUDGET.ckAutoOpen, fitOnce: !!BUDGET.ckFitOnce, tweens: !!BUDGET.ckTweens, safariPinch: SAFARI_PINCH, btnScale: BUDGET.btnScale,
-    prefs: { read: () => layouts.get('cockpit:prefs'), write(v) { layouts.set('cockpit:prefs', v); engine?.save(); } } }) : null;
+    prefs: { read: () => layouts.get('cockpit:prefs'), write(v) { layouts.set('cockpit:prefs', v); engine?.save(); } },
+    /* lane T (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md call 6): the strip's order, kept with the run */
+    stripStore: { read: () => layouts.get(STRIP_ORDER_KEY), write(v) { layouts.set(STRIP_ORDER_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null } }) : null;
   const el = {
     world: $('world'), page: $('page'), stage: $('stage'), counter: $('counter'), count: $('count'), cur: $('cur'), btn: $('btn'),
     wrap: $('btn-wrap'), lock: $('btn-lock'), pause: $('pause'), wake: $('wake'), resume: $('resume'), gentle: $('gentle'),

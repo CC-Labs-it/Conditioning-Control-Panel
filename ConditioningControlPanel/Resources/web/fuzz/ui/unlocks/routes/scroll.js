@@ -133,6 +133,7 @@ function makeFeed(ctx) {
   function addTile() {
     const el = ctx.el('div', `position:absolute;left:3px;right:3px;border-radius:9px;overflow:hidden;background:#222;`, null, col);
     const credit = ctx.el('div', 'position:absolute;right:4px;bottom:2px;font:10px Arial,Helvetica,sans-serif;color:#fff;text-shadow:0 1px 2px #000;', '', el);
+    credit.classList.add('fz-credit');   // lane T (phone beta fix round, call 7): a fixed readable size on the phone cockpit
     const deco = ctx.el('div', 'position:absolute;inset:0;pointer-events:none;', null, el);
     const t = { el, credit, deco, n: f.tiles.length ? f.tiles[f.tiles.length - 1].n + 1 : 0,
       kind: hooks.pick ? hooks.pick() : KINDS[0], clip: hooks.clip ? hooks.clip() : false, liked: false, seenAt: 0 };

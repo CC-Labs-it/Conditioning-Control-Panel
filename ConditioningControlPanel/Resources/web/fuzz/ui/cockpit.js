@@ -17,6 +17,7 @@ import { untilt, viewSize } from './perf.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
+import { ARRANGE_HOLD_MS, ARRANGE_LONG_MS, ARRANGE_DRAG_SLOP, ARRANGE_IDLE_MS, ARRANGE_BUZZ_MS, NEAR_PX, stripOrder, mergeOrder, savedOrderFor, stripCalm, dropIndex, holdStep } from './cockpit-strip.js';   // lane T
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -63,6 +64,54 @@ const RING = 169.6;
 const ringSvg = '<svg class="ck-ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27" fill="none" stroke="#ffffff22" stroke-width="5"/>'
   + `<circle class="ck-arc" cx="30" cy="30" r="27" fill="none" stroke="#ffd27a" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 170" transform="rotate(-90 30 30)"/></svg>`;
 const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="#2a2031" stroke-width="3.2" stroke-linecap="round"/></svg>';
+
+/* ---- lane T (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md calls 1, 4, 5, 6 and 7): touch and chrome ----
+ * The top row keeps the llama pen, sound (mute and the chevron) and Wake Up; these fold into the chevron's dropdown, where
+ * a stand-in for each presses the real button (the real ones stay in the row, hidden, so every module that inserts beside
+ * them keeps working). */
+export const FOLD_IDS = Object.freeze(['ck-tidy', 'dock-lock', 'sticker-top', 'guide-btn', 'ctl-panel-btn']);
+/** The fixed X of whatever toy is open: its size and its gap to the screen's right edge, in px. */
+export const XFIX = Object.freeze({ size: 34, right: 8 });
+const LANE_T_CSS = `
+/* lane T call 1: a one-finger drag down never reloads the page (Chrome's pull to refresh, Safari 16 and later honour it too) */
+html[data-phone-cockpit], html[data-phone-cockpit] body { overscroll-behavior: none; }
+/* lane T call 6: the top row is the llama pen, sound and Wake Up at full contrast; the rest are in the chevron's dropdown */
+html[data-phone-cockpit] body.phone-cockpit #game-controls > :is(${FOLD_IDS.map((id) => '#' + id).join(', ')}) { display: none !important; }
+html[data-phone-cockpit] body.phone-cockpit #game-controls #wake { background: #fff !important; color: #14102b !important; border: 2px solid #14102b !important; opacity: 1 !important; filter: none !important; text-shadow: none !important; font-weight: 700; }
+html[data-phone-cockpit] #audio-toggle { position: relative; }
+html[data-phone-cockpit] #audio-toggle.ck-fold-dot::after { content: ''; position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+#ck-fold { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid var(--line); }
+#ck-fold > button { position: relative; flex: 1 1 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 64px; min-height: 56px; padding: 4px 6px; box-sizing: border-box;
+  background: var(--btn, #d4d0c8); color: var(--ink, #171717); border: 1px solid var(--line); border-radius: 8px; font: 600 12px/1.1 var(--font); touch-action: manipulation; }
+#ck-fold > button[hidden] { display: none; }
+#ck-fold > button[aria-pressed=true] { background: var(--fill, #c1bdb6); }
+#ck-fold > button:disabled { opacity: .55; }
+#ck-fold .ck-fold-i { display: grid; place-items: center; width: 28px; height: 28px; pointer-events: none; }
+#ck-fold .ck-fold-i:empty { display: none; }
+#ck-fold .ck-fold-i > :is(svg, img) { max-width: 28px; max-height: 28px; }
+#ck-fold .ck-fold-i .sb-new { position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff; }
+#ck-fold .ck-fold-w { pointer-events: none; white-space: nowrap; }
+body[data-tc-ending] #ck-fold > :is([data-for=ck-tidy], [data-for=sticker-top], [data-for=guide-btn], [data-for=ctl-panel-btn]), body[data-expo~="worm"] #ck-fold > [data-for=ck-tidy] { display: none; }
+/* lane T call 6: the strip's rearrange mode (a long press on a tile): the tiles wiggle, the held one lifts and follows the
+   finger, a tap anywhere else ends it. Gentle visuals and reduced motion: no wiggle, a dashed edge says the same */
+@keyframes ck-wiggle { 0%, 100% { transform: rotate(-1.8deg); } 50% { transform: rotate(1.8deg); } }
+html[data-ck-arrange] #ck-pills .dk-chip { animation: ck-wiggle 280ms ease-in-out infinite; touch-action: none; }
+html[data-ck-arrange] #ck-pills .dk-chip:nth-child(2n) { animation-delay: -140ms; }
+html[data-ck-arrange] #ck-pills .dk-chip:nth-child(3n) { animation-duration: 310ms; }
+html[data-ck-arrange] #ck-pills .dk-chip.ck-lift { position: relative; z-index: 2; animation: none; box-shadow: 0 6px 14px #000a; }
+html[data-ck-arrange] #dock-vol { display: none !important; }
+html[data-ck-arrange] body.gentle #ck-pills .dk-chip { animation: none !important; outline: 2px dashed #ffd27a; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { html[data-ck-arrange] #ck-pills .dk-chip { animation: none !important; outline: 2px dashed #ffd27a; outline-offset: 1px; } }
+/* lane T call 4: one X for whatever toy is open, in one fixed corner (the top right of the band where toys open): it never
+   travels with a toy opening, folding or moving itself back on screen */
+#ck-xfix { position: fixed; left: var(--ck-x-left, auto); top: var(--ck-x-top, 0px); right: auto; z-index: 2147480002; display: none; width: ${XFIX.size}px; height: ${XFIX.size}px; }
+html[data-ck-open] #ck-xfix { display: grid; }
+/* lane T call 7: a 12 px floor for text a player reads in the cockpit's own chrome, and the "via Scrolller" credit at a
+   fixed 11 px whatever the zoom of its picture (--ck-inv: 1 / the dock's zoom on the object; --pfi: 1 / a toy's own fit) */
+html[data-phone-cockpit] :is(.scr-credit, .mde-credit, .mini-slot-credit, .tb-credit, .et-credit, .fz-credit) { font-size: calc(11px * var(--ck-inv, 1) * var(--pfi, 1)) !important; line-height: 1.2 !important; white-space: nowrap; }
+html[data-phone-cockpit] .mbo-credit { font-size: max(11px, calc(11px * var(--pfi, 1))) !important; }
+html[data-phone-cockpit] #dock-vol :is(.dv-src, .dv-val) { font-size: 12px; }
+`;
 
 export const COCKPIT_CSS = `
 body.phone-cockpit #dock-strip { pointer-events: none !important; }
@@ -234,12 +283,15 @@ html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visib
 .ck-seg button { min-height: 38px; padding: 0 12px; border-radius: 999px; }
 .ck-seg button[aria-pressed=true] { font-weight: 700; outline: 2px solid currentColor; }
 @media (prefers-reduced-motion: reduce) { .ck-tag, .ck-glass { transition: none !important; } .ck-badge, #ps-more { animation: none !important; } }
+${LANE_T_CSS}
 `;
 
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
  *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
-export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', btnScale = BTN_SCALE, now = () => win.performance.now() }) {
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', btnScale = BTN_SCALE, now = () => win.performance.now(), stripStore = null }) {
+  /* stripStore (lane T): { read(), write(v), seed() } keeps the strip's order with the run (ui/app.js, phoneLayouts
+     STRIP_ORDER_KEY); without it the order lives only as long as the page */
   const root = doc.documentElement, body = doc.body;
   body.classList.add('phone-cockpit');
   root.setAttribute('data-phone-cockpit', '');
@@ -269,6 +321,208 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   if (controls) controls.insertBefore(tidyBtn, $('audio-controls') || null);
   tidyBtn.addEventListener('click', () => tidy());
 
+  /* ---- lane T (2026-12-01, FIX-BRIEF call 6): the top row's other buttons, pressed from the chevron's dropdown ----
+   * Each stand-in copies its button's picture, word, state and red dot, and presses the real button (which stays in the
+   * row, hidden on the phone). The chevron wears a red dot while a folded button does. */
+  let foldRow = null;
+  const foldWord = (id, src) => (id === 'ck-tidy' ? src.textContent.trim() : id === 'dock-lock' ? src.getAttribute('aria-label') || '' : src.title || src.getAttribute('aria-label') || '');
+  function syncFold() {
+    const panel = $('audio-mixer'); if (!panel) return;
+    if (!foldRow) {
+      foldRow = doc.createElement('div'); foldRow.id = 'ck-fold'; foldRow.setAttribute('role', 'group');
+      for (const id of FOLD_IDS) {
+        const p = doc.createElement('button'); p.type = 'button'; p.dataset.for = id; p.hidden = true;
+        p.innerHTML = '<span class="ck-fold-i"></span><span class="ck-fold-w"></span>';
+        p.addEventListener('click', () => pressFolded(id));
+        foldRow.appendChild(p);
+      }
+      panel.insertBefore(foldRow, panel.firstChild);
+    }
+    let dot = false;
+    for (const p of foldRow.children) {
+      const id = p.dataset.for, src = $(id);
+      const off = !src || src.hidden;
+      if (p.hidden !== off) p.hidden = off;
+      if (off) continue;
+      const art = src.firstElementChild ? src.innerHTML.replace(/\sid="[^"]*"/g, '') : '';
+      if (p.ckArt !== art) { p.ckArt = art; p.firstElementChild.innerHTML = art; }
+      const word = foldWord(id, src);
+      if (p.lastElementChild.textContent !== word) p.lastElementChild.textContent = word;
+      const pressed = src.getAttribute('aria-pressed');
+      if (pressed == null) { if (p.hasAttribute('aria-pressed')) p.removeAttribute('aria-pressed'); } else if (p.getAttribute('aria-pressed') !== pressed) p.setAttribute('aria-pressed', pressed);
+      if (p.disabled !== !!src.disabled) p.disabled = !!src.disabled;
+      const label = src.getAttribute('aria-label') || word;
+      if (p.getAttribute('aria-label') !== label) p.setAttribute('aria-label', label);
+      if (src.querySelector('.sb-new:not([hidden])')) dot = true;
+    }
+    const tg = $('audio-toggle');
+    if (tg && tg.classList.contains('ck-fold-dot') !== dot) tg.classList.toggle('ck-fold-dot', dot);
+  }
+  /** A stand-in pressed: the real button is pressed, and the dropdown closes unless it was the layout lock. */
+  function pressFolded(id) {
+    const src = $(id);
+    if (!src || src.disabled) return;
+    src.click();
+    if (id !== 'dock-lock') { const tg = $('audio-toggle'); if (tg?.getAttribute('aria-expanded') === 'true') tg.click(); }
+    syncFold();
+  }
+  $('audio-toggle')?.addEventListener('click', () => syncFold(), true);
+
+  /* ---- lane T (2026-12-01, FIX-BRIEF calls 4 and 6): the strip's order ----
+   * A new tile enters on the left, the most recent first; the player's order is kept with the run (stripStore) and comes
+   * back on a reload; nothing in the strip changes order while a finger is on it or just above it (a change waits for
+   * the tick after it lifts). A strip scrolled away from its start holds still on screen when a tile arrives. */
+  const fingersNear = new Map();   // touch pointers down now: id -> { x, y }
+  let lastNear = -Infinity, stripDirty = false, savedStrip = null, stripSeed, stripLoaded = false, arrivals = 0;
+  const arrivalOf = new WeakMap();
+  const chipsNow = () => [...pills.children].filter((c) => c.classList?.contains('dk-chip'));
+  /** Each tile's key (its owner, numbered when one owner has two), counted in the order they arrived. */
+  function stripKeys(list = chipsNow()) {
+    for (const c of list) if (!arrivalOf.has(c)) arrivalOf.set(c, arrivals++);
+    const byArrival = [...list].sort((a, b) => arrivalOf.get(a) - arrivalOf.get(b));
+    const n = new Map(), keyOf = new Map();
+    for (const c of byArrival) {
+      const base = c.dataset.fzOwner || c.querySelector('.dk-label')?.textContent?.trim() || 'tile';
+      const i = n.get(base) || 0; n.set(base, i + 1);
+      keyOf.set(c, i ? `${base}#${i}` : base);
+    }
+    return { byArrival, keyOf };
+  }
+  function readStrip() {
+    const seed = safe(() => stripStore?.seed?.());
+    if (!stripLoaded || seed !== stripSeed) { stripLoaded = true; stripSeed = seed; savedStrip = savedOrderFor(safe(() => stripStore?.read?.()), seed); }
+    return savedStrip;
+  }
+  function saveStrip(keyOf) {
+    const next = mergeOrder(chipsNow().map((c) => keyOf.get(c)), readStrip());
+    if (JSON.stringify(next) === JSON.stringify(savedStrip)) return;
+    savedStrip = next;
+    safe(() => stripStore?.write?.({ seed: stripSeed ?? null, order: next }));
+  }
+  /** Puts the tiles in `want` order with as few moves as it takes. */
+  function placeChips(want) {
+    let cur = chipsNow();
+    for (let i = 0; i < want.length; i++) if (cur[i] !== want[i]) { pills.insertBefore(want[i], cur[i] || null); cur = chipsNow(); }
+  }
+  const stripQuiet = () => stripCalm({ fingers: [...fingersNear.values()], stripTop: lay.rects.strip.y, lastNear, t: now() });
+  function sortStrip() {
+    if (drag) return;   // a drag lays out its own order and saves it when it lands
+    if (!stripQuiet()) { stripDirty = true; return; }
+    stripDirty = false;
+    const list = chipsNow(), { byArrival, keyOf } = stripKeys(list);
+    const chipOf = new Map(byArrival.map((c) => [keyOf.get(c), c]));
+    const want = stripOrder(byArrival.map((c) => keyOf.get(c)), readStrip()).map((k) => chipOf.get(k));
+    if (want.some((c, i) => list[i] !== c)) {
+      const sl = pills.scrollLeft, anchor = sl > 0 ? list.find((c) => c.offsetLeft + c.offsetWidth > sl) : null, at = anchor ? anchor.offsetLeft : 0;
+      placeChips(want);
+      if (anchor) pills.scrollLeft = sl + (anchor.offsetLeft - at);
+    }
+    saveStrip(keyOf);
+  }
+  if (win.MutationObserver) new win.MutationObserver(() => sortStrip()).observe(pills, { childList: true });
+  const nearStrip = (y) => y >= lay.rects.strip.y - NEAR_PX;
+  const fingerSeen = (ev) => {
+    if (ev.pointerType !== 'touch' && ev.pointerType !== 'pen') return;
+    if (ev.type === 'pointerup' || ev.type === 'pointercancel') { if (fingersNear.has(ev.pointerId) || nearStrip(ev.clientY)) lastNear = now(); fingersNear.delete(ev.pointerId); return; }
+    if (ev.type === 'pointermove' && !fingersNear.has(ev.pointerId)) return;
+    fingersNear.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (nearStrip(ev.clientY)) lastNear = now();
+  };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) doc.addEventListener(type, fingerSeen, true);
+
+  /* ---- lane T (2026-12-01, FIX-BRIEF call 6): the rearrange mode, like the iPhone home screen ----
+   * A press held on a tile (ARRANGE_HOLD_MS) opens its volume card as before (ui/dock-volume.js, owner 2026-11-29); a tile
+   * with no sound, a press held on past ARRANGE_LONG_MS, or a finger that moves after the hold enters the mode: the
+   * tiles wiggle, the device buzzes where it can, and the held tile follows the finger to its new place. In the mode a
+   * tile drags at once, a tap on a tile does nothing, and a tap anywhere else (or ARRANGE_IDLE_MS untouched) ends it.
+   * A second finger (a pinch), the pause card and an opened sheet end it too. */
+  let arranging = false, press = null, drag = null, arrangeTimer = 0, swallowAt = -1e9;
+  const tileOf = (ev) => { const c = ev.target?.closest?.('.dk-chip'); return c && pills.contains(c) ? c : null; };
+  const volumeUp = () => { const v = $('dock-vol'); return !!v && !v.hidden; };
+  function enterArrange() {
+    if (arranging) return;
+    arranging = true; root.setAttribute('data-ck-arrange', '');
+    const vol = $('dock-vol'); if (vol && !vol.hidden) vol.hidden = true;   // a volume card the hold opened goes; it never comes back by itself
+    try { win.navigator?.vibrate?.(ARRANGE_BUZZ_MS); } catch { /* no vibration here */ }
+    arrangeIdle();
+  }
+  function exitArrange() {
+    if (!arranging && !drag) return;
+    endDrag(true);
+    arranging = false; root.removeAttribute('data-ck-arrange');
+    win.clearTimeout(arrangeTimer);
+  }
+  function arrangeIdle() { win.clearTimeout(arrangeTimer); arrangeTimer = win.setTimeout(() => { if (drag) arrangeIdle(); else exitArrange(); }, ARRANGE_IDLE_MS); }
+  function holdTick() {
+    if (!press) return;
+    const held = now() - press.t0, step = holdStep({ held, sound: volumeUp() });
+    if (step === 'arrange') { press.fired = true; enterArrange(); return; }
+    if (step === 'volume') press.fired = true;
+    press.timer = win.setTimeout(holdTick, Math.max(10, (step === 'volume' ? ARRANGE_LONG_MS : ARRANGE_HOLD_MS + 40) - held));
+  }
+  function dropPress() { if (press) { win.clearTimeout(press.timer); press = null; } }
+  function startDrag(c, ev, fromX = ev.clientX) {
+    endDrag(true);
+    const list = chipsNow(), r = c.getBoundingClientRect();
+    drag = { chip: c, id: ev.pointerId, grab: fromX - r.left, order: list, idx: list.indexOf(c), tx: 0 };
+    c.classList.add('ck-lift');
+    try { c.setPointerCapture?.(ev.pointerId); } catch { /* a synthetic or lost pointer */ }
+    list.forEach((el, i) => { el.style.order = String(i); });
+    arrangeIdle();
+  }
+  function moveDrag(ev) {
+    const d = drag; if (!d) return;
+    if (ev.cancelable) ev.preventDefault();
+    const pr = pills.getBoundingClientRect();
+    if (ev.clientX < pr.left + 28) pills.scrollLeft -= 8; else if (ev.clientX > pr.right - 28) pills.scrollLeft += 8;
+    const others = d.order.filter((el) => el !== d.chip);
+    const i = dropIndex(others.map((el) => { const b = el.getBoundingClientRect(); return b.left + b.width / 2; }), ev.clientX);
+    if (i !== d.idx) { d.idx = i; d.order = [...others.slice(0, i), d.chip, ...others.slice(i)]; d.order.forEach((el, k) => { el.style.order = String(k); }); }
+    const slot = d.chip.getBoundingClientRect().left - d.tx;
+    d.tx = Math.round(ev.clientX - d.grab - slot);
+    d.chip.style.transform = `translateX(${d.tx}px)`;
+    arrangeIdle();
+  }
+  function endDrag(cancelled = false) {
+    const d = drag; if (!d) return;
+    drag = null;
+    d.chip.classList.remove('ck-lift'); d.chip.style.transform = '';
+    try { if (d.chip.hasPointerCapture?.(d.id)) d.chip.releasePointerCapture(d.id); } catch { /* gone */ }
+    const want = cancelled ? chipsNow() : d.order;
+    for (const el of chipsNow()) el.style.order = '';
+    placeChips(want);
+    swallowAt = now();
+    saveStrip(stripKeys().keyOf);
+  }
+  doc.addEventListener('pointerdown', (ev) => {
+    if (ev.button > 0) return;
+    const c = tileOf(ev);
+    if (!c) { if (arranging && !ev.target?.closest?.('#ck-pills')) exitArrange(); return; }
+    if (pinch) return;
+    if (arranging) { startDrag(c, ev); return; }
+    if (ev.pointerType !== 'touch' && ev.pointerType !== 'pen') return;
+    dropPress();
+    press = { chip: c, id: ev.pointerId, x: ev.clientX, y: ev.clientY, t0: now(), fired: false, timer: 0 };
+    press.timer = win.setTimeout(holdTick, ARRANGE_HOLD_MS + 40);
+  }, true);
+  doc.addEventListener('pointermove', (ev) => {
+    if (drag && ev.pointerId === drag.id) { moveDrag(ev); return; }
+    if (!press || ev.pointerId !== press.id) return;
+    const far = Math.hypot(ev.clientX - press.x, ev.clientY - press.y);
+    if (!press.fired) { if (far > 10) dropPress(); return; }   // a swipe before the hold is the strip's own scroll
+    if (far > ARRANGE_DRAG_SLOP) { const p = press; dropPress(); enterArrange(); startDrag(p.chip, ev, p.x); moveDrag(ev); }
+  }, true);
+  const pressUp = (ev) => {
+    if (drag && ev.pointerId === drag.id) endDrag(ev.type !== 'pointerup');
+    if (press && ev.pointerId === press.id) { if (press.fired) swallowAt = now(); dropPress(); }
+  };
+  doc.addEventListener('pointerup', pressUp, true);
+  doc.addEventListener('pointercancel', pressUp, true);
+  // after a hold or a drag, and on any tile in the mode, the tap that follows is not a show-or-hide
+  pills.addEventListener('click', (ev) => { if (tileOf(ev) && (arranging || now() - swallowAt < 500)) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
+  // a held or dragged tile never scrolls the strip under it
+  pills.addEventListener('touchmove', (ev) => { if ((drag || press?.fired) && ev.cancelable) ev.preventDefault(); }, { passive: false });
+
   /* ---- the scrim under the cockpit on busy backgrounds ---- */
   const scrim = doc.createElement('div'); scrim.id = 'ck-scrim'; scrim.hidden = true; scrim.setAttribute('aria-hidden', 'true');
   ($('world') || body).appendChild(scrim);
@@ -279,6 +533,12 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* the dim under an opened toy, in the same stacking context as the toys (#l-side) */
   const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
   if (glass) ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
+  /* lane T (FIX-BRIEF call 4): the one X of whatever is open, fixed in the top right corner of the band where toys open
+     (placeX), so a thumb aiming at it never finds it moved by a toy opening, folding or keeping itself on screen */
+  const xBtn = doc.createElement('button'); xBtn.type = 'button'; xBtn.id = 'ck-xfix'; xBtn.className = 'ck-x';
+  xBtn.setAttribute('aria-label', COCKPIT_COPY.fold); xBtn.innerHTML = X_SVG;
+  xBtn.addEventListener('click', (ev) => { ev.stopPropagation(); if (openS) closeOpen(openS, false); });
+  ($('l-side') || body).appendChild(xBtn);
 
   /* ---- round thirteen: which floaters answer a tap (they go back under the objects; the phrases stay over them) ----
    * Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B point 1): the mutation callback reads no
@@ -356,6 +616,12 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const b = $('btn');
     return { inset, hud, b, bw: b?.offsetWidth || 0, bh: b?.offsetHeight || 0 };
   }
+  /** Lane T (FIX-BRIEF call 4): the fixed X's corner, the top right of the band where toys open (under the counter
+   *  block, its right edge XFIX.right in from the screen's, the safe area counted). */
+  function placeX(st, W, inset = {}) {
+    setVar(st, '--ck-x-left', Math.round(W - (inset.right || 0) - XFIX.right - XFIX.size) + 'px');
+    setVar(st, '--ck-x-top', Math.round(lay.rects.ban2.y + 4) + 'px');
+  }
   function applyGeometry({ inset, hud, b, bw, bh }) {
     const { w: W, h: H } = view();
     // round five follow-up: the second banner has no row of its own (it takes turns with the first in the bottom spot,
@@ -376,6 +642,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       setVar(st, '--ps-btn-k', String(k));
     }
     setVar(st, '--ck-strip-h', (H - lay.rects.strip.y) + 'px');
+    placeX(st, W, inset);
     return changed;
   }
   measure();
@@ -459,14 +726,12 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const px = Number(blur) || 0;
     const f = px > 0 ? `blur(${px}px) saturate(1.1)` : 'none';
     if (g) { g.style.backdropFilter = f; g.style.webkitBackdropFilter = f; }
-    const x = doc.createElement('button'); x.type = 'button'; x.className = 'ck-x';
-    x.setAttribute('aria-label', s.ckKind === 'skill' ? COCKPIT_COPY.shrink : COCKPIT_COPY.fold);
-    x.innerHTML = X_SVG;
-    x.addEventListener('click', (ev) => { ev.stopPropagation(); closeOpen(s, false); });
+    // lane T (FIX-BRIEF call 4): no X of its own any more, the fixed one (#ck-xfix) says what it does for this toy
+    xBtn.setAttribute('aria-label', s.ckKind === 'skill' ? COCKPIT_COPY.shrink : COCKPIT_COPY.fold);
     if (g) s.root.prepend(g);
-    s.root.appendChild(x); s.ckGlass = g; s.ckX = x;
+    s.ckGlass = g; s.ckX = g ? null : xBtn;
   }
-  function dropGlass(s) { s.ckGlass?.remove(); s.ckX?.remove(); s.ckGlass = null; s.ckX = null; }
+  function dropGlass(s) { s.ckGlass?.remove(); if (s.ckX && s.ckX !== xBtn) s.ckX.remove(); s.ckGlass = null; s.ckX = null; }
   /** How tall the body draws at zoom 1, children hanging below it included. Measured with the zoom taken off for the
    *  read (crash lane, 2026-11-29): WebKit and Chromium disagree about getBoundingClientRect under `zoom`, and dividing
    *  by the zoom fed every fit back into the next one. In WebKit the Trance frames shrank to zoom 0.00005 and were
@@ -489,7 +754,15 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const f = fitWrite({ cur: parseFloat(s.body.style.zoom), k, log: s.ckFitLog, t: now(), max: fitOnce ? 1 : FIT_MAX, windowMs: fitOnce ? Infinity : 1000 });
     s.ckFitLog = f.log;
     if (f.write) s.body.style.zoom = String(f.k);
+    setInv(s.body, f.k);
     return f.k;
+  }
+  /** Lane T (FIX-BRIEF call 7): 1 / the dock's zoom on an object's body as --ck-inv, so its "via Scrolller" credit draws
+   *  at a fixed size whatever the zoom (COCKPIT_CSS); none at zoom 1. Written only when it changes. */
+  function setInv(el, k) {
+    const v = k > 0 && Math.abs(k - 1) > 0.001 ? String(Math.round(1000 / k) / 1000) : '';
+    if (el.style.getPropertyValue('--ck-inv') === v) return;
+    if (v) el.style.setProperty('--ck-inv', v); else el.style.removeProperty('--ck-inv');
   }
   const posKey = (st) => (st === 'small' ? 'prop' : st);
   // round seven: props in the slots stay at z 50 or under, a free-sized object draws at 55, an opened toy's glass far above
@@ -603,6 +876,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (selfFit) {
       // the toy fits itself inside the width the dock gives its root: no dock zoom, no desktop width on the body
       if (s.body.style.zoom) s.body.style.zoom = '';
+      setInv(s.body, 1);
       s.body.style.width = '100%';
       natH = natW / s.phone.aspect;
     } else {
@@ -878,6 +1152,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       freshBurst.splice(0, freshBurst.length, ...recent);
     }
     for (const s of list) if (s.ckNew && t - (s.ckNewAt || 0) > 30000) { s.ckNew = false; dropNew(s); }
+    // lane T: a strip order that waited for a finger to leave; the rearrange mode ends under the pause card or a sheet
+    if (stripDirty) sortStrip();
+    if (arranging && (pausedNow() || shell?.open)) exitArrange();
     for (const s of list) {
       if (!managed(s) || s.ckKind !== 'timed') continue;
       const ready = safe(() => s.phone?.ready?.()) === true;
@@ -1070,6 +1347,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     // account chip or picture meter landing in the row (any order of mounting) goes to the pause card
     const mo = new win.MutationObserver(() => {
       watchPen();
+      syncFold();   // lane T: the dropdown's stand-ins follow their buttons
       if (controls && ($('account-chip')?.parentNode === controls || $('usage-ring')?.parentNode === controls)) seatAccount();
       fitRow();
     });
@@ -1080,6 +1358,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     watchPen();
   }
   win.setTimeout(() => fitRow(true), 0);
+  win.setTimeout(() => { syncFold(); sortStrip(); }, 0);   // lane T
   win.setTimeout(() => fitRow(true), 1500);   // web fonts in: the words in Tidy and Wake Up take their real width
 
   /* ---- lane FULL (2026-11-30): on the phone the web host's account chip and picture meter live on the pause card ---- */
@@ -1236,6 +1515,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   doc.addEventListener('touchstart', (ev) => {
     if (ev.touches.length < 2) return;
+    exitArrange();   // lane T: a second finger ends the strip's rearrange mode
     if (!pinch && !safariOwns) safariOwns = safariTakes(ev);
     if (safariOwns) return;
     ev.preventDefault(); if (!pinch) pinchStart(ev);
@@ -1292,6 +1572,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     pillHost: pills,
     seatAccount,
     fitRow,
+    /** Lane T, proof and tests: the strip's rearrange mode, and its order now (tile keys, left to right). */
+    get arranging() { return arranging; },
+    exitArrange,
+    get stripOrder() { const { keyOf } = stripKeys(); return chipsNow().map((c) => keyOf.get(c)); },
     /** Proof: the row's tightening step now (0 = none). */
     get rowStep() { return rowStepNow; },
     get layout() { return lay; },

@@ -4,6 +4,18 @@ import { phoneTag, phoneToyCss } from './phone-toy.js';  // phone cockpit
 /* Phone cockpit (handoff-1129/tc-phone-cockpit, owner: "make its waveform bigger with play/pause and skip clearly visible on
  * it, the animation below unchanged"): the pill fills the width, play/pause and skip sit on a tall waveform, the desk art
  * under it is untouched. Back stays on the opened radio. */
+/* lane T (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md call 5, owner: "make them bigger (44 px tap pads with a gap
+ * between them). The art is styled to them, so enlarging the art is fine. NO topmost behaviour"): Play, Next and Back are
+ * 44 px buttons whose 44 px pads never touch (an 8 px gap), the Play disc and the Next and Back marks drawn to that size;
+ * the waveform keeps the rest of the row and drops under the buttons where the row is too narrow for it; the track line
+ * keeps a 12 px floor (call 7). Phone cockpit only: the desktop radio is untouched, and it is never raised over anything. */
+const LANE_T_RADIO_CSS = `
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-controls{gap:8px;flex-wrap:wrap;justify-content:flex-start;row-gap:4px}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.fm-toggle,.fm-next,.fm-prev){width:44px;height:44px;font-size:21px}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.fm-next,.fm-prev){background:#ece4da;color:var(--fm-ink,#39303a)}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-wave{flex:1 1 56px;height:44px;margin:0}
+body.phone-cockpit .dk[data-phone-state] .fm-object .fm-display{font-size:max(12px,.82em)}
+`;
 const PHONE_CSS = `
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill{width:100%;padding:.3em .55em .35em;border-radius:1.1em;font-size:clamp(11px,7.6cqw,22px)}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-display{margin:0 .2em;font-size:.82em}
@@ -11,6 +23,7 @@ body.phone-cockpit .dk[data-phone-state] .fm-object .fm-controls{gap:.25em}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill button{width:2.3em;height:2.3em}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-wave{height:2.3em;margin-left:.3em}
 body.phone-cockpit .dk[data-phone-state=prop] .fm-object .fm-prev,body.phone-cockpit .dk[data-phone-state=prop] .fm-object .vs-row{display:none}
+${LANE_T_RADIO_CSS}
 `;
 const assets = new URL('../../assets/lofi/', import.meta.url);
 
