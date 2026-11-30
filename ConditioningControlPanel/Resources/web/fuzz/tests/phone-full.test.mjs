@@ -86,3 +86,7 @@ test('on the phone a floating pop keeps clear of the screen edges', async () => 
   assert.equal(FLOAT_EDGE, 34);
   assert.match(src('../ui/app.js'), /if \(PHONE_SHELL\) x = Math\.max\(FLOAT_EDGE, Math\.min\(\(win\.innerWidth \|\| 0\) - FLOAT_EDGE, x\)\);/);
 });
+
+test('the cockpit strip, the power-up strip and Tidy step aside for the Expo and its ticket', () => {
+  assert.ok(COCKPIT_CSS.includes('body:has(.expo-root, .expo-ticket) :is(#ck-strip, #ck-ups, #ck-tidy) { visibility: hidden !important; pointer-events: none !important; }'));
+});
