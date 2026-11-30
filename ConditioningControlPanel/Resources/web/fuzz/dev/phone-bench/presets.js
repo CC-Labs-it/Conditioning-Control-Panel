@@ -57,7 +57,7 @@ export const RUNS = Object.freeze([
   { id: '2', label: 'Small, late, heat fix on', edition: 'small', qs: { ...OLD }, seconds: 60 },
   ...WALLS.map((w, i) => ({ id: '3' + 'abcdefgh'[i], label: 'Small, late, ' + w.label, edition: 'small', qs: { ...w.qs, ...OLD }, seconds: 60, route: 'slides' })),
   { id: '4', label: 'Full, late, phone caps on, heat fix on', edition: 'full', qs: { 'phone-caps': 1, ...OLD }, seconds: 60 },
-  { id: '5', label: 'Full, late, phone caps off (a desktop draws this)', edition: 'full', qs: { ...OLD }, seconds: 60 },
+  { id: '5', label: 'Full, late, phone caps off (a desktop draws this)', edition: 'full', qs: { 'phone-caps': 0, ...OLD }, seconds: 60 },
   { id: '6s', label: 'Soak 10 min of run 2', edition: 'small', qs: { ...OLD }, seconds: 600, soak: true },
   { id: '6f', label: 'Soak 10 min of run 4', edition: 'full', qs: { 'phone-caps': 1, ...OLD }, seconds: 600, soak: true },
 ].map(Object.freeze));
