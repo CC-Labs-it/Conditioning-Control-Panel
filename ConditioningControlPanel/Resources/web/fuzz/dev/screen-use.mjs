@@ -229,7 +229,7 @@ async function survey(set, edition) {
         await page.evaluate(CLEAR);
         await run(page, 4, 8);
         await snap(rec, page, 'mid-busy', `${buys} rows, tapping 8 a second`);
-        if (await touch(page, '#ck-shop') !== 'absent') { await run(page, 1); await snap(rec, page, 'shop-open', 'the Shop button pressed'); await touch(page, '#ck-shop'); await page.evaluate(CLEAR); await run(page, 1); }
+        if (await touch(page, '#ck-shop') !== 'absent') { await run(page, 1); await snap(rec, page, 'shop-open', 'the Shop button pressed'); if (await touch(page, '#ck-shopgrid > .row') === 'tap') { await run(page, 0.6); await snap(rec, page, 'shop-tile', 'a tile in the Shop sheet tapped once (lane S)'); } await touch(page, '#ck-shop'); await page.evaluate(CLEAR); await run(page, 1); }
       }
       if (!toyOpenShot && buys >= MID_BUYS) {
         const pill = await page.evaluate(() => { const p = [...document.querySelectorAll('#ck-pills .dk-chip')]; const i = p.findIndex((x) => !x.classList.contains('on')); if (i < 0) return null; p[i].setAttribute('data-su-pill', '1'); p[i].scrollIntoView({ inline: 'nearest' }); return p[i].textContent.trim().slice(0, 30); });
