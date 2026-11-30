@@ -92,6 +92,60 @@ function faceCopy(doc, button, skin) {
   face.style.cssText = 'position:absolute;left:0;top:0;width:max-content;transform-origin:0 0;';
   return face;
 }
+
+/* Tap hitch (owner on his iPhone, 2026-11-30: "every tap makes the floating buttons stutter for a millisec"): a face that
+ * answers a tap in words (the fortune teller's readout and its window) moved every copy to a fresh clone on every tap.
+ * Each clone threw away the copy's subtree with its composited swing layer, painted the whole face again, and stood its
+ * pendulum at the stylesheet's resting angle for the frame before the mirror caught up, on every copy at once.
+ * patchFace brings a copy to what faceCopy() would make of the live face now, in place: words, classes and attributes
+ * are written over, and an element whose children changed shape takes a clone of the new ones when neither side holds
+ * anything faceCopy() treats apart. Otherwise (the swing, a canvas or EMI's drawn face inside a changed part) it returns
+ * false and the copy is cloned whole, as before. The pendulum keeps the angle its copy mirrors. */
+const SKIP_ATTRS = new Set(['id', 'aria-label']);
+const noTransform = (css) => String(css || '').replace(/(^|;)\s*transform\s*:[^;]*;?/g, '$1').replace(/;\s*$/, '').trim();
+/** Nothing in this subtree that faceCopy() treats apart from a plain clone (the swing, a canvas, EMI's face, a heart). */
+const SPECIAL = '.tc-pend,canvas,.xe-f,.tc-emi-heart';
+const plain = (el) => !el.matches(SPECIAL) && !el.querySelector(SPECIAL);
+/** A plain clone loses its ids and labels, as faceCopy() does. */
+function scrub(n) {
+  if (n.nodeType !== 1) return n;
+  for (const e of [n, ...n.querySelectorAll('[id],[aria-label]')]) { e.removeAttribute('id'); e.removeAttribute('aria-label'); }
+  return n;
+}
+export function patchFace(live, copy) {
+  let pend = false;
+  const walk = (a, b, root) => {
+    if (a.nodeType !== b.nodeType) return false;
+    if (a.nodeType === 3 || a.nodeType === 8) { if (b.data !== a.data) b.data = a.data; return true; }
+    if (a.nodeType !== 1 || a.tagName !== b.tagName || a.classList.contains('xe-f')) return false;
+    const firstPend = !pend && a.classList.contains('tc-pend');
+    if (firstPend) pend = true;
+    for (const at of a.attributes) {
+      if (SKIP_ATTRS.has(at.name) || (root && at.name === 'style')) continue;
+      if (firstPend && at.name === 'style') {
+        if (noTransform(at.value) !== noTransform(b.getAttribute('style'))) { const t = b.style.transform; b.setAttribute('style', at.value); b.style.transform = t; }
+        continue;
+      }
+      if (b.getAttribute(at.name) !== at.value) b.setAttribute(at.name, at.value);
+    }
+    for (const at of [...b.attributes]) if (!a.hasAttribute(at.name) && !(root && at.name === 'style')) b.removeAttribute(at.name);
+    if (a.tagName === 'CANVAS') { try { if (b.width !== a.width) b.width = a.width; if (b.height !== a.height) b.height = a.height; const g = b.getContext('2d'); if (g) { g.clearRect(0, 0, b.width, b.height); g.drawImage(a, 0, 0); } } catch { /* a tainted or zero canvas: as a clone would */ } }
+    const ac = [], bc = [];
+    for (let n = a.firstChild; n; n = n.nextSibling) if (!(n.nodeType === 1 && n.classList.contains('tc-emi-heart'))) ac.push(n);   // a clone leaves the pet hearts out
+    for (let n = b.firstChild; n; n = n.nextSibling) bc.push(n);
+    const same = ac.length === bc.length && ac.every((n, i) => n.nodeType === bc[i].nodeType && n.nodeName === bc[i].nodeName);
+    if (!same) {
+      /* New words with new markup (the reading replaces "Will I go<br><em>deeper?</em>"): that element's children come
+       * over as a clone would bring them, when nothing a clone treats apart sits in either side. */
+      if (!plain(a) || !plain(b)) return false;
+      b.replaceChildren(...ac.map((n) => scrub(n.cloneNode(true))));
+      return true;
+    }
+    for (let i = 0; i < ac.length; i++) if (!walk(ac[i], bc[i], false)) return false;
+    return true;
+  };
+  return !!live && !!copy && walk(live, copy, true);
+}
 export function renderBounce(node, kind, mood, word, caption = '', button = null, skin = '') {
   const doc = node.ownerDocument;
   node.replaceChildren();
@@ -159,6 +213,20 @@ function mirrorPairs(live, copy) {
 const RECLONE_MS = 150;
 /** A face copy whose art has no size yet (a picture still loading) measures again this often, never every frame. */
 const MEASURE_RETRY_MS = 250;
+/* Tap hitch (owner on his iPhone, 2026-11-30: "every tap makes the floating buttons stutter"): a face whose text answers a
+ * tap (the fortune teller's readout) moves its watcher's count on every tap, so every copy re-clones on the same frame,
+ * and each one read its own clone's offsetWidth right after writing it: one forced style and layout pass per copy, a
+ * dozen in a row inside one frame. Copies that cloned the same live face at the same count, at the same font size, hold
+ * the same box, so the first copy to measure a (face, count, font size) answers for the others and a wave of re-clones
+ * costs one layout read. A size of 0 (art still loading) is never kept. */
+const faceSizes = new WeakMap();   // watcher -> {key, w, h}
+export function sharedFaceSize(watch, key, read) {
+  const hit = watch ? faceSizes.get(watch) : null;
+  if (hit && hit.key === key) return hit;
+  const got = read();
+  if (watch && got.w > 0 && got.h > 0) faceSizes.set(watch, {key, w:got.w, h:got.h});
+  return got;
+}
 
 // Apply only on a preference, size or skin change. Wall hits use the same painted bounds.
 export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption = '', shrink = null} = {}) {
@@ -186,7 +254,11 @@ export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption 
     const kept = !!live && live.parentNode === button && button.dataset.artFace === skin;   // a new face replaces the old one
     if (kept && watch?.live && watch.v === seen && watch.all === allSeen && still === stillSeen && !node.dataset.flinch) return;
     const current = kept ? live : button.dataset.artFace === skin ? button.querySelector(':scope > .fz-face') : null;
-    if (current !== live || (watch && watch.v !== seen && ctx.state.clock - clonedAt >= RECLONE_MS)) {
+    const due = current !== live || (watch && watch.v !== seen && ctx.state.clock - clonedAt >= RECLONE_MS);
+    if (due && current === live && patchFace(live, node.firstElementChild)) {   // words or classes only: the copy follows in place
+      remeasure();
+      seen = watch.v; clonedAt = ctx.state.clock;
+    } else if (due) {
       renderBounce(node,kind,mood,word,caption,button,skin);
       remeasure();
       follow();
@@ -225,7 +297,10 @@ export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption 
       const art = node.firstElementChild, clock = ctx.state.clock;
       let fit;
       if (clock >= measureAt) {
-        fit = faceFit(art?.offsetWidth, art?.offsetHeight, k);
+        /* shared only for a clone of a watched live face, taken at count `seen` (no observer: each copy reads, as before) */
+        const shared = watch?.live && live && art ? watch : null;
+        const nat = sharedFaceSize(shared, seen + '|' + node.style.fontSize, () => ({w:art?.offsetWidth, h:art?.offsetHeight}));
+        fit = faceFit(nat.w, nat.h, k);
         if (art && fit.z) { art.style.transform = 'scale('+fit.z+')'; measured = true; }
         else measureAt = clock + MEASURE_RETRY_MS;
       } else fit = faceFit(0, 0, k);
