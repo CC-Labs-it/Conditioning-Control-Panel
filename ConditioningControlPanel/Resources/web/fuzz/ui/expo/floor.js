@@ -9,7 +9,8 @@
  *     was in front): the next visit shows the card instead of trying a third time.
  * A desktop host (CCP) is never refused: it has its own pack. Cold: no Three, no asset. */
 
-/** DRAFT words (lane EXPO, 2026-11-30), waiting on the owner: handoff-1130/tc-phone-beta/expo/NOTES.md "Words". */
+/** APPROVED by the owner 2026-11-30, frozen: never change these words without his word. He asked that the minimum
+ *  requirement also stand on the selling page (handoff-1130/tc-phone-beta/BRIEF.md). */
 export const FLOOR_COPY = Object.freeze({
   title: 'Not on this phone',
   body: 'The Expo needs more memory than this phone has. It opens on a newer phone, a tablet or a computer.',
