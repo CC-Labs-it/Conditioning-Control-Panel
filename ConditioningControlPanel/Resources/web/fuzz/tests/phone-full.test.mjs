@@ -1,0 +1,78 @@
+// Lane FULL (2026-11-30, handoff-1130/tc-phone-beta/full/NOTES.md): the full edition in the phone cockpit as finished as
+// the free one. Pins for what the late full run on a phone showed: the row over the llama pen, the cut EMI fate tile, the
+// minis and the fake desktop spilling past their slots, the Voice Reactions orb on the toy tags, the tainted canvas lines.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { ROW_STEPS, rowStep } from '../ui/cockpit-rules.js';
+import { longCost } from '../ui/phone-ups.js';
+import { readsTainted, thumbnailKeyReader } from '../ui/photo-identity.js';
+import { COCKPIT_CSS } from '../ui/cockpit.js';
+
+const src = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+test('the controls row tightens until its buttons fit the room right of the llama pen', () => {
+  // the signed-out row at 428 px measured in WebKit: Tidy 44, four 40 px bevels, the audio pair 80, Wake Up 69, gaps 2
+  const wide = [44, 40, 40, 40, 40, 80, 69];
+  assert.equal(rowStep({ avail: 404, widths: wide, gap: 2 }), 0);
+  assert.equal(rowStep({ avail: 350, widths: wide, gap: 2 }), 1, 'beside the pen on a 428 px phone it does not fit as it is');
+  // step 3 on a 375 px phone (iPhone 12 mini): Tidy 40, four 36 px bevels, the pair 72, Wake Up 55, 1 px gaps
+  assert.equal(rowStep({ avail: 322, widths: [40, 36, 36, 36, 36, 72, 55], gap: 1 }), 0);
+  assert.equal(rowStep({ avail: 0, widths: [], gap: 2 }), 0);
+  assert.equal(ROW_STEPS, 3);
+});
+
+test('the row starts right of the pen, steps tighter, and the account chip and meter sit on the pause card', () => {
+  assert.match(COCKPIT_CSS, /#game-controls \{ left: max\(12px, env\(safe-area-inset-left, 0px\), var\(--ck-row-left, 0px\)\); \}/);
+  for (const k of [1, 2, 3]) assert.ok(COCKPIT_CSS.includes(`[data-ck-row="${k}"]`), `step ${k} has rules`);
+  assert.match(COCKPIT_CSS, /#ck-account #account-chip span \{ display: inline !important; \}/, 'the name shows on the pause card');
+  const cockpit = src('../ui/cockpit.js');
+  assert.match(cockpit, /function seatAccount\(\)/);
+  assert.match(cockpit, /pen\.offsetLeft \+ pen\.offsetWidth \+ 2/, 'the pen\'s layout box, never its hopping rect');
+  assert.match(src('../ui/app.js'), /cockpit\?\.seatAccount\?\.\(\);/);
+});
+
+test('a power-up tile whose price line is words wraps small instead of being cut', () => {
+  assert.equal(longCost('Wait for EMI'), true);
+  assert.equal(longCost('at 1.5M'), false, 'seven characters fit');
+  assert.equal(longCost('at 123,456'), true);
+  assert.equal(longCost('Choose'), false);
+  assert.equal(longCost('1,605,000'), false, 'a number keeps its size');
+  assert.equal(longCost(''), false);
+  assert.equal(longCost(undefined), false);
+  assert.match(src('../ui/phone-ups.js'), /#ck-ups > \.row\[data-ck-long\] \.cost \{ white-space: normal;/);
+});
+
+test('a cross-origin picture without CORS is never read back (no tainted canvas line), anything else still is', () => {
+  const page = 'https://tc.cclabs.app';
+  assert.equal(readsTainted({ src: 'https://images.scrolller.com/a.jpg' }, page), true);
+  assert.equal(readsTainted({ src: 'https://images.scrolller.com/a.jpg', crossOrigin: 'anonymous' }, page), false);
+  assert.equal(readsTainted({ src: 'https://tc.cclabs.app/fuzz/assets/x.png' }, page), false);
+  assert.equal(readsTainted({ src: 'blob:https://tc.cclabs.app/1234' }, page), false);
+  assert.equal(readsTainted({ currentSrc: 'data:image/png;base64,AA' }, page), false);
+  assert.equal(readsTainted({ width: 100, height: 100 }, page), false, 'a test double with no source is read');
+  assert.equal(readsTainted({ src: 'https://images.scrolller.com/a.jpg' }, ''), false, 'no page origin: try, as before');
+  let drawn = 0;
+  const pen = { clearRect() {}, drawImage() { drawn++; }, getImageData() { return { data: Uint8Array.of(1, 2, 3, 255) }; } };
+  const doc = { defaultView: { location: { origin: page } }, createElement: () => ({ getContext: () => pen }) };
+  const read = thumbnailKeyReader(doc);
+  assert.equal(read({ src: 'https://images.scrolller.com/a.jpg', naturalWidth: 10, naturalHeight: 10 }, 'fallback'), 'fallback');
+  assert.equal(drawn, 0, 'nothing drawn for a picture that would taint');
+  assert.notEqual(read({ src: 'blob:https://tc.cclabs.app/1', naturalWidth: 10, naturalHeight: 10 }, 'fallback'), 'fallback');
+  assert.equal(drawn, 1);
+});
+
+test('at rest The Deep End and Mini Breakout show only what fits their slot; grown, everything is back', () => {
+  assert.match(src('../ui/unlocks/arcade/deep-end.js'), /\.dk:is\(\[data-phone-state=small\],\[data-phone-state=prop\]\) :is\(\.mde-line,\.mde-head\)\{display:none\}/);
+  const bo = src('../ui/unlocks/arcade/breakout.js');
+  assert.match(bo, /:is\(\.mbo-board,\.mbo-mode,\.mbo-receipt,\.mbo-toggle\)\{display:none\}/);
+  for (const c of ['mbo-board', 'mbo-mode', 'mbo-receipt', 'mbo-toggle']) assert.ok(bo.includes(`'${c}'`), c + ' is named');
+});
+
+test('on the phone the fake desktop has no icon column and the Voice Reactions orb rides the main button', () => {
+  assert.match(COCKPIT_CSS, /html\[data-phone-cockpit\] \.wp-icons \{ display: none !important; \}/);
+  assert.match(src('../ui/unlocks/basics/trunk.js'), /icons\.className = 'wp-icons';/);
+  const side2 = src('../ui/unlocks/basics/side2.js');
+  assert.match(side2, /classList\.contains\('phone-cockpit'\)\) \{ orb\.style\.left = `\$\{Math\.round\(c\.x - c\.w \/ 2 - 14\)\}px`;/);
+  assert.match(side2, /else \{ orb\.style\.left = '10px'; orb\.style\.top = `\$\{c\.y - 18\}px`; \}/, 'the desktop keeps its place');
+});

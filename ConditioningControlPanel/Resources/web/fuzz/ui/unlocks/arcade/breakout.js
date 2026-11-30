@@ -16,6 +16,9 @@ const PHONE_CSS = `
 body.phone-cockpit .dk[data-phone-state=grown] .mbo-play.ph-only,body.phone-cockpit .dk[data-phone-state=open] .mbo-play.ph-only{display:none}
 body.phone-cockpit .dk[data-phone-state] .mbo-credit{font-size:max(10px,calc(10px * var(--pfi,1)))!important}
 body.phone-cockpit .dk[data-phone-state=small] [data-arcade=mini_breakout] button,body.phone-cockpit .dk[data-phone-state=prop] [data-arcade=mini_breakout] button{visibility:hidden}
+/* lane FULL (2026-11-30): at rest the footer's words (board, mode, receipt) stayed above WebKit's minimum font size under the
+   slot's zoom and wrapped past the slot ("Auto ay" cut at the screen's edge); at rest only the credit stays, grown it is all back */
+body.phone-cockpit .dk:is([data-phone-state=small],[data-phone-state=prop]) [data-arcade=mini_breakout] :is(.mbo-board,.mbo-mode,.mbo-receipt,.mbo-toggle){display:none}
 `;
 
 export function mountBreakout(ctx) {
@@ -41,14 +44,14 @@ export function mountBreakout(ctx) {
   play.className = 'mbo-play ph-only';
   const footer = ctx.el('div', 'display:flex;align-items:center;gap:5px;padding:3px 5px;border-top:1px solid var(--line);', null, root);
   const details = ctx.el('div', 'display:flex;flex:1;min-width:0;flex-wrap:wrap;align-items:baseline;gap:1px 5px;font-size:10px;line-height:1.2;overflow-wrap:anywhere;', null, footer);
-  const board = ctx.el('span', 'font-weight:700;', '', details);
-  const mode = ctx.el('span', 'color:var(--ink-soft);', '', details);
-  const receipt = ctx.el('span', 'color:var(--niche-text);', '', details);
+  const board = ctx.el('span', 'font-weight:700;', '', details); board.className = 'mbo-board';
+  const mode = ctx.el('span', 'color:var(--ink-soft);', '', details); mode.className = 'mbo-mode';
+  const receipt = ctx.el('span', 'color:var(--niche-text);', '', details); receipt.className = 'mbo-receipt';
   const credit = ctx.el('small', 'flex-basis:100%;font:10px/1.2 system-ui;', '', details);
   credit.className = 'mbo-credit';
   credit.hidden = true;
   const toggle = ctx.el('button', 'flex:none;min-height:24px;padding:2px 5px;border:1px solid var(--line);border-radius:4px;background:var(--panel-short);color:var(--ink);font:inherit;font-size:10px;line-height:1.1;cursor:pointer;', 'Take control', footer);
-  toggle.type = 'button';
+  toggle.type = 'button'; toggle.classList.add('mbo-toggle');
   const g = canvas.getContext('2d'), sim = createBreakout(ctx.store.get('game'), ctx.state.store.journey?.specs?.spec_breakout);
   const doc=canvas.ownerDocument, audio=breakoutAudio(ctx), pictures=createBrickPhoto(ctx,canvas,credit);
   const particles = [], trail = [];

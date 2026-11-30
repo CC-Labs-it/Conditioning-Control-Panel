@@ -51,6 +51,10 @@ const CSS = `
 body.phone-cockpit .dk[data-phone-state=small] .mde-board,body.phone-cockpit .dk[data-phone-state=prop] .mde-board{pointer-events:none}
 body.phone-cockpit .dk[data-phone-state] .mde-credit{font-size:max(10px,calc(10px * var(--pfi,1)))}
 body.phone-cockpit .dk[data-phone-state=small] .mini-deep,body.phone-cockpit .dk[data-phone-state=prop] .mini-deep{cursor:pointer}
+/* lane FULL (2026-11-30): at rest in its slot the board is drawn at about a third of its size, and WebKit keeps text above
+   its minimum font size under that zoom, so the hint line and the stats grew to several lines and hung 20 px under the
+   slot over the toy tags. At rest only the board and its credit show; grown, everything is back. */
+body.phone-cockpit .dk:is([data-phone-state=small],[data-phone-state=prop]) :is(.mde-line,.mde-head){display:none}
 `;
 /* Phone cockpit (handoff-1129/tc-phone-cockpit): a skill toy. Small at rest, a press grows it to the full plate; small, the
  * board takes no swipes, so a press is never a move on a board too small to aim at. */
