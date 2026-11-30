@@ -141,7 +141,7 @@ export function makeContext(engine, scope) {
       host_.appendChild(e);
       /* Something a fresh buy puts straight on a layer arrives with an IN (ui/juice.js): a placed thing pops into its
        * spot, a full-screen layer fades. Not on a reload, and not for what a mount builds inside its own parts. */
-      if (scope.mounting && !scope.restored && typeof parent !== 'object') {
+      if (scope.mounting && !scope.restored && !(parent && typeof parent === 'object')) {
         const kind = spawnKindFor(tag, cssText);
         if (kind) spawnIn(e, kind, { gentle: !!ui.gentle?.() });
       }
