@@ -3,12 +3,19 @@ import {trailCollection} from '../../../data/trail-collection.js';
 import {createTrailRenderer} from './trail-renderer.js';
 import {gateOpen} from '../../shop-gates.js';
 import {touchWanted} from './touch-trail.js';
+import {frameRect} from '../../perf.js';
+
+/* fix1 (2026-11-30, owner on the phone beta: "pressing the button makes the bouncing buttons skip a frame"): the trail's
+ * canvas covers the screen, and it left the page the frame after its last particle, so every press of a steady tapping
+ * put a full-screen layer back (a new backing store to allocate and upload) and took it away again a second later. It now stays
+ * on the page, cleared and not drawn, for this long after its last particle, so a run of presses keeps one layer. */
+export const TRAIL_LINGER_MS = 4000;
 
 export function mountCursorTrail(ctx) {
   const doc=ctx.layer('fx').ownerDocument, win=doc.defaultView;
   let canvas=null, g=null;
   let look=defaultLook;
-  let renderer,renderKey='',dirty=false,width=0,height=0,density=0,calm=false;
+  let renderer,renderKey='',dirty=false,width=0,height=0,density=0,calm=false,lastLive=0;
   function clear(){
     if(!canvas)return;
     renderer?.clear();dirty=false;g.clearRect(0,0,width,height);canvas.dataset.particles='0';
@@ -67,7 +74,7 @@ export function mountCursorTrail(ctx) {
   /* Under a finger (touch-trail.js): a tap plays the trail round the tap's circle; a mouse or pen keeps the trail. */
   function down(e){
     if(!renderer||!touchWanted({pointerType:e.pointerType,paused:ctx.paused||ctx.state.ended,calm:ctx.gentle||ctx.reduced,hidden:doc.hidden,covered:covered(e)}))return;
-    const near=ctx.button?.el?.getBoundingClientRect?.();
+    const near=ctx.button?.el?frameRect(ctx.button.el):null;   // fix1: this frame's rect, no reflow inside the press
     const button=near&&near.width?{left:near.left,top:near.top,width:near.width,height:near.height}:null;
     if(renderer.tap(e.clientX,e.clientY,ctx.state.clock,{withWords:wordsOn(),button,view:{width:win.innerWidth,height:win.innerHeight}})){dirty=true;if(canvas.hidden)canvas.hidden=false;}
   }
@@ -84,7 +91,8 @@ export function mountCursorTrail(ctx) {
   ctx.frame(()=>{
     if(!renderer)return;
     if(ctx.gentle||ctx.reduced){if(!calm)clear();calm=true;return;}
-    calm=false;if(!dirty)return;
+    calm=false;
+    if(!dirty){if(!canvas.hidden&&win.performance.now()-lastLive>=TRAIL_LINGER_MS)canvas.hidden=true;return;}
     const dpr=Math.min(2,win.devicePixelRatio||1);
     if(width!==win.innerWidth||height!==win.innerHeight||dpr!==density){
       width=win.innerWidth;height=win.innerHeight;density=dpr;
@@ -96,8 +104,9 @@ export function mountCursorTrail(ctx) {
     const words=wordsOn();
     const visible=renderer.draw(g,ctx.state.clock,colors,words,look);
     canvas.dataset.particles=String(visible);dirty=visible>0;
-    // No particles: off the page until the pointer moves again (a full-screen layer is not free on a phone).
-    if(canvas.hidden!==!visible)canvas.hidden=!visible;
+    // No particles: off the page once TRAIL_LINGER_MS have passed without one (a full-screen layer is not free on a phone,
+    // and neither is making it again on every press).
+    if(visible){lastLive=win.performance.now();if(canvas.hidden)canvas.hidden=false;}
   });
   ctx.on('pause',leave);ctx.on('suspend',clear);ctx.on('ending',clear);
   ctx.cleanup(()=>{win.removeEventListener('pointermove',move);win.removeEventListener('pointerdown',down,true);win.removeEventListener('pointerup',lift);win.removeEventListener('pointercancel',lift);doc.removeEventListener('pointerleave',leave);win.removeEventListener('blur',leave);clear();});
