@@ -16,27 +16,20 @@ import { sunriseStay } from '../../../sim/prestige-endings.js';  // prestige hoo
 import { PHONE_SHELL } from '../../perf.js';
 import { isGoldLlama, goldLlamaSvg } from '../../llama-drops.js';   // the golden llama (owner 2026-11-30)
 import { editionState } from '../../edition.js';
-import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
+import { boxLanding } from '../../cockpit-rules.js';   // phone cockpit (round sixteen)
 
-/* Mystery Boxes on a phone (handoff-1129/tc-phone-cockpit): the boxes land in a small bed of their own, so the dock can
- * fold them to a tag between drops and open the bed when one lands. The drop clock, the six-second wait and the pay are
- * the same; only where the box lands changes. Off the phone `bed` is null and nothing here runs. */
-const BOX_BED_W = 150, BOX_BED_H = 104, BOX_EVERY_MS = 26000;
-/** Pure: where box number `i` (0..2) sits in the bed, so up to three stay whole and visible. */
-export const bedSpot = (i) => ({ x: 4 + (i % 3) * 29, y: 6 + (i % 2) * 6 });
-/** Phone cockpit: Mystery Boxes are timed. Ready while a box waits in the bed; the ring fills toward the next drop. The
- *  boxes waiting in the bed (up to three) are a real stock: the badge shows how many. */
-export const boxesPhone = (live, sinceDrop) => timedPhone({ aspect: BOX_BED_W / BOX_BED_H, minW: 96,
-  count: () => live(),
-  ready: () => live() > 0,
-  progress: () => sinceDrop() / BOX_EVERY_MS });
-export function boxBed(ctx, { live, sinceDrop }) {
-  const t = boxesPhone(live, sinceDrop);
-  const host = ctx.dock({ title: 'Mystery Boxes', width: BOX_BED_W, reserveHeight: BOX_BED_H, phone: t.phone });
-  const bed = ctx.el('div', `position:relative;width:100%;height:${BOX_BED_H}px;pointer-events:auto;`, null, host);
-  bed.dataset.dockSurface = '';
-  phoneFit(ctx, host, bed, BOX_BED_W);
-  return { bed, host, played: t.played, phone: t.phone };
+/* Mystery Boxes on a phone (round sixteen, owner: "the mistery boxes dont need a window or an icon, they can just drop and
+ * be clicked on screen, stayng on top"): no casing, tag or pill any more. A box falls onto the page as on the desktop,
+ * into the cockpit's own layer (#ck-boxes, over everything a player arranges), on a spot clear of the main button, the
+ * top row, the power-up strip, the bottom strip and the other boxes (ui/cockpit-rules.js boxLanding). The drop clock, the
+ * three at most, the wait, the pay and the sounds are the desktop's. */
+function phoneLanding(ctx, layer, lying) {
+  const d = docOf(ctx), W = d.defaultView.innerWidth;
+  const rect = (sel) => { const r = d.querySelector(sel)?.getBoundingClientRect?.(); return r && r.width ? r : null; };
+  const ctl = rect('#game-controls'), ups = rect('#ck-ups'), strip = rect('#ck-strip'), b = rect('#btn');
+  const top = Math.max(ctl ? ctl.bottom : 52, ups ? ups.bottom : 0) + 8;
+  const bottom = strip ? strip.top : d.defaultView.innerHeight;
+  return boxLanding({ W, top, bottom, btn: b && { x: b.left, y: b.top, w: b.width, h: b.height }, taken: [...lying], rng: () => ctx.rng() });
 }
 
 const pick = (ctx, list) => list[Math.floor(ctx.rng() * list.length)];
@@ -259,31 +252,27 @@ export default {
    * box-fx.js (owner 2026-11-08): a crayon gift box that lands, idles, counts down on its paper tag, pops or poofs. */
   boxes: {
     mount(ctx, { phoneShell = PHONE_SHELL } = {}) {
-      let live = 0, now = 0, droppedAt = 0, slotN = 0;
+      let live = 0;
       const fx = createBoxFx(ctx);
-      const phone = phoneShell ? boxBed(ctx, { live: () => live, sinceDrop: () => now - droppedAt }) : null;
-      /* One play = a box opened or gone, its pop or poof played out. */
-      const latch = phone ? playLatch({ played: phone.played, settleMs: 950 }) : null;
-      if (phone) ctx.frame((_s, t) => { if (!droppedAt) droppedAt = t; now = t; latch.step(t); });
+      const layer = phoneShell ? docOf(ctx).getElementById('ck-boxes') : null;   // the phone cockpit's box layer
+      const lying = new Set();   // phone: the footprints of the boxes on the page, so the next one lands clear of them
       const drop = () => {
-        droppedAt = now;
         if (live >= 3) return;
         const { w, h } = ctx.bounds();
         let x = 20 + ctx.rng() * (w - 110), y = 80 + ctx.rng() * (h * 0.5);
-        const spot = phone ? bedSpot(slotN++) : null;
-        if (phone) { const r = phone.bed.getBoundingClientRect(); x = r.left + spot.x; y = r.top + spot.y; }
+        const spot = layer ? phoneLanding(ctx, layer, lying) : null;
+        if (layer && !spot) return;   // no room clear of the button: this drop is skipped, as a fourth box is
+        if (spot) { x = spot.x; y = spot.y; lying.add(spot.foot); }
         live += 1;
-        // phone cockpit (round five, shot 4): the paper tag hangs toward the bed's middle, never by where on the screen
-        // the bed stood folded when the box landed (it opens somewhere else on the glass)
-        const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)), phone ? { side: spot.x + 42 > BOX_BED_W / 2 ? 'left' : 'right' } : undefined);
-        if (phone) { phone.bed.appendChild(box.el); box.el.style.left = `${spot.x}px`; box.el.style.top = `${spot.y}px`; }
+        const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)), spot ? { side: spot.side } : undefined);
+        if (layer) layer.appendChild(box.el);
         const landMs = box.arrive();
         const life = 6000 + boxHoldMs(ctx.prestige);  // prestige hook: Hold On (luck_8)
         box.countdown(life);
         box.idle(landMs, life);
         let gone = false;
         if (!(ctx.gentle || ctx.reduced)) ctx.after(landMs, () => { if (!gone) sfx(ctx, 'sfx/thud.mp3', 0.15); });
-        const leave = () => { gone = true; live -= 1; latch?.arm(now); };
+        const leave = () => { gone = true; live -= 1; if (spot) lying.delete(spot.foot); };
         const stop = ctx.after(life, () => {
           if (gone) return; leave(); box.expire(); ctx.say(themed(runThemes(ctx.state), 'boxExpired', pick(ctx, BOXES.expired)));
           if (autopilotShare(ctx.prestige)) ctx.pay(worth(ctx, 12) * prizeMult(ctx.prestige) * autopilotShare(ctx.prestige), 'boxes', box.center);  // prestige hook: Autopilot (idle_6)

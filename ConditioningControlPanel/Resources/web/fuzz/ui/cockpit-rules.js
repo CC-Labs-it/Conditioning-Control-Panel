@@ -429,6 +429,41 @@ export const BANNER_FADE_MS = 400;
 /** Which of n shown banners (0 or 1) stands in the bottom spot at time t: one alone always stays. */
 export const bannerTurn = (n, t, turnMs = BANNER_TURN_MS) => (n >= 2 && turnMs > 0 ? Math.floor(Math.max(0, t) / turnMs) % 2 : 0);
 
+/* ---- round sixteen (owner: "the mistery boxes dont need a window or an icon, they can just drop and be clicked on
+ * screen, stayng on top") ---- */
+
+/** A Mystery Box on the page: the box (ui/unlocks/basics/box-fx.js SIZE 84, 88 tall with its shade) and its paper tag,
+ *  which hangs up to 74 px to one side. pad: kept from the screen's edges; btnGap: kept from the main button's drawn
+ *  area all round; gap: between two boxes; tries: random spots tried before the roomiest one is taken. */
+export const BOX_LAND = Object.freeze({ w: 84, h: 88, tag: 74, pad: 8, btnGap: 24, gap: 10, tries: 160 });
+const hits = (a, b, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+/** Where a box lands on the phone cockpit, or null when there is no room. W: the page's width; top: under the top row and
+ *  the power-up strip; bottom: the bottom strip's top; btn: the main button's drawn rect; taken: the footprints of the
+ *  boxes lying there now; rng: the run's random. Answers { x, y, side, foot }: the box's left and top (what box-fx's
+ *  make takes), which side its tag hangs on (toward the middle of the screen), and the footprint (box and tag) to pass
+ *  back as `taken`. A spot never touches the button (with btnGap round it) and never leaves the screen; among the spots
+ *  clear of the other boxes the first random one wins, and with none clear the one that overlaps them least. Boxes land
+ *  in two columns, one at each edge, so the middle (the button's column) stays open and three never wall it off. Pure. */
+export function boxLanding({ W, top, bottom, btn = null, taken = [], rng = Math.random, k = BOX_LAND } = {}) {
+  const fw = k.w + k.tag, fh = k.h;
+  const x0 = k.pad, x1 = W - k.pad - fw, y0 = top, y1 = bottom - k.pad - fh;
+  if (!(x1 >= x0) || !(y1 >= y0)) return null;
+  const nearBtn = btn ? { x: btn.x - k.btnGap, y: btn.y - k.btnGap, w: btn.w + k.btnGap * 2, h: btn.h + k.btnGap * 2 } : null;
+  let best = null, bestOver = Infinity;
+  for (let i = 0; i < k.tries; i++) {
+    /* two columns, one at each edge (a little way in at random), so three boxes never wall the middle off */
+    const jit = rng() * Math.min(24, (x1 - x0) / 2);
+    const foot = { x: Math.round(rng() < 0.5 ? x0 + jit : x1 - jit), y: Math.round(y0 + rng() * (y1 - y0)), w: fw, h: fh };
+    if (nearBtn && hits(foot, nearBtn)) continue;
+    const over = taken.reduce((n, t) => n + (hits(foot, t, k.gap) ? Math.max(0, Math.min(foot.x + fw, t.x + t.w) - Math.max(foot.x, t.x)) * Math.max(0, Math.min(foot.y + fh, t.y + t.h) - Math.max(foot.y, t.y)) + 1 : 0), 0);
+    if (over < bestOver) { best = foot; bestOver = over; }
+    if (over === 0) break;
+  }
+  if (!best) return null;
+  const side = best.x + fw / 2 > W / 2 ? 'left' : 'right';
+  return { x: side === 'left' ? best.x + k.tag : best.x, y: best.y, side, foot: best };
+}
+
 /* ---- round fifteen (owner: "The button/bubble seems too big") ---- */
 
 /** The main button's size on the phone cockpit against round fourteen's, which filled its zone (1 = that size). The

@@ -155,7 +155,7 @@ const FRAME_SEL = '#stage,#game-controls,#phone-tabs,#phone-sheet,#cards,.backdr
 /* A canvas on the stage (the score flame) is an ambient effect like any other: only cards, endings and the pause card
  * keep theirs whatever happens. */
 const FRAME_CANVAS_SEL = '#phone-sheet,#cards,.backdrop,#l-ending,#pause,.endfade,#tip';
-const TOUCH_SEL = '#l-over,#l-banner,[data-pile-on]';
+const TOUCH_SEL = '#l-over,#l-banner,[data-pile-on],#ck-boxes';   // round sixteen: the Mystery Boxes lying on the cockpit
 /** Round eight (owner on his iPhone: "The score heat diesnt show on phone apparently"): a canvas on the counter (Score Heat's
  *  fire behind the digits) has a seat of its own, outside the canvas cap. It is the one thing every player watches and a look
  *  bought for it must show; a late run's two dock canvases (Lo-fi Radio) used to take both seats and it never painted. It is

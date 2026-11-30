@@ -49,7 +49,8 @@ test('which arriving surfaces are guarded', () => {
   assert.equal(arrivalGuarded(by['#stk-notes > .stk-note']), true, 'the sticker announcement');
   assert.equal(arrivalGuarded(by['.xq-dock']), true, "EMI's quiz");
   assert.equal(arrivalGuarded(by['#l-over > [data-fz-owner^="o_"]']), true, 'pop-up ads');
-  assert.equal(arrivalGuarded(by['#l-over > .fz-box']), true, 'Mystery Boxes');
+  // round sixteen: the Mystery Boxes left the pile; the guard watches their layer itself (#ck-boxes, only in a burst)
+  assert.equal(by['#l-over > .fz-box'], undefined, 'Mystery Boxes are not a pile source');
   assert.equal(arrivalGuarded(by['#l-toast > .toast']), true, 'toasts');
   assert.equal(arrivalGuarded(by['.xe > .xe-s']), false, "EMI's speech hangs on EMI");
   assert.equal(arrivalGuarded(by['#l-floaters > .fz-line']), false, 'lines take no tap');

@@ -32,10 +32,11 @@ export const PILE_ON = 'data-pile-on';
  *  inline: shown where its own code puts it (EMI's speech, which hangs on EMI, and EMI is pinned to the slot).
  *  ready(el): it is showing something now (an idle quiz or an empty ad strip is not in the line). */
 const shown = (el) => !el.hidden && el.style?.display !== 'none';
+/* Round sixteen: the Mystery Boxes left the pile. On the phone cockpit they lie on the page in their own layer
+ * (#ck-boxes, ui/unlocks/basics/side.js), with no slot, no turn and no red count. */
 export const PILE_SOURCES = Object.freeze([
   { sel: '.xq-dock', kind: 'card', ready: (el) => !!el.querySelector('.xq') },
   { sel: '.xe > .xe-s', kind: 'pass', inline: true },
-  { sel: '#l-over > .fz-box', kind: 'card' },
   { sel: '#l-over > [data-fz-owner^="o_"]', kind: 'card' },
   { sel: '#l-banner > *', kind: 'pass', ready: (el) => shown(el) && el.childElementCount > 0 },
   { sel: '#l-toast > .toast', kind: 'pass' },

@@ -119,6 +119,7 @@ html[data-ck-open] .ck-dim { display: block; }
 .ck-x svg { width: 14px; height: 14px; }
 .ck-new { position: absolute; z-index: 3; left: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ff6fb5; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 html[data-ck-open] #l-side { z-index: 69; }
+html[data-phone-cockpit] #ck-boxes { z-index: 71; }   /* round sixteen: Mystery Boxes, over everything a player arranges */
 html[data-phone-cockpit] #l-over { z-index: 66; }   /* round five: EMI and her bubble draw above the main button (#stage 64) */
 /* round eight (owner: "clicking on the fake ads doesnt seem to do anything"): a tap's answer (the +time and NOPE floats,
    ui/app.js float, drawn in #l-fx) was hidden under #l-over since round five, so a pop-up ad's own floats stood behind it */
@@ -229,6 +230,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* ---- the scrim under the cockpit on busy backgrounds ---- */
   const scrim = doc.createElement('div'); scrim.id = 'ck-scrim'; scrim.hidden = true; scrim.setAttribute('aria-hidden', 'true');
   ($('world') || body).appendChild(scrim);
+  /* round sixteen: the Mystery Boxes lie on the page in a layer of their own, over the objects, the pile's card, the
+     banners and an opened toy's dim (#l-side 69), under the toasts' cards, the tips, the pause card and the top row */
+  const boxLayer = doc.createElement('div'); boxLayer.id = 'ck-boxes'; boxLayer.className = 'layer';
+  ($('world') || body).appendChild(boxLayer);
   /* the dim under an opened toy, in the same stacking context as the toys (#l-side) */
   const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
   if (glass) ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children

@@ -8,7 +8,6 @@ import { badgeText, tweensOn, flipFrom, emiLayoutKey, EMI_LAYOUT_KEY, EMI_PHONE_
 import { startLiveBudget, SEAT_OFF, SEAT_FREE } from '../ui/live-budget.js';
 import { timedPhone } from '../ui/unlocks/phone-toy.js';
 import { slotsPhone } from '../ui/unlocks/arcade/slots.js';
-import { boxesPhone } from '../ui/unlocks/basics/side.js';
 import { dispenserPhone } from '../ui/unlocks/arcade/dispenser.js';
 import { toyBoxPhone } from '../ui/unlocks/arcade/toy-box.js';
 import { wheelPhone } from '../ui/unlocks/basics/prize-wheel.js';
@@ -40,16 +39,13 @@ test('timedPhone carries count only when the toy gives one, and it never goes be
   assert.equal(timedPhone({ count: () => { throw new Error('x'); } }).phone.count(), 0);
 });
 
-test('Mini Slots counts its coins and Mystery Boxes the boxes in the bed; the other three keep a dot', () => {
+// Round sixteen: Mystery Boxes have no tag on the cockpit any more (they lie on the page), so their count is gone here.
+test('Mini Slots counts its coins; the other three keep a dot', () => {
   const m = { coins: 0, pending: false, elapsed: 0 };
   const slots = slotsPhone(() => m, () => 30000).phone;
   for (const n of [1, 2, 3]) { m.coins = n; assert.equal(badgeText(slots), String(n), n + ' coins'); }
   m.coins = 0; assert.equal(badgeText(slots), '');
   assert.equal(slotsPhone(() => null, () => 30000).phone.count(), 0, 'before the machine exists');
-  let live = 2;
-  const boxes = boxesPhone(() => live, () => 0).phone;
-  assert.equal(badgeText(boxes), '2');
-  live = 0; assert.equal(badgeText(boxes), '');
   for (const phone of [dispenserPhone(() => ({ phase: 'ready' }), () => 1).phone, toyBoxPhone(() => ({ phase: 'play' })).phone,
     wheelPhone(() => ({ round: null, wait: 0, holding: false })).phone]) {
     assert.equal('count' in phone, false, 'one crank, one lid, one free spin: no stock');

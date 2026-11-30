@@ -59,6 +59,9 @@ export function createArrivalGuard({ doc, win = doc.defaultView, now = () => win
     for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) guard(n, { onlyInBurst: true });
   }) : null;
   mo?.observe(cardsHost, { childList: true });
+  /* Round sixteen: a Mystery Box that falls onto the phone cockpit inside a burst is guarded the same way (#ck-boxes). */
+  const boxHost = doc.getElementById('ck-boxes');
+  if (boxHost && mo) mo.observe(boxHost, { childList: true });
   return {
     guard, stats,
     get presses() { return { ...presses }; },
@@ -68,5 +71,5 @@ export function createArrivalGuard({ doc, win = doc.defaultView, now = () => win
 
 /** Which of the pile's sources (ui/pile.js PILE_SOURCES) are guarded: every one a tap answers. EMI's speech hangs on EMI
  *  (inline) and the floating lines take no tap, so they are left alone. */
-export const GUARDED_SOURCES = Object.freeze(['.xq-dock', '#l-over > .fz-box', '#l-over > [data-fz-owner^="o_"]', '#l-toast > .toast', '#stk-notes > .stk-note']);
+export const GUARDED_SOURCES = Object.freeze(['.xq-dock', '#l-over > [data-fz-owner^="o_"]', '#l-toast > .toast', '#stk-notes > .stk-note']);
 export const arrivalGuarded = (src) => !!src && !src.inline && GUARDED_SOURCES.includes(src.sel);

@@ -10,7 +10,6 @@ import { slotsPhone } from '../ui/unlocks/arcade/slots.js';
 import { dispenserPhone } from '../ui/unlocks/arcade/dispenser.js';
 import { toyBoxPhone } from '../ui/unlocks/arcade/toy-box.js';
 import { wheelPhone } from '../ui/unlocks/basics/prize-wheel.js';
-import { boxesPhone, bedSpot } from '../ui/unlocks/basics/side.js';
 import { slotState, slotStep, beginSpin, finishSpin, dispenserState, dispense, dispenserStep, catchPrize, COIN_MS } from '../sim/arcade.js';
 import { createToyBox, advanceBox } from '../ui/unlocks/arcade/toy-box-model.js';
 import { WHEEL_WAIT } from '../sim/prize-wheel.js';
@@ -113,13 +112,8 @@ test('Toy Box: ready while the lid is open; the ring fills toward the next box',
   assert.equal(t.phone.ready(), true); assert.equal(t.phone.progress(), 1);
 });
 
-test('Mystery Boxes: ready while a box waits; three boxes stay inside the bed', () => {
-  let live = 0, since = 0;
-  const t = boxesPhone(() => live, () => since);
-  since = 13000; assert.ok(Math.abs(t.phone.progress() - 0.5) < 1e-9);
-  live = 1; assert.equal(t.phone.ready(), true); assert.equal(t.phone.progress(), 1);
-  for (let i = 0; i < 3; i++) { const p = bedSpot(i); assert.ok(p.x >= 0 && p.x + 84 <= 150 && p.y >= 0 && p.y + 88 <= 104, `box ${i}`); }
-});
+// Round sixteen: the Mystery Boxes' bed and tag are gone from the cockpit (tests/phone-boxes-r16.test.mjs pins where a
+// box lands now).
 
 test('a descriptor never throws into the dock: a machine that throws reads as not ready and empty', () => {
   const t = timedPhone({ ready: () => { throw new Error('x'); }, progress: () => { throw new Error('y'); } });
