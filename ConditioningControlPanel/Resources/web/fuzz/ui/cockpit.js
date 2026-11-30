@@ -71,7 +71,7 @@ const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M1
  * them keeps working). */
 export const FOLD_IDS = Object.freeze(['ck-tidy', 'dock-lock', 'sticker-top', 'guide-btn', 'ctl-panel-btn']);
 /** The fixed X of whatever toy is open: its size and its gap to the screen's right edge, in px. */
-export const XFIX = Object.freeze({ size: 34, right: 8 });
+export const XFIX = Object.freeze({ size: 34, right: 8, wait: 320 });   // wait: ms after a toy opens before its X shows (the open tween is 260)
 const LANE_T_CSS = `
 /* lane T call 1: a one-finger drag down never reloads the page (Chrome's pull to refresh, Safari 16 and later honour it too) */
 html[data-phone-cockpit], html[data-phone-cockpit] body { overscroll-behavior: none; }
@@ -106,7 +106,7 @@ html[data-ck-arrange] body.gentle #ck-pills .dk-chip { animation: none !importan
 /* lane T call 4: one X for whatever toy is open, on the top right corner where the toy lands: it never travels with the
    toy's open or fold tween, and goes the moment the toy folds */
 #ck-xfix { position: fixed; left: var(--ck-x-left, auto); top: var(--ck-x-top, 0px); right: auto; z-index: 2147480002; display: none; width: ${XFIX.size}px; height: ${XFIX.size}px; }
-html[data-ck-open] #ck-xfix { display: grid; }
+html[data-ck-open]:not([data-ck-x-wait]) #ck-xfix { display: grid; }
 /* lane T call 7: a 12 px floor for text a player reads in the cockpit's own chrome, and the "via Scrolller" credit at a
    fixed 11 px whatever the zoom of its picture (--ck-inv: 1 / the dock's zoom on the object; --pfi: 1 / a toy's own fit) */
 html[data-phone-cockpit] :is(.scr-credit, .mde-credit, .mini-slot-credit, .tb-credit, .et-credit, .fz-credit) { font-size: calc(11px * var(--ck-inv, 1) * var(--pfi, 1)) !important; line-height: 1.2 !important; white-space: nowrap; }
@@ -624,8 +624,15 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /** Lane T (FIX-BRIEF call 4): the X's corner, the top right corner of the open toy where it LANDS (its laid-out box,
    *  written once per layout), never where a tween or a tag has it on the way: it appears there at once and stays while
    *  the toy stays; it goes the moment the toy folds. Kept on screen, XFIX.right in from the right edge at most. */
+  let xFor = null, xSeq = 0, xWaitT = 0;
   function placeX(s) {
     if (openS !== s) return;
+    // a fresh open: the X waits out the open motion and the toy's first settling layouts, then shows where it stays
+    if (xFor !== s || xSeq !== s.ckXSeq) {
+      xFor = s; xSeq = s.ckXSeq;
+      root.setAttribute('data-ck-x-wait', ''); win.clearTimeout(xWaitT);
+      xWaitT = win.setTimeout(() => root.removeAttribute('data-ck-x-wait'), XFIX.wait);
+    }
     const w = parseFloat(s.root.style.width) || s.root.offsetWidth || 0;
     const left = Math.max(4, Math.min(win.innerWidth - XFIX.right - XFIX.size, Math.round(s.x + w - XFIX.size + 10)));
     setVar(root.style, '--ck-x-left', left + 'px');
@@ -1045,7 +1052,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (openS && openS !== s) closeOpen(openS);
     const t = s.root.getBoundingClientRect();
     s.ckFrom = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
-    s.ckOpen = true; openS = s; touch(s);
+    s.ckOpen = true; openS = s; s.ckXSeq = (s.ckXSeq || 0) + 1; touch(s);
     try {
       s.ckUnplayed = s.phone?.onPlayed?.(() => win.setTimeout(() => {
         if (!s.ckOpen) return;
@@ -1072,7 +1079,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (!canEnlarge(s.phone)) return false;   // round nine: never big by any route (the Swipe Feed)
     if (cardBig && !asked) return false;
     if (openS && openS !== s) closeOpen(openS);
-    s.ckFrom = null; s.ckBig = true; openS = s; touch(s);
+    s.ckFrom = null; s.ckBig = true; openS = s; s.ckXSeq = (s.ckXSeq || 0) + 1; touch(s);
     root.setAttribute('data-ck-open', '');
     paint(s);
     return true;
@@ -1094,7 +1101,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (openS && openS !== s) closeOpen(openS);
     const t = s.root.getBoundingClientRect();
     s.ckFrom = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
-    s.ckGrown = true; openS = s; touch(s);
+    s.ckGrown = true; openS = s; s.ckXSeq = (s.ckXSeq || 0) + 1; touch(s);
     root.setAttribute('data-ck-open', '');
     paint(s);
   }

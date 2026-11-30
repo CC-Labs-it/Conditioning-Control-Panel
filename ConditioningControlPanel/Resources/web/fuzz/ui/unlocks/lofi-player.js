@@ -9,6 +9,12 @@ import { phoneTag, phoneToyCss } from './phone-toy.js';  // phone cockpit
  * 44 px buttons whose 44 px pads never touch (an 8 px gap), the Play disc and the Next and Back marks drawn to that size;
  * the buttons stand on the waveform, which fills the row behind them (the owner's earlier "play/pause and skip clearly visible on it"); the track line
  * keeps a 12 px floor (call 7). Phone cockpit only: the desktop radio is untouched, and it is never raised over anything. */
+/* The resting radio is the pill over the desk art, its track line on one line; on a short screen (an iPhone SE: its slot
+ * is about 104 x 100 px) there is no room for the art under 44 px buttons, so the resting radio is the pill alone there
+ * and the art comes back when it is pinched open. Its phone aspect follows (measured: about 107 x 158 with the art). */
+const RADIO_SHORT = '(max-height: 700px)';
+export const RADIO_ASPECT = Object.freeze({ withArt: 0.675, pillOnly: 1.35 });
+const radioAspect = () => (globalThis.matchMedia?.(RADIO_SHORT)?.matches ? RADIO_ASPECT.pillOnly : RADIO_ASPECT.withArt);
 const LANE_T_RADIO_CSS = `
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill{padding-left:3px;padding-right:3px}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-controls{position:relative;gap:8px;flex-wrap:nowrap;justify-content:flex-start;min-height:44px}
@@ -16,6 +22,8 @@ body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.f
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.fm-next,.fm-prev){background:#ece4dae6;color:var(--fm-ink,#39303a)}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-wave{position:absolute;inset:0;width:100%;height:100%;margin:0}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-display{font-size:max(12px,.82em)}
+body.phone-cockpit .dk[data-phone-state=prop] .fm-object.fm-still .fm-entry{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media ${RADIO_SHORT}{body.phone-cockpit .dk[data-phone-state=prop] .fm-object .fm-art{display:none}}
 `;
 const PHONE_CSS = `
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill{width:100%;padding:.3em .55em .35em;border-radius:1.1em;font-size:clamp(11px,7.6cqw,22px)}
@@ -30,7 +38,7 @@ const assets = new URL('../../assets/lofi/', import.meta.url);
 
 export function mountLofi(ctx) {
   // Phone cockpit: alive, always on screen as the whole prop while it holds a place.
-  const host = ctx.dock({ title: 'Lo-fi Radio', width: 292, reserveHeight: 274, phone: { kind: 'alive', fits: true, aspect: 0.64, minW: 120 }   /* measured whole at slot width: the pill over the desk art (113 x 137); lane T 2026-12-01: 109 x 170 with the 44 px buttons (cr-360 LATE), and wide enough for them where the slot's height allows */ });
+  const host = ctx.dock({ title: 'Lo-fi Radio', width: 292, reserveHeight: 274, phone: { kind: 'alive', fits: true, get aspect() { return radioAspect(); }, minW: 120 }   /* measured whole at slot width: the pill over the desk art (113 x 137); lane T 2026-12-01: read per layout (RADIO_ASPECT) */ });
   ctx.css(PHONE_CSS); phoneToyCss(ctx);
   const doc = host.ownerDocument;
   if (!doc.querySelector('link[data-lofi-css]')) {

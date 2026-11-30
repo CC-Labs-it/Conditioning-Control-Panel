@@ -225,10 +225,10 @@ async function shoot(set) {
     const clip2 = await page.evaluate(() => { const o = document.querySelector('.fm-object'); if (!o) return null; const r = o.getBoundingClientRect(); return r.width && r.top >= 0 ? { x: Math.max(0, r.left - 8), y: Math.max(0, r.top - 8), width: r.width + 16, height: Math.min(r.height + 16, 260) } : null; });
     if (clip2) await page.screenshot({ path: join(OUT, `${key}-late-radio.jpg`), type: 'jpeg', quality: 80, clip: clip2 });
     /* a long press on the third tile of the strip, then a drag to the right, shot while the finger is still down */
-    const held = await page.evaluate(() => { const p = [...document.querySelectorAll('#ck-pills .dk-chip')]; const c = p[Math.min(2, p.length - 1)]; if (!c) return false; c.setAttribute('data-lt-hold', '1'); return true; });
+    const held = await page.evaluate(() => { const p = [...document.querySelectorAll('#ck-pills .dk-chip')]; const c = p[Math.min(1, p.length - 1)]; if (!c) return false; c.setAttribute('data-lt-hold', '1'); return true; });
     if (held) {
       const before = await page.evaluate(NUMBERS);
-      const h = await page.evaluate(HOLD('[data-lt-hold]', 700, 160));
+      const h = await page.evaluate(HOLD('[data-lt-hold]', 700, 110));
       await snap(rec, page, 'late-arrange', { hold: h, stripBefore: before.strip });
       await page.evaluate(LIFT); await run(page, 0.3);
       rec.states['late-arrange'].stripAfter = (await page.evaluate(NUMBERS)).strip;
