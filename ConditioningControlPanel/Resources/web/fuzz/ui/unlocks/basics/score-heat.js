@@ -269,7 +269,7 @@ export function mountScoreHeat(ctx) {
   const g = canvas.getContext('2d');
   if (!g) { canvas.hidden = true; return {}; }
   ctx.css(`
-    #stage:has(> #counter[data-score-heat]) > #l-ticker { z-index:1; }
+    #stage[data-score-heat] > #l-ticker { z-index:1; }
     #counter[data-score-heat] {
       position:relative;isolation:isolate;margin-block:${22+SCORE_FIRE_HEADROOM}px 4px;transform-origin:50% 78%;scale:var(--score-scale,1);
       rotate:var(--score-tilt,0deg);translate:0 var(--score-lift,0px);
@@ -331,7 +331,14 @@ export function mountScoreHeat(ctx) {
       digits[i].style.setProperty('--score-crest',light.toFixed(3));
     }
   }
-  const setLevel = value => { if(counter.dataset.scoreHeat !== value)counter.dataset.scoreHeat=value; };
+  /* #stage[data-score-heat] stands beside #counter[data-score-heat] for the ticker rule above (no rule on #stage tests
+   * its children): set with the counter's first level, cleared with it in the cleanup below. */
+  const stage = counter.parentElement?.id === 'stage' ? counter.parentElement : null;
+  const setLevel = value => {
+    if (counter.dataset.scoreHeat === value) return;
+    counter.dataset.scoreHeat = value;
+    if (stage && !stage.hasAttribute('data-score-heat')) stage.setAttribute('data-score-heat', '');
+  };
   // FPS, automated taps, ordinary wall hits and preview wallet top-ups have
   // their own feedback. Player taps and prize money enter here exactly once.
   const earnings = () => {
@@ -367,7 +374,7 @@ export function mountScoreHeat(ctx) {
   doc.addEventListener('visibilitychange',resync);
   ctx.cleanup(()=>{
     doc.removeEventListener('visibilitychange',resync);
-    observer.disconnect();rest();delete counter.dataset.scoreHeat;
+    observer.disconnect();rest();delete counter.dataset.scoreHeat;stage?.removeAttribute('data-score-heat');
   });
   ctx.frame(()=>{
     const now = ctx.state.clock, total = earnings();

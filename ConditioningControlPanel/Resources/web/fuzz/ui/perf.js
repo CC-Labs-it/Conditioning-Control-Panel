@@ -59,6 +59,12 @@ export const HEAT_DEFAULTS = Object.freeze({
   wallTiles: 16,      // Wall of Frames tiles at most (bigger cells); desktop keeps about 34 on the page
   wallKenBurns: 4,    // tiles nearest the middle that keep their own drift and zoom; the rest hold a still pose under the sway
   wallTurns: 2,       // tile turn-overs a second at most
+  /* Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md): one lever per fix of lanes A and C, so each can be
+     turned off from the address on a tune host (`heat-trailSprites=0`) and compared on the phone. HEAT reads them as
+     the other numbers (0 on a desktop); fixOn(name) below reads them for a fix that runs everywhere. */
+  trailSprites: 1,    // 1: a trail word is drawn once into a small sprite and stamped, not stroked and filled each frame
+  tapPool: 1,         // 1: a tap's float, sparks and burst particles reuse pooled elements instead of new ones per tap
+  layerFit: 1,        // 1: the big translucent layers are sized to what they show (no 150vmax boxes)
   wallMovers: 1,      // live clip or gif tiles (decoders)
   hiddenStop: 1,      // 1: the shared frame loop stops while document.hidden and starts again when shown
   tablet: 1,          // 1: a big touch tablet takes the caps too
@@ -179,6 +185,28 @@ export const TABLET = !!tune.tablet && detectTablet();
 export const CAPS = LITE || TABLET;
 /** The heat numbers in force: the tuned ones under CAPS, all zero on a desktop. */
 export const HEAT = Object.freeze(Object.fromEntries(Object.entries(tune).map(([k, v]) => [k, CAPS ? v : 0])));
+/** A fix lever (trailSprites, tapPool, layerFit) on every device: on unless the address turned it off on a tune host. */
+export const fixOn = (name) => !!tune[name];
+
+/* ---- the viewport size, read once (hectic-run round, 2026-11-30) ----
+ * innerWidth and innerHeight are layout reads: in a frame that has written styles they force a style and layout pass.
+ * viewSize() answers the last reading and reads again only after a resize, an orientation change or a visual viewport
+ * resize, so a per-frame or per-press caller never forces one. Use it where innerWidth / innerHeight were read. */
+let view = null, viewHooked = null;   // null: not tried yet; false: no events here, so it reads each time
+const viewStale = () => { view = null; };
+export function viewSize() {
+  if (!win) return { w: 0, h: 0 };
+  if (viewHooked === null) {
+    try {
+      win.addEventListener('resize', viewStale, { passive: true });
+      win.addEventListener('orientationchange', viewStale, { passive: true });
+      win.visualViewport?.addEventListener?.('resize', viewStale, { passive: true });
+      viewHooked = true;
+    } catch { viewHooked = false; }
+  }
+  if (!view || !viewHooked) view = Object.freeze({ w: win.innerWidth || 0, h: win.innerHeight || 0 });
+  return view;
+}
 
 /** Pixel ratio cap for canvases that redraw often. */
 export const canvasDpr = (cap = 2) => Math.min(CAPS ? Math.min(cap, 1.5) : cap, win?.devicePixelRatio || 1);

@@ -78,7 +78,8 @@ test('on the phone the fake desktop has no icon column and the Voice Reactions o
 });
 
 test('during an ending show and on the Llama wormhole card the Tidy button leaves the row', () => {
-  assert.ok(COCKPIT_CSS.includes('body[data-tc-ending] #ck-tidy, body:has(.expo-worm) #ck-tidy { display: none; }'));
+  assert.ok(COCKPIT_CSS.includes('body[data-tc-ending] #ck-tidy, body[data-expo~="worm"] #ck-tidy { display: none; }'));
+  assert.match(src('../ui/unlocks/fate/llama/ending.js'), /markWhileAttached\(root, doc\.body, 'data-expo', 'worm'\);/, 'the wormhole card holds the mark');
 });
 
 test('rows-and-text surfaces open on a darker glass; the toys and minis keep the faint one', async () => {
@@ -98,7 +99,7 @@ test('the approved phone notice is frozen word for word', async () => {
 });
 
 test('the home-screen tip waits while the Expo, its ticket or the wormhole card is up', () => {
-  assert.ok(src('../styles.css').includes('body:has(.expo-root, .expo-ticket, .expo-worm) #home-tip { visibility: hidden; pointer-events: none; }'));
+  assert.ok(src('../styles.css').includes('body:is([data-expo~="root"], [data-expo~="ticket"], [data-expo~="worm"]) #home-tip { visibility: hidden; pointer-events: none; }'));
 });
 
 test('a Museum exhibit asks only for art that ships; the rest keep their drawn card', async () => {
@@ -119,5 +120,7 @@ test('on the phone a floating pop keeps clear of the screen edges', async () => 
 });
 
 test('the cockpit strip, the power-up strip and Tidy step aside for the Expo and its ticket', () => {
-  assert.ok(COCKPIT_CSS.includes('body:has(.expo-root, .expo-ticket) :is(#ck-strip, #ck-ups, #ck-tidy) { visibility: hidden !important; pointer-events: none !important; }'));
+  assert.ok(COCKPIT_CSS.includes('body:is([data-expo~="root"], [data-expo~="ticket"]) :is(#ck-strip, #ck-ups, #ck-tidy) { visibility: hidden !important; pointer-events: none !important; }'));
+  assert.match(src('../ui/expo/scene.js'), /const unmark = mark\(doc\.body, 'data-expo', 'root'\);/, 'the Expo root holds the mark');
+  assert.match(src('../ui/unlocks/fate/llama/ending.js'), /markWhileAttached\(cover, doc\.body, 'data-expo', 'ticket'\);/, 'the ticket cover holds the mark');
 });

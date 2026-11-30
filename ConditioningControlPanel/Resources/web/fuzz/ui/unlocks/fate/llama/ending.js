@@ -5,6 +5,9 @@ import { herdRoster, llamaPortrait } from '../../../../data/content/llamas.js';
 import { warmEntrance, clearEntrance, createPortal, bindExpoMenus, bindExpoSoundUnlock, prewarm, playSpit, openExpo, floorHere, markVisit, FLOOR_COPY } from '../../../expo/door.js';
 import { transmissionAtWormhole } from '../../../transmission.js';   // Expo absent: the transmission card comes first
 import { expoAllowed, editionState } from '../../../edition.js';
+/* body[data-expo~="worm"] / ~="ticket" are held while the wormhole and the ticket cover are on the page, as
+ * ui/expo/scene.js holds ~="root": the rules that hide the page's chrome read them (perf round 2026-11-30). */
+import { markWhileAttached } from '../../../state-marks.js';
 
 export const PORTAL_DARK = '#071819';
 const ENTRY_CSS = `
@@ -19,7 +22,7 @@ const ENTRY_CSS = `
 .expo-ticket[data-loading] {z-index:7;align-content:start;padding-top:calc(50vh + 2rem);pointer-events:none;opacity:0;background:transparent}
 .expo-ticket[data-loading] b {display:none}
 .expo-ticket[data-loading] span {font-size:14px;font-weight:500;letter-spacing:.02em}
-body:has(.expo-root,.expo-ticket) #dock-strip {visibility:hidden;pointer-events:none}
+body:is([data-expo~="root"],[data-expo~="ticket"]) #dock-strip {visibility:hidden;pointer-events:none}
 .expo-ticket b {font-size:clamp(22px,5vmin,40px);letter-spacing:.07em}
 .expo-ticket button {font:inherit;min-height:44px;padding:.35em 1em;border:1px solid #496858;color:#174937;background:#faf9ee}
 .expo-floor {position:absolute;inset:0;z-index:8;display:grid;place-content:center;padding:1em;background:#071819d9;pointer-events:auto}
@@ -40,6 +43,7 @@ function wormhole(ctx, portal) {
   ctx.css(ENTRY_CSS);
   const root = doc.createElement('div'); root.className = 'expo-worm';
   root.style.setProperty('--wx', wx + 'px'); root.style.setProperty('--wy', wy + 'px'); parent.append(root);
+  markWhileAttached(root, doc.body, 'data-expo', 'worm');
   const herd = herdRoster(ctx.life?.llamas ?? ctx.state?.herd);
   const portraits = herd.filter((_, i) => i % Math.max(1, Math.floor(herd.length / 6)) === 0).slice(0, 6).map(llama => {
     const photo = doc.createElement('img'); photo.className = 'expo-orbit'; photo.src = llamaPortrait(llama.id); photo.alt = '';
@@ -131,6 +135,7 @@ export async function expoEnding(ctx, releaseWorld, { direct = false } = {}) {
   releaseWorld();
   const closeMark = editionState().platform === 'desktop' ? () => {} : markVisit(win);   // a tab that dies in here is counted
   const cover = doc.createElement('div'); cover.className = 'expo-ticket'; parent.append(cover);
+  markWhileAttached(cover, doc.body, 'data-expo', 'ticket');
   const name = doc.createElement('b'); name.textContent = 'LLAMA EXPO 2037';
   const status = doc.createElement('span'); status.setAttribute('role','status');
   status.textContent = 'Opening the Expo...'; cover.append(name, status);

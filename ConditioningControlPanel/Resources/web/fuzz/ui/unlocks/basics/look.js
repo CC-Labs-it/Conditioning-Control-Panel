@@ -276,7 +276,7 @@ body { transition: background-color .6s, color .6s; }
 #count { display: none; }
 body.gentle #count { display: inline; }
 body.tb-hidecount #count:not([hidden]) { display: inline-block; }
-body.gentle #fz-roll, body.tb-hidecount #fz-roll, #counter:has(#count[hidden]) #fz-roll { display:none; }
+body.gentle #fz-roll, body.tb-hidecount #fz-roll, #counter[data-count-hidden] #fz-roll { display:none; }
 #fz-roll { display:inline-flex; align-items:baseline; white-space:nowrap; }
 #fz-roll > .d { display:inline-block; min-width:.62em; text-align:center; }
 `);

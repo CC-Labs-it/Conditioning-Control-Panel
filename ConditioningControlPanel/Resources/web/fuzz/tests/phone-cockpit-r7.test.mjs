@@ -14,7 +14,8 @@ test('Scrolling Thoughts has its own row once owned, and the props stay whole un
   const css = src('../ui/cockpit.js');
   assert.match(css, /html body\.phone-cockpit #l-ticker:not\(\.on\) \{ position: absolute !important; height: 0 !important;/, 'hidden only until it is owned');
   assert.match(css, /#stage > #l-ticker\.on \{ visibility: visible !important; position: absolute !important; top: var\(--ps-ctl-h, 56px\) !important;/);
-  assert.match(css, /#stage:has\(> #l-ticker\.on\) \{ padding-top: calc\(var\(--ps-ctl-h, 52px\) \+ \$\{TICKER_ROW_H \+ TICKER_ROW_GAP\}px\) !important; \}/);
+  assert.match(css, /#stage\[data-ticker\] \{ padding-top: calc\(var\(--ps-ctl-h, 52px\) \+ \$\{TICKER_ROW_H \+ TICKER_ROW_GAP\}px\) !important; \}/);
+  assert.match(src('../ui/unlocks/basics/trunk.js'), /classList\.add\('on'\);[^\n]*\n[\s\S]{0,400}host\.setAttribute\('data-ticker', ''\)/, 'the strip marks its stage when it turns on');
   // run R's counter block ends at y 154 without the row; the row pushes it by its height and gap
   for (const hud of [154 + TICKER_ROW_H + TICKER_ROW_GAP, TICKER_ROW_H + TICKER_ROW_GAP + 121]) {
     const r = layoutFor({ W: 428, H: 781, hud }).rects;

@@ -91,6 +91,10 @@ export default {
       ctx.every(9000, next);
       ctx.stage.register(ctx.layer('ticker'));   // the strip fades with the cast (ui/stage.js)
       ctx.layer('ticker').classList.add('on');   // a phone gives the owned strip its own row under the controls (styles.css)
+      /* #stage[data-ticker] says the same to the rules that move the stage (styles.css, ui/cockpit.js), so no rule on
+       * #stage has to test its children; like the class, it stays for the page's life. */
+      const strip = ctx.layer('ticker'), host = strip.parentElement;
+      if (host?.id === 'stage' && !host.hasAttribute('data-ticker')) host.setAttribute('data-ticker', '');
       return {};
     },
   },

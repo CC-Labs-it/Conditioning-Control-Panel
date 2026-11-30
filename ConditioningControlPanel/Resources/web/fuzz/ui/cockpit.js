@@ -175,10 +175,11 @@ html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
 body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
-body[data-tc-ending] #ck-tidy, body:has(.expo-worm) #ck-tidy { display: none; }   /* lane FULL (2026-11-30): nothing on the page to tidy during an ending show */
+body[data-tc-ending] #ck-tidy, body[data-expo~="worm"] #ck-tidy { display: none; }   /* lane FULL (2026-11-30): nothing on the page to tidy during an ending show */
 /* lane FULL (2026-11-30): the Llama ending's Expo (and its ticket) sets no data-tc-ending, so the strip (z 64) stood over the
-   Expo's touch stick and thumb button, and took their touches; it steps aside as the desktop's dock strip does (ENTRY_CSS) */
-body:has(.expo-root, .expo-ticket) :is(#ck-strip, #ck-ups, #ck-tidy) { visibility: hidden !important; pointer-events: none !important; }
+   Expo's touch stick and thumb button, and took their touches; it steps aside as the desktop's dock strip does (ENTRY_CSS).
+   Perf round (2026-11-30): body[data-expo] is held by ui/expo/scene.js and ui/unlocks/fate/llama/ending.js (ui/state-marks.js) */
+body:is([data-expo~="root"], [data-expo~="ticket"]) :is(#ck-strip, #ck-ups, #ck-tidy) { visibility: hidden !important; pointer-events: none !important; }
 #ck-shop { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px 0 6px; border-radius: 22px; background: linear-gradient(#ffe39b, #ffd27a);
   border: 2px solid #3a2a12; color: #2a1c06; font: 700 15px/1 var(--font); box-shadow: 6px 0 8px -2px #120e28; touch-action: manipulation; }
 #ck-shop svg { width: 32px; height: 32px; pointer-events: none; }
@@ -190,7 +191,7 @@ body:has(.expo-root, .expo-ticket) :is(#ck-strip, #ck-ups, #ck-tidy) { visibilit
 html[data-phone-cockpit] #home-tip { bottom: calc(60px + env(safe-area-inset-bottom, 0px)) !important; }
 /* round six: the pile's paper peek drew a grey and a purple bar under the centre picture, read as a broken level bar; on the cockpit the count on the card says it alone */
 html[data-phone-cockpit] #ps-pile .pk { display: none !important; }
-html[data-phone-cockpit][data-phone-sheet] #home-tip, html[data-phone-cockpit] body:has(#cards .backdrop) #home-tip { visibility: hidden; }
+html[data-phone-cockpit][data-phone-sheet] #home-tip, html[data-phone-cockpit] body[data-card-open] #home-tip { visibility: hidden; }   /* data-card-open: ui/cards.js, while a card is in #cards */
 #ck-pills { flex: 1; min-width: 0; display: flex; gap: 6px; height: 52px; align-items: center; padding: 0 12px 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
   touch-action: pan-x; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); }
 #ck-pills::-webkit-scrollbar { display: none; }
@@ -213,9 +214,11 @@ html body.phone-cockpit #l-ticker:not(.on) { position: absolute !important; heig
    strip and motion (ui/phone.js), one line ${TICKER_ROW_H} px tall; the counter block moves down by the row and its gap only */
 html[data-phone-shell] body.phone-cockpit #stage > #l-ticker.on { visibility: visible !important; position: absolute !important; top: var(--ps-ctl-h, 56px) !important; left: 0 !important; right: 0 !important; box-sizing: border-box !important; padding-top: 0 !important; padding-bottom: 0 !important; border-top-width: 0 !important; border-bottom-width: 0 !important;
   height: ${TICKER_ROW_H}px !important; line-height: ${TICKER_ROW_H}px !important; font-size: 14px !important; overflow: hidden !important; }
-html[data-phone-shell] body.phone-cockpit #stage:has(> #l-ticker.on) { padding-top: calc(var(--ps-ctl-h, 52px) + ${TICKER_ROW_H + TICKER_ROW_GAP}px) !important; }
+html[data-phone-shell] body.phone-cockpit #stage[data-ticker] { padding-top: calc(var(--ps-ctl-h, 52px) + ${TICKER_ROW_H + TICKER_ROW_GAP}px) !important; }
 html[data-phone-cockpit], html[data-phone-cockpit] body { touch-action: pan-x pan-y; }
-/* round eight: Safari's own pinch (the tab overview) needs pinch-zoom allowed on the page (cockpit-rules safariPinchTouchAction) */
+/* round eight: Safari's own pinch (the tab overview) needs pinch-zoom allowed on the page (cockpit-rules safariPinchTouchAction).
+   The pause pair tests its #pause condition only in the pause pinch mode (a tune-host switch, never the default), so it
+   is not tested in play and stays (perf round 2026-11-30, allowed in tests/page-has.test.mjs) */
 html[data-phone-cockpit][data-safari-pinch=always], html[data-phone-cockpit][data-safari-pinch=always] body,
 html[data-phone-cockpit][data-safari-pinch=pause]:has(#pause:not([hidden])), html[data-phone-cockpit][data-safari-pinch=pause]:has(#pause:not([hidden])) body { touch-action: manipulation; }
 html[data-ck-open][data-ck-card-big] [data-pile-on] { visibility: hidden !important; }   /* round four: a pinched-open toy over a big pile card */   /* round four: no page pinch zoom on the phone */

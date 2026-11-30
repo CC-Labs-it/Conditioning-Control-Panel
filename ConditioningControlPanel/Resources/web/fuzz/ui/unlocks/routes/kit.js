@@ -5,6 +5,7 @@
 import { createSpiral } from '../../../fx/spiral.js';
 import { dockIsRail } from '../../dock.js';
 import { frameRect, LITE } from '../../perf.js';
+import { markWhileAttached } from '../../state-marks.js';
 
 export const docOf = (ctx) => ctx.layer('over').ownerDocument;
 export const fill = (s, map) => String(s).replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
@@ -125,6 +126,10 @@ export function setLine(ctx, text, css = '', ms = 2200) {
   const b = btnCentre(ctx);
   const e = ctx.el('div', `position:absolute;left:0;right:0;top:${b.top - (ctx.bounds().w < 760 ? 21 : 25)}px;height:22px;line-height:20px;text-align:center;pointer-events:none;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 ${ctx.bounds().w < 760 ? 15 : 17}px/20px Arial,Helvetica,sans-serif;${css}`, text);
   e.classList.add('fz-line');
+  /* #world[data-route-line] stands in for a page-wide rule on .fz-line (styles.css: the phrase steps aside while a
+   * line stands); held while this line is on the page, counted, so two lines never clear each other (ui/state-marks.js). */
+  const world = e.closest?.('#world');
+  if (world) markWhileAttached(e, world, 'data-route-line');
   lineNow = e;
   ctx.anim(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 250 });
   if (ms) {
