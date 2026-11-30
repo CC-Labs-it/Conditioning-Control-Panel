@@ -262,6 +262,12 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   function draw(id, t) {
     const s = shown;
     const p = place(s.note, t);
+    /* hectic-run round (2026-11-30, PLAN.md lane B point 2): the poll draws again every 250 ms; when the note and its
+       target have not moved since the last drawing, nothing is written, so nothing has to be read again after a write */
+    const rr = t?.rect, key = [id, Math.round(p.x), Math.round(p.y), s.note.offsetWidth, s.note.offsetHeight,
+      rr ? [rr.left, rr.top, rr.right, rr.bottom].join(',') : '-', t?.at ? t.at.x + ',' + t.at.y : '-', t?.extra ? t.extra.x + ',' + t.extra.y : '-'].join('|');
+    if (s.drawn === key) return;
+    s.drawn = key;
     s.note.style.left = `${Math.round(p.x)}px`;
     s.note.style.top = `${Math.round(p.y)}px`;
     s.arrow.replaceChildren();
