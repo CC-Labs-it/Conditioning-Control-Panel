@@ -2037,7 +2037,7 @@
   "setting_wallpaper_own_missing": "{0} (non trovata)",
   "btn_wallpaper_own_browse": "Sfoglia...",
   "setting_wallpaper_save": "Salva questo sfondo",
-  "hint_wallpaper_save": "Tiene una copia dell'immagine sul desktop in Immagini\\CCP Wallpapers. Altrimenti la prossima la cancella.",
+  "hint_wallpaper_save": "Tiene una copia dell'immagine sul desktop nella cartella wallpapers dei tuoi Asset di CCP. Altrimenti la prossima la cancella.",
   "btn_wallpaper_save": "Salva",
   "tooltip_wallpaper_save": "Funziona mentre è attivo uno sfondo Statico o Immagine tua. Dinamico non ha un file da salvare.",
   "wallpaper_saved": "Salvato come {0}. Impostalo in Windows per tenerlo sempre.",
