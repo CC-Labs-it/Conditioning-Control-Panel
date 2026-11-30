@@ -42,6 +42,7 @@ import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phon
 import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
+import { FLOAT_EDGE } from './cockpit-rules.js';
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
 import { createArrivalGuard, arrivalGuarded } from './arrival-guard.js';
 import { startLoopSweep } from './loop-sweep.js';
@@ -121,6 +122,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   function float(x, y, text, css = '', look = null) {
     if (particles >= CONFIG.MAX_PARTICLES) return;
     particles += 1;
+    /* lane FULL (2026-11-30): on the phone a pop is centred on its x, and the bouncing copies hit the screen's edges, so a
+       wall hit's "+6.2 ×1.2" stood half off the screen at x -10; there it keeps FLOAT_EDGE px from each side */
+    if (PHONE_SHELL) x = Math.max(FLOAT_EDGE, Math.min((win.innerWidth || 0) - FLOAT_EDGE, x));
     const f = doc.createElement('div');
     f.className = 'fl';
     if (css) f.style.cssText = css;
@@ -500,6 +504,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     engine.subscribe('pictures', ringRefresh);
     engine.subscribe('picture-meter', ringRefresh);
     ringRefresh();
+    cockpit?.seatAccount?.();   // the phone cockpit: the chip and the meter go to the pause card (lane FULL, 2026-11-30)
     /* The Depth badge: the Renewal bonuses on hover (ui/depth-badge.js, reads sim/ascension.js). */
     if (renewalAllowed()) mountDepthBadge({ doc, win, life: () => engine.life });   // no Renewal in the small edition
   }

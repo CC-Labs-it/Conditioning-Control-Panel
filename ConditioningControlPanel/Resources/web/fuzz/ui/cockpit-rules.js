@@ -599,3 +599,14 @@ export function freeCap({ natW = 0, natH = 0, W = REF.W, top = 0, bottom = 0, si
 export const freeOnLoad = (freeW, cap) => (freeW > 0 && cap > 0 && freeW <= cap + 1 ? freeW : 0);
 /** The y a capped object may stand at: its box stays between top and bottom when it fits. */
 export const capY = (y, h, top, bottom) => (h <= bottom - top ? Math.min(Math.max(y, top), bottom - h) : top);
+
+/** Lane FULL (2026-11-30): the top controls row's tightening steps (ui/cockpit.js fitRow, data-ck-row). */
+export const ROW_STEPS = 3;
+/** 0 when the row's buttons (their widths in px, the flex gap between them) fit the room it has, else 1 (tighten one more
+ *  step). Pure. */
+export const rowStep = ({ avail = 0, widths = [], gap = 0 } = {}) => {
+  const need = widths.reduce((a, w) => a + (Number(w) || 0), 0) + Math.max(0, widths.length - 1) * gap;
+  return need <= avail + 0.5 ? 0 : 1;
+};
+/** Lane FULL (2026-11-30): on the phone a floating pop's centre keeps this many px from each side of the screen (ui/app.js float). */
+export const FLOAT_EDGE = 34;

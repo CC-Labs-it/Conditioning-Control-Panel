@@ -156,16 +156,19 @@ export function reqFor(item, ed = editionState()) {
 /** Renewal (Sky, Depth, Stardust, the Renewal menu and badge) is a full-edition thing, for everyone. */
 export const renewalAllowed = (ed = editionState()) => ed.edition === 'full';
 
-/** The phone caps, or null where they do not apply (full, or any screen that is not a phone). */
 /** The small edition's balance table (data/editions.js SMALL_BALANCE), or null: the full game is never rebalanced. */
 export const smallBalance = (ed = editionState()) => (ed?.edition === 'small' ? SMALL_BALANCE : null);
-export const phoneCaps = (win, ed = editionState()) => ((ed.edition === 'small' || benchPhoneCaps(win)) && isPhone(win) ? PHONE_CAPS : null);
+/** The phone caps (data/editions.js PHONE_CAPS) on a phone, in BOTH editions, or null on any screen that is not a phone.
+ *  Lane FULL (2026-11-30, the tester beta): the full edition on a phone draws what the small one draws (one picture frame,
+ *  one bouncing word, one ad strip, the copies' cap), each drawn one standing for the rest, so income is unchanged
+ *  (ui/phone-caps.js); his iPhone measured full at 33 fps without them and 37 with. A desktop and a tablet stay uncapped. */
+export const phoneCaps = (win, ed = editionState()) => (isPhone(win) && (ed.edition === 'small' || !benchNoCaps(win)) ? PHONE_CAPS : null);
 
-/** The phone bench (fuzz/dev/phone-bench, 2026-11-29): `?phone-caps=1` holds the small edition's phone caps in full too,
- *  so a phone can measure full with and without them. Only on the hosts that take the heat numbers (ui/perf.js tuneHost:
- *  local, LAN, *.pages.dev); the live site ignores it. It can only take things away, never add any. */
-function benchPhoneCaps(win) {
-  try { return tuneHost(win?.location?.hostname) && new URLSearchParams(win.location.search).get('phone-caps') === '1'; } catch { return false; }
+/** The phone bench (fuzz/dev/phone-bench): `?phone-caps=0` lifts the caps in the FULL edition so a phone can measure it
+ *  both ways (it was `?phone-caps=1` to add them while full was uncapped). Only on the hosts that take the heat numbers
+ *  (ui/perf.js tuneHost: local, LAN, *.pages.dev); the live site ignores it, and the small edition always keeps its caps. */
+function benchNoCaps(win) {
+  try { return tuneHost(win?.location?.hostname) && new URLSearchParams(win.location.search).get('phone-caps') === '0'; } catch { return false; }
 }
 
 /** The Expo may load: full edition and its files are within reach. */

@@ -46,6 +46,10 @@ export const UPS_CSS = `
 #ck-ups > .row .rep-ico > .rep-badge.second { top: auto; right: auto; bottom: 1px; left: 1px; }
 #ck-ups > .row .rep-badge.ck-count { top: 1px; left: 1px; right: auto; bottom: auto; min-width: 13px; height: 13px; padding: 0 2px; font-size: 8.5px; line-height: 13px; }   /* the owned count: the tile's top left corner */
 #ck-ups > .row .cost { font-size: 11px; line-height: 1.1; }
+/* lane FULL (2026-11-30): a tile whose price line is words ("Wait for EMI" on the full edition's EMI fate row, 62 px wide)
+   was cut to "Wait for EN"; such a line wraps to two short lines at a smaller size, under a slightly smaller icon */
+#ck-ups > .row[data-ck-long] .cost { white-space: normal; overflow-wrap: normal; font-size: 9.5px; line-height: 1.05; text-align: center; }
+#ck-ups > .row[data-ck-long] .rep-ico, #ck-ups > .row[data-ck-long] > .ico { width: 22px; height: 22px; font-size: 20px; }
 #ck-ups > .row .tag, #ck-ups > .row .bar, #ck-ups > .row .fate-no, #ck-ups > .row .fate-mark { display: none; }
 #ck-ups > .row.ghost { background: color-mix(in srgb, var(--panel) 35%, transparent); border: 1.5px dashed color-mix(in srgb, var(--ink) 38%, transparent); }
 #ck-ups > .row.ghost .rep-ico, #ck-ups > .row.ghost > .ico { opacity: .45; }
@@ -54,6 +58,10 @@ ${SHOP_READY_CSS.split('\n').filter((l) => !/^#shop \{/.test(l)).join('\n').repl
 `;
 
 /** One string per tile, so a copy is taken again only when the tile changed (its classes, words or price). */
+/** A tile's price line that is words, not a number ("Wait for EMI", "at 1.5M", "Choose" stays short): it wraps small. Pure. */
+export const longCost = (text) => /[A-Za-z]/.test(String(text || '')) && String(text).trim().length > 7;
+const markLong = (el) => el.toggleAttribute('data-ck-long', longCost(el.querySelector('.cost')?.textContent));
+
 export const tileStamp = (el) => `${el.className}|${el.innerHTML.length}|${el.querySelector('.cost')?.textContent || ''}|${el.querySelector('.rep')?.textContent || ''}`;
 
 /** Starts the strip. door(): the shop's door (ui/shop.js shopDoor, null before a shop); rect(): the layout's `ups`
@@ -84,6 +92,7 @@ export function startUps({ doc, win = doc.defaultView, door, rect, count = null,
     if (src.parentElement?.id === 'goal') el.classList.add('up-goal');
     for (const n of el.querySelectorAll('[id]')) n.removeAttribute('id');
     el.tabIndex = 0;
+    markLong(el);
     return el;
   }
   function entry(src) {
@@ -96,6 +105,7 @@ export function startUps({ doc, win = doc.defaultView, door, rect, count = null,
       const fresh = copy(src, key), peek = c.el.classList.contains('peek');
       c.el.className = fresh.className; c.el.classList.toggle('peek', peek);
       c.el.replaceChildren(...fresh.childNodes);
+      markLong(c.el);
       c.stamp = stamp; c.src = src;
       return c;
     }

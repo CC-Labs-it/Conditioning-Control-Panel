@@ -14,7 +14,7 @@
 
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -73,6 +73,29 @@ html body.phone-cockpit #game-controls :is(#dock-lock, #sticker-top, #ctl-panel-
 html body.phone-cockpit #game-controls #ck-tidy { min-width: 40px; padding: 0 5px; }
 html body.phone-cockpit #game-controls #wake { min-height: 44px; padding: 0 5px; font-size: 14px; white-space: nowrap; }
 html body.phone-cockpit #game-controls #depth-badge { display: none !important; }
+/* lane FULL (2026-11-30): the row never covers the llama pen. Signed in on the web host the account chip and the usage ring
+   made the row 30 to 70 px wider, and on a 390 or 375 px phone it reached past the left edge (the chip at x -34, Tidy at
+   -2) with the pen under it, so the pen read as a green dot. The chip and the ring move to the pause card (seatAccount),
+   the row starts just right of the pen (--ck-row-left, fitRow), and on a narrow phone it tightens in steps (data-ck-row)
+   until it fits: 1 = 1 px gaps and slimmer Tidy and Wake Up, 2 = 36 px buttons, 3 = a slimmer pen chip. */
+html[data-phone-cockpit] body.phone-cockpit #game-controls { left: max(12px, env(safe-area-inset-left, 0px), var(--ck-row-left, 0px)); }
+html:is([data-ck-row="1"],[data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls { gap: 1px; right: max(8px, env(safe-area-inset-right, 0px)); }
+html:is([data-ck-row="1"],[data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls :is(#ck-tidy, #wake) { padding: 0 3px; }
+html:is([data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls :is(#dock-lock, #sticker-top, #ctl-panel-btn, #guide-btn, #audio-mute, #audio-toggle) { width: 36px !important; min-width: 36px !important; }
+html:is([data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls #wake { font-size: 13px; }
+html[data-ck-row="3"] body.phone-cockpit #llama-pen { left: max(4px, env(safe-area-inset-left, 0px)); }
+html[data-ck-row="3"] body.phone-cockpit #game-controls #wake { font-size: 12px; padding: 0 2px; }
+html[data-ck-row="3"] body.phone-cockpit #llama-pen .lp-chip { padding: 2px 3px; gap: 1px; font-size: 14px; }
+/* lane FULL (2026-11-30): the fake desktop's icons (Wallpaper) stood in a column at the left edge, cut at x -9 ("W", "Taxe",
+   "Not this") behind The Deep End and the toy tags; on the phone the fake desktop keeps its wallpaper and taskbar only */
+html[data-phone-cockpit] .wp-icons { display: none !important; }
+#ck-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 12px 0 4px; position: relative; }
+#ck-account[hidden] { display: none; }
+#ck-account #account-chip { max-width: min(240px, 70vw); min-height: 44px; }
+#ck-account #account-chip span { display: inline !important; }
+#ck-account #usage-ring { position: relative; }
+#ck-account #usage-ring .ur-ring { width: 44px; height: 44px; }
+#ck-account .ur-card { right: auto; left: 50%; transform: translateX(-50%); z-index: 2; text-align: left; }
 html body.phone-cockpit #phrase { position: fixed; left: var(--ck-main-x, 120px); top: var(--ck-main-y, 469px); width: var(--ck-main-w, 188px); margin: 0; font-size: 13px; line-height: 1.15; text-align: center; z-index: 3; }
 html body.phone-cockpit #btn-zone { position: fixed !important; left: var(--ck-main-x, 120px) !important; top: var(--ck-main-y, 469px) !important; right: auto !important; bottom: auto !important;
   width: var(--ck-main-w, 188px) !important; height: var(--ck-main-h, 190px) !important; --zone-h: var(--ck-main-h, 190px) !important; }
@@ -141,6 +164,10 @@ html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
 body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
+body[data-tc-ending] #ck-tidy, body:has(.expo-worm) #ck-tidy { display: none; }   /* lane FULL (2026-11-30): nothing on the page to tidy during an ending show */
+/* lane FULL (2026-11-30): the Llama ending's Expo (and its ticket) sets no data-tc-ending, so the strip (z 64) stood over the
+   Expo's touch stick and thumb button, and took their touches; it steps aside as the desktop's dock strip does (ENTRY_CSS) */
+body:has(.expo-root, .expo-ticket) :is(#ck-strip, #ck-ups, #ck-tidy) { visibility: hidden !important; pointer-events: none !important; }
 #ck-shop { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px 0 6px; border-radius: 22px; background: linear-gradient(#ffe39b, #ffd27a);
   border: 2px solid #3a2a12; color: #2a1c06; font: 700 15px/1 var(--font); box-shadow: 6px 0 8px -2px #120e28; touch-action: manipulation; }
 #ck-shop svg { width: 32px; height: 32px; pointer-events: none; }
@@ -886,7 +913,54 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     scrim.hidden = !busy;
   }
   const tickId = win.setInterval(tick, 250);
-  win.addEventListener('resize', () => { if (measure()) for (const s of list) paint(s); });
+  win.addEventListener('resize', () => { if (measure()) for (const s of list) paint(s); fitRow(); });
+
+  /* ---- lane FULL (2026-11-30): the controls row beside the llama pen, never over it ----
+   * The row starts 2 px right of the pen and steps tighter (data-ck-row 1 to ROW_STEPS) until its buttons fit the room
+   * left (cockpit-rules rowStep). Measured only when the screen, the pen or the row's buttons change, never per frame. */
+  let rowStepNow = -1, rowKey = '';
+  function fitRow(force = false) {
+    const row = $('game-controls');
+    if (!row) return;
+    const kids = () => [...row.children].filter((c) => c.offsetWidth > 0);
+    // what the fit depends on, none of which its own steps change: the screen, the herd, which buttons are shown
+    const key = `${win.innerWidth}|${$('llama-pen')?.textContent || ''}|${kids().map((c) => c.id || c.className).join(',')}`;
+    if (!force && key === rowKey) return;
+    rowKey = key;
+    for (let k = 0; k <= ROW_STEPS; k++) {
+      if (k) root.setAttribute('data-ck-row', String(k)); else root.removeAttribute('data-ck-row');
+      const pen = $('llama-pen');   // its layout box: the herd's hops and walk-ins move it by transform, the row stays put
+      root.style.setProperty('--ck-row-left', pen && pen.offsetWidth ? Math.round(pen.offsetLeft + pen.offsetWidth + 2) + 'px' : '0px');
+      const gap = parseFloat(win.getComputedStyle(row).columnGap) || 0;
+      if (rowStep({ avail: row.clientWidth, widths: kids().map((c) => c.offsetWidth), gap }) === 0 || k === ROW_STEPS) { rowStepNow = k; break; }
+    }
+  }
+  if (win.MutationObserver) {
+    // a button shown or hidden in the row, the pen mounted (a new run remounts it) or its herd grown
+    const mo = new win.MutationObserver(() => { watchPen(); fitRow(); });
+    let penSeen = null;
+    const watchPen = () => { const pen = $('llama-pen'); if (pen && pen !== penSeen) { penSeen = pen; mo.observe(pen, { childList: true, subtree: true, characterData: true }); } };
+    if (controls) mo.observe(controls, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    mo.observe($('world') || body, { childList: true });
+    watchPen();
+  }
+  win.setTimeout(() => fitRow(true), 0);
+  win.setTimeout(() => fitRow(true), 1500);   // web fonts in: the words in Tidy and Wake Up take their real width
+
+  /* ---- lane FULL (2026-11-30): on the phone the web host's account chip and picture meter live on the pause card ---- */
+  function seatAccount() {
+    const chip = $('account-chip'), ring = $('usage-ring'), card = $('pause')?.querySelector('.card');
+    if (!card || (!chip && !ring)) return false;
+    let seat = $('ck-account');
+    if (!seat) {
+      seat = doc.createElement('div'); seat.id = 'ck-account';
+      card.insertBefore(seat, card.querySelector(':scope > .made-by') || null);   // above the credits, under every button row
+    }
+    if (chip && chip.parentNode !== seat) seat.prepend(chip);
+    if (ring && ring.parentNode !== seat) seat.appendChild(ring);
+    fitRow(true);
+    return true;
+  }
 
   /* ---- round four: pinch to expand (handoff-1129/tc-phone-cockpit/FIX4-BRIEF.md) ----
    * Two fingers on an object the cockpit manages: it follows them (transform only, rubber band at both ends) and on release
@@ -1081,6 +1155,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   return {
     on: true,
     pillHost: pills,
+    seatAccount,
+    fitRow,
+    /** Proof: the row's tightening step now (0 = none). */
+    get rowStep() { return rowStepNow; },
     get layout() { return lay; },
     get prefs() { return { ...opts }; },
     setPrefs,
