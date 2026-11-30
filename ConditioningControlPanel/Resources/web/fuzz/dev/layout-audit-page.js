@@ -271,7 +271,7 @@
       if (btns.length && !reach.length) {
         const b0 = btns[0].getBoundingClientRect(), bx = b0.left + b0.width / 2, by = b0.top + b0.height / 2;
         const over = bx >= 0 && by >= 0 && bx < W && by < H ? document.elementFromPoint(bx, by) : null;
-        out.push({ rule: 'card-stuck', sig: sig(p), label: label(p), lsig: labelSig(p).slice(0, 16), owner: owner(p), box: boxOf(r), other: over ? { sig: sig(over), box: boxOf(over.getBoundingClientRect()), label: label(over) } : null, detail: `${btns.length} button(s), none on screen and free to tap${modal ? ' (it blocks the page)' : ''}${over ? `; a tap on "${label(btns[0]).slice(0, 24)}" lands on ${part(over)}` : '; they are off screen'}` });
+        out.push({ rule: 'card-stuck', sig: sig(p), label: label(p), lsig: labelSig(p).slice(0, 16), owner: owner(p), box: boxOf(r), other: over ? { sig: sig(over), box: boxOf(over.getBoundingClientRect()), label: label(over) } : null, detail: `${btns.length} button(s), none on screen and free to tap${modal ? ' (it blocks the page)' : ''}${over ? `; a tap on "${label(btns[0]).slice(0, 24)}" lands on ${part(over)}${zchain(over)}` : '; they are off screen'}` });
       }
       else if (!btns.length && modal && (r.bottom > H + 2 || r.top < -2)) out.push({ rule: 'card-stuck', sig: sig(p), label: label(p), lsig: labelSig(p).slice(0, 16), owner: owner(p), box: boxOf(r), detail: 'blocks the page, taller than the screen, no button' });
     }
@@ -296,6 +296,13 @@
       if (/auto|manipulation|pan-y|pan-down/.test(ta)) open.push(`${name} (touch-action ${ta})`);
     }
     if (open.length) out.push({ rule: 'overscroll', sig: 'html', label: '', lsig: '', owner: '', box: null, detail: `overscroll-behavior-y is ${root.overscrollBehaviorY} on html and ${body.overscrollBehaviorY} on body; a drag down can start on ${open.join(', ')}` });
+  }
+
+  /** Why one thing draws over another: the coverer's ancestors that set a z-index, up to the page. */
+  function zchain(el) {
+    const out = [];
+    for (let e = el; e && e !== document.documentElement; e = e.parentElement) { const z = getComputedStyle(e).zIndex; if (z !== 'auto') out.push(`${part(e)} z ${z}`); }
+    return out.length ? ` (stacking: ${out.slice(0, 4).join(' < ')})` : '';
   }
 
   /** What the player is looking at: open card, open sheet, ending. */
