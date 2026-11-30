@@ -3,14 +3,29 @@
 // lightmap on uv1, the six probe faces through PMREM, and the same material patches. What it leaves out on
 // purpose: door hardware and door leaves, archive bays (fitArchiveBays), exhibits, narration, media panes.
 // Keep the material block in step with zones.js when that file changes.
+// The web pack (dev/expo-light, 2026-11-30) names KTX2 maps and a KTX2 light map: those go through the game's own
+// texture decoder (texture-decoder.js), and the decoded figure counts the bytes handed to the GPU.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-import {createRoomDecoder} from './game-parts.js';
+import {createRoomDecoder,createTextureDecoder,capsOf} from './game-parts.js';
 
 const faces = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
 const viewFile = def => def.file || def.id + '.glb';
 const roomAsset = (def, suffix) => (suffix === '-light.webp' && def.lightFile) ? def.lightFile : (def.assetStem || def.id) + suffix;
+const isKtx2 = name => /\.ktx2$/i.test(name);
+const GPU_FORMATS = {
+  ASTC_4x4: THREE.RGBA_ASTC_4x4_Format, BC7: THREE.RGBA_BPTC_Format, BC1: THREE.RGBA_S3TC_DXT1_Format, BC3: THREE.RGBA_S3TC_DXT5_Format,
+  ETC2_RGB: THREE.RGB_ETC2_Format, ETC2_RGBA: THREE.RGBA_ETC2_EAC_Format, RGBA32: THREE.RGBAFormat,
+};
+/** ?gpu=apple|bc|rgba narrows the formats the bench admits, to look at each transcode on one machine. */
+function benchCaps(renderer) {
+  const caps = capsOf(renderer.extensions), want = new URLSearchParams(location.search).get('gpu');
+  if (want === 'apple') return {astc: caps.astc, etc2: caps.etc2, bptc: false, s3tc: false};
+  if (want === 'bc') return {astc: false, etc2: false, bptc: caps.bptc, s3tc: caps.s3tc};
+  if (want === 'rgba') return {};
+  return caps;
+}
 
 /** Every file a room needs, for staging: view, collision, light, six probes, then the textures its view names. */
 export function roomFiles(def) {
@@ -23,7 +38,7 @@ export function glbImageNames(buffer) {
   if (v.getUint32(0, true) !== 0x46546c67) return [];
   const len = v.getUint32(12, true);
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, len)));
-  return (json.images || []).map(i => i.uri).filter(u => /^textures\/[a-f0-9]+\.webp$/.test(u || ''));
+  return (json.images || []).map(i => i.uri).filter(u => /^textures\/[a-f0-9]+\.(webp|ktx2)$/.test(u || ''));
 }
 
 export async function loadRoom({def, base, renderer, scene, camera, compileRoom, lite = true, mark = () => {}, signal}) {
@@ -33,6 +48,8 @@ export async function loadRoom({def, base, renderer, scene, camera, compileRoom,
   const sources = new Map();
   const anisotropy = Math.min(lite ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
   const decoder = createRoomDecoder(MeshoptDecoder);
+  let textures = null;
+  const ktx2 = () => textures ||= createTextureDecoder({caps: benchCaps(renderer)});
   async function request(name) {
     const response = await fetch(zonesURL + name, {signal});
     if (!response.ok) throw Error('HTTP ' + response.status + ' for ' + name);
@@ -45,16 +62,28 @@ export async function loadRoom({def, base, renderer, scene, camera, compileRoom,
     stats.texturePixels += bitmap.width * bitmap.height;
     return bitmap;
   }
+  async function blocks(name) {
+    const data = await (await request(name)).arrayBuffer(); count(data.byteLength);
+    const r = await ktx2().decode(data);
+    const t = new THREE.CompressedTexture(r.levels, r.width, r.height, GPU_FORMATS[r.format], THREE.UnsignedByteType);
+    t.generateMipmaps = false; t.minFilter = r.levels.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.flipY = false;
+    t.userData.gpuBytes = r.levels.reduce((n, l) => n + l.data.byteLength, 0); t.userData.format = r.format; t.needsUpdate = true;
+    stats.texturePixels += r.width * r.height; (stats.formats ||= {})[r.format] = (stats.formats[r.format] || 0) + 1;
+    return t;
+  }
   const manager = new THREE.LoadingManager();
-  manager.addHandler(/^textures\/[a-f0-9]+\.webp$/, {
+  manager.addHandler(/^textures\/[a-f0-9]+\.(webp|ktx2)$/, {
     load(uri, done, _progress, fail) {
       let entry = sources.get(uri);
       if (!entry) {
-        entry = {promise: pixels(uri.slice(zonesURL.length)).then(b => { entry.source = new THREE.Source(b); stats.textures++; })};
+        const name = uri.slice(zonesURL.length);
+        entry = {promise: isKtx2(name)
+          ? blocks(name).then(t => { entry.base = t; entry.source = t.source; entry.bytes = t.userData.gpuBytes; stats.textures++; })
+          : pixels(name).then(b => { entry.source = new THREE.Source(b); entry.bytes = b.width * b.height * 4 * 4 / 3; stats.textures++; })};
         sources.set(uri, entry);
       }
       entry.promise.then(() => {
-        const t = new THREE.Texture(); t.source = entry.source; t.userData.expoSharedSource = true; t.needsUpdate = true; done(t);
+        const t = entry.base ? entry.base.clone() : new THREE.Texture(); t.source = entry.source; t.userData.expoSharedSource = true; t.needsUpdate = true; done(t);
       }).catch(fail);
     }
   });
@@ -66,11 +95,13 @@ export async function loadRoom({def, base, renderer, scene, camera, compileRoom,
     const jobs = [
       bytes(viewFile(def)).then(d => { mark('view bytes'); return parse(d); }).then(g => { zone.view = g; mark('view parsed'); }),
       bytes(def.collision || roomAsset(def, '-collision.glb')).then(parse).then(g => { zone.collider = g; }),
-      image(roomAsset(def, '-light.webp')).then(img => {
-        const light = zone.light = new THREE.Texture(img);
-        light.channel = 1; light.flipY = false; light.colorSpace = THREE.SRGBColorSpace;
-        light.generateMipmaps = true; light.minFilter = THREE.LinearMipmapLinearFilter; light.needsUpdate = true;
-      }),
+      (isKtx2(roomAsset(def, '-light.webp'))
+        ? blocks(roomAsset(def, '-light.webp')).then(light => { zone.light = light; light.channel = 1; light.colorSpace = THREE.SRGBColorSpace; })
+        : image(roomAsset(def, '-light.webp')).then(img => {
+          const light = zone.light = new THREE.Texture(img);
+          light.channel = 1; light.flipY = false; light.colorSpace = THREE.SRGBColorSpace;
+          light.generateMipmaps = true; light.minFilter = THREE.LinearMipmapLinearFilter; light.needsUpdate = true;
+        })),
       ...faces.map((face, i) => image(roomAsset(def, '-probe-' + face + '.webp')).then(img => { (zone.faces ||= [])[i] = img; })),
     ];
     const results = await Promise.allSettled(jobs);
@@ -140,8 +171,9 @@ export async function loadRoom({def, base, renderer, scene, camera, compileRoom,
     await compileRoom(zone.view, camera, scene);
     mark('programs compiled');
     scene.add(zone.view);
-    for (const s of sources.values()) if (s.source) { const d = s.source.data; stats.decodedTextureBytes += d.width * d.height * 4 * 4 / 3; }
-    for (const img of [zone.light.image]) stats.decodedTextureBytes += img.width * img.height * 4 * 4 / 3;
+    for (const s of sources.values()) if (s.source) stats.decodedTextureBytes += s.bytes;
+    stats.decodedTextureBytes += zone.light.userData.gpuBytes || zone.light.image.width * zone.light.image.height * 4 * 4 / 3;
+    stats.compressed = !!zone.light.userData.gpuBytes;
     stats.mapCount = maps.size;
     zone.stats = stats;
     zone.dispose = () => {
@@ -151,10 +183,10 @@ export async function loadRoom({def, base, renderer, scene, camera, compileRoom,
       for (const s of sources.values()) { s.source?.data?.close?.(); }
       zone.light.dispose(); zone.probe.dispose(); zone.environment.dispose();
       for (const img of zone.images) img.close?.();
-      decoder.dispose();
+      decoder.dispose(); textures?.dispose();
     };
     return zone;
-  } catch (error) { decoder.dispose(); throw error; }
+  } catch (error) { decoder.dispose(); textures?.dispose(); throw error; }
 }
 
 /** A walkable spot near the middle of the room: cast down on the collision mesh over a grid in the room's bounds. */

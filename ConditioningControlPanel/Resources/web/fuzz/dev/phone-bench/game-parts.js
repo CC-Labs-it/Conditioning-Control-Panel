@@ -3,3 +3,4 @@
 export {createPost} from '../../ui/expo/post.js';
 export {createRoomDecoder} from '../../ui/expo/room-decoder.js';
 export {createExpoPaintClock} from '../../ui/expo/frame-pacing.js';
+export {createTextureDecoder,capsOf} from '../../ui/expo/texture-decoder.js';

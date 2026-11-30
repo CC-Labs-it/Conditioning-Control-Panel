@@ -1,11 +1,12 @@
 // Expo room bench: one room, a fixed 45 s camera path, numbers Safari can give. Dev only.
 // Query: ?base=<asset folder holding zones/> (default ./expo-rooms/ beside the page, then the game tree's assets/expo/)
 //        &room=<zone id> &dpr=1|1.5|native &fps=30|60 &post=on|off &secs=45
+//        &gpu=apple|bc|rgba (web pack only: admit just those GPU formats, to look at each transcode on one machine)
 import * as THREE from 'three';
 import {createPost, createExpoPaintClock} from './game-parts.js';
 import {loadRoom, standingSpot} from './expo-room.js';
 
-const VERSION = 'expo-bench 1';
+const VERSION = 'expo-bench 2';   // 2: the web pack's KTX2 maps (2026-11-30)
 // From the pack 2037.5.5 sizing (EXPO-NOTES.md): download and decoded texture size with mipmaps.
 const CHOSEN = [
   ['catwalk', 'lightest', '5 MB, 246 MB GPU'],
@@ -41,11 +42,18 @@ async function resolveBase() {
 }
 
 // ---- settings bar: a change reloads the page with the new query so every run starts from a clean tab ----
-function bindBar(plan) {
+function bindBar(plan, manifest) {
   const room = $('room');
   const ids = new Set(plan.zones.map(z => z.id));
-  for (const [id, label, size] of CHOSEN) if (ids.has(id)) room.add(new Option(`${id}, ${label} (${size})`, id));
-  for (const z of plan.zones) if (!CHOSEN.some(c => c[0] === z.id)) room.add(new Option(`${z.id} (other)`, z.id));
+  if (manifest?.rooms) {
+    for (const z of plan.zones) {
+      const r = manifest.rooms[z.id];
+      room.add(new Option(r ? `${z.id} (${(r.bytes / 1e6).toFixed(0)} MB, ${r.appleMB} MB GPU)` : z.id, z.id));
+    }
+  } else {
+    for (const [id, label, size] of CHOSEN) if (ids.has(id)) room.add(new Option(`${id}, ${label} (${size})`, id));
+    for (const z of plan.zones) if (!CHOSEN.some(c => c[0] === z.id)) room.add(new Option(`${z.id} (other)`, z.id));
+  }
   room.value = settings.room; $('dpr').value = settings.dpr; $('fps').value = String(settings.fps); $('post').value = settings.post ? 'on' : 'off';
   for (const id of ['room', 'dpr', 'fps', 'post']) $(id).onchange = () => {
     const next = new URLSearchParams(location.search);
@@ -85,6 +93,7 @@ function resultText(r) {
     `frames each second: ${f.perSecond.join(' ')}`,
     `gl: context lost ${r.contextLost} | draw calls ${i.calls} | triangles ${i.triangles} | textures ${i.textures} | geometries ${i.geometries} | programs ${i.programs}`,
     `buffer ${r.buffer} | webgl2 ${d.webgl2 ? 'yes' : 'no'} | astc ${d.astc ? 'yes' : 'no'} etc2 ${d.etc2 ? 'yes' : 'no'} etc1 ${d.etc1 ? 'yes' : 'no'} s3tc ${d.s3tc ? 'yes' : 'no'} pvrtc ${d.pvrtc ? 'yes' : 'no'} bptc ${d.bptc ? 'yes' : 'no'} | float target ${d.floatTarget ? 'yes' : 'no'} | maxTex ${d.maxTex} | msaa ${d.maxSamples} | gpu ${d.gpu}`,
+    `pack ${r.pack || 'desktop'} | maps ${r.counted.formats ? Object.entries(r.counted.formats).map(([k, v]) => k + ' ' + v).join(', ') : 'RGBA from WebP'}`,
     `decoded textures ~${mb(r.counted.decodedTextureBytes)} (${r.counted.textures} shared maps + light) | screen ${d.screen} viewport ${d.viewport} | mem ${d.memory ?? '?'} GB cores ${d.cores ?? '?'}`,
     `ua ${d.ua}`,
   ].join('\n');
@@ -154,7 +163,11 @@ async function main() {
     base = await resolveBase();
     plan = await (await fetch(base + 'zones/zones.json')).json();
   } catch (error) { status(String(error.message || error)); bench.state = 'error'; bench.error = String(error); return; }
-  bindBar(plan);
+  /* A web pack (dev/expo-light) carries manifest.json with each room's size: the room list shows those numbers. */
+  let manifest = null;
+  try { const r = await fetch(base + 'manifest.json', {cache: 'no-store'}); if (r.ok) manifest = await r.json(); } catch {}
+  bench.pack = manifest ? manifest.version : 'desktop';
+  bindBar(plan, manifest);
   $('show').onclick = () => showCard(store.get(HISTORY) || []);
   const def = plan.zones.find(z => z.id === settings.room);
   if (!def) { status('Room ' + settings.room + ' is not in this zones.json.'); return; }
@@ -250,7 +263,7 @@ async function main() {
     running = false; yaw += Math.PI * 2;
     const postPasses = settings.post ? 3 : 0;
     const result = {
-      room: def.id, settings, pixelRatio: +renderer.getPixelRatio().toFixed(2), when: new Date().toISOString(), marks,
+      room: def.id, pack: bench.pack, settings, pixelRatio: +renderer.getPixelRatio().toFixed(2), when: new Date().toISOString(), marks,
       counted: zone.stats, rt, contextLost, device, buffer: `${size.x}x${size.y}`,
       frames: frameStats(times, (performance.now() - start) / 1000, hidden),
       info: {calls: passCalls - postPasses, triangles: passTris - postPasses, textures: renderer.info.memory.textures,
