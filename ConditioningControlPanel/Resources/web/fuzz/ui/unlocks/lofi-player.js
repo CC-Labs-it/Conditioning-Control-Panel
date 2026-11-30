@@ -23,7 +23,9 @@ body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill .fm-controls :is(.f
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-wave{position:absolute;inset:0;width:100%;height:100%;margin:0}
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-display{font-size:max(12px,.82em)}
 body.phone-cockpit .dk[data-phone-state=prop] .fm-object.fm-still .fm-entry{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media ${RADIO_SHORT}{body.phone-cockpit .dk[data-phone-state=prop] .fm-object .fm-art{display:none}}
+@media ${RADIO_SHORT}{
+body.phone-cockpit .dk[data-phone-state=prop] .fm-object .fm-art{display:none}
+}
 `;
 const PHONE_CSS = `
 body.phone-cockpit .dk[data-phone-state] .fm-object .fm-pill{width:100%;padding:.3em .55em .35em;border-radius:1.1em;font-size:clamp(11px,7.6cqw,22px)}
