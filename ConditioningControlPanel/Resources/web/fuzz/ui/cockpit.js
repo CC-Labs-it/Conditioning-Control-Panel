@@ -92,6 +92,7 @@ html[data-phone-cockpit] #audio-toggle.ck-fold-dot::after { content: ''; positio
 #ck-fold .ck-fold-i .sb-new { position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff; }
 #ck-fold .ck-fold-w { pointer-events: none; white-space: nowrap; }
 body[data-tc-ending] #ck-fold > :is([data-for=ck-tidy], [data-for=sticker-top], [data-for=guide-btn], [data-for=ctl-panel-btn]), body[data-expo~="worm"] #ck-fold > [data-for=ck-tidy] { display: none; }
+#game-controls[data-expo-compact] #ck-fold, body:is([data-expo~="root"], [data-expo~="ticket"]) #ck-fold { display: none; }   /* the Expo keeps its own short row (ui/expo/music-controls.js) */
 /* lane T call 6: the strip's rearrange mode (a long press on a tile): the tiles wiggle, the held one lifts and follows the
    finger, a tap anywhere else ends it. Gentle visuals and reduced motion: no wiggle, a dashed edge says the same */
 @keyframes ck-wiggle { 0%, 100% { transform: rotate(-1.8deg); } 50% { transform: rotate(1.8deg); } }
@@ -111,6 +112,8 @@ html[data-ck-open] #ck-xfix { display: grid; }
 html[data-phone-cockpit] :is(.scr-credit, .mde-credit, .mini-slot-credit, .tb-credit, .et-credit, .fz-credit) { font-size: calc(11px * var(--ck-inv, 1) * var(--pfi, 1)) !important; line-height: 1.2 !important; white-space: nowrap; }
 html[data-phone-cockpit] .mbo-credit { font-size: max(11px, calc(11px * var(--pfi, 1))) !important; }
 html[data-phone-cockpit] #dock-vol :is(.dv-src, .dv-val) { font-size: 12px; }
+/* the Level line and its Collect button under the counter: drawn at #l-meters' .86, so 14 px reads 12 */
+html[data-phone-cockpit] body.phone-cockpit #l-meters > [data-fz-owner="levels"], html[data-phone-cockpit] body.phone-cockpit #l-meters > [data-fz-owner="levels"] button { font-size: 14px !important; }
 `;
 
 export const COCKPIT_CSS = `
@@ -451,6 +454,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     endDrag(true);
     arranging = false; root.removeAttribute('data-ck-arrange');
     win.clearTimeout(arrangeTimer);
+    const vol = $('dock-vol'); if (vol && !vol.hidden) vol.hidden = true;   // a card a hold opened in the mode stays gone
   }
   function arrangeIdle() { win.clearTimeout(arrangeTimer); arrangeTimer = win.setTimeout(() => { if (drag) arrangeIdle(); else exitArrange(); }, ARRANGE_IDLE_MS); }
   function holdTick() {
