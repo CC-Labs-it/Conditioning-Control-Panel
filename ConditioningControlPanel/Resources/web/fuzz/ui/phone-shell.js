@@ -18,7 +18,8 @@
 
 import { BY_ID } from '../data/items.js';
 import { iconFor } from './icons.js';
-import { customShopOpen, customShopDot } from './cockpit-rules.js';
+import { customShopOpen, customShopDot, setVar } from './cockpit-rules.js';
+import { frameRect, viewSize } from './perf.js';
 
 /** The four tabs (owner approved the names 2026-11-29). icon = the item whose clip art the tab wears (as the mockup). */
 export const TABS = Object.freeze([
@@ -283,62 +284,82 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
   x.addEventListener('click', () => setOpen(null));
   /* A sheet stays open until its tab or its X closes it: the thumb keeps pressing the button under it. */
 
-  /* ---- geometry: one read a second at most, and on resize ---- */
-  function measure() {
-    const W = win.innerWidth, H = win.innerHeight;
+  /* ---- geometry: one read a second at most, and on resize ----
+   * Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B point 2): every read first, then the root
+   * properties, each written only when its value changed (a changed one restyles the whole page; an unchanged one now
+   * costs nothing). The sheet and the strip are read again after the writes only when a write moved something, the
+   * rare case, so they still see where the new values put them. The tick reads the counter and the meters through
+   * frameRect (the frame's own rect when it took one); a resize, a sheet opening and the first fit read them fresh. */
+  /** The viewport from ui/perf.js viewSize() (no layout read), or the given window's own numbers when it is not this page's. */
+  const view = () => (typeof window !== 'undefined' && win === window ? viewSize() : { w: win.innerWidth || 0, h: win.innerHeight || 0 });
+  view();   // its resize hooks go in before the shell's own below
+  function measure(fresh = true) {
+    const { w: W, h: H } = view();
+    const rect = (el) => (el ? (fresh ? el.getBoundingClientRect?.() : frameRect(el)) : null);
     const zone = $('btn-zone')?.getBoundingClientRect?.();
-    const reserve = zone && zone.height ? Math.max(120, Math.round(H - zone.top + 6)) : 170;
-    const c = $('counter')?.getBoundingClientRect?.();
-    const top = Math.max(96, Math.round((c?.bottom || 120) + 6));
+    const c = rect($('counter'));
     /* round five: the Shop sheet starts under the whole counter block (the per second line, Level and Collect stay
        outside it, as in play) */
-    const hudM = $('l-meters')?.getBoundingClientRect?.();
-    const sheetTop = Math.max(top, hudM && hudM.height ? Math.round(hudM.bottom + 6) : 0);
+    const m = rect($('l-meters'));
     const ctl = $('game-controls')?.getBoundingClientRect?.();
-    const top0 = Math.round((ctl && ctl.height ? ctl.bottom : 50) + 4);
-    root.style.setProperty('--ps-ctl-h', top0 + 'px');
-    root.style.setProperty('--ps-top0', top0 + 'px');
-    /* the main button: the cockpit sizes it to its zone (ui/cockpit.js) */
     const b = $('btn');
-    if (b && b.offsetWidth && !cockpit()) {
-      const k = buttonScale(b.offsetWidth, b.offsetHeight);
-      root.style.setProperty('--ps-btn-k', String(k));
-      root.style.setProperty('--ps-zone-h', Math.max(96, Math.round(b.offsetHeight * k + 18)) + 'px');
+    const bw = b?.offsetWidth || 0, bh = b?.offsetHeight || 0;
+    /* the strip's open screens and the open sheet: read now, and again after the writes if one of them moved things */
+    const stripBottoms = () => [...doc.querySelectorAll('.dk.ps-strip.open')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).map((r) => Math.round(r.bottom));
+    const sheetReads = () => {
+      if (open === 'shop' && lists.shop) {
+        // the items start under the sheet's head; the looks keep their own height at the sheet's foot
+        return { body: Math.round(head.getBoundingClientRect().bottom + 2), looks: Math.round((lists.shop.hidden ? 0 : lists.shop.getBoundingClientRect().height) + foot.getBoundingClientRect().height + 4) };
+      }
+      if (open && lists[open]) {
+        const l = lists[open].getBoundingClientRect();
+        return { body: Math.round((l.height ? l.bottom : head.getBoundingClientRect().bottom) + 4), looks: 0 };
+      }
+      return null;
+    };
+    let strips = stripBottoms(), sheet = sheetReads();
+    /* the writes */
+    const st = root.style;
+    const reserve = zone && zone.height ? Math.max(120, Math.round(H - zone.top + 6)) : 170;
+    const top = Math.max(96, Math.round((c?.bottom || 120) + 6));
+    const sheetTop = Math.max(top, m && m.height ? Math.round(m.bottom + 6) : 0);
+    const top0 = Math.round((ctl && ctl.height ? ctl.bottom : 50) + 4);
+    let moved = setVar(st, '--ps-ctl-h', top0 + 'px');
+    moved = setVar(st, '--ps-top0', top0 + 'px') || moved;
+    /* the main button: the cockpit sizes it to its zone (ui/cockpit.js) */
+    if (b && bw && !cockpit()) {
+      const k = buttonScale(bw, bh);
+      moved = setVar(st, '--ps-btn-k', String(k)) || moved;
+      moved = setVar(st, '--ps-zone-h', Math.max(96, Math.round(bh * k + 18)) + 'px') || moved;
     }
-    root.style.setProperty('--ps-reserve', reserve + 'px');
+    moved = setVar(st, '--ps-reserve', reserve + 'px') || moved;
     // the Shop sheet runs down to the cockpit's strip
-    root.style.setProperty('--ps-bottom', (cockpit() ? Math.round(H - (cockpit().layout?.rects?.strip?.y ?? H - 52)) : reserve) + 'px');
-    root.style.setProperty('--ps-top', (cockpit() ? sheetTop : top) + 'px');
-    root.style.setProperty('--dock-h', reserve + 'px');
+    moved = setVar(st, '--ps-bottom', (cockpit() ? Math.round(H - (cockpit().layout?.rects?.strip?.y ?? H - 52)) : reserve) + 'px') || moved;
+    moved = setVar(st, '--ps-top', (cockpit() ? sheetTop : top) + 'px') || moved;
+    moved = setVar(st, '--dock-h', reserve + 'px') || moved;
     /* The strip stands under the counter and its meters; with no room above the button zone it waits (Pictures tab). */
-    const m = $('l-meters')?.getBoundingClientRect?.();
     const stripTop = Math.round(Math.max(top, (m && m.height ? m.bottom : 0) + 6));
     const cell = stripCell(0, { W, top: stripTop });
     const room = stripTop + cell.w * STRIP_RATIO <= H - reserve - 8;
-    root.toggleAttribute('data-phone-nostrip', !room);
+    if (root.hasAttribute('data-phone-nostrip') !== !room) { root.toggleAttribute('data-phone-nostrip', !room); moved = true; }
+    if (moved) { strips = stripBottoms(); sheet = sheetReads(); }   // the rare case: read where the new values put them
     /* the pile's slot starts under whatever the strip shows (the screens, else the HUD strip) */
     let under = Math.max(top, m && m.height ? Math.round(m.bottom) : 0);
-    if (room) for (const e of doc.querySelectorAll('.dk.ps-strip.open')) { const r = e.getBoundingClientRect(); if (r.height) under = Math.max(under, Math.round(r.bottom)); }
+    if (room) for (const bottom of strips) under = Math.max(under, bottom);
     slot = slotRect({ W, H, top: under, reserve });
-    let body = top + 120;
-    let looks = 0;
-    if (open === 'shop' && lists.shop) {
-      // the items start under the sheet's head; the looks keep their own height at the sheet's foot
-      body = Math.round(head.getBoundingClientRect().bottom + 2);
-      looks = Math.round((lists.shop.hidden ? 0 : lists.shop.getBoundingClientRect().height) + foot.getBoundingClientRect().height + 4);
-    } else if (open && lists[open]) {
-      const l = lists[open].getBoundingClientRect();
-      body = Math.round((l.height ? l.bottom : head.getBoundingClientRect().bottom) + 4);
-    }
-    root.style.setProperty('--ps-body', body + 'px');
-    root.style.setProperty('--ps-looks-h', looks + 'px');
+    const body = sheet ? sheet.body : top + 120;
+    const looks = sheet ? sheet.looks : 0;
+    setVar(st, '--ps-body', body + 'px');
+    setVar(st, '--ps-looks-h', looks + 'px');
     const changed = geo.W !== W || geo.H !== H || geo.top !== top || geo.body !== body || geo.reserve !== reserve || geo.stripTop !== stripTop;
     geo = { W, H, top, body, reserve, stripTop };
     if (changed) dock?.repaint?.();
   }
   win.addEventListener('resize', () => { measure(); fitCounter(); });
 
-  /* ---- the counter fits the width ---- */
+  /* ---- the counter fits the width ----
+   * Its natural width is read at scale 1, so the scale goes back to 1 first only when it is not 1 already; the new
+   * scale is written only when it changed. Called on every change of the counter's length, and once a second. */
   let countLen = -1;
   function fitCounter(force = false) {
     const c = $('counter');
@@ -346,9 +367,10 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     const len = (c.textContent || '').length;
     if (!force && len === countLen) return;
     countLen = len;
-    root.style.setProperty('--ps-count', '1');
+    const st = root.style, now = st.getPropertyValue('--ps-count');
+    if (now !== '' && now !== '1') st.setProperty('--ps-count', '1');
     // room for the score flame's own swell (--score-scale reaches about 1.1 on a hot streak)
-    root.style.setProperty('--ps-count', String(counterScale(c.scrollWidth, (win.innerWidth - 24) / 1.1)));
+    setVar(st, '--ps-count', String(counterScale(c.scrollWidth, (view().w - 24) / 1.1)));
   }
 
   /* ---- tab dots: the shop has a tile you can buy, a list has a ready or new object ---- */
@@ -361,7 +383,7 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
       dots[id].hidden = !n; dots[id].classList.toggle('n', n > 0); dots[id].textContent = n ? String(n) : '';
     }
   }
-  const tick = () => { measure(); fitCounter(); paintDots(); };
+  const tick = () => { measure(false); fitCounter(); paintDots(); };
   win.setInterval(tick, 1000);
   win.requestAnimationFrame?.(tick);
 

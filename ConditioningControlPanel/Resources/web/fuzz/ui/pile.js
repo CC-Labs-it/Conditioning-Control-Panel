@@ -15,7 +15,8 @@
  * it is answered or its own code takes it away. Cards in ui/cards.js keep their own rules and never come here.
  * Pure rules first, so tests need no page. */
 
-import { countCorner, pileCounts, pileCountShown } from './cockpit-rules.js';
+import { countCorner, pileCounts, pileCountShown, setVar } from './cockpit-rules.js';
+import { viewSize } from './perf.js';
 
 /* Round seven (owner on his iPhone: the gold buttons "fliker and sre almost invisible most of the time (we see the shadow
  * tho)"): the golden button no longer comes through the pile. Waiting in the line it was display:none while its glint and
@@ -117,6 +118,8 @@ html[data-phone-shell] body:not(.phone-cockpit) .xe { transform: translate(var(-
 export function startPile({ doc, win = doc.defaultView, slot, now = () => win.performance.now(), scanMs = 250, fit = null, emi = null, skip = [], hold = null, gone = null, arrive = null }) {
   if (!doc.getElementById('ps-pile-css')) { const st = doc.createElement('style'); st.id = 'ps-pile-css'; st.textContent = PILE_CSS; doc.head.appendChild(st); }
   const root = doc.documentElement;
+  /* the viewport from ui/perf.js viewSize() (no layout read), or the given window's own numbers when it is not this page's */
+  const view = () => (typeof window !== 'undefined' && win === window ? viewSize() : { w: win.innerWidth || 0, h: win.innerHeight || 0 });
   const frame = doc.createElement('div'); frame.id = 'ps-pile'; frame.setAttribute('aria-hidden', 'true');
   const k1 = doc.createElement('span'); k1.className = 'pk k2'; const k2 = doc.createElement('span'); k2.className = 'pk';
   frame.append(k1, k2);
@@ -166,16 +169,30 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     placed = it; placedAt = now();
   }
 
+  /* Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B point 3): scan reads first (the button zone,
+   * the card in the slot, the count's own size), then writes, each root property only when it changed. The card in the
+   * slot is placed again (a write, then a read) only when something about it moved: its size (a quiz grew a line), its
+   * box on screen (a world that sways under it) or the slot; a card standing still costs one rect read a scan. */
+  const sizeKey = (el, r) => `${Math.round(r.left * 2)},${Math.round(r.top * 2)},${Math.round(r.width * 2)},${Math.round(r.height * 2)}|${el.offsetWidth},${el.offsetHeight},${el.scrollWidth || 0},${el.scrollHeight || 0}`;
+  let placedKey = '';   // what the card in the slot looked like when it was last checked ('' = take the next reading as it)
   function scan() {
     const t = now();
+    /* the reads */
     rect = slot() || rect;
-    root.style.setProperty('--pile-x', rect.x + 'px'); root.style.setProperty('--pile-y', rect.y + 'px');
-    root.style.setProperty('--pile-w', rect.w + 'px'); root.style.setProperty('--pile-h', rect.h + 'px');
-    /* EMI is pinned beside the main button, left of it in the button zone: her quiz and her speech come through the slot */
-    const z = doc.getElementById('btn-zone')?.getBoundingClientRect?.();
     const at = emi?.();
-    if (at) { root.style.setProperty('--pile-emi-x', Math.round(at.x) + 'px'); root.style.setProperty('--pile-emi-y', Math.round(at.y) + 'px'); }
-    else if (z && z.height) { root.style.setProperty('--pile-emi-x', '4px'); root.style.setProperty('--pile-emi-y', Math.round(z.top + Math.max(0, (z.height - 66) / 2)) + 'px'); }
+    /* EMI is pinned beside the main button, left of it in the button zone: her quiz and her speech come through the slot */
+    const z = at ? null : doc.getElementById('btn-zone')?.getBoundingClientRect?.();
+    const was = placed?.el?.isConnected ? placed : null;
+    const wasRect = was && !was.src.inline ? was.el.getBoundingClientRect() : null;
+    const wasKey = wasRect ? sizeKey(was.el, wasRect) + '|' + JSON.stringify(rect) : '';
+    let moreSize = { hidden: more.hidden, text: more.textContent, w: more.offsetWidth || 44, h: more.offsetHeight || 30 };
+    const { w: W, h: H } = view();
+    /* the writes */
+    const st = root.style;
+    setVar(st, '--pile-x', rect.x + 'px'); setVar(st, '--pile-y', rect.y + 'px');
+    setVar(st, '--pile-w', rect.w + 'px'); setVar(st, '--pile-h', rect.h + 'px');
+    if (at) { setVar(st, '--pile-emi-x', Math.round(at.x) + 'px'); setVar(st, '--pile-emi-y', Math.round(at.y) + 'px'); }
+    else if (z && z.height) { setVar(st, '--pile-emi-x', '4px'); setVar(st, '--pile-emi-y', Math.round(z.top + Math.max(0, (z.height - 66) / 2)) + 'px'); }
     for (const el of doc.querySelectorAll(selector)) track(el);
     for (const [el, it] of [...items]) {
       if (!el.isConnected) { items.delete(el); if (pile.drop(it, t)) stats.gone++; if (placed === it) placed = null; continue; }
@@ -186,22 +203,33 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     // hold: the cockpit has a toy open on the glass, so nothing new opens until it folds (one overlay at a time)
     const { opened, closed } = hold?.() ? { opened: null, closed: null } : pile.step(t, ready);
     if (closed) { closed.el.setAttribute(PILE_WAIT, ''); unplace(closed.el); if (placed === closed) placed = null; }
-    if (opened) { stats.opened++; place(opened); try { arrive?.(opened.el, opened.src); } catch { /* the guard is a nicety */ } }   // round eleven: ui/arrival-guard.js
-    else if (placed && t - placedAt > 1000) place(placed);   // its size may have changed (a quiz grew a line)
+    let moved = false;   // the card in the slot was written to since the reads: its box is read again below
+    if (opened) { stats.opened++; place(opened); try { arrive?.(opened.el, opened.src); } catch { /* the guard is a nicety */ } moved = true; placedKey = ''; }   // round eleven: ui/arrival-guard.js
+    else if (placed && placed === was) {
+      // the first reading after a placement is where it was put; after that it is placed again (at most once a second)
+      // only when its size changed (a quiz grew a line) or the world under it moved
+      if (!placedKey) placedKey = wasKey;
+      else if (t - placedAt > 1000 && wasKey !== placedKey) { place(placed); moved = true; placedKey = ''; }
+    }
+    if (placed !== was) moved = true;
     for (const it of pile.line) if (!it.el.hasAttribute(PILE_WAIT)) it.el.setAttribute(PILE_WAIT, '');
     // round six: the count and the paper peek stand for cards that wait to be answered; a toast, a buy line or a tip
     // waiting its turn never makes one (the owner read the peek as a glitchy level bar and the count as a notice)
     const n = pile.waiting((it) => pileCounts(it.kind) && ready(it));
     stats.peak = Math.max(stats.peak, n);
     const count = pileCountShown(n, placed?.el?.isConnected ? placed.kind : null);   // only while a card stands in the slot
-    more.hidden = !count; more.textContent = count ? `+${n}` : '';
+    const text = count ? `+${n}` : '';
+    if (more.hidden !== !count) more.hidden = !count;
+    if (more.textContent !== text) more.textContent = text;
     /* round five (shots 1 and 5): the count sits on the shown card's top right corner, half outside it, wherever the
        card stands and whatever its size; with no card shown it keeps the slot's corner */
-    const card = n && placed?.el?.isConnected ? placed.el.getBoundingClientRect() : null;
+    const shownCard = n && placed?.el?.isConnected ? placed : null;
+    if (shownCard && (moreSize.hidden !== more.hidden || moreSize.text !== text)) moreSize = { w: more.offsetWidth || 44, h: more.offsetHeight || 30 };   // the count changed: its new size
+    const card = !shownCard ? null : !moved && wasRect ? wasRect : shownCard.el.getBoundingClientRect();
     if (card && card.width) {
-      const at = countCorner({ x: card.left, y: card.top, w: card.width, h: card.height }, { w: more.offsetWidth || 44, h: more.offsetHeight || 30 }, { W: win.innerWidth, H: win.innerHeight });
-      more.style.setProperty('left', at.x + 'px'); more.style.setProperty('top', at.y + 'px');
-    } else { more.style.removeProperty('left'); more.style.removeProperty('top'); }
+      const at = countCorner({ x: card.left, y: card.top, w: card.width, h: card.height }, { w: moreSize.w, h: moreSize.h }, { W, H });
+      setVar(more.style, 'left', at.x + 'px'); setVar(more.style, 'top', at.y + 'px');
+    } else { if (more.style.left) more.style.removeProperty('left'); if (more.style.top) more.style.removeProperty('top'); }
     k1.hidden = n < 2; k2.hidden = n < 1;
     if (!placed) gone?.();
   }

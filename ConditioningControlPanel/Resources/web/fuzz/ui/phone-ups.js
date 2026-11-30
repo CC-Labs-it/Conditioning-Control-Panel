@@ -95,9 +95,8 @@ export function startUps({ doc, win = doc.defaultView, door, rect, count = null,
     markLong(el);
     return el;
   }
-  function entry(src) {
+  function entry(src, stamp = tileStamp(src)) {
     const key = keyOf(src);
-    const stamp = tileStamp(src);
     let c = copies.get(key);
     if (c && c.stamp === stamp && c.src === src) return c;
     if (c) {
@@ -125,17 +124,11 @@ export function startUps({ doc, win = doc.defaultView, door, rect, count = null,
     return c;
   }
 
+  /* Hectic-run round (2026-11-30, PLAN.md lane B point 3): the tick reads everything (the layout's rectangle, the shop's
+   * tiles and their stamps, the motion setting) before it writes anything. None of it is a layout read. */
   function tick() {
     fresh();
     const r = rect?.();
-    if (r) {
-      const k = `${r.x},${r.y},${r.w},${r.h}`;
-      if (k !== lastRect) {
-        lastRect = k;
-        root.style.setProperty('--ck-ups-x', r.x + 'px'); root.style.setProperty('--ck-ups-y', r.y + 'px');
-        root.style.setProperty('--ck-ups-w', r.w + 'px'); root.style.setProperty('--ck-ups-h', r.h + 'px');
-      }
-    }
     const shop = doc.getElementById('shop');
     const tiles = shop && !shop.hidden ? [...doc.querySelectorAll(UPS_SOURCES)].filter((el) => !el.classList.contains('out') && !el.classList.contains('fate-out')) : [];
     const info = tiles.map((el) => ({ key: keyOf(el), buyable: el.classList.contains('buyable'), ghost: el.classList.contains('ghost'), el }));
@@ -144,18 +137,29 @@ export function startUps({ doc, win = doc.defaultView, door, rect, count = null,
     const live = !!shop && !shop.hidden && info.length > 0;
     const st = live ? stickUps(held, info, UPS_MAX) : { keys: held?.keys || [], coming: held?.coming || null, added: [] };
     const pick = st.keys.map((k) => byKey.get(k)).filter(Boolean);
+    const stamps = pick.map((p) => tileStamp(p.el));
+    const still = calm();
+    /* the writes */
+    if (r) {
+      const k = `${r.x},${r.y},${r.w},${r.h}`;
+      if (k !== lastRect) {
+        lastRect = k;
+        root.style.setProperty('--ck-ups-x', r.x + 'px'); root.style.setProperty('--ck-ups-y', r.y + 'px');
+        root.style.setProperty('--ck-ups-w', r.w + 'px'); root.style.setProperty('--ck-ups-h', r.h + 'px');
+      }
+    }
     const changed = !held || held.keys.join() !== st.keys.join() || held.coming !== st.coming;
     if (live) {
       held = { keys: st.keys, coming: st.coming };
       if (changed) { try { store?.write?.(held); } catch { /* saved next change */ } }
     }
-    const want = pick.map((p) => entry(p.el));
+    const want = pick.map((p, i) => entry(p.el, stamps[i]));
     const keys = new Set(pick.map((p) => p.key));
     for (const k of [...copies.keys()]) if (!keys.has(k)) { copies.get(k).el.remove(); copies.delete(k); }
     want.forEach((c, i) => { if (box.children[i] !== c.el) box.insertBefore(c.el, box.children[i] || null); });
     shown = pick.map((p) => p.key);
     // a tile taking a freed place arrives with the tag's pop (ui/cockpit.js TWEEN.tagIn); none on the first fill or a reload
-    if (!first && !calm()) for (const k of st.added) copies.get(k)?.el.animate?.([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
+    if (!first && !still) for (const k of st.added) copies.get(k)?.el.animate?.([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
     if (pick.length) first = false;
     // the owned count rides at the foot of the tile's icon, never over the price; a tile not on the strip shows none
     if (count) for (const p of pick) { const c = copies.get(p.key); if (c) paintCount(c.el, p.ghost ? null : count(p.key)); }

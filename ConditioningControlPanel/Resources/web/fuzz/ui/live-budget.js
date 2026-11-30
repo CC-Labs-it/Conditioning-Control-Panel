@@ -267,7 +267,9 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     try { anims = doc.getAnimations(); } catch { anims = []; }
     for (const a of [...mineLoops]) if (a.playState !== 'paused' || !a.effect?.target?.isConnected) mineLoops.delete(a);
     const loops = anims.filter((a) => holdable(a) && (a.playState === 'running' || mineLoops.has(a)) && a.effect?.target && !seatFree(a.effect.target) && !a.effect.target.closest?.(`[${SEAT_FREE}]`));
-    const lItems = loops.map((a) => { const cls = classOf(where(a.effect.target, sh)); return { a, cls, owner: ownerOf(a.effect.target), rank: cls === CLASS.touch ? touchRank(phoneStateOf(a.effect.target)) : null, cost: 1, rest: 1 }; });
+    // hectic-run round (2026-11-30): each loop's play state is read here, with the others, before any play or pause below
+    // (a pause dirties style, and a CSS animation's play state read after it paid for a fresh style pass)
+    const lItems = loops.map((a) => { const cls = classOf(where(a.effect.target, sh)); return { a, cls, owner: ownerOf(a.effect.target), rank: cls === CLASS.touch ? touchRank(phoneStateOf(a.effect.target)) : null, cost: 1, rest: 1, running: a.playState === 'running' }; });
     // touch and turn loops fill what the frame and the sheet leave, never past the cap (round nine: resting owners take turns)
     const lCost = costMode ? planCost(lItems, { budget: budget.anims, now: t, rotateMs, sheetOpen: sh.open }) : null;
     const lSeat = lCost ? new Set(lItems.filter((it) => lCost.plan.get(it) !== 'held')) : planSeats(lItems, { cap: budget.anims, turn, sheetOpen: sh.open });
@@ -276,7 +278,7 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
       if (lSeat.has(it)) {
         if (mineLoops.has(it.a)) { mineLoops.delete(it.a); if (!held()) it.a.play(); }
         nl++;
-      } else if (it.a.playState === 'running') { it.a.pause(); mineLoops.add(it.a); }
+      } else if (it.running) { it.a.pause(); mineLoops.add(it.a); }
     }
     stats.loops = nl; stats.held.loops = lItems.length - nl;
   }

@@ -492,6 +492,18 @@ export function mainButtonK({ fill = 1, scale = BTN_SCALE, w = 0, h = 0, min = B
  *  back to the layer's old height, 20, and one that set its own z above 0 keeps standing over its tappable siblings. */
 export const FLOATER_Z = { phrase: 63, tap: 20, tapUp: 21 };
 export const floaterTier = ({ tappable, z = 0 }) => (!tappable ? 'phrase' : Number(z) > 0 ? 'tapUp' : 'tap');
+/** Hectic-run round (2026-11-30): the elements added under a floater that already has its tier are the ones taken out
+ *  (a bouncing copy re-mirroring the button's face replaces its child with a fresh copy of the same element), so its
+ *  tier cannot have changed and it is not sorted again. added, removed: the shapes ("TAG.class") seen in one batch of
+ *  mutations. Nothing added asks for nothing either. Pure. */
+export function sameMirror(added = [], removed = []) {
+  if (!added.length) return true;
+  if (added.length !== removed.length) return false;
+  const left = new Map();
+  for (const r of removed) left.set(r, (left.get(r) || 0) + 1);
+  for (const a of added) { const n = left.get(a) || 0; if (!n) return false; left.set(a, n - 1); }
+  return true;
+}
 
 /* ---- round six (2026-11-29, the owner's first play from zero) ---- */
 /** The Shop on the phone is the customisation shop only: the looks row the desktop keeps under the counter (#fz-tools:
@@ -627,3 +639,22 @@ export const FLOAT_EDGE = 34;
 export const DENSE_GLASS = Object.freeze(['toy_box', 'inbox', 'fakechat', 'screen']);
 export const DENSE_GLASS_BG = '#140f32e6';
 export const denseGlassCss = () => DENSE_GLASS.map((id) => `.dk[data-fz-owner="${id}"] > .ck-glass`).join(', ') + ` { background: ${DENSE_GLASS_BG}; }`;
+
+/* ---- hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B) ----
+ * A custom property changed on <html> restyles the whole page, and a geometry read after any write forces the browser
+ * to finish style and layout on the spot. The shell's timers (the cockpit's slow tick, the phone shell's measure, the
+ * pile's scan) read first, then write through setVar, which leaves a value that is already there alone. */
+/** Writes `value` to the custom property `name` of `style` (an element's inline style) only when it differs from what is
+ *  there now: answers whether it wrote. Reading an inline value forces nothing. */
+export function setVar(style, name, value) {
+  const v = String(value);
+  if (style.getPropertyValue(name) === v) return false;
+  style.setProperty(name, v);
+  return true;
+}
+/** Sets an inline style property with !important only when the value there now differs (the banners' transforms). */
+export function setImportant(style, name, value) {
+  if (style.getPropertyValue(name) === value && style.getPropertyPriority(name) === 'important') return false;
+  style.setProperty(name, value, 'important');
+  return true;
+}

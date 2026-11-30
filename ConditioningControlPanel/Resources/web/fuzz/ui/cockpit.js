@@ -13,9 +13,10 @@
  * (prop, tag, open, small, grown; 'docked' while it waits in the strip). The dock never reaches inside a toy. */
 
 import { spawnIn, spawnFrames } from './juice.js';
+import { frameRect, viewSize } from './perf.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -279,7 +280,11 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
   if (glass) ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
 
-  /* ---- round thirteen: which floaters answer a tap (they go back under the objects; the phrases stay over them) ---- */
+  /* ---- round thirteen: which floaters answer a tap (they go back under the objects; the phrases stay over them) ----
+   * Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B point 1): the mutation callback reads no
+   * style. It collects the top-level floaters that changed and sorts each once, in the next frame, every read first and
+   * then the writes. A floater that already has its tier is sorted again only when something new was added under it:
+   * a bouncing copy re-mirroring the button's face (the same element taken out and put back) asks for nothing. */
   watchFloaters();
   function watchFloaters() {
     const layer = $('l-floaters'); if (!layer || !win.MutationObserver) return;
@@ -287,21 +292,34 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       const nodes = [el, ...el.querySelectorAll('*')].slice(0, 200);
       return nodes.some((n) => safe(() => win.getComputedStyle(n).pointerEvents) !== 'none');
     };
-    const sort = (el) => {
-      if (el.parentNode !== layer || el.getAttribute('data-ck-tier')?.startsWith('tap')) return;   // once a tap, always a tap
-      const tier = floaterTier({ tappable: taps(el), z: parseInt(el.style.zIndex, 10) || 0 });
-      if (el.getAttribute('data-ck-tier') !== tier) el.setAttribute('data-ck-tier', tier);
-    };
-    for (const c of layer.children) sort(c);
+    const settled = (el) => el.parentNode !== layer || !!el.getAttribute('data-ck-tier')?.startsWith('tap');   // once a tap, always a tap
+    const pending = new Set();
+    let queued = false;
+    function flush() {
+      queued = false;
+      const todo = [...pending].filter((el) => !settled(el));
+      pending.clear();
+      const tiers = todo.map((el) => floaterTier({ tappable: taps(el), z: parseInt(el.style.zIndex, 10) || 0 }));   // the reads
+      todo.forEach((el, i) => { if (el.getAttribute('data-ck-tier') !== tiers[i]) el.setAttribute('data-ck-tier', tiers[i]); });
+    }
+    const later = () => { if (queued) return; queued = true; if (win.requestAnimationFrame) win.requestAnimationFrame(flush); else win.setTimeout(flush, 16); };
+    for (const c of layer.children) pending.add(c);
+    flush();
+    const shape = (n) => n.tagName + '.' + (n.getAttribute('class') || '');
     new win.MutationObserver((list) => {
-      const seen = new Set();
+      const under = new Map();   // a top-level floater with a tier -> the shapes of the elements added and removed under it
       for (const m of list) {
-        let n = m.target === layer ? null : m.target;
+        if (m.target === layer) { for (const a of m.addedNodes) if (a.nodeType === 1) pending.add(a); continue; }
+        let n = m.target;
         while (n && n.parentNode !== layer) n = n.parentNode;
-        if (n) seen.add(n);
-        if (m.target === layer) for (const a of m.addedNodes) if (a.nodeType === 1) seen.add(a);
+        if (!n || settled(n)) continue;
+        if (!n.hasAttribute('data-ck-tier')) { pending.add(n); continue; }
+        let c = under.get(n); if (!c) under.set(n, c = { added: [], removed: [] });
+        for (const a of m.addedNodes) if (a.nodeType === 1) c.added.push(shape(a));
+        for (const r of m.removedNodes) if (r.nodeType === 1) c.removed.push(shape(r));
       }
-      for (const el of seen) sort(el);
+      for (const [el, c] of under) if (!sameMirror(c.added, c.removed)) pending.add(el);
+      if (pending.size) later();
     }).observe(layer, { childList: true, subtree: true });
   }
 
@@ -318,31 +336,46 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
   body.appendChild(probe);
   let banners = 0;
-  let lay = layoutFor({ W: win.innerWidth, H: win.innerHeight });
-  function measure() {
+  /* the viewport from ui/perf.js viewSize() (no layout read), or the given window's own numbers when it is not this page's */
+  const view = () => (typeof window !== 'undefined' && win === window ? viewSize() : { w: win.innerWidth || 0, h: win.innerHeight || 0 });
+  view();   // its resize hooks go in before this cockpit's own, so a resize handler here reads the new size
+  let lay = layoutFor({ W: view().w, H: view().h });
+  /* Hectic-run round (2026-11-30): every read first (the safe-area probe, the counter block, the button), then the root
+   * properties, each written only when it changed. The button is read again after the writes only when the main zone
+   * moved, since its size follows the zone (#btn-zone takes --ck-main-w and -h): the rare case keeps the old order. */
+  /* measure(): now, with fresh reads (a resize, the first fit); the slow tick reads through frameRect (this frame's rect
+     when the frame already took one) */
+  const measure = () => applyGeometry(readGeometry(true));
+  function readGeometry(fresh = false) {
     const cs = win.getComputedStyle?.(probe);
     const px = (v) => parseFloat(v) || 0;
     const inset = cs ? { top: px(cs.paddingTop), right: px(cs.paddingRight), bottom: px(cs.paddingBottom), left: px(cs.paddingLeft) } : {};
     // the counter block's real bottom: the counter and the HUD lines under it (per second, Level and Collect)
     let hud = 0;
-    for (const id of ['counter', 'l-meters']) { const r = $(id)?.getBoundingClientRect?.(); if (r && r.height) hud = Math.max(hud, r.bottom); }
+    for (const id of ['counter', 'l-meters']) { const el = $(id), r = el && safe(() => (fresh ? el.getBoundingClientRect() : frameRect(el))); if (r && r.height) hud = Math.max(hud, r.bottom); }
+    const b = $('btn');
+    return { inset, hud, b, bw: b?.offsetWidth || 0, bh: b?.offsetHeight || 0 };
+  }
+  function applyGeometry({ inset, hud, b, bw, bh }) {
+    const { w: W, h: H } = view();
     // round five follow-up: the second banner has no row of its own (it takes turns with the first in the bottom spot,
     // placeBanners), so the slots always start right under the power-up strip and keep the props whole
-    const next = layoutFor({ W: win.innerWidth, H: win.innerHeight, inset, secondBanner: false, hud });
+    const next = layoutFor({ W, H, inset, secondBanner: false, hud });
     const changed = JSON.stringify(next.rects) !== JSON.stringify(lay.rects);
     lay = next;
     const m = lay.rects.main;
-    root.style.setProperty('--ck-main-x', m.x + 'px'); root.style.setProperty('--ck-main-y', m.y + 'px');
-    root.style.setProperty('--ck-main-w', m.w + 'px'); root.style.setProperty('--ck-main-h', m.h + 'px');
+    const st = root.style;
+    let moved = setVar(st, '--ck-main-x', m.x + 'px'); moved = setVar(st, '--ck-main-y', m.y + 'px') || moved;
+    moved = setVar(st, '--ck-main-w', m.w + 'px') || moved; moved = setVar(st, '--ck-main-h', m.h + 'px') || moved;
     /* the main button: round fourteen filled its zone; round fifteen draws it at btnScale of that (heat-btnScale, 1 = the
        old size), never under BTN_MIN_PX. #btn-wrap scales about its centre, so the centre stays where it was */
-    const b = $('btn');
-    if (b && b.offsetWidth) {
-      const fill = Math.max(0.8, Math.min(2.2, (m.w - 10) / b.offsetWidth, (m.h - 20) / b.offsetHeight));
-      const k = mainButtonK({ fill, scale: btnScale, w: b.offsetWidth, h: b.offsetHeight });
-      root.style.setProperty('--ps-btn-k', String(k));
+    if (moved && b) { bw = b.offsetWidth; bh = b.offsetHeight; }
+    if (b && bw) {
+      const fill = Math.max(0.8, Math.min(2.2, (m.w - 10) / bw, (m.h - 20) / bh));
+      const k = mainButtonK({ fill, scale: btnScale, w: bw, h: bh });
+      setVar(st, '--ps-btn-k', String(k));
     }
-    root.style.setProperty('--ck-strip-h', (win.innerHeight - lay.rects.strip.y) + 'px');
+    setVar(st, '--ck-strip-h', (H - lay.rects.strip.y) + 'px');
     return changed;
   }
   measure();
@@ -633,10 +666,19 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
    *  object's natural size; this reads what was really drawn (the root and every part inside it, some of which hang
    *  past its box) and moves it back in. Checked in WebKit too, where rects under zoom read differently (crash lane). */
   let keptMoves = 0;
-  function keepWhole(s, st = stateOf(s)) {
-    if (!isExpanded(st) || s.gesture?.held || s.pinching || s.root.getAnimations?.().length) return;   // a tween's rect is not where it lands
+  function keepWhole(s, st = stateOf(s)) { moveWhole(s, wholeShift(s, st)); }
+  /** keepWhole's move. The slow tick reads the shift with its other reads and moves the toy with its other writes. */
+  function moveWhole(s, shift) {
+    if (!shift) return;
+    s.x += shift.dx; s.y += shift.dy;
+    s.root.style.left = s.x + 'px'; s.root.style.top = s.y + 'px';
+    keptMoves += 1;
+  }
+  /** keepWhole's reads: how far the object must move to be whole on screen, or null. */
+  function wholeShift(s, st = stateOf(s)) {
+    if (!isExpanded(st) || s.gesture?.held || s.pinching || s.root.getAnimations?.().length) return null;   // a tween's rect is not where it lands
     const a = s.root.getBoundingClientRect();
-    if (!a.width) return;
+    if (!a.width) return null;
     let x0 = a.left, y0 = a.top, x1 = a.right, y1 = a.bottom;
     // everything it draws: its glass and X, and parts that hang past its box (Mystery Boxes' paper tag, shot 4)
     const parts = s.root.querySelectorAll('*');
@@ -647,12 +689,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     }
     const m = 4;
     // a part bigger than the screen (a full-screen effect inside a toy) says nothing about where the toy is: leave it
-    if (x1 - x0 > win.innerWidth - m * 2 || y1 - y0 > lay.rects.strip.y - m * 2) return;
+    if (x1 - x0 > win.innerWidth - m * 2 || y1 - y0 > lay.rects.strip.y - m * 2) return null;
     const { dx, dy } = onScreenShift({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { W: win.innerWidth, top: 0, bottom: lay.rects.strip.y, m });
-    if (!dx && !dy) return;
-    s.x += dx; s.y += dy;
-    s.root.style.left = s.x + 'px'; s.root.style.top = s.y + 'px';
-    keptMoves += 1;
+    return dx || dy ? { dx, dy } : null;
   }
   /** Where it stands: being dragged, where the player left it (reference px, per state), or its home. */
   function put(s, st, x, y, w, h) {
@@ -829,6 +868,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   let lastSlow = 0;
   function tick() {
     const t = now();
+    // hectic-run round: the slow part reads geometry, so it goes first, before this tick writes anything
+    if (t - lastSlow >= 1000) { lastSlow = t; slow(); }
     // NEW: three or more things arriving within 3 s are a grant or a load, not a purchase: none of them is marked;
     // a mark goes after 30 s
     if (freshBurst.length) {
@@ -865,15 +906,25 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS && !cardBig && shell?.open !== 'shop'; } });
     if (closed) { const s = byId(closed); if (s) fold(s); }
     if (opened) { const s = byId(opened); if (s && !openS) openToy(s); else queue.close(opened, t); }
-    if (t - lastSlow >= 1000) { lastSlow = t; slow(); }
   }
+  /* Hectic-run round (2026-11-30, PLAN.md lane B point 2): once a second, every read first, while the page is as the
+   * last frame left it (the busy background, the controls row, an opened toy's reach, the geometry, the banners), then
+   * the writes, each only when something changed. One style and layout pass a second at most, never one per read. */
   function slow() {
-    placeBanners();
-    if (measure()) for (const s of list) paint(s);
-    if (openS) keepWhole(openS);   // round five: a toy's own layout can grow after it opened
-    busyBackground();
+    const busy = busyRead();
+    const refit = watchRow();
+    const keep = openS ? wholeShift(openS) : null;
+    const geo = readGeometry();
+    const ban = readBanners();   // last of the reads: a banner arriving or leaving is marked before it is measured
+    const changed = applyGeometry(geo);
+    placeBanners(ban);
+    if (changed) { for (const s of list) paint(s); if (openS) keepWhole(openS); }
+    else if (openS) moveWhole(openS, keep);   // round five: a toy's own layout can grow after it opened
+    if (refit) fitRow(true);
+    paintBusy(busy);
     paintShopBtn();
-    shopBtn.setAttribute('aria-expanded', String(shell?.open === 'shop'));
+    const ex = String(shell?.open === 'shop');
+    if (shopBtn.getAttribute('aria-expanded') !== ex) shopBtn.setAttribute('aria-expanded', ex);
   }
   /* round six: the Shop button arrives (with the tag's pop) the first time a part of the customisation shop opens, and
      wears the red dot while something in it is new or newly affordable. It never opens the sheet by itself. */
@@ -881,39 +932,63 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const st = shell?.shopState?.();
     if (!st) return;
     const was = shopBtn.hidden;
-    shopBtn.hidden = !st.exists;
-    shopDot.hidden = !(st.exists && st.dot);
-    shopBtn.setAttribute('aria-label', COCKPIT_COPY.shop + (st.exists && st.dot ? ', something new inside' : ''));
+    if (shopBtn.hidden !== !st.exists) shopBtn.hidden = !st.exists;
+    if (shopDot.hidden !== !(st.exists && st.dot)) shopDot.hidden = !(st.exists && st.dot);
+    const label = COCKPIT_COPY.shop + (st.exists && st.dot ? ', something new inside' : '');
+    if (shopBtn.getAttribute('aria-label') !== label) shopBtn.setAttribute('aria-label', label);
     if (was && st.exists && moving()) shopBtn.animate?.([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: TWEEN.tagIn, easing: 'ease-out' });
   }
-  /* two banner spots at most: the first at the bottom, a second at the top; the rest wait hidden (their own code runs) */
-  function placeBanners() {
+  /* two banner spots at most: the first at the bottom, a second at the top; the rest wait hidden (their own code runs)
+   * Hectic-run round: the sizes are read before anything is written (a transform changes neither offsetWidth nor
+   * scrollWidth, so the old "transform: none, then measure" read the same numbers); only a banner arriving in or leaving
+   * a spot (data-ck-ban sets it fixed, data-ck-ban-wait hides it) is marked first and measured after, as before. */
+  const mark = (el, name, value) => {   // an attribute written only when it changes (null removes it)
+    if (value == null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
+    else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  };
+  function readBanners() {
     const host = $('l-banner');
-    if (!host) return;
+    if (!host) return null;
     const shown = [...host.children].filter((el) => !el.hidden && el.style.display !== 'none' && el.childElementCount > 0);
     const n = Math.min(2, shown.length);
+    // a spot changes hands (or a banner starts to wait): its marks go on now, before the sizes are read
+    const moving = shown.some((el, i) => (i >= 2 ? !el.hasAttribute('data-ck-ban-wait') : el.getAttribute('data-ck-ban') !== String(i + 1) || el.hasAttribute('data-ck-ban-wait')));
+    if (moving) shown.forEach((el, i) => {
+      if (i >= 2) { mark(el, 'data-ck-ban-wait', ''); mark(el, 'data-ck-ban', null); mark(el, 'data-ck-ban-off', null); return; }
+      mark(el, 'data-ck-ban-wait', null); mark(el, 'data-ck-ban', String(i + 1));
+    });
+    const sizes = shown.slice(0, 2).map((el) => ({ w: Math.max(el.offsetWidth, el.scrollWidth || 0), h: Math.max(el.offsetHeight, el.scrollHeight || 0) }));
+    return { host, shown, n, sizes };
+  }
+  function placeBanners(plan) {
+    if (!plan) return;
+    const { host, shown, n, sizes } = plan;
     banners = n;
     // round five follow-up: both banners stand in the bottom spot and take turns (bannerTurn); the one waiting is
     // transparent and takes no touch, and keeps its own code, pay and badge running
     const on = bannerTurn(n, now());
     shown.forEach((el, i) => {
-      if (i >= 2) { el.setAttribute('data-ck-ban-wait', ''); el.removeAttribute('data-ck-ban'); el.removeAttribute('data-ck-ban-off'); return; }
-      el.removeAttribute('data-ck-ban-wait');
-      el.setAttribute('data-ck-ban', String(i + 1));
-      el.toggleAttribute('data-ck-ban-off', i !== on);
-      el.setAttribute('aria-hidden', String(i !== on));
+      if (i >= 2) { mark(el, 'data-ck-ban-wait', ''); mark(el, 'data-ck-ban', null); mark(el, 'data-ck-ban-off', null); return; }
+      mark(el, 'data-ck-ban-wait', null);
+      mark(el, 'data-ck-ban', String(i + 1));
+      mark(el, 'data-ck-ban-off', i !== on ? '' : null);
+      mark(el, 'aria-hidden', String(i !== on));
       const spot = lay.rects.ban1;
-      el.style.setProperty('transform', 'none', 'important');
-      const w = Math.max(el.offsetWidth, el.scrollWidth || 0) || spot.w, h = Math.max(el.offsetHeight, el.scrollHeight || 0) || spot.h;
+      const w = sizes[i].w || spot.w, h = sizes[i].h || spot.h;
       const k = Math.min(1.4, spot.w / w, spot.h / h);
       const x = Math.round(spot.x + (spot.w - w * k) / 2), y = Math.round(spot.y + (spot.h - h * k) / 2);
-      el.style.setProperty('transform', `translate(${x}px, ${y}px) scale(${k.toFixed(3)})`, 'important');
+      setImportant(el.style, 'transform', `translate(${x}px, ${y}px) scale(${k.toFixed(3)})`);
     });
-    for (const el of host.children) if (!shown.includes(el)) { el.removeAttribute('data-ck-ban'); el.removeAttribute('data-ck-ban-wait'); el.removeAttribute('data-ck-ban-off'); }
+    for (const el of host.children) if (!shown.includes(el)) { mark(el, 'data-ck-ban', null); mark(el, 'data-ck-ban-wait', null); mark(el, 'data-ck-ban-off', null); }
   }
-  /* a spiral, a tunnel or a wall of pictures behind the cockpit: a soft dark scrim and a dark edge on what stands on it */
-  function busyBackground() {
-    const W = win.innerWidth, H = win.innerHeight;
+  /* a spiral, a tunnel or a wall of pictures behind the cockpit: a soft dark scrim and a dark edge on what stands on it.
+     Hectic-run round: read with the slow tick's other reads (busyRead), painted with its writes (paintBusy). */
+  function paintBusy(busy) {
+    if (body.classList.contains('ck-busy') !== busy) body.classList.toggle('ck-busy', busy);
+    if (scrim.hidden !== !busy) scrim.hidden = !busy;
+  }
+  function busyRead() {
+    const { w: W, h: H } = view();
     // busy = moving or picture surfaces behind the cockpit cover more than half the screen (a spiral, a tunnel, a wall of
     // pictures, or many tiles): a whole surface in the back layer, or its pictures added up
     let area = 0;
@@ -934,9 +1009,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
         if (area > W * H * 0.5) break;
       }
     }
-    const busy = area > W * H * 0.5;
-    body.classList.toggle('ck-busy', busy);
-    scrim.hidden = !busy;
+    return area > W * H * 0.5;
   }
   const tickId = win.setInterval(tick, 250);
   win.addEventListener('resize', () => { if (measure()) for (const s of list) paint(s); fitRow(); });
@@ -965,7 +1038,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (!row) return;
     const kids = () => [...row.children].filter((c) => c.offsetWidth > 0);
     // what the fit depends on, none of which its own steps change: the screen, the herd, which buttons are in the row
-    const key = `${win.innerWidth}|${$('llama-pen')?.textContent || ''}|${[...row.children].filter((c) => !c.hidden).map((c) => c.id || c.className).join(',')}`;
+    const key = `${view().w}|${$('llama-pen')?.textContent || ''}|${[...row.children].filter((c) => !c.hidden).map((c) => c.id || c.className).join(',')}`;
     if (!force && key === rowKey) return;
     if (key !== rowKey) penPush = 0;   // a new screen, herd or button set measures the pen afresh
     rowKey = key;
@@ -981,16 +1054,17 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       if (fits || k === ROW_STEPS) { rowStepNow = k; if (!fits) root.setAttribute('data-ck-row-wrap', ''); break; }
     }
   }
-  /** Once a second: has the pen moved or grown past the row's start, or has a button grown so the row no longer fits? */
+  /** Once a second: has the pen moved or grown past the row's start, or has a button grown so the row no longer fits?
+   *  Hectic-run round: read with the slow tick's other reads (it was a timer of its own, a second forced layout every
+   *  second); answers whether the row must refit, which the slow tick does with its writes. */
   function watchRow() {
     const row = $('game-controls');
-    if (!row || !row.offsetWidth) return;   // hidden (an ending, the Expo): nothing to fit
+    if (!row || !row.offsetWidth) return false;   // hidden (an ending, the Expo): nothing to fit
     const p = penBox($('llama-pen'));
     const first = [...row.children].find((c) => c.offsetWidth > 0);
     const spill = first ? first.getBoundingClientRect().left < row.getBoundingClientRect().left - 0.5 : false;
-    if ((p && p.push > penPush + 0.5) || spill) fitRow(true);
+    return !!((p && p.push > penPush + 0.5) || spill);
   }
-  win.setInterval(watchRow, 1000);
   if (win.MutationObserver) {
     // a button shown or hidden in the row, the pen mounted (a new run remounts it) or its herd grown; the web host's
     // account chip or picture meter landing in the row (any order of mounting) goes to the pause card
@@ -1292,7 +1366,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       return { k: kk, x: Math.round((win.innerWidth - w * kk) / 2), y: Math.round(top + Math.max(0, (bottom - top - h * kk) / 2)), big: true };
     },
     /** The pile cleared its card (or showed a small one): toys may open again. */
-    popupGone: () => { cardBig = false; root.removeAttribute('data-ck-card-big'); },
+    popupGone: () => { cardBig = false; if (root.hasAttribute('data-ck-card-big')) root.removeAttribute('data-ck-card-big'); },
     emiAt,
     /** EMI's side of the cockpit (ui/unlocks/extras/emi.js): her size and home, her saved spot in reference px under a
      *  phone-only key, the floor above the strip, and Tidy. */

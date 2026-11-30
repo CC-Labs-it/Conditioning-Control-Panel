@@ -39,8 +39,10 @@ test('with the row starting there, the late 375 px row still fits in one line, a
 
 test('a theme that moves the pen later is caught by a slow check, and the row box itself never takes the pen\'s taps', () => {
   const cockpit = src('../ui/cockpit.js');
-  assert.match(cockpit, /win\.setInterval\(watchRow, 1000\);/);
-  assert.match(cockpit, /if \(\(p && p\.push > penPush \+ 0\.5\) \|\| spill\) fitRow\(true\);/);
+  // hectic-run round (2026-11-30): the check is read with the cockpit's slow tick, once a second, which refits after its reads
+  assert.match(cockpit, /const refit = watchRow\(\);/);
+  assert.match(cockpit, /return !!\(\(p && p\.push > penPush \+ 0\.5\) \|\| spill\);/);
+  assert.match(cockpit, /if \(refit\) fitRow\(true\);/);
   assert.match(cockpit, /const box = pen\.offsetLeft \+ pen\.offsetWidth, r = safe\(\(\) => pen\.getBoundingClientRect\(\)\);/, 'the push is measured on screen, #world\'s transform included');
   assert.match(COCKPIT_CSS, /html\[data-phone-cockpit\] body\.phone-cockpit #game-controls \{ pointer-events: none; \}/);
   assert.match(COCKPIT_CSS, /html\[data-phone-cockpit\] body\.phone-cockpit #game-controls > \* \{ pointer-events: auto; \}/);
@@ -54,6 +56,6 @@ test('the account chip and the picture meter never show in the phone row, whatev
 
 test('the row\'s change detector reads no layout, so a mutation that changes nothing the fit needs costs no reflow', () => {
   const cockpit = src('../ui/cockpit.js');
-  const key = /const key = `\$\{win\.innerWidth\}\|\$\{\$\('llama-pen'\)\?\.textContent \|\| ''\}\|\$\{\[\.\.\.row\.children\]\.filter\(\(c\) => !c\.hidden\)/;
+  const key = /const key = `\$\{view\(\)\.w\}\|\$\{\$\('llama-pen'\)\?\.textContent \|\| ''\}\|\$\{\[\.\.\.row\.children\]\.filter\(\(c\) => !c\.hidden\)/;
   assert.match(cockpit, key);
 });

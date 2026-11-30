@@ -22,7 +22,7 @@ test('the button is four fifths of its old size, never under the thumb floor, ne
 });
 
 test('the cockpit draws the button through mainButtonK and the page hands it the tuned number', () => {
-  assert.match(src('../ui/cockpit.js'), /const k = mainButtonK\(\{ fill, scale: btnScale, w: b\.offsetWidth, h: b\.offsetHeight \}\);/);
+  assert.match(src('../ui/cockpit.js'), /const k = mainButtonK\(\{ fill, scale: btnScale, w: bw, h: bh \}\);/);   // bw, bh: the button's offset size (hectic-run round)
   assert.match(src('../ui/app.js'), /btnScale: BUDGET\.btnScale/);
   const bench = src('../dev/phone-bench/bench.js');
   assert.equal((bench.match(/for \(const \[k, v\] of q\) if \(k\.startsWith\('heat-'\)\) params\.set\(k, v\);/g) || []).length, 2, 'both bench runs pass heat- numbers on');

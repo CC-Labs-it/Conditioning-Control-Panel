@@ -354,13 +354,22 @@ export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1,
     },
     frame() { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: size.w, h: size.h }; },
   };
+  /* hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B point 3): the host's width comes from a
+     ResizeObserver (read in its callback, where layout is already done), so the half-second check reads no layout; the
+     page's bounds are cached by app.js. The callback only notes the width (writing there would start a resize loop);
+     the check applies it on its own beat, as before. Nothing is written while the size holds. */
+  let hostW = null;
+  const RO = el.ownerDocument.defaultView?.ResizeObserver;
+  const ro = RO ? new RO(() => { hostW = host.clientWidth; }) : null;
+  ro?.observe(host);
+  ctx.cleanup(() => ro?.disconnect());
   const resize = () => {
-    const w = host.clientWidth || width;
-    const h = Math.round(Math.min(w * ratio, Math.max(100, ctx.bounds().h - 130)));
+    const w = (hostW ?? host.clientWidth) || width, b = ctx.bounds();
+    const h = Math.round(Math.min(w * ratio, Math.max(100, b.h - 130)));
     if (size.w === w && size.h === h && el.style.height) return;
     size.w = w; size.h = h; el.style.height = `${h}px`;
     el.classList.toggle('scr-small', w < 150);
-    place?.({ ...size, rail: ctx.bounds().w >= 1100 });
+    place?.({ ...size, rail: b.w >= 1100 });
   };
   resize(); ctx.after(0, resize);
   ctx.every(500, resize);
