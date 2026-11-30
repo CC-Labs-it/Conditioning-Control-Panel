@@ -1199,7 +1199,16 @@ namespace ConditioningControlPanel
                         App.BrowserMedia?.OnFullscreenExited();
                     RequestBrowserFullscreen(false);
                 }
-                // Audio sync messages
+                // Audio sync messages. Only the sites the sync script is injected on may send
+                // them: any other page or iframe could otherwise make the app download a URL of
+                // its choosing and drive the toy (AudioSyncUrlRules).
+                else if (message.Contains("\"type\":\"audioSync")
+                         && !Services.Haptics.AudioSyncUrlRules.IsAllowedSender(e.Source))
+                {
+                    App.Logger?.Warning("AudioSync: Ignored message from {Host}", UrlLog.Host(e.Source));
+                    if (message.Contains("\"type\":\"audioSyncVideoDetected\""))
+                        _ = _browser?.SignalHapticReadyAsync();
+                }
                 else if (message.Contains("\"type\":\"audioSyncVideoDetected\""))
                 {
                     App.Logger?.Information("AudioSync: Video detected message received");
