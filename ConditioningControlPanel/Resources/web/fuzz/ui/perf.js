@@ -8,6 +8,8 @@
  * to seven a frame on a full page). app.js starts each frame with nextFrame() and reads the shared targets first, while
  * the page is still clean. Use it for aiming effects only, never for drag or resize maths. */
 
+import { livePagesHost } from './live-hosts.js';
+
 const win = typeof window !== 'undefined' ? window : null;
 
 function detect() {
@@ -64,15 +66,16 @@ export const HEAT_DEFAULTS = Object.freeze({
 
 /* Each number can be set from the page address, so one build measures before and after on a real phone: `?heat=off`
  * is today's behaviour, `?heat-loopFps=0`, `?heat-wallTiles=24` and so on set one. Only on local, LAN and *.pages.dev
- * previews; the live site ignores them. */
+ * previews; the live site ignores them. Phone beta (2026-11-30): the pages.dev addresses that serve a build players
+ * reach (the live project's own address and every address of the beta project, ui/live-hosts.js) are no tune host. */
 const TUNE_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$|\.pages\.dev$/;
-/** True on the hosts that take these dev numbers (local, LAN, *.pages.dev). The live site is never one. */
-export const tuneHost = (hostname) => TUNE_HOST.test(String(hostname || ''));
+/** True on the hosts that take these dev numbers (local, LAN, *.pages.dev previews). The live site and the beta never are. */
+export const tuneHost = (hostname) => TUNE_HOST.test(String(hostname || '')) && !livePagesHost(hostname);
 function heatTune() {
   const out = { ...HEAT_DEFAULTS };
   if (!win) return out;
   try {
-    if (!TUNE_HOST.test(win.location.hostname || '')) return out;
+    if (!tuneHost(win.location.hostname || '')) return out;
     const p = new URLSearchParams(win.location.search);
     if (p.get('heat') === 'off') for (const k of Object.keys(out)) out[k] = 0;
     for (const k of Object.keys(out)) {
