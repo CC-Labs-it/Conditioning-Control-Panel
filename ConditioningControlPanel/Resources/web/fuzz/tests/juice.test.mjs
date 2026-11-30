@@ -122,3 +122,8 @@ test('the main button hands its pressed movement to the spring', () => {
   assert.ok(!/getBoundingClientRect|offsetWidth/.test(app.slice(app.indexOf('function wireJuice'), app.indexOf('/** ctx.openLink only works'))), 'no layout read in the press wiring');
   assert.ok(springSamples({ from: 0, to: 1, ...PRESS_DOWN }).xs.length < 20);
 });
+
+test('ctx.el gives a fresh buy its IN on the default layer and on a named one, never inside its own parts or on reload', () => {
+  const ctx = readFileSync(new URL('../ui/context.js', import.meta.url), 'utf8');
+  assert.match(ctx, /if \(scope\.mounting && !scope\.restored && !\(parent && typeof parent === 'object'\)\) \{/);
+});
