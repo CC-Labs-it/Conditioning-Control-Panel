@@ -30,7 +30,7 @@ const assets = new URL('../../assets/lofi/', import.meta.url);
 
 export function mountLofi(ctx) {
   // Phone cockpit: alive, always on screen as the whole prop while it holds a place.
-  const host = ctx.dock({ title: 'Lo-fi Radio', width: 292, reserveHeight: 274, phone: { kind: 'alive', fits: true, aspect: 0.82, minW: 110 }   /* measured whole at slot width: the pill over the desk art (113 x 137) */ });
+  const host = ctx.dock({ title: 'Lo-fi Radio', width: 292, reserveHeight: 274, phone: { kind: 'alive', fits: true, aspect: 0.64, minW: 120 }   /* measured whole at slot width: the pill over the desk art (113 x 137); lane T 2026-12-01: 109 x 170 with the 44 px buttons (cr-360 LATE), and wide enough for them where the slot's height allows */ });
   ctx.css(PHONE_CSS); phoneToyCss(ctx);
   const doc = host.ownerDocument;
   if (!doc.querySelector('link[data-lofi-css]')) {
