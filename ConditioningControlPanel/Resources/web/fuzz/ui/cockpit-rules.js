@@ -228,12 +228,14 @@ export function createOpenQueue({ foldMs = FOLD_MS, breathMs = OPEN_BREATH_MS } 
     ready(id, auto = true) { if (auto && id !== open && !line.includes(id)) line.push(id); return api; },
     /** It is not ready any more, or it docked: out of the line. */
     forget(id) { const i = line.indexOf(id); if (i >= 0) line.splice(i, 1); return api; },
-    /** The player tapped its tag: opens now when nothing is opened, else first in line. Answers true when it opened. */
+    /** The player tapped its tag: it opens now, even over another opened toy, which the page folds (the owner on the beta,
+     *  2026-11-30: a red Toy Box tag tapped while the Dispenser stood open did nothing, and its 9.5 s window ran out in the
+     *  line). Answers true when it opened, false when it was the opened one already. */
     request(id, now) {
       if (open === id) return false;
       api.forget(id);
-      if (!open) { open = id; touchedAt = now; return true; }
-      line.unshift(id); return false;
+      open = id; touchedAt = now; freeAt = 0;
+      return true;
     },
     touch(id, now) { if (open === id) touchedAt = now; },
     /** Folded (played, its X, docked): the next waits a breath. */
