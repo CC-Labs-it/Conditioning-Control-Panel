@@ -55,6 +55,23 @@
     #strip.speedrun.open #speed button, #strip.speedrun.open .stop, #strip.speedrun.open #hide { min-height: 48px; min-width: 56px; flex: 1; font-size: 16px; text-align: center; border-radius: 12px; }
     #strip.speedrun.open #speed button[aria-pressed="true"] { background: #fff; color: #000; }
     #strip.speedrun.open #pill { display: none; }
+    /* run H (2026-11-30, hectic.js): the live readout over the top of the game, big enough to read on a phone; a tap on
+       the number folds it to the number alone. Every switch is a full thumb target. */
+    .levers { margin: 0 0 8px; }
+    .levers button { flex: 1 1 40%; text-align: center; }
+    .card .seg-line { margin-top: 2px; }
+    #hud { position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: max(4px, env(safe-area-inset-top)) 6px 6px; background: #000d; color: #fff; }
+    #hud[hidden], #strip[hidden] { display: none; }
+    #hud-fps { min-height: 44px; padding: 0 8px; border-radius: 12px; background: none; border: 0; color: #fff; font: 800 34px/1 -apple-system, system-ui, Segoe UI, sans-serif; text-align: left; }
+    #hud-fps.good { color: #7dffa0; } #hud-fps.fair { color: #ffd76a; } #hud-fps.bad { color: #ff7a6a; }
+    #hud-sub { flex: 1 1 0; min-width: 0; font-size: 13px; line-height: 1.25; }
+    #hud-row { flex: 1 1 100%; display: flex; gap: 4px; }
+    #hud-row button, #hud-stop { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 2px 4px; border-radius: 10px; background: #ffffff1f; color: #fff; border: 1px solid #fff8; font-size: 13px; line-height: 1.15; text-align: center; }
+    #hud-row button[aria-pressed="false"] { background: #ff7a6a; color: #000; border-color: #ff7a6a; font-weight: 700; }
+    #hud-stop { flex: 0 0 auto; min-width: 64px; font-size: 15px; }
+    #hud.folded { background: none; pointer-events: none; padding-bottom: 0; }
+    #hud.folded #hud-fps { pointer-events: auto; background: #000b; }
+    #hud.folded > :not(#hud-fps) { display: none; }
     #ask { position: fixed; inset: 0; background: #0008; display: none; align-items: center; justify-content: center; z-index: 9; padding: 16px; }
     #ask.on { display: flex; }
     #ask .box { background: #fff; border-radius: 16px; padding: 18px; width: 100%; max-width: 380px; }
@@ -72,6 +89,10 @@
     <div class="row seg" id="routes"></div>
     <p class="line" id="route-note"></p>
     <label class="tick"><input type="checkbox" id="robot" checked> Robot taps, 3 a second, while measuring</label>
+
+    <h2>Hectic run</h2>
+    <p class="line">The late game, taps 8 a second, a live frame readout and switches. Set the four levers here first: the game reads them when it loads.</p>
+    <div id="hectic"></div>
 
     <h2>Runs</h2>
     <div id="runs"></div>
@@ -91,6 +112,7 @@
   </main>
 
   <div id="runview">
+    <div id="hud" hidden><button type="button" id="hud-fps" aria-label="Frames a second, tap to fold">-</button><div id="hud-sub"></div><button type="button" id="hud-stop">Stop</button><div id="hud-row"></div></div>
     <div id="strip"><button type="button" id="pill" aria-label="Bench">0</button><span id="strip-text"></span><div id="speed"><button type="button" id="sp-next">Next</button><button type="button" id="sp-x10" aria-pressed="false">x10</button><button type="button" id="sp-x100" aria-pressed="false">x100</button><button type="button" id="sp-all">All</button></div><button type="button" class="stop" id="stop">Stop</button><button type="button" id="hide">Hide</button></div>
   </div>
 
