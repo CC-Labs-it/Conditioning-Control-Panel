@@ -15,7 +15,7 @@
 import { spawnIn, spawnFrames } from './juice.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
-  PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
+  PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -80,13 +80,21 @@ html body.phone-cockpit #game-controls #depth-badge { display: none !important; 
    the row starts just right of the pen (--ck-row-left, fitRow), and on a narrow phone it tightens in steps (data-ck-row)
    until it fits: 1 = 1 px gaps and slimmer Tidy and Wake Up, 2 = 36 px buttons, 3 = a slimmer pen chip. */
 html[data-phone-cockpit] body.phone-cockpit #game-controls { left: max(12px, env(safe-area-inset-left, 0px), var(--ck-row-left, 0px)); }
-html:is([data-ck-row="1"],[data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls { gap: 1px; right: max(8px, env(safe-area-inset-right, 0px)); }
-html:is([data-ck-row="1"],[data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls :is(#ck-tidy, #wake) { padding: 0 3px; }
-html:is([data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls :is(#dock-lock, #sticker-top, #ctl-panel-btn, #guide-btn, #audio-mute, #audio-toggle) { width: 36px !important; min-width: 36px !important; }
-html:is([data-ck-row="2"],[data-ck-row="3"]) body.phone-cockpit #game-controls #wake { font-size: 13px; }
-html[data-ck-row="3"] body.phone-cockpit #llama-pen { left: max(4px, env(safe-area-inset-left, 0px)); }
-html[data-ck-row="3"] body.phone-cockpit #game-controls #wake { font-size: 12px; padding: 0 2px; }
-html[data-ck-row="3"] body.phone-cockpit #llama-pen .lp-chip { padding: 2px 3px; gap: 1px; font-size: 14px; }
+html:is([data-ck-row="1"],[data-ck-row="2"],[data-ck-row="3"],[data-ck-row="4"]) body.phone-cockpit #game-controls { gap: 1px; right: max(8px, env(safe-area-inset-right, 0px)); }
+html:is([data-ck-row="1"],[data-ck-row="2"],[data-ck-row="3"],[data-ck-row="4"]) body.phone-cockpit #game-controls :is(#ck-tidy, #wake) { padding: 0 3px; }
+html:is([data-ck-row="2"],[data-ck-row="3"],[data-ck-row="4"]) body.phone-cockpit #game-controls :is(#dock-lock, #sticker-top, #ctl-panel-btn, #guide-btn, #audio-mute, #audio-toggle) { width: 36px !important; min-width: 36px !important; }
+html:is([data-ck-row="2"],[data-ck-row="3"],[data-ck-row="4"]) body.phone-cockpit #game-controls #wake { font-size: 13px; }
+html:is([data-ck-row="3"],[data-ck-row="4"]) body.phone-cockpit #llama-pen { left: max(4px, env(safe-area-inset-left, 0px)); }
+html:is([data-ck-row="3"],[data-ck-row="4"]) body.phone-cockpit #game-controls #wake { font-size: 12px; padding: 0 2px; }
+html[data-ck-row="4"] body.phone-cockpit #game-controls :is(#dock-lock, #sticker-top, #ctl-panel-btn, #guide-btn, #audio-mute, #audio-toggle) { width: 34px !important; min-width: 34px !important; }
+/* fix1 (2026-11-30): nothing in the row ever sits over the llama pen. Past the last step the row wraps onto a second line
+   on the right instead of spilling left; the row's own box takes no taps (only its buttons do), so a pen that a theme
+   moves under the row's empty edge still answers its tap; the account chip and meter never show in the phone row. */
+html[data-ck-row-wrap] body.phone-cockpit #game-controls { flex-wrap: wrap !important; row-gap: 2px; }
+html[data-phone-cockpit] body.phone-cockpit #game-controls { pointer-events: none; }
+html[data-phone-cockpit] body.phone-cockpit #game-controls > * { pointer-events: auto; }
+html[data-phone-cockpit] body.phone-cockpit #game-controls > :is(#account-chip, #usage-ring) { display: none !important; }
+html:is([data-ck-row="3"],[data-ck-row="4"]) body.phone-cockpit #llama-pen .lp-chip { padding: 2px 3px; gap: 1px; font-size: 14px; }
 /* lane FULL (2026-11-30): the fake desktop's icons (Wallpaper) stood in a column at the left edge, cut at x -9 ("W", "Taxe",
    "Not this") behind The Deep End and the toy tags; on the phone the fake desktop keeps its wallpaper and taskbar only */
 html[data-phone-cockpit] .wp-icons { display: none !important; }
@@ -933,26 +941,61 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* ---- lane FULL (2026-11-30): the controls row beside the llama pen, never over it ----
    * The row starts 2 px right of the pen and steps tighter (data-ck-row 1 to ROW_STEPS) until its buttons fit the room
    * left (cockpit-rules rowStep). Measured only when the screen, the pen or the row's buttons change, never per frame. */
-  let rowStepNow = -1, rowKey = '';
+  /* fix1 (2026-11-30, owner on the beta: something clipped over the llama counter): the pen lives in #world, and late
+   * themes transform #world (tilt, sway, zoom) while the row stays outside it, so the pen's layout box said x 4 to 42 and
+   * the pen stood at 14 to 53 on screen under Tidy. The row now starts right of the pen's ON-SCREEN box as well as its
+   * layout box: the world's push (how far right of its layout box the pen stands on screen) is kept at the widest seen
+   * (penPush) so a sway does not make it jitter, and added to the pen's layout box at every step, and a slow check
+   * (watchRow, once a second, a few rect reads) refits when the pen or a button has grown past the room. If the last step
+   * still does not fit, the row wraps to a second line on the right (data-ck-row-wrap) instead of spilling left over the
+   * pen. The key below is read without layout, so a mutation that changes nothing the fit depends on costs no reflow. */
+  let rowStepNow = -1, rowKey = '', penPush = 0, rowLeftNow = 0;
+  /** The pen's layout box right edge (the herd's hops move children, never this) and how far right of it the pen stands
+   *  on screen now (#world's transform), 0 when it does not. */
+  const penBox = (pen) => {
+    if (!pen || !pen.offsetWidth) return null;
+    const box = pen.offsetLeft + pen.offsetWidth, r = safe(() => pen.getBoundingClientRect());
+    return { box, push: r && r.width ? Math.max(0, r.right - box) : 0 };
+  };
   function fitRow(force = false) {
     const row = $('game-controls');
     if (!row) return;
     const kids = () => [...row.children].filter((c) => c.offsetWidth > 0);
-    // what the fit depends on, none of which its own steps change: the screen, the herd, which buttons are shown
-    const key = `${win.innerWidth}|${$('llama-pen')?.textContent || ''}|${kids().map((c) => c.id || c.className).join(',')}`;
+    // what the fit depends on, none of which its own steps change: the screen, the herd, which buttons are in the row
+    const key = `${win.innerWidth}|${$('llama-pen')?.textContent || ''}|${[...row.children].filter((c) => !c.hidden).map((c) => c.id || c.className).join(',')}`;
     if (!force && key === rowKey) return;
+    if (key !== rowKey) penPush = 0;   // a new screen, herd or button set measures the pen afresh
     rowKey = key;
+    root.removeAttribute('data-ck-row-wrap');
     for (let k = 0; k <= ROW_STEPS; k++) {
       if (k) root.setAttribute('data-ck-row', String(k)); else root.removeAttribute('data-ck-row');
-      const pen = $('llama-pen');   // its layout box: the herd's hops and walk-ins move it by transform, the row stays put
-      root.style.setProperty('--ck-row-left', pen && pen.offsetWidth ? Math.round(pen.offsetLeft + pen.offsetWidth + 2) + 'px' : '0px');
+      const p = penBox($('llama-pen'));   // this step's pen (step 3 slims its chip)
+      if (p) penPush = Math.max(penPush, p.push);
+      rowLeftNow = p ? rowLeftOf({ box: p.box, screen: p.box + penPush }) : 0;
+      root.style.setProperty('--ck-row-left', rowLeftNow + 'px');
       const gap = parseFloat(win.getComputedStyle(row).columnGap) || 0;
-      if (rowStep({ avail: row.clientWidth, widths: kids().map((c) => c.offsetWidth), gap }) === 0 || k === ROW_STEPS) { rowStepNow = k; break; }
+      const fits = rowStep({ avail: row.clientWidth, widths: kids().map((c) => c.offsetWidth), gap }) === 0;
+      if (fits || k === ROW_STEPS) { rowStepNow = k; if (!fits) root.setAttribute('data-ck-row-wrap', ''); break; }
     }
   }
+  /** Once a second: has the pen moved or grown past the row's start, or has a button grown so the row no longer fits? */
+  function watchRow() {
+    const row = $('game-controls');
+    if (!row || !row.offsetWidth) return;   // hidden (an ending, the Expo): nothing to fit
+    const p = penBox($('llama-pen'));
+    const first = [...row.children].find((c) => c.offsetWidth > 0);
+    const spill = first ? first.getBoundingClientRect().left < row.getBoundingClientRect().left - 0.5 : false;
+    if ((p && p.push > penPush + 0.5) || spill) fitRow(true);
+  }
+  win.setInterval(watchRow, 1000);
   if (win.MutationObserver) {
-    // a button shown or hidden in the row, the pen mounted (a new run remounts it) or its herd grown
-    const mo = new win.MutationObserver(() => { watchPen(); fitRow(); });
+    // a button shown or hidden in the row, the pen mounted (a new run remounts it) or its herd grown; the web host's
+    // account chip or picture meter landing in the row (any order of mounting) goes to the pause card
+    const mo = new win.MutationObserver(() => {
+      watchPen();
+      if (controls && ($('account-chip')?.parentNode === controls || $('usage-ring')?.parentNode === controls)) seatAccount();
+      fitRow();
+    });
     let penSeen = null;
     const watchPen = () => { const pen = $('llama-pen'); if (pen && pen !== penSeen) { penSeen = pen; mo.observe(pen, { childList: true, subtree: true, characterData: true }); } };
     if (controls) mo.observe(controls, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });

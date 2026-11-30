@@ -19,16 +19,16 @@ test('the controls row tightens until its buttons fit the room right of the llam
   // step 3 on a 375 px phone (iPhone 12 mini): Tidy 40, four 36 px bevels, the pair 72, Wake Up 55, 1 px gaps
   assert.equal(rowStep({ avail: 322, widths: [40, 36, 36, 36, 36, 72, 55], gap: 1 }), 0);
   assert.equal(rowStep({ avail: 0, widths: [], gap: 2 }), 0);
-  assert.equal(ROW_STEPS, 3);
+  assert.equal(ROW_STEPS, 4, 'fix1: a fourth step, 34 px buttons, for a pen a theme pushed right');
 });
 
 test('the row starts right of the pen, steps tighter, and the account chip and meter sit on the pause card', () => {
   assert.match(COCKPIT_CSS, /#game-controls \{ left: max\(12px, env\(safe-area-inset-left, 0px\), var\(--ck-row-left, 0px\)\); \}/);
-  for (const k of [1, 2, 3]) assert.ok(COCKPIT_CSS.includes(`[data-ck-row="${k}"]`), `step ${k} has rules`);
+  for (const k of [1, 2, 3, 4]) assert.ok(COCKPIT_CSS.includes(`[data-ck-row="${k}"]`), `step ${k} has rules`);
   assert.match(COCKPIT_CSS, /#ck-account #account-chip span \{ display: inline !important; \}/, 'the name shows on the pause card');
   const cockpit = src('../ui/cockpit.js');
   assert.match(cockpit, /function seatAccount\(\)/);
-  assert.match(cockpit, /pen\.offsetLeft \+ pen\.offsetWidth \+ 2/, 'the pen\'s layout box, never its hopping rect');
+  assert.match(cockpit, /rowLeftOf\(\{ box: p\.box, screen: p\.box \+ penPush \}\)/, 'the pen\'s layout box plus the push of a transformed world (fix1)');
   assert.match(src('../ui/app.js'), /cockpit\?\.seatAccount\?\.\(\);/);
 });
 

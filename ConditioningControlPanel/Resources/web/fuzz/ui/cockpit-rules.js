@@ -603,12 +603,20 @@ export const freeOnLoad = (freeW, cap) => (freeW > 0 && cap > 0 && freeW <= cap 
 export const capY = (y, h, top, bottom) => (h <= bottom - top ? Math.min(Math.max(y, top), bottom - h) : top);
 
 /** Lane FULL (2026-11-30): the top controls row's tightening steps (ui/cockpit.js fitRow, data-ck-row). */
-export const ROW_STEPS = 3;
+export const ROW_STEPS = 4;   // fix1: a fourth step (34 px buttons) for a pen a theme pushed right
 /** 0 when the row's buttons (their widths in px, the flex gap between them) fit the room it has, else 1 (tighten one more
  *  step). Pure. */
 export const rowStep = ({ avail = 0, widths = [], gap = 0 } = {}) => {
   const need = widths.reduce((a, w) => a + (Number(w) || 0), 0) + Math.max(0, widths.length - 1) * gap;
   return need <= avail + 0.5 ? 0 : 1;
+};
+/** fix1 (2026-11-30): where the controls row starts, in px from the left. The llama pen sits in #world, which late themes
+ *  transform, so its on-screen right edge (`screen`) can pass its layout box (`box`); the row starts 2 px right of the
+ *  widest of the two and of the widest edge seen since the last refit (`seen`), so a swaying world never makes it jitter.
+ *  0 when there is no pen. Pure. */
+export const rowLeftOf = ({ box = 0, screen = 0, seen = 0 } = {}) => {
+  const edge = Math.max(Number(box) || 0, Number(screen) || 0, Number(seen) || 0);
+  return edge > 0 ? Math.ceil(edge + 2) : 0;
 };
 /** Lane FULL (2026-11-30): on the phone a floating pop's centre keeps this many px from each side of the screen (ui/app.js float). */
 export const FLOAT_EDGE = 34;
