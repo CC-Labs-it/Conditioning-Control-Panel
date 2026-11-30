@@ -197,6 +197,7 @@ test('the door shows the floor card before any load, and the transcoder ships wi
   const ending = await readFile(new URL('../ui/unlocks/fate/llama/ending.js', import.meta.url), 'utf8');
   assert.match(ending, /if \(expoAllowed\(\) && !floorHere\(win, editionState\(\)\)\.ok\) \{ await floorCard\(ctx\); return; \}/);
   assert.ok(ending.indexOf('floorHere(win') < ending.indexOf('releaseWorld();'), 'before the world is let go');
-  const mod = await readFile(new URL('../vendor/basis/basis_transcoder.module.js', import.meta.url), 'utf8');
+  /* A Windows checkout with core.autocrlf writes CRLF: compare on LF, as the repo stores it. */
+  const mod = (await readFile(new URL('../vendor/basis/basis_transcoder.module.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   assert.match(mod, /^\/\* Basis Universal transcoder/); assert.match(mod, /\nexport default BASIS;\n$/);
 });

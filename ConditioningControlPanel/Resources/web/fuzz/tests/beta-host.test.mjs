@@ -7,6 +7,7 @@ import { livePagesHost, BETA_HOST, BETA_PAGES_PROJECT } from '../ui/live-hosts.j
 import { previewBarAllowed } from '../ui/preview-bar-model.js';
 import { devSpeedDoor } from '../ui/dev-speed.js';
 import { readEdition, phoneCaps } from '../ui/edition.js';
+import { PHONE_CAPS } from '../data/editions.js';
 
 const BETA_ADDRESSES = [
   BETA_HOST,
@@ -44,8 +45,10 @@ test('no lever opens on the beta: speed, phone shell, safari pinch, budget numbe
     assert.equal(safariPinchFor({ hostname: h, search: '?safari-pinch=off' }), 'always', h);
     assert.deepEqual(budgetFor({ shell: true, hostname: h, search: '?heat-liveMp=99&heat-btnScale=1' }), BUDGET_DEFAULTS, h);
     const full = readEdition({ caps: { edition: 'full' } }, { hostname: h, hosted: true });
-    const phone = { location: { hostname: h, search: '?phone-caps=1' }, matchMedia: () => ({ matches: true }) };
-    assert.equal(phoneCaps(phone, full), null, h);
+    /* Owner 2026-11-30: full on a phone takes the phone caps everywhere, and the bench's ?phone-caps=0 cannot lift
+     * them on the beta or the live addresses. */
+    const phone = { location: { hostname: h, search: '?phone-caps=0' }, matchMedia: () => ({ matches: true }) };
+    assert.deepEqual(phoneCaps(phone, full), PHONE_CAPS, h);
   }
 });
 
