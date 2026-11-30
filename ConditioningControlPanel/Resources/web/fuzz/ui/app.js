@@ -500,6 +500,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     engine.subscribe('pictures', ringRefresh);
     engine.subscribe('picture-meter', ringRefresh);
     ringRefresh();
+    cockpit?.seatAccount?.();   // the phone cockpit: the chip and the meter go to the pause card (lane FULL, 2026-11-30)
     /* The Depth badge: the Renewal bonuses on hover (ui/depth-badge.js, reads sim/ascension.js). */
     if (renewalAllowed()) mountDepthBadge({ doc, win, life: () => engine.life });   // no Renewal in the small edition
   }
