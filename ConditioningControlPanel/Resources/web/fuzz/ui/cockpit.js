@@ -17,6 +17,7 @@ import { untilt, viewSize } from './perf.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
+import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext } from './cockpit-rules.js';   // lane S
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -236,6 +237,15 @@ html[data-phone-shell] body.phone-cockpit .xe:not([data-ck-awake]) .xe-b { visib
 @media (prefers-reduced-motion: reduce) { .ck-tag, .ck-glass { transition: none !important; } .ck-badge, #ps-more { animation: none !important; } }
 `;
 
+/* lane S (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md calls 2 and 3): the deck under the counter. Its two toy tags
+   lean like stickers (the tag leans, its object does not, so a tween or a drag on the object is untouched); #ck-deck marks
+   the band for the Mystery Boxes' landing (ui/unlocks/basics/side.js) and draws nothing. Phone cockpit only. */
+export const LANE_S_CSS = `
+body.phone-cockpit .dk[data-ck-lean=l] > .ck-tag { rotate: ${DECK_TILT.l}deg; }
+body.phone-cockpit .dk[data-ck-lean=r] > .ck-tag { rotate: ${DECK_TILT.r}deg; }
+#ck-deck { position: fixed; left: var(--ck-deck-x, 12px); top: var(--ck-deck-y, 131px); width: var(--ck-deck-w, 404px); height: var(--ck-deck-h, 54px); visibility: hidden; pointer-events: none; }
+`;
+
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
  *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
@@ -245,6 +255,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   root.setAttribute('data-phone-cockpit', '');
   root.setAttribute('data-safari-pinch', SAFARI_PINCH_MODES.includes(safariPinch) ? safariPinch : 'always');
   if (!doc.getElementById('ck-css')) { const st = doc.createElement('style'); st.id = 'ck-css'; st.textContent = COCKPIT_CSS; doc.head.appendChild(st); }
+  if (!doc.getElementById('ck-s-css')) { const st = doc.createElement('style'); st.id = 'ck-s-css'; st.textContent = LANE_S_CSS; doc.head.appendChild(st); }
   const $ = (id) => doc.getElementById(id);
   let opts = cockpitPrefs(safe(() => prefs?.read?.()));
   function safe(fn) { try { return fn(); } catch { return null; } }
@@ -276,6 +287,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
      banners and an opened toy's dim (#l-side 69), under the toasts' cards, the tips, the pause card and the top row */
   const boxLayer = doc.createElement('div'); boxLayer.id = 'ck-boxes'; boxLayer.className = 'layer';
   ($('world') || body).appendChild(boxLayer);
+  /* lane S: the deck's band, drawn nowhere (a box lands under it) */
+  const deckMark = doc.createElement('div'); deckMark.id = 'ck-deck'; deckMark.setAttribute('aria-hidden', 'true');
+  body.appendChild(deckMark);
   /* the dim under an opened toy, in the same stacking context as the toys (#l-side) */
   const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
   if (glass) ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
@@ -376,6 +390,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       setVar(st, '--ps-btn-k', String(k));
     }
     setVar(st, '--ck-strip-h', (H - lay.rects.strip.y) + 'px');
+    markDeck(st);
     return changed;
   }
   measure();
@@ -385,6 +400,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const queue = createOpenQueue();
   let dock = null;          // the dock's hooks: { paint(s), save(s), hide(s, on), markNew(s), locked() }
   let cardBig = false;      // a big pile card shows where an opened toy would stand: no toy opens meanwhile
+  let deckBusy = false;     // lane S: a small pile card stands in the deck's centre, so the banners wait their turn
   let openS = null;         // the toy opened on the glass or the skill toy grown (one at a time)
   const idOf = (s) => s.serial;
   const byId = (id) => [...list].find((s) => idOf(s) === id) || null;
@@ -588,7 +604,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (folded) {
       dropGlass(s);
       const t = ensureTag(s); t.hidden = false;
-      const home = tagHome(tagIndex(s), lay);
+      const home = deckTagHome(tagIndex(s), lay);
+      leanTag(s, tagIndex(s));
       put(s, st, home.x, home.y, TAG, TAG);
       r.style.width = TAG + 'px'; r.style.height = TAG + 'px';
       return;
@@ -622,9 +639,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       const g = s.phone?.grown?.w > 0 ? s.phone.grown : OPEN_BOX;
       // between the counter block and the main button (an opened timed toy) or the strip (a grown skill toy), with room
       // for the glass edge (12 px) and its X all round
-      const top = lay.rects.ban2.y + 14, bottom = lay.rects.main.y - 14;
+      const { top, bottom } = openBand(lay);   // lane S (call 3): under the deck's top, above the main button
       const room = { x: 0, y: 0, w: Math.min(g.w * lay.sx, win.innerWidth - 32), h: Math.max(80, Math.min(g.h * lay.sy, bottom - top)) };
-      const f = fitWhole(room, natW, natH);
+      const f = awayScale(fitWhole(room, natW, natH), s.ckAway);
       // it grows from where it rested: its tag, its slot
       const from = s.ckFrom || { x: win.innerWidth / 2, y: lay.rects.pop.y };
       box = { ...f, x: from.x - f.w / 2, y: from.y - f.h / 2 };
@@ -690,7 +707,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const m = 4;
     // a part bigger than the screen (a full-screen effect inside a toy) says nothing about where the toy is: leave it
     if (x1 - x0 > win.innerWidth - m * 2 || y1 - y0 > lay.rects.strip.y - m * 2) return null;
-    const { dx, dy } = onScreenShift({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { W: win.innerWidth, top: 0, bottom: lay.rects.strip.y, m });
+    const bottom = awayBottom(st);   // lane S: an opened toy stays above the main button, every part of it
+    const { dx, dy } = onScreenShift({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { W: win.innerWidth, top: 0, bottom, m });
+    awayCheck(s, st, y1 - y0, bottom);
     return dx || dy ? { dx, dy } : null;
   }
   /** Where it stands: being dragged, where the player left it (reference px, per state), or its home. */
@@ -774,7 +793,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   function fold(s, { quiet = false } = {}) {
     if (!s.ckOpen) return;
-    s.ckOpen = false;
+    s.ckOpen = false; s.ckAway = 0;
     try { s.ckUnplayed?.(); } catch { /* gone */ }
     s.ckUnplayed = null;
     queue.close(idOf(s), now());
@@ -816,7 +835,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   function shrink(s, { quiet = false } = {}) {
     if (!s.ckGrown) return;
-    s.ckGrown = false; s.ckRestW = 0;
+    s.ckGrown = false; s.ckRestW = 0; s.ckAway = 0;
     if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
     if (!quiet) paint(s);
   }
@@ -839,6 +858,95 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     for (const s of list) { if (!managed(s)) continue; s.ck.pos = {}; s.ck.freeW = 0; if (!s.ck.docked) paint(s); dock?.save?.(s); }
     for (const fn of [...tidyFns]) safe(fn);
   }
+  /* ---- lane S (2026-12-01, calls 2 and 3): the deck, toys opening away from the button, the slow drift ---- */
+  /** The deck's band on the root (only when it changed), for #ck-deck. */
+  function markDeck(st) {
+    const d = deckParts(lay).deck;
+    setVar(st, '--ck-deck-x', d.x + 'px'); setVar(st, '--ck-deck-y', d.y + 'px'); setVar(st, '--ck-deck-w', d.w + 'px'); setVar(st, '--ck-deck-h', d.h + 'px');
+  }
+  /** A tag at home i leans like a sticker when its home is in the deck. */
+  function leanTag(s, i) {
+    const t = deckTilt(i);
+    if ((s.root.dataset.ckLean || '') === t) return;
+    if (t) s.root.dataset.ckLean = t; else delete s.root.dataset.ckLean;
+  }
+  /** Where an expanded object's drawn parts must end: an opened timed toy or a grown skill toy stays above the main
+   *  button zone; a big object (the player pinched it open) keeps the strip as its floor, as before. */
+  const awayBottom = (st) => (st === 'open' || st === 'grown' ? lay.rects.main.y - 6 : lay.rects.strip.y);
+  /** Read phase: an opened toy drawn taller than its band is due a smaller draw (applied by the slow tick). */
+  function awayCheck(s, st, drawnH, bottom) {
+    if (st !== 'open' && st !== 'grown') return;
+    const next = awayNext(s.ckAway, drawnH + 8, bottom - deckParts(lay).deck.y);
+    if (next != null) { s.ckAway = next; s.ckAwayDue = true; }
+  }
+  /* The drift (owner: "a slow drift away overtime, from the button"): an object resting on or touching the main button
+   * moves off it over DRIFT_MS, the shortest way, by the CSS translate property alone (a tween or a drag on its
+   * transform is untouched). Its new place is where it is laid out at once and is saved, so nothing else moves it back.
+   * A finger landing on it mid-drift stops it where it stands that frame, with no jump; nothing starts drifting while a
+   * finger is on it, while it is held or pinched, or before it has rested DRIFT_REST_MS. */
+  const fingerDown = new Map();   // pointerId -> the object root the finger went down on
+  const fingerOn = (r) => [...fingerDown.values()].includes(r);
+  doc.addEventListener('pointerdown', (ev) => {
+    const r = ev.target?.closest?.('.dk'); if (!r) return;
+    fingerDown.set(ev.pointerId, r);
+    const s = [...list].find((o) => o.root === r);
+    if (s?.ckDrift) driftStop(s);
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, (ev) => fingerDown.delete(ev.pointerId), true);
+  /** Read phase: the main button as drawn (laid out, Page Tilt taken out) and every object that may drift now. */
+  function driftRead() {
+    const b = safe(() => untilt($('btn')));
+    if (!b || !b.width) return null;
+    const t = now(), items = [];
+    for (const s of list) {
+      if (!managed(s) || !s.ck || s.ck.docked || s.ckDrift) continue;
+      const st = stateOf(s);
+      if (isExpanded(st)) continue;
+      if (!driftMay({ held: !!(s.gesture?.held || s.ckPinch), finger: fingerOn(s.root), touched: s.ckTouched || 0, now: t })) continue;
+      if (s.root.getAnimations?.().length) continue;   // a tween's rect is not where it rests
+      const r = safe(() => untilt(s.root));
+      if (r && r.width) items.push({ s, st, box: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    }
+    return { btn: { x: b.left, y: b.top, w: b.width, h: b.height }, items };
+  }
+  /** Write phase: each object found resting on the button starts its drift. */
+  function driftOff(plan) {
+    if (!plan) return;
+    const top = deckParts(lay).deck.y, bottom = lay.rects.strip.y;
+    for (const { s, st, box } of plan.items) {
+      const to = driftTarget(box, plan.btn, { W: win.innerWidth, top, bottom });
+      if (to) driftStart(s, st, to.x - box.x, to.y - box.y);
+    }
+  }
+  function driftStart(s, st, dx, dy) {
+    if (!dx && !dy) return;
+    const r = s.root;
+    s.x += dx; s.y += dy;
+    s.ck.pos = { ...s.ck.pos, [posKey(st)]: toRef([s.x, s.y], lay) };
+    r.style.left = s.x + 'px'; r.style.top = s.y + 'px';
+    dock?.save?.(s);
+    let a = null;
+    try { a = r.animate?.([{ translate: `${-dx}px ${-dy}px` }, { translate: '0px 0px' }], { duration: DRIFT_MS, easing: 'ease-in-out' }) || null; } catch { a = null; }
+    if (!a) return;
+    const d = { a, st };
+    s.ckDrift = d;
+    a.addEventListener?.('finish', () => { if (s.ckDrift === d) s.ckDrift = null; });
+    a.addEventListener?.('cancel', () => { if (s.ckDrift === d) s.ckDrift = null; });
+  }
+  /** A finger landed on a drifting object: it stays where it is drawn now. */
+  function driftStop(s) {
+    const d = s.ckDrift; if (!d) return;
+    s.ckDrift = null;
+    const m = /(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?/.exec(safe(() => win.getComputedStyle(s.root).translate) || '');
+    const ox = m ? parseFloat(m[1]) || 0 : 0, oy = m && m[2] ? parseFloat(m[2]) || 0 : 0;
+    try { d.a.cancel(); } catch { /* gone */ }
+    if (!ox && !oy) return;
+    s.x += ox; s.y += oy;
+    s.root.style.left = s.x + 'px'; s.root.style.top = s.y + 'px';
+    s.ck.pos = { ...s.ck.pos, [posKey(d.st)]: toRef([s.x, s.y], lay) };
+    dock?.save?.(s);
+  }
+
   /** EMI stands small at the left foot of the main button zone, clear of the popup spot (guess, 2026-11-29). */
   const emiAt = () => ({ x: lay.rects.main.x - 6, y: lay.rects.main.y + lay.rects.main.h - EMI_PHONE_SIZE + 2 });
   /** Heads Up or the mode changed: timed toys fold to tags or stand as whole props. */
@@ -916,11 +1024,14 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const keep = openS ? wholeShift(openS) : null;
     const geo = readGeometry();
     const ban = readBanners();   // last of the reads: a banner arriving or leaving is marked before it is measured
+    const drift = driftRead();   // lane S: the main button as drawn and what rests on it, for the drift
     const changed = applyGeometry(geo);
     placeBanners(ban);
     if (changed) { for (const s of list) paint(s); if (openS) keepWhole(openS); }
     else if (openS) moveWhole(openS, keep);   // round five: a toy's own layout can grow after it opened
     if (refit) fitRow(true);
+    driftOff(drift);   // lane S (call 3): anything resting on the main button drifts off it
+    if (openS?.ckAwayDue) { openS.ckAwayDue = false; paint(openS); }   // lane S: an opened toy drawn taller than its band
     paintBusy(busy);
     paintShopBtn();
     const ex = String(shell?.open === 'shop');
@@ -971,9 +1082,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       if (i >= 2) { mark(el, 'data-ck-ban-wait', ''); mark(el, 'data-ck-ban', null); mark(el, 'data-ck-ban-off', null); return; }
       mark(el, 'data-ck-ban-wait', null);
       mark(el, 'data-ck-ban', String(i + 1));
-      mark(el, 'data-ck-ban-off', i !== on ? '' : null);
-      mark(el, 'aria-hidden', String(i !== on));
-      const spot = lay.rects.ban1;
+      mark(el, 'data-ck-ban-off', i !== on || deckBusy ? '' : null);   // lane S: a small card in the deck takes its turn
+      mark(el, 'aria-hidden', String(i !== on || deckBusy));
+      const spot = deckParts(lay).center;   // lane S: the ads stand in the deck under the counter
       const w = sizes[i].w || spot.w, h = sizes[i].h || spot.h;
       const k = Math.min(1.4, spot.w / w, spot.h / h);
       const x = Math.round(spot.x + (spot.w - w * k) / 2), y = Math.round(spot.y + (spot.h - h * k) / 2);
@@ -1354,19 +1465,19 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     get lastPinch() { return lastPinch; },
     get openRoot() { return openS?.root || null; },
     /** The popup spot for the pile (ui/pile.js), and where an item of w x h sits in it. */
-    popupRect: () => lay.rects.pop,
+    popupRect: () => deckParts(lay).center,   // lane S: the pile's slot is the deck's centre
     /** One overlay at a time: a card that fits the spot at 0.75 or more shows there; a bigger one (the quiz, a fork card)
      *  shows whole and centred where an opened toy would stand, and no toy opens while it is up. */
     popupPlace: (w, h) => {
-      const spot = lay.rects.pop, k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
-      if (k >= 0.75) { cardBig = false; root.removeAttribute('data-ck-card-big'); return popupPlace(spot, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }); }
-      cardBig = true; root.setAttribute('data-ck-card-big', '');
-      const top = lay.rects.ban2.y + 14, bottom = lay.rects.main.y - 14;
-      const kk = Math.min(1, (win.innerWidth - 32) / Math.max(1, w), (bottom - top) / Math.max(1, h));
-      return { k: kk, x: Math.round((win.innerWidth - w * kk) / 2), y: Math.round(top + Math.max(0, (bottom - top - h * kk) / 2)), big: true };
+      /* lane S (call 3): the deck's centre under the counter, where the ads stand; a card too big for it shows whole with
+         its top at the deck's top, as far from the main button as it goes */
+      const spot = deckParts(lay).center, k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
+      if (k >= 0.75) { cardBig = false; deckBusy = true; root.removeAttribute('data-ck-card-big'); return popupPlace(spot, w, h, { W: win.innerWidth, floorY: lay.rects.main.y - 8 }); }
+      cardBig = true; deckBusy = false; root.setAttribute('data-ck-card-big', '');
+      return bigCardPlace(lay, w, h, { W: win.innerWidth });
     },
     /** The pile cleared its card (or showed a small one): toys may open again. */
-    popupGone: () => { cardBig = false; if (root.hasAttribute('data-ck-card-big')) root.removeAttribute('data-ck-card-big'); },
+    popupGone: () => { cardBig = false; deckBusy = false; if (root.hasAttribute('data-ck-card-big')) root.removeAttribute('data-ck-card-big'); },
     emiAt,
     /** EMI's side of the cockpit (ui/unlocks/extras/emi.js): her size and home, her saved spot in reference px under a
      *  phone-only key, the floor above the strip, and Tidy. */

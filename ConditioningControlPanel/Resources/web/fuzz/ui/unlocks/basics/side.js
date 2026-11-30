@@ -26,7 +26,7 @@ import { boxLanding } from '../../cockpit-rules.js';   // phone cockpit (round s
 function phoneLanding(ctx, layer, lying) {
   const d = docOf(ctx), W = d.defaultView.innerWidth;
   const rect = (sel) => { const r = d.querySelector(sel)?.getBoundingClientRect?.(); return r && r.width ? r : null; };
-  const ctl = rect('#game-controls'), ups = rect('#ck-ups'), strip = rect('#ck-strip'), b = rect('#btn');
+  const ctl = rect('#game-controls'), ups = rect('#ck-ups') || rect('#ck-deck'), strip = rect('#ck-strip'), b = rect('#btn');   // lane S: under the deck
   const top = Math.max(ctl ? ctl.bottom : 52, ups ? ups.bottom : 0) + 8;
   const bottom = strip ? strip.top : d.defaultView.innerHeight;
   return boxLanding({ W, top, bottom, btn: b && { x: b.left, y: b.top, w: b.width, h: b.height }, taken: [...lying], rng: () => ctx.rng() });
