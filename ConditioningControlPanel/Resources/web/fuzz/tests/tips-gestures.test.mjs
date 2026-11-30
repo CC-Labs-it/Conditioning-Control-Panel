@@ -27,7 +27,7 @@ function run(s, from, to, facts, step = 250) {
 }
 
 test('the gesture tips are phone tips, remembered like the rest, and left out of the Guide replay', () => {
-  assert.deepEqual([...PHONE_GESTURE_TIPS], ['pinch', 'volume']);
+  assert.deepEqual([...PHONE_GESTURE_TIPS], ['pinch', 'volume', 'clutter']);   // the clutter tip joined 2026-11-30 (tests/tips-clutter.test.mjs)
   for (const id of PHONE_GESTURE_TIPS) { assert.ok(ALL_TIP_IDS.includes(id)); assert.ok(!TIP_IDS.includes(id)); assert.ok(PHONE_TIP_TARGETS[id]); assert.ok(TIP_COPY[id]); assert.doesNotMatch(TIP_COPY[id], /[–—!]/); }
   const data = new Map(), storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
   writeTipsSeen(storage, { pinch: 1, volume: 1 });
@@ -39,11 +39,11 @@ test('the gesture tips are phone tips, remembered like the rest, and left out of
 
 test('due only on the phone cockpit, after the first minute, with its target on screen', () => {
   for (const id of PHONE_GESTURE_TIPS) {
-    const has = { [id]: true };
-    assert.ok(!triggered(id, base({ has, clock: MIN - 1 })), id + ' waits out the first minute');
-    assert.ok(triggered(id, base({ has, clock: MIN })), id);
-    assert.ok(!triggered(id, base({ has, clock: MIN, phone: false })), id + ' never off the phone');
-    assert.ok(!triggered(id, base({ has: {}, clock: MIN })), id + ' needs its target');
+    const has = { [id]: true }, clutter = TIP_TIMING.clutterObjects;   // a full screen, which only the clutter tip reads
+    assert.ok(!triggered(id, base({ has, clutter, clock: MIN - 1 })), id + ' waits out the first minute');
+    assert.ok(triggered(id, base({ has, clutter, clock: MIN })), id);
+    assert.ok(!triggered(id, base({ has, clutter, clock: MIN, phone: false })), id + ' never off the phone');
+    assert.ok(!triggered(id, base({ has: {}, clutter, clock: MIN })), id + ' needs its target');
   }
 });
 
