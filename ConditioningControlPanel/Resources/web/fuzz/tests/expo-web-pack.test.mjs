@@ -160,7 +160,7 @@ test('phone ceiling: the farthest room nothing holds makes way for a nearer one,
   assert.equal(roomToRelease(rooms, 'hall', 20), null, 'nothing farther than the one waiting: it waits');
   assert.equal(roomToRelease([{ id: 'hall', distance: 99 }], 'hall', 1), null);
   assert.match(src, /export const PHONE_ROOM_CEILING = 3;/);
-  assert.match(src, /const ceiling=lite\?PHONE_ROOM_CEILING:Infinity;/, 'desktop keeps no ceiling');
+  assert.ok(src.includes("const ceiling=lite&&editionState().platform!=='desktop'?PHONE_ROOM_CEILING:Infinity;"), 'the CCP app and a desktop browser keep no ceiling');
 });
 
 test('phone floor: low memory, an iOS a 4 GB phone never runs, or two deaths in a row show the card; desktop never', () => {

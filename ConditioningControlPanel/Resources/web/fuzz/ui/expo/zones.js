@@ -10,6 +10,7 @@ import {createTextureDecoder,capsOf} from './texture-decoder.js';
 import {levelBytes} from './basis-transcode.js';
 
 import {assetURL} from './asset-base.js';
+import {editionState} from '../edition.js';
 const url = name => assetURL('zones/' + name);
 const faces = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
 /* The web pack (dev/expo-light/build.mjs) names KTX2 maps where the desktop pack names WebP; a room may hold both. */
@@ -85,7 +86,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
   const geometryDecoder=createRoomDecoder(MeshoptDecoder);
   let textureDecoder=null;
   const ktx2=()=>textureDecoder||=createTextureDecoder({caps:capsOf(renderer.extensions)});
-  const ceiling=lite?PHONE_ROOM_CEILING:Infinity;
+  const ceiling=lite&&editionState().platform!=='desktop'?PHONE_ROOM_CEILING:Infinity;   // the CCP app keeps its own streaming
   const known = new Map(plan.zones.map(z => [z.id, z]));
   const resident = new Map(), pending = new Map(), retries = new Map();
   const photoSources = new Map();
