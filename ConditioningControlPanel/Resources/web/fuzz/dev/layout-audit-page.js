@@ -264,6 +264,9 @@
       if (off > 4 && !(clip && clip.scroller)) out.push({ rule: 'panel-offscreen', sig: sig(p), label: label(p).slice(0, 40), lsig: '', owner: owner(p), box: boxOf(r), html: shell(p), detail: `the panel runs ${Math.round(off)} px past the ${off === -r.left ? 'left' : off === -r.top ? 'top' : off === r.right - W ? 'right' : 'bottom'} edge` });
     }
     for (const p of pops) {
+      /* ui/arrival-guard.js: a card that arrives inside a burst of presses lets taps through for up to 1.2 s on purpose
+       * (so a mashing thumb does not answer it by accident); that is not a stuck card */
+      if (p.matches('.card.guard') || p.closest('[data-arrival-guard]') || p.querySelector('[data-arrival-guard]')) continue;   // ui/cards.js guard: buttons off for GUARD_MS
       const btns = [...p.querySelectorAll('button, [role=button], a[href], [data-close]')].filter((b) => !b.disabled && vis(b));
       const reach = btns.filter((b) => { const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; return x >= 0 && y >= 0 && x < W && y < H && hits(b, x, y).ok; });
       const r = p.getBoundingClientRect();

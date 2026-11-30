@@ -422,6 +422,12 @@ function buildReport() {
     keep.push(d);
   }
   all = keep;
+  /* Findings a person looked at and cleared (OUT/cleared.json: { "rule|element sig": "why" }): out of the ranking and the
+   * reel, listed at the end of FINDINGS.md with the reason. */
+  let cleared = {};
+  try { cleared = JSON.parse(readFileSync(join(OUT, 'cleared.json'), 'utf8')); } catch { /* none */ }
+  const clearedOut = all.filter((f) => cleared[`${f.rule}|${f.sig}`]);
+  all = all.filter((f) => !cleared[`${f.rule}|${f.sig}`]);
   const runs = st.runs.length || 1;
   const WEIGHT = { 'drift-over': 3, 'overscroll': 9, 'panel-offscreen': 7, 'no-label': 3, 'moving-target': 2, 'card-stuck': 10, 'covered': 8, 'tab-dead': 8, 'sheet-stuck': 8, 'moves': 7, 'card-stack': 6, 'offscreen': 6, 'safe-area': 5, 'covered-part': 4, 'text-clip': 4, 'overlap': 3, 'small-target': 2, 'text-spill': 2, 'text-ellipsis': 1 };
   /* the research lane (C/RESEARCH.md): taps near the edges and corners land less accurately than in the middle, so a
@@ -462,6 +468,10 @@ function buildReport() {
   const buckets = [...new Set(Object.values(dens).flatMap((d) => Object.keys(d).map(Number)))].sort((a, b) => a - b);
   L.push('', '## How busy the screen gets', '', 'Mean number of tappable things on screen (max in brackets), by game minute, all routes and play styles together.', '', `| edition size | ${buckets.map((b) => `min ${b}-${b + 5}`).join(' | ')} |`, `|---|${buckets.map(() => '---').join('|')}|`);
   for (const k of Object.keys(dens).sort()) L.push(`| ${k} | ${buckets.map((b) => (dens[k][b] ? `${Math.round(dens[k][b].taps / dens[k][b].n)} (${dens[k][b].max})` : '')).join(' | ')} |`);
+  if (clearedOut.length) {
+    L.push('', '## Cleared by hand (not in the ranking or the reel)', '', '| rule | element | moment | why |', '|---|---|---|---|');
+    for (const f of clearedOut) L.push(`| ${f.rule} | \`${esc(f.sig)}\` | ${esc(f.moment)} | ${esc(cleared[`${f.rule}|${f.sig}`])} |`);
+  }
   L.push('', '## Runs', '', '| run | minutes | ended | checks | findings | pictures | wall s | page errors |', '|---|---|---|---|---|---|---|---|');
   for (const r of st.runs) L.push(`| ${r.id} | ${r.report ? Math.round(r.report.t / 60) : 'FATAL'} | ${r.report?.ended || (r.fatal ? esc(r.fatal.slice(0, 60)) : 'no')} | ${r.checks} | ${r.findings} | ${r.shots} | ${r.wallS} | ${r.errors?.length || 0} |`);
   writeFileSync(join(OUT, 'FINDINGS.md'), L.join('\n') + '\n');
