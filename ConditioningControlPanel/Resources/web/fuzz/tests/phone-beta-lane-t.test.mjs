@@ -98,9 +98,9 @@ test('call 4: one X in one fixed corner for whatever toy is open', () => {
 
 test('call 5: the radio\'s Play and Next are 44 px pads with a gap, never raised', () => {
   const lofi = src('../ui/unlocks/lofi-player.js');
-  assert.match(lofi, /\.fm-pill \.fm-controls :is\(\.fm-toggle, ?\.fm-next, ?\.fm-prev\)\{width:44px;height:44px/);
+  assert.match(lofi, /\.fm-pill \.fm-controls :is\(\.fm-toggle, ?\.fm-next, ?\.fm-prev\)\{z-index:1;width:44px;height:44px/, 'the buttons stand over the waveform inside their own row');
   assert.match(lofi, /\.fm-controls\{position:relative;gap:8px;flex-wrap:nowrap/, 'an 8 px gap between the two 44 px pads, on one row');
-  assert.doesNotMatch(lofi, /z-?index|bringToFront|raise\(/, 'no topmost behaviour');
+  assert.doesNotMatch(lofi.replace('{z-index:1;width:44px', ''), /z-?index|bringToFront|raise\(/, 'no topmost behaviour: nothing raises the radio over other cards');
 });
 
 test('call 7: the credit at a fixed size whatever the zoom, on the phone only', () => {
