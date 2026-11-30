@@ -44,6 +44,7 @@ import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
 import { FLOAT_EDGE } from './cockpit-rules.js';
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
+import { createPress, createRings, wireSmallPresses, PRESS_CSS } from './juice.js';
 import { createArrivalGuard, arrivalGuarded } from './arrival-guard.js';
 import { startLoopSweep } from './loop-sweep.js';
 import { glideSpirals } from '../fx/spiral.js';
@@ -83,7 +84,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   let engine = null, shop = null, purchaseFeel = null, stage = null;
   let particles = 0, dims = { w: win.innerWidth, h: win.innerHeight };
   let lockUntil = 0, swapUntil = 0, toastEl = null, tickerBusy = 0, tickerAnim = null, tickerHeld = false;
-  let downTimer = 0, downAt = -Infinity;
+  let downTimer = 0, downAt = -Infinity, mainPress = null, rings = null;
+  /* The pressed look (#btn.down) and the spring that moves the button (ui/juice.js) come and go together. */
+  const release = () => { el.btn.classList.remove('down'); mainPress?.up(); };
   const skins = [];
   /* Double Wielding (ui/hands.js): one entry per mounted scope, each with its right-hand juice. Empty = left button only. */
   const hands = [];
@@ -286,16 +289,27 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         if (el.btn.dataset.skin === 'emi') mult = emiBell(manualTaps.rate(t));
       }
       const gain = engine.tap({ x: ev.clientX, y: ev.clientY, via, mult, t });
+      if (gain > 0 && ev.isTrusted && !gentle()) rings?.at(ev.clientX, ev.clientY);   // a soft ring from the finger (ui/juice.js)
       if (hand === 'right') rightHand(ev, gain);
     };
     el.btn.addEventListener('pointerdown', down);
     // round ten: the pressed look follows the finger (ui/press-feel.js), so each press of a fast burst shows on its own
-    const lift = () => { if (!el.btn.classList.contains('down')) return; clearTimeout(downTimer); downTimer = setTimeout(() => el.btn.classList.remove('down'), pressUpDelay(downAt, win.performance.now())); };
+    const lift = () => { if (!el.btn.classList.contains('down')) return; clearTimeout(downTimer); downTimer = setTimeout(release, pressUpDelay(downAt, win.performance.now())); };
     el.btn.addEventListener('pointerup', lift);
     el.btn.addEventListener('pointercancel', lift);
     el.btn.addEventListener('pointermove', (ev) => { if (ev.button >= 0 && hands.length) down(ev); });  // a chord: the other button joins
     el.btn.addEventListener('click', (ev) => { if (ev.detail === 0) engine.tap({ via: 'key' }); });  // keyboard
     el.btn.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  }
+
+  /* The spring press (ui/juice.js): the main button squashes on the way down and wobbles back, every other button
+   * gets the same spring scaled down, and a soft ring leaves the finger. Gentle Visuals: a dim, no movement. */
+  function wireJuice() {
+    if (!doc.getElementById('juice-css')) { const st = doc.createElement('style'); st.id = 'juice-css'; st.textContent = PRESS_CSS; doc.head.appendChild(st); }
+    doc.documentElement.setAttribute('data-press-spring', '');
+    mainPress = createPress(el.btn, { gentle, now: () => win.performance.now() });
+    rings = createRings(doc);
+    wireSmallPresses(doc, { gentle });
   }
 
   /** ctx.openLink only works inside a real press. Set while one trusted event is being handled, cleared right after it,
@@ -624,7 +638,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     parts: Object.freeze({ shop: $('shop'), buttonWrap: el.wrap, counter: el.counter, stage: el.stage }),
     bounds: () => dims,
     buttonFor, buttonLocked: () => lockUntil > 0, inPress,
-    pressed() { el.btn.classList.add('down'); downAt = win.performance.now(); clearTimeout(downTimer); downTimer = setTimeout(() => el.btn.classList.remove('down'), PRESS_TIMER_MS); },
+    pressed() { el.btn.classList.add('down'); mainPress?.down(); downAt = win.performance.now(); clearTimeout(downTimer); downTimer = setTimeout(release, PRESS_TIMER_MS); },
     holdWorld, holdLate,
     paid, float, toast, say, holdSayRate, draw,
     modal: (spec) => cards.open(spec),
@@ -681,6 +695,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       el.cur.textContent = BRAND.currencyPlural;
       wireButton();
       wirePresses();
+      wireJuice();
       wirePause(hooks);
       mountStickerBook({ doc, engine, gentle, icon: (d) => iconFor(d, { id: 'sticker-book', iconId: 'b_story' }) });   // the Sticker Book: pause card door, top row door (the icon set's book) + the 'sticker-book' event
       if (renewalAllowed()) mountRenewalMenu({ doc, engine, audio, gentle });   // the Renewal menu: pause card door, bonuses, the Sky mid-run (browse)

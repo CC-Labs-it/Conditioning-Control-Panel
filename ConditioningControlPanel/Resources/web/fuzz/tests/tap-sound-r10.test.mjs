@@ -100,5 +100,7 @@ test('the pressed look comes off when the finger lifts, held long enough to show
   assert.ok(up.every((u, i) => i === up.length - 1 || BURST[i + 1] - u >= 40));
   const app = src('../ui/app.js');
   assert.match(app, /el\.btn\.addEventListener\('pointerup', lift\);/);
-  assert.match(app, /downTimer = setTimeout\(\(\) => el\.btn\.classList\.remove\('down'\), pressUpDelay\(downAt, win\.performance\.now\(\)\)\);/);
+  // juice (2026-11-30): the lift goes through release(), which drops .down and lets the spring go (ui/juice.js)
+  assert.match(app, /const release = \(\) => \{ el\.btn\.classList\.remove\('down'\); mainPress\?\.up\(\); \};/);
+  assert.match(app, /downTimer = setTimeout\(release, pressUpDelay\(downAt, win\.performance\.now\(\)\)\);/);
 });
