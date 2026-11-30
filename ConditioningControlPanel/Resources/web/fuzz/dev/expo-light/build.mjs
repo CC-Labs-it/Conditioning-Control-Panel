@@ -118,9 +118,9 @@ if (!args['report-only']) {
         await writeFile(job.meta, JSON.stringify(meta));
         results.set(job.name, meta);
         if (++done % 20 === 0 || done === todo.length) console.log(`  ${done}/${todo.length} encoded, ${Math.round((Date.now() - started) / 1000)} s`);
-        if (done === todo.length) resolve(); else feed();
+        if (done === todo.length) { for (const w of pool) w.terminate(); resolve(); } else feed();   // the last busy worker never asks again: stop them all or node never exits
       });
-      worker.on('error', (e) => { failed = e; reject(e); });
+      worker.on('error', (e) => { failed = e; for (const w of pool) w.terminate(); reject(e); });
       pool.push(worker);
     }
   });
