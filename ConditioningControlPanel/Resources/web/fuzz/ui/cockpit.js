@@ -103,8 +103,8 @@ html[data-ck-arrange] #ck-pills .dk-chip.ck-lift { position: relative; z-index: 
 html[data-ck-arrange] #dock-vol { display: none !important; }
 html[data-ck-arrange] body.gentle #ck-pills .dk-chip { animation: none !important; outline: 2px dashed #ffd27a; outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { html[data-ck-arrange] #ck-pills .dk-chip { animation: none !important; outline: 2px dashed #ffd27a; outline-offset: 1px; } }
-/* lane T call 4: one X for whatever toy is open, in one fixed corner (the top right of the band where toys open): it never
-   travels with a toy opening, folding or moving itself back on screen */
+/* lane T call 4: one X for whatever toy is open, on the top right corner where the toy lands: it never travels with the
+   toy's open or fold tween, and goes the moment the toy folds */
 #ck-xfix { position: fixed; left: var(--ck-x-left, auto); top: var(--ck-x-top, 0px); right: auto; z-index: 2147480002; display: none; width: ${XFIX.size}px; height: ${XFIX.size}px; }
 html[data-ck-open] #ck-xfix { display: grid; }
 /* lane T call 7: a 12 px floor for text a player reads in the cockpit's own chrome, and the "via Scrolller" credit at a
@@ -538,8 +538,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   /* the dim under an opened toy, in the same stacking context as the toys (#l-side) */
   const dim = doc.createElement('div'); dim.className = 'ck-dim'; dim.setAttribute('aria-hidden', 'true');
   if (glass) ($('l-side') || body).appendChild(dim);   // after the two rails: app.js reads them as l-side's first two children
-  /* lane T (FIX-BRIEF call 4): the one X of whatever is open, fixed in the top right corner of the band where toys open
-     (placeX), so a thumb aiming at it never finds it moved by a toy opening, folding or keeping itself on screen */
+  /* lane T (FIX-BRIEF call 4): the one X of whatever is open, outside the toy (placeX puts it on the corner where the toy
+     lands), so it never travels with the toy's open or fold tween */
   const xBtn = doc.createElement('button'); xBtn.type = 'button'; xBtn.id = 'ck-xfix'; xBtn.className = 'ck-x';
   xBtn.setAttribute('aria-label', COCKPIT_COPY.fold); xBtn.innerHTML = X_SVG;
   xBtn.addEventListener('click', (ev) => { ev.stopPropagation(); if (openS) closeOpen(openS, false); });
@@ -621,11 +621,15 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const b = $('btn');
     return { inset, hud, b, bw: b?.offsetWidth || 0, bh: b?.offsetHeight || 0 };
   }
-  /** Lane T (FIX-BRIEF call 4): the fixed X's corner, the top right of the band where toys open (under the counter
-   *  block, its right edge XFIX.right in from the screen's, the safe area counted). */
-  function placeX(st, W, inset = {}) {
-    setVar(st, '--ck-x-left', Math.round(W - (inset.right || 0) - XFIX.right - XFIX.size) + 'px');
-    setVar(st, '--ck-x-top', Math.round(lay.rects.ban2.y + 4) + 'px');
+  /** Lane T (FIX-BRIEF call 4): the X's corner, the top right corner of the open toy where it LANDS (its laid-out box,
+   *  written once per layout), never where a tween or a tag has it on the way: it appears there at once and stays while
+   *  the toy stays; it goes the moment the toy folds. Kept on screen, XFIX.right in from the right edge at most. */
+  function placeX(s) {
+    if (openS !== s) return;
+    const w = parseFloat(s.root.style.width) || s.root.offsetWidth || 0;
+    const left = Math.max(4, Math.min(win.innerWidth - XFIX.right - XFIX.size, Math.round(s.x + w - XFIX.size + 10)));
+    setVar(root.style, '--ck-x-left', left + 'px');
+    setVar(root.style, '--ck-x-top', Math.max(4, Math.round(s.y - 10)) + 'px');
   }
   function applyGeometry({ inset, hud, b, bw, bh }) {
     const { w: W, h: H } = view();
@@ -647,7 +651,6 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       setVar(st, '--ps-btn-k', String(k));
     }
     setVar(st, '--ck-strip-h', (H - lay.rects.strip.y) + 'px');
-    placeX(st, W, inset);
     return changed;
   }
   measure();
@@ -940,6 +943,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     r.style.width = Math.round(natW * box.k) + 'px';
     put(s, st, box.x, box.y, box.w, box.h);
     keepWhole(s, st);
+    if (isExpanded(st)) placeX(s);   // lane T
   }
   /** Round five: an opened, grown or big object is whole on screen with its glass and X. The box maths above trusts the
    *  object's natural size; this reads what was really drawn (the root and every part inside it, some of which hang
@@ -951,6 +955,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (!shift) return;
     s.x += shift.dx; s.y += shift.dy;
     s.root.style.left = s.x + 'px'; s.root.style.top = s.y + 'px';
+    placeX(s);   // lane T: the X stays on the toy's corner when the toy itself is moved back on screen
     keptMoves += 1;
   }
   /** keepWhole's reads: how far the object must move to be whole on screen, or null. */
