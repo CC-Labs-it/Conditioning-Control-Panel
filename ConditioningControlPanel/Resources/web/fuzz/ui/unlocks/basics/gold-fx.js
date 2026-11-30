@@ -194,6 +194,9 @@ const CSS = `
 .fz-gold .shade { position: absolute; left: 17px; top: 21px; width: 58px; height: 56px; border-radius: 50%; background: rgba(40, 26, 0, .3); filter: blur(6px); }
 .fz-gold .face { position: absolute; inset: 0; }
 .fz-gold .star { position: absolute; inset: 0; }
+.fz-gold .star.llama { display: grid; place-items: center; }
+.fz-gold .star.llama .lp-drop { display: none; }
+.fz-gold .star.llama svg { width: 76%; height: 76%; filter: drop-shadow(0 0 4px #fff6c8) drop-shadow(0 0 1px #fff); }
 .fz-gold.wink .star { animation: fzGoldWink .5s ease-in-out 2; }
 @keyframes fzGoldWink { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12, .3); } }
 .fz-boil > i { position: absolute; inset: 0; background: ${STAR} center / contain no-repeat; opacity: 0; }
@@ -246,7 +249,9 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
   }
 
   /* ---- 2. the look ---- */
-  function makeButton() {
+  /** llama: the face is the pen's llama drawn in gold (ui/llama-drops.js, the golden llama); the button, its path, its
+   *  shade and its catch stay the star's. */
+  function makeButton({ llama = null } = {}) {
     const b = ctx.el('button', '', null, 'over');
     b.type = 'button';
     b.className = 'fz-gold';
@@ -256,12 +261,19 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
     const shade = doc.createElement('span'); shade.className = 'shade';
     const face = doc.createElement('span'); face.className = 'face';
     const star = doc.createElement('span'); star.className = 'star';
-    lastStar = Math.floor(Math.random() * STARS.length);
-    boil(star, STARS[lastStar]);
+    if (llama) {
+      star.className = 'star llama';
+      star.innerHTML = llama;
+      b.dataset.llama = '';
+    } else {
+      lastStar = Math.floor(Math.random() * STARS.length);
+      boil(star, STARS[lastStar]);
+    }
     face.appendChild(star);
     b.append(shade, face);
     b.fzFace = face;
     b.fzSpin = Math.random() * 360;
+    b.fzLlama = !!llama;
     return b;
   }
 
@@ -318,7 +330,9 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
     const bob = calm(ctx) ? 0 : Math.sin(t * Math.PI * 0.9) * 6;
     const leaving = left < 3 ? Math.max(0.78, 0.78 + 0.22 * (left / 3)) : 1;
     b.style.transform = `translate(${x}px,${y + bob}px) scale(${leaving.toFixed(3)})`;
-    if (!calm(ctx)) b.fzFace.style.transform = `rotate(${(b.fzSpin + (t / TURN_S) * 360).toFixed(2)}deg)`;
+    /* the llama stands up: it rocks a little instead of turning over */
+    if (!calm(ctx)) b.fzFace.style.transform = b.fzLlama ? `rotate(${(Math.sin(t * Math.PI * 0.9) * 8).toFixed(2)}deg)`
+      : `rotate(${(b.fzSpin + (t / TURN_S) * 360).toFixed(2)}deg)`;
   }
 
   let moteAt = 0;
