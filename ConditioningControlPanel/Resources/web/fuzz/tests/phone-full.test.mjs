@@ -77,8 +77,19 @@ test('on the phone the fake desktop has no icon column and the Voice Reactions o
   assert.match(side2, /else \{ orb\.style\.left = '10px'; orb\.style\.top = `\$\{c\.y - 18\}px`; \}/, 'the desktop keeps its place');
 });
 
-test('during an ending show the Tidy button leaves the row', () => {
-  assert.match(COCKPIT_CSS, /body\[data-tc-ending\] #ck-tidy \{ display: none; \}/);
+test('during an ending show and on the Llama wormhole card the Tidy button leaves the row', () => {
+  assert.ok(COCKPIT_CSS.includes('body[data-tc-ending] #ck-tidy, body:has(.expo-worm) #ck-tidy { display: none; }'));
+});
+
+test('a Museum exhibit asks only for art that ships; the rest keep their drawn card', async () => {
+  const { DOCUMENTARY_ART_FILES, hasDocumentaryArt, STORY_ART_SLOTS } = await import('../ui/documentary/model.js');
+  const { readdirSync } = await import('node:fs');
+  const files = readdirSync(new URL('../assets/documentary/art/', import.meta.url)).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -5)).sort();
+  assert.deepEqual([...DOCUMENTARY_ART_FILES].sort(), files, 'the list matches the folder');
+  assert.equal(hasDocumentaryArt('b-nametag-frame'), false);
+  assert.equal(hasDocumentaryArt('b-booth'), true);
+  for (const slot of STORY_ART_SLOTS) assert.ok(hasDocumentaryArt(slot), slot + ' ships');
+  assert.match(src('../ui/documentary/scene.js'), /if \(slot && hasDocumentaryArt\(slot\)\) \{/);
 });
 
 test('on the phone a floating pop keeps clear of the screen edges', async () => {

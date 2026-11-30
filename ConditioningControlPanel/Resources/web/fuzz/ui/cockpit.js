@@ -164,7 +164,7 @@ html[data-ck-open] #ps-more { visibility: hidden; }
 #ck-strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: calc(52px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px)); background: #120e28; border-top: 1px solid #4d4688; font-family: var(--font); }
 body[data-tc-ending] #ck-strip { visibility: hidden; pointer-events: none; }
-body[data-tc-ending] #ck-tidy { display: none; }   /* lane FULL (2026-11-30): nothing on the page to tidy during an ending show */
+body[data-tc-ending] #ck-tidy, body:has(.expo-worm) #ck-tidy { display: none; }   /* lane FULL (2026-11-30): nothing on the page to tidy during an ending show */
 /* lane FULL (2026-11-30): the Llama ending's Expo (and its ticket) sets no data-tc-ending, so the strip (z 64) stood over the
    Expo's touch stick and thumb button, and took their touches; it steps aside as the desktop's dock strip does (ENTRY_CSS) */
 body:has(.expo-root, .expo-ticket) :is(#ck-strip, #ck-ups, #ck-tidy) { visibility: hidden !important; pointer-events: none !important; }
