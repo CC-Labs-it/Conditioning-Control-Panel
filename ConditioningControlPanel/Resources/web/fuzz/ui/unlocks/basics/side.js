@@ -14,6 +14,8 @@ import { CONFIG } from '../../../data/config.js';
 import { autopilotShare, boxHoldMs, frenzyMult, goldGapMult, goldStay, prizeMult } from '../prestige/boosts.js';  // prestige hooks (Renewal Sky, boosts lane)
 import { sunriseStay } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
 import { PHONE_SHELL } from '../../perf.js';
+import { isGoldLlama, goldLlamaSvg } from '../../llama-drops.js';   // the golden llama (owner 2026-11-30)
+import { editionState } from '../../edition.js';
 import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
 
 /* Mystery Boxes on a phone (handoff-1129/tc-phone-cockpit): the boxes land in a small bed of their own, so the dock can
@@ -94,12 +96,13 @@ export default {
         ctx.say(themed(runThemes(ctx.state), 'golden', p.line, { sub: key }));   // themed line per prize; pay and odds untouched
       };
 
-      const launch = () => {
+      /* The golden llama (ui/llama-drops.js): decided as it sets off, from the run's seed and clock, never from ctx.rng. */
+      const launch = ({ llama = isGoldLlama(ctx.state, editionState()) } = {}) => {
         const { w, h } = ctx.bounds();
         gy = 90 + ctx.rng() * (h * 0.42); gt = 0; wait = 1;
         path = fx.route(w, h, gy);
         fx.glint(path);
-        g = fx.makeButton();
+        g = fx.makeButton({ llama: llama ? goldLlamaSvg() : null });
         g.style.opacity = '0';
         g.style.transform = `translate(${path.start.x}px,${path.start.y}px)`;
         const me = g;
@@ -115,12 +118,13 @@ export default {
           sfx(ctx, 'sfx/golden_pop.mp3', 0.7);
           ctx.emit('golden', { x, y });
           prize(x, y);
+          if (llama) ctx.emit('golden-llama', { x, y });   // main.js finds the llama (ui/llama-drops.js findLlama)
         });
       };
       /* Dev door (window.fuzz exists only where the debug door is on): launch now, or start a buff, to judge the feel. */
       const view = doc.defaultView;
       if (view?.fuzz) {
-        view.fuzz.gold = { launch: () => { if (!g) launch(); }, buff: (key, ms) => { if (key === 'frenzy') frenzyUntil = now + (ms || GOLD_FRENZY_MS); if (key === 'deep') deepUntil = now + (ms || GOLD_DEEP_MS); } };
+        view.fuzz.gold = { launch: (llama) => { if (!g) launch(llama === undefined ? undefined : { llama: !!llama }); }, buff: (key, ms) => { if (key === 'frenzy') frenzyUntil = now + (ms || GOLD_FRENZY_MS); if (key === 'deep') deepUntil = now + (ms || GOLD_DEEP_MS); } };
         ctx.cleanup(() => { if (view.fuzz) delete view.fuzz.gold; });
       }
       /* Ghost Run Replay (ui/unlocks/prestige/ghost.js, star ghost_10): a Golden Button the ghost caught comes round now, if none is up. */

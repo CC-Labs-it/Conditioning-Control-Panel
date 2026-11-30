@@ -31,6 +31,7 @@ import { sealedFor, showSeal } from './ui/seal.js';
 import { setEdition, expoArrived, editionState, renewalAllowed, sendNudge, isSmall, saveSlotOn } from './ui/edition.js';
 import { mountSaveCarry } from './ui/save-carry.js';   // the pause card's carry to and from the account (CONTRACT.md 6.3)
 import { mountLlamaPen, herdOf } from './ui/llama-pen.js';
+import { findLlama, mountShopLlama } from './ui/llama-drops.js';
 import { mountTransmission } from './ui/transmission.js';
 import { endingNudge } from './ui/nudges.js';
 import { mountLockedTile, doorOpener } from './ui/shop-locked.js';
@@ -427,9 +428,15 @@ function start(init) {
     mountSaveCarry({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, slot: saveSlotOn(ed), small: isSmall(ed), exportSave: () => serialize(run, life, extras), accept: acceptCarried, ed });
     if (isSmall(ed)) mountLockedTile({ doc: document, win: window, send: bridge.send, ed, links: doorLinks, gentle: doorGentle });   // small: the one locked tile, late, opening the door card
     /* small: the pause card's nudge line (ui/nudges.js mountPauseNudge) is no longer mounted (lane D, owner 2026-11-24). */
-    const penView = pen();   // the herd, top left, from the first second
-    /* The transmission (CONTRACT.md 6.5): at 4 llamas the card, then the pen sign; in small the nudge and the llama-8 card. */
-    mountTransmission({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, llamas: () => run.herd, clock: () => run.clock, extras, save: persist, pen: penView?.el });
+    pen();   // the herd, top left, from the first second
+    /* The transmission (CONTRACT.md 6.5): at 4 llamas the card, then the pen sign; in small the nudge and the llama-8 card.
+       The pen is read live: a llama found mid-run remounts it. */
+    mountTransmission({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, llamas: () => run.herd, clock: () => run.clock, extras, save: persist, pen: () => document.getElementById('llama-pen') });
+    /* Llamas found during a run (ui/llama-drops.js, owner 2026-11-30): the golden llama and the shop llama. Each finds one
+       more llama for the herd (life.llamas), saves, and the pen walks the newcomer in. */
+    const llamaFound = (herd) => { if (herd > 0) { persist(); pen(); } };
+    engine.subscribe('golden-llama', () => llamaFound(findLlama(life)));
+    mountShopLlama({ doc: document, life, onFind: llamaFound, gentle: ui.gentle });
     mountHomeTip({ doc: document, win: window, storage: fresh ? memoryStorage() : preferenceStorage });   // iPhone Safari, once
     engine.syncQuiet();
     ui.drawPhrase();
