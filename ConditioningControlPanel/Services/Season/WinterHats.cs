@@ -61,7 +61,8 @@ namespace ConditioningControlPanel.Services.Season
                     var hat = new SantaHat
                     {
                         // Her CRT box's top edge, right of the antenna (859 x 869 body canvas).
-                        AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, UnitOfWidth = 6.4 / 859, Tilt = .18,
+                        // She is pixel art, so she wears the pixel hat (same anchor: the brim's middle at 575,176).
+                        AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, UnitOfWidth = 6.4 / 859, Tilt = .18, Pixel = true,
                         HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
                     };
                     int at = body.Children.IndexOf(deskHat);
@@ -162,6 +163,90 @@ namespace ConditioningControlPanel.Services.Season
         private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
         private static Pen FrozenPen(Pen p) { p.Freeze(); return p; }
 
+        // ---- EMI's hat: pixel art on her own pixel grid (owner 2026-12-01: the smooth vector hat read as "a red
+        // beret stuck on top" of a chunky pixel sprite). One of her sprite pixels is 10.1 px of the 859 x 869 body
+        // canvas; the map below is in those cells, dark outline, three flat reds, white fur with a cool shade row,
+        // and the slight tilt is drawn into the map so every cell stays on her grid. The same map draws the hat in
+        // the holiday card mockup (C:/wt-winter/holiday-card/src/pxhat.py made both).
+        private bool _pixel;
+        /// <summary>Draw the pixel-art hat in the body's 859 x 869 coordinates (EMI) instead of the vector one.
+        /// <see cref="UnitOfWidth"/> and <see cref="Tilt"/> are not used then: size and tilt are in the map.</summary>
+        public bool Pixel
+        {
+            get => _pixel;
+            init { _pixel = value; if (value) RenderOptions.SetEdgeMode(this, EdgeMode.Aliased); }
+        }
+
+        private const double BodyW = 859, BodyH = 869, PixelCell = 10.1;
+        /// <summary>The map's top-left on the body canvas: the brim's middle (cell 13,17) on (575,176), moved by
+        /// less than half a cell onto her pixel grid.</summary>
+        private const double PixelLeft = 439.15, PixelTop = -3.48;
+        private static readonly string[] PixelMap =
+        {
+            "...............oo............",
+            "...........ooooLLooo.........",
+            "..........oLRLLLLLLLoo.......",
+            ".........oLLRRRRRLLLLLo......",
+            "........oLLLRRRRRRRRRRRo.....",
+            ".......oLLLRRRRRRRRRRRRRo....",
+            "......oLLLLRRRRRRRRRDRRRo....",
+            "......oLLLRRRRRRDDoooDDRRo...",
+            ".....oLLLRRRRRRRRDDoooDDRo...",
+            ".....oLLLRRRRRRRRDDoooDDDo...",
+            "....oLLLRRRRRRRRRDDDoooDDo...",
+            "....oLLLRRRRRRRRRRDDoooDWRo..",
+            "...oLLLLRRRRRRRRRRDDDooWWWo..",
+            "...oLLLRRRRRRRRRRRDDDoWWWWWo.",
+            ".ooWWLLWWRRRRRRRRRDDDDWWWWWWo",
+            "oWWWWWWWWWRWWRRWWRRDDDoWWWSSo",
+            "oWWWWWWWWWWWWWWWWRRWWDDWSWSo.",
+            ".oWWWWWWWWWWWWWWWWWWWWWWoSo..",
+            ".oWSSWWSSWWWWWWWWWWWWWWWWo...",
+            ".oSooSSooSWSSWWSSWWWWWWWSo...",
+            "..o..oo..oSooSSooWWSSWWSo....",
+            "..........o..oo.oSSooSSo.....",
+            ".................oo..oo......",
+        };
+        private static Brush PixelBrush(char c) => Frozen(new SolidColorBrush(c switch
+        {
+            'o' => Color.FromRgb(0x10, 0x13, 0x30),   // her own outline ink
+            'L' => Color.FromRgb(0xFF, 0x5F, 0x73),
+            'D' => Color.FromRgb(0xA1, 0x14, 0x2F),
+            'W' => Colors.White,
+            'S' => Color.FromRgb(0xC9, 0xD8, 0xF2),
+            _ => Color.FromRgb(0xD9, 0x2B, 0x45),      // 'R'
+        }));
+
+        /// <summary>The pixel hat in body canvas px, built once: one rectangle per run of equal cells in a row.</summary>
+        private static readonly Lazy<DrawingGroup> PixelHat = new(() =>
+        {
+            var brushes = new Dictionary<char, Brush>();
+            var g = new DrawingGroup();
+            using (var dc = g.Open())
+            {
+                for (int y = 0; y < PixelMap.Length; y++)
+                {
+                    string row = PixelMap[y];
+                    for (int x = 0; x < row.Length;)
+                    {
+                        char c = row[x];
+                        int x2 = x;
+                        while (x2 < row.Length && row[x2] == c) x2++;
+                        if (c != '.')
+                        {
+                            if (!brushes.TryGetValue(c, out var b)) brushes[c] = b = PixelBrush(c);
+                            // a hair of overlap, so no seam opens between cells at odd scales
+                            dc.DrawRectangle(b, null, new Rect(PixelLeft + x * PixelCell, PixelTop + y * PixelCell,
+                                (x2 - x) * PixelCell + .05, PixelCell + .05));
+                        }
+                        x = x2;
+                    }
+                }
+            }
+            g.Freeze();
+            return g;
+        });
+
         public SantaHat()
         {
             IsHitTestVisible = false;
@@ -201,6 +286,14 @@ namespace ConditioningControlPanel.Services.Season
         {
             double w = ActualWidth, h = ActualHeight;
             if (w <= 0 || h <= 0) return;
+            if (_pixel)
+            {
+                // the cached map is in body canvas px: one scale puts it on this element's box
+                dc.PushTransform(new ScaleTransform(w / BodyW, h / BodyH));
+                dc.DrawDrawing(PixelHat.Value);
+                dc.Pop();
+                return;
+            }
             double s = UnitOfWidth * w;
             dc.PushTransform(new TranslateTransform(AnchorX * w, AnchorY * h));
             dc.PushTransform(new RotateTransform(Tilt * 180 / Math.PI));
