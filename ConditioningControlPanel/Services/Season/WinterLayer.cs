@@ -48,6 +48,8 @@ namespace ConditioningControlPanel.Services.Season
         private readonly HashSet<string> _anchorNames;
         private readonly Dictionary<string, FrameworkElement> _anchors = new();
         private readonly SnowScene _scene;
+        /// <summary>Each edge's real top contour, rendered once per element size (SnowSilhouette).</summary>
+        private readonly Dictionary<FrameworkElement, (double W, double H, float[]? G)> _ground = new();
 
         private double _last, _lastWalk = -10, _panicUntil;
         private float _aCaps, _aLights, _aFrost, _aTwinkle;
@@ -175,6 +177,7 @@ namespace ConditioningControlPanel.Services.Season
                 _root.Children.Remove(_surface);
                 _surface = null;
                 _scene.ForgetEdges();
+                _ground.Clear();
                 _scene.Clear();
                 DisposeArt();
             }
@@ -288,8 +291,22 @@ namespace ConditioningControlPanel.Services.Season
             foreach (var l in _scene.Ledges) { if (l.Found) wasFound++; if (l.Found && l.Occluded) wasOcc++; }
             var prev = Trace.On ? _scene.Ledges.ConvertAll(l => (l, l.Found, l.Occluded)) : null;
             _scene.BeginWalk();
+            int budget = 8;   // silhouettes rendered per walk: a page full of new tiles fills in over a few walks
             foreach (var f in _found)
-                _scene.Saw(f.Element, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, f.Element, f.Bounds), now);
+            {
+                var fe = f.Element;
+                double aw = fe.ActualWidth, ah = fe.ActualHeight;
+                if (!_ground.TryGetValue(fe, out var gr) || Math.Abs(gr.W - aw) > 1.5 || Math.Abs(gr.H - ah) > 1.5)
+                {
+                    if (budget <= 0) continue;   // not yet measured: no snow until its real contour is known
+                    budget--;
+                    gr = (aw, ah, SnowSilhouette.Measure(fe));
+                    _ground[fe] = gr;
+                }
+                if (gr.G == null) continue;      // draws nothing solid: no snow
+                _scene.Saw(fe, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, fe, f.Bounds), now, gr.G, (float)ah);
+            }
+            if (_ground.Count > 400) _ground.Clear();
             _scene.EndWalk(now);
             if (prev != null)
             {

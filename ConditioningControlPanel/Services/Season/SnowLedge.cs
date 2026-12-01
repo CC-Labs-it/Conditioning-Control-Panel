@@ -94,7 +94,7 @@ namespace ConditioningControlPanel.Services.Season
                 float side = 0.75f + 0.25f * MathF.Sin(X0 * 0.0029f + 1.7f);
                 float top = 0;
                 for (int i = 0; i < n; i++) top = Math.Max(top, v[i]);
-                for (int i = 0; i < n; i++) H[i] = top <= 0 ? 0 : Math.Max(0, v[i]) / top * fill * side * MaxH;
+                for (int i = 0; i < n; i++) H[i] = top <= 0 ? 0 : Math.Max(0, v[i]) / top * fill * side * 0.85f * MaxH;
             }
             else if (n != N)
             {
@@ -188,6 +188,68 @@ namespace ConditioningControlPanel.Services.Season
             };
         }
 
+        // ---- ground: the element's real top contour (SnowSilhouette), as a share of its height per column ----
+        private float[]? _gn, _sup;
+        /// <summary>The silhouette array this ledge was last given (WinterLayer hands the same array until it re-measures).</summary>
+        public float[]? GroundSrc;
+
+        /// <summary>
+        /// Rest the snow on the element's real contour (local DIP per DIP column, NaN = nothing there). Where the
+        /// contour is steep the snow cannot stay (the sides of a round icon, a tile's rounded corner), so each column
+        /// also gets a capacity from its slope. The first time, the starting profile is shaped by that capacity.
+        /// </summary>
+        public void SetGround(float[] groundDip, float elemH)
+        {
+            bool first = _gn == null;
+            GroundSrc = groundDip;
+            int m = groundDip.Length;
+            var gn = new float[m]; var sup = new float[m];
+            float hh = Math.Max(1, elemH);
+            for (int i = 0; i < m; i++) gn[i] = float.IsNaN(groundDip[i]) ? float.NaN : groundDip[i] / hh;
+            for (int i = 0; i < m; i++)
+            {
+                float g = groundDip[i];
+                if (float.IsNaN(g)) { sup[i] = 0; continue; }
+                float a = i > 1 ? groundDip[i - 2] : float.NaN, b = i < m - 2 ? groundDip[i + 2] : float.NaN;
+                float slope = !float.IsNaN(a) && !float.IsNaN(b) ? MathF.Abs(b - a) / 4
+                            : !float.IsNaN(a) ? MathF.Abs(g - a) / 2 : !float.IsNaN(b) ? MathF.Abs(b - g) / 2 : 1;
+                sup[i] = Math.Clamp(1.15f - slope * 1.25f, 0, 1);
+            }
+            _gn = gn; _sup = sup;
+            for (int c = 0; c < N; c++)
+            {
+                float cap = Hold(c) * MaxH;
+                H[c] = first ? H[c] * Hold(c) : Math.Min(H[c], cap);
+            }
+            Version++; Urgent = true;
+        }
+
+        private float Sample(float[] a, int cell)
+        {
+            float frac = N > 1 ? cell / (N - 1f) : 0.5f;
+            float idx = frac * (a.Length - 1);
+            int i0 = Math.Clamp((int)idx, 0, a.Length - 1), i1 = Math.Min(a.Length - 1, i0 + 1);
+            float v0 = a[i0], v1 = a[i1], t = idx - i0;
+            if (float.IsNaN(v0)) return t > 0.5f ? v1 : float.NaN;
+            if (float.IsNaN(v1)) return t <= 0.5f ? v0 : float.NaN;
+            return v0 + (v1 - v0) * t;
+        }
+
+        /// <summary>Ground under a cell, DIP below the edge's top (0 = flat top), NaN where nothing is there.</summary>
+        public float G(int cell) => _gn == null ? 0 : Sample(_gn, cell) * Rh;
+
+        /// <summary>How much of the height ceiling a cell can hold (0 on steep or empty ground, 1 on flat).</summary>
+        public float Hold(int cell)
+        {
+            if (_sup == null) return 1;
+            if (float.IsNaN(G(cell))) return 0;
+            float v = Sample(_sup, cell);
+            return float.IsNaN(v) ? 0 : v;
+        }
+
+        /// <summary>The cap's surface over a cell (layer DIP), NaN where nothing is there.</summary>
+        public float TopAt(int cell) => Y + G(cell) - H[cell];
+
         private static int CellsFor(float width) => Math.Max(3, (int)Math.Ceiling(width / Cell) + 1);
 
         /// <summary>
@@ -213,7 +275,7 @@ namespace ConditioningControlPanel.Services.Season
         public float SurfaceY(float x)
         {
             int c = CellAt(x);
-            return c < 0 ? Y : Y - H[c];
+            return c < 0 ? Y : Y + G(c) - H[c];
         }
 
         /// <summary>Knock a share of the snow off; <paramref name="takes"/> gets the height removed per cell.</summary>
@@ -247,7 +309,7 @@ namespace ConditioningControlPanel.Services.Season
             for (int j = -2; j <= 2; j++)
             {
                 int i = c + j;
-                if (i >= 0 && i < N) { float room = 1f - H[i] / MaxH; if (room > 0) H[i] += amt * DepositW[j + 2] * room * (1.4f - room * 0.4f); }
+                if (i >= 0 && i < N) { float capH = MaxH * Hold(i); if (capH < 0.3f) continue; float room = 1f - H[i] / capH; if (room > 0) H[i] += amt * DepositW[j + 2] * room * (1.4f - room * 0.4f); }
             }
             _pending += amt;
             if (_pending > 0.4f) { _pending = 0; Version++; }
@@ -261,6 +323,7 @@ namespace ConditioningControlPanel.Services.Season
             float moved = 0;
             for (int i = 0; i < N - 1; i++)
             {
+                if (_sup != null && (Hold(i) <= 0 || Hold(i + 1) <= 0)) continue;   // never slump onto empty air
                 float d = h[i] - h[i + 1];
                 if (d > repose) { float m = (d - repose) * 0.25f; h[i] -= m; h[i + 1] += m; moved += m; }
                 else if (d < -repose) { float m = (-d - repose) * 0.25f; h[i] += m; h[i + 1] -= m; moved += m; }
