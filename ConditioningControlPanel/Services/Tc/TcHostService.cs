@@ -226,7 +226,7 @@ internal static partial class TcHostService
             var init = TcHostRules.InitFrame(Localization.LocalizationManager.Instance.CurrentLanguage,
                 s?.MotionLevel ?? Models.MotionLevel.Full, Safety.GentleVisuals.On, App.Mods?.ActiveModId, caps,
                 picturesOn: PicturesOnNow, sparkles: App.Sparkles != null && !string.IsNullOrEmpty(App.UnifiedUserId),
-                toys: true, toysConnected: ToysReady);
+                toys: true, toysConnected: ToysReady, offlineMode: SafeOfflineMode());
             _host?.Post(init);
         }
         catch (Exception ex) { App.Logger?.Warning("Tc: init post failed: {E}", ex.Message); }

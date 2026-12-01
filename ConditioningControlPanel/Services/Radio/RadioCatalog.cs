@@ -15,8 +15,10 @@ namespace ConditioningControlPanel.Services.Radio
     /// <summary>
     /// The radio's track list and playlists (owner 2026-12-01, handoff-1201/WINTER-BRIEF.md). Pure rules, no audio:
     /// wave-1 tracks come from the installed T&amp;C lo-fi list (<c>Resources/web/fuzz/assets/lofi/tracks.js</c>), everything
-    /// else from radio.json on the release tag "radio". A manifest row with the id of a shipped track never replaces
-    /// the shipped file (the installed copy is always there and costs nothing).
+    /// else from radio.json on the media host (<see cref="Content.MediaHost"/>, Cloudflare R2 since 7.4.3; it was the
+    /// GitHub release tag "radio"). A manifest row with the id of a shipped track never replaces the shipped file (the
+    /// installed copy is always there and costs nothing), so the T&amp;C 1.0 rows tracks.js lists without an installed mp3
+    /// play from their radio.json row and never twice.
     /// </summary>
     public static class RadioCatalog
     {
@@ -26,7 +28,8 @@ namespace ConditioningControlPanel.Services.Radio
         /// <summary>The lo-fi stations, in the order the list shows them.</summary>
         public static readonly IReadOnlyList<string> Stations = new[] { "bimbo", "sissy", "drone", "trance", "infection", "chastity", "goon", "censored" };
 
-        public const string ManifestUrl = "https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/download/radio/radio.json";
+        /// <summary>radio.json on the media host (the one mutable file there, served with a five-minute cache).</summary>
+        public const string ManifestUrl = Content.MediaHost.RadioManifest;
 
         /// <summary>The playlist that fits the active mod (Bambi Sleep -> bimbo, Sissy -> sissy, Drone -> drone, Locked -> chastity,
         /// Infection Control -> infection), else the Mix.</summary>
