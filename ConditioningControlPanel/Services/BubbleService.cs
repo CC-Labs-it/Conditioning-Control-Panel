@@ -1303,7 +1303,7 @@ public partial class BubbleService : IDisposable
             spec = null;
         // Super Froth took the bubbles' star from Inner Bloom (owner, 2026-11-15): no bloom is
         // started here any more. The bloom code is parked in BubbleService.InnerBloom.cs.
-        var skin = BubbleCore.BubbleSkinChoice.Current();
+        var skin = BubbleCore.BubbleSkinChoice.ForNewBubble(Season.WinterDress.SeasonSkin);   // worn skin, else the season's (winter: Baubles)
         var sprite = SpriteForNewBubble(skin);
         if (spec == null)
             return new Bubble(screen, sprite, _random, OnPop, OnMiss, OnDestroy, isClickable,
