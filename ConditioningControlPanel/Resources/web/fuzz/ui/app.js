@@ -16,7 +16,7 @@ import { openRunRecap } from './recap/recap.js';
 import { bindCursorShop } from './cursor-shop.js';
 import { createShop, shopDoor } from './shop.js';
 import { upCount } from './phone-ups.js';
-import { startShopGrid } from './phone-shop.js';
+import { startShopGrid, PEEK_KEY } from './phone-shop.js';
 import { bindAudioControls } from './audio-controls.js';
 import { iconFor, stopIconMotion } from './icons.js';
 import { openFork } from './fork.js';
@@ -697,7 +697,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       /* lane S (2026-12-01, call 2): on the phone cockpit the Shop button opens the shop's tiles in its sheet, with their
        * names (ui/phone-shop.js); the power-up strip under the counter (ui/phone-ups.js startUps) is not started, so the
        * band it held is the deck (ads, passive cards, two toy tags) */
-      if (cockpit) ui.ups = startShopGrid({ doc, win, door: () => shopDoor, host: () => shell?.upsHost, open: () => shell?.open === 'shop', count: (key) => upCount(BY_ID[key], engine.run), layout: () => cockpit?.layout, calm: reduced });
+      if (cockpit) ui.ups = startShopGrid({ doc, win, door: () => shopDoor, host: () => shell?.upsHost, open: () => shell?.open === 'shop', count: (key) => upCount(BY_ID[key], engine.run), layout: () => cockpit?.layout, calm: reduced,
+        /* feedback round 1, item 6: the peek's told keys, kept with the run beside the strip's order */
+        peekStore: { read: () => layouts.get(PEEK_KEY), write(v) { layouts.set(PEEK_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null } });
       /* EMI Takeover (owner 2026-11-09): HIVE MIND is the one row EMI may buy herself when the player waited too long
        * (ui/unlocks/themes-b/emi-swarm.js). Free for the player, no terms card; nothing else can be bought this way. */
       doc.addEventListener('fuzz:emi-buys-hive', () => {

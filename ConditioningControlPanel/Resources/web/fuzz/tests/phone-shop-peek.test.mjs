@@ -1,10 +1,10 @@
 // Feedback round 1, item 2 of the T&C phone beta (2026-12-01): on the phone cockpit, a shop tile that turns buyable rises
 // as a small copy from behind the Shop button, holds and slides back down; a tap opens that item's own card, never the
-// sheet. One at a time, never twice for the same stretch of being buyable, never while the sheet is open.
+// sheet. One at a time, never while the sheet is open, and (item 6) at most once a run per tile, reloads included.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PEEK, PEEK_CSS, peekPick, peekSpot } from '../ui/phone-shop.js';
+import { PEEK, PEEK_CSS, PEEK_KEY, peekPick, peekSaved, peekSpot } from '../ui/phone-shop.js';
 import { layoutFor } from '../ui/cockpit-rules.js';
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -19,20 +19,41 @@ test('the first read and a quiet read tell nothing, they only mark what they see
   assert.deepEqual([...b.told].sort(), ['a', 'b']);
 });
 
-test('a tile that turns buyable is told once, and again only after it stopped being buyable', () => {
-  let told = peekPick({ now: m([['a', false]]), quiet: true }).told;
-  let p = peekPick({ now: m([['a', true]]), told });
-  assert.equal(p.key, 'a');
+test('item 6: a tile is told at most once a run, however its buyable mark flickers', () => {
+  let p = peekPick({ now: m([['a', false]]), quiet: true });
   p = peekPick({ now: m([['a', true]]), told: p.told });
-  assert.equal(p.key, null, 'no repeat while it stays buyable');
+  assert.equal(p.key, 'a', 'on: told');
   p = peekPick({ now: m([['a', false]]), told: p.told });
   assert.equal(p.key, null);
   p = peekPick({ now: m([['a', true]]), told: p.told });
-  assert.equal(p.key, 'a', 'it went short and came back');
-  told = p.told;
-  p = peekPick({ now: m([]), told });
+  assert.equal(p.key, null, 'off and on again: not again');
+  p = peekPick({ now: m([]), told: p.told });
   p = peekPick({ now: m([['a', true]]), told: p.told });
-  assert.equal(p.key, 'a', 'it left the shop and came back');
+  assert.equal(p.key, null, 'left the shop and came back: not again');
+  assert.deepEqual([...p.told], ['a']);
+});
+
+test('item 6: the told keys ride with the run, so a reload tells none of them; another run starts empty', () => {
+  const seed = 1234;
+  let p = peekPick({ now: m([['a', false]]), quiet: true });
+  p = peekPick({ now: m([['a', true]]), told: p.told });
+  const saved = { seed, told: [...p.told] };   // what the grid writes under phoneLayouts PEEK_KEY
+  assert.equal(PEEK_KEY, 'cockpit:peek', 'beside cockpit:prefs and cockpit:strip, no new key family');
+  const back = new Set(peekSaved(saved, seed));
+  assert.equal(peekPick({ now: m([['a', true]]), told: back }).key, null, 'reload: no peek');
+  assert.deepEqual(peekSaved(saved, 99), [], 'a new run: nothing told yet');
+  assert.deepEqual(peekSaved(null, seed), []);
+  assert.deepEqual(peekSaved({ told: 'x' }, seed), []);
+  assert.deepEqual(peekSaved({ seed, told: ['b', 7, 'c'] }, seed), ['b', 'c']);
+});
+
+test('item 6: the grid reads and writes the store, holds one waiting key, and a bought tile never peeks', () => {
+  const shop = src('../ui/phone-shop.js');
+  assert.match(shop, /told = new Set\(peekSaved\(peekStore\?\.read\?\.\(\), seed\)\)/);
+  assert.match(shop, /if \(grew\) peekStore\?\.write\?\.\(\{ seed, told: \[\.\.\.told\] \}\);/);
+  assert.match(shop, /if \(peekWant && !byKey\.has\(peekWant\)\) peekWant = '';/, 'bought while waiting: dropped');
+  assert.match(shop, /&& now\.get\(peekWant\)\) \{ const k = peekWant; peekWant = '';/, 'shown only while buyable, then the slot empties');
+  assert.match(src('../ui/app.js'), /peekStore: \{ read: \(\) => layouts\.get\(PEEK_KEY\), write\(v\) \{ layouts\.set\(PEEK_KEY, v\); engine\?\.save\(\); \}, seed: \(\) => engine\?\.run\?\.seed \?\? null \}/);
 });
 
 test('several at once: the newest is told, the others count as told', () => {

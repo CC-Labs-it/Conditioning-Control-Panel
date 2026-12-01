@@ -62,11 +62,12 @@ export const PEEK_CSS = `${SHOP_GRID_CSS.replaceAll('#ck-shopgrid', '#ck-peek')}
 #ck-peek > .row { box-shadow: 0 6px 16px #0008; }
 `;
 /** Which tile the peek tells of now. now: Map key -> buyable, in the shop's order; told: the keys already told (or quietly
- *  seen) while buyable; quiet: a first read, the open sheet or a card, which mark what they see without telling it. A key
- *  that stops being buyable leaves told, so it can be told again when it comes back. Several at once: the newest (last)
- *  is told, the rest count as told. Pure; returns { key, told } with a new set. */
+ *  seen) this run; quiet: a first read, the open sheet or a card, which mark what they see without telling it. Item 6
+ *  (owner: "max 1 time per notif"): a key is told at most once a run, whatever its buyable mark does after (it flickers
+ *  as the counter rises and is spent). Several at once: the newest (last) is told, the rest count as told. Pure; returns
+ *  { key, told } with a new set. */
 export function peekPick({ now = new Map(), told = new Set(), quiet = false } = {}) {
-  const next = new Set([...told].filter((k) => now.get(k)));
+  const next = new Set(told);
   let key = null;
   for (const [k, b] of now) {
     if (!b || next.has(k)) continue;
@@ -74,6 +75,14 @@ export function peekPick({ now = new Map(), told = new Set(), quiet = false } = 
     if (!quiet) key = k;
   }
   return { key, told: next };
+}
+/** Item 6: the told keys kept with the run (ui/app.js, phoneLayouts 'cockpit:peek', { seed, told }), so a reload tells
+ *  none of them again; another run's list (its seed differs) is none. Pure; answers the keys. */
+export const PEEK_KEY = 'cockpit:peek';
+export function peekSaved(value, seed) {
+  if (!value || typeof value !== 'object' || !Array.isArray(value.told)) return [];
+  if (seed != null && value.seed != null && value.seed !== seed) return [];
+  return value.told.filter((k) => typeof k === 'string' && k.length < 200).slice(0, 600);
 }
 /** Where the peek stands: centred over the Shop button (shop), its foot on the strip's top, inside the width, never on the
  *  main button (main); squeezed down to minK to stay clear of it, else nowhere (null). Rects are { x, y, w, h }. Pure. */
@@ -93,7 +102,7 @@ export function peekSpot({ shop, main = null, strip, W }, { w = PEEK.w, h = PEEK
  *  (ui/shop.js shopDoor); open(): the sheet is open now; count(key): the owned count for a stacking tile. Reads the shop
  *  four times a second; the copies are rebuilt only on a change. layout(): the cockpit's layout (ui/cockpit.js), which
  *  turns the peek on; calm(): reduced motion (the peek fades instead of sliding). */
-export function startShopGrid({ doc, win = doc.defaultView, host, door, open = () => false, count = null, everyMs = 250, layout = null, calm = () => false }) {
+export function startShopGrid({ doc, win = doc.defaultView, host, door, open = () => false, count = null, everyMs = 250, layout = null, calm = () => false, peekStore = null }) {
   if (!doc.getElementById('ck-shopgrid-css')) { const st = doc.createElement('style'); st.id = 'ck-shopgrid-css'; st.textContent = SHOP_GRID_CSS; doc.head.appendChild(st); }
   const copies = new Map();   // key -> { el, stamp, src }
   let order = [];
@@ -174,15 +183,21 @@ export function startShopGrid({ doc, win = doc.defaultView, host, door, open = (
   /* ---- feedback round 1, item 2: the peek (PEEK above) ---- */
   let told = null, peekKey = '', peekWant = '', peekSlide = null, peekOut = false, peekTimer = 0, peekBox = null;
   const sellable = (el) => el.classList.contains('buyable') && !el.classList.contains('short') && !el.classList.contains('ghost') && el.id !== 'locked-tile';
+  let toldSeed, peekFirst = true;   // item 6: the run the told keys belong to; its first read is quiet
   function peekTick(byKey) {
     const now = new Map([...byKey].map(([k, el]) => [k, sellable(el)]));
-    const quiet = told === null || !!open() || doc.body.hasAttribute('data-card-open') || doc.body.hasAttribute('data-tc-ending');
-    const pick = peekPick({ now, told: told || new Set(), quiet });
-    told = pick.told;
-    if (pick.key) peekWant = pick.key;   // the newest waits for the one showing
-    if (peekWant && !now.get(peekWant)) peekWant = '';
-    if (peekKey && (open() || !now.get(peekKey))) peekHide();   // the sheet came up, or it was bought or went short
-    if (!peekKey && peekWant && !quiet) { const k = peekWant; peekWant = ''; peekShow(k, byKey.get(k)); }
+    /* item 6: the told keys come from the run's save on the first read and again when a new run starts */
+    const seed = peekStore?.seed?.() ?? null;
+    if (told === null || seed !== toldSeed) { toldSeed = seed; told = new Set(peekSaved(peekStore?.read?.(), seed)); peekWant = ''; peekFirst = true; }
+    const quiet = peekFirst || !!open() || doc.body.hasAttribute('data-card-open') || doc.body.hasAttribute('data-tc-ending');
+    const pick = peekPick({ now, told, quiet });
+    const grew = pick.told.size !== told.size;
+    told = pick.told; peekFirst = false;
+    if (grew) peekStore?.write?.({ seed, told: [...told] });
+    if (pick.key) peekWant = pick.key;   // the newest waits for the one showing (one slot: a key is picked once a run)
+    if (peekWant && !byKey.has(peekWant)) peekWant = '';   // bought, or out of the shop
+    if (peekKey && (open() || !byKey.has(peekKey))) peekHide();   // the sheet came up, or it was bought
+    if (!peekKey && peekWant && !quiet && now.get(peekWant)) { const k = peekWant; peekWant = ''; peekShow(k, byKey.get(k)); }
   }
   function peekShow(key, src) {
     const lay = layout?.(), b = doc.getElementById('ck-shop');
