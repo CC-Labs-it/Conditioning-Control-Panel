@@ -38,9 +38,10 @@ export function pinchScroll(start, m0, m, z) {
 export const SKY_FLOOR = Object.freeze({ small: 11, big: 21, end: 15 });
 /** On a phone, at its opening zoom and closer: a big star's icon art 2x (about 43 px), an ending's art at least 36 px. */
 export const SKY_FLOOR_PHONE = Object.freeze({ small: 22, big: 42, end: 34 });
-/** The phone sky opens this many times closer than the whole-sky fit, so the bigger stars stand apart; a pinch goes
- *  out to the fit (1x) and in to SKY_MAX_PHONE. */
-export const SKY_HOME_PHONE = 2;
+/** The phone sky opens this many times closer than the whole-sky fit, so the bigger stars stand apart (3x since the
+ *  2026-12-01 spacing round: at 2x the full-size icons had no room, ui/sky-layout.js); a pinch goes out to the fit (1x)
+ *  and in to SKY_MAX_PHONE. */
+export const SKY_HOME_PHONE = 3;
 export const SKY_MAX_PHONE = 4.5;
 /** Zoomed out under the opening zoom, the phone stars shrink back toward this share of SKY_FLOOR_PHONE at the fit, so
  *  the whole sky reads as a sky and not a pile. */
