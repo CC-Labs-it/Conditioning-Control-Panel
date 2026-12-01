@@ -94,7 +94,15 @@ namespace ConditioningControlPanel.Services.Season
                 float side = 0.75f + 0.25f * MathF.Sin(X0 * 0.0029f + 1.7f);
                 float top = 0;
                 for (int i = 0; i < n; i++) top = Math.Max(top, v[i]);
-                for (int i = 0; i < n; i++) H[i] = top <= 0 ? 0 : Math.Max(0, v[i]) / top * fill * side * 0.85f * MaxH;
+                TBase = new float[n];
+                for (int i = 0; i < n; i++) TBase[i] = top <= 0 ? 0 : Math.Max(0, v[i]) / top * fill * side * 0.85f * MaxH;
+                // coverage on arrival (owner 2026-12-01): about half the edges fully covered, a quarter half
+                // covered, a quarter bare or a light dusting; each then builds up toward its full cap at its own pace
+                double u = r.NextDouble();
+                float cov = u < 0.5 ? 1f : u < 0.75 ? Rnd(r, 0.42f, 0.58f) : Rnd(r, 0f, 0.12f);
+                BuildSecs = Rnd(r, 120f, 240f);
+                T = (float[])TBase.Clone();
+                for (int i = 0; i < n; i++) H[i] = TBase[i] * cov;
             }
             else if (n != N)
             {
@@ -107,6 +115,7 @@ namespace ConditioningControlPanel.Services.Season
                     h[i] = Math.Min(MaxH, old[a] * (1 - t) + old[b] * t);
                 }
                 H = h; N = n;
+                TBase = Resample(TBase, n); T = Resample(T, n);
             }
             // decor from the ledge's own seed: the same drips every time this edge is shaped
             var dr = new Random(_seed * 31 + 7);
@@ -218,10 +227,13 @@ namespace ConditioningControlPanel.Services.Season
             _gn = gn; _sup = sup;
             for (int c = 0; c < N; c++)
             {
-                float cap = Hold(c) * MaxH;
-                H[c] = first ? H[c] * Hold(c) : Math.Min(H[c], cap);
+                float hold = Hold(c);
+                T[c] = TBase[c] * hold;
+                H[c] = first && !Restored ? H[c] * hold : Math.Min(H[c], hold * MaxH);
             }
             Version++; Urgent = true;
+            // the provisional flat cap cross-fades into the one on the real contour (SnowScene.DrawCap)
+            SwapPending = true;
         }
 
         private float Sample(float[] a, int cell)
@@ -249,6 +261,74 @@ namespace ConditioningControlPanel.Services.Season
 
         /// <summary>The cap's surface over a cell (layer DIP), NaN where nothing is there.</summary>
         public float TopAt(int cell) => Y + G(cell) - H[cell];
+
+        // ---- coverage and build-up ----
+        /// <summary>The full cap this edge builds toward (shape at full coverage), before and after the ground's hold.</summary>
+        public float[] TBase = Array.Empty<float>(), T = Array.Empty<float>();
+        /// <summary>Seconds from bare to full while the page is on screen (2 to 4 minutes, per edge).</summary>
+        public float BuildSecs = 180;
+        /// <summary>Stable identity across a page being rebuilt (WinterLayer: the element's place in the tree).</summary>
+        public string? StableId;
+        public bool Restored;
+        /// <summary>Set when the ground arrived: the next cap picture cross-fades from the old one.</summary>
+        public bool SwapPending;
+        /// <summary>WinterLayer: the element was visible at the last frame (page-switch detection).</summary>
+        public bool SeenVisible;
+        /// <summary>Back after being away: show at full the first frame it is on screen again (no fade).</summary>
+        public bool SnapNext;
+        public SKImage? CapOld;
+        public double CapSwapAt = -10;
+        public float CapOldTop, CapOldH, CapOldLeft;
+        private float _grown;
+
+        private float[] Resample(float[] a, int n)
+        {
+            if (a.Length == n || a.Length == 0) return a.Length == 0 ? new float[n] : a;
+            var o = new float[n]; int on = a.Length;
+            for (int i = 0; i < n; i++)
+            {
+                float src = on <= 1 ? 0 : i * (on - 1f) / Math.Max(1, n - 1);
+                int x = Math.Min(on - 1, (int)src), y = Math.Min(on - 1, x + 1); float t = src - x;
+                o[i] = a[x] * (1 - t) + a[y] * t;
+            }
+            return o;
+        }
+
+        /// <summary>Build up toward the full cap while on screen: bare to full in <see cref="BuildSecs"/>.</summary>
+        public void Grow(float dt)
+        {
+            if (T.Length != N) return;
+            float k = dt / Math.Max(1, BuildSecs), added = 0;
+            for (int i = 0; i < N; i++)
+            {
+                if (H[i] >= T[i]) continue;
+                float add = Math.Min(T[i] - H[i], T[i] * k);
+                H[i] += add; added += add;
+            }
+            _grown += added;
+            if (_grown > 0.5f) { _grown = 0; Version++; }
+        }
+
+        /// <summary>How far along toward the full cap (0 bare, 1 full).</summary>
+        public float Coverage()
+        {
+            float h = 0, t = 0;
+            for (int i = 0; i < N && i < T.Length; i++) { h += Math.Min(H[i], T[i]); t += T[i]; }
+            return t <= 0 ? 1 : h / t;
+        }
+
+        public float[] Snapshot() => (float[])H.Clone();
+
+        /// <summary>Back on a page: take the snow it had when it was last seen.</summary>
+        public void Restore(float[] h)
+        {
+            if (h.Length != N) return;
+            Array.Copy(h, H, N);
+            Restored = true;
+            Version++; Urgent = true;
+        }
+
+        public void DisposeOld() { CapOld?.Dispose(); CapOld = null; }
 
         private static int CellsFor(float width) => Math.Max(3, (int)Math.Ceiling(width / Cell) + 1);
 
@@ -338,7 +418,7 @@ namespace ConditioningControlPanel.Services.Season
             return s / N;
         }
 
-        public void DisposeCap() { Cap?.Dispose(); Cap = null; CapVersion = -1; }
+        public void DisposeCap() { Cap?.Dispose(); Cap = null; CapVersion = -1; DisposeOld(); }
 
         internal static float Rnd(Random r, float a, float b) => a + (float)r.NextDouble() * (b - a);
     }
