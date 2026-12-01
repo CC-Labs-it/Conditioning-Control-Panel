@@ -268,7 +268,7 @@ export function createDomeEffects({ctx,camera,cue,play,register,bindMedia,setSou
           g.font=key.length>28?'72px Georgia':'100px Georgia';
           const lines=key.length>28?key.match(/[^.]+\.?/g).map(line=>line.trim()):[key];
           lines.forEach((line,i)=>g.fillText(line,576,382+(i-(lines.length-1)/2)*100,1000));
-          if(inkStep<24&&signMap?.image&&!signMap.isCompressedTexture){   // phone pack: GPU blocks, no canvas draws themg.globalAlpha=1-inkStep/24;g.drawImage(signMap.image,0,0,1152,768);g.globalAlpha=1;}
+          if(inkStep<24&&signMap?.image&&!signMap.isCompressedTexture){g.globalAlpha=1-inkStep/24;g.drawImage(signMap.image,0,0,1152,768);g.globalAlpha=1;}   // phone pack: GPU blocks, no canvas draws them
           art.dynamicTex.needsUpdate=true; sign.material.map=art.dynamicTex;
         } else sign.material.map=signMap;
         sign.material.needsUpdate=true;
