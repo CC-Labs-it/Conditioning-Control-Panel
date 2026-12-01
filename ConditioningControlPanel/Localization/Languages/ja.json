@@ -1,4 +1,8 @@
 {
+  "winter_gift_tip_open": "EMIからのプレゼント。中に{0}スパークル。",
+  "winter_gift_tip_done": "開封済み。次は明日届きます。",
+  "winter_gift_tip_last": "開封済み。これが最後でした。",
+  "winter_gift_failed": "開きませんでした。1分後にもう一度どうぞ。",
   "Sparkles_Slip_Paid": "支払済",
   "deeper_editor_tip_zoom_out": "縮小（Ctrlを押しながらスクロールでも可）",
   "deeper_editor_tip_zoom_in": "拡大（Ctrlを押しながらスクロールでも可）",

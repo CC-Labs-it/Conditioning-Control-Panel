@@ -1,4 +1,8 @@
 {
+  "winter_gift_tip_open": "Ein Geschenk von EMI. {0} Sparkles drin.",
+  "winter_gift_tip_done": "Geöffnet. Das nächste kommt morgen.",
+  "winter_gift_tip_last": "Geöffnet. Das war das letzte.",
+  "winter_gift_failed": "Es ging nicht auf. Versuch es in einer Minute noch mal.",
   "Sparkles_Slip_Paid": "Bezahlt",
   "deeper_editor_tip_zoom_out": "Verkleinern (oder Strg halten und scrollen).",
   "deeper_editor_tip_zoom_in": "Vergrößern (oder Strg halten und scrollen).",

@@ -1,4 +1,8 @@
 {
+  "winter_gift_tip_open": "Un regalo de EMI. Dentro hay {0} Brillos.",
+  "winter_gift_tip_done": "Abierto. El siguiente llega mañana.",
+  "winter_gift_tip_last": "Abierto. Era el último.",
+  "winter_gift_failed": "No se abrió. Prueba otra vez en un minuto.",
   "Sparkles_Slip_Paid": "Pagado",
   "deeper_editor_tip_zoom_out": "Alejar (o mantén Ctrl y gira la rueda).",
   "deeper_editor_tip_zoom_in": "Acercar (o mantén Ctrl y gira la rueda).",
