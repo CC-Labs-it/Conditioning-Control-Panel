@@ -705,11 +705,11 @@ Object.assign(DEMOS, {
 
   /* ---------- meta ---------- */
   m_mood: (k) => extrasLoop(k, 4400, (s) => {
-    const set = [['📺', 'Static', 'Strays faster, words rarer'], ['🌸', 'Pink Day', 'Colour is free'], ['🤫', 'Quiet Mind', 'No sound for a while'], ['🏎️', 'Rush', 'Cheap, but fewer choices'], ['🍀', 'Lucky', 'More golden buttons'], ['🪫', 'Broke', 'Ads pay double'], ['👀', 'Watched', 'EMI arrives early']];
+    const set = [['📺', 'Busy', 'Bouncers pay 25% more'], ['🌸', 'Pink Day', 'Looks half, Colour free'], ['🤫', 'Hushed', 'Rest pays 25% more'], ['🏎️', 'Rush', 'Everything 15% less'], ['🍀', 'Lucky', 'Golden twice as often'], ['🪫', 'Sponsored', 'Ads pay double'], ['👀', 'Watched', 'EMI early, with tips']];
     const end = 1 + Math.floor(Math.random() * 7);
     const card = extrasMoodDraw(k, set[0][0], set[0][1], set[0][2]);
     const row = set.map((m, i) => extrasTxt(k, 22 + i * 28, 96, 28, m[0], 'font:18px/1.3 "Segoe UI Emoji",sans-serif;opacity:.4;border-radius:5px;'));
-    extrasTxt(k, 0, 72, 240, 'One mood at random, each run', 'font-size:11px;color:#333;');
+    extrasTxt(k, 0, 72, 240, 'Pick one of two, or none', 'font-size:11px;color:#333;');
     let i = 0, n = 0;
     const show = () => { const m = set[i % 7]; card.set(m[0], m[1], m[2]); row.forEach((r, j) => { r.style.opacity = j === i % 7 ? '1' : '.4'; r.style.background = j === i % 7 ? '#ffdcee' : 'none'; }); };
     show();
