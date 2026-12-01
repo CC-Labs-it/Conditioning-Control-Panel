@@ -210,7 +210,26 @@ html[data-phone-cockpit] #phone-sheet[data-ck-tab=ups] :is(.ps-looks, .ps-foot) 
 /* the bottom sheet: it rests on the strip, as tall as what it holds, never taller than the room under the counter */
 html[data-phone-cockpit][data-phone-sheet=shop] #phone-sheet { top: auto; bottom: var(--ps-bottom, 60px); max-height: calc(100% - var(--ps-top, 140px) - var(--ps-bottom, 60px));
   border-bottom: 0; border-radius: 18px 18px 0 0; }
+/* feedback round 1 (2026-12-01): the press-catcher behind the open Shop sheet, and a closing sheet takes no presses */
+#ps-scrim { display: none; }
+html[data-phone-cockpit][data-phone-sheet=shop] #ps-scrim:not([hidden]) { display: block; position: absolute; inset: -200vh -100vw -100vh; z-index: -1; background: transparent;
+  touch-action: none; -webkit-tap-highlight-color: transparent; }
+html[data-phone-cockpit] #phone-sheet.ps-closing > :not(#ps-scrim), html[data-phone-cockpit] #phone-sheet.ps-closing > :not(#ps-scrim) * { pointer-events: none !important; }
 `;
+
+/* ---- feedback round 1 (2026-12-01, owner: "clicking out from the shop anywhere should slide it down (also we slide it up
+ * when we open it)"): on the phone cockpit the Shop sheet slides up from behind the strip when it opens and back down
+ * when it closes, by its X, by the Shop button, or by a press anywhere outside it (the scrim behind it takes that press,
+ * so nothing under it is pressed). The close plays the open motion backwards, so the two read as one motion, and a
+ * press on Shop mid-close turns it back from where it is. Reduced motion: a short fade instead. ---- */
+export const SHEET_SLIDE = Object.freeze({ ms: 280, calmMs: 160, easing: 'cubic-bezier(.22, .8, .3, 1)' });
+/** The sheet's motion: the open keyframes and timing, and for a close the same keyframes played in reverse. Pure. */
+export function sheetSlide({ calm = false, close = false } = {}) {
+  const keyframes = calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }];
+  return { keyframes, options: { duration: calm ? SHEET_SLIDE.calmMs : SHEET_SLIDE.ms, easing: SHEET_SLIDE.easing, fill: 'both', direction: close ? 'reverse' : 'normal' } };
+}
+/** A press closes the sheet only when it goes down outside the sheet's box (r: its client rect). Pure. */
+export const outsideSheet = ({ x, y }, r) => !r || !r.width || x < r.left || x > r.right || y < r.top || y > r.bottom;
 
 /** Builds the shell on the page. Returns the hooks ui/cockpit.js and ui/live-budget.js use.
  *  2026-11-29 cockpit: the owner turned the tabs and their drawers down ("to see something I gotta open a drawer - its
@@ -243,6 +262,7 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     const l = doc.createElement('div'); l.className = 'ps-list'; l.dataset.tab = t.id; l.hidden = true; sheet.appendChild(l); lists[t.id] = l;
   }
   ($('world') || doc.body).appendChild(sheet);
+  const scrim = doc.createElement('div'); scrim.id = 'ps-scrim'; scrim.hidden = true; scrim.setAttribute('aria-hidden', 'true'); sheet.prepend(scrim);   // feedback round 1
 
   /* ---- lane S: the Shop sheet's two tabs, and the host of the shop's tiles (ui/phone-shop.js fills it) ---- */
   function seatShopTabs() {
@@ -267,6 +287,7 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
   }
 
   let open = null;          // the tab whose sheet is open
+  let slide = null, slideDir = '', closing = false;   // feedback round 1: the cockpit Shop sheet's slide, and a close in flight
   const inSheet = new Set();   // dock slots open in the sheet (one at most)
   let dock = null;          // the dock's own hooks, handed over by ui/dock.js
   let geo = { W: win.innerWidth, H: win.innerHeight, top: 140, body: 190, reserve: 170 };
@@ -313,7 +334,9 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
   }
   function setOpen(tab) {
     const was = open;
+    if (slide && tab !== 'shop') { const a = slide; slide = null; closing = false; sheet.classList.remove('ps-closing'); a.cancel(); }   // feedback round 1
     open = tab;
+    scrim.hidden = !(tab === 'shop' && cockpit());
     if (tab === 'shop') footIn(); else footOut();
     if (was === 'sound' && tab !== 'sound' && mixer() && !mixer().hidden) mixerToggle()?.click();
     for (const id of Object.keys(buttons)) { buttons[id].setAttribute('aria-pressed', String(id === tab)); lists[id].hidden = id !== tab; }
@@ -332,7 +355,45 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     if (!b) return;
     setOpen(open === b.dataset.tab ? null : b.dataset.tab);
   });
-  x.addEventListener('click', () => setOpen(null));
+  x.addEventListener('click', () => (slides() ? slideTo('out') : setOpen(null)));
+
+  /* ---- feedback round 1 (2026-12-01): the cockpit's Shop sheet slides up and down (SHEET_SLIDE above) ---- */
+  const slides = () => open === 'shop' && !!cockpit();
+  const calm = () => !!win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  function slideEnd() {
+    const a = slide; slide = null;
+    if (closing) { closing = false; sheet.classList.remove('ps-closing'); setOpen(null); }
+    a?.cancel();   // the sheet back to its own place (a transform left on it would hold its fixed children)
+    if (!sheet.hidden) measure();   // read where it rests, not where it slid from
+  }
+  /** 'in' or 'out'. A slide in flight turns back from where it is; a close ends with the sheet shut. */
+  function slideTo(dir) {
+    closing = dir === 'out';
+    sheet.classList.toggle('ps-closing', closing);
+    if (slide) { if (slideDir !== dir) { slideDir = dir; slide.reverse(); } return; }
+    const { keyframes, options } = sheetSlide({ calm: calm(), close: closing });
+    let a = null;
+    try { a = sheet.animate?.(keyframes, options) || null; } catch { a = null; }
+    if (!a) { slideEnd(); return; }
+    slide = a; slideDir = dir;
+    a.onfinish = () => { if (slide === a) slideEnd(); };
+  }
+  /* a press that goes down and comes up on the scrim, outside the sheet's box, closes it; the scrim keeps every part of it */
+  let pressAt = null;
+  scrim.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    pressAt = !closing && outsideSheet({ x: e.clientX, y: e.clientY }, sheet.getBoundingClientRect()) ? e.pointerId : null;
+  });
+  scrim.addEventListener('pointerup', (e) => { e.stopPropagation(); if (pressAt !== null && e.pointerId === pressAt && slides() && !closing) slideTo('out'); pressAt = null; });
+  scrim.addEventListener('pointercancel', () => { pressAt = null; });
+  for (const t of ['click', 'mousedown', 'mouseup', 'contextmenu']) scrim.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
+  /* the cockpit's strip stands over the page: a press on its pills closes the sheet and goes no further (Shop toggles) */
+  doc.addEventListener('click', (e) => {
+    if (!slides() || closing) return;
+    const t = e.target;
+    if (!t?.closest?.('#ck-strip') || t.closest('#ck-shop')) return;
+    e.preventDefault(); e.stopPropagation(); slideTo('out');
+  }, true);
   /* A sheet stays open until its tab or its X closes it: the thumb keeps pressing the button under it. */
 
   /* ---- geometry: one read a second at most, and on resize ----
@@ -488,8 +549,11 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     get upsHost() { return shopTabs.host; },
     /** The cockpit's Shop button: the sheet with the shop's tiles (the Looks tab beside them). */
     toggleShop() {
-      if (open !== 'shop') shopTabs.pick(shopTabFor({ ups: shopTabs.read().ups > 0, looks: !shopTabs.btns.looks.hidden }));
-      setOpen(open === 'shop' ? null : 'shop');
+      // feedback round 1: on the cockpit it slides; a press mid-close turns it back up from where it is
+      if (open === 'shop') { if (closing) slideTo('in'); else if (slides()) slideTo('out'); else setOpen(null); return; }
+      shopTabs.pick(shopTabFor({ ups: shopTabs.read().ups > 0, looks: !shopTabs.btns.looks.hidden }));
+      setOpen('shop');
+      if (slides()) slideTo('in');
     },
     /** Options: the notice again, from the pause card's Options view. */
     mountNoticeRow({ cards, storage }) {
