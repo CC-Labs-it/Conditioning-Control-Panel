@@ -217,12 +217,20 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         /// <summary>Knock a share of the snow off; <paramref name="takes"/> gets the height removed per cell.</summary>
-        public float Knock(float frac, float[] takes)
+        public float Knock(float frac, float[] takes, float cx = float.NaN, float halfWidth = 0)
         {
             float total = 0;
+            bool local = !float.IsNaN(cx) && halfWidth > 0;
             for (int i = 0; i < N; i++)
             {
-                float take = H[i] * frac;
+                float m = 1;
+                if (local)
+                {
+                    // a section around the pointer: full inside 70 % of the half width, easing out to its edge
+                    float d = MathF.Abs(X0 + i * CellW - cx) / halfWidth;
+                    m = d <= 0.7f ? 1 : d >= 1 ? 0 : 1 - (d - 0.7f) / 0.3f;
+                }
+                float take = H[i] * frac * m;
                 if (i < takes.Length) takes[i] = take;
                 total += take;
                 H[i] -= take;

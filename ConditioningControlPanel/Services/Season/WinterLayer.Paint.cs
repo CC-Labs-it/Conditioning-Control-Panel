@@ -221,10 +221,10 @@ namespace ConditioningControlPanel.Services.Season
             }
 
             // far dust behind the decorations, the settled caps, the light strings, then everything in front
-            _scene.PaintBack(cv);
+            _scene.PaintBack(e.Surface, cv);
             _scene.PaintCaps(cv, _aCaps, _calm, Now);
             if (_aLights > 0) foreach (var st in _strings) DrawString(cv, st, _aLights, now);
-            _scene.PaintFront(cv, _aCaps);
+            _scene.PaintFront(e.Surface, cv, _aCaps);
             cv.Restore();
         }
 

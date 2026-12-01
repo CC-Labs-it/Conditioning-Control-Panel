@@ -150,7 +150,7 @@ namespace ConditioningControlPanel.Services.Season
 
         private void Build()
         {
-            _surface = new FxSurface { ResolutionScale = 0.6, IsHitTestVisible = false };
+            _surface = new FxSurface { ResolutionScale = 1.0, IsHitTestVisible = false };   // full resolution: fine flakes never shimmer through a stretch
             Grid.SetRowSpan(_surface, 99);
             Grid.SetColumnSpan(_surface, 99);
             Panel.SetZIndex(_surface, 9990);
@@ -294,12 +294,13 @@ namespace ConditioningControlPanel.Services.Season
 
         private static double Sig(Rect r) => r.IsEmpty ? 0 : r.Left + r.Top * 2 + r.Width * 3 + r.Height * 5;
 
-        private void Knock(SnowLedge l, float frac)
+        private void Knock(SnowLedge l, float frac, float cx)
         {
-            float total = _scene.Knock(l, frac, _calm, Now);
+            // a click knocks off a section about 90 DIP wide around the pointer; a second click nearby clears more
+            float total = _scene.Knock(l, frac, _calm, Now, cx, 45f);
             if (total > 12 && _w > 0)
             {
-                try { SeasonCues.RaiseSnowKnocked(Math.Min(1.0, total / 400.0), ((l.X0 + l.X1) / 2) / _w); } catch { }
+                try { SeasonCues.RaiseSnowKnocked(Math.Min(1.0, total / 400.0), cx / _w); } catch { }
             }
             _dirty = true;
             if (!_fast.IsEnabled && _surface != null) { _idle.Stop(); _fast.Start(); }
@@ -313,9 +314,7 @@ namespace ConditioningControlPanel.Services.Season
             var p = e.GetPosition(_surface);
             _mx = (float)p.X; _my = (float)p.Y; _mouseInside = true;
             bool wiped = _aFrost > 0.5f && WipeFrost(_mx, _my);
-            var l = _scene.LedgeAt(_mx, _my);
-            if (l != null && l != _hover) Knock(l, 0.25f);
-            _hover = l;
+            // hovering only ploughs under the pointer (SnowScene.Plow); nothing is knocked off the whole edge
             // over a cap the scene ploughs a furrow under the pointer: run at frame rate while it does
             if (_scene.CapNear(_mx, _my) != null) { _dirty = true; if (!_fast.IsEnabled) { _idle.Stop(); _fast.Start(); } }
             // a still layer (stood down) repaints on the next frame for the wipe, then drops back to idle
@@ -332,7 +331,7 @@ namespace ConditioningControlPanel.Services.Season
             if (_surface == null || _aCaps <= 0) return;
             var p = e.GetPosition(_surface);
             var l = _scene.LedgeAt((float)p.X, (float)p.Y);
-            if (l != null) Knock(l, 1f);
+            if (l != null) Knock(l, 1f, (float)p.X);
         }
     }
 }

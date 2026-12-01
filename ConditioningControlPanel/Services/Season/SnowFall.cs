@@ -292,7 +292,7 @@ namespace ConditioningControlPanel.Services.Season
             switch (band)
             {
                 case 0:
-                    f.Z = R(0f, 0.3f); f.Size = R(1f, 2f); f.Vy = R(13f, 26f); f.A = R(0.3f, 0.6f);
+                    f.Z = R(0f, 0.3f); f.Size = R(0.6f, 1.2f); f.Vy = R(13f, 26f); f.A = R(0.25f, 0.5f);
                     f.Amp = R(2f, 6f); f.Fq = R(0.6f, 1.6f); f.Sprite = (byte)SnowSprites.Flake;
                     break;
                 case 1:
@@ -300,10 +300,10 @@ namespace ConditioningControlPanel.Services.Season
                     // mostly clearly visible soft flakes, about one in seven a big clump
                     // fine powder: most flakes 1.6 to 3 DIP, a few larger, a rare clump
                     double u = _r.NextDouble();
-                    f.Z = R(0.38f, 0.75f); f.Size = u < 0.82 ? R(1.6f, 3f) : u < 0.98 ? R(3f, 4.6f) : R(6f, 8.5f); f.Vy = 30f + f.Size * 4f + R(-6f, 10f); f.A = R(0.75f, 1f);
+                    f.Z = R(0.38f, 0.75f); f.Size = u < 0.85 ? R(1f, 2.2f) : u < 0.99 ? R(2.2f, 3.4f) : R(5f, 7f); f.Vy = 30f + f.Size * 4f + R(-6f, 10f); f.A = R(0.75f, 1f);
                     f.Amp = R(7f, 22f); f.Fq = R(1.1f, 3.2f); f.Spin = R(-1.2f, 1.2f); f.Rot = R(0, 6.28f);
                     f.Land = f.Z < 0.47f;   // about a quarter: the rest pass in front of the edges, so the snow below a row of cards stays dense
-                    f.Sprite = f.Size < 4.6f ? (byte)SnowSprites.Flake
+                    f.Sprite = f.Size < 4.2f ? (byte)SnowSprites.Flake
                              : _r.NextDouble() < 0.3 ? (byte)(SnowSprites.Crystal0 + _r.Next(2))
                              : (byte)(SnowSprites.Clump0 + _r.Next(3));
                     break;
