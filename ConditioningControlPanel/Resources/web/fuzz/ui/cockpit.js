@@ -14,6 +14,9 @@
 
 import { spawnIn, spawnFrames } from './juice.js';
 import { untilt, viewSize } from './perf.js';
+import { BY_ID } from '../data/items.js';   // feedback round 1, item 5: a sound row's picture is its unlock's own
+import { iconFor } from './icons.js';
+import { soundOwners } from './dock-volume.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
@@ -94,6 +97,15 @@ html[data-phone-cockpit] #audio-toggle.ck-fold-dot::after { content: ''; positio
 #ck-fold .ck-fold-w { pointer-events: none; white-space: nowrap; }
 body[data-tc-ending] #ck-fold > :is([data-for=ck-tidy], [data-for=sticker-top], [data-for=guide-btn], [data-for=ctl-panel-btn]), body[data-expo~="worm"] #ck-fold > [data-for=ck-tidy] { display: none; }
 #game-controls[data-expo-compact] #ck-fold, body:is([data-expo~="root"], [data-expo~="ticket"]) #ck-fold { display: none; }   /* the Expo keeps its own short row (ui/expo/music-controls.js) */
+/* feedback round 1, item 5 (2026-12-01): every row of the dropdown wears a small picture left of its word */
+#ck-fold > button { flex-direction: row; justify-content: flex-start; gap: 6px; min-height: 44px; padding: 4px 10px; }
+#ck-fold .ck-fold-i { flex: none; width: 18px; height: 18px; font: 16px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", var(--font); }
+#ck-fold .ck-fold-i > :is(svg, img) { width: 18px; height: 18px; max-width: 18px; max-height: 18px; }
+.ck-mix-row { position: relative; }
+.ck-mix-row > label { padding-left: 24px; }
+.ck-mix-row > .ck-mix-i { position: absolute; left: 0; top: 8px; width: 18px; height: 1.25em; display: grid; place-items: center; pointer-events: none;
+  font: 16px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", var(--font); }
+.ck-mix-row > .ck-mix-i > :is(svg, img) { width: 18px; height: 18px; }
 /* lane T call 6: the strip's rearrange mode (a long press on a tile): the tiles wiggle, the held one lifts and follows the
    finger, a tap anywhere else ends it. Gentle visuals and reduced motion: no wiggle, a dashed edge says the same */
 @keyframes ck-wiggle { 0%, 100% { transform: rotate(-1.8deg); } 50% { transform: rotate(1.8deg); } }
@@ -339,6 +351,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
    * Each stand-in copies its button's picture, word, state and red dot, and presses the real button (which stays in the
    * row, hidden on the phone). The chevron wears a red dot while a folded button does. */
   let foldRow = null;
+  /* feedback round 1, item 5: Tidy is a word with no picture of its own; it takes a glyph in the HUD's emoji face */
+  const FOLD_GLYPH = { 'ck-tidy': '\u{1F9F9}' };
   const foldWord = (id, src) => (id === 'ck-tidy' ? src.textContent.trim() : id === 'dock-lock' ? src.getAttribute('aria-label') || '' : src.title || src.getAttribute('aria-label') || '');
   function syncFold() {
     const panel = $('audio-mixer'); if (!panel) return;
@@ -358,7 +372,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       const off = !src || src.hidden;
       if (p.hidden !== off) p.hidden = off;
       if (off) continue;
-      const art = src.firstElementChild ? src.innerHTML.replace(/\sid="[^"]*"/g, '') : '';
+      const art = src.firstElementChild ? src.innerHTML.replace(/\sid="[^"]*"/g, '') : (FOLD_GLYPH[id] || '');
       if (p.ckArt !== art) { p.ckArt = art; p.firstElementChild.innerHTML = art; }
       const word = foldWord(id, src);
       if (p.lastElementChild.textContent !== word) p.lastElementChild.textContent = word;
@@ -371,6 +385,29 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     }
     const tg = $('audio-toggle');
     if (tg && tg.classList.contains('ck-fold-dot') !== dot) tg.classList.toggle('ck-fold-dot', dot);
+    paintMixIcons(panel);
+  }
+  /* ---- feedback round 1, item 5 (2026-12-01, owner: "mini icons next to the drop down menu on the audio button on the
+   * HUD, so its understandable at a glance"): the volume row takes the mute button's own speaker, each sound row the
+   * picture of the unlock that plays it (the same art as its shop tile and strip pill), else a note glyph. The icon is
+   * a sibling of the row's label (the mixer rewrites the label's text on every paint). ---- */
+  const soundOwnerOf = (id) => { for (const [o, set] of soundOwners) if (set.has(id) && BY_ID[o]) return o; return BY_ID[id] ? id : ''; };
+  function mixIcon(row, key, fill) {
+    if (row.ckMixIcon === key) return;
+    row.ckMixIcon = key;
+    row.classList.add('ck-mix-row');
+    let i = row.querySelector(':scope > .ck-mix-i');
+    if (!i) { i = doc.createElement('span'); i.className = 'ck-mix-i'; i.setAttribute('aria-hidden', 'true'); row.insertBefore(i, row.firstChild); }
+    i.replaceChildren();
+    fill(i);
+  }
+  function paintMixIcons(panel) {
+    const master = panel.querySelector('.mix-master'), speaker = $('audio-mute')?.innerHTML || '';
+    if (master && speaker) mixIcon(master, speaker, (i) => { i.innerHTML = speaker; });
+    for (const row of panel.querySelectorAll('#audio-sources > .mix-row')) {
+      const owner = soundOwnerOf(row.dataset.audioSource || '');
+      mixIcon(row, owner || '-', (i) => { try { if (owner) { i.appendChild(iconFor(doc, BY_ID[owner])); return; } } catch { /* no art: the note */ } i.textContent = '\u{1F3B5}'; });
+    }
   }
   /** A stand-in pressed: the real button is pressed, and the dropdown closes unless it was the layout lock. */
   function pressFolded(id) {
