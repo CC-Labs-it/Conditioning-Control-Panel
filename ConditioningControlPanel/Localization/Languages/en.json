@@ -1,4 +1,8 @@
 {
+  "winter_gift_tip_open": "A present from EMI. {0} Sparkles inside.",
+  "winter_gift_tip_done": "Opened. The next one turns up tomorrow.",
+  "winter_gift_tip_last": "Opened. That was the last one.",
+  "winter_gift_failed": "It did not open. Try again in a minute.",
   "Sparkles_Slip_Paid": "Paid",
   "Sparkles_Slip_Place": "Place {0} of {1}",
   "Sparkles_Slip_Gold": "Gold",

@@ -1,4 +1,8 @@
 {
+  "winter_gift_tip_open": "EMI 送的礼物。里面有 {0} 闪耀点数。",
+  "winter_gift_tip_done": "已打开。下一个明天到。",
+  "winter_gift_tip_last": "已打开。这是最后一个。",
+  "winter_gift_failed": "没打开。一分钟后再试。",
   "Sparkles_Slip_Paid": "已支付",
   "Sparkles_Slip_Place": "第 {0} 名，共 {1} 名",
   "Sparkles_Slip_Gold": "金牌",
