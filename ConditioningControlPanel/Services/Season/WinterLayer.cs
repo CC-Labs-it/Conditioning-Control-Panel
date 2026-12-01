@@ -222,7 +222,13 @@ namespace ConditioningControlPanel.Services.Season
             _scene.Step(now, dt, _w, _h, _falling, _calm, _aCaps, _mouseInside, _mx, _my);
 
             bool animating = _falling || _scene.Busy || fading || _aTwinkle > 0;
-            if (animating || moved || _dirty) { _dirty = false; surface.Redraw(); }
+            if (animating || moved || _dirty)
+            {
+                _dirty = false;
+                long t0 = Stopwatch.GetTimestamp();
+                surface.Redraw();
+                if (Trace.On) Trace.Frame(now, (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency, surface.BackingSize, _scene.Particles);
+            }
 
             // nothing left on screen and the season is off: drop the layer entirely
             if (!active && !_scene.Busy && _aCaps <= 0 && _aLights <= 0 && _aFrost <= 0)
@@ -235,6 +241,30 @@ namespace ConditioningControlPanel.Services.Season
 
             if (animating && !_fast.IsEnabled) { _idle.Stop(); _fast.Start(); }
             else if (!animating && !_idle.IsEnabled) { _fast.Stop(); _idle.Start(); }
+        }
+
+        /// <summary>DEBUG-only trace for desk checks (env CCP_SNOW_TRACE = a file): edge flaps per walk and the
+        /// UI-thread cost of each redraw (clear, paint, dirty rect). Release builds never write it.</summary>
+        private static class Trace
+        {
+#if DEBUG
+            private static readonly string? Path = Environment.GetEnvironmentVariable("CCP_SNOW_TRACE");
+#else
+            private static readonly string? Path = null;
+#endif
+            public static bool On => !string.IsNullOrEmpty(Path);
+            private static double _since = -1, _sum, _max; private static int _n;
+            public static void Line(string s) { try { System.IO.File.AppendAllText(Path!, s + Environment.NewLine); } catch { } }
+            public static void Frame(double now, double ms, (int W, int H) size, int particles)
+            {
+                if (_since < 0) _since = now;
+                _sum += ms; _max = Math.Max(_max, ms); _n++;
+                if (now - _since >= 2)
+                {
+                    Line($"{now:F2} redraw frames={_n} avg={_sum / _n:F2}ms max={_max:F2}ms bitmap={size.W}x{size.H} particles={particles}");
+                    _since = now; _sum = _max = 0; _n = 0;
+                }
+            }
         }
 
         private DispatcherTimer? _panicTimer;
@@ -254,10 +284,23 @@ namespace ConditioningControlPanel.Services.Season
             if (_surface == null) return;
             _anchors.Clear();
             SnowEdges.Find(_root, _surface, _found, _anchorNames, _anchors);
+            int wasFound = 0, wasOcc = 0;
+            foreach (var l in _scene.Ledges) { if (l.Found) wasFound++; if (l.Found && l.Occluded) wasOcc++; }
+            var prev = Trace.On ? _scene.Ledges.ConvertAll(l => (l, l.Found, l.Occluded)) : null;
             _scene.BeginWalk();
             foreach (var f in _found)
                 _scene.Saw(f.Element, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, f.Element, f.Bounds), now);
             _scene.EndWalk(now);
+            if (prev != null)
+            {
+                int lost = 0, back = 0, occOn = 0, occOff = 0, isNew = _scene.Ledges.Count - prev.Count;
+                foreach (var (l, f0, o0) in prev)
+                {
+                    if (f0 && !l.Found) lost++; else if (!f0 && l.Found) back++;
+                    if (f0 && l.Found && !o0 && l.Occluded) occOn++; else if (f0 && l.Found && o0 && !l.Occluded) occOff++;
+                }
+                Trace.Line($"{now:F2} walk edges={_found.Count} new={isNew} lost={lost} back={back} covered+={occOn} covered-={occOff}");
+            }
             if (_hover != null && !_scene.Ledges.Contains(_hover)) _hover = null;
         }
 
