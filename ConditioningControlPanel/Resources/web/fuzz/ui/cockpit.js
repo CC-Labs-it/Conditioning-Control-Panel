@@ -82,6 +82,11 @@ const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M1
 export const FOLD_IDS = Object.freeze(['ck-tidy', 'dock-lock', 'sticker-top', 'guide-btn', 'ctl-panel-btn']);
 /** The fixed X of whatever toy is open: its size and its gap to the screen's right edge, in px. */
 export const XFIX = Object.freeze({ size: 34, right: 8, wait: 320 });   // wait: ms after a toy opens before its X shows (the open tween is 260)
+/** The bottom strip's sideways scroll (#ck-pills): one row that the finger drags sideways with the platform's own momentum,
+ *  no scrollbar, the edges fading out. Every row that scrolls like the strip takes these same rules (the dropdown's top row,
+ *  #ck-fold, feedback round 2). */
+export const STRIP_SCROLL = 'overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x; -webkit-overflow-scrolling: touch; '
+  + '-webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent);';
 const LANE_T_CSS = `
 /* lane T call 1: a one-finger drag down never reloads the page (Chrome's pull to refresh, Safari 16 and later honour it too) */
 html[data-phone-cockpit], html[data-phone-cockpit] body { overscroll-behavior: none; }
@@ -107,6 +112,14 @@ body[data-tc-ending] #ck-fold > :is([data-for=ck-tidy], [data-for=sticker-top], 
 #ck-fold > button { flex-direction: row; justify-content: flex-start; gap: 6px; min-height: 44px; padding: 4px 10px; }
 #ck-fold .ck-fold-i { flex: none; width: 18px; height: 18px; font: 16px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", var(--font); }
 #ck-fold .ck-fold-i > :is(svg, img) { width: 18px; height: 18px; max-width: 18px; max-height: 18px; }
+/* feedback round 2 (2026-12-01, owner: "The top row of the drop down menu ... should work like the bottom row with the tags,
+   same behaviour with the scrolling"): on a phone the five buttons were squeezed onto the panel's width and their words cut
+   ("Lock lay", "Sticker E"); they now stand in ONE row at their full width and the row scrolls sideways as the strip does
+   (STRIP_SCROLL, the strip's own rules, with its padding). One difference: the row sits in the mixer, which scrolls up and
+   down, so a vertical drag that starts on the row still scrolls the mixer (pan-y kept beside pan-x). */
+#ck-fold { flex-wrap: nowrap; padding: 0 12px 8px 8px; ${STRIP_SCROLL} touch-action: pan-x pan-y; }
+#ck-fold::-webkit-scrollbar { display: none; }
+#ck-fold > button { flex: none; }
 .ck-mix-row { position: relative; }
 .ck-mix-row > label { padding-left: 24px; }
 .ck-mix-row > .ck-mix-i { position: absolute; left: 0; top: 8px; width: 18px; height: 1.25em; display: grid; place-items: center; pointer-events: none;
@@ -264,8 +277,7 @@ html[data-phone-cockpit] #home-tip { bottom: calc(60px + env(safe-area-inset-bot
 /* round six: the pile's paper peek drew a grey and a purple bar under the centre picture, read as a broken level bar; on the cockpit the count on the card says it alone */
 html[data-phone-cockpit] #ps-pile .pk { display: none !important; }
 html[data-phone-cockpit][data-phone-sheet] #home-tip, html[data-phone-cockpit] body[data-card-open] #home-tip { visibility: hidden; }   /* data-card-open: ui/cards.js, while a card is in #cards */
-#ck-pills { flex: 1; min-width: 0; display: flex; gap: 6px; height: 52px; align-items: center; padding: 0 12px 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
-  touch-action: pan-x; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 86%, transparent); }
+#ck-pills { flex: 1; min-width: 0; display: flex; gap: 6px; height: 52px; align-items: center; padding: 0 12px 0 8px; ${STRIP_SCROLL} }
 #ck-pills::-webkit-scrollbar { display: none; }
 #ck-pills .dk-chip { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; max-width: none; min-width: 0; padding: 0 11px 0 4px; border-radius: 20px; background: #e6e0ff; border: 2px solid #a58bff;
   color: #15123a; font: 600 13px/1 var(--font); white-space: nowrap; touch-action: pan-x; overflow: visible; }
