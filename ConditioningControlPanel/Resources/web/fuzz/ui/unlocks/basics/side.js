@@ -16,6 +16,7 @@ import { sunriseStay } from '../../../sim/prestige-endings.js';  // prestige hoo
 import { PHONE_SHELL } from '../../perf.js';
 import { isGoldLlama, goldLlamaSvg } from '../../llama-drops.js';   // the golden llama (owner 2026-11-30)
 import { editionState } from '../../edition.js';
+import { goldenGap } from '../../../sim/moods.js';   // the Lucky mood (owner 2026-12-01)
 import { autoGate } from '../../auto-gate.js';   // feedback round 2, item D
 import { boxLanding, toyPace, toyWaitMs, popupPace } from '../../cockpit-rules.js';   // phone cockpit (round sixteen); item 7 of feedback round 1; round 2, item C
 
@@ -59,7 +60,7 @@ export default {
       doc.addEventListener('keydown', present, true);
       ctx.cleanup(() => { doc.removeEventListener('pointerdown', present, true); doc.removeEventListener('keydown', present, true); });
       const here = () => now - lastPress < CONFIG.GOLD_PRESENT_S * 1000;
-      const gap = () => (CONFIG.GOLD_MIN_S + ctx.rng() * (CONFIG.GOLD_MAX_S - CONFIG.GOLD_MIN_S)) * 1000 * goldGapMult(ctx.prestige);  // prestige hook: Golden Habit (active_4)
+      const gap = () => (CONFIG.GOLD_MIN_S + ctx.rng() * (CONFIG.GOLD_MAX_S - CONFIG.GOLD_MIN_S)) * 1000 * goldGapMult(ctx.prestige) * goldenGap(ctx.state);   // Lucky mood: twice as often  // prestige hook: Golden Habit (active_4)
       ctx.mod({ timed: true, click: (v, s, t) => (t < frenzyUntil ? v * GOLD_FRENZY : v) });
       ctx.mod({ timed: true, fps: (v, s, t) => (t < deepUntil ? v * GOLD_DEEP : v) });
       ctx.mod({ price: (v, s, t, item) => (free && item.kind === 'item' ? 0 : v) });

@@ -716,7 +716,7 @@ Object.assign(DEMOS, {
     s.rep(380, () => { if (n++ < 6 + end) { i++; show(); } });
   }),
   m_static: (k) => {
-    extrasMoodDraw(k, '📺', 'Static', 'Strays bounce twice as fast. Words twice as rare.');
+    extrasMoodDraw(k, '📺', 'Busy', 'Bouncing buttons pay 25% more, and move a little faster.');
     const area = k.add(0, 68, 'width:240px;height:82px;');
     [[20, 10, 170, 110], [150, 50, -140, 130]].forEach((p) => {
       const b = k.btn({ w: 26, h: 12, label: '' });
@@ -726,33 +726,31 @@ Object.assign(DEMOS, {
   },
   m_pink: (k) => extrasLoop(k, 4400, (s) => {
     k.page('grey');
-    extrasMoodDraw(k, '🌸', 'Pink Day', 'Colour is free. Looks half price. All else +10%.');
-    const t = extrasShop(k, 30, 68, 180, [['🎨', 'Colour', '<s style="color:#888">100</s> Free'], ['💅', 'A Look', '<s style="color:#888">400</s> 200'], ['🌀', 'Anything else', '<s style="color:#888">500</s> 550']], 4);
+    extrasMoodDraw(k, '🌸', 'Pink Day', 'Looks cost half and Colour is free.');
+    const t = extrasShop(k, 30, 68, 180, [['🎨', 'Colour', '<s style="color:#888">100</s> Free'], ['💅', 'A Look', '<s style="color:#888">400</s> 200']], 4);
     const f = k.finger(120, 145);
     s.at(900, () => f.tapEl(t[0], () => { k.page('pink'); t[0].style.background = '#ffb3da'; }));
   }),
   m_quiet: (k) => extrasLoop(k, 5000, (s) => {
-    extrasMoodDraw(k, '🤫', 'Quiet Mind', 'No sound until Headphones or Rain. Rest pays +25%.');
-    const spk = k.add(40, 88, 'font:36px/1 "Segoe UI Emoji",sans-serif;', '🔇');
-    const t = extrasShop(k, 112, 92, 104, [['🎧', 'Headphones', '']]);
+    extrasMoodDraw(k, '🤫', 'Hushed', 'Rest pays 25% more, and the music sits a little softer.');
+    const spk = k.add(40, 88, 'font:36px/1 "Segoe UI Emoji",sans-serif;', '🔉');
+    const t = extrasShop(k, 112, 92, 104, [['😴', 'Rest', '']]);
     const f = k.finger(200, 138);
     s.at(1500, () => f.tapEl(t[0], () => {
-      spk.textContent = '🔊';
       t[0].style.background = '#ffdcee';
       k.sound(58, 106, '#7b5cff');
       extrasTxt(k, 112, 120, 104, 'Rest +25%', 'font-size:12px;color:#a3232b;');
     }));
   }),
   m_rush: (k) => extrasLoop(k, 3600, () => {
-    extrasMoodDraw(k, '🏎️', 'Rush', 'Everything 25% cheaper. The shop shows 3 tiles.');
-    const tile = (i, on) => k.add(10 + i * 56, 72, 'width:50px;height:50px;box-sizing:border-box;border-radius:4px;display:grid;place-items:center;text-align:center;font:600 10px/1.2 ' + extrasFont + ';color:#111;' + (on ? 'background:#fffdf5;border:1.5px solid #333;' : 'border:1.5px dashed #999;'), on ? ['🌀', '🎨', '🔔'][i] + '<br><s style="color:#888">100</s> 75' : '');
-    [0, 1, 2].forEach((i) => tile(i, true));
-    tile(3, false);
+    extrasMoodDraw(k, '🏎️', 'Rush', 'Everything costs 15% less.');
+    const tile = (i, on) => k.add(10 + i * 56, 72, 'width:50px;height:50px;box-sizing:border-box;border-radius:4px;display:grid;place-items:center;text-align:center;font:600 10px/1.2 ' + extrasFont + ';color:#111;' + (on ? 'background:#fffdf5;border:1.5px solid #333;' : 'border:1.5px dashed #999;'), on ? ['🌀', '🎨', '🔔', '🎧'][i] + '<br><s style="color:#888">100</s> 85' : '');
+    [0, 1, 2, 3].forEach((i) => tile(i, true));
     const car = k.add(-34, 126, 'font:20px/1 "Segoe UI Emoji",sans-serif;transform:scaleX(-1);', '🏎️');
     k.anim(car, [{ left: '-34px' }, { left: '250px' }], 2600, { easing: 'linear' });
   }),
   m_lucky: (k) => extrasLoop(k, 3800, (s) => {
-    extrasMoodDraw(k, '🍀', 'Lucky', 'Golden Button twice as often. Big hits half as often.');
+    extrasMoodDraw(k, '🍀', 'Lucky', 'The Golden Button comes twice as often.');
     k.btn({ x: 92, y: 68, w: 56, h: 24 });
     const f = k.finger(120, 145);
     [[30, 100, 150], [156, 108, 1900]].forEach((p) => s.at(p[2], () => {
@@ -762,17 +760,16 @@ Object.assign(DEMOS, {
     }));
   }),
   m_broke: (k) => extrasLoop(k, 3800, (s) => {
-    extrasMoodDraw(k, '🪫', 'Broke', 'Ads pay double. Everything else pays 10% less.');
+    extrasMoodDraw(k, '🪫', 'Sponsored', 'Ad cards pay double.');
     const a = k.ad(12, 84, 100, 28, 'Buy now', false);
     const b = k.btn({ x: 142, y: 84, w: 70, h: 28 });
     extrasTxt(k, 12, 118, 100, 'x2', 'font:800 16px ' + extrasFont + ';color:#1f9d55;');
-    extrasTxt(k, 132, 118, 90, '-10%', 'font:800 16px ' + extrasFont + ';color:#a3232b;');
     const f = k.finger(120, 145);
     s.at(300, () => f.tapEl(a, () => k.float(62, 78, '+40', 'color:#1f9d55;font-size:14px;')));
-    s.at(1700, () => f.tapEl(b, () => { k.press(b); k.float(177, 78, '+0.9', 'color:#a3232b;font-size:14px;'); }));
+    s.at(1700, () => f.tapEl(b, () => { k.press(b); k.float(177, 78, '+1', 'color:#a3232b;font-size:14px;'); }));
   }),
   m_watch: (k) => extrasLoop(k, 5200, (s) => {
-    extrasMoodDraw(k, '👀', 'Watched', 'EMI shows up at 1,000 ' + CUR + ' and talks about everything.');
+    extrasMoodDraw(k, '👀', 'Watched', 'EMI shows up early, and every comment tips you a little ' + CUR + '.');
     const c = k.counter({ v: 240, y: 76 });
     const b = k.btn({ x: 40, y: 106, w: 56, h: 26 });
     const f = k.finger(68, 136);

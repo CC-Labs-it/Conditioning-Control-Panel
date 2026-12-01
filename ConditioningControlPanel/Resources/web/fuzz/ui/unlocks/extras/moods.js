@@ -5,8 +5,7 @@
 import { MOODS, MOOD_CARD } from '../../../data/content/combos.js';
 import { EMI_BUY_ANY, EMI_EARLY } from '../../../data/content/emi.js';
 import { BY_ID } from '../../../data/items.js';
-import { moodOf } from '../../../sim/moods.js';
-import { MOOD_COPY as C } from './copy.js';
+import { moodOf, watchTip } from '../../../sim/moods.js';
 import { getEmi } from './emi.js';
 import { arrive, buyLine } from './emi-unlocks.js';
 import { FONT, h, picker } from './kit.js';
@@ -68,9 +67,8 @@ const mood = (fn) => ({
 });
 
 export const MOOD_UNLOCKS = {
-  /* Busy: a faint band of static rolls down the page now and then. The bouncers are in the sim. */
+  /* Busy: a faint band of static rolls down the page now and then. The bouncers are in the sim (1.25x, pays 25% more). */
   m_static: mood((ctx) => {
-    ctx.sayRate(0.5);
     if (ctx.gentle) return;
     const band = ctx.el('div', 'position:absolute;left:0;right:0;top:0;height:60px;opacity:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.09) 0 1px,transparent 1px 3px);', null, 'wash');
     const roll = () => { if (ctx.gentle) return; ctx.anim(band, [{ transform: 'translateY(-60px)', opacity: 0.6 }, { transform: `translateY(${ctx.bounds().h}px)`, opacity: 0.6 }], { duration: 3600, easing: 'linear' }); };
@@ -91,17 +89,8 @@ export const MOOD_UNLOCKS = {
     }
   }),
 
-  /* Quiet: silent until Headphones or Rain, and the chip tells you so. */
-  m_quiet: mood((ctx, b) => {
-    const until = moodOf(ctx.state)?.silentUntil || [];
-    const name = contentOf('m_quiet').name;
-    const heard = () => until.some((id) => ctx.has(id));
-    const paint = () => { b.textContent = `${heard() ? '🔊' : '🔇'} ${name}`; };
-    paint();
-    let was = heard();
-    ctx.on('buy', () => { const now = heard(); paint(); if (now && !was) ctx.toast(C.soundOn); was = now; });
-    if (!was) ctx.after(1500, () => ctx.toast(C.soundOff));
-  }),
+  /* Hushed: Rest pays more and the music sits a little softer (ui/engine.js syncQuiet). Sound is never held back. */
+  m_quiet: mood(),
 
   /* Rush: a car goes past, for no reason. */
   m_rush: mood((ctx) => {
@@ -121,7 +110,7 @@ export const MOOD_UNLOCKS = {
     });
   }),
 
-  /* Broke: every ad press says what it was worth to you. */
+  /* Sponsored: every ad press says what it was worth to you. */
   m_broke: mood((ctx) => {
     ctx.on('ad', () => {
       const r = ctx.parts.counter?.getBoundingClientRect();
@@ -134,14 +123,21 @@ export const MOOD_UNLOCKS = {
     const at = moodOf(ctx.state)?.emiAt ?? 1000;
     const early = picker(ctx, EMI_EARLY);
     const any = picker(ctx, EMI_BUY_ANY);
-    let e = null;
+    let e = null, lastTip = ctx.state.clock;
+    /* Every comment tips a little Fuzz: about 5 s of income, never more than 5% of income over time (sim/moods.js). */
+    const comment = (text, ms) => {
+      e.say(text, ms);
+      const t = ctx.state.clock, gain = watchTip(ctx.rates().fps, (t - lastTip) / 1000);
+      lastTip = t;
+      if (gain > 0) ctx.pay(gain, 'm_watch');
+    };
     const come = () => {
       e = getEmi(ctx);
       e.early = true;
       if (!ctx.store.get('came')) { ctx.store.set('came', 1); arrive(ctx, e); ctx.after(500, () => { e.mood('glee', 1400); e.say(EMI_EARLY[0]); }); }
-      ctx.every(16000, () => { if (!ctx.has('em_head') && e.pos.s === 1) e.say(early(), 3400); });
-      ctx.on('buy', ({ item }) => { if (!ctx.has('em_chat')) ctx.after(260, () => e.say(buyLine(ctx, item, any), 3000)); });
-      ctx.on('tap', () => { if (ctx.state.taps % 40 === 0 && !ctx.has('em_chat')) e.say(early(), 2600); });
+      ctx.every(16000, () => { if (!ctx.has('em_head') && e.pos.s === 1) comment(early(), 3400); });
+      ctx.on('buy', ({ item }) => { if (!ctx.has('em_chat')) ctx.after(260, () => comment(buyLine(ctx, item, any), 3000)); });
+      ctx.on('tap', () => { if (ctx.state.taps % 40 === 0 && !ctx.has('em_chat')) comment(early(), 2600); });
     };
     if (ctx.state.total >= at) come();
     else { const stop = ctx.every(200, () => { if (ctx.state.total >= at) { stop(); come(); } }); }

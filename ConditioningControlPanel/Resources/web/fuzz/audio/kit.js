@@ -15,6 +15,9 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
   let ctx = null, master = null, armed = false;
   let muted = false, quiet = false, held = false, blank = false, rule = false;
   let masterVolume = 1;
+  let music = 1;   // setMusic: the music's share of its level (the Hushed mood, 0.8); never 0
+  const MUSIC_BUSES = new Set(['podcast', 'ambient']);
+  const busLevel = (bus) => (BUS[bus] ?? BUS.sfx) * (MUSIC_BUSES.has(bus) ? music : 1);
   const buffers = new Map();
   const decoded = new Map();   // round ten: a buffer already decoded starts in the same task as the press, no await
   const loops = new Set();
@@ -109,7 +112,7 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
   }
 
   function syncStream(s) {
-    const envelope = Math.min(1, Math.max(0, (BUS[s.bus] ?? BUS.sfx) * s.gain * s.fade));
+    const envelope = Math.min(1, Math.max(0, busLevel(s.bus) * s.gain * s.fade));
     if (s.routed) s.g.gain.value = envelope;
     s.expected = s.routed ? 1 : Math.min(1, envelope * sourceLevel(s.source) * masterVolume);
     if (s.el.volume !== s.expected) s.el.volume = s.expected;
@@ -183,7 +186,7 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
       l.src.buffer = buf; l.src.loop = true;
       l.g = ctx.createGain();
       l.g.gain.setValueAtTime(0.0001, ctx.currentTime);
-      l.g.gain.exponentialRampToValueAtTime(Math.max(0.0001, (BUS[l.bus] ?? BUS.sfx) * l.gain), ctx.currentTime + l.fadeMs / 1000);
+      l.g.gain.exponentialRampToValueAtTime(Math.max(0.0001, busLevel(l.bus) * l.gain), ctx.currentTime + l.fadeMs / 1000);
       l.src.connect(l.g);
       l.route = toMaster(l.g, l.pan, l.source);
       l.src.onended = () => { l.src.disconnect?.(); l.g.disconnect?.(); l.route.disconnect(); };
@@ -303,7 +306,17 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
       applyLevel(45);
     },
     get volume() { return masterVolume; },
-    /** A run mood may keep the page silent for a while. */
+    /** The music's share of its level (the Hushed mood sets 0.8). Clamped above 0: a mood never mutes. */
+    get music() { return music; },
+    setMusic(v) {
+      const next = Number.isFinite(v) ? Math.min(1, Math.max(0.05, v)) : 1;
+      if (next === music) return;
+      music = next;
+      for (const s of streams) syncStream(s);
+      if (!armed) return;
+      for (const l of loops) if (l.g && !l.stopped) { l.g.gain.cancelScheduledValues(ctx.currentTime); l.g.gain.setTargetAtTime(Math.max(0.0001, busLevel(l.bus) * l.gain), ctx.currentTime, 0.1); }
+    },
+    /** Endings and the recap keep the page silent for a while. */
     get quiet() { return quiet; },
     setQuiet(v) { quiet = !!v; applyLevel(); },
     /** An unlock may silence the page for a few seconds (ctx.audio.muteFor). */

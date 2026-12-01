@@ -412,7 +412,7 @@ export function shopWindow(s, mods = null, size = 6, featured = []) {
   const g = goal(s);
   const rest = openItems(s, mods).filter((it) => it !== g && revealed(s, price(s, it.id, mods)));
   if (featured.length) rest.sort((a, b) => Number(featured.includes(b.id)) - Number(featured.includes(a.id)));
-  const cap = Math.min(size, moodOf(s)?.window ?? size);
+  const cap = size;   // no mood shrinks the shop (owner 2026-12-01)
   return { goal: g, rows: rest.slice(0, cap), more: Math.max(0, rest.length - cap) };
 }
 

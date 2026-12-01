@@ -9,7 +9,7 @@ import { CONFIG } from '../data/config.js';
 import { brandText } from '../data/brand.js';
 import { purchaseHint as emiPurchaseHint } from '../sim/takeover.js';
 import * as E from '../sim/economy.js';
-import { adClickFactor, moodOf } from '../sim/moods.js';
+import { adClickFactor, musicLevel } from '../sim/moods.js';
 import { noteSeen, recordEnding, ENDING_IDS } from '../sim/save.js';
 import { familyOf, liveOn, panelGroups, parentOf, switchable } from '../sim/switches.js';
 import { makeContext } from './context.js';
@@ -638,9 +638,11 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
     for (const it of ITEMS) if (it.group === 'after') mount(it.id);
   }
 
+  /* No mood keeps the game silent any more (owner 2026-12-01): a save whose run carries Hushed plays sound at once, and
+   * the mood only sets the music a little softer. */
   function syncQuiet() {
-    const until = moodOf(run)?.silentUntil;
-    audio?.setQuiet(!!until && !until.some((id) => E.has(run, id)));
+    audio?.setQuiet(false);
+    audio?.setMusic?.(musicLevel(run));
   }
 
   /* ---- dev door ---- */

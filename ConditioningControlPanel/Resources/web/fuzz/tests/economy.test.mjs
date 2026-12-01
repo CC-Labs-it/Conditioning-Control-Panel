@@ -223,17 +223,18 @@ test('moods change prices and pay without touching the base rows', () => {
   const pink = E.createRun({ mood: 'm_pink' });
   assert.equal(E.price(pink, 'colour'), 0);
   assert.equal(E.price(pink, 'rounded'), Math.round(BY_ID.rounded.cost * CONFIG.PRICE_SCALE * RETUNE * 0.5));
-  assert.equal(E.price(pink, 'f1'), Math.round(BY_ID.f1.cost * CONFIG.PRICE_SCALE * RETUNE * 1.1));
+  assert.equal(E.price(pink, 'f1'), Math.round(BY_ID.f1.cost * CONFIG.PRICE_SCALE * RETUNE));   // owner 2026-12-01: nothing else costs more
   const rush = E.createRun({ mood: 'm_rush' });
-  assert.equal(E.price(rush, 'drop'), Math.round(BY_ID.drop.cost * CONFIG.PRICE_SCALE * RETUNE * 0.75));
+  assert.equal(E.price(rush, 'drop'), Math.round(BY_ID.drop.cost * CONFIG.PRICE_SCALE * RETUNE * 0.85));
   E.lump(rush, 1e7);
   E.grant(rush, 'f5');
-  assert.equal(E.shopWindow(rush, null, 6).rows.length, 3);
+  const plain = E.createRun(); E.lump(plain, 1e7); E.grant(plain, 'f5');
+  assert.equal(E.shopWindow(rush, null, 6).rows.length, E.shopWindow(plain, null, 6).rows.length);   // no mood shrinks the shop
   const broke = E.createRun({ mood: 'm_broke' });
   E.grant(broke, 'banner');
   assert.equal(broke.owned.banner, 1);
   assert.ok(E.rates(broke).fps > E.rates((() => { const n = E.createRun(); E.grant(n, 'banner'); return n; })()).fps);
-  assert.equal(E.rates(E.createRun({ mood: 'm_static' })).walls, 0.7);
+  assert.ok(Math.abs(E.rates(E.createRun({ mood: 'm_static' })).walls - 0.35 * 1.25) < 1e-12);
 });
 
 test('every mood row in the design has its numbers; the first run has none', () => {
