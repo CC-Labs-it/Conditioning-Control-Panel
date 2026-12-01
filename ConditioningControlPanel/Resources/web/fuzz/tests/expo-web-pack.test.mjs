@@ -192,6 +192,37 @@ test('phone ceiling: the farthest room nothing holds makes way for a nearer one,
   assert.ok(src.includes("const ceiling=lite&&editionState().platform!=='desktop'?PHONE_ROOM_CEILING:Infinity;"), 'the CCP app and a desktop browser keep no ceiling');
 });
 
+test('phone no-churn: walking while turning never drops and remounts a room; desktop leaves at once as before', async () => {
+  const src = await readFile(new URL('../ui/expo/zones.js', import.meta.url), 'utf8');
+  const body = /export function createResidency\(linger, minStay\) \{([\s\S]*?)\n\}/.exec(src);
+  assert.ok(body, 'createResidency is in zones.js');
+  const createResidency = new Function('linger', 'minStay', body[1]);
+  const phone = createResidency(3000, 4000);
+  phone.mounted('hall', 0);
+  // Walk + turn: the view-direction ranking puts the room in and out of keep on alternate 180 ms stream ticks.
+  let left = 0;
+  for (let t = 180; t < 20000; t += 180) if (phone.leave('hall', (t / 180) % 2 === 1, t)) left++;
+  assert.equal(left, 0, 'a room that keeps coming back into range is never let go');
+  assert.equal(phone.settled('hall', 19980), true, 'mounted long ago: the ceiling may release it');
+  // Out for good: it leaves once the linger has run, not on the first tick.
+  assert.equal(phone.leave('hall', false, 29000), false);
+  assert.equal(phone.leave('hall', true, 30000), false);
+  assert.equal(phone.leave('hall', true, 32000), false);
+  assert.equal(phone.leave('hall', true, 33000), true);
+  // A freshly mounted room is not the ceiling's to release for minStay.
+  phone.mounted('dome', 50000);
+  assert.equal(phone.settled('dome', 52000), false);
+  assert.equal(phone.settled('dome', 54000), true);
+  phone.gone('dome');
+  const desktop = createResidency(0, 0);
+  desktop.mounted('hall', 0);
+  assert.equal(desktop.leave('hall', true, 10), true, 'desktop: out of keep = unloaded on that tick, as before');
+  assert.equal(desktop.settled('hall', 0), true);
+  assert.ok(src.includes('ceiling<Infinity?createResidency(PHONE_ROOM_LINGER_MS,PHONE_ROOM_MIN_STAY_MS):createResidency(0,0)'), 'only the phone ceiling lingers');
+  assert.ok(src.includes('residency.leave(def.id,d>keep&&!doors.holds(def.id),now))unload(def.id)'), 'distance unloads pass through the linger');
+  assert.ok(src.includes('held:doors.holds(id)||!residency.settled(id,now)'), 'the ceiling skips a room mounted moments ago');
+});
+
 test('phone floor: low memory, an iOS a 4 GB phone never runs, or two deaths in a row show the card; desktop never', () => {
   const UA26 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Mobile/15E148 Safari/604.1';
   const UA16 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_7_10 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';

@@ -50,6 +50,28 @@ export function roomToRelease(rooms, current, wantedDistance) {
   return pick;
 }
 
+/* Phones only. A room's ranking takes the view direction, so walking while turning flips it every stream tick; without a
+ * margin the same room was dropped and mounted again and again, and on iOS each mount is a geometry and texture upload
+ * plus a shader compile (owner, iPhone: walk + turn froze). A resident room now leaves on distance only after it has
+ * stayed out for `linger` ms, and the ceiling never lets go of a room mounted less than `minStay` ms ago. */
+export const PHONE_ROOM_LINGER_MS = 3000, PHONE_ROOM_MIN_STAY_MS = 4000;
+export function createResidency(linger, minStay) {
+  const mountedAt = new Map(), outSince = new Map();
+  return {
+    mounted(id, now) { mountedAt.set(id, now); outSince.delete(id); },
+    gone(id) { mountedAt.delete(id); outSince.delete(id); },
+    /** Answers true once the room has been out (past keep, nothing holding it) for the whole linger. */
+    leave(id, out, now) {
+      if (!out) { outSince.delete(id); return false; }
+      if (!(linger > 0)) return true;
+      if (!outSince.has(id)) { outSince.set(id, now); return false; }
+      return now - outSince.get(id) >= linger;
+    },
+    /** A room mounted less than minStay ago counts as held when the ceiling looks for one to let go. */
+    settled(id, now) { return !(now - (mountedAt.get(id) ?? -Infinity) < minStay); },
+  };
+}
+
 export async function loadPlan(signal) {
   const [plan,archiveRoute]=await Promise.all([
     request('zones.json',signal).then(r=>r.json()),
@@ -90,6 +112,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
   let textureDecoder=null;
   const ktx2=()=>textureDecoder||=createTextureDecoder({caps:capsOf(renderer.extensions)});
   const ceiling=lite&&editionState().platform!=='desktop'?PHONE_ROOM_CEILING:Infinity;   // the CCP app keeps its own streaming
+  const residency=ceiling<Infinity?createResidency(PHONE_ROOM_LINGER_MS,PHONE_ROOM_MIN_STAY_MS):createResidency(0,0);
   const known = new Map(plan.zones.map(z => [z.id, z]));
   const resident = new Map(), pending = new Map(), retries = new Map();
   const photoSources = new Map();
@@ -325,7 +348,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
       await warmGraphics(zone,signal);
       if(signal.aborted||disposed)throw new DOMException('Visit ended','AbortError');
       walker.add(id, zone.collider, def.crossings);
-      scene.add(zone.view); resident.set(id, zone);
+      scene.add(zone.view); resident.set(id, zone); residency.mounted(id, performance.now());
       doors.mount(id,zone);
       exhibits.mount?.(id, zone.view);
       zone.releaseHousings=batchArchiveHousings(zone.view);
@@ -362,7 +385,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
   function unload(id) {
     const zone = resident.get(id);
     if (!zone) return;
-    exhibits.unmount?.(id, zone.view);walker.remove(id);resident.delete(id);doors.unmount(id);release(zone);
+    exhibits.unmount?.(id, zone.view);walker.remove(id);resident.delete(id);residency.gone(id);doors.unmount(id);release(zone);
   }
   function stream(dt) {
     doors.tick(dt);
@@ -375,7 +398,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
     for (const def of known.values()) {
       if (def.id === walker.zone) continue;
       const {distance:d,near,keep}=streamingPriority(walker.zone,def.id,walker.feet,lite,direction);
-      if (d>keep && !doors.holds(def.id))unload(def.id);
+      if (resident.has(def.id)&&residency.leave(def.id,d>keep&&!doors.holds(def.id),now))unload(def.id);
       const job=pending.get(def.id);
       if(job?.speculative){
         if(d<near+2.5)job.outsideSince=0;
@@ -392,7 +415,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
     }
     if (next && resident.size+pending.size>=ceiling) {
       // Phones: a nearer room may take the place of the farthest one nothing holds; otherwise it waits.
-      const rooms=[...resident.keys()].map(id=>({id,distance:streamingPriority(walker.zone,id,walker.feet,lite,direction).distance,held:doors.holds(id)}));
+      const rooms=[...resident.keys()].map(id=>({id,distance:streamingPriority(walker.zone,id,walker.feet,lite,direction).distance,held:doors.holds(id)||!residency.settled(id,now)}));
       const release=pending.size?null:roomToRelease(rooms,walker.zone,score);
       if (release) unload(release); else next=null;
     }
