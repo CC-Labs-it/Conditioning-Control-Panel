@@ -60,7 +60,7 @@ namespace ConditioningControlPanel.Helpers
                 foreach (var family in Fonts.SystemFontFamilies)
                 {
                     var name = DisplayNameOf(family);
-                    if (!string.IsNullOrWhiteSpace(name)) names.Add(name);
+                    if (!string.IsNullOrWhiteSpace(name) && HasLetters(family)) names.Add(name);
                 }
 
                 if (names.Count == 0)
@@ -79,6 +79,41 @@ namespace ConditioningControlPanel.Helpers
             }
 
             return _cachedNames;
+        }
+
+        private static readonly Dictionary<string, bool> _letters = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// True when the family draws plain Latin letters. Icon and symbol fonts (Segoe MDL2 Assets,
+        /// Segoe Fluent Icons, Wingdings, Marlett) map none, so a word set in one shows as boxes:
+        /// the pickers leave them out and a stored one resolves to the fallback. Unknown = true.
+        /// </summary>
+        public static bool HasLetters(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || string.Equals(name, BundledFredoka, StringComparison.OrdinalIgnoreCase)) return true;
+            lock (_letters)
+            {
+                if (_letters.TryGetValue(name, out var known)) return known;
+                bool ok;
+                try { ok = HasLetters(new FontFamily(name)); } catch { ok = true; }
+                _letters[name] = ok;
+                return ok;
+            }
+        }
+
+        private static bool HasLetters(FontFamily family)
+        {
+            try
+            {
+                foreach (var tf in family.GetTypefaces())
+                {
+                    if (!tf.TryGetGlyphTypeface(out var gt)) continue;
+                    var map = gt.CharacterToGlyphMap;
+                    return !gt.Symbol && map.ContainsKey('A') && map.ContainsKey('a') && map.ContainsKey('e');
+                }
+            }
+            catch { /* a font that cannot be read is judged by Resolve's chain as before */ }
+            return true;
         }
 
         /// <summary>
@@ -126,6 +161,8 @@ namespace ConditioningControlPanel.Helpers
                 // and silently pick a different face - drop it rather than mis-resolve.
                 if (name.Contains(',')) name = name.Split(',')[0].Trim();
                 if (string.IsNullOrWhiteSpace(name)) return new FontFamily(fallback);
+                // An icon font (Segoe MDL2 Assets, Wingdings...) has no letters: every word drew as boxes.
+                if (!HasLetters(name)) return new FontFamily(fallback);
 
                 return string.Equals(name, fallback, StringComparison.OrdinalIgnoreCase)
                     ? new FontFamily(fallback)
