@@ -39,6 +39,7 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
                 var s = App.Settings?.Current;
                 ChkWinterLook.IsChecked = s?.WinterLook ?? true;
                 ChkWinterSnowfall.IsChecked = s?.WinterSnowfall ?? true;
+                ChkWinterHeavy.IsChecked = s?.WinterHeavySnow ?? false;
                 ChkWinterSounds.IsChecked = !WinterAudio.Muted;
             }
             catch { }
@@ -47,7 +48,7 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
 
         private void Chk_Changed(object sender, RoutedEventArgs e)
         {
-            if (_loading || ChkWinterLook == null || ChkWinterSnowfall == null || ChkWinterSounds == null) return;
+            if (_loading || ChkWinterLook == null || ChkWinterSnowfall == null || ChkWinterHeavy == null || ChkWinterSounds == null) return;
             var s = App.Settings?.Current;
             if (s == null) return;
             if (ReferenceEquals(sender, ChkWinterSounds))
@@ -58,6 +59,7 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
             {
                 s.WinterLook = ChkWinterLook.IsChecked == true;
                 s.WinterSnowfall = ChkWinterSnowfall.IsChecked == true;
+                s.WinterHeavySnow = ChkWinterHeavy.IsChecked == true;
                 App.Settings?.Save();
             }
             WinterSeason.RaiseChanged();

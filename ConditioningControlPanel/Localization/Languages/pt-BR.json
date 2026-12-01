@@ -4465,6 +4465,8 @@
   "tooltip_winter_look": "Neve nos botões, geada nos cantos, luzes no topo. Acaba sozinho depois de 6 de janeiro.",
   "setting_winter_snowfall": "Neve caindo",
   "tooltip_winter_snowfall": "Neve que cai. Fica parada durante uma sessão ou com Visual suave ligado.",
+  "setting_winter_heavy": "Neve forte",
+  "tooltip_winter_heavy": "Cerca do dobro de flocos. Pesa um pouco mais em PCs antigos.",
   "setting_winter_sounds": "Sons de inverno",
   "tooltip_winter_sounds": "Sons de inverno e o rádio. O mesmo botão que o mudo do rádio.",
   "dialog_catalogue_submit_title": "Enviar para o catálogo",

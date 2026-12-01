@@ -770,6 +770,8 @@
   "tooltip_winter_look": "按钮上积雪,角落结霜,顶部挂灯。1 月 6 日后自动结束。",
   "setting_winter_snowfall": "下雪",
   "tooltip_winter_snowfall": "飘落的雪。会话运行时或开启柔和视觉时静止。",
+  "setting_winter_heavy": "大雪",
+  "tooltip_winter_heavy": "雪花约多一倍。在较旧的电脑上稍微更吃性能。",
   "setting_winter_sounds": "冬季音效",
   "tooltip_winter_sounds": "冬季音效和电台。与电台的静音按钮是同一个开关。",
   "deeper_section_library": "库",

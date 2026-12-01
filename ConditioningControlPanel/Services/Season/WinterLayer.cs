@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -11,26 +10,28 @@ using ConditioningControlPanel.Controls;
 
 namespace ConditioningControlPanel.Services.Season
 {
-    /// <summary>Which window a layer dresses: anchors for the light strings and the hat differ.</summary>
+    /// <summary>Which window a layer dresses: anchors for the light strings differ.</summary>
     public enum WinterWindowKind { Panel, Launcher }
 
     /// <summary>
     /// The winter look for one window (owner 2026-12-01, brief handoff-1201/WINTER-BRIEF.md lane 1, mockup
-    /// xmas/index.src.html): settled snow on the top edges of buttons, cards and chips, three layers of falling snow
-    /// with patchy density and gusts, frost growing in from the corners that the mouse wipes, light strings on the
-    /// window top and the marquee, and a hat on the logo.
+    /// xmas/index.src.html): settled snow on the top edges of buttons, cards and chips, dense falling snow in three
+    /// depth bands with turbulence and gust fronts, frost growing in from the corners that the mouse wipes, and light
+    /// strings on the window top and the marquee. The snow itself lives in <see cref="SnowScene"/> (no WPF, tested
+    /// offscreen); this class is the WPF glue, the frost and the lights.
     /// <para>
     /// One click-through <see cref="FxSurface"/> laid over the window's root grid, CPU Skia at 30 fps through
-    /// <see cref="FrameClock"/>. Nothing is built outside the season: <see cref="Attach"/> only listens until
-    /// <see cref="WinterSeason.IsOn"/> turns true. Falling snow, twinkle and glints run only while
+    /// <see cref="FrameClock"/>. Nothing is built outside the season. Falling snow, twinkle and glints run only while
     /// <see cref="WinterSeason.SnowfallOn"/> (which holds the panel stand-down and Gentle visuals); otherwise the layer
-    /// keeps its settled snow, frost, steady lights and hat and only wakes a few times a second to follow layout, or
-    /// at full rate while a knock's chunks fall. Every piece fades in and out; panic clears it at once.
+    /// keeps its settled snow, frost and steady lights and only wakes a few times a second to follow layout, or at
+    /// full rate while a knock's puff settles. Every piece fades in and out; panic clears it at once.
     /// </para>
     /// </summary>
     public sealed partial class WinterLayer
     {
         private const float P = SnowLedge.P;
+        /// <summary>How often the window is walked for edges (s). Shown-ness follows the walk, never a timer against it.</summary>
+        internal const double WalkEvery = 1.2;
         private static readonly List<WinterLayer> Live = new();
 
         private readonly Window _window;
@@ -43,15 +44,13 @@ namespace ConditioningControlPanel.Services.Season
         private readonly FrameClock _fast = new() { Interval = TimeSpan.FromMilliseconds(33) };
         private readonly DispatcherTimer _idle;
 
-        private readonly Dictionary<FrameworkElement, SnowLedge> _byElement = new();
-        private readonly List<SnowLedge> _ledges = new();
         private readonly List<SnowEdges.Found> _found = new();
         private readonly HashSet<string> _anchorNames;
         private readonly Dictionary<string, FrameworkElement> _anchors = new();
-        private SnowFall _fall;
+        private readonly SnowScene _scene;
 
         private double _last, _lastWalk = -10, _panicUntil;
-        private float _aCaps, _aLights, _aHat, _aFrost;
+        private float _aCaps, _aLights, _aFrost, _aTwinkle;
         private bool _mouseInside;
         private float _mx = -999, _my = -999;
         private SnowLedge? _hover;
@@ -61,14 +60,13 @@ namespace ConditioningControlPanel.Services.Season
 
         // geometry the painter reads, refreshed each tick
         private float _w, _h;
-        private Rect _hatAnchor = Rect.Empty;
         private Rect _topBar = Rect.Empty;
         private Rect _marquee = Rect.Empty;
 
         private WinterLayer(Window window, Panel root, WinterWindowKind kind)
         {
             _window = window; _root = root; _kind = kind;
-            _fall = new SnowFall(_rng);
+            _scene = new SnowScene(_rng, 0);
             _anchorNames = kind == WinterWindowKind.Panel
                 ? new HashSet<string> { "MarqueeBanner", "TitleBarBorder" }
                 : new HashSet<string> { "WordmarkImage", "ContentRoot" };
@@ -120,8 +118,8 @@ namespace ConditioningControlPanel.Services.Season
         {
             void Clear()
             {
-                _fall.Clear();
-                _aCaps = _aLights = _aHat = _aFrost = 0;
+                _scene.Clear();
+                _aCaps = _aLights = _aFrost = 0;
                 _panicUntil = Now + 20;
                 _surface?.Redraw();
                 Wake();
@@ -176,8 +174,9 @@ namespace ConditioningControlPanel.Services.Season
                 _surface.PaintSurface -= OnPaint;
                 _root.Children.Remove(_surface);
                 _surface = null;
-                foreach (var l in _ledges) l.DisposeShader();
-                _ledges.Clear(); _byElement.Clear(); _fall.Clear();
+                _scene.DisposeCaps();
+                _scene.Ledges.Clear();
+                _scene.Clear();
                 DisposeArt();
             }
         }
@@ -208,27 +207,26 @@ namespace ConditioningControlPanel.Services.Season
             _w = (float)surface.ActualWidth; _h = (float)surface.ActualHeight;
             if (!showing || _w <= 0 || _h <= 0) { StopClocks(); return; }
 
-            if (active && now - _lastWalk > 1.2) { _lastWalk = now; Discover(now); }
-            bool moved = active && UpdateGeometry(now);
+            if (active && now - _lastWalk >= WalkEvery) { _lastWalk = now; Discover(now); }
+            bool moved = active && UpdateGeometry();
 
             float t = active ? 1 : 0;
-            float pc = _aCaps, pl = _aLights, ph = _aHat, pf = _aFrost;
+            float pc = _aCaps, pl = _aLights, pf = _aFrost, pt = _aTwinkle;
             _aCaps = Ease(_aCaps, t, dt, FadeSecs(0.6));
             _aLights = Ease(_aLights, t, dt, FadeSecs(0.7));
-            _aHat = 0;   // hats belong to WinterHats (lane DRESS); the layer never draws its own (merge 2026-12-01)
             _aFrost = Ease(_aFrost, t, dt, _calm ? FadeSecs(0.6) : 3.2);
-            bool fading = pc != _aCaps || pl != _aLights || ph != _aHat || pf != _aFrost;
+            // twinkle eases in and out with the snowfall gate, so a flapping gate never jumps the bulbs
+            _aTwinkle = Ease(_aTwinkle, _falling ? 1 : 0, dt, FadeSecs(0.8));
+            bool fading = pc != _aCaps || pl != _aLights || pf != _aFrost || pt != _aTwinkle;
 
-            bool airborne = _fall.Flakes.Count > 0 || _fall.Chunks.Count > 0;
-            if (_falling || airborne)
-                _fall.Step(now, dt, _w, _h, _falling, _calm, _ledges, _mouseInside, _mx, _my);
-            if (active && _aCaps > 0) foreach (var l in _ledges) if (l.Shown) l.Relax();
+            _scene.Fall.Density = (App.Settings?.Current?.WinterHeavySnow ?? false) ? SnowFall.Heavy : 1f;
+            _scene.Step(now, dt, _w, _h, _falling, _calm, _aCaps, _mouseInside, _mx, _my);
 
-            bool animating = _falling || airborne || fading || _fall.Chunks.Count > 0;
+            bool animating = _falling || _scene.Busy || fading || _aTwinkle > 0;
             if (animating || moved || _dirty) { _dirty = false; surface.Redraw(); }
 
             // nothing left on screen and the season is off: drop the layer entirely
-            if (!active && !airborne && _aCaps <= 0 && _aLights <= 0 && _aHat <= 0 && _aFrost <= 0)
+            if (!active && !_scene.Busy && _aCaps <= 0 && _aLights <= 0 && _aFrost <= 0)
             {
                 if (!WinterSeason.IsOn) Park(remove: true);
                 else StopClocks(); // panic hold or hidden: Wake() restarts it
@@ -236,9 +234,8 @@ namespace ConditioningControlPanel.Services.Season
                 return;
             }
 
-            bool fast = animating || _fall.Chunks.Count > 0;
-            if (fast && !_fast.IsEnabled) { _idle.Stop(); _fast.Start(); }
-            else if (!fast && !_idle.IsEnabled) { _fast.Stop(); _idle.Start(); }
+            if (animating && !_fast.IsEnabled) { _idle.Stop(); _fast.Start(); }
+            else if (!animating && !_idle.IsEnabled) { _fast.Stop(); _idle.Start(); }
         }
 
         private DispatcherTimer? _panicTimer;
@@ -258,71 +255,38 @@ namespace ConditioningControlPanel.Services.Season
             if (_surface == null) return;
             _anchors.Clear();
             SnowEdges.Find(_root, _surface, _found, _anchorNames, _anchors);
+            _scene.BeginWalk();
             foreach (var f in _found)
-            {
-                if (!_byElement.TryGetValue(f.Element, out var l))
-                {
-                    l = SnowLedge.Create((float)f.Bounds.Left, (float)f.Bounds.Right, (float)f.Bounds.Top, (float)f.Bounds.Height, _rng);
-                    l.Element = f.Element;
-                    _byElement[f.Element] = l;
-                    _ledges.Add(l);
-                }
-                l.LastSeen = now;
-                l.Clip = f.Clip;
-                l.Occluded = SnowEdges.IsCovered(_root, f.Element, f.Bounds);
-            }
-            // forget edges not seen for a while (tab switched away, element gone)
-            for (int i = _ledges.Count - 1; i >= 0; i--)
-            {
-                var l = _ledges[i];
-                if (now - l.LastSeen > 1.0) l.Shown = false;
-                if (now - l.LastSeen > 30)
-                {
-                    if (l.Element != null) _byElement.Remove(l.Element);
-                    l.DisposeShader();
-                    _ledges.RemoveAt(i);
-                }
-            }
-            if (_hover != null && !_ledges.Contains(_hover)) _hover = null;
+                _scene.Saw(f.Element, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, f.Element, f.Bounds), now);
+            _scene.EndWalk(now);
+            if (_hover != null && !_scene.Ledges.Contains(_hover)) _hover = null;
         }
 
         /// <summary>Follow every edge and anchor. Returns true when something moved (so a still frame must repaint).</summary>
-        private bool UpdateGeometry(double now)
+        private bool UpdateGeometry()
         {
             double sig = 0;
-            foreach (var l in _ledges)
+            foreach (var l in _scene.Ledges)
             {
-                var fe = l.Element;
-                if (fe == null || now - l.LastSeen > 1.0) { l.Shown = false; continue; }
-                var b = SnowEdges.BoundsIn(fe, _surface!);
-                if (b.IsEmpty) { l.Shown = false; continue; }
-                l.Shown = b.Top >= l.Clip.Top - 2 && b.Top <= l.Clip.Bottom;
-                l.Place((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height, _rng);
-                sig += b.Left * 1.3 + b.Top * 7.1 + b.Width * 0.7 + (l.Shown ? 1 : 0) + (l.Occluded ? 3 : 0);
+                var b = l.Found && l.Key is FrameworkElement fe ? SnowEdges.BoundsIn(fe, _surface!) : Rect.Empty;
+                _scene.Move(l, b);
+                if (!b.IsEmpty) sig += b.Left * 1.3 + b.Top * 7.1 + b.Width * 0.7 + (l.Shown ? 1 : 0) + (l.Occluded ? 3 : 0);
+                if (l.Alpha > 0 && l.Alpha < 1) sig += l.Alpha;   // an edge mid-fade repaints
             }
 
-            _hatAnchor = Rect.Empty; _topBar = Rect.Empty; _marquee = Rect.Empty;
+            _topBar = Rect.Empty; _marquee = Rect.Empty;
             if (_kind == WinterWindowKind.Panel)
             {
-                if (_anchors.TryGetValue("TitleBarBorder", out var bar))
-                {
-                    _topBar = SnowEdges.BoundsIn(bar, _surface!);
-                    var heart = FirstImage(bar);
-                    if (heart != null) _hatAnchor = SnowEdges.BoundsIn(heart, _surface!);
-                }
+                if (_anchors.TryGetValue("TitleBarBorder", out var bar)) _topBar = SnowEdges.BoundsIn(bar, _surface!);
                 if (_anchors.TryGetValue("MarqueeBanner", out var mq)) _marquee = SnowEdges.BoundsIn(mq, _surface!);
             }
-            else
+            else if (_anchors.TryGetValue("ContentRoot", out var cr))
             {
-                if (_anchors.TryGetValue("WordmarkImage", out var logo)) _hatAnchor = SnowEdges.BoundsIn(logo, _surface!);
-                if (_anchors.TryGetValue("ContentRoot", out var cr))
-                {
-                    var b = SnowEdges.BoundsIn(cr, _surface!);
-                    // the launcher footer row is the last 52 px of ContentRoot (LauncherWindow.xaml row 2)
-                    if (!b.IsEmpty) _marquee = new Rect(b.Left + 28, b.Bottom - 52, Math.Max(0, b.Width - 56), 0);
-                }
+                var b = SnowEdges.BoundsIn(cr, _surface!);
+                // the launcher footer row is the last 52 px of ContentRoot (LauncherWindow.xaml row 2)
+                if (!b.IsEmpty) _marquee = new Rect(b.Left + 28, b.Bottom - 52, Math.Max(0, b.Width - 56), 0);
             }
-            sig += Sig(_hatAnchor) + Sig(_topBar) * 3 + Sig(_marquee) * 5 + _w * 11 + _h * 13;
+            sig += Sig(_topBar) * 3 + Sig(_marquee) * 5 + _w * 11 + _h * 13;
             bool moved = Math.Abs(sig - _geomSig) > 0.01;
             _geomSig = sig;
             if (moved) _stringsDirty = true;
@@ -331,44 +295,15 @@ namespace ConditioningControlPanel.Services.Season
 
         private static double Sig(Rect r) => r.IsEmpty ? 0 : r.Left + r.Top * 2 + r.Width * 3 + r.Height * 5;
 
-        private static Image? FirstImage(DependencyObject root)
-        {
-            int n = VisualTreeHelper.GetChildrenCount(root);
-            for (int i = 0; i < n; i++)
-            {
-                var c = VisualTreeHelper.GetChild(root, i);
-                if (c is Image img && img.IsVisible) return img;
-                var deeper = FirstImage(c);
-                if (deeper != null) return deeper;
-            }
-            return null;
-        }
-
-        private SnowLedge? LedgeAt(float x, float y)
-        {
-            SnowLedge? best = null; float area = float.MaxValue;
-            foreach (var l in _ledges)
-            {
-                if (!l.Shown || l.Occluded) continue;
-                if (x >= l.X0 && x <= l.X1 && y >= l.Y - 26 * P && y <= l.Y + l.Rh)
-                {
-                    float a = l.Width * l.Rh;
-                    if (a < area) { area = a; best = l; }
-                }
-            }
-            return best;
-        }
-
         private void Knock(SnowLedge l, float frac)
         {
-            float total = l.Knock(frac, _fall.Chunks, _calm, _rng, SnowFall.ChunkCap);
+            float total = _scene.Knock(l, frac, _calm, Now);
             if (total > 12 && _w > 0)
             {
                 try { SeasonCues.RaiseSnowKnocked(Math.Min(1.0, total / 400.0), ((l.X0 + l.X1) / 2) / _w); } catch { }
             }
             _dirty = true;
-            if (_fall.Chunks.Count > 0 && !_fast.IsEnabled && _surface != null) { _idle.Stop(); _fast.Start(); }
-            else if (!_fast.IsEnabled) Tick();
+            if (!_fast.IsEnabled && _surface != null) { _idle.Stop(); _fast.Start(); }
         }
 
         // ---------------- input (never handled: the window gets every event as before) ----------------
@@ -379,7 +314,7 @@ namespace ConditioningControlPanel.Services.Season
             var p = e.GetPosition(_surface);
             _mx = (float)p.X; _my = (float)p.Y; _mouseInside = true;
             bool wiped = _aFrost > 0.5f && WipeFrost(_mx, _my);
-            var l = LedgeAt(_mx, _my);
+            var l = _scene.LedgeAt(_mx, _my);
             if (l != null && l != _hover) Knock(l, 0.4f);
             _hover = l;
             // a still layer (stood down) repaints on the next frame for the wipe, then drops back to idle
@@ -395,7 +330,7 @@ namespace ConditioningControlPanel.Services.Season
         {
             if (_surface == null || _aCaps <= 0) return;
             var p = e.GetPosition(_surface);
-            var l = LedgeAt((float)p.X, (float)p.Y);
+            var l = _scene.LedgeAt((float)p.X, (float)p.Y);
             if (l != null) Knock(l, 1f);
         }
     }

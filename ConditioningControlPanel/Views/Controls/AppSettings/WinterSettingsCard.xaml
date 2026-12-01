@@ -44,6 +44,16 @@
                               Style="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
                               Checked="Chk_Changed" Unchecked="Chk_Changed"/>
                 </Grid>
+                <Grid Style="{StaticResource OptionRow}" ToolTip="{loc:Str tooltip_winter_heavy}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_winter_heavy}" Emblem="Motion" IsOn="{Binding IsChecked, ElementName=ChkWinterHeavy}" Margin="0,0,14,0"/>
+                    <CheckBox Grid.Column="1" x:Name="ChkWinterHeavy" x:FieldModifier="internal"
+                              Style="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="False"
+                              Checked="Chk_Changed" Unchecked="Chk_Changed"/>
+                </Grid>
                 <Grid Style="{StaticResource OptionRow}" ToolTip="{loc:Str tooltip_winter_sounds}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
