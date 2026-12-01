@@ -10,7 +10,7 @@ import { autopilot, SLOT_MEAN } from './autopilot.js';  // prestige hook: Autopi
 import { wordsForEverywhere } from '../prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
 import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
 import { PHONE_SHELL } from '../../perf.js';
-import { toyPace, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, item A
+import { toyPaceFor, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, items A and B
 
 const CSS = `
 .mini-slot{position:relative;height:230px;color:var(--ink);font:600 12px/1.3 var(--font,system-ui)}
@@ -50,7 +50,7 @@ export function mountSlots(ctx) {
   let visible=true, scene=null, alive=true, ready=false, art=null, pictureUrl=null, pending=null, s=null;
   const effects=slotEffects(ctx);
   // Timed on a phone: ready while a coin waits and no reel turns; the ring fills toward the next coin (the machine's own clock).
-  const pace=toyPace(PHONE_SHELL);   // feedback round 1, item 7: the phone's coins come less often
+  const pace=toyPaceFor('mini_slots',PHONE_SHELL);   // feedback round 1, item 7 and round 2, item B: the phone's coins come less often
   const phone=slotsPhone(()=>s,()=>coinMs(slotRank(ctx.state),pace));
   // A play has finished once the reels stopped and the win's show (marquee, flight) has played out.
   let rolling=false;

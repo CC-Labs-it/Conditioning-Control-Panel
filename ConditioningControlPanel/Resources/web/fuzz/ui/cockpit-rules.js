@@ -922,3 +922,11 @@ export function toyFlyFrames(at, to, lift = TOY_FLY.lift) {
     { transform: `translate(${to.x}px,${to.y}px) translate(-50%,-50%) scale(.5)`, opacity: 0.5 },
   ];
 }
+
+/* ---- feedback round 2, item B (2026-12-01, owner: "also increase the reload time of slot and dispenser (balance giving
+ * more sparkles)") ---- On the phone cockpit the Mini Slots and the Dispenser reload RELOAD_SLOWER times as long again on
+ * top of TOY_PACE, and each of their plays pays as much more, so what they earn a minute stays about the same. Their
+ * "sparkles" are the Fuzz they pay (neither pays another currency). The other timed toys keep TOY_PACE. */
+export const RELOAD_SLOWER = Object.freeze({ mini_slots: 1.5, dispenser: 1.5 });
+/** The pace one toy runs at: TOY_PACE (slowed again by RELOAD_SLOWER for its id) on the phone cockpit, 1 elsewhere. Pure. */
+export const toyPaceFor = (id, phone) => (phone ? TOY_PACE / (RELOAD_SLOWER[id] || 1) : 1);

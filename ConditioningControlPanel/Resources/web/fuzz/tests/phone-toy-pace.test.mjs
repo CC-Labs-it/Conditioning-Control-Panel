@@ -51,7 +51,7 @@ test('a timed toy pays 1 / TOY_PACE as much on the phone; anything else, and the
   }
   assert.equal(toyPay(70, 'gold', TOY_PACE), 70);
   assert.deepEqual([...TAG_ORDER], ['mini_slots', 'dispenser', 'toy_box', 'wheel', 'boxes']);
-  assert.match(src('../ui/context.js'), /pay: \(amount, source = item\.id, at = null\) => engine\.pay\(toyPay\(amount, item\.id, toyPace\(PHONE_SHELL\)\), source, at, item\.id\),/);
+  assert.match(src('../ui/context.js'), /pay: \(amount, source = item\.id, at = null\) => engine\.pay\(toyPay\(amount, item\.id, toyPaceFor\(item\.id, PHONE_SHELL\)\), source, at, item\.id\),/);
 });
 
 test('every timed toy takes its wait through the knob', () => {

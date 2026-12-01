@@ -8,7 +8,7 @@ import { sfx } from '../basics/fx.js';
 import { autopilot } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { timedPhone, playLatch, phoneTag, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
 import { PHONE_SHELL } from '../../perf.js';
-import { toyPace, toyWaitMs, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, item A
+import { toyPaceFor, toyWaitMs, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, items A and B
 
 const CSS = `
 .prize-machine{position:relative;width:164px;height:260px;color:var(--ink);font:600 12px/1.2 var(--font,system-ui);text-align:center;user-select:none}
@@ -68,7 +68,7 @@ export function mountDispenser(ctx) {
   let clock = ctx.state.clock, message = '', last = '';
   const enabled = (id) => ctx.has(id) && ctx.switches.isOn(id);
   const specialty = () => ctx.state.store.journey?.specs?.spec_dispenser;
-  const pace = toyPace(PHONE_SHELL);   // feedback round 1, item 7: the phone's cranks come round less often
+  const pace = toyPaceFor('dispenser', PHONE_SHELL);   // feedback round 1, item 7 and round 2, item B: the phone's cranks come round less often
   const cooldown = () => toyWaitMs((enabled('dispenser_faster') ? 15000 : enabled('dispenser_fast') ? 22000 : 30000) * (specialty() === 'frequent' ? .8 : 1), pace);
   let previousCooldown = cooldown();
   const auto = autopilot(ctx, { dueMs: toyWaitMs(30000, pace) });  // prestige hook: Autopilot (idle_6), a crank left unturned
