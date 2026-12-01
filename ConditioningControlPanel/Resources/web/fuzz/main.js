@@ -404,6 +404,15 @@ function start(init) {
     if (!devConsoleAllowed(init.caps, { hosted: bridge.isHosted })) return;
     document.documentElement.dataset.devConsole = '';   // the Expo hands its visit over as window.__expo (ending.js)
     let bar = null, loading = false;
+    /* A phone has no chord: there the console shows its chip from boot (folded), still only for a host sending caps.dev. */
+    let touch = false;
+    try { touch = window.matchMedia('(pointer: coarse)').matches; } catch { touch = false; }
+    if (touch) {
+      import('./ui/preview-bar.js')
+        .then((m) => { bar = m.mountPreviewBar({ doc: document, win: window, engine, ui, life, hooks, remountPen: pen, live: () => playing }); window.fuzz.bar = bar; })
+        .catch((err) => console.error('dev console:', err));
+      return;
+    }
     window.addEventListener('keydown', (ev) => {
       if (!devChord(ev)) return;
       ev.preventDefault(); ev.stopPropagation();

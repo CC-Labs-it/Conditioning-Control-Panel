@@ -64,6 +64,13 @@ const CSS = `
 #tc-preview-bar .pb-ends{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 300px}
 #tc-preview-bar .pb-note{color:#e8dcee;min-height:1.3em;margin:2px 0 0}
 #tc-preview-bar label{display:inline-flex;gap:4px;align-items:center;cursor:pointer}
+@media (pointer:coarse){
+  #tc-preview-bar{font-size:15px;max-width:calc(100vw - 16px)}
+  #tc-preview-bar .pb-chip{min-height:40px;padding:6px 14px}
+  #tc-preview-bar .pb-b{min-height:40px;padding:6px 12px}
+  #tc-preview-bar select,#tc-preview-bar input[type=number],#tc-preview-bar input[type=text]{min-height:40px;font-size:16px}
+  #tc-preview-bar .pb-row{gap:6px;margin-bottom:8px}
+}
 `;
 
 /**
