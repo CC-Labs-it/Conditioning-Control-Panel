@@ -8,6 +8,11 @@ export const REF = Object.freeze({ W: 428, H: 781 });
 export const LIMIT = 6;
 /** A timed toy opened by itself folds back after this long untouched. */
 export const FOLD_MS = 8000;
+/** Feedback round 1, item 8: a toy whose open play runs longer than FOLD_MS folds later. The Toy Box's phone window is
+ *  BOX_WINDOW + PHONE_WINDOW_PLUS (13.5 s, a Big Box 16.35 s), so it waits 18 s; when its window runs out it closes and
+ *  folds through its own play anyway. Pure. */
+export const FOLD_MS_BY = Object.freeze({ toy_box: 18000 });
+export const foldMsFor = (id) => FOLD_MS_BY[id] ?? FOLD_MS;
 /** A breath between one opened toy folding and the next opening. */
 export const OPEN_BREATH_MS = 700;
 /** The tag is a 40 px circle whatever the screen. */
@@ -244,7 +249,7 @@ export function createOpenQueue({ foldMs = FOLD_MS, breathMs = OPEN_BREATH_MS } 
     clear() { line.length = 0; },
     step(now, { canOpen = () => true } = {}) {
       let opened = null, closed = null;
-      if (open && now - touchedAt >= foldMs) { closed = open; open = null; freeAt = now + breathMs; }
+      if (open && now - touchedAt >= (typeof foldMs === 'function' ? foldMs(open) : foldMs)) { closed = open; open = null; freeAt = now + breathMs; }
       if (!open && now >= freeAt) {
         const i = line.findIndex(canOpen);
         if (i >= 0) { open = line.splice(i, 1)[0]; touchedAt = now; opened = open; }

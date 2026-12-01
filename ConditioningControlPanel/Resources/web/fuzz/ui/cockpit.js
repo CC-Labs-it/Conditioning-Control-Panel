@@ -21,6 +21,7 @@ import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, coun
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
 import { ARRANGE_HOLD_MS, ARRANGE_LONG_MS, ARRANGE_DRAG_SLOP, ARRANGE_IDLE_MS, ARRANGE_BUZZ_MS, NEAR_PX, stripOrder, mergeOrder, savedOrderFor, stripCalm, dropIndex, holdStep } from './cockpit-strip.js';   // lane T
+import { foldMsFor } from './cockpit-rules.js';   // feedback round 1, item 8
 import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
@@ -716,7 +717,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
 
   /* ---- objects ---- */
   const list = new Set();
-  const queue = createOpenQueue();
+  const queue = createOpenQueue({ foldMs: foldMsFor });   // feedback round 1, item 8: the Toy Box folds after its longer window
   let dock = null;          // the dock's hooks: { paint(s), save(s), hide(s, on), markNew(s), locked() }
   let cardBig = false;      // a big pile card shows where an opened toy would stand: no toy opens meanwhile
   let btnSeen = [];          // lane S: the main button's drawn top, the last three slow-tick readings (buttonTop)

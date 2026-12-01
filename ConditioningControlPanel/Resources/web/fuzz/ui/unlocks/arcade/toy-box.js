@@ -1,4 +1,4 @@
-import { advanceBox, BOX_FLIP, BOX_PRIZE_BASE, boxPerks, boxPrizeMult, boxPrizeSeconds, boxWindow, createToyBox, fitPiece, restoreBox, toyBoxRank } from './toy-box-model.js';
+import { advanceBox, BOX_FLIP, BOX_PRIZE_BASE, boxPerks, boxPrizeMult, boxPrizeSeconds, boxWindow, createToyBox, fitPiece, restoreBox, toyBoxRank, PHONE_WINDOW_PLUS } from './toy-box-model.js';
 import { sfx } from '../basics/fx.js';
 import { autopilotShare, peekRate, prizeMult } from '../prestige/boosts.js';  // prestige hooks (Renewal Sky, boosts lane)
 import { lostKeyRate } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
@@ -80,7 +80,8 @@ export function mountToyBox(ctx) {
     parent.appendChild(e); return e;
   };
   const pace = toyPace(PHONE_SHELL);   // feedback round 1, item 7: the phone's lid opens less often
-  state = restoreBox(ctx.store.get('box'), pace) || createToyBox(ctx.rng, pace);
+  const plus = PHONE_SHELL ? PHONE_WINDOW_PLUS : 0;   // feedback round 1, item 8: the phone's lid stays open 4 s more
+  state = restoreBox(ctx.store.get('box'), pace, plus) || createToyBox(ctx.rng, pace);
   let selected = null, drag = null, boxAnimation = null; live = true;
   let lastClock = ctx.state.clock, shownClock = '', shownFill = '';
   const save = () => ctx.store.set('box', state);
@@ -136,7 +137,7 @@ export function mountToyBox(ctx) {
   function paintClock() {
     const text = state.phase === 'play' ? `Open | ${state.windowLeft.toFixed(1)} s` : state.phase === 'closing' ? (state.outcome === 'packed' ? 'Packed' : 'Next time') : `Opens in ${Math.ceil(state.nextIn)} s`;
     if (shownClock !== text) { clock.textContent = text; shownClock = text; }
-    const fill = `scaleX(${state.phase === 'play' ? (state.windowLeft / boxWindow(state)).toFixed(3) : 0})`;
+    const fill = `scaleX(${state.phase === 'play' ? (state.windowLeft / boxWindow(state, plus)).toFixed(3) : 0})`;
     if (fill !== shownFill) { windowFill.style.transform = fill; shownFill = fill; }
     windowMeter.style.visibility = state.phase === 'play' ? 'visible' : 'hidden';
   }
@@ -303,7 +304,7 @@ export function mountToyBox(ctx) {
     const elapsed = Math.max(0, ctx.state.clock - lastClock) / 1000;
     lastClock = ctx.state.clock;
     swingCarry(elapsed);
-    const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)), pace);  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
+    const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)), pace, plus);  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
     state = result.box; save();
     if (before === 'closing' && state.phase === 'closed') latch.arm(ctx.state.clock);
     latch.step(ctx.state.clock);
