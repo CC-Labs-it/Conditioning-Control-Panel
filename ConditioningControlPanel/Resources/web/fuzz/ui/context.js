@@ -20,6 +20,8 @@ import { spawnIn, spawnKindFor } from './juice.js';
 import { incomeFeel } from './income-feel.js';
 import { iconFor } from './icons.js';
 import { noteSound, soundOwners } from './dock-volume.js';
+import { PHONE_SHELL } from './perf.js';
+import { toyPace, toyPay } from './cockpit-rules.js';   // feedback round 1, item 7: a timed toy pays more on the phone
 
 /** A deep read-only view: unlocks read the state and change it only through the verbs. */
 const views = new WeakMap();
@@ -190,7 +192,7 @@ export function makeContext(engine, scope) {
     cleanup(fn) { scope.cleanups.add(fn); },
     emit: (event, data) => engine.emit(event, data),
 
-    pay: (amount, source = item.id, at = null) => engine.pay(amount, source, at, item.id),
+    pay: (amount, source = item.id, at = null) => engine.pay(toyPay(amount, item.id, toyPace(PHONE_SHELL)), source, at, item.id),
     spend: (amount, reason = item.id) => engine.spend(amount, reason),
     guardBuy: (fn) => engine.addGuard(fn, scope),
     wallHit: (at) => engine.wallHit(at, item.id),

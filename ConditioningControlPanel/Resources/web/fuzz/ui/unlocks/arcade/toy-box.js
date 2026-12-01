@@ -3,6 +3,8 @@ import { sfx } from '../basics/fx.js';
 import { autopilotShare, peekRate, prizeMult } from '../prestige/boosts.js';  // prestige hooks (Renewal Sky, boosts lane)
 import { lostKeyRate } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
 import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
+import { PHONE_SHELL } from '../../perf.js';
+import { toyPace } from '../../cockpit-rules.js';   // feedback round 1, item 7
 
 const art = (id) => `assets/toy-box/${id}.png`;
 const names = { pawn: 'Pawn', rook: 'Rook', knight: 'Knight', bishop: 'Bishop', queen: 'Queen', king: 'King' };
@@ -77,7 +79,8 @@ export function mountToyBox(ctx) {
     if (text != null) e.textContent = text;
     parent.appendChild(e); return e;
   };
-  state = restoreBox(ctx.store.get('box')) || createToyBox(ctx.rng);
+  const pace = toyPace(PHONE_SHELL);   // feedback round 1, item 7: the phone's lid opens less often
+  state = restoreBox(ctx.store.get('box'), pace) || createToyBox(ctx.rng, pace);
   let selected = null, drag = null, boxAnimation = null; live = true;
   let lastClock = ctx.state.clock, shownClock = '', shownFill = '';
   const save = () => ctx.store.set('box', state);
@@ -300,7 +303,7 @@ export function mountToyBox(ctx) {
     const elapsed = Math.max(0, ctx.state.clock - lastClock) / 1000;
     lastClock = ctx.state.clock;
     swingCarry(elapsed);
-    const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)));  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
+    const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)), pace);  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
     state = result.box; save();
     if (before === 'closing' && state.phase === 'closed') latch.arm(ctx.state.clock);
     latch.step(ctx.state.clock);

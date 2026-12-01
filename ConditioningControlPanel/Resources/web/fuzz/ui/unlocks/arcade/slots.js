@@ -9,6 +9,8 @@ import { createReelOverlay } from './slot-reel-overlay.js';
 import { autopilot, SLOT_MEAN } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { wordsForEverywhere } from '../prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
 import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
+import { PHONE_SHELL } from '../../perf.js';
+import { toyPace } from '../../cockpit-rules.js';   // feedback round 1, item 7
 
 const CSS = `
 .mini-slot{position:relative;height:230px;color:var(--ink);font:600 12px/1.3 var(--font,system-ui)}
@@ -48,7 +50,8 @@ export function mountSlots(ctx) {
   let visible=true, scene=null, alive=true, ready=false, art=null, pictureUrl=null, pending=null, s=null;
   const effects=slotEffects(ctx);
   // Timed on a phone: ready while a coin waits and no reel turns; the ring fills toward the next coin (the machine's own clock).
-  const phone=slotsPhone(()=>s,()=>coinMs(slotRank(ctx.state)));
+  const pace=toyPace(PHONE_SHELL);   // feedback round 1, item 7: the phone's coins come less often
+  const phone=slotsPhone(()=>s,()=>coinMs(slotRank(ctx.state),pace));
   // A play has finished once the reels stopped and the win's show (marquee, flight) has played out.
   let rolling=false;
   const latch=playLatch({played:phone.played,busy:()=>effects.active||rolling||!!s?.pending,settleMs:1400});
@@ -77,7 +80,7 @@ export function mountSlots(ctx) {
   const mine=wordsForEverywhere(ctx);let mineAt=Math.floor(ctx.rng()*Math.max(1,mine.length));
   const reelWord=n=>n===1&&mine.length?mine[mineAt%mine.length].toUpperCase():words[n%4];
   const winWord=i=>i===SUB1&&mine.length?mine[mineAt%mine.length].toUpperCase():words[i%4];
-  const auto=autopilot(ctx,{dueMs:coinMs(rank())});  // prestige hook: Autopilot (idle_6), a coin that could not land in a full tray
+  const auto=autopilot(ctx,{dueMs:coinMs(rank(),pace)});  // prestige hook: Autopilot (idle_6), a coin that could not land in a full tray
   const doc=root.ownerDocument;
   const canShow=()=>alive&&visible&&!phoneTag(dock)&&!doc.hidden&&!ctx.paused&&!ctx.state.ended;
   function media(){
@@ -90,8 +93,8 @@ export function mountSlots(ctx) {
     dock.dock?.setReady(s.coins>0&&!s.pending,`${s.coins} coins ready`);
     const r=rank(),cap=coinCap(r);
     coins.textContent='●'.repeat(s.coins)+'○'.repeat(Math.max(0,cap-s.coins));coins.setAttribute('aria-label',`${s.coins} of ${cap} coins`);
-    next.textContent=s.coins>=cap?'Tray full':`Next coin ${Math.ceil((coinMs(r)-s.elapsed)/1000)}s`;
-    const tip=`Two wins in every six spins. Coins refill every ${coinMs(r)/1000} seconds.${canHold(r)?' Tap a freeze button to hold that reel for the next spin.':''} Drag the casing to move.`;
+    next.textContent=s.coins>=cap?'Tray full':`Next coin ${Math.ceil((coinMs(r,pace)-s.elapsed)/1000)}s`;
+    const tip=`Two wins in every six spins. Coins refill every ${coinMs(r,pace)/1000} seconds.${canHold(r)?' Tap a freeze button to hold that reel for the next spin.':''} Drag the casing to move.`;
     if(root.title!==tip)root.title=tip;
     spin.disabled=!ready||!!s.pending||!s.coins||ctx.paused;spin.textContent=s.pending?'Spinning':'Spin';
     if(ready)result.textContent=s.result;
@@ -143,7 +146,7 @@ export function mountSlots(ctx) {
   ctx.on('pause',()=>{holdArt();scene?.cancelPull();draw();});ctx.on('resume',()=>{syncArt();draw();});ctx.on('suspend',stopEffects);ctx.on('ending',stopEffects);
   doc.addEventListener('visibilitychange',syncArt);
   ctx.frame(()=>{
-    const now=ctx.state.clock,step=Math.max(0,now-clock);slotStepRanked(s,step,rank());clock=now;
+    const now=ctx.state.clock,step=Math.max(0,now-clock);slotStepRanked(s,step,rank(),pace);clock=now;
     if(auto.step(step,s.coins>=coinCap(rank())&&!s.pending)){  // prestige hook: Autopilot (idle_6)
       const rates=ctx.rates(),b=canvas.getBoundingClientRect();
       const got=ctx.pay(Math.max(rates.fps*SLOT_MEAN.fps,rates.click*SLOT_MEAN.click)*auto.share,'mini_slots',{x:b.left+b.width/2,y:b.top+b.height/2});

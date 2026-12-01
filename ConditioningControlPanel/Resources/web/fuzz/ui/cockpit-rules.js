@@ -806,3 +806,15 @@ export function riseTo(y, floor, dt, k = 12) {
   const n = floor + (y - floor) * Math.exp(-k * Math.max(0, dt));
   return n - floor < 1 ? floor : n;
 }
+
+/* ---- feedback round 1, item 7 (2026-12-01, owner: "lets have the active toys open less often (about 30% lower, toy box,
+ * dispenser, slot, etc), and also pay more to compensate") ---- On the phone cockpit each timed toy (TAG_ORDER) waits
+ * 1 / TOY_PACE as long between plays and each of its plays pays 1 / TOY_PACE as much, so what the toys earn a minute
+ * stays about the same. TOY_PACE is the one knob for both. */
+export const TOY_PACE = 0.7;
+/** The pace a toy runs at: TOY_PACE on the phone cockpit, 1 everywhere else. Pure. */
+export const toyPace = (phone) => (phone ? TOY_PACE : 1);
+/** A wait in ms at that pace; slowed waits round to a whole second, so a clock that prints them stays whole. Pure. */
+export const toyWaitMs = (ms, pace = 1) => (pace === 1 ? ms : Math.round(ms / pace / 1000) * 1000);
+/** What one of a timed toy's plays pays at that pace (owner: an item id in TAG_ORDER); anything else pays as it did. Pure. */
+export const toyPay = (amount, owner, pace = 1) => (pace !== 1 && TAG_ORDER.includes(owner) && Number.isFinite(amount) ? amount / pace : amount);

@@ -6,6 +6,8 @@ import { bindWheelDrag } from './prize-wheel-drag.js';
 import { autopilot, wheelMean } from '../arcade/autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { sfx } from './fx.js';
 import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneToyCss } from '../phone-toy.js';  // phone cockpit
+import { PHONE_SHELL } from '../../perf.js';
+import { toyPace, toyWaitMs } from '../../cockpit-rules.js';   // feedback round 1, item 7
 
 const firstAngle = wheelAngle(-(SECTORS[0].start + SECTORS[0].end) / 2);
 
@@ -13,15 +15,16 @@ const firstAngle = wheelAngle(-(SECTORS[0].start + SECTORS[0].end) / 2);
  *  wheel() answers { round, wait, holding }: the spin in flight, seconds left, a hand on the wheel. */
 export const wheelPhone = (wheel) => timedPhone({ aspect: 272 / 324, minW: 110,
   ready: () => { const w = wheel(); return !w.round && !w.holding && w.wait === 0; },
-  progress: () => { const w = wheel(); return w.round ? 0 : 1 - w.wait / WHEEL_WAIT; } });
+  progress: () => { const w = wheel(); return w.round ? 0 : 1 - w.wait / (w.full || WHEEL_WAIT); } });
 
 export function mountPrizeWheel(ctx) {
   let gesture, round = null, wait = 0, holding = false, media = null;
+  const fullWait = toyWaitMs(WHEEL_WAIT * 1000, toyPace(PHONE_SHELL)) / 1000;   // feedback round 1, item 7: seconds between free spins
   phoneToyCss(ctx);
   /* Phone cockpit: at rest in a slot only Spin sits over the wheel; the last prize and the 1x line show when it is opened. */
   ctx.css('body.phone-cockpit .dk[data-phone-state=prop] .tc-wheel-result{visibility:hidden}body.phone-cockpit .dk[data-phone-state=prop] .tc-prize-wheel .tc-wheel-base{display:none}');
   /* Timed on a phone: ready when a free spin waits; the ring fills through the wheel's own wait. */
-  const phone = wheelPhone(() => ({ round, wait, holding }));
+  const phone = wheelPhone(() => ({ round, wait, holding, full: fullWait }));
   /* One play = the spin, its payout and the landing show (media) played out. */
   const latch = playLatch({ played: phone.played, busy: () => !!round || !!media?.busy, settleMs: 1200 });
   const dock = ctx.dock({ width: 272, phone: phone.phone, onMin: hidden => { if (hidden) gesture?.cancel(); } });
@@ -35,13 +38,13 @@ export function mountPrizeWheel(ctx) {
   spinButton.classList.add('ph-hit');
   round = restoreWheelSpin(ctx.store.get('spin'));
   const oldWait = Number(ctx.store.get('wait'));
-  wait = Number.isFinite(oldWait) ? Math.min(WHEEL_WAIT, Math.max(0, oldWait)) : 0;
+  wait = Number.isFinite(oldWait) ? Math.min(fullWait, Math.max(0, oldWait)) : 0;
   const oldAngle = ctx.store.get('angle');
   let angle = Number.isFinite(oldAngle) ? wheelAngle(oldAngle) : firstAngle;
   let available = wheelBase(ctx.state, ctx.rates());
   let previousWait = -1, wasVisible = false, wasGentle = false;
   let handTurn = 0, handSpeed = 0, releaseTurn = 0;
-  const auto = autopilot(ctx, { dueMs: WHEEL_WAIT * 1000 });  // prestige hook: Autopilot (idle_6), a spin left untaken
+  const auto = autopilot(ctx, { dueMs: fullWait * 1000 });  // prestige hook: Autopilot (idle_6), a spin left untaken
   const last = ctx.store.get('receipt');
   const resultText = (id, amount) => id === 'nothing' && !amount ? 'Nothing' : '+' + ctx.brand.money(Math.round(amount));
   result.textContent = last && SECTORS.some(s => s.id === last.id) && Number.isFinite(last.amount)
@@ -110,7 +113,7 @@ export function mountPrizeWheel(ctx) {
     const at = r ? { x: r.left + r.width / 2, y: r.top } : null;
     const base = wheelBase(ctx.state, ctx.rates());
     const amount = ctx.pay(wheelRequest(ctx.state, base * wheelMean(face())) * prizeMult(ctx.prestige) * auto.share, 'wheel', at);
-    wait = WHEEL_WAIT;
+    wait = fullWait;
     ctx.store.set('wait', wait);
     ctx.store.set('receipt', { id: 'auto', amount });
     result.textContent = 'Autopilot +' + ctx.brand.money(Math.round(amount));
@@ -126,7 +129,7 @@ export function mountPrizeWheel(ctx) {
     // Lock the amount the player saw before drawing their outcome.
     const plan = rollWheel(wheelDraw(ctx.prestige, ctx.rng, ctx.store, sectors), angle, omega, sectors);  // prestige hook: Second Spin, No Nothing, Jackpot (luck_4/7/10)
     round = { ...plan, base: available, elapsed: 0, duration: ctx.gentle || ctx.reduced ? 400 : (plan.duration ?? SPIN_MS), ...(respin ? { respin: true } : {}) };
-    if (!respin) wait = WHEEL_WAIT;
+    if (!respin) wait = fullWait;
     ctx.store.set('spin', round);
     ctx.store.set('wait', wait);
     controls();
