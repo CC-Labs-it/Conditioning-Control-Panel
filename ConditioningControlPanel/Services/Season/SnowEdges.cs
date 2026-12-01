@@ -23,10 +23,8 @@ namespace ConditioningControlPanel.Services.Season
         public static void SetLedge(DependencyObject d, bool? value) => d.SetValue(LedgeProperty, value);
         public static bool? GetLedge(DependencyObject d) => (bool?)d.GetValue(LedgeProperty);
 
-        /// <summary>Smallest element (local DIP) that carries snow.</summary>
-        public const double MinWidth = 36, MinHeight = 18;
-        /// <summary>A nested candidate must sit at least this far below its parent's top edge to get its own snow.</summary>
-        private const double NestGap = 16;
+        /// <summary>Smallest element (local DIP) that carries snow by itself: smaller decorations stay bare.</summary>
+        public const double MinWidth = 40, MinHeight = 40;
         public const int MaxEdges = 160;
 
         internal readonly struct Found
@@ -40,6 +38,9 @@ namespace ConditioningControlPanel.Services.Season
         /// <summary>Does this element carry snow by itself (no attached flag)?</summary>
         internal static bool IsAutoEdge(FrameworkElement fe)
         {
+            // layout containers and dividers never carry snow; their tiles do (owner 2026-12-01: "snow on an imaginary line")
+            if (fe is Panel || fe is ItemsControl || fe is ScrollViewer || fe is Separator || fe is ScrollContentPresenter) return false;
+            if (IsDecoration(fe.GetType().Name) || IsDecoration(fe.Name)) return false;
             if (fe is ButtonBase) return fe is not CheckBox && fe is not RadioButton && fe is not ScrollBar && fe is not RepeatButton && fe is not Thumb;
             // a clickable rounded card built from a plain Border (launcher game tiles, LauncherWindow.Tiles.cs)
             if (fe is Border bd && ReferenceEquals(bd.Cursor, System.Windows.Input.Cursors.Hand)
@@ -49,6 +50,11 @@ namespace ConditioningControlPanel.Services.Season
             var name = fe.Name;
             return !string.IsNullOrEmpty(name) && EndsWithAny(name);
         }
+
+        /// <summary>Badges, stars and premium marks are decorations: no snow on them.</summary>
+        internal static bool IsDecoration(string? s) =>
+            !string.IsNullOrEmpty(s) && (s.Contains("Badge", StringComparison.OrdinalIgnoreCase) || s.Contains("Star", StringComparison.OrdinalIgnoreCase)
+                                         || s.Contains("Premium", StringComparison.OrdinalIgnoreCase));
 
         private static bool EndsWithAny(string s) =>
             s.EndsWith("Card", StringComparison.Ordinal) || s.EndsWith("Tile", StringComparison.Ordinal)
@@ -62,14 +68,61 @@ namespace ConditioningControlPanel.Services.Season
         internal static void Find(Visual root, Visual layer, List<Found> into, ISet<string> names, IDictionary<string, FrameworkElement> named)
         {
             into.Clear();
+            Raw.Clear();
             var full = new Rect(-1e6, -1e6, 2e6, 2e6);
-            Walk(root, layer, full, double.NegativeInfinity, into, names, named);
+            Walk(root, layer, full, Raw, names, named);
+            var keep = Leaves(Raw.ConvertAll(c => new Cand(c.Found.Bounds, c.Forced, c.Button)));
+            foreach (int i in keep) { if (into.Count >= MaxEdges) break; into.Add(Raw[i].Found); }
         }
 
-        private static void Walk(DependencyObject node, Visual layer, Rect clip, double parentTop, List<Found> into,
+        private readonly struct RawCand
+        {
+            public readonly Found Found; public readonly bool Forced, Button;
+            public RawCand(Found f, bool forced, bool button) { Found = f; Forced = forced; Button = button; }
+        }
+        private static readonly List<RawCand> Raw = new();
+
+        /// <summary>A candidate for the leaf choice: its box in layer DIP, whether a page forced it, whether it is a button.</summary>
+        internal readonly struct Cand
+        {
+            public readonly Rect B; public readonly bool Forced, Button;
+            public Cand(Rect b, bool forced, bool button) { B = b; Forced = forced; Button = button; }
+        }
+
+        /// <summary>
+        /// Leaves, not containers: a candidate that holds another candidate (80 % of the other's box inside its own)
+        /// never gets snow, the inner one does; two boxes the same size keep the deeper one (later in the walk).
+        /// Long thin strips that are not buttons (row backgrounds, inner bars) are skipped too. Returns kept indices
+        /// in walk order.
+        /// </summary>
+        internal static List<int> Leaves(IReadOnlyList<Cand> c)
+        {
+            var keep = new List<int>();
+            for (int a = 0; a < c.Count; a++)
+            {
+                var A = c[a].B;
+                if (!c[a].Forced && !c[a].Button && A.Width > 500 && A.Width > A.Height * 3.5) continue;
+                bool container = false;
+                double aArea = A.Width * A.Height;
+                for (int b = 0; b < c.Count && !container; b++)
+                {
+                    if (b == a) continue;
+                    var B = c[b].B;
+                    double bArea = B.Width * B.Height;
+                    if (bArea <= 0) continue;
+                    var I = Rect.Intersect(A, B);
+                    if (I.IsEmpty || I.Width * I.Height < bArea * 0.8) continue;
+                    if (bArea < aArea * 0.97 || b > a) container = true;
+                }
+                if (!container || c[a].Forced) keep.Add(a);
+            }
+            return keep;
+        }
+
+        private static void Walk(DependencyObject node, Visual layer, Rect clip, List<RawCand> into,
                                  ISet<string> names, IDictionary<string, FrameworkElement> named)
         {
-            if (into.Count >= MaxEdges) return;
+            if (into.Count >= MaxEdges * 3) return;
             if (ReferenceEquals(node, layer)) return;
             if (node is UIElement ue && (!ue.IsVisible || ue.Opacity < 0.05)) return;
 
@@ -81,14 +134,11 @@ namespace ConditioningControlPanel.Services.Season
                     named[fe.Name] = fe;
 
                 bool candidate = flag == true || IsAutoEdge(fe);
-                if (candidate && fe.ActualWidth >= MinWidth && fe.ActualHeight >= MinHeight)
+                if (candidate && (flag == true || (fe.ActualWidth >= MinWidth && fe.ActualHeight >= MinHeight)))
                 {
                     var b = BoundsIn(fe, layer);
-                    if (!b.IsEmpty && b.Width >= 20 && b.Top > parentTop + NestGap && b.Top >= clip.Top - 2 && b.Top <= clip.Bottom)
-                    {
-                        into.Add(new Found(fe, b, clip));
-                        parentTop = b.Top;
-                    }
+                    if (!b.IsEmpty && b.Width >= 20 && b.Top >= clip.Top - 2 && b.Top <= clip.Bottom)
+                        into.Add(new RawCand(new Found(fe, b, clip), flag == true, fe is ButtonBase));
                 }
 
                 if (fe is ScrollViewer || fe.ClipToBounds)
@@ -106,7 +156,7 @@ namespace ConditioningControlPanel.Services.Season
             int n;
             try { n = VisualTreeHelper.GetChildrenCount(node); } catch { return; }
             for (int i = 0; i < n; i++)
-                Walk(VisualTreeHelper.GetChild(node, i), layer, clip, parentTop, into, names, named);
+                Walk(VisualTreeHelper.GetChild(node, i), layer, clip, into, names, named);
         }
 
         /// <summary>The element's box in the layer's coordinates, or Empty when it shares no tree with it.</summary>

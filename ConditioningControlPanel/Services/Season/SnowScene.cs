@@ -64,7 +64,7 @@ namespace ConditioningControlPanel.Services.Season
         public void BeginWalk() { foreach (var l in Ledges) l.Found = false; }
 
         /// <summary>The walk found an edge (layer DIP). Creates its snow the first time.</summary>
-        public SnowLedge Saw(object key, Rect b, Rect clip, bool occluded, double now)
+        public SnowLedge Saw(object key, Rect b, Rect clip, bool occluded, double now, float[]? ground = null, float elemH = 0)
         {
             if (!_byKey.TryGetValue(key, out var l))
             {
@@ -73,6 +73,7 @@ namespace ConditioningControlPanel.Services.Season
                 _byKey[key] = l;
                 Ledges.Add(l);
             }
+            if (ground != null && !ReferenceEquals(ground, l.GroundSrc)) l.SetGround(ground, elemH > 0 ? elemH : (float)b.Height);
             l.Found = true;
             l.LastSeen = now;
             l.Clip = clip;
@@ -304,7 +305,7 @@ namespace ConditioningControlPanel.Services.Season
             {
                 if (!Live(l) || x < l.X0 - 2 || x > l.X1 + 2) continue;
                 float s = l.SurfaceY(Math.Clamp(x, l.X0, l.X1));
-                if (y < s - 16 || y > l.Y + 26) continue;
+                if (float.IsNaN(s) || y < s - 16 || y > s + 30) continue;
                 float d = MathF.Abs(y - l.Y);
                 if (d < bd) { bd = d; best = l; }
             }
@@ -361,19 +362,20 @@ namespace ConditioningControlPanel.Services.Season
                 float x = wd.Px + R(-rad, rad);
                 _motes[_nMotes++] = new Mote
                 {
-                    X = x, Y = l.SurfaceY(Math.Clamp(x, l.X0, l.X1)) - 1, Vx = wd.Pvx * 0.25f + R(-35, 35), Vy = R(-95, -30),
+                    X = x, Y = Fin(l.SurfaceY(Math.Clamp(x, l.X0, l.X1)), wd.Py) - 1, Vx = wd.Pvx * 0.25f + R(-35, 35), Vy = R(-95, -30),
                     Size = R(1f, 2.2f), A0 = R(0.5f, 0.9f), Age = 0, Life = R(1.2f, 2.6f),
                 };
             }
-            if (removed > 1.2f && _r.NextDouble() < dt * 6) AddPuff(wd.Px, l.Y - 4, R(8, 14), 0.22f);
+            if (removed > 1.2f && _r.NextDouble() < dt * 6) AddPuff(wd.Px, wd.Py - 2, R(8, 14), 0.22f);
             // where the furrow bites deep, a little lump slides off right there
             if (removed > 2.5f && _nChunks < _chunks.Length && _r.NextDouble() < dt * 5)
                 _chunks[_nChunks++] = new Chunk
                 {
-                    X = wd.Px + R(-6, 6), Y = l.SurfaceY(Math.Clamp(wd.Px, l.X0, l.X1)), Vx = wd.Pvx * 0.15f + R(-15, 15), Vy = R(-30, 5),
+                    X = wd.Px + R(-6, 6), Y = Fin(l.SurfaceY(Math.Clamp(wd.Px, l.X0, l.X1)), wd.Py), Vx = wd.Pvx * 0.15f + R(-15, 15), Vy = R(-30, 5),
                     Size = R(2.2f, 4.2f), Rot = R(0, 6.28f), Spin = R(-5, 5), A = 1, Sprite = (byte)(SnowSprites.Chunk0 + _r.Next(2)), From = l,
                 };
         }
+        private static float Fin(float v, float fallback) => float.IsNaN(v) ? fallback : v;
         private float _sprayAcc, _plowPrevX;
         private SnowLedge? _plowLedge;
 
@@ -412,7 +414,8 @@ namespace ConditioningControlPanel.Services.Season
             {
                 // puffs start where the most snow came off
                 int c = PickByTake(l.N);
-                AddPuff(l.X0 + c * cw + R(-4, 4), l.Y - l.H[c] - _takes[c] * 0.5f, R(14, 28) + _takes[c], calm ? 0.2f : R(0.32f, 0.5f));
+                if (float.IsNaN(l.TopAt(c))) continue;
+                AddPuff(l.X0 + c * cw + R(-4, 4), l.TopAt(c) - _takes[c] * 0.5f, R(14, 28) + _takes[c], calm ? 0.2f : R(0.32f, 0.5f));
             }
             if (!calm)
             {
@@ -421,9 +424,10 @@ namespace ConditioningControlPanel.Services.Season
                 {
                     int i = PickByTake(l.N);
                     float take = _takes[i];
+                    if (float.IsNaN(l.TopAt(i))) continue;
                     _chunks[_nChunks++] = new Chunk
                     {
-                        X = l.X0 + i * cw + R(-cw, cw), Y = l.Y - l.H[i] - take * R(0.2f, 0.8f), Vx = R(-55, 55), Vy = R(-120, -10),
+                        X = l.X0 + i * cw + R(-cw, cw), Y = l.TopAt(i) - take * R(0.2f, 0.8f), Vx = R(-55, 55), Vy = R(-120, -10),
                         Size = Math.Clamp(R(2.5f, 6.5f) + take * 0.45f, 2.5f, 11f), Rot = R(0, 6.28f), Spin = R(-7, 7), A = 1,
                         Sprite = (byte)(SnowSprites.Chunk0 + _r.Next(2)), From = l,
                     };
@@ -432,7 +436,7 @@ namespace ConditioningControlPanel.Services.Season
                 for (int k = 0; k < motes && _nMotes < _motes.Length; k++)
                 {
                     int c = PickByTake(l.N);
-                    AddMotes(l.X0 + c * cw, l.Y - l.H[c] - 1, 1, 0.6f);
+                    if (!float.IsNaN(l.TopAt(c))) AddMotes(l.X0 + c * cw, l.TopAt(c) - 1, 1, 0.6f);
                 }
                 l.WobbleAt = now;
                 l.WobbleAmp = Math.Clamp(0.1f + 0.14f * frac, 0, 0.26f);
@@ -518,9 +522,9 @@ namespace ConditioningControlPanel.Services.Season
                     if (sn <= 0.9f) continue;
                     float x = l.X0 + g.Frac * l.Width;
                     int c = l.CellAt(x);
-                    if (c < 0 || l.H[c] < 1.5f) continue;
+                    if (c < 0 || l.H[c] < 1.5f || float.IsNaN(l.TopAt(c))) continue;
                     float k = (sn - 0.9f) / 0.1f;
-                    _batch.Add(SnowSprites.Sparkle, x, l.Y - l.H[c] * 0.92f - 0.5f, 3 + k * 6, 0.4f, SKColors.White.WithAlpha(A(capsA * l.Alpha * k)));
+                    _batch.Add(SnowSprites.Sparkle, x, l.TopAt(c) + l.H[c] * 0.08f - 0.5f, 3 + k * 6, 0.4f, SKColors.White.WithAlpha(A(capsA * l.Alpha * k)));
                 }
             }
             _batch.Flush();
@@ -556,8 +560,17 @@ namespace ConditioningControlPanel.Services.Season
             l.Urgent = false;
             l.CapVersion = l.Version; l.CapPpd = ppd; l.CapWidth = l.Width; l.CapAt = now;
             const float pad = 13;   // room for the overhang curls
+            var h = l.H; int n = l.N;
+            // the ground under each cell (the element's own contour); empty columns borrow the nearest ground so the
+            // outline stays continuous, and carry no snow
+            var gp = new float[n];
+            float minG = float.MaxValue, maxG = float.MinValue, lastG = float.NaN;
+            for (int i = 0; i < n; i++) { gp[i] = l.G(i); if (!float.IsNaN(gp[i])) lastG = gp[i]; else gp[i] = lastG; }
+            lastG = float.NaN;
+            for (int i = n - 1; i >= 0; i--) { if (!float.IsNaN(gp[i])) lastG = gp[i]; else gp[i] = float.IsNaN(lastG) ? 0 : lastG; }
+            for (int i = 0; i < n; i++) { minG = Math.Min(minG, gp[i]); maxG = Math.Max(maxG, gp[i]); }
             float wDip = l.Width + 2 * pad;
-            float topOff = -(l.MaxH + 6), botOff = 16;
+            float topOff = minG - (l.MaxH + 6), botOff = maxG + 16;
             float hDip = botOff - topOff;
             int pw = Math.Max(1, (int)Math.Ceiling(wDip * ppd)), ph = Math.Max(1, (int)Math.Ceiling(hDip * ppd));
             l.CapLeft = -pad; l.CapTop = topOff; l.CapH = hDip;
@@ -574,40 +587,39 @@ namespace ConditioningControlPanel.Services.Season
             cv.Translate(pad, -topOff);   // local: x 0..Width along the edge, y 0 = the edge's top
 
             float W = l.Width, cw = l.CellW;
-            var h = l.H; int n = l.N;
             float Hd(int i)
             {
                 float t = Math.Min(1f, Math.Min(i / 5f, (n - 1 - i) / 5f));
                 return h[i] * (0.55f + 0.45f * MathF.Sin(t * MathF.PI / 2));
             }
-            float h0 = Hd(0), hn = Hd(n - 1);
+            float h0 = Hd(0), hn = Hd(n - 1), g0 = gp[0], gn = gp[n - 1];
             const float bare = 0.5f;
-            // a thin stretch eases down to the lip instead of stepping (a hard threshold drew a dotted rim)
-            float Yc(int i) { float k = Math.Clamp((h[i] - 0.15f) / 0.75f, 0, 1); return 1.6f + (-Hd(i) - 2.2f) * k; }
+            // a thin stretch eases down to the ground instead of stepping (a hard threshold drew a dotted rim)
+            float Yc(int i) { float k = Math.Clamp((h[i] - 0.15f) / 0.75f, 0, 1); return gp[i] + 1.6f + (-Hd(i) - 2.2f) * k; }
             float y0 = Yc(0), yn = Yc(n - 1);
-            // overhangs only where the end carries snow; a cornice is blown out far over its corner
-            float ovL = h[0] < bare ? 0 : Math.Min(8f, 1.5f + h[Math.Min(2, n - 1)] * 0.35f);
-            float ovR = h[n - 1] < bare ? 0 : Math.Min(8f, 1.5f + h[Math.Max(0, n - 3)] * 0.35f);
+            // overhangs only where the end carries snow on level ground; a cornice is blown out far over its corner
+            float ovL = h[0] < bare || l.Hold(0) < 0.6f ? 0 : Math.Min(8f, 1.5f + h[Math.Min(2, n - 1)] * 0.35f);
+            float ovR = h[n - 1] < bare || l.Hold(n - 1) < 0.6f ? 0 : Math.Min(8f, 1.5f + h[Math.Max(0, n - 3)] * 0.35f);
             if (l.Family == SnowLedge.Cornice)
             {
                 if (l.Side < 0 && ovL > 0) ovL = Math.Min(18f, 4f + h[Math.Min(2, n - 1)] * 0.7f);
                 if (l.Side > 0 && ovR > 0) ovR = Math.Min(18f, 4f + h[Math.Max(0, n - 3)] * 0.7f);
             }
 
-            // outline: overhang curl at the left, the surface through cell midpoints (bare gaps drop to the lip),
-            // curl at the right, then the lip back with its drips. The rim is drawn only along the snowy runs.
+            // outline: overhang curl at the left, the surface over the ground contour (bare stretches drop onto it),
+            // curl at the right, then back along the ground with the drips. The rim follows the snowy runs only.
             _path.Rewind(); _top.Rewind();
             bool run = false;
             if (ovL > 0)
             {
-                _path.MoveTo(-ovL * 0.45f, 2.5f + ovL * 0.55f);
-                _path.QuadTo(-ovL * 1.15f, -h0 * 0.35f, 0, y0);
-                _top.MoveTo(-ovL * 0.8f, -h0 * 0.3f); _top.QuadTo(-ovL * 0.5f, -h0 - 0.4f, 0, y0);
+                _path.MoveTo(-ovL * 0.45f, g0 + 2.5f + ovL * 0.55f);
+                _path.QuadTo(-ovL * 1.15f, g0 - h0 * 0.35f, 0, y0);
+                _top.MoveTo(-ovL * 0.8f, g0 - h0 * 0.3f); _top.QuadTo(-ovL * 0.5f, g0 - h0 - 0.4f, 0, y0);
                 run = true;
             }
             else
             {
-                _path.MoveTo(0, 1.6f); _path.LineTo(0, y0);
+                _path.MoveTo(0, g0 + 1.6f); _path.LineTo(0, y0);
                 if (h[0] >= bare) { _top.MoveTo(0, y0); run = true; }
             }
             for (int i = 1; i < n; i++)
@@ -627,22 +639,36 @@ namespace ConditioningControlPanel.Services.Season
             if (run) _top.LineTo(W, yn);
             if (ovR > 0)
             {
-                _path.QuadTo(W + ovR * 1.15f, -hn * 0.35f, W + ovR * 0.45f, 2.5f + ovR * 0.55f);
-                if (run) _top.QuadTo(W + ovR * 0.5f, -hn - 0.4f, W + ovR * 0.8f, -hn * 0.3f);
+                _path.QuadTo(W + ovR * 1.15f, gn - hn * 0.35f, W + ovR * 0.45f, gn + 2.5f + ovR * 0.55f);
+                if (run) _top.QuadTo(W + ovR * 0.5f, gn - hn - 0.4f, W + ovR * 0.8f, gn - hn * 0.3f);
             }
-            else _path.LineTo(W, 1.6f);
-            // the lip, right to left, with the drips hanging under snowy stretches only
-            if (mean > 1.2f)
-                foreach (var d in l.Drips)
+            else _path.LineTo(W, gn + 1.6f);
+            // back along the ground, right to left, with the drips hanging under snowy stretches only
+            int di = 0;
+            var drips = l.Drips;
+            for (int i = n - 1; i >= 0; i--)
+            {
+                float x = i * cw;
+                while (di < drips.Length && drips[di].Frac * W >= x)
                 {
+                    var d = drips[di++];
                     float dx = d.Frac * W;
-                    int dc = l.N > 1 ? Math.Clamp((int)MathF.Round(dx / cw), 0, n - 1) : 0;
-                    if (h[dc] < 1f) continue;
-                    _path.LineTo(dx + d.W, 1.6f);
-                    _path.QuadTo(dx, 1.6f + d.L * 2, dx - d.W, 1.6f);
+                    int dc = Math.Clamp((int)MathF.Round(dx / Math.Max(0.01f, cw)), 0, n - 1);
+                    if (mean <= 1.2f || h[dc] < 1f || l.Hold(dc) < 0.5f) continue;
+                    float gy = gp[dc] + 1.6f;
+                    _path.LineTo(dx + d.W, gy);
+                    _path.QuadTo(dx, gy + d.L * 2, dx - d.W, gy);
                 }
-            _path.LineTo(0, 1.6f);
+                _path.LineTo(x, gp[i] + 1.6f);
+            }
             _path.Close();
+
+            // nothing is drawn beyond the snowy span: empty columns only borrow a ground height to keep the outline whole
+            int firstSnow = 0, lastSnow = n - 1;
+            while (firstSnow < n - 1 && h[firstSnow] < 0.15f) firstSnow++;
+            while (lastSnow > 0 && h[lastSnow] < 0.15f) lastSnow--;
+            cv.ClipRect(new SKRect(firstSnow * cw - (firstSnow == 0 ? ovL * 1.3f + 2 : cw), minG - l.MaxH - 6,
+                                   lastSnow * cw + (lastSnow == n - 1 ? ovR * 1.3f + 2 : cw), maxG + 16));
 
             float depth = Math.Min(1f, mean / 4f);
             // a soft underside shadow that follows the snow (bare gaps cast none)
@@ -661,7 +687,7 @@ namespace ConditioningControlPanel.Services.Season
             float peak = 1;
             for (int i = 0; i < n; i++) peak = Math.Max(peak, Hd(i));
             // lit from above: bright crown, cooler blue-grey toward the shaded underside and the draped lip
-            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -peak - 1), new SKPoint(0, 6),
+            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, minG - peak - 1), new SKPoint(0, maxG + 6),
                        new[] { new SKColor(255, 255, 255), new SKColor(240, 245, 255), new SKColor(204, 217, 243), new SKColor(156, 175, 222) },
                        new[] { 0f, 0.45f, 0.8f, 1f }, SKShaderTileMode.Clamp))
             {
@@ -678,17 +704,17 @@ namespace ConditioningControlPanel.Services.Season
             int grains = (int)(W * maxH / 9f);
             for (int g = 0; g < grains; g++)
             {
-                float x = (float)tr.NextDouble() * W, yy = -(float)tr.NextDouble() * maxH;
+                float x = (float)tr.NextDouble() * W, yy = gp[Math.Clamp((int)(x / Math.Max(0.01f, cw)), 0, n - 1)] - (float)tr.NextDouble() * maxH;
                 bool pit = tr.NextDouble() < 0.55;
                 _fill.Color = pit ? new SKColor(190, 206, 240, 46) : new SKColor(255, 255, 255, 120);
                 cv.DrawCircle(x, yy, 0.35f + (float)tr.NextDouble() * (pit ? 1.1f : 0.6f), _fill);
             }
             // a cool shade low on the cap, so it reads round
-            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -Math.Min(8f, peak * 0.45f)), new SKPoint(0, 4),
+            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, minG - Math.Min(8f, peak * 0.45f)), new SKPoint(0, maxG + 4),
                        new[] { new SKColor(150, 170, 222, 0), new SKColor(132, 154, 212, 105) }, null, SKShaderTileMode.Clamp))
             {
                 _fill.Shader = sh;
-                cv.DrawRect(-ovL * 1.2f - 1, -peak, W + (ovL + ovR) * 1.2f + 2, peak + 16, _fill);
+                cv.DrawRect(-ovL * 1.2f - 1, minG - peak, W + (ovL + ovR) * 1.2f + 2, peak + maxG - minG + 16, _fill);
                 _fill.Shader = null;
             }
             cv.Restore();

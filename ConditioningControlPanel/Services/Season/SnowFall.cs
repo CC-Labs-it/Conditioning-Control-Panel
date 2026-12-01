@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Services.Season
         private double _nextSpark;
 
         /// <summary>Per DIP megapixel at density 1: far dust, plane flakes, close flakes.</summary>
-        public const float Dust = 430, Plane = 400, Close = 5;
+        public const float Dust = 365, Plane = 340, Close = 4;   // owner: "a tiny bit less" (85 %)
         /// <summary>The "Heavy snow" density (Settings): measured under 8 ms a frame at 1440p on the offscreen test.</summary>
         public const float Heavy = 2f;
 

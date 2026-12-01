@@ -193,7 +193,7 @@ public class SnowSceneFrameTests
     {
         var run = Simulate(60, 1f, oldRule: false, knockAt: 30);
         var (d, p, c) = SnowFall.WantFor(Wd, Hd, 1f);
-        Assert.True(d + p > 3000, $"default density is only {d + p + c} flakes at 1440p");
+        Assert.True(d + p > 2400, $"default density is only {d + p + c} flakes at 1440p");
         Assert.True(run.Particles > d + p, "the knock left no juice in the air");
     }
 
