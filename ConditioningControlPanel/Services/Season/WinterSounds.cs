@@ -97,16 +97,28 @@ namespace ConditioningControlPanel.Services.Season
             WinterAudio.MutedChanged += OnMutedChanged;
             Mix.Muted = WinterAudio.Muted;
 
-            // Window visibility and the show have no single event: look every two seconds, a few property reads.
-            // The device stays open while a winter window is on screen, so a click sounds with no open delay.
+            // No device is held while idle: the first cue opens it, and a one-second tick closes it after
+            // QuietCloseSeconds of silence. The twelve files are decoded now, off the UI thread, so the first
+            // click waits only for the device to open.
             try
             {
-                _tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+                _tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
                 _tick.Tick += (_, _) => Reevaluate();
-                _tick.Start();
             }
-            catch (Exception ex) { Log.Debug(ex, "[Winter] sound tick not started"); }
+            catch (Exception ex) { Log.Debug(ex, "[Winter] sound tick not made"); }
+            Task.Run(Preload);
             Reevaluate();
+        }
+
+        /// <summary>Seconds of silence after which the output device is closed again.</summary>
+        public const double QuietCloseSeconds = 3;
+
+        private static void Preload()
+        {
+            foreach (var f in Puffs) Load(f);
+            foreach (var f in Slumps) Load(f);
+            foreach (var f in Baubles) Load(f);
+            Load(GiftFile); Load(TinkFile);
         }
 
         // ---- cues ------------------------------------------------------------------------------------------
@@ -213,27 +225,14 @@ namespace ConditioningControlPanel.Services.Season
                 double gentle = Safety.GentleVisuals.On ? Math.Pow(10, GentleDb / 20) : 1;
                 Mix.MasterTarget = _audible ? (float)gentle : 0f;
 
-                bool keepOpen = _audible
-                    && DateTime.UtcNow >= _panicUntil
-                    && !MotionFx.ShowRunning
-                    && AWindowIsOnScreen();
-                if (keepOpen) EnsureOutput();
-                else if (_out != null) CloseWhenQuiet();
+                // Close the device when nothing may sound, or after a few quiet seconds. It is opened only by a cue.
+                if (_out != null)
+                {
+                    if (!_audible || DateTime.UtcNow < _panicUntil || MotionFx.ShowRunning) { Mix.Silence(); ReleaseOutput("winter-sounds gated"); }
+                    else CloseWhenQuiet();
+                }
             }
             catch (Exception ex) { Log.Debug(ex, "[Winter] sound gates not read"); }
-        }
-
-        /// <summary>A panel or launcher window shown and not minimised.</summary>
-        private static bool AWindowIsOnScreen()
-        {
-            var app = Application.Current;
-            if (app == null) return false;
-            foreach (Window w in app.Windows)
-            {
-                if (!(w is global::ConditioningControlPanel.MainWindow || w is global::ConditioningControlPanel.Launcher.LauncherWindow)) continue;
-                if (w.IsVisible && w.WindowState != WindowState.Minimized) return true;
-            }
-            return false;
         }
 
         private static void CloseWhenQuiet()
@@ -241,7 +240,7 @@ namespace ConditioningControlPanel.Services.Season
             if (Mix.IsSounding) { _quietSince = DateTime.MaxValue; return; }
             var now = DateTime.UtcNow;
             if (_quietSince == DateTime.MaxValue) { _quietSince = now; return; }
-            if ((now - _quietSince).TotalSeconds < 6) return;
+            if ((now - _quietSince).TotalSeconds < QuietCloseSeconds) return;
             _quietSince = DateTime.MaxValue;
             ReleaseOutput("winter-sounds idle");
         }
@@ -256,17 +255,13 @@ namespace ConditioningControlPanel.Services.Season
                 if (_out != null || _opening || DateTime.UtcNow < _retryAfter) return;
                 _opening = true;
             }
-            // Opening a device and decoding the twelve files stay off the UI thread.
+            try { _tick?.Start(); } catch { }   // closes the device again after QuietCloseSeconds of silence
+            // Opening a device stays off the UI thread; the cue's voice is already in the mix and plays once it runs.
             Task.Run(() =>
             {
                 WaveOutEvent? w = null;
                 try
                 {
-                    foreach (var f in Puffs) Load(f);
-                    foreach (var f in Slumps) Load(f);
-                    foreach (var f in Baubles) Load(f);
-                    Load(GiftFile); Load(TinkFile);
-
                     w = App.Audio?.CreateWaveOut();
                     if (w == null) { lock (Gate) _retryAfter = DateTime.UtcNow.AddSeconds(30); return; }
                     w.DesiredLatency = 60;   // click to sound within about 60 ms (design section 9)
@@ -306,6 +301,7 @@ namespace ConditioningControlPanel.Services.Season
         {
             WaveOutEvent? w;
             lock (Gate) { w = _out; _out = null; }
+            try { _tick?.Stop(); } catch { }
             if (w == null) return;
             try { w.PlaybackStopped -= OnStopped; } catch { }
             WaveOutTeardown.Release(w, (IDisposable?)null, tag);
