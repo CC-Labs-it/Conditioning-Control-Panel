@@ -95,11 +95,14 @@ namespace ConditioningControlPanel.Services.Radio
             listCard.MouseLeftButtonDown += (_, e) => e.Handled = true;
             _popup = new Popup
             {
-                Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, StaysOpen = false,
+                // StaysOpen=true (house rule for popups): in the title bar a StaysOpen=false list lost capture to the
+                // window chrome and closed itself right after opening (owner, 2026-12-01). We close it ourselves:
+                // a second press on the caret, a press anywhere else in the window, or the window losing focus.
+                Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, StaysOpen = true,
                 AllowsTransparency = true, PopupAnimation = Services.MotionFx.AllowTransitions ? PopupAnimation.Fade : PopupAnimation.None,
             };
-            _popup.Opened += (_, _) => { RenderList(); DropTopmost(); };
-            _popup.Closed += (_, _) => _closedAt = DateTime.UtcNow;
+            _popup.Opened += (_, _) => { RenderList(); DropTopmost(); HookOutside(true); };
+            _popup.Closed += (_, _) => HookOutside(false);
 
             MouseLeftButtonDown += (_, e) => e.Handled = true;   // never a title-bar drag from the pill
             Loaded += OnLoaded;
@@ -166,13 +169,45 @@ namespace ConditioningControlPanel.Services.Radio
             if (_popup.IsOpen) RenderList();
         }
 
-        private DateTime _closedAt;
 
-        private void TogglePopup()
+        private void TogglePopup() => _popup.IsOpen = !_popup.IsOpen;
+
+        private Window? _hookedWindow;
+
+        private void HookOutside(bool on)
         {
-            // StaysOpen=false closes the list on the very press that lands on the caret; without this the press reopens it.
-            if (!_popup.IsOpen && (DateTime.UtcNow - _closedAt).TotalMilliseconds < 250) return;
-            _popup.IsOpen = !_popup.IsOpen;
+            if (_hookedWindow != null)
+            {
+                _hookedWindow.PreviewMouseDown -= OnWindowPress;
+                _hookedWindow.Deactivated -= OnWindowDeactivated;
+                _hookedWindow = null;
+            }
+            if (!on) return;
+            _hookedWindow = Window.GetWindow(this);
+            if (_hookedWindow == null) return;
+            _hookedWindow.PreviewMouseDown += OnWindowPress;
+            _hookedWindow.Deactivated += OnWindowDeactivated;
+        }
+
+        // A press inside the pill is the caret's own toggle; anything else in the window closes the list.
+        // (Presses inside the list never reach the window: the popup is its own visual tree.)
+        private void OnWindowPress(object? sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is DependencyObject d && IsInside(d)) return;
+            _popup.IsOpen = false;
+        }
+
+        private void OnWindowDeactivated(object? sender, EventArgs e)
+        {
+            // Focus moving into the list itself is not "leaving"; only close when the mouse is not over it.
+            if (!_popup.IsMouseOver && !(_popup.Child?.IsMouseOver ?? false)) _popup.IsOpen = false;
+        }
+
+        private bool IsInside(DependencyObject d)
+        {
+            for (var cur = d; cur != null; cur = cur is Visual || cur is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur))
+                if (ReferenceEquals(cur, this)) return true;
+            return false;
         }
 
         private void RenderList()
