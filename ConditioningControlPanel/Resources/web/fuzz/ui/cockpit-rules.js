@@ -941,8 +941,12 @@ export const toyPaceFor = (id, phone) => (phone ? TOY_PACE / (RELOAD_SLOWER[id] 
  * about the same a minute. On top of TOY_PACE for the boxes. One knob for all of it. */
 export const POPUP_PACE = 0.5;
 export const POPUP_IDS = Object.freeze(['quiz', 'o_popup', 'o_skip', 'o_emi', 'boxes']);
-/** The pace one of those runs at: POPUP_PACE on the phone cockpit, 1 for anything else and everywhere else. Pure. */
-export const popupPace = (id, phone) => (phone && POPUP_IDS.includes(id) ? POPUP_PACE : 1);
+/* Owner 2026-12-01 (T&C 1.0): "the quizzes and ad card should be less on web and desktop too". The quiz and the three
+ * ad cards keep POPUP_PACE on every platform; the Mystery Boxes stay phone only, like the toys. */
+export const POPUP_EVERYWHERE = Object.freeze(['quiz', 'o_popup', 'o_skip', 'o_emi']);
+/** The pace one of those runs at: POPUP_PACE for the quiz and ad cards everywhere and for the boxes on the phone cockpit,
+ *  1 for anything else. Pure. */
+export const popupPace = (id, phone) => (POPUP_EVERYWHERE.includes(id) || (phone && POPUP_IDS.includes(id)) ? POPUP_PACE : 1);
 /** A recurring wait in ms at that pace. Pure. */
 export const popupWaitMs = (ms, pace = 1) => (pace === 1 ? ms : Math.round(ms / pace));
 /** What one of their pays asks at that pace. Pure. */
