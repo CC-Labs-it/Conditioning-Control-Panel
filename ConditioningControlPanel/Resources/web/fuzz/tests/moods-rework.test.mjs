@@ -73,7 +73,7 @@ test('mood text: tile names and what lines are the approved ones', () => {
   assert.equal(by.m_broke.line, 'Brought to you by you.');
   assert.equal(by.m_rush.what, 'Everything costs 15% less.');
   for (const m of MOOD_TEXT) assert.equal(by[m.id].what, m.rule, m.id);
-  for (const it of Object.values(by)) assert.doesNotMatch(it.name + it.what + it.line, /[–—]/);
+  for (const it of Object.values(by)) assert.doesNotMatch(it.name + it.what + it.line, /[\u2013\u2014]/);
 });
 
 test('Mood Ring: two different moods only with pay_3, never a mood without it', async () => {
