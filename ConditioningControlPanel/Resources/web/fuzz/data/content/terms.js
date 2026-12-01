@@ -227,7 +227,7 @@ export const PICTURE_CARD = Object.freeze({
 });
 
 /** The Version row in Options and the version on the pause card, only for a host that sends caps.update (the standalone
- * program, CONTRACT.md 3.3). DRAFT words (2026-11-28), not approved: the owner reads them before anything ships. */
+ * program, CONTRACT.md 3.3). Words approved by the owner unchanged (2026-12-01). */
 export const VERSION_ROW = Object.freeze({
   label: 'Version',
   newest: 'You have the newest version.',
