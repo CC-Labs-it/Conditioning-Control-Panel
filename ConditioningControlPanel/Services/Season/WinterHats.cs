@@ -114,6 +114,9 @@ namespace ConditioningControlPanel.Services.Season
                 PixelCanvas = CroupierCanvas, PixelCell = CroupierHatCell, PixelOrigin = CroupierHatOrigin,
                 HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             };
+            // At wallet size one hat cell is under half a screen pixel, and aliased edges drop sub-pixel
+            // rectangles entirely (owner saw no hat at all): draw it smoothed, like her own downscaled sprite.
+            RenderOptions.SetEdgeMode(hat, EdgeMode.Unspecified);
             int at = croupier.Children.Count;
             if (croupier.FindName("MascotFace") is UIElement face && croupier.Children.IndexOf(face) >= 0)
                 at = croupier.Children.IndexOf(face);
