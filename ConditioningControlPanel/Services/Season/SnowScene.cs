@@ -54,7 +54,7 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         public bool Busy => FallA > 0 || _now < _plowUntil || Fall.Count > 0 || _nChunks > 0 || _nPuffs > 0 || _nMotes > 0 || _nMelts > 0 || AnyWobble;
-        private bool AnyWobble { get { foreach (var l in Ledges) if (_now - l.WobbleAt < 1.2 || (l.Alpha > 0 && l.Alpha < 1)) return true; return false; } }
+        private bool AnyWobble { get { foreach (var l in Ledges) if (_now - l.WobbleAt < 1.2 || (l.Alpha > 0 && l.Alpha < 1) || l.CapOld != null) return true; return false; } }
         public bool Airborne => _nChunks > 0 || _nPuffs > 0 || _nMotes > 0;
         public int Particles => Fall.Count + _nChunks + _nPuffs + _nMotes + _nMelts;
 
@@ -64,15 +64,24 @@ namespace ConditioningControlPanel.Services.Season
         public void BeginWalk() { foreach (var l in Ledges) l.Found = false; }
 
         /// <summary>The walk found an edge (layer DIP). Creates its snow the first time.</summary>
-        public SnowLedge Saw(object key, Rect b, Rect clip, bool occluded, double now, float[]? ground = null, float elemH = 0)
+        public SnowLedge Saw(object key, Rect b, Rect clip, bool occluded, double now, float[]? ground = null, float elemH = 0,
+                             string? stableId = null)
         {
             if (!_byKey.TryGetValue(key, out var l))
             {
-                l = SnowLedge.Create((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height, _nextSeed++ * 7919 + (int)(b.Left * 3 + b.Top));
+                // seeded by its stable identity when it has one, so a page rebuilt later shapes its edges the same
+                int seed = stableId != null ? StableHash(stableId) : _nextSeed++ * 7919 + (int)(b.Left * 3 + b.Top);
+                l = SnowLedge.Create((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height, seed);
                 l.Key = key;
+                l.StableId = stableId;
+                // a page shown again keeps the snow it had built up
+                if (stableId != null && _memory.TryGetValue(stableId, out var snap)) l.Restore(snap);
+                // there on the first frame: a new edge never fades in (a flapping one still fades, see Step)
+                l.Alpha = occluded ? 0 : 1;
                 _byKey[key] = l;
                 Ledges.Add(l);
             }
+            else if (now - l.LastSeen > 1.8) l.SnapNext = true;   // back from another page: there at once
             if (ground != null && !ReferenceEquals(ground, l.GroundSrc)) l.SetGround(ground, elemH > 0 ? elemH : (float)b.Height);
             l.Found = true;
             l.LastSeen = now;
@@ -89,6 +98,7 @@ namespace ConditioningControlPanel.Services.Season
                 var l = Ledges[i];
                 if (now - l.LastSeen > 30)
                 {
+                    Remember(l);
                     if (l.Key != null) _byKey.Remove(l.Key);
                     l.DisposeCap();
                     Ledges.RemoveAt(i);
@@ -173,15 +183,16 @@ namespace ConditioningControlPanel.Services.Season
             foreach (var l in Ledges)
             {
                 float t = l.Shown && !l.Occluded ? 1 : 0;
+                if (l.SnapNext && t > 0) { l.Alpha = 1; l.SnapNext = false; }
                 float d = dt / 0.25f;
                 l.Alpha = t > l.Alpha ? Math.Min(t, l.Alpha + d) : Math.Max(t, l.Alpha - d);
-                if (capsA > 0 && l.Shown) l.Relax();
+                if (capsA > 0 && l.Shown) { l.Relax(); l.Grow(dt); }
             }
             Bucket(w);
 
             // the snowfall fades as a whole: in over 1.6 s, out over 1.4 s, then the air is emptied
             float target = falling ? 1 : 0;
-            FallA = target > FallA ? Math.Min(1, FallA + dt / 1.6f) : Math.Max(0, FallA - dt / 1.4f);
+            FallA = target > FallA ? Math.Min(1, FallA + dt / 1.6f) : Math.Max(target, FallA - dt / 1.4f);   // held at 1 while falling
             if (FallA <= 0 && !falling) { Fall.Clear(); _seeded = false; }
             if (falling || Fall.Count > 0)
             {
@@ -463,7 +474,35 @@ namespace ConditioningControlPanel.Services.Season
         public void DisposeCaps() { foreach (var l in Ledges) l.DisposeCap(); }
 
         /// <summary>The layer parked: forget every edge (list and key map together) and free their pictures.</summary>
-        public void ForgetEdges() { DisposeCaps(); Ledges.Clear(); _byKey.Clear(); }
+        public void ForgetEdges() { foreach (var l in Ledges) Remember(l); DisposeCaps(); Ledges.Clear(); _byKey.Clear(); }
+
+        // ---- coverage memory per page edge (owner 2026-12-01: switching away and back keeps what built up) ----
+        private readonly Dictionary<string, float[]> _memory = new();
+        private void Remember(SnowLedge l)
+        {
+            if (l.StableId == null) return;
+            if (_memory.Count > 800) _memory.Clear();
+            _memory[l.StableId] = l.Snapshot();
+        }
+
+        internal static int StableHash(string s)
+        {
+            unchecked { int h = 17; foreach (char c in s) h = h * 31 + c; return h & 0x7FFFFFFF; }
+        }
+
+        /// <summary>The real contour of an edge arrived (measured after the edge was first drawn flat).</summary>
+        public void SetGroundFor(object key, float[] ground, float elemH)
+        {
+            if (_byKey.TryGetValue(key, out var l) && !ReferenceEquals(ground, l.GroundSrc)) l.SetGround(ground, elemH);
+        }
+
+        /// <summary>A normal show (window appears, page switched in): the snowfall is simply there, already filling
+        /// the window, no fade. Fades stay for the season switching on and for panic coming back.</summary>
+        public void SnapIn(bool falling)
+        {
+            if (falling) FallA = 1;
+            foreach (var l in Ledges) if (l.Shown && !l.Occluded) l.Alpha = 1;
+        }
 
         // ---------------- paint ----------------
 
@@ -532,10 +571,26 @@ namespace ConditioningControlPanel.Services.Season
 
         private void DrawCap(SKCanvas cv, SnowLedge l, float a, double now)
         {
-            if (l.Cap == null) return;
+            if (l.Cap == null) { l.DisposeOld(); return; }
+            float t = 1;
+            if (l.CapOld != null)
+            {
+                t = (float)Math.Clamp((now - l.CapSwapAt) / 0.35, 0, 1);
+                if (t >= 1) l.DisposeOld();
+                // the provisional picture fades out under its own band (the new cap's band is taller and would show
+                // the drips and curls the old band hid)
+                // (1 - t^3) under the new one at t keeps the overlap close to full instead of a 25 % dip mid-fade
+                else DrawCapImage(cv, l, l.CapOld, l.CapOldTop, l.CapOldH, l.CapOldLeft, a * (1 - t * t * t), now);
+            }
+            DrawCapImage(cv, l, l.Cap, l.CapTop, l.CapH, l.CapLeft, a * t, now);
+        }
+
+        private void DrawCapImage(SKCanvas cv, SnowLedge l, SKImage img, float capTop, float h, float capLeft, float a, double now)
+        {
+            if (a <= 0) return;
             cv.Save();
             var clip = l.Clip;
-            float top = l.Y + l.CapTop, h = l.CapH;
+            float top = l.Y + capTop;
             if (!clip.IsEmpty && clip.Width < 1e5)
                 cv.ClipRect(new SKRect((float)clip.Left, top - 2, (float)clip.Right, top + h + 2));
             double since = now - l.WobbleAt;
@@ -546,8 +601,7 @@ namespace ConditioningControlPanel.Services.Season
                 cv.Translate(0, l.Y); cv.Scale(1, s); cv.Translate(0, -l.Y);
             }
             _capPaint.Color = SKColors.White.WithAlpha(A(a));
-            float left = l.X0 + l.CapLeft, right = l.X1 - l.CapLeft;
-            cv.DrawImage(l.Cap, new SKRect(left, top, right, top + h), _capPaint);
+            cv.DrawImage(img, new SKRect(l.X0 + capLeft, top, l.X1 - capLeft, top + h), _capPaint);
             cv.Restore();
         }
 
@@ -575,6 +629,14 @@ namespace ConditioningControlPanel.Services.Season
             int pw = Math.Max(1, (int)Math.Ceiling(wDip * ppd)), ph = Math.Max(1, (int)Math.Ceiling(hDip * ppd));
             l.CapLeft = -pad; l.CapTop = topOff; l.CapH = hDip;
             float mean = l.Mean();
+            if (l.SwapPending && l.Cap != null)
+            {
+                l.DisposeOld();
+                l.CapOld = l.Cap; l.CapOldTop = l.CapTop; l.CapOldH = l.CapH; l.CapOldLeft = l.CapLeft;
+                l.CapSwapAt = now;
+                l.Cap = null;
+            }
+            l.SwapPending = false;
             l.Cap?.Dispose(); l.Cap = null;
             if (mean < 0.05f || pw > 8192) return;
 

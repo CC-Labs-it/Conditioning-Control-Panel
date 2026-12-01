@@ -41,14 +41,15 @@ namespace ConditioningControlPanel.Services.Season
             // layout containers and dividers never carry snow; their tiles do (owner 2026-12-01: "snow on an imaginary line")
             if (fe is Panel || fe is ItemsControl || fe is ScrollViewer || fe is Separator || fe is ScrollContentPresenter) return false;
             if (IsDecoration(fe.GetType().Name) || IsDecoration(fe.Name)) return false;
-            if (fe is ButtonBase) return fe is not CheckBox && fe is not RadioButton && fe is not ScrollBar && fe is not RepeatButton && fe is not Thumb;
+            // every visible button is a surface, toggles and radio pills included (nav pills are radio buttons)
+            if (fe is ButtonBase) return fe is not CheckBox && fe is not ScrollBar && fe is not RepeatButton && fe is not Thumb;
             // a clickable rounded card built from a plain Border (launcher game tiles, LauncherWindow.Tiles.cs)
             if (fe is Border bd && ReferenceEquals(bd.Cursor, System.Windows.Input.Cursors.Hand)
                 && bd.CornerRadius.TopLeft >= 6 && bd.ActualWidth >= 60 && bd.ActualHeight >= 40) return true;
             var type = fe.GetType().Name;
             if (EndsWithAny(type)) return fe is not Window;
             var name = fe.Name;
-            return !string.IsNullOrEmpty(name) && EndsWithAny(name);
+            return !string.IsNullOrEmpty(name) && (EndsWithAny(name) || name.Contains("Card", StringComparison.Ordinal));
         }
 
         /// <summary>Badges, stars and premium marks are decorations: no snow on them.</summary>
@@ -58,7 +59,8 @@ namespace ConditioningControlPanel.Services.Season
 
         private static bool EndsWithAny(string s) =>
             s.EndsWith("Card", StringComparison.Ordinal) || s.EndsWith("Tile", StringComparison.Ordinal)
-            || s.EndsWith("Pill", StringComparison.Ordinal) || s.EndsWith("Chip", StringComparison.Ordinal);
+            || s.EndsWith("Pill", StringComparison.Ordinal) || s.EndsWith("Chip", StringComparison.Ordinal)
+            || s.EndsWith("Banner", StringComparison.Ordinal);
 
         /// <summary>
         /// Walk the visible tree under <paramref name="root"/> and collect snow edges in <paramref name="layer"/> coords,
@@ -90,33 +92,71 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         /// <summary>
-        /// Leaves, not containers: a candidate that holds another candidate (80 % of the other's box inside its own)
-        /// never gets snow, the inner one does; two boxes the same size keep the deeper one (later in the walk).
-        /// Long thin strips that are not buttons (row backgrounds, inner bars) are skipped too. Returns kept indices
-        /// in walk order.
+        /// Which candidates carry snow (owner 2026-12-01: every visible surface gets a ledge). A tile or card SURFACE
+        /// beats anything smaller inside it (its "?" button, a chip, an inner border the same size): the surface keeps
+        /// the snow and the inner ones do not. Only a pure container is demoted to its children: a box that holds two
+        /// or more tile-sized candidates (each 12 % to 85 % of its area). A long thin non-button strip inside another
+        /// candidate (a row background, an inner bar) is skipped. Returns kept indices in walk order.
         /// </summary>
         internal static List<int> Leaves(IReadOnlyList<Cand> c)
         {
-            var keep = new List<int>();
-            for (int a = 0; a < c.Count; a++)
+            int n = c.Count;
+            var surface = new bool[n];
+            var container = new bool[n];
+            for (int a = 0; a < n; a++)
             {
                 var A = c[a].B;
-                if (!c[a].Forced && !c[a].Button && A.Width > 500 && A.Width > A.Height * 3.5) continue;
-                bool container = false;
                 double aArea = A.Width * A.Height;
-                for (int b = 0; b < c.Count && !container; b++)
+                int medium = 0, any = 0;
+                for (int b = 0; b < n; b++)
                 {
                     if (b == a) continue;
                     var B = c[b].B;
                     double bArea = B.Width * B.Height;
-                    if (bArea <= 0) continue;
-                    var I = Rect.Intersect(A, B);
-                    if (I.IsEmpty || I.Width * I.Height < bArea * 0.8) continue;
-                    if (bArea < aArea * 0.97 || b > a) container = true;
+                    if (bArea > 0 && In(B, A) && bArea <= aArea * 0.85) { any++; if (bArea >= aArea * 0.12) medium++; }
                 }
-                if (!container || c[a].Forced) keep.Add(a);
+                // a page-sized box full of controls is a panel, not a card
+                container[a] = medium >= 2 || (any >= 6 && A.Height > 360);
+            }
+            for (int a = 0; a < n; a++)
+            {
+                var A = c[a].B;
+                double aArea = A.Width * A.Height;
+                bool strip = false;
+                if (!container[a] && !c[a].Button && A.Width > 500 && A.Width > A.Height * 3.5)
+                    for (int b = 0; b < n && !strip; b++)
+                        if (b != a && !container[b] && aArea > 0 && In(A, c[b].B) && aArea < c[b].B.Width * c[b].B.Height * 0.97) strip = true;
+                surface[a] = !container[a] && !strip;
+            }
+            var keep = new List<int>();
+            for (int a = 0; a < n; a++)
+            {
+                if (c[a].Forced) { keep.Add(a); continue; }
+                if (!surface[a]) continue;
+                var A = c[a].B;
+                double aArea = A.Width * A.Height;
+                bool beaten = false;
+                for (int b = 0; b < n && !beaten; b++)
+                {
+                    if (b == a || !surface[b]) continue;
+                    var B = c[b].B;
+                    double bArea = B.Width * B.Height;
+                    if (!In(A, B)) continue;
+                    // smaller and inside a surface, or the same box nested deeper (later in the walk): the outer wins
+                    if (aArea < bArea * 0.995 || (aArea <= bArea * 1.005 && a > b)) beaten = true;
+                }
+                if (!beaten) keep.Add(a);
             }
             return keep;
+        }
+
+        /// <summary>At least 80 % of <paramref name="inner"/>'s box lies inside <paramref name="outer"/>.</summary>
+        private static bool In(Rect inner, Rect outer)
+        {
+            double area = inner.Width * inner.Height;
+            if (area <= 0) return false;
+            var I = Rect.Intersect(inner, outer);
+            return !I.IsEmpty && I.Width * I.Height >= area * 0.8;
         }
 
         private static void Walk(DependencyObject node, Visual layer, Rect clip, List<RawCand> into,
