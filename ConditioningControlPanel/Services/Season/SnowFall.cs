@@ -181,7 +181,7 @@ namespace ConditioningControlPanel.Services.Season
         private double _nextSpark;
 
         /// <summary>Per DIP megapixel at density 1: far dust, plane flakes, close flakes.</summary>
-        public const float Dust = 760, Plane = 520, Close = 9;
+        public const float Dust = 700, Plane = 660, Close = 14;
         /// <summary>The "Heavy snow" density (Settings): measured under 8 ms a frame at 1440p on the offscreen test.</summary>
         public const float Heavy = 1.8f;
 
@@ -223,17 +223,18 @@ namespace ConditioningControlPanel.Services.Season
                     break;
                 case 1:
                 {
-                    float s = (float)Math.Pow(_r.NextDouble(), 1.7);
-                    f.Z = R(0.38f, 0.75f); f.Size = 2.8f + s * 6.5f; f.Vy = 30f + f.Size * 4f + R(-6f, 10f); f.A = R(0.75f, 1f);
+                    // mostly clearly visible soft flakes, about one in seven a big clump
+                    bool clump = _r.NextDouble() < 0.15;
+                    f.Z = R(0.38f, 0.75f); f.Size = clump ? R(7f, 11f) : 3f + (float)Math.Pow(_r.NextDouble(), 1.3) * 3.6f; f.Vy = 30f + f.Size * 4f + R(-6f, 10f); f.A = R(0.75f, 1f);
                     f.Amp = R(7f, 22f); f.Fq = R(1.1f, 3.2f); f.Spin = R(-1.2f, 1.2f); f.Rot = R(0, 6.28f);
                     f.Land = f.Z < 0.47f;   // about a quarter: the rest pass in front of the edges, so the snow below a row of cards stays dense
-                    f.Sprite = f.Size < 3.8f ? (byte)SnowSprites.Flake
+                    f.Sprite = f.Size < 4.6f ? (byte)SnowSprites.Flake
                              : _r.NextDouble() < 0.3 ? (byte)(SnowSprites.Crystal0 + _r.Next(2))
                              : (byte)(SnowSprites.Clump0 + _r.Next(3));
                     break;
                 }
                 default:
-                    f.Z = R(0.85f, 1f); f.Size = R(18f, 48f); f.Vy = R(95f, 165f); f.A = R(0.16f, 0.32f);
+                    f.Z = R(0.85f, 1f); f.Size = R(20f, 50f); f.Vy = R(95f, 165f); f.A = R(0.2f, 0.36f);
                     f.Amp = R(10f, 26f); f.Fq = R(0.6f, 1.4f); f.Sprite = (byte)SnowSprites.Bokeh;
                     break;
             }

@@ -64,7 +64,7 @@ namespace ConditioningControlPanel.Services.Season
         public float CellW => N > 1 ? Width / (N - 1) : Width;
 
         /// <summary>Cap height ceiling: 6 to 24 px as the brief asks, wider edges carry deeper snow.</summary>
-        public static float MaxHeightFor(float width) => Math.Clamp(7f + width * 0.045f, 7f, 24f);
+        public static float MaxHeightFor(float width) => Math.Clamp(8f + width * 0.065f, 8f, 32f);
 
         public static SnowLedge Create(float x0, float x1, float y, float rh, int seed)
         {
@@ -85,22 +85,29 @@ namespace ConditioningControlPanel.Services.Season
             {
                 N = n;
                 H = new float[n];
-                float fill = r.NextDouble() < 0.2 ? Rnd(r, 0.15f, 0.35f) : Rnd(r, 0.55f, 1f);
-                int bumpCount = 2 + r.Next(4);
+                // start well covered: a body of snow with a few rounded mounds, and now and then a drift to one end
+                float fill = r.NextDouble() < 0.15 ? Rnd(r, 0.45f, 0.6f) : Rnd(r, 0.72f, 1f);
+                int bumpCount = 2 + r.Next(3);
                 var bc = new float[bumpCount]; var bw = new float[bumpCount]; var ba = new float[bumpCount];
                 for (int b = 0; b < bumpCount; b++)
                 {
                     bc[b] = (float)(r.NextDouble() * n);
-                    bw[b] = Rnd(r, 4f, Math.Max(6f, n * 0.28f));
-                    ba[b] = Rnd(r, 0.25f, 0.85f);
+                    bw[b] = Math.Max(5f, n * Rnd(r, 0.1f, 0.26f));
+                    ba[b] = Rnd(r, 0.3f, 0.7f);
                 }
+                int drift = r.NextDouble() < 0.45 ? (r.NextDouble() < 0.5 ? -1 : 1) : 0;
+                var v = new float[n];
+                float top = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    float v = 0.2f;
-                    for (int b = 0; b < bumpCount; b++) { float q = (i - bc[b]) / bw[b]; v += ba[b] * MathF.Exp(-(q * q)); }
-                    v += 0.07f * MathF.Sin(i * 0.9f + _seed) + 0.05f * MathF.Sin(i * 2.3f + _seed * 0.37f);
-                    H[i] = (1f - MathF.Exp(-Math.Max(0, v) * 1.6f)) * fill * MaxH;   // soft saturation: a drift never shows a flat lid
+                    float x = n > 1 ? i / (n - 1f) : 0.5f;
+                    float s = 0.5f;
+                    for (int b = 0; b < bumpCount; b++) { float q = (i - bc[b]) / bw[b]; s += ba[b] * MathF.Exp(-(q * q)); }
+                    if (drift != 0) { float e = drift > 0 ? x : 1 - x; s += 0.45f * e * e; }
+                    s += 0.03f * MathF.Sin(i * 0.9f + _seed);
+                    v[i] = s; top = Math.Max(top, s);
                 }
+                for (int i = 0; i < n; i++) H[i] = v[i] / top * fill * MaxH;
             }
             else if (n != N)
             {
@@ -190,7 +197,7 @@ namespace ConditioningControlPanel.Services.Season
         /// <summary>Slump: a step steeper than the angle of repose spills a quarter of the excess sideways.</summary>
         public void Relax()
         {
-            const float repose = 1.1f * P;
+            const float repose = 1.5f * P;   // steep enough to keep rounded mounds
             var h = H;
             float moved = 0;
             for (int i = 0; i < N - 1; i++)

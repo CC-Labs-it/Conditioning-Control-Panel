@@ -466,9 +466,9 @@ namespace ConditioningControlPanel.Services.Season
         {
             l.Urgent = false;
             l.CapVersion = l.Version; l.CapPpd = ppd; l.CapWidth = l.Width; l.CapAt = now;
-            const float pad = 6;
+            const float pad = 13;   // room for the overhang curls
             float wDip = l.Width + 2 * pad;
-            float topOff = -(l.MaxH + 5), botOff = 10;
+            float topOff = -(l.MaxH + 6), botOff = 16;
             float hDip = botOff - topOff;
             int pw = Math.Max(1, (int)Math.Ceiling(wDip * ppd)), ph = Math.Max(1, (int)Math.Ceiling(hDip * ppd));
             l.CapLeft = -pad; l.CapTop = topOff; l.CapH = hDip;
@@ -488,16 +488,17 @@ namespace ConditioningControlPanel.Services.Season
             var h = l.H; int n = l.N;
             float Hd(int i)
             {
-                float t = Math.Min(1f, Math.Min(i / 4f, (n - 1 - i) / 4f));
-                return h[i] * (0.35f + 0.65f * MathF.Sin(t * MathF.PI / 2));
+                float t = Math.Min(1f, Math.Min(i / 5f, (n - 1 - i) / 5f));
+                return h[i] * (0.55f + 0.45f * MathF.Sin(t * MathF.PI / 2));
             }
             float h0 = Hd(0), hn = Hd(n - 1);
-            float ovL = Math.Min(4.5f, 1 + h[Math.Min(2, n - 1)] * 0.35f), ovR = Math.Min(4.5f, 1 + h[Math.Max(0, n - 3)] * 0.35f);
+            float ovL = Math.Min(10f, 2 + h[Math.Min(2, n - 1)] * 0.42f), ovR = Math.Min(10f, 2 + h[Math.Max(0, n - 3)] * 0.42f);
 
             // outline: overhang curl at the left, the surface through cell midpoints, curl at the right, the lip back
             _path.Rewind(); _top.Rewind();
-            _path.MoveTo(-ovL * 0.6f, 1.6f + ovL * 0.35f);
-            _path.QuadTo(-ovL, -h0 * 0.4f, 0, -h0 - 0.6f);
+            // the overhang drapes over the corner and curls down past the edge's top
+            _path.MoveTo(-ovL * 0.45f, 2.5f + ovL * 0.55f);
+            _path.QuadTo(-ovL * 1.15f, -h0 * 0.35f, 0, -h0 - 0.6f);
             _top.MoveTo(-ovL * 0.8f, -h0 * 0.3f); _top.QuadTo(-ovL * 0.5f, -h0 - 0.4f, 0, -h0 - 0.6f);
             for (int i = 1; i < n; i++)
             {
@@ -507,7 +508,7 @@ namespace ConditioningControlPanel.Services.Season
                 _path.QuadTo(xa, ya, mx, my); _top.QuadTo(xa, ya, mx, my);
             }
             _path.LineTo(W, -hn - 0.6f); _top.LineTo(W, -hn - 0.6f);
-            _path.QuadTo(W + ovR, -hn * 0.4f, W + ovR * 0.6f, 1.6f + ovR * 0.35f);
+            _path.QuadTo(W + ovR * 1.15f, -hn * 0.35f, W + ovR * 0.45f, 2.5f + ovR * 0.55f);
             _top.QuadTo(W + ovR * 0.5f, -hn - 0.4f, W + ovR * 0.8f, -hn * 0.3f);
             // the lip, right to left, with the drips hanging under it
             if (mean > 1.2f)
@@ -520,7 +521,7 @@ namespace ConditioningControlPanel.Services.Season
             _path.LineTo(0, 1.6f);
             _path.Close();
 
-            float depth = Math.Min(1f, mean / 3f);
+            float depth = Math.Min(1f, mean / 4f);
             // contact shadow on the element top and a soft underside shadow
             _fill.Shader = null;
             _fill.MaskFilter = null;
@@ -536,9 +537,12 @@ namespace ConditioningControlPanel.Services.Season
 
             // body
             float maxH = l.MaxH;
-            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -maxH), new SKPoint(0, 5),
-                       new[] { new SKColor(255, 255, 255), new SKColor(242, 247, 255), new SKColor(214, 226, 248), new SKColor(176, 194, 236) },
-                       new[] { 0f, 0.55f, 0.85f, 1f }, SKShaderTileMode.Clamp))
+            float peak = 1;
+            for (int i = 0; i < n; i++) peak = Math.Max(peak, Hd(i));
+            // lit from above: bright crown, cooler blue-grey toward the shaded underside and the draped lip
+            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -peak - 1), new SKPoint(0, 6),
+                       new[] { new SKColor(255, 255, 255), new SKColor(240, 245, 255), new SKColor(204, 217, 243), new SKColor(156, 175, 222) },
+                       new[] { 0f, 0.45f, 0.8f, 1f }, SKShaderTileMode.Clamp))
             {
                 _fill.Shader = sh;
                 _fill.Color = SKColors.White;
@@ -559,11 +563,11 @@ namespace ConditioningControlPanel.Services.Season
                 cv.DrawCircle(x, yy, 0.35f + (float)tr.NextDouble() * (pit ? 1.1f : 0.6f), _fill);
             }
             // a cool shade low on the cap, so it reads round
-            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -2.5f), new SKPoint(0, 2),
-                       new[] { new SKColor(160, 182, 232, 0), new SKColor(150, 172, 228, 70) }, null, SKShaderTileMode.Clamp))
+            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -Math.Min(8f, peak * 0.45f)), new SKPoint(0, 4),
+                       new[] { new SKColor(150, 170, 222, 0), new SKColor(132, 154, 212, 105) }, null, SKShaderTileMode.Clamp))
             {
                 _fill.Shader = sh;
-                cv.DrawRect(-ovL - 1, -3, W + ovL + ovR + 2, 6, _fill);
+                cv.DrawRect(-ovL * 1.2f - 1, -peak, W + (ovL + ovR) * 1.2f + 2, peak + 16, _fill);
                 _fill.Shader = null;
             }
             cv.Restore();
@@ -573,7 +577,7 @@ namespace ConditioningControlPanel.Services.Season
             _line.StrokeWidth = 1.1f;
             cv.DrawPath(_top, _line);
             _line.Color = new SKColor(255, 255, 255, 70);
-            _line.StrokeWidth = 2.6f;
+            _line.StrokeWidth = 3.2f;
             cv.DrawPath(_top, _line);
 
             cv.Flush();
@@ -593,7 +597,7 @@ namespace ConditioningControlPanel.Services.Season
                     // a tumbling flake shows its face and its edge in turn: a soft brightness flutter
                     float face = 0.78f + 0.22f * MathF.Abs(MathF.Cos(f.Rot * 0.8f));
                     float a = f.A * face * FallA;
-                    _batch.Add(f.Sprite, f.X, f.Y, f.Size * (f.Sprite == SnowSprites.Flake ? 1f : 1.35f), f.Rot, PlaneTint.WithAlpha(A(a)));
+                    _batch.Add(f.Sprite, f.X, f.Y, f.Size * (f.Sprite == SnowSprites.Flake ? 1.25f : 1.35f), f.Rot, PlaneTint.WithAlpha(A(a)));
                     if (f.Spark > 0)
                     {
                         float k = MathF.Sin(f.Spark / 0.5f * MathF.PI);
