@@ -221,7 +221,8 @@ namespace ConditioningControlPanel.Services.Season
                 bool gone = c.Y > h + 20 || c.Age > 6;
                 if (!gone && c.Vy > 0)
                 {
-                    var l = Crossed(c.X, py, c.Y, c.Age < 0.12f ? c.From : null, out float s);
+                    // a chunk falls in front of its own edge (never lands back on it), and can hit the next one below
+                    var l = Crossed(c.X, py, c.Y, c.From, out float s);
                     if (l != null)
                     {
                         if (c.Bounces == 0 && c.Vy > 140)
@@ -367,6 +368,9 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         public void DisposeCaps() { foreach (var l in Ledges) l.DisposeCap(); }
+
+        /// <summary>The layer parked: forget every edge (list and key map together) and free their pictures.</summary>
+        public void ForgetEdges() { DisposeCaps(); Ledges.Clear(); _byKey.Clear(); }
 
         // ---------------- paint ----------------
 

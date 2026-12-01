@@ -174,8 +174,7 @@ namespace ConditioningControlPanel.Services.Season
                 _surface.PaintSurface -= OnPaint;
                 _root.Children.Remove(_surface);
                 _surface = null;
-                _scene.DisposeCaps();
-                _scene.Ledges.Clear();
+                _scene.ForgetEdges();
                 _scene.Clear();
                 DisposeArt();
             }
