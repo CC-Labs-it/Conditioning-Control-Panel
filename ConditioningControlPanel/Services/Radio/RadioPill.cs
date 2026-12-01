@@ -99,6 +99,7 @@ namespace ConditioningControlPanel.Services.Radio
                 AllowsTransparency = true, PopupAnimation = Services.MotionFx.AllowTransitions ? PopupAnimation.Fade : PopupAnimation.None,
             };
             _popup.Opened += (_, _) => RenderList();
+            _popup.Closed += (_, _) => _closedAt = DateTime.UtcNow;
 
             MouseLeftButtonDown += (_, e) => e.Handled = true;   // never a title-bar drag from the pill
             Loaded += OnLoaded;
@@ -141,14 +142,22 @@ namespace ConditioningControlPanel.Services.Radio
             double[] h = _radio.IsPlaying ? new[] { 7.0, 12, 9 } : new[] { 4.0, 4, 4 };
             for (int i = 0; i < 3; i++) { _eq[i].Height = h[i]; _eq[i].Opacity = _radio.IsPlaying ? 1 : 0.5; }
 
+            _next.ToolTip = Loc.Get("radio_next_tip");
+            _now.ToolTip = Loc.Get("radio_open_tip");
+            _volume.ToolTip = Loc.Get("radio_volume");
+
             var cur = _radio.Current;
             _title.Text = _radio.IsLoading ? Loc.Get("radio_loading") : cur?.Title ?? Loc.Get("radio_idle_title");
             _tag.Text = PlaylistName(_radio.Playlist);
             if (_popup.IsOpen) RenderList();
         }
 
+        private DateTime _closedAt;
+
         private void TogglePopup()
         {
+            // StaysOpen=false closes the list on the very press that lands on the caret; without this the press reopens it.
+            if (!_popup.IsOpen && (DateTime.UtcNow - _closedAt).TotalMilliseconds < 250) return;
             _popup.IsOpen = !_popup.IsOpen;
         }
 
