@@ -14,6 +14,7 @@
 import { shopOrder } from './cockpit-rules.js';
 import { SHOP_READY_CSS } from './shop-ready.js';
 import { UPS_SOURCES, tileStamp, longCost } from './phone-ups.js';
+import { sheetSlide } from './phone-shell.js';
 
 /** The small edition's locked tile (ui/shop-locked.js) stands last in the shop's own grid; it has no row id. */
 export const SHOP_TAIL = '#rows > #locked-tile';
@@ -47,10 +48,52 @@ export const SHOP_GRID_CSS = `
 ${SHOP_READY_CSS.split('\n').filter((l) => !/^#shop \{/.test(l)).join('\n').replaceAll('#shop #goal .row', '#ck-shopgrid > .row.up-goal').replaceAll('#shop .row', '#ck-shopgrid > .row')}
 `;
 
+/* ---- feedback round 1, item 2 (2026-12-01, owner: "a little mini notif that pops up from the top of the shop when
+ * something is available, that shows the actual power up unlocked (the tile, slides up and slides back down, small on
+ * top of the shop - clicking it opens the buy page, not the shop"): on the phone cockpit, when a shop tile turns
+ * buyable (the shop's own .buyable mark, ui/shop.js readyStep), a copy of that tile rises from behind the Shop button,
+ * holds, and slides back down; a tap on it opens that item's own card with its Buy button (the shop's tip, through
+ * shopDoor.tap as a finger), never the sheet. One at a time, the newest waiting; never while the sheet is open. ---- */
+export const PEEK = Object.freeze({ w: 84, h: 108, gap: 6, holdMs: 2400, minK: 0.6 });
+export const PEEK_CSS = `${SHOP_GRID_CSS.replaceAll('#ck-shopgrid', '#ck-peek')}
+#ck-peek { position: fixed; z-index: 63; display: block; box-sizing: border-box; width: ${PEEK.w}px; padding: 0 0 ${PEEK.gap}px; overflow: visible;
+  transform-origin: 0 100%; touch-action: manipulation; }
+#ck-peek[hidden], html[data-phone-sheet] #ck-peek, body[data-tc-ending] #ck-peek { display: none; }
+#ck-peek > .row { box-shadow: 0 6px 16px #0008; }
+`;
+/** Which tile the peek tells of now. now: Map key -> buyable, in the shop's order; told: the keys already told (or quietly
+ *  seen) while buyable; quiet: a first read, the open sheet or a card, which mark what they see without telling it. A key
+ *  that stops being buyable leaves told, so it can be told again when it comes back. Several at once: the newest (last)
+ *  is told, the rest count as told. Pure; returns { key, told } with a new set. */
+export function peekPick({ now = new Map(), told = new Set(), quiet = false } = {}) {
+  const next = new Set([...told].filter((k) => now.get(k)));
+  let key = null;
+  for (const [k, b] of now) {
+    if (!b || next.has(k)) continue;
+    next.add(k);
+    if (!quiet) key = k;
+  }
+  return { key, told: next };
+}
+/** Where the peek stands: centred over the Shop button (shop), its foot on the strip's top, inside the width, never on the
+ *  main button (main); squeezed down to minK to stay clear of it, else nowhere (null). Rects are { x, y, w, h }. Pure. */
+export function peekSpot({ shop, main = null, strip, W }, { w = PEEK.w, h = PEEK.h, gap = PEEK.gap, minK = PEEK.minK } = {}) {
+  if (!shop || !strip || !W) return null;
+  const clash = (r) => !!main && r.x < main.x + main.w && main.x < r.x + r.w && r.y < main.y + main.h && main.y < r.y + r.h;
+  for (let k = 1; k >= minK - 1e-9; k -= 0.05) {
+    const kw = Math.round(w * k), kh = Math.round(h * k);
+    const x = Math.round(Math.max(gap, Math.min(W - kw - gap, shop.x + shop.w / 2 - kw / 2)));
+    const r = { x, y: strip.y - kh, w: kw, h: kh, k: Math.round(k * 100) / 100 };
+    if (!clash(r)) return r;
+  }
+  return null;
+}
+
 /** Starts the grid. host(): the element the tiles go in (ui/phone-shell.js upsHost); door(): the shop's door
  *  (ui/shop.js shopDoor); open(): the sheet is open now; count(key): the owned count for a stacking tile. Reads the shop
- *  four times a second; the copies are rebuilt only on a change. */
-export function startShopGrid({ doc, win = doc.defaultView, host, door, open = () => false, count = null, everyMs = 250 }) {
+ *  four times a second; the copies are rebuilt only on a change. layout(): the cockpit's layout (ui/cockpit.js), which
+ *  turns the peek on; calm(): reduced motion (the peek fades instead of sliding). */
+export function startShopGrid({ doc, win = doc.defaultView, host, door, open = () => false, count = null, everyMs = 250, layout = null, calm = () => false }) {
   if (!doc.getElementById('ck-shopgrid-css')) { const st = doc.createElement('style'); st.id = 'ck-shopgrid-css'; st.textContent = SHOP_GRID_CSS; doc.head.appendChild(st); }
   const copies = new Map();   // key -> { el, stamp, src }
   let order = [];
@@ -125,7 +168,71 @@ export function startShopGrid({ doc, win = doc.defaultView, host, door, open = (
     while (box.children.length > want.length) box.lastElementChild.remove();
     // the owned count rides on the tile's icon, never over the price
     if (count) for (const k of order) { const c = k && copies.get(k); if (c) paintCount(c.el, c.src.classList.contains('ghost') ? null : count(k)); }
+    if (layout && live) peekTick(byKey);   // feedback round 1, item 2
   }
+
+  /* ---- feedback round 1, item 2: the peek (PEEK above) ---- */
+  let told = null, peekKey = '', peekWant = '', peekSlide = null, peekOut = false, peekTimer = 0, peekBox = null;
+  const sellable = (el) => el.classList.contains('buyable') && !el.classList.contains('short') && !el.classList.contains('ghost') && el.id !== 'locked-tile';
+  function peekTick(byKey) {
+    const now = new Map([...byKey].map(([k, el]) => [k, sellable(el)]));
+    const quiet = told === null || !!open() || doc.body.hasAttribute('data-card-open') || doc.body.hasAttribute('data-tc-ending');
+    const pick = peekPick({ now, told: told || new Set(), quiet });
+    told = pick.told;
+    if (pick.key) peekWant = pick.key;   // the newest waits for the one showing
+    if (peekWant && !now.get(peekWant)) peekWant = '';
+    if (peekKey && (open() || !now.get(peekKey))) peekHide();   // the sheet came up, or it was bought or went short
+    if (!peekKey && peekWant && !quiet) { const k = peekWant; peekWant = ''; peekShow(k, byKey.get(k)); }
+  }
+  function peekShow(key, src) {
+    const lay = layout?.(), b = doc.getElementById('ck-shop');
+    if (!lay?.rects || !src || !b || b.hidden) return;
+    const r = b.getBoundingClientRect();   // only when a peek rises, a few times a run
+    const spot = peekSpot({ shop: { x: r.left, y: r.top, w: r.width, h: r.height }, main: lay.rects.main, strip: lay.rects.strip, W: win.innerWidth });
+    if (!spot) return;
+    if (!peekBox) {
+      if (!doc.getElementById('ck-peek-css')) { const st = doc.createElement('style'); st.id = 'ck-peek-css'; st.textContent = PEEK_CSS; doc.head.appendChild(st); }
+      peekBox = doc.createElement('div'); peekBox.id = 'ck-peek'; peekBox.hidden = true;
+      peekBox.addEventListener('pointerdown', (e) => e.stopPropagation());
+      peekBox.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const el = peekBox.firstElementChild, k = peekKey;
+        if (!el || !k || peekOut) return;
+        door?.()?.tap?.(k, el, true);   // its own card with Buy (or its terms card), never the sheet
+        peekLater();   // it stays while its card is open (the tip marks it .peek)
+      });
+      doc.body.appendChild(peekBox);
+    }
+    const el = src.cloneNode(true);
+    dress(el, src);
+    el.removeAttribute('tabindex');
+    peekBox.replaceChildren(el);
+    peekBox.style.left = `${spot.x}px`;
+    peekBox.style.bottom = `${Math.round(win.innerHeight - lay.rects.strip.y)}px`;
+    peekBox.style.scale = spot.k < 1 ? String(spot.k) : '';
+    peekBox.hidden = false;
+    peekKey = key; peekOut = false;
+    peekRun(false);
+    peekLater();
+  }
+  /** Down again after the hold, unless its card is open on it. */
+  function peekLater() {
+    win.clearTimeout(peekTimer);
+    peekTimer = win.setTimeout(() => { if (peekBox?.firstElementChild?.classList.contains('peek')) peekLater(); else peekHide(); }, PEEK.holdMs);
+  }
+  /** Up (out false) or down (out true), the sheet's own motion; one in flight turns back from where it is. */
+  function peekRun(out) {
+    peekOut = out;
+    if (peekSlide) { peekSlide.reverse(); return; }
+    const { keyframes, options } = sheetSlide({ calm: !!calm(), close: out });
+    let a = null;
+    try { a = peekBox.animate?.(keyframes, options) || null; } catch { a = null; }
+    if (!a) { if (out) peekGone(); return; }
+    peekSlide = a;
+    a.onfinish = () => { if (peekSlide !== a) return; peekSlide = null; a.cancel(); if (peekOut) peekGone(); };
+  }
+  function peekHide() { win.clearTimeout(peekTimer); peekTimer = 0; if (peekKey && !peekOut) peekRun(true); }
+  function peekGone() { peekOut = false; peekKey = ''; if (peekBox) { peekBox.hidden = true; peekBox.replaceChildren(); } }
   function paintCount(el, n) {
     const at = el.querySelector('.rep-ico') || el.querySelector('.ico');
     let b = el.querySelector('.ck-count');
@@ -140,6 +247,6 @@ export function startShopGrid({ doc, win = doc.defaultView, host, door, open = (
     tick,
     /** Proof, tests and the bench: the keys in their places ('' = a hole). */
     get shown() { return [...order]; },
-    stop() { win.clearInterval(id); for (const c of copies.values()) c.el.remove(); copies.clear(); },
+    stop() { win.clearInterval(id); for (const c of copies.values()) c.el.remove(); copies.clear(); win.clearTimeout(peekTimer); peekSlide?.cancel(); peekBox?.remove(); },
   };
 }
