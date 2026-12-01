@@ -1,0 +1,213 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+
+namespace ConditioningControlPanel.Services.Season
+{
+    /// <summary>
+    /// Lane DRESS of the winter build (brief handoff-1201/WINTER-BRIEF.md): a small Santa hat drawn IN CODE over three
+    /// shipped pictures while <see cref="WinterSeason.IsOn"/>, never by editing them: EMI's desk sprite, the panel's
+    /// title-bar heart and the launcher's wordmark logo. The shape is the winter mockup's drawHat.
+    ///
+    /// <para>How it finds them: one class handler on every Window's Loaded (<see cref="Wire"/>, at startup), which
+    /// looks for the three by name. EMI's hat is a child of her <c>BodyRoot</c>, so it rides every squash, wobble
+    /// and move she makes; it sits after the desk item layers (THE SKIN LAW: nothing of her face covers it) and
+    /// steps aside while she wears a Prize Counter hat. The two logos get an adorner (no layout moves, no clip).
+    /// Nothing here takes a click. The hats fade in and out on <see cref="WinterSeason.Changed"/>.</para>
+    /// </summary>
+    public static class WinterHats
+    {
+        private static bool _wired;
+        private static readonly List<WeakReference<SantaHat>> _hats = new();
+        private static readonly ConditionalWeakTable<Window, object> _done = new();
+
+        /// <summary>Startup (App): watch windows load, dress the ones already up, follow the season switch.</summary>
+        public static void Wire()
+        {
+            if (_wired) return;
+            _wired = true;
+            try
+            {
+                EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler(OnWindowLoaded));
+                WinterSeason.Changed += OnSeasonChanged;
+                foreach (Window w in Application.Current?.Windows.Cast<Window>() ?? Enumerable.Empty<Window>())
+                    if (w.IsLoaded) Dress(w);
+            }
+            catch (Exception ex) { Diag.Swallowed(ex, "winter hats wire"); }
+        }
+
+        private static void OnWindowLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is Window w && ReferenceEquals(e.OriginalSource, w)) Dress(w);
+        }
+
+        private static void Dress(Window w)
+        {
+            try
+            {
+                if (_done.TryGetValue(w, out _)) return;
+                _done.Add(w, new object());
+
+                // EMI: inside her body, so the hat moves with her.
+                if (w.FindName("BodyRoot") is Grid body && w.FindName("DeskHatOverImage") is UIElement deskHat)
+                {
+                    var hat = new SantaHat
+                    {
+                        // Her CRT box's top edge, right of the antenna (859 x 869 body canvas).
+                        AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, UnitOfWidth = 6.4 / 859, Tilt = .18,
+                        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    };
+                    int at = body.Children.IndexOf(deskHat);
+                    if (w.FindName("DeskToyOverImage") is UIElement toy && body.Children.IndexOf(toy) > at) at = body.Children.IndexOf(toy);
+                    body.Children.Insert(at + 1, hat);
+                    // A Prize Counter hat she wears wins: one hat at a time.
+                    hat.Blocked = () => deskHat.Visibility == Visibility.Visible;
+                    DependencyPropertyDescriptor.FromProperty(UIElement.VisibilityProperty, typeof(UIElement))
+                        ?.AddValueChanged(deskHat, (_, _) => hat.Refresh());
+                    Track(hat);
+                }
+
+                // The panel: the heart in front of the title (the first child of the title's own row).
+                if (w.FindName("TxtTitleBarVersion") is FrameworkElement title
+                    && VisualTreeHelper.GetParent(title) is Panel row && row.Children.Count > 0
+                    && row.Children[0] is Image heart && heart != title)
+                    Adorn(heart, anchorX: .66, anchorY: .1, unit: .8 / 18, tilt: -.3);
+
+                // The launcher: the round CCP logo before the wordmark.
+                if (w.FindName("WordmarkImage") is Image mark)
+                    Adorn(mark, anchorX: .62, anchorY: .12, unit: .9 / 28, tilt: -.3);
+            }
+            catch (Exception ex) { Diag.Swallowed(ex, "winter hats dress"); }
+        }
+
+        private static void Adorn(FrameworkElement target, double anchorX, double anchorY, double unit, double tilt)
+        {
+            void Attach()
+            {
+                var layer = AdornerLayer.GetAdornerLayer(target);
+                if (layer == null) return;   // no adorner layer = no hat, never an error
+                var hat = new SantaHat { AnchorX = anchorX, AnchorY = anchorY, UnitOfWidth = unit, Tilt = tilt };
+                layer.Add(new HatAdorner(target, hat));
+                Track(hat);
+            }
+            if (target.IsLoaded) Attach();
+            else target.Loaded += (_, _) => Attach();
+        }
+
+        private static void Track(SantaHat hat)
+        {
+            _hats.RemoveAll(r => !r.TryGetTarget(out _));
+            _hats.Add(new WeakReference<SantaHat>(hat));
+            hat.Refresh(animate: false);
+        }
+
+        private static void OnSeasonChanged()
+        {
+            var d = Application.Current?.Dispatcher;
+            if (d == null) return;
+            if (!d.CheckAccess()) { d.BeginInvoke(new Action(OnSeasonChanged)); return; }
+            foreach (var r in _hats)
+                if (r.TryGetTarget(out var h)) h.Refresh();
+        }
+
+        /// <summary>An adorner that hosts one hat over its element, the element's own size, outside any clip.</summary>
+        private sealed class HatAdorner : Adorner
+        {
+            private readonly SantaHat _hat;
+            public HatAdorner(UIElement el, SantaHat hat) : base(el)
+            {
+                _hat = hat;
+                IsHitTestVisible = false;
+                AddVisualChild(hat);
+            }
+            protected override int VisualChildrenCount => 1;
+            protected override Visual GetVisualChild(int index) => _hat;
+            protected override Size MeasureOverride(Size constraint) { _hat.Measure(AdornedElement.RenderSize); return AdornedElement.RenderSize; }
+            protected override Size ArrangeOverride(Size finalSize) { _hat.Arrange(new Rect(finalSize)); return finalSize; }
+        }
+    }
+
+    /// <summary>
+    /// The Santa hat of the winter mockup (drawHat), drawn in code over its box: a red crown that bends into a
+    /// drooping tip, a white brim with a cool shade line and a white pompom. In mockup units the brim is 36 wide;
+    /// <see cref="UnitOfWidth"/> says how much of this element's width one unit is, the brim's middle sits at
+    /// (<see cref="AnchorX"/>, <see cref="AnchorY"/>) of the box and <see cref="Tilt"/> turns it (radians).
+    /// Shown only while the winter look is on; it fades in and out (Gentle visuals only lengthen the fade).
+    /// </summary>
+    public sealed class SantaHat : FrameworkElement
+    {
+        public double AnchorX { get; init; } = .5;
+        public double AnchorY { get; init; } = .2;
+        public double UnitOfWidth { get; init; } = .03;
+        public double Tilt { get; init; }
+        /// <summary>True while something else wears the hat's place (EMI's own Prize Counter hat).</summary>
+        public Func<bool>? Blocked { get; set; }
+
+        private static readonly Geometry Crown = Geometry.Parse("M -15,0 Q -7,-27 10,-31 Q 24,-33 26,-19 Q 15,-22 15,0 Z");
+        private static readonly Brush CrownFill = Frozen(new LinearGradientBrush(
+            Color.FromRgb(0xFF, 0x4A, 0x64), Color.FromRgb(0xB3, 0x12, 0x2F), new Point(0, 0), new Point(1, 1)) { MappingMode = BrushMappingMode.RelativeToBoundingBox });
+        private static readonly Brush White = Frozen(new SolidColorBrush(Colors.White));
+        private static readonly Brush Shade = Frozen(new SolidColorBrush(Color.FromRgb(0xDF, 0xE8, 0xF7)));
+        private static readonly Pen Edge = FrozenPen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x66, 0x2A, 0x0A, 0x18))), .9));
+
+        private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+        private static Pen FrozenPen(Pen p) { p.Freeze(); return p; }
+
+        public SantaHat()
+        {
+            IsHitTestVisible = false;
+            Focusable = false;
+            Opacity = 0;
+            Visibility = Visibility.Collapsed;
+        }
+
+        private bool Wanted => WinterSeason.IsOn && !(Blocked?.Invoke() ?? false);
+
+        /// <summary>Re-read the season (and the blocker) and fade to match.</summary>
+        public void Refresh(bool animate = true)
+        {
+            try
+            {
+                bool on = Wanted;
+                double to = on ? 1 : 0;
+                if (on) Visibility = Visibility.Visible;
+                if (!animate || MotionFx.Level == Models.MotionLevel.Off)
+                {
+                    BeginAnimation(OpacityProperty, null);
+                    Opacity = to;
+                    if (!on) Visibility = Visibility.Collapsed;
+                    return;
+                }
+                var fade = new DoubleAnimation(to, TimeSpan.FromSeconds(Safety.GentleVisuals.Fade(.45)))
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut },
+                };
+                if (!on) fade.Completed += (_, _) => { if (!Wanted) Visibility = Visibility.Collapsed; };
+                BeginAnimation(OpacityProperty, fade);
+            }
+            catch (Exception ex) { Diag.Swallowed(ex, "santa hat refresh"); }
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            if (w <= 0 || h <= 0) return;
+            double s = UnitOfWidth * w;
+            dc.PushTransform(new TranslateTransform(AnchorX * w, AnchorY * h));
+            dc.PushTransform(new RotateTransform(Tilt * 180 / Math.PI));
+            dc.PushTransform(new ScaleTransform(s, s));
+            dc.DrawGeometry(CrownFill, Edge, Crown);
+            dc.DrawRoundedRectangle(White, Edge, new Rect(-18, -5, 36, 10), 5, 5);
+            dc.DrawRectangle(Shade, null, new Rect(-16, 2, 32, 2));
+            dc.DrawEllipse(White, Edge, new Point(26, -18), 5.5, 5.5);
+            dc.Pop(); dc.Pop(); dc.Pop();
+        }
+    }
+}

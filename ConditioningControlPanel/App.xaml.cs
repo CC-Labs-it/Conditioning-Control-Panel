@@ -2299,6 +2299,8 @@ namespace ConditioningControlPanel
             Services.PrizeCounter.PrizeCounterHostService.WireRainWardrobe();
             // Worn looks: new bubbles (and later fog, words, the Deck card) ask it what is on.
             Services.Prizes.WornLooks.Wire();
+            // Winter (lane DRESS): Santa hats over EMI and the two logos while the season is on.
+            Services.Season.WinterHats.Wire();
             // Outside the preview the looks come from the account (owned = grants, worn = /v2/equip family looks).
             Services.Prizes.AccountLookStore.Wire();
 #if DEBUG

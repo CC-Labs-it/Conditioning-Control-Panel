@@ -11,11 +11,13 @@ public static class BubbleSkinIds
     public const string Marble = "marble";
     public const string Disco = "disco";
     public const string Frost = "frost";
+    /// <summary>The winter skin: no shop item, never in <see cref="All"/>; the season puts it on (<see cref="BubbleSkinChoice.ForNewBubble"/>).</summary>
+    public const string Baubles = "baubles";
 
     public static readonly IReadOnlyList<string> All = new[] { Soap, Champagne, Heart, Spiral, Marble, Disco, Frost };
 
     /// <summary>True for a skin that has a draw today (soap draws nothing extra).</summary>
-    public static bool IsDrawn(string? id) => id is Champagne or Heart or Marble or Spiral or Disco or Frost;
+    public static bool IsDrawn(string? id) => id is Champagne or Heart or Marble or Spiral or Disco or Frost or Baubles;
 }
 
 /// <summary>The one place a new bubble learns its skin: the worn look (<see cref="Worn"/>, the desktop's
@@ -39,6 +41,17 @@ public static class BubbleSkinChoice
             try { worn = Worn?.Invoke(); } catch { worn = null; }
         }
         return Choose(forced, worn);
+    }
+
+    /// <summary>The skin a new desktop bubble wears: the worn one (<see cref="Current"/>); with nothing worn (soap),
+    /// the season's default from <paramref name="season"/> (winter: Baubles), so a bought skin is never covered.</summary>
+    public static string ForNewBubble(Func<string?>? season)
+    {
+        var worn = Current();
+        if (worn != BubbleSkinIds.Soap || season == null) return worn;
+        string? s;
+        try { s = season(); } catch { s = null; }
+        return Resolve(s);
     }
 
     /// <summary>A forced id (the DEBUG env var) beats the worn one; either way only a drawn skin counts.</summary>
@@ -120,7 +133,7 @@ public static partial class BubbleSkins
     public const int BurstCapacity = 160;
 
     /// <summary>True for a skin that draws its own body in place of the soap sprite (the hit area stays the circle).</summary>
-    public static bool OwnsBody(string? skin) => skin is BubbleSkinIds.Heart or BubbleSkinIds.Marble or BubbleSkinIds.Disco;
+    public static bool OwnsBody(string? skin) => skin is BubbleSkinIds.Heart or BubbleSkinIds.Marble or BubbleSkinIds.Disco or BubbleSkinIds.Baubles;
 
     /// <summary>True for a skin drawn under the soap sprite (inside the film), not over it.</summary>
     public static bool UnderShell(string? skin) => skin is BubbleSkinIds.Spiral or BubbleSkinIds.Frost;
@@ -134,6 +147,7 @@ public static partial class BubbleSkins
         BubbleSkinIds.Spiral => .46,
         BubbleSkinIds.Disco => .09,   // every tile flares into its own colour; under Gentle the ball only holds
         BubbleSkinIds.Frost => gentle ? .3 : .1,   // the cracks run out; under Gentle they brighten over 0.3 s
+        BubbleSkinIds.Baubles => gentle ? .3 : .12,   // the glass cracks; under Gentle the cracks brighten over 0.3 s
         _ => 0,
     };
 
@@ -151,6 +165,7 @@ public static partial class BubbleSkins
         if (skin == BubbleSkinIds.Heart) return HeartInterior(seed, seconds, motion, radiusPx, dst);
         if (skin == BubbleSkinIds.Disco) return DiscoInterior(seed, seconds, motion, radiusPx, dst, palette);
         if (skin == BubbleSkinIds.Frost) return FrostInterior(seed, seconds, motion, radiusPx, dst);
+        if (skin == BubbleSkinIds.Baubles) return BaublesInterior(seed, seconds, motion, radiusPx, dst);
         if (skin != BubbleSkinIds.Champagne || dst.Length < MaxInterior || radiusPx <= 0) return 0;
         double t = seconds * Math.Clamp(motion, 0, 1);
         double minR = MinPx / radiusPx;
@@ -213,6 +228,7 @@ public static partial class BubbleSkins
         motion = Math.Clamp(motion, 0, 1);
         if (skin == BubbleSkinIds.Disco) return DiscoBurst(seed, radiusPx, motion, gentle, dst, palette);
         if (skin == BubbleSkinIds.Frost) return FrostBurst(seed, radiusPx, motion, dst);
+        if (skin == BubbleSkinIds.Baubles) return BaublesBurst(seed, radiusPx, motion, gentle, dst);
         if (skin == BubbleSkinIds.Heart) return HeartBurst(seed, radiusPx, motion, dst);
         if (skin == BubbleSkinIds.Marble) return MarbleBurst(seed, radiusPx, motion, dst);
         if (skin == BubbleSkinIds.Spiral) return SpiralBurst(seed, radiusPx, motion, dst);
