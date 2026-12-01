@@ -70,6 +70,9 @@ const CSS = `
   #tc-preview-bar .pb-b{min-height:40px;padding:6px 12px}
   #tc-preview-bar select,#tc-preview-bar input[type=number],#tc-preview-bar input[type=text]{min-height:40px;font-size:16px}
   #tc-preview-bar .pb-row{gap:6px;margin-bottom:8px}
+  /* the panel opens upward from the chip: never taller than the room between the chip and the top of the screen */
+  #tc-preview-bar .pb-panel{max-height:calc(100dvh - var(--dock-h,34px) - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px) - 72px);
+    overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 }
 `;
 
