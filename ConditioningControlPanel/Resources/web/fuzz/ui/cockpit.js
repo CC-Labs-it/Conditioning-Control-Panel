@@ -22,6 +22,8 @@ import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, coun
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
 import { ARRANGE_HOLD_MS, ARRANGE_LONG_MS, ARRANGE_DRAG_SLOP, ARRANGE_IDLE_MS, ARRANGE_BUZZ_MS, NEAR_PX, stripOrder, mergeOrder, savedOrderFor, stripCalm, dropIndex, holdStep } from './cockpit-strip.js';   // lane T
 import { foldMsFor } from './cockpit-rules.js';   // feedback round 1, item 8
+import { quizSpotFor, quizBack, quizDrop } from './cockpit-rules.js';   // feedback round 1, item 10
+import { glassGesture, canMoveFrom } from './dock.js';   // feedback round 1, item 10
 import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
@@ -315,7 +317,7 @@ body.phone-cockpit .dk[data-ck-lean=r] > .ck-tag { rotate: ${DECK_TILT.r}deg; }
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
  *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
-export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', btnScale = BTN_SCALE, now = () => win.performance.now(), stripStore = null }) {
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', btnScale = BTN_SCALE, now = () => win.performance.now(), stripStore = null, quizStore = null }) {
   /* stripStore (lane T): { read(), write(v), seed() } keeps the strip's order with the run (ui/app.js, phoneLayouts
      STRIP_ORDER_KEY); without it the order lives only as long as the page */
   const root = doc.documentElement, body = doc.body;
@@ -1731,6 +1733,87 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'click', 'contextmenu']) win.addEventListener(type, eat, true);
 
+  /* ---- feedback round 1, item 10: EMI's quiz card moves by its frame and comes back where it was left ----
+   * The pile (ui/pile.js) places the card through popupPlace; for the quiz (.xq-dock) a spot the player chose this run
+   * wins over the default while it still fits on screen and off the main button (cockpit-rules quizBack). A press on its
+   * title or question (never its answers: ui/dock.js canMoveFrom) that travels past the slop drags it, no hold (item 12);
+   * let go, it lands whole on screen and off the button (quizDrop) and the spot is kept with the run (quizStore). The
+   * layout lock holds it still. Nothing else drifts it. */
+  const QUIZ_SEL = '.xq-dock';
+  let quizLast = null, quizDrag = null, quizSaved = null, quizSeed, quizLoaded = false;
+  function readQuiz() {
+    const seed = safe(() => quizStore?.seed?.());
+    if (!quizLoaded || seed !== quizSeed) { quizLoaded = true; quizSeed = seed; quizSaved = quizSpotFor(safe(() => quizStore?.read?.()), seed); }
+    return quizSaved;
+  }
+  const quizView = () => {
+    const m = lay.rects.main, top = mainY();
+    return { W: win.innerWidth, top: lay.rects.ctl.y, bottom: lay.rects.strip.y, btn: { x: m.x, y: top, w: m.w, h: m.y + m.h - top } };
+  };
+  /** Where a pile card stands (before item 10 this was popupPlace itself). */
+  function cardPlace(w, h) {
+    /* lane S (call 3): the deck's centre under the counter, where the ads stand; a card too big for it shows whole with
+       its top at the deck's top, as far from the main button as it goes */
+    const spot = deckParts(lay).center, k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
+    if (k >= 0.75) { cardBig = false; deckBusy = true; root.removeAttribute('data-ck-card-big'); return popupPlace(spot, w, h, { W: win.innerWidth, floorY: mainY() - 8 }); }
+    cardBig = true; deckBusy = false; root.setAttribute('data-ck-card-big', '');
+    return bigCardPlace(lay, w, h, { W: win.innerWidth, mainY: mainY() });
+  }
+  /** The quiz card's spot: under the finger mid-drag, else the run's saved spot when it still fits, else p (default). */
+  function quizAt(el, w, h, p) {
+    if (!el?.matches?.(QUIZ_SEL)) return p;
+    const size = { w: w * p.k, h: h * p.k };
+    let at = null;
+    if (quizDrag?.el === el && quizDrag.at) at = quizDrag.at;   // a scan mid-drag keeps it under the finger
+    else {
+      const saved = readQuiz();
+      if (saved) { const [x, y] = fromRef([saved.x, saved.y], lay); at = quizBack({ x, y, ...size }, quizView()); }
+    }
+    if (at) p = { ...p, x: at.x, y: at.y };
+    quizLast = { el, x: p.x, y: p.y, ...size };
+    return p;
+  }
+  function quizMoveTo(d, x, y) {
+    d.at = { x, y };
+    d.el.style.setProperty('left', `${d.left + x - d.from.x}px`, 'important');
+    d.el.style.setProperty('top', `${d.top + y - d.from.y}px`, 'important');
+    if (quizLast?.el === d.el) Object.assign(quizLast, { x, y });
+  }
+  doc.addEventListener('pointerdown', (ev) => {
+    const card = ev.target?.closest?.(QUIZ_SEL);
+    if (!card || quizDrag || pinch || ev.button > 0 || ev.isPrimary === false || quizLast?.el !== card) return;
+    if (!card.hasAttribute('data-pile-on') || card.classList.contains('locked') || !canMoveFrom(ev.target, card)) return;
+    quizDrag = { id: ev.pointerId, el: card, x0: ev.clientX, y0: ev.clientY, from: { x: quizLast.x, y: quizLast.y },
+      left: parseFloat(card.style.left) || 0, top: parseFloat(card.style.top) || 0, moved: false, at: null };
+  }, true);
+  doc.addEventListener('pointermove', (ev) => {
+    const d = quizDrag; if (!d || ev.pointerId !== d.id) return;
+    const dx = ev.clientX - d.x0, dy = ev.clientY - d.y0;
+    if (!d.moved) {
+      if (glassGesture({ travel: Math.hypot(dx, dy) }) !== 'drag') return;
+      d.moved = true;
+      try { d.el.setPointerCapture?.(d.id); } catch { /* unsupported pointer */ }
+    }
+    ev.preventDefault();
+    quizMoveTo(d, d.from.x + dx, d.from.y + dy);
+  }, { capture: true, passive: false });
+  const quizUp = (ev) => {
+    const d = quizDrag; if (!d || ev.pointerId !== d.id) return;
+    quizDrag = null;
+    try { if (d.el.hasPointerCapture?.(d.id)) d.el.releasePointerCapture(d.id); } catch { /* detached capture */ }
+    if (!d.moved || !d.at) return;
+    const to = quizDrop({ ...d.at, w: quizLast?.w || 0, h: quizLast?.h || 0 }, quizView());
+    quizMoveTo(d, to.x, to.y);
+    const [x, y] = toRef([to.x, to.y], lay);
+    quizSaved = { x, y };
+    safe(() => quizStore?.write?.({ seed: quizSeed ?? null, x, y }));
+    // the click a drag's release makes is never an answer
+    const eatClick = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    d.el.addEventListener('click', eatClick, { capture: true, once: true });
+    win.setTimeout(() => d.el.removeEventListener('click', eatClick, true), 400);
+  };
+  for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, quizUp, true);
+
   /* ---- Options: Heads Up and how a ready tag opens ---- */
   let optRow = null;
   function paintOptions() {
@@ -1827,14 +1910,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     popupRect: () => deckParts(lay).center,   // lane S: the pile's slot is the deck's centre
     /** One overlay at a time: a card that fits the spot at 0.75 or more shows there; a bigger one (the quiz, a fork card)
      *  shows whole and centred where an opened toy would stand, and no toy opens while it is up. */
-    popupPlace: (w, h) => {
-      /* lane S (call 3): the deck's centre under the counter, where the ads stand; a card too big for it shows whole with
-         its top at the deck's top, as far from the main button as it goes */
-      const spot = deckParts(lay).center, k = w > 0 && h > 0 ? Math.min(1, spot.w / w, spot.h / h) : 1;
-      if (k >= 0.75) { cardBig = false; deckBusy = true; root.removeAttribute('data-ck-card-big'); return popupPlace(spot, w, h, { W: win.innerWidth, floorY: mainY() - 8 }); }
-      cardBig = true; deckBusy = false; root.setAttribute('data-ck-card-big', '');
-      return bigCardPlace(lay, w, h, { W: win.innerWidth, mainY: mainY() });
-    },
+    popupPlace: (w, h, el = null) => quizAt(el, w, h, cardPlace(w, h)),   // feedback round 1, item 10: the quiz's own spot
     /** The pile cleared its card (or showed a small one): toys may open again. */
     popupGone: () => { cardBig = false; deckBusy = false; if (root.hasAttribute('data-ck-card-big')) root.removeAttribute('data-ck-card-big'); },
     emiAt,

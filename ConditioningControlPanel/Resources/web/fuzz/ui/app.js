@@ -46,6 +46,7 @@ import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
 import { FLOAT_EDGE } from './cockpit-rules.js';
 import { STRIP_ORDER_KEY } from './cockpit-strip.js';   // lane T
+import { QUIZ_SPOT_KEY } from './cockpit-rules.js';   // feedback round 1, item 10
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
 import { createPress, createRings, wireSmallPresses, PRESS_CSS } from './juice.js';
 import { createArrivalGuard, arrivalGuarded, holdFor } from './arrival-guard.js';
@@ -72,7 +73,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     glass: !!BUDGET.ckGlass, autoOpen: !!BUDGET.ckAutoOpen, fitOnce: !!BUDGET.ckFitOnce, tweens: !!BUDGET.ckTweens, safariPinch: SAFARI_PINCH, btnScale: BUDGET.btnScale,
     prefs: { read: () => layouts.get('cockpit:prefs'), write(v) { layouts.set('cockpit:prefs', v); engine?.save(); } },
     /* lane T (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md call 6): the strip's order, kept with the run */
-    stripStore: { read: () => layouts.get(STRIP_ORDER_KEY), write(v) { layouts.set(STRIP_ORDER_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null } }) : null;
+    stripStore: { read: () => layouts.get(STRIP_ORDER_KEY), write(v) { layouts.set(STRIP_ORDER_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null },
+    /* feedback round 1, item 10: where the player left the quiz card, kept with the run beside the strip's order */
+    quizStore: { read: () => layouts.get(QUIZ_SPOT_KEY), write(v) { layouts.set(QUIZ_SPOT_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null } }) : null;
   const el = {
     world: $('world'), page: $('page'), stage: $('stage'), counter: $('counter'), count: $('count'), cur: $('cur'), btn: $('btn'),
     wrap: $('btn-wrap'), lock: $('btn-lock'), pause: $('pause'), wake: $('wake'), resume: $('resume'), gentle: $('gentle'),
@@ -745,7 +748,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
         /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
         ui.pile = cockpit
-          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h) => cockpit.popupPlace(w, h), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(),
+          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h, el) => cockpit.popupPlace(w, h, el), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(),
             arrive: (el, src) => { if (arrivalGuarded(src)) ui.arrivalGuard?.guard(el, { hold: holdFor(src) }); } })
           : startPile({ doc, win, slot: () => shell.slotRect() });
         ui.cockpit = cockpit;

@@ -163,7 +163,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     const r = untilt(el);   // as laid out in #world: the slot is in the world's own place (ui/perf.js untilt)
     // a strip whose content overflows its own box (an ad wider than its host) is measured whole
     const w = Math.max(r.width, el.scrollWidth || 0), h = Math.max(r.height, el.scrollHeight || 0);
-    const p = fit ? fit(w, h) : placeIn(rect, w, h);
+    const p = fit ? fit(w, h, el) : placeIn(rect, w, h);   // feedback round 1, item 10: the cockpit knows the quiz by el
     set('left', `${p.x - r.left}px`); set('top', `${p.y - r.top}px`);
     set('transform', `scale(${p.k})`);
     placed = it; placedAt = now();

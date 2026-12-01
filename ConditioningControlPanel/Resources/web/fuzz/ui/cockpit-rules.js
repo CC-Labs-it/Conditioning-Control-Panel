@@ -827,3 +827,37 @@ export const toyPace = (phone) => (phone ? TOY_PACE : 1);
 export const toyWaitMs = (ms, pace = 1) => (pace === 1 ? ms : Math.round(ms / pace / 1000) * 1000);
 /** What one of a timed toy's plays pays at that pace (owner: an item id in TAG_ORDER); anything else pays as it did. Pure. */
 export const toyPay = (amount, owner, pace = 1) => (pace !== 1 && TAG_ORDER.includes(owner) && Number.isFinite(amount) ? amount / pace : amount);
+
+/* ---- feedback round 1, item 10 (2026-12-01, owner: "lets have the popup question window be movable and also remember
+ * where it was when it comes back up again") ---- On the phone cockpit EMI's quiz card moves by its frame with the glass
+ * drag (ui/dock.js glassGesture: past the slop, no hold); its answers still answer. Where the player leaves it is kept
+ * with the run under phoneLayouts QUIZ_SPOT_KEY ({ seed, x, y }, reference px), so the next question comes up there,
+ * after a reload too. Boxes are { x, y, w, h } in CSS px as drawn; view = { W, top, bottom, btn } (btn: the main button). */
+export const QUIZ_SPOT_KEY = 'cockpit:quiz';
+/** The saved spot for this run ({ x, y }, reference px), or null: none, another run's, or not numbers. Pure. */
+export function quizSpotFor(value, seed) {
+  if (!value || typeof value !== 'object') return null;
+  if (seed != null && value.seed != null && value.seed !== seed) return null;
+  const x = Number(value.x), y = Number(value.y);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+/** The card whole on screen: inside 0..W across and top..bottom down (a card taller than the band keeps its top). Pure. */
+export function quizClamp(box, { W, top = 0, bottom = Infinity }) {
+  const x = Math.max(0, Math.min(W - box.w, box.x));
+  const y = Math.max(top, Math.min(bottom - box.h, box.y));
+  return { ...box, x: Math.round(x), y: Math.round(y) };
+}
+const overlapsBox = (a, b) => !!b && b.w > 0 && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** A saved spot coming back: clamped on screen; null (the card takes its default spot) when it would sit over the main
+ *  button. Pure. */
+export function quizBack(box, view) {
+  const c = quizClamp(box, view);
+  return overlapsBox(c, view.btn) ? null : { x: c.x, y: c.y };
+}
+/** Where a dragged card lands: clamped on screen; dropped over the main button it goes the shortest way off it
+ *  (driftTarget), still inside the band. Pure. */
+export function quizDrop(box, view) {
+  const c = quizClamp(box, view);
+  const off = view.btn ? driftTarget(c, view.btn, { W: view.W, top: view.top, bottom: view.bottom }) : null;
+  return off ? { x: off.x, y: off.y } : { x: c.x, y: c.y };
+}
