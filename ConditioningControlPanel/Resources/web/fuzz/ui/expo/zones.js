@@ -206,8 +206,11 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
     const reveal=on=>{for(const node of hold)node.visible=on;};
     reveal(false);
     if(!camera||disposed){reveal(true);return;}
+    // While held its doors stay shut (doors.js reads zone.holding): an opening onto an undrawn room showed the pale
+    // backdrop, a white room for a moment (owner, iPhone, 2026-12-01).
+    zone.holding=hold.length>0;
     const settle=zone.settle=new AbortController();
-    const show=()=>{if(hold.length&&!zone.shown){zone.shown=true;if(resident.get(zone.id)===zone)reveal(true);}};
+    const show=()=>{zone.holding=false;if(hold.length&&!zone.shown){zone.shown=true;if(resident.get(zone.id)===zone)reveal(true);}};
     const fallback=hold.length?setTimeout(show,HOLD_LIMIT_MS):0;
     const frame=async()=>{await nextFrame();if(hold.length&&walker.zone===zone.id)show();};
     (async()=>{
