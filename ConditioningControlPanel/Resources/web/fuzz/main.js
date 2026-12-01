@@ -50,7 +50,8 @@ import { TRANSMISSION_AT_LLAMAS } from './data/editions.js';
 import { devSpeedDoor } from './ui/dev-speed.js';   // the phone bench's speedrun lever, tune hosts only
 import { PHONE_SHELL } from './ui/perf.js';   // feedback round 2: the phone cockpit's device reading for the Journey
 import { devicePlatform } from './ui/platform.js';
-import { GAME_VERSION } from './data/content/changelog.js';   // the changelog notepad (owner 2026-12-01, T&C 1.0)
+import { GAME_VERSION, NOTES_COPY } from './data/content/changelog.js';   // the changelog notepad (owner 2026-12-01, T&C 1.0)
+import { createNotesDesk } from './ui/notes-card.js';
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -192,6 +193,21 @@ function start(init) {
       writePreviewPreferences(preferenceStorage,extras);
     }
   };
+  /* The changelog notepad's save (owner 2026-12-01): read notes are remembered at once, on the main menu too, where
+     persist() writes nothing yet. A returning save is written back as it was loaded, with the new marker. */
+  const saveLife = () => {
+    if (leaving) return;
+    if (accepted || menuVisit) { persist(); return; }
+    if (saved) store(storage, saved.run ? run : null, life, extras);
+  };
+  let menuNow = null;   // the main menu while it shows (showMenu below): the notepad's dot is repainted on it
+  const notes = createNotesDesk({
+    doc: document, win: window, cards: ui.cards, life, hasSave: !!saved, save: saveLife, caps: init.caps || {},
+    phone: () => PHONE_SHELL || !!window.matchMedia?.('(max-width: 620px)').matches,
+    guard: () => ui.arrivalGuard || null,
+    onChange: () => menuNow?.paintNotepad?.(),
+    reload: () => { saveLife(); leaving = true; location.reload(); },
+  });
 
   /* Feedback round 2 (2026-12-01): on the phone cockpit the Journey passes over a row this device cannot use (Double
    * Wielding needs a mouse), so its shop never runs dry before the ending (sim/journey.js createJourney canOffer). */
@@ -559,7 +575,7 @@ function start(init) {
     const liveRun = !!saved?.run && !saved.run.ended;
     let menu = null, tx = null, sure = 0;
     const offReady = bridge.on('expo-ready', () => menu?.refresh());   // after expoArrived above: the row becomes the way in
-    const leave = () => { offReady?.(); return menu.close(); };
+    const leave = () => { offReady?.(); menuNow = null; return menu.close(); };
     const rowEl = (id) => menu.el.querySelector(`[data-row="${id}"] .mm-lab`);
     /* The menu's sounds: files the game already ships (ui/menu-model.js MENU_SOUNDS), on its sfx bus (the mixer's existing Effects row), so the game's mute and mixer hold. */
     const sound = (name) => { const file = menuSoundFile(name); if (file) audio.play(file, { bus: 'sfx', gain: MENU_SOUNDS[name][1] }); };
@@ -578,6 +594,9 @@ function start(init) {
         return { ...it, src: art.src, cls: art.cls };
       }),
       rows: () => menuRows({ life, run: saved?.run || null, ed: editionState() }),
+      /* The changelog notepad bottom-left (ui/notes-card.js): its dot while there are notes to read, a tap opens them. */
+      notepad: { version: GAME_VERSION, dot: notes.dot, open: () => notes.openNotes(), phone: PHONE_SHELL,
+        label: (dot) => (dot ? NOTES_COPY.padUnread : NOTES_COPY.pad) },
       actions: {
         continue: () => { menu.leave('continue').then(leave).then(proceed); },
         /* A live run: the pause card's own two taps. An ended run starts over at once; no run goes on into the contract. */
@@ -624,5 +643,6 @@ function start(init) {
         },
       },
     });
+    menuNow = menu;
   }
 }

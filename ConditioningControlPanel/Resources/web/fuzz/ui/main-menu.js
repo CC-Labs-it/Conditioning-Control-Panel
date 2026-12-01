@@ -120,6 +120,34 @@ body.gentle #main-menu .mm-flock { display: none; }
 #main-menu.mm-calm .sd { transition: none !important; }
 body.gentle #main-menu .mm-logo, body.gentle #main-menu .mm-spiral, body.gentle #main-menu .mm-rows li, body.gentle #main-menu .mm-tag { animation: none !important; }
 body.gentle #main-menu .mm-row, body.gentle #main-menu .mm-peel { transition: opacity .15s linear, background-color .15s linear !important; }
+/* The changelog notepad (owner 2026-12-01, T&C 1.0): a paper pad bottom-left with a pink top band, three binding rings and
+   ruled lines, in the stickers' white edge and soft drop shadow, with the version chip beside it. A pink dot hops on its
+   corner while there are notes to read (still in Gentle and reduced motion). Never over the rows: on a phone the sheet
+   keeps the band above the pad free, and fit() leaves out any side sticker under it. */
+#main-menu .mm-note { position: absolute; z-index: 4; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: flex-end; gap: 8px; zoom: var(--mm-k); pointer-events: none; }
+#main-menu .mm-pad { appearance: none; position: relative; display: block; margin: 0; padding: 6px; border: 0; background: none; cursor: pointer; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: scale .2s ${THUD}, rotate .2s ${THUD}; }
+#main-menu .mm-pad:hover { scale: 1.08; rotate: 4deg; }
+#main-menu .mm-pad:active { scale: .94; transition-duration: .06s; }
+#main-menu .mm-pad:focus-visible { outline: 2px solid #d42f86; outline-offset: 2px; border-radius: 8px; }
+#main-menu .mm-paper { position: relative; display: block; width: 46px; height: 56px; rotate: -7deg; border-radius: 4px;
+  background: linear-gradient(#ff4fa8 0 12px, transparent 12px), repeating-linear-gradient(transparent 0 8px, #b9cbee 8px 9px) 0 15px / 100% calc(100% - 19px) no-repeat, #fffdf7;
+  box-shadow: 0 0 0 3px #fff, 2px 5px 0 3px rgba(0, 0, 0, .18); }
+#main-menu .mm-paper::after { content: ""; position: absolute; left: 9px; top: 12px; bottom: 0; width: 1.5px; background: rgba(255, 79, 168, .45); }
+#main-menu .mm-ring { position: absolute; top: -5px; width: 6px; height: 11px; border: 2px solid #1b1a17; border-radius: 4px; background: #fffdf7; }
+#main-menu .mm-ring:nth-child(1) { left: 8px; } #main-menu .mm-ring:nth-child(2) { left: 19px; } #main-menu .mm-ring:nth-child(3) { left: 30px; }
+#main-menu .mm-dot { position: absolute; right: -1px; top: -1px; width: 13px; height: 13px; border-radius: 50%; background: #ff4fa8; box-shadow: 0 0 0 2.5px #fff, 1px 2px 0 2px rgba(0, 0, 0, .2); transform-origin: 50% 100%; scale: 0; transition: scale .2s ${THUD}; }
+#main-menu .mm-note.unread .mm-dot { scale: 1; animation: mm-dot-hop 1.8s ease-in-out infinite; }
+#main-menu .mm-ver { margin-bottom: 4px; padding: 4px 7px 3px; border-radius: 4px; background: #1b1a17; color: #fff; font: 700 11px/1 RrMono, "Courier New", monospace; letter-spacing: .06em; white-space: nowrap; rotate: 3deg; box-shadow: 0 0 0 2.5px #fff, 2px 3px 0 2.5px rgba(0, 0, 0, .16); }
+@keyframes mm-dot-hop { 0%, 46%, 100% { translate: 0 0; scale: 1 1; } 14% { translate: 0 -10px; scale: .9 1.12; } 28% { translate: 0 0; scale: 1.28 .74; } 36% { translate: 0 -2px; scale: .94 1.06; } }
+@media (max-width: 620px) {
+  #main-menu .mm-note { left: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  #main-menu.mm-has-note .mm-sheet { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+}
+#main-menu.mm-phone .mm-pad { min-width: 44px; min-height: 44px; }
+#main-menu.mm-phone.mm-has-note .mm-sheet { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+@media (prefers-reduced-motion: reduce) { #main-menu .mm-note.unread .mm-dot { animation: none !important; } #main-menu .mm-pad, #main-menu .mm-dot { transition: none !important; } }
+#main-menu.mm-calm .mm-note.unread .mm-dot, body.gentle #main-menu .mm-note.unread .mm-dot { animation: none !important; }
+body.gentle #main-menu .mm-pad, body.gentle #main-menu .mm-dot { transition: none !important; }
 `;
 
 /** The spiral: two crayon arms in the logo's pink and violet, drawn once. */
@@ -145,9 +173,12 @@ function drawSpiral(c) {
  * gentle: () => bool. sound: (name) => void, names 'land' | 'tick' | 'press' | 'burst' | 'denied'.
  * llamas: () => the herd's props (ui/llama-pen.js PROPS) once the llama ending is reached, else null: the flying llamas.
  * sides: () => [{ kind: 'got'|'slot'|'portrait', src, cls, spot, side }] (ui/menu-model.js sideStickers, art resolved).
- * Answers { el, open, refresh(), rattle(id), flash(id), leave(id, { back }), hide(), show(), focus(), close() }.
+ * notepad: the changelog notepad bottom-left (owner 2026-12-01), or null for none: { version: '1.0', dot: () => bool (notes
+ * to read, or a newer build), open: (ev) => void (the notes card, ui/notes-card.js), label: (dot) => accessible name,
+ * phone: bool (the phone shell: same corner, at least 44 px) }.
+ * Answers { el, open, refresh(), rattle(id), flash(id), leave(id, { back }), hide(), show(), focus(), close(), paintNotepad() }.
  */
-export function openMainMenu({ doc = document, rows, actions = {}, gentle = () => false, sound = () => {}, sides = () => [], llamas = () => null, logo = 'assets/adcard/logo.webp', edTag = isSmall() ? EDITION_TAG_COPY.tag : null }) {
+export function openMainMenu({ doc = document, rows, actions = {}, gentle = () => false, sound = () => {}, sides = () => [], llamas = () => null, logo = 'assets/adcard/logo.webp', edTag = isSmall() ? EDITION_TAG_COPY.tag : null, notepad = null }) {
   const win = doc.defaultView;
   if (!doc.getElementById('main-menu-css')) { const st = doc.createElement('style'); st.id = 'main-menu-css'; st.textContent = CSS; doc.head.appendChild(st); }
   const calm = () => !!gentle() || !!win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -167,6 +198,25 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   root.insertBefore(sideLayer, sheet);
   const flock = mk('div', 'mm-flock'); flock.setAttribute('aria-hidden', 'true');
   root.insertBefore(flock, sideLayer);
+  /* The changelog notepad: the pad (a button: a tap, Enter or Space opens the notes) and the version chip beside it. */
+  let note = null, pad = null;
+  if (notepad) {
+    note = mk('div', 'mm-note', root);
+    pad = mk('button', 'mm-pad', note); pad.type = 'button';
+    const paper = mk('span', 'mm-paper', pad); paper.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 3; i++) mk('i', 'mm-ring', paper);
+    mk('span', 'mm-dot', pad).setAttribute('aria-hidden', 'true');
+    const chip = mk('span', 'mm-ver', note); chip.textContent = 'v' + notepad.version; chip.setAttribute('aria-hidden', 'true');
+    root.classList.add('mm-has-note');
+    if (notepad.phone) root.classList.add('mm-phone');
+    pad.addEventListener('click', (ev) => { if (open && !away) notepad.open?.(ev); });
+  }
+  const paintNotepad = () => {
+    if (!note) return;
+    const dot = !!notepad.dot?.();
+    note.classList.toggle('unread', dot);
+    pad.setAttribute('aria-label', `${notepad.label?.(dot) ?? ''} v${notepad.version}`.trim());
+  };
   const setScale = () => root.style.setProperty('--mm-k', String(sheetScale(win.innerWidth, win.innerHeight)));
   setScale();
   let sideEls = [];
@@ -226,7 +276,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   /* Leave out any place that would sit under the logo or the rows (a narrow window). Read once per draw and resize. */
   function fit() {
     if (!sideEls.length || win.innerWidth <= 620) { for (const d of sideEls) d.hidden = false; return; }
-    const boxes = [img, tag, list].filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
+    const boxes = [img, tag, list, note].filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
     for (const d of sideEls) {
       d.hidden = false;
       const r = d.getBoundingClientRect();
@@ -258,6 +308,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     sel = Math.max(0, Math.min(sel, els.length - 1));
     els[sel]?.classList.add('sel');
     root.classList.toggle('mm-calm', calm());
+    paintNotepad();
     drawSides();
   }
   function press(i, ev) {
@@ -288,6 +339,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     let last = an(img, [{ transform: 'scale(0) rotate(-16deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 430, easing: THUD, fill: 'backwards' });
     later(140, () => sound('land'));
     if (tag) an(tag, [{ transform: 'scale(1.7) rotate(-9deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 260, delay: 300, easing: THUD, fill: 'backwards' });
+    if (note) an(note, [{ transform: 'translate(-40px,30px) scale(1.6) rotate(-18deg)', opacity: 0 }, { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 }], { duration: 280, delay: 420, easing: THUD, fill: 'backwards' });
     els.forEach((r, i) => {
       const g = i % 2 ? 1 : -1;
       last = an(r, [{ transform: `translate(${g * 130}px,-46px) scale(1.55) rotate(${g * 19}deg)`, opacity: 0 }, { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 }],
@@ -330,6 +382,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     sound('burst'); burst(el);
     an(img, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4) rotate(12deg)', opacity: 0 }], { duration: 260, delay: 120, easing: 'ease-in', fill: 'forwards' });
     if (tag) an(tag, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.5) rotate(-10deg)', opacity: 0 }], { duration: 220, delay: 100, easing: 'ease-in', fill: 'forwards' });
+    if (note) an(note, [{ transform: 'translate(0,0) rotate(0deg)', opacity: 1 }, { transform: 'translate(-180px,60px) rotate(-40deg)', opacity: 0 }], { duration: 300, delay: 40, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'forwards' });
     els.forEach((r, i) => {
       if (r === el) return;
       const g = i % 2 ? 1 : -1;
@@ -450,6 +503,8 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
       draw(); enter(); els[sel]?.focus({ preventScroll: true });
     },
     focus() { els[sel]?.focus({ preventScroll: true }); },
+    /** The notepad's dot again (the notes were read, or the website found a newer build). */
+    paintNotepad,
     /** The menu goes for good (Continue, New run): whatever leave() left is faded out, then removed. */
     close() {
       if (!open) return Promise.resolve();
