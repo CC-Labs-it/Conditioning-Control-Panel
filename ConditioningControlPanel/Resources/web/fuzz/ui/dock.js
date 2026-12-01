@@ -232,7 +232,11 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
   }
   function raise(s) {
     if (s.z === topZ) return;
-    s.z = ++topZ; s.root.style.zIndex = String(s.z); save(s);
+    s.z = ++topZ;
+    /* feedback round 1, item 9: on the phone cockpit a toy opened on the glass keeps the cockpit's z when it is touched, so
+     * a picture tapped beside it (raised to the next z) never comes up over it */
+    const kept = cockpit?.zFor?.(s);
+    s.root.style.zIndex = kept != null ? kept : String(s.z); save(s);
   }
   /** Another open object above this one overlaps it, so a tab press should bring it up rather than fold it. */
   function covered(s) {

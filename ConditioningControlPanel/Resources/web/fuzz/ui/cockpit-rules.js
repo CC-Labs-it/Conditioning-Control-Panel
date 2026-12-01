@@ -19,6 +19,10 @@ export const OPEN_BREATH_MS = 700;
 export const TAG = 40;
 /** A timed toy opened on the glass, or a skill toy grown, without its own grown size (reference px). */
 export const OPEN_BOX = Object.freeze({ w: 230, h: 254 });
+/** Feedback round 1, item 9 (owner: "make on phone the default size of the toybox bigger"): the Toy Box opens in a bigger
+ *  box (reference px), so its size is set by the room: the screen less 16 px a side, and the band between the deck and
+ *  the main button (openBand). The learned smaller draw (awayScale) and the clamp above the button still apply. */
+export const TOY_BOX_OPEN = Object.freeze({ w: 400, h: 400 });
 
 const r = (x, y, w, h) => Object.freeze([x, y, w, h]);
 /** The mockup's table (BRIEF.md "Layout"), reference px [x, y, w, h]. Round five (2026-11-29, BRIEF.md "Layout after

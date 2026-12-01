@@ -44,11 +44,12 @@ export function playedSignal() {
 /** The descriptor of a timed toy. `progress` and `ready` read the toy's real machine; `played()` is called by the toy.
  *  `count` (fix round three, 2026-11-29) only for a toy that holds a real stock of plays: how many it holds now, for the
  *  number on the tag's red badge. A toy without one keeps a plain dot, so never pass one that is not a real stock. */
-export function timedPhone({ aspect = 1, minW = 96, progress, ready, count }) {
+export function timedPhone({ aspect = 1, minW = 96, progress, ready, count, grown }) {
   const sig = playedSignal();
   const isReady = () => !!safe(ready, false);
   const phone = Object.freeze({
     kind: 'timed', aspect, minW,
+    ...(grown?.w > 0 ? { grown } : {}),   // feedback round 1, item 9: its own opened box (reference px), else OPEN_BOX
     progress: () => (isReady() ? 1 : clamp01(safe(progress, 0))),
     ready: isReady,
     onPlayed: (fn) => sig.subscribe(fn),

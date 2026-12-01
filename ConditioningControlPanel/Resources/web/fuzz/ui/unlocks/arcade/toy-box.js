@@ -4,7 +4,7 @@ import { autopilotShare, peekRate, prizeMult } from '../prestige/boosts.js';  //
 import { lostKeyRate } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
 import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
 import { PHONE_SHELL } from '../../perf.js';
-import { toyPace } from '../../cockpit-rules.js';   // feedback round 1, item 7
+import { toyPace, TOY_BOX_OPEN } from '../../cockpit-rules.js';   // feedback round 1, items 7 and 9
 
 const art = (id) => `assets/toy-box/${id}.png`;
 const names = { pawn: 'Pawn', rook: 'Rook', knight: 'Knight', bishop: 'Bishop', queen: 'Queen', king: 'King' };
@@ -33,7 +33,7 @@ function shapeImage(doc, id) {
 
 /** Phone cockpit: the Toy Box is timed. Ready while the lid is open; the ring fills toward the next box on its own clock.
  *  box() answers the box (toy-box-model.js). */
-export const toyBoxPhone = (box) => timedPhone({ aspect: 282 / 315, minW: 120,
+export const toyBoxPhone = (box) => timedPhone({ aspect: 282 / 315, minW: 120, grown: TOY_BOX_OPEN,   // item 9: opens bigger
   ready: () => box()?.phase === 'play',
   progress: () => { const b = box(); return b?.phase === 'closed' ? 1 - b.nextIn / Math.max(1, b.interval) : 0; } });
 

@@ -838,6 +838,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const posKey = (st) => (st === 'small' ? 'prop' : st);
   // round seven: props in the slots stay at z 50 or under, a free-sized object draws at 55, an opened toy's glass far above
   const PROP_Z_MAX = 50, FREE_Z = '55';
+  const GLASS_Z = '2147480000', GLASS_STATES = new Set(['open', 'grown', 'big']);   // feedback round 1, item 9: the z paint gives the glass
 
   /* ---- motion: one-shot tweens on transform and opacity (TWEEN at the top) ---- */
   const reducedQ = safe(() => win.matchMedia?.('(prefers-reduced-motion: reduce)'));
@@ -1806,6 +1807,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     freeDrag: (s) => managed(s) && !!s.ck && !s.ck.docked && s.ckKind === 'passive' && !s.ckBig && (!openS || openS === s),
     /** A press on it: least recently touched docks first; NEW goes; an opened toy stays open while touched. */
     touched(s) { if (!s.ck) return; touch(s); queue.touch(idOf(s), now()); if (s.ckNew) { s.ckNew = false; dropNew(s); } },
+    /** Feedback round 1, item 9: the z the dock's raise writes (ui/dock.js raise): an object opened on the glass (open,
+     *  grown, big) keeps the glass z it was painted with, so nothing a tap raises comes over it; null leaves the raise. */
+    zFor(s) { return s?.ck && managed(s) && GLASS_STATES.has(stateOf(s)) ? GLASS_Z : null; },
     /** A drag ended: remember where, per state, in reference px. */
     moved(s) { if (!s.ck) return; const st = stateOf(s); s.ck.pos = { ...s.ck.pos, [posKey(st)]: toRef([s.x, s.y], lay) }; if (s.ckDragFrom) paint(s); },   // round eight: the drag ended, so lay it out where it landed and drop the transform
     /** Any drag or hold on it ended (ui/dock.js finish), moved or not: the lift never outlives the finger. */
