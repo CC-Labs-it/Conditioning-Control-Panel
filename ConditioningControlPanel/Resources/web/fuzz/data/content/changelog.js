@@ -20,7 +20,7 @@ export const CHANGELOG = Object.freeze([
     date: '2026-12-..',
     lines: Object.freeze([
       { t: "Plays on a phone now, all of it: the button fits a thumb, the shop slides up from the bottom, and toys open where you can reach them.", ed: 'all' },
-      { t: "Every podcast gets three new episodes, and the radio gets twenty new tracks, including the first ones for the two stations that had none.", ed: 'all' },
+      { t: "Every podcast gets three new episodes, and the radio gets fourteen new tracks, including the first ones for a station that had none.", ed: 'all' },
       { t: "Toys, quizzes and ad cards come round less often and pay more when they do.", ed: 'all' },
       { t: "Mystery Boxes drop onto the page and wait on top for you.", ed: 'all' },
       { t: "Things arrive with a little bounce and leave with one, and the main button presses on a spring.", ed: 'all' },
