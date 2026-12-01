@@ -208,6 +208,7 @@ function start(init) {
     onChange: () => menuNow?.paintNotepad?.(),
     reload: () => { saveLife(); leaving = true; location.reload(); },
   });
+  notes.wirePauseLine(document.getElementById('made-version-text'));   // the pause card's version line opens the notes too
 
   /* Feedback round 2 (2026-12-01): on the phone cockpit the Journey passes over a row this device cannot use (Double
    * Wielding needs a mouse), so its shop never runs dry before the ending (sim/journey.js createJourney canOffer). */
@@ -644,5 +645,12 @@ function start(init) {
       },
     });
     menuNow = menu;
+    /* A returning player's "What changed" card (ui/notes-card.js), once: after the entrance, with nothing over the menu.
+       It waits through a visit and gives up when the menu leaves for a run, so it never shows during one. */
+    notes.welcomeWhen({
+      alive: () => menu.open,
+      ready: () => menu.open && !menu.busy && !menu.el.hidden && !document.hidden
+        && !document.querySelector('#cards .backdrop:not(.clear), #pause:not([hidden]), #sticker-book:not([hidden]), #renewal-menu:not([hidden]), #ps-sky'),
+    });
   }
 }

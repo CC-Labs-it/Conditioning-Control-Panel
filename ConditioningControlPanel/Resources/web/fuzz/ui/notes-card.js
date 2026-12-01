@@ -34,6 +34,7 @@ const CSS = `
 @keyframes nt-rise { from { translate: 0 60%; } to { translate: 0 0; } }
 @media (prefers-reduced-motion: reduce) { #cards .card.nt-card.nt-sheet { animation: none; } }
 body.gentle #cards .card.nt-card.nt-sheet { animation: none; }
+#made-version-text[role=button] { cursor: pointer; }
 `;
 
 function css(doc) {
@@ -155,8 +156,24 @@ export function createNotesDesk({ doc = document, win = doc.defaultView, cards, 
     return () => { if (timer) win.clearTimeout(timer); timer = 0; };
   }
 
+  /** The pause card's version line (ui/options.js, caps.update) opens the notes card over the pause card: a click, or
+   *  Enter or Space while it has the keyboard. */
+  function wirePauseLine(el) {
+    if (!el || el.dataset?.notes) return;
+    if (el.dataset) el.dataset.notes = '1';
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    const go = (ev) => {
+      if (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
+      ev.preventDefault?.();
+      openNotes({ overPause: true });
+    };
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', go);
+  }
+
   return {
-    openNotes, openWelcome, welcomeWhen, markRead,
+    openNotes, openWelcome, welcomeWhen, markRead, wirePauseLine,
     /** The notepad's dot: notes to read, or (the website) a newer build is live. */
     dot: () => stale || toRead().length > 0,
     get stale() { return stale; },

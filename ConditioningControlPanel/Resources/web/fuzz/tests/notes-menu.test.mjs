@@ -47,7 +47,7 @@ function fakeDoc() {
     keys,
   };
   const timers = [];
-  doc.defaultView = { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {} };
+  doc.defaultView = { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {}, performance: { now: () => 0 } };
   return { doc, el, timers, find };
 }
 
@@ -160,4 +160,96 @@ test('main.js gives the menu the notepad and the notes desk its save', () => {
   assert.match(main, /save: saveLife,/);
   assert.match(main, /onChange: \(\) => menuNow\?\.paintNotepad\?\.\(\)/);
   assert.match(main, /menuNow = menu;/);
+});
+
+/* ---- step 4: the returning player's card ---- */
+
+const fakeGuard = () => { const g = { seen: [], guard(el) { g.seen.push(el); return () => {}; } }; return g; };
+
+test('the returning card: the unread lines, All notes and Got it, through the arrival guard on the card itself', () => {
+  const g = fakeGuard();
+  const m = desk({ notesRead: '1.0', list: LIST, version: '1.1', guard: g });
+  const h = m.d.openWelcome();
+  assert.equal(h.spec.title, N.backTitle);
+  assert.deepEqual(h.buttons.map((b) => b.label), [N.all, N.gotIt]);
+  assert.ok(h.spec.node.text.includes('b1') && h.spec.node.text.includes('b2'));
+  assert.ok(!h.spec.node.text.includes('a1'), 'only what is unread');
+  assert.equal(g.seen.length, 1);
+  assert.equal(g.seen[0].className.split(' ')[0], 'card', 'the card is guarded, never the backdrop (a tap must not reach the menu)');
+  assert.equal(m.life.notesRead, '1.0', 'showing it alone marks nothing');
+  h.buttons[1].press();
+  assert.equal(m.life.notesRead, '1.1', 'Got it marks read');
+  assert.equal(m.saves, 1);
+  assert.equal(m.d.openWelcome(), null, 'at most once');
+});
+
+test('All notes opens the notes card with the same versions marked new, and both mark read', () => {
+  const m = desk({ notesRead: '1.0', list: LIST, version: '1.1', guard: fakeGuard() });
+  m.d.openWelcome().buttons[0].press();
+  assert.equal(m.life.notesRead, '1.1');
+  const notesCard = m.cards.shown.at(-1);
+  assert.equal(notesCard.spec.title, N.title);
+  const blocks = notesCard.spec.node.children.filter((c) => c.classList.contains('nt-ver'));
+  assert.deepEqual(blocks.map((b) => b.classList.contains('unread')), [true, false]);
+});
+
+test('Escape on the returning card closes it and marks read; with no game guard one is made for the card', () => {
+  const m = desk({ notesRead: null });
+  const h = m.d.openWelcome();
+  assert.ok(h.dom.children[0].attrs['data-arrival-guard'] !== undefined, 'a guard made on the spot holds the card');
+  m.page.doc.key('Escape');
+  assert.equal(h.closed, true);
+  assert.equal(m.life.notesRead, GAME_VERSION);
+});
+
+test('the card waits for the menu: after the entrance with nothing over it, never once the menu has left', () => {
+  const m = desk({ notesRead: null, guard: fakeGuard() });
+  let ready = false, alive = true;
+  m.d.welcomeWhen({ ready: () => ready, alive: () => alive });
+  const tick = () => m.page.timers.shift()?.fn();
+  tick();
+  assert.equal(m.cards.shown.length, 0, 'not while the entrance plays or something covers the menu');
+  ready = true; tick();
+  assert.equal(m.cards.shown.length, 1);
+  assert.equal(m.cards.shown[0].spec.title, N.backTitle);
+
+  const gone = desk({ notesRead: null, guard: fakeGuard() });
+  let goneAlive = true;
+  gone.d.welcomeWhen({ ready: () => false, alive: () => goneAlive });
+  gone.page.timers.shift().fn();
+  goneAlive = false;
+  gone.page.timers.shift()?.fn();
+  assert.equal(gone.page.timers.length, 0, 'the menu left for a run: it stops looking');
+  assert.equal(gone.cards.shown.length, 0);
+});
+
+test('no card for a fresh player or one who has read this version', () => {
+  for (const o of [{ hasSave: false, notesRead: null }, { hasSave: true, notesRead: GAME_VERSION }]) {
+    const m = desk({ ...o, guard: fakeGuard() });
+    m.d.welcomeWhen({ ready: () => true, alive: () => true });
+    assert.equal(m.page.timers.length, 0, JSON.stringify(o));
+    assert.equal(m.cards.shown.length, 0);
+  }
+});
+
+test('the pause card version line opens the notes card over the pause card', () => {
+  const m = desk({ notesRead: GAME_VERSION });
+  const line = m.page.el('span');
+  line.dataset = {};
+  m.d.wirePauseLine(line);
+  assert.equal(line.attrs.role, 'button');
+  assert.equal(line.tabIndex, 0);
+  line.fire('keydown', { type: 'keydown', key: 'a' });
+  assert.equal(m.cards.shown.length, 0);
+  line.fire('click', { type: 'click' });
+  assert.equal(m.cards.shown.length, 1);
+  assert.equal(m.cards.shown[0].spec.overPause, true);
+  assert.equal(m.cards.shown[0].spec.title, N.title);
+});
+
+test('main.js waits for the menu and wires the pause line', () => {
+  const main = read('main.js');
+  assert.match(main, /notes\.welcomeWhen\(\{\s*\n\s*alive: \(\) => menu\.open,/);
+  assert.ok(main.includes('ready: () => menu.open && !menu.busy && !menu.el.hidden'));
+  assert.ok(main.includes("notes.wirePauseLine(document.getElementById('made-version-text'))"));
 });
