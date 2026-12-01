@@ -1313,6 +1313,8 @@ namespace ConditioningControlPanel
             try { Audio?.StopSound(); } catch { }
             // Super Lights Down: no fade after a panic exit, in any mode.
             try { Services.Super.LightsDownService.Panic(); } catch { }
+            // Winter dressing + radio: snow layers clear, radio and winter sounds stop (handoff-1201/WINTER-BRIEF.md).
+            try { Services.Season.WinterSeason.RaisePanic(); } catch { }
             trace.Mark("toys + clip + lights down");
 
             try
