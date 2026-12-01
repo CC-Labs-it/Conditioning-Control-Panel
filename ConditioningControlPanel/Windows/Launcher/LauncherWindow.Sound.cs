@@ -34,6 +34,7 @@ public partial class LauncherWindow
 
             settings.LauncherSoundEnabled = !settings.LauncherSoundEnabled;
             App.Settings?.Save();
+            ConditioningControlPanel.Services.Season.WinterAudio.Muted = !settings.LauncherSoundEnabled;   // the one winter mute follows the speaker (handoff-1201)
             PaintSoundButton();
 
             // Unmuting answers with a note, so the button proves itself. Muting stays quiet, which
