@@ -29,15 +29,41 @@ namespace ConditioningControlPanel.Services.Season
 
         // ---------------- light strings ----------------
 
-        private sealed class Bulb { public float X, Y, Ang, Ph, Sp; public int C; }
-        private sealed class LightString { public SKPoint[] Wire = Array.Empty<SKPoint>(); public List<Bulb> Bulbs = new(); }
+        internal sealed class Bulb { public float X, Y, Ang, Ph, Sp; public int C; }
+        internal sealed class LightString
+        {
+            public SKPoint[] Wire = Array.Empty<SKPoint>();
+            public List<Bulb> Bulbs = new();
+            /// <summary>Boxes the wire is clipped out of, so the string seems to pass behind what sits there.</summary>
+            public List<SKRect> Gaps = new();
+        }
         private readonly List<LightString> _strings = new();
         private bool _stringsDirty = true;
 
-        private static LightString MakeString(float x0, float x1, float y, float sag, int seg, int seed)
+        /// <summary>How far round a keep-clear box the wire is cut (DIP).</summary>
+        internal const float GapPad = 2f;
+
+        /// <summary>
+        /// Everything one bulb paints, lamp and the brightest part of its glow, in layer DIP: the socket and lamp hang
+        /// down to about 13 P below the wire, and the glow sprite is centred on the lamp, strong to a third of its 26 P
+        /// radius and faint past that. A bulb whose footprint meets a keep-clear box is left off the string.
+        /// </summary>
+        internal static SKRect BulbFootprint(float x, float y) => new(x - 15 * P, y - 5 * P, x + 15 * P, y + 30 * P);
+
+        /// <summary>
+        /// One light string from x0 to x1, hanging <paramref name="sag"/> at the middle of each of its <paramref name="seg"/>
+        /// spans, five bulbs a span. <paramref name="clear"/> are boxes nothing may be hung in front of (owner 2026-12-01:
+        /// "there is a light right in front of emi croupier"): a bulb whose <see cref="BulbFootprint"/> meets one is left
+        /// out, and the wire is clipped out of the box grown by <see cref="GapPad"/>, so it passes behind her. The random
+        /// twinkle of every other bulb is the same with or without a gap.
+        /// </summary>
+        internal static LightString MakeString(float x0, float x1, float y, float sag, int seg, int seed, IReadOnlyList<SKRect>? clear = null)
         {
             var r = new Random(seed);
             var s = new LightString();
+            if (clear != null)
+                foreach (var c in clear)
+                    if (!c.IsEmpty) s.Gaps.Add(SKRect.Inflate(c, GapPad, GapPad));
             var wire = new List<SKPoint>();
             float w = (x1 - x0) / seg;
             for (int si = 0; si < seg; si++)
@@ -47,12 +73,16 @@ namespace ConditioningControlPanel.Services.Season
                 for (int b = 0; b < 5; b++)
                 {
                     float t = (b + 0.5f) / 5;
-                    s.Bulbs.Add(new Bulb
+                    var bulb = new Bulb
                     {
                         X = xa + t * w, Y = y + sag * 4 * t * (1 - t),
                         Ang = MathF.Atan(sag * 4 * (1 - 2 * t) / w) * 0.8f,
                         C = (si * 5 + b) % 5, Ph = (float)(r.NextDouble() * 6.28), Sp = 1 + (float)r.NextDouble() * 1.4f,
-                    });
+                    };
+                    var foot = BulbFootprint(bulb.X, bulb.Y);
+                    bool blocked = false;
+                    foreach (var g in s.Gaps) if (g.IntersectsWith(foot)) { blocked = true; break; }
+                    if (!blocked) s.Bulbs.Add(bulb);
                 }
             }
             s.Wire = wire.ToArray();
@@ -64,9 +94,12 @@ namespace ConditioningControlPanel.Services.Season
             _stringsDirty = false;
             _strings.Clear();
             if (_w <= 0) return;
-            // the window top: along the panel's title bar underline, or the launcher's very top
+            // the window top: along the panel's title bar underline, or the launcher's very top; it leaves a gap where
+            // the Sparkles wallet pill (croupier EMI, SHOP, the number) sits under it (its box, read each tick, follows layout)
             float topY = !_topBar.IsEmpty ? (float)_topBar.Bottom - 1 : 2 * P;
-            _strings.Add(MakeString(0, _w, topY, 22 * P, Math.Max(3, (int)Math.Round(_w / 230.0)), 11));
+            var clear = _wallet.IsEmpty ? null
+                : new[] { SKRect.Create((float)_wallet.X, (float)_wallet.Y, (float)_wallet.Width, (float)_wallet.Height) };
+            _strings.Add(MakeString(0, _w, topY, 22 * P, Math.Max(3, (int)Math.Round(_w / 230.0)), 11, clear));
             if (!_marquee.IsEmpty && _marquee.Width > 120)
             {
                 bool panel = _kind == WinterWindowKind.Panel;
@@ -228,38 +261,61 @@ namespace ConditioningControlPanel.Services.Season
             cv.Restore();
         }
 
-        private void DrawString(SKCanvas cv, LightString st, float alpha, float now)
+        private void DrawString(SKCanvas cv, LightString st, float alpha, float now) =>
+            DrawString(cv, st, alpha, now, _aTwinkle, _stroke, _fill, _img, _glow);
+
+        /// <summary>A still of light strings over <paramref name="cv"/> (layer DIP), steady and fully faded in: the
+        /// offscreen proof of the gap (WinterCroupierHatTests). The real layer draws through the same code.</summary>
+        internal static void DrawStill(SKCanvas cv, IEnumerable<LightString> strings)
+        {
+            using var stroke = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
+            using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+            using var img = new SKPaint { FilterQuality = SKFilterQuality.Low, IsAntialias = false };
+            var glow = new SKImage[BulbColours.Length];
+            for (int i = 0; i < glow.Length; i++)
+                glow[i] = RadialSprite(BulbColours[i], BulbColours[i].WithAlpha(0x88), BulbColours[i].WithAlpha(0), 0, 0.35f);
+            try { foreach (var st in strings) DrawString(cv, st, 1f, 0f, 0f, stroke, fill, img, glow); }
+            finally { foreach (var g in glow) g.Dispose(); }
+        }
+
+        private static void DrawString(SKCanvas cv, LightString st, float alpha, float now, float twinkle,
+                                       SKPaint stroke, SKPaint fill, SKPaint img, SKImage[]? glow)
         {
             if (st.Wire.Length < 2) return;
             byte A(float a) => (byte)(Math.Clamp(a, 0, 1) * 255);
-            _stroke.Color = SKColor.Parse("#1d2b22").WithAlpha(A(alpha));
-            _stroke.StrokeWidth = 1.8f * P;
-            cv.DrawPoints(SKPointMode.Polygon, st.Wire, _stroke);
+            // the wire passes behind a keep-clear box: clipped out of it. Glows are not clipped (a clipped glow shows a
+            // hard edge); the bulbs near the box were left off the string, so only a neighbour's faint rim reaches it
+            cv.Save();
+            foreach (var g in st.Gaps) cv.ClipRect(g, SKClipOperation.Difference, true);
+            stroke.Color = SKColor.Parse("#1d2b22").WithAlpha(A(alpha));
+            stroke.StrokeWidth = 1.8f * P;
+            cv.DrawPoints(SKPointMode.Polygon, st.Wire, stroke);
+            cv.Restore();
             foreach (var b in st.Bulbs)
             {
                 // slowest twinkle: 2.4 * 2 rad/s = 0.76 blinks a second (brief: never faster than 3); steady at 0.85 when
                 // stood down, and the two blend through _aTwinkle so a flapping gate never jumps a bulb
-                float tw = 0.85f + _aTwinkle * (0.55f + 0.45f * MathF.Sin(now * b.Sp * 2 + b.Ph) - 0.85f);
+                float tw = 0.85f + twinkle * (0.55f + 0.45f * MathF.Sin(now * b.Sp * 2 + b.Ph) - 0.85f);
                 var col = BulbColours[b.C];
                 cv.Save();
                 cv.Translate(b.X, b.Y);
                 cv.RotateRadians(b.Ang);
-                _fill.Color = SKColor.Parse("#2a3a2e").WithAlpha(A(alpha));
-                cv.DrawRect(-2.2f * P, -1 * P, 4.4f * P, 4 * P, _fill);
-                _fill.Color = col.WithAlpha(A(alpha * (0.55f + 0.45f * tw)));
-                cv.DrawOval(0, 8 * P, 3.4f * P, 5.4f * P, _fill);
-                _fill.Color = SKColors.White.WithAlpha(A(alpha * 0.8f));
-                cv.DrawOval(-1 * P, 6.5f * P, 1 * P, 1.8f * P, _fill);
+                fill.Color = SKColor.Parse("#2a3a2e").WithAlpha(A(alpha));
+                cv.DrawRect(-2.2f * P, -1 * P, 4.4f * P, 4 * P, fill);
+                fill.Color = col.WithAlpha(A(alpha * (0.55f + 0.45f * tw)));
+                cv.DrawOval(0, 8 * P, 3.4f * P, 5.4f * P, fill);
+                fill.Color = SKColors.White.WithAlpha(A(alpha * 0.8f));
+                cv.DrawOval(-1 * P, 6.5f * P, 1 * P, 1.8f * P, fill);
                 cv.Restore();
-                if (_glow != null)
+                if (glow != null)
                 {
-                    _img.BlendMode = SKBlendMode.Plus;
-                    _img.Color = SKColors.White.WithAlpha(A(alpha * tw * 0.75f));
-                    cv.DrawImage(_glow[b.C], SKRect.Create(b.X - 26 * P, b.Y - 18 * P, 52 * P, 52 * P), _img);
-                    _img.BlendMode = SKBlendMode.SrcOver;
+                    img.BlendMode = SKBlendMode.Plus;
+                    img.Color = SKColors.White.WithAlpha(A(alpha * tw * 0.75f));
+                    cv.DrawImage(glow[b.C], SKRect.Create(b.X - 26 * P, b.Y - 18 * P, 52 * P, 52 * P), img);
+                    img.BlendMode = SKBlendMode.SrcOver;
                 }
             }
-            _img.Color = SKColors.White;
+            img.Color = SKColors.White;
         }
     }
 }

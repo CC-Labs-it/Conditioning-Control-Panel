@@ -66,13 +66,16 @@ namespace ConditioningControlPanel.Services.Season
         private float _w, _h;
         private Rect _topBar = Rect.Empty;
         private Rect _marquee = Rect.Empty;
+        /// <summary>The panel's Sparkles wallet pill (HeaderSparkleWallet: croupier EMI, SHOP, the number): the top string
+        /// leaves a gap over the whole pill (owner 2026-12-01: a bulb sat on EMI, then one on SHOP).</summary>
+        private Rect _wallet = Rect.Empty;
 
         private WinterLayer(Window window, Panel root, WinterWindowKind kind)
         {
             _window = window; _root = root; _kind = kind;
             _scene = new SnowScene(_rng, 0);
             _anchorNames = kind == WinterWindowKind.Panel
-                ? new HashSet<string> { "MarqueeBanner", "TitleBarBorder" }
+                ? new HashSet<string> { "MarqueeBanner", "TitleBarBorder", "HeaderSparkleWallet" }
                 : new HashSet<string> { "WordmarkImage", "ContentRoot" };
             _idle = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
             _idle.Tick += (_, _) => Tick();
@@ -560,11 +563,13 @@ namespace ConditioningControlPanel.Services.Season
                 if (l.Fade < 1) sig += l.Fade * 0.37;
             }
 
-            _topBar = Rect.Empty; _marquee = Rect.Empty;
+            _topBar = Rect.Empty; _marquee = Rect.Empty; _wallet = Rect.Empty;
             if (_kind == WinterWindowKind.Panel)
             {
                 if (_anchors.TryGetValue("TitleBarBorder", out var bar)) _topBar = SnowEdges.BoundsIn(bar, _surface!);
                 if (_anchors.TryGetValue("MarqueeBanner", out var mq)) _marquee = SnowEdges.BoundsIn(mq, _surface!);
+                // the pill in layer DIP, read every tick: a resize, a DPI change or the header reflowing moves the gap
+                if (_anchors.TryGetValue("HeaderSparkleWallet", out var sw)) _wallet = SnowEdges.BoundsIn(sw, _surface!);
             }
             else if (_anchors.TryGetValue("ContentRoot", out var cr))
             {
@@ -572,7 +577,7 @@ namespace ConditioningControlPanel.Services.Season
                 // the launcher footer row is the last 52 px of ContentRoot (LauncherWindow.xaml row 2)
                 if (!b.IsEmpty) _marquee = new Rect(b.Left + 28, b.Bottom - 52, Math.Max(0, b.Width - 56), 0);
             }
-            sig += Sig(_topBar) * 3 + Sig(_marquee) * 5 + _w * 11 + _h * 13;
+            sig += Sig(_topBar) * 3 + Sig(_marquee) * 5 + Sig(_wallet) * 7 + _w * 11 + _h * 13;
             bool moved = Math.Abs(sig - _geomSig) > 0.01;
             _geomSig = sig;
             if (moved) _stringsDirty = true;

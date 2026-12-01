@@ -13,13 +13,14 @@ namespace ConditioningControlPanel.Services.Season
 {
     /// <summary>
     /// Lane DRESS of the winter build (brief handoff-1201/WINTER-BRIEF.md): a small Santa hat drawn IN CODE over three
-    /// shipped pictures while <see cref="WinterSeason.IsOn"/>, never by editing them: EMI's desk sprite, the panel's
-    /// title-bar heart and the launcher's wordmark logo. The shape is the winter mockup's drawHat.
+    /// shipped pictures while <see cref="WinterSeason.IsOn"/>, never by editing them: EMI's desk sprite, the croupier
+    /// EMI on the panel's Sparkles wallet and the launcher's wordmark logo. The shape is the winter mockup's drawHat.
     ///
     /// <para>How it finds them: one class handler on every Window's Loaded (<see cref="Wire"/>, at startup), which
     /// looks for the three by name. EMI's hat is a child of her <c>BodyRoot</c>, so it rides every squash, wobble
     /// and move she makes; it sits after the desk item layers (THE SKIN LAW: nothing of her face covers it) and
-    /// steps aside while she wears a Prize Counter hat. The two logos get an adorner (no layout moves, no clip).
+    /// steps aside while she wears a Prize Counter hat. The croupier's hat is a child of her sprite grid (it scales
+    /// with the wallet), drawn over the visor in her picture. The launcher logo gets an adorner (no layout moves, no clip).
     /// Nothing here takes a click. The hats fade in and out on <see cref="WinterSeason.Changed"/>.</para>
     /// </summary>
     public static class WinterHats
@@ -75,11 +76,12 @@ namespace ConditioningControlPanel.Services.Season
                     Track(hat);
                 }
 
-                // The panel: the heart in front of the title (the first child of the title's own row).
-                if (w.FindName("TxtTitleBarVersion") is FrameworkElement title
-                    && VisualTreeHelper.GetParent(title) is Panel row && row.Children.Count > 0
-                    && row.Children[0] is Image heart && heart != title)
-                    Adorn(heart, anchorX: .66, anchorY: .1, unit: .8 / 18, tilt: -.3);
+                // The panel: the croupier EMI on the Sparkles wallet wears it (owner 2026-12-01: the hat on the
+                // title-bar heart was cut by the window's top edge and "quite bad"; "put it on top of the croupier
+                // emi"). The heart stays bare.
+                if (w.FindName("HeaderSparkleWallet") is Controls.SparkleWallet wallet
+                    && wallet.FindName("CroupierBody") is Grid croupier)
+                    Track(DressCroupier(croupier));
 
                 // The launcher: the square CCP logo before the wordmark. The brim sits on the square's top edge a
                 // little right of the middle, and the hat is sized so its crown fits in the 10 DIP between the logo
@@ -88,6 +90,36 @@ namespace ConditioningControlPanel.Services.Season
                     Adorn(mark, anchorX: .6, anchorY: .16, unit: .42 / 28, tilt: .12);
             }
             catch (Exception ex) { Diag.Swallowed(ex, "winter hats dress"); }
+        }
+
+        /// <summary>The croupier sprite's canvas (SparkleWallet.xaml: a 512 x 534 picture stretched over 954 x 995).</summary>
+        internal static readonly Size CroupierCanvas = new(954, 995);
+        /// <summary>
+        /// The croupier's pixel hat on that canvas, measured off wallet_croupier_body.png: her own pixel is about 6.8
+        /// px of the 512 px picture (12.67 canvas units), and the map's top-left sits at picture (273,5) = canvas
+        /// (508.7,9.3). That puts the hat over the green visor she wears (one hat at a time, the desk's rule), the
+        /// brim on her box's top edge right of the antenna, the pompom over the visor's bill, no cell over her face
+        /// (MascotFace, canvas 320,297 389x349) and the crown's top inside the picture (WinterCroupierHatTests).
+        /// </summary>
+        internal static readonly Point CroupierHatOrigin = new(508.7, 9.3);
+        internal const double CroupierHatCell = 12.67;
+
+        /// <summary>Put the pixel hat on the croupier EMI (the grid that holds her body, arm and face), after her
+        /// waving arm and before her face. Returns the hat (shown while the season is on, or always for a still).</summary>
+        internal static SantaHat DressCroupier(Grid croupier, bool always = false)
+        {
+            var hat = new SantaHat
+            {
+                Pixel = true, Always = always,
+                PixelCanvas = CroupierCanvas, PixelCell = CroupierHatCell, PixelOrigin = CroupierHatOrigin,
+                HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            };
+            int at = croupier.Children.Count;
+            if (croupier.FindName("MascotFace") is UIElement face && croupier.Children.IndexOf(face) >= 0)
+                at = croupier.Children.IndexOf(face);
+            croupier.Children.Insert(at, hat);
+            hat.Refresh(animate: false);
+            return hat;
         }
 
         private static void Adorn(FrameworkElement target, double anchorX, double anchorY, double unit, double tilt)
@@ -177,11 +209,15 @@ namespace ConditioningControlPanel.Services.Season
             init { _pixel = value; if (value) RenderOptions.SetEdgeMode(this, EdgeMode.Aliased); }
         }
 
-        private const double BodyW = 859, BodyH = 869, PixelCell = 10.1;
-        /// <summary>The map's top-left on the body canvas: the brim's middle (cell 13,17) on (575,176), moved by
-        /// less than half a cell onto her pixel grid.</summary>
-        private const double PixelLeft = 439.15, PixelTop = -3.48;
-        private static readonly string[] PixelMap =
+        /// <summary>The canvas the pixel map is placed on (this element's box stands for it). Default: the desk
+        /// body, 859 x 869.</summary>
+        public Size PixelCanvas { get; init; } = new(859, 869);
+        /// <summary>One map cell in canvas units (the sprite's own pixel). Default: the desk sprite's 10.1.</summary>
+        public double PixelCell { get; init; } = 10.1;
+        /// <summary>The map's top-left on the canvas. Default (desk): the brim's middle (cell 13,17) on (575,176),
+        /// moved by less than half a cell onto her pixel grid.</summary>
+        public Point PixelOrigin { get; init; } = new(439.15, -3.48);
+        internal static readonly string[] PixelMap =
         {
             "...............oo............",
             "...........ooooLLooo.........",
@@ -217,7 +253,7 @@ namespace ConditioningControlPanel.Services.Season
             _ => Color.FromRgb(0xD9, 0x2B, 0x45),      // 'R'
         }));
 
-        /// <summary>The pixel hat in body canvas px, built once: one rectangle per run of equal cells in a row.</summary>
+        /// <summary>The pixel hat in map cells (one cell = 1), built once: one rectangle per run of equal cells in a row.</summary>
         private static readonly Lazy<DrawingGroup> PixelHat = new(() =>
         {
             var brushes = new Dictionary<char, Brush>();
@@ -236,8 +272,7 @@ namespace ConditioningControlPanel.Services.Season
                         {
                             if (!brushes.TryGetValue(c, out var b)) brushes[c] = b = PixelBrush(c);
                             // a hair of overlap, so no seam opens between cells at odd scales
-                            dc.DrawRectangle(b, null, new Rect(PixelLeft + x * PixelCell, PixelTop + y * PixelCell,
-                                (x2 - x) * PixelCell + .05, PixelCell + .05));
+                            dc.DrawRectangle(b, null, new Rect(x, y, (x2 - x) + .005, 1.005));
                         }
                         x = x2;
                     }
@@ -291,10 +326,12 @@ namespace ConditioningControlPanel.Services.Season
             if (w <= 0 || h <= 0) return;
             if (_pixel)
             {
-                // the cached map is in body canvas px: one scale puts it on this element's box
-                dc.PushTransform(new ScaleTransform(w / BodyW, h / BodyH));
+                // the cached map is in cells: the canvas onto this element's box, the map's place, the cell size
+                dc.PushTransform(new ScaleTransform(w / PixelCanvas.Width, h / PixelCanvas.Height));
+                dc.PushTransform(new TranslateTransform(PixelOrigin.X, PixelOrigin.Y));
+                dc.PushTransform(new ScaleTransform(PixelCell, PixelCell));
                 dc.DrawDrawing(PixelHat.Value);
-                dc.Pop();
+                dc.Pop(); dc.Pop(); dc.Pop();
                 return;
             }
             double s = UnitOfWidth * w;
