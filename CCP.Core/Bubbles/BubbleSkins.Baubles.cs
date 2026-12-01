@@ -51,7 +51,7 @@ public static partial class BubbleSkins
         // A twinkle: a short swell once in each period, period 2.2 to 3.4 s.
         double period = 2.2 + Hash(seed, 25) * 1.2, ph = Frac(t / period + Hash(seed, 26));
         double tw = motion <= 0 ? 0 : Math.Max(0, Math.Sin(Math.Min(1, ph / .28) * Math.PI));
-        dst[0] = new SkinPrim((float)gx, (float)gy, (float)(.34 * tw), (float)(.45 + .55 * tw), SkinPrimKind.Glint, BaubleWhiteArgb);
+        dst[0] = new SkinPrim((float)gx, (float)gy, (float)(.26 * tw), (float)(.45 + .55 * tw), SkinPrimKind.Glint, BaubleWhiteArgb);
         int n = 1;
         for (int i = 0; i < BaubleSpecks; i++)
         {
