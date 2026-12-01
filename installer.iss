@@ -201,6 +201,14 @@ Type: files;      Name: "{app}\libvlc\win-x64\plugins\codec\libsdl_image_plugin.
 Type: files;      Name: "{app}\libvlc\win-x86\plugins\codec\libschroedinger_plugin.dll"
 Type: files;      Name: "{app}\libvlc\win-x86\plugins\codec\libsdl_image_plugin.dll"
 
+; LLAMA EXPO LEFTOVER (7.4.3): local installs from before 7.4.0 put the Expo (about 159 MB) under
+; the game tree. No installer since 7.4.0 ships it (csproj excludes fuzz\assets\expo, the cut
+; script refuses it) and nothing reads it there: the desktop game takes the Expo only from the
+; caps.expo base, which TcHostService maps to the download in
+; %LOCALAPPDATA%\ConditioningControlPanel\content\tc-expo\<version>. A whole-folder delete is
+; safe here because players never drop their own files into the game tree.
+Type: filesandordirs; Name: "{app}\Resources\web\fuzz\assets\expo"
+
 ; RETIRED 2026-09-25 (not pack payload, so not in the generated list above): orphaned Bambi
 ; trigger clips from the Resources\sounds ROOT that no code read. Duplicates of Resources\sub_audio.
 ; Exact names only, same rule as above. Resources\sounds\GOOD GIRL.mp3 and 00 Bimbo Drone.mp3 stay
