@@ -6,7 +6,8 @@
  * data/content/changelog.js, the notepad that opens them ui/main-menu.js; main.js holds the save and wires the doors. */
 
 import { GAME_VERSION, CHANGELOG, NOTES_COPY as N } from '../data/content/changelog.js';
-import { unread, wantCard, cardEntries, footerLine } from './notes-model.js';
+import { unread, wantCard, cardEntries, footerLine, editionView } from './notes-model.js';
+import { isSmall } from './edition.js';
 import { createArrivalGuard } from './arrival-guard.js';
 
 const CSS = `
@@ -21,6 +22,7 @@ const CSS = `
 #cards .nt-card .nt-new { padding: 1px 7px; border-radius: 4px; background: #ff4fa8; color: #fff; font: 700 11px/18px RrMono, "Courier New", monospace; letter-spacing: .06em; text-transform: uppercase; rotate: -3deg; }
 #cards .nt-card ul { margin: 0; padding-left: 20px; }
 #cards .nt-card li::marker { color: #ff4fa8; }
+#cards .nt-card .nt-group { margin: 2px 0 0; color: #7b5cff; font: 700 12px/26px RrMono, "Courier New", monospace; letter-spacing: .08em; text-transform: uppercase; }
 #cards .nt-card .nt-more { margin: 0; color: #5c5a52; font-size: 14px; }
 #cards .nt-card .nt-foot { margin: 8px 0 0; color: #5c5a52; font: 700 12px/26px RrMono, "Courier New", monospace; letter-spacing: .03em; }
 #cards .nt-card .nt-stale { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; padding: 4px 6px 4px 10px; border-radius: 8px; background: #ffd23f; box-shadow: 0 0 0 3px #fff; font-weight: 700; }
@@ -44,7 +46,8 @@ function css(doc) {
 
 const realDate = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '');
 
-/** One version's block: its number, its date when it has a real one, the new mark, the lines. */
+/** One version's block (an editionView entry): its number, its date when it has a real one, the new mark, the everyone
+ *  lines, then the full-only lines under their small heading (the small edition never has any). */
 function versionBlock(doc, e, fresh) {
   const sec = doc.createElement('section');
   sec.className = 'nt-ver' + (fresh ? ' unread' : '');
@@ -54,9 +57,16 @@ function versionBlock(doc, e, fresh) {
   if (date) { const d = doc.createElement('span'); d.className = 'nt-date'; d.textContent = date; head.appendChild(d); }
   if (fresh) { const n = doc.createElement('span'); n.className = 'nt-new'; n.textContent = N.fresh; head.appendChild(n); }
   sec.appendChild(head);
-  const ul = doc.createElement('ul');
-  for (const line of e.lines || []) { const li = doc.createElement('li'); li.textContent = line; ul.appendChild(li); }
-  sec.appendChild(ul);
+  const lines = (list, cls) => {
+    const ul = doc.createElement('ul'); ul.className = cls;
+    for (const line of list) { const li = doc.createElement('li'); li.textContent = line; ul.appendChild(li); }
+    sec.appendChild(ul);
+  };
+  if (e.all?.length) lines(e.all, 'nt-all');
+  if (e.full?.length) {
+    const h = doc.createElement('p'); h.className = 'nt-group'; h.textContent = N.fullOnly; sec.appendChild(h);
+    lines(e.full, 'nt-full');
+  }
   return sec;
 }
 
@@ -74,11 +84,13 @@ function escapeCloses(doc, close) {
  * onChange(): the dot may have changed (main.js repaints the notepad). reload(): the stale row's Reload.
  */
 export function createNotesDesk({ doc = document, win = doc.defaultView, cards, life, hasSave = false, save = () => {}, caps = {},
-  phone = () => false, guard = () => null, onChange = () => {}, reload = () => {}, list = CHANGELOG, version = GAME_VERSION } = {}) {
+  phone = () => false, guard = () => null, onChange = () => {}, reload = () => {}, list = CHANGELOG, version = GAME_VERSION,
+  small = () => isSmall() } = {}) {
   css(doc);
   let stale = false, notes = null, welcomed = false;
 
-  const toRead = () => unread(life.notesRead, list);
+  /* The edition the game already reads (ui/edition.js): the small edition sees only the everyone lines. */
+  const toRead = () => unread(life.notesRead, list, { small: !!small() });
   const markRead = () => {
     if (life.notesRead === version) return;
     life.notesRead = version;
@@ -100,7 +112,7 @@ export function createNotesDesk({ doc = document, win = doc.defaultView, cards, 
       row.appendChild(b);
       node.appendChild(row);
     }
-    for (const e of list) node.appendChild(versionBlock(doc, e, fresh.has(e.v)));
+    for (const e of editionView(list, { small: !!small() })) node.appendChild(versionBlock(doc, e, fresh.has(e.v)));
     const foot = doc.createElement('p'); foot.className = 'nt-foot'; foot.textContent = footerLine(version, caps);
     node.appendChild(foot);
     let unkey = () => {};
@@ -144,7 +156,7 @@ export function createNotesDesk({ doc = document, win = doc.defaultView, cards, 
   /** On arrival at the main menu: the card waits until ready() (the menu shows, its entrance is done, nothing covers it)
    *  and gives up when alive() goes false (the menu left for a run). Never during a run. */
   function welcomeWhen({ ready, alive }) {
-    if (welcomed || !wantCard({ hasSave, lastRead: life.notesRead, current: version })) return () => {};
+    if (welcomed || !wantCard({ hasSave, lastRead: life.notesRead, current: version, list, small: !!small() })) return () => {};
     let timer = 0;
     const look = () => {
       timer = 0;

@@ -3,8 +3,10 @@
  * rules live in ui/notes-model.js. One number on every platform: the website, the phone, the standalone program and the
  * CCP app all show GAME_VERSION.
  *
- * CHANGELOG is newest first, one entry per version: { v, date, lines }. Player-facing words spoil nothing (no ending by
- * name, no list of what the full edition holds). DRAFT: the lines below are placeholders until the owner approves the
+ * CHANGELOG is newest first, one entry per version: { v, date, lines }. Each line is { t, ed }: ed 'all' is for everyone
+ * (the small edition sees only these), 'full' only for the full edition, shown under its own small heading; a plain
+ * string is a line for everyone (owner 2026-12-01). Player-facing words spoil nothing (no ending by name, no list of what
+ * the full edition holds). DRAFT: the lines below are placeholders until the owner approves the
  * real ones; CHANGELOG_DRAFT goes false then. */
 
 export const GAME_VERSION = '1.0';
@@ -19,7 +21,8 @@ export const CHANGELOG = Object.freeze([
     lines: Object.freeze([
       'DRAFT line one of the 1.0 notes, written by the director and approved by the owner before it ships.',
       'DRAFT line two: a second placeholder so the card shows how a short list reads.',
-      'DRAFT line three: the last placeholder.',
+      'DRAFT line three: the last placeholder for everyone.',
+      { t: 'DRAFT full-only line: a placeholder only the full edition sees.', ed: 'full' },
     ]),
   }),
 ]);
@@ -35,6 +38,7 @@ export const NOTES_COPY = Object.freeze({
   all: 'All notes',
   gotIt: 'Got it',
   more: 'More in All notes.',      // the returning card had to leave lines out
+  fullOnly: 'Full version',        // the small heading over the lines only the full edition has
   stale: 'A newer version is ready',
   reload: 'Reload',
   footer: '{game} {v}',

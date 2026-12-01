@@ -2,7 +2,7 @@
  * gets the returning player's card, the card's length, the footer line and the website's stale-tab check. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cmpVersion, cleanVersion, unread, wantCard, cardEntries, footerLine, staleFrom, STALE_EVERY_MS } from '../ui/notes-model.js';
+import { cmpVersion, cleanVersion, unread, wantCard, cardEntries, footerLine, staleFrom, STALE_EVERY_MS, editionView, noteLine } from '../ui/notes-model.js';
 import { GAME_VERSION, CHANGELOG, CHANGELOG_DRAFT, NOTES_COPY } from '../data/content/changelog.js';
 
 const LIST = [
@@ -20,7 +20,54 @@ test('one number: the game is 1.0 and the list is newest first with the current 
     assert.ok(Array.isArray(e.lines) && e.lines.length > 0, e.v);
   }
   assert.equal(typeof CHANGELOG_DRAFT, 'boolean');
-  if (CHANGELOG_DRAFT) assert.ok(CHANGELOG[0].lines.every((l) => /DRAFT/.test(l)), 'placeholders say they are drafts');
+  for (const e of CHANGELOG) for (const l of e.lines) assert.ok(noteLine(l), JSON.stringify(l));
+  if (CHANGELOG_DRAFT) {
+    assert.ok(CHANGELOG[0].lines.every((l) => /DRAFT/.test(noteLine(l).t)), 'placeholders say they are drafts');
+    const eds = CHANGELOG[0].lines.map((l) => noteLine(l).ed);
+    assert.ok(eds.includes('all') && eds.includes('full'), 'the draft shows both groups: everyone and full only');
+  }
+});
+
+test('a line carries its edition: plain strings are for everyone, only "full" is full only', () => {
+  assert.deepEqual(noteLine('x'), { t: 'x', ed: 'all' });
+  assert.deepEqual(noteLine({ t: 'x', ed: 'all' }), { t: 'x', ed: 'all' });
+  assert.deepEqual(noteLine({ t: 'x', ed: 'full' }), { t: 'x', ed: 'full' });
+  assert.deepEqual(noteLine({ t: 'x', ed: 'small' }), { t: 'x', ed: 'all' }, 'anything else reads as everyone');
+  for (const bad of ['', '  ', null, 7, {}, { t: '' }, { ed: 'full' }]) assert.equal(noteLine(bad), null, JSON.stringify(bad));
+});
+
+const MIXED = [
+  { v: '1.2', date: '2027-02-01', lines: [{ t: 'full only', ed: 'full' }] },
+  { v: '1.1', date: '2027-01-01', lines: ['plain', { t: 'both see', ed: 'all' }, { t: 'full extra', ed: 'full' }] },
+  { v: '1.0', date: '2026-12-01', lines: ['a1'] },
+];
+
+test('the full edition sees two groups per version; the small edition only the everyone lines', () => {
+  assert.deepEqual(editionView(MIXED), [
+    { v: '1.2', date: '2027-02-01', all: [], full: ['full only'] },
+    { v: '1.1', date: '2027-01-01', all: ['plain', 'both see'], full: ['full extra'] },
+    { v: '1.0', date: '2026-12-01', all: ['a1'], full: [] },
+  ]);
+  assert.deepEqual(editionView(MIXED, { small: true }), [
+    { v: '1.1', date: '2027-01-01', all: ['plain', 'both see'], full: [] },
+    { v: '1.0', date: '2026-12-01', all: ['a1'], full: [] },
+  ], 'a version with no everyone lines is not there for the small edition');
+  assert.deepEqual(editionView([{ v: '1.0', lines: [] }]), [], 'a version with nothing to show is left out');
+  assert.deepEqual(editionView(CHANGELOG, { small: true })[0].full, []);
+});
+
+test('unread and wantCard per edition: full-only notes never count for a small player', () => {
+  assert.deepEqual(unread('1.1', MIXED).map((e) => e.v), ['1.2'], 'full: the full-only version is unread');
+  assert.deepEqual(unread('1.1', MIXED, { small: true }), [], 'small: no dot');
+  assert.deepEqual(unread('1.0', MIXED, { small: true }).map((e) => e.v), ['1.1']);
+  assert.deepEqual(unread(null, MIXED, { small: true }).map((e) => e.v), ['1.1', '1.0']);
+  assert.equal(wantCard({ hasSave: true, lastRead: '1.1', current: '1.2', list: MIXED }), true, 'full: a card');
+  assert.equal(wantCard({ hasSave: true, lastRead: '1.1', current: '1.2', list: MIXED, small: true }), false, 'small: no card');
+  assert.equal(wantCard({ hasSave: true, lastRead: '1.0', current: '1.2', list: MIXED, small: true }), true, 'small: 1.1 has everyone lines');
+  assert.equal(wantCard({ hasSave: false, lastRead: null, current: '1.2', list: MIXED }), false, 'still never a fresh player');
+  assert.equal(wantCard({ hasSave: true, lastRead: '1.2', current: '1.2', list: MIXED }), false);
+  assert.equal(wantCard({ hasSave: true, lastRead: null, current: GAME_VERSION, list: CHANGELOG, small: true }), true, 'the 1.0 draft has everyone lines');
+  assert.equal(wantCard({ hasSave: true, lastRead: null, current: GAME_VERSION, list: CHANGELOG }), true);
 });
 
 test('cmpVersion compares dotted numbers', () => {
@@ -58,14 +105,21 @@ test('wantCard: a returning save with an older or missing marker, never a fresh 
 });
 
 test('the returning card stays short; the newest entry always shows', () => {
-  assert.deepEqual(cardEntries(LIST, 6).entries.map((e) => e.v), ['1.2', '1.1']);
-  assert.equal(cardEntries(LIST, 6).more, true);
-  assert.deepEqual(cardEntries(LIST, 8).entries.map((e) => e.v), ['1.2', '1.1', '1.0']);
-  assert.equal(cardEntries(LIST, 8).more, false);
-  const cut = cardEntries(LIST, 2);
-  assert.deepEqual(cut.entries.map((e) => [e.v, e.lines]), [['1.2', ['c1', 'c2']]]);
+  const view = editionView(LIST);
+  assert.deepEqual(cardEntries(view, 6).entries.map((e) => e.v), ['1.2', '1.1']);
+  assert.equal(cardEntries(view, 6).more, true);
+  assert.deepEqual(cardEntries(view, 8).entries.map((e) => e.v), ['1.2', '1.1', '1.0']);
+  assert.equal(cardEntries(view, 8).more, false);
+  const cut = cardEntries(view, 2);
+  assert.deepEqual(cut.entries.map((e) => [e.v, e.all]), [['1.2', ['c1', 'c2']]]);
   assert.equal(cut.more, true);
   assert.deepEqual(cardEntries([], 6), { entries: [], more: false });
+  /* both groups count toward the length, everyone lines kept first when the newest is cut */
+  const mixed = cardEntries(editionView(MIXED), 2);
+  assert.deepEqual(mixed.entries.map((e) => [e.v, e.all, e.full]), [['1.2', [], ['full only']]]);
+  const cut2 = cardEntries(editionView([MIXED[1]]), 2);
+  assert.deepEqual(cut2.entries.map((e) => [e.all, e.full]), [[['plain', 'both see'], []]]);
+  assert.equal(cut2.more, true);
 });
 
 test('the footer names the game version, and the host version when a host sends one', () => {
@@ -88,7 +142,8 @@ test('stale tab: another version or another stamped tree; anything odd is never 
 });
 
 test('the draft words keep the house voice and spoil nothing', () => {
-  const words = [...Object.values(NOTES_COPY), ...CHANGELOG.flatMap((e) => e.lines)];
+  assert.equal(NOTES_COPY.fullOnly, 'Full version');
+  const words = [...Object.values(NOTES_COPY), ...CHANGELOG.flatMap((e) => e.lines.map((l) => noteLine(l).t))];
   for (const line of words) {
     assert.doesNotMatch(line, new RegExp('[!' + String.fromCharCode(0x2013, 0x2014) + ']'), line);
     assert.doesNotMatch(line, /llama|expo|ending/i, line);

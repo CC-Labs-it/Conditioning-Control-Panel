@@ -22,38 +22,61 @@ export function cmpVersion(a, b) {
 /** The first version that carries notes: a save from before the notepad (no lastRead) has read nothing from here on. */
 export const FIRST_NOTES = '1.0';
 
-/** The entries newer than lastRead, newest first as the list is. lastRead null or absent: everything from 1.0 (a save
- *  from before the notepad counts as returning). */
-export function unread(lastRead, list) {
+/** One changelog line as { t, ed }: a plain string is a line for everyone ('all'); anything but 'full' reads as 'all'. */
+export function noteLine(line) {
+  if (typeof line === 'string') return line.trim() ? { t: line, ed: 'all' } : null;
+  if (!line || typeof line !== 'object' || typeof line.t !== 'string' || !line.t.trim()) return null;
+  return { t: line.t, ed: line.ed === 'full' ? 'full' : 'all' };
+}
+
+/** The list as one edition sees it (owner 2026-12-01): each version as { v, date, all, full }, the everyone lines and the
+ *  full-only lines apart. small: the small edition (ui/edition.js isSmall) sees only the everyone lines, and a version
+ *  with none of those is not there for it at all. A version with no line to show is left out for either edition. */
+export function editionView(list, { small = false } = {}) {
+  const out = [];
+  for (const e of Array.isArray(list) ? list : []) {
+    const lines = (Array.isArray(e?.lines) ? e.lines : []).map(noteLine).filter(Boolean);
+    const all = lines.filter((l) => l.ed === 'all').map((l) => l.t);
+    const full = small ? [] : lines.filter((l) => l.ed === 'full').map((l) => l.t);
+    if (all.length || full.length) out.push({ v: e.v, date: e.date, all, full });
+  }
+  return out;
+}
+
+/** The versions newer than lastRead, newest first as the list is, as this edition sees them (editionView). lastRead null
+ *  or absent: everything from 1.0 (a save from before the notepad counts as returning). */
+export function unread(lastRead, list, { small = false } = {}) {
   const from = cleanVersion(lastRead);
-  return (Array.isArray(list) ? list : []).filter((e) => (from ? cmpVersion(e.v, from) > 0 : cmpVersion(e.v, FIRST_NOTES) >= 0));
+  return editionView(list, { small }).filter((e) => (from ? cmpVersion(e.v, from) > 0 : cmpVersion(e.v, FIRST_NOTES) >= 0));
 }
 
 /** The returning player's card: only for an existing save whose last read version is older than this one, or missing.
- *  A fresh player (no save) never gets it; their lastRead is set to the current version at once. */
-export function wantCard({ hasSave = false, lastRead = null, current } = {}) {
+ *  A fresh player (no save) never gets it; their lastRead is set to the current version at once. Given the list, it also
+ *  needs something this edition can read: a small player is never shown a card of full-only notes. */
+export function wantCard({ hasSave = false, lastRead = null, current, list = null, small = false } = {}) {
   if (!hasSave) return false;
   const read = cleanVersion(lastRead);
-  return !read || cmpVersion(read, current) < 0;
+  if (read && cmpVersion(read, current) >= 0) return false;
+  return list ? unread(read, list, { small }).length > 0 : true;
 }
 
-/** The card stays short: the newest entries whose lines fit in maxLines (the newest always shows, cut to fit). The
- *  notes card shows all. Answers { entries, more } where more = something was left out. */
+/** The card stays short: the newest versions (editionView entries) whose lines fit in maxLines, both groups counted; the
+ *  newest always shows, cut to fit (everyone lines first). The notes card shows all. Answers { entries, more }. */
 export function cardEntries(list, maxLines = 6) {
   const out = [];
   let used = 0, more = false;
+  const size = (e) => (e.all?.length || 0) + (e.full?.length || 0);
   for (const e of Array.isArray(list) ? list : []) {
-    const lines = Array.isArray(e.lines) ? e.lines : [];
     if (!out.length) {
-      const keep = lines.slice(0, maxLines);
-      out.push({ ...e, lines: keep });
-      used = keep.length;
-      if (keep.length < lines.length) more = true;
+      const all = (e.all || []).slice(0, maxLines), full = (e.full || []).slice(0, maxLines - all.length);
+      out.push({ ...e, all, full });
+      used = all.length + full.length;
+      if (used < size(e)) more = true;
       continue;
     }
-    if (used + lines.length > maxLines) { more = true; break; }
+    if (used + size(e) > maxLines) { more = true; break; }
     out.push(e);
-    used += lines.length;
+    used += size(e);
   }
   if (out.length < (Array.isArray(list) ? list.length : 0)) more = true;
   return { entries: out, more };

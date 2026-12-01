@@ -207,6 +207,7 @@ function start(init) {
     doc: document, win: window, cards: ui.cards, life, hasSave: !!saved, save: saveLife, caps: init.caps || {},
     phone: () => PHONE_SHELL || !!window.matchMedia?.('(max-width: 620px)').matches,
     guard: () => ui.arrivalGuard || null,
+    small: () => isSmall(ed),   // the edition read at boot (ui/edition.js): the small edition sees only the everyone lines
     onChange: () => menuNow?.paintNotepad?.(),
     reload: () => { saveLife(); leaving = true; location.reload(); },
   });

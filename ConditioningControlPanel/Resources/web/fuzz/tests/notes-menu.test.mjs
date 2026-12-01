@@ -70,10 +70,10 @@ function fakeCards(el) {
   };
 }
 
-function desk({ notesRead = null, hasSave = true, phone = false, list = CHANGELOG, guard = null, version = GAME_VERSION } = {}) {
+function desk({ notesRead = null, hasSave = true, phone = false, list = CHANGELOG, guard = null, version = GAME_VERSION, small = false } = {}) {
   const page = fakeDoc(), cards = fakeCards(page.el), life = { notesRead };
   let saves = 0, changes = 0, reloads = 0;
-  const d = createNotesDesk({ doc: page.doc, win: page.doc.defaultView, cards, life, hasSave, list, version, save: () => saves++, onChange: () => changes++,
+  const d = createNotesDesk({ doc: page.doc, win: page.doc.defaultView, cards, life, hasSave, list, version, small: () => small, save: () => saves++, onChange: () => changes++,
     reload: () => reloads++, phone: () => phone, guard: () => guard, caps: { update: { current: '1.0.0' } } });
   return { d, page, cards, life, get saves() { return saves; }, get changes() { return changes; }, get reloads() { return reloads; } };
 }
@@ -252,4 +252,46 @@ test('main.js waits for the menu and wires the pause line', () => {
   assert.match(main, /notes\.welcomeWhen\(\{\s*\n\s*alive: \(\) => menu\.open,/);
   assert.ok(main.includes('ready: () => menu.open && !menu.busy && !menu.el.hidden'));
   assert.ok(main.includes("notes.wirePauseLine(document.getElementById('made-version-text'))"));
+});
+
+/* ---- owner follow-up 2026-12-01: everyone lines and full-only lines ---- */
+
+const SPLIT = [
+  { v: '1.2', date: '2027-02-01', lines: [{ t: 'only full', ed: 'full' }] },
+  { v: '1.1', date: '2027-01-05', lines: ['for all', { t: 'full extra', ed: 'full' }] },
+];
+const groupsOf = (block) => block.children.slice(1).map((c) => (c.tagName === 'ul' ? [c.className, c.children.map((li) => li.textContent)] : [c.className, c.textContent]));
+
+test('full edition: everyone lines first, then the full-only lines under the Full version heading', () => {
+  const m = desk({ notesRead: '1.0', list: SPLIT, version: '1.2', small: false });
+  const h = m.d.openNotes();
+  const blocks = h.spec.node.children.filter((c) => c.classList.contains('nt-ver'));
+  assert.deepEqual(blocks.map((b) => b.children[0].children[0].textContent), ['1.2', '1.1']);
+  assert.deepEqual(groupsOf(blocks[1]), [['nt-all', ['for all']], ['nt-group', N.fullOnly], ['nt-full', ['full extra']]]);
+  assert.deepEqual(groupsOf(blocks[0]), [['nt-group', N.fullOnly], ['nt-full', ['only full']]]);
+});
+
+test('small edition: only the everyone lines, and a full-only version is neither unread nor shown', () => {
+  const m = desk({ notesRead: '1.1', list: SPLIT, version: '1.2', small: true });
+  assert.equal(m.d.dot(), false, 'no dot for full-only notes');
+  m.d.welcomeWhen({ ready: () => true, alive: () => true });
+  assert.equal(m.page.timers.length, 0, 'no card either');
+  const h = m.d.openNotes();
+  const blocks = h.spec.node.children.filter((c) => c.classList.contains('nt-ver'));
+  assert.deepEqual(blocks.map((b) => b.children[0].children[0].textContent), ['1.1']);
+  assert.deepEqual(groupsOf(blocks[0]), [['nt-all', ['for all']]]);
+  assert.ok(!h.spec.node.text.includes(N.fullOnly));
+
+  const back = desk({ notesRead: '1.0', list: SPLIT, version: '1.2', small: true, guard: fakeGuard() });
+  assert.equal(back.d.dot(), true);
+  const card = back.d.openWelcome();
+  assert.ok(card.spec.node.text.includes('for all'));
+  assert.ok(!card.spec.node.text.includes('full extra') && !card.spec.node.text.includes('only full'));
+});
+
+test('the desk reads the edition the game already uses', () => {
+  const src = read('ui/notes-card.js');
+  assert.ok(src.includes("import { isSmall } from './edition.js';"));
+  assert.ok(src.includes('small = () => isSmall()'));
+  assert.ok(read('main.js').includes('small: () => isSmall(ed),'));
 });
