@@ -8,6 +8,7 @@ import {createRoomVisibility} from './room-visibility.js';
 import {createRoomDecoder} from './room-decoder.js';
 import {createTextureDecoder,capsOf} from './texture-decoder.js';
 import {levelBytes} from './basis-transcode.js';
+import {programsOf,programReadiness,programPin,primePrograms,texturesOf,warmTextures} from './program-warmup.js';
 
 import {assetURL} from './asset-base.js';
 import {editionState} from '../edition.js';
@@ -19,6 +20,8 @@ const isKtx2 = name => /\.ktx2$/i.test(name);
 /* Phones hold at most this many rooms at once, the walker's own included: the web pack's memory table
  * (handoff-1130/tc-phone-beta/expo/NOTES.md) is sized for the worst three. Desktop keeps no ceiling. */
 export const PHONE_ROOM_CEILING = 3;
+/* The longest a streamed room stays undrawn while its shaders settle, whatever the GPU is doing. */
+const HOLD_LIMIT_MS = 2500;
 
 const GPU_FORMATS = {
   ASTC_4x4: THREE.RGBA_ASTC_4x4_Format, BC7: THREE.RGBA_BPTC_Format, BC1: THREE.RGBA_S3TC_DXT1_Format, BC3: THREE.RGBA_S3TC_DXT5_Format,
@@ -102,6 +105,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
   });
   hardware.catch(()=>{});
   function release(zone) {
+    zone.settle?.abort();
     zone.releaseHousings?.();
     zone.originalMaterials?.forEach(m => m.dispose());
     disposeGroup(zone.view); disposeGroup(zone.collider);
@@ -156,6 +160,47 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
     });
     return new GLTFLoader(manager).setMeshoptDecoder(geometryDecoder);
   }
+  const nextFrame=()=>new Promise(resolve=>document.hidden?setTimeout(resolve,20):requestAnimationFrame(resolve));
+  const programReady=programReadiness(renderer),keepProgram=programPin();
+  // Shader links are waited on here, one program a frame, instead of in the frame that first draws them, and a used
+  // program stays for the visit so a room that streams back in does not compile it again.
+  const primeRoom=(roots,signal,frame=nextFrame)=>{
+    const programs=new Set();
+    for(const root of [roots].flat())for(const program of programsOf(root,renderer.properties))programs.add(program);
+    return primePrograms(programs,{nextFrame:frame,ready:programReady,keep:keepProgram,signal});
+  };
+  /* A room's mount swaps and adds materials and canvases (the dome's woven floor and words, exhibit labels, the
+   * archive's instanced housings), and door leaves in the scene take the new room's finishes. All of that is compiled,
+   * uploaded and used here, behind the visit, instead of in the frame that first draws it. A room that streamed in ahead
+   * of the visitor (held) stays undrawn until then: it was not there a moment ago either, and showing it a few frames
+   * later costs nothing, where drawing it at once stalled the frame on every new shader (measured on the beta). A room
+   * the visitor stands in, or one a caller waits for, shows at once. The entrance room settles the same way.
+   * Holding hides the room's top-level parts, never its lights, so the scene's light count (part of every program)
+   * does not change while it waits. */
+  function settleMounted(zone,held){
+    // Lights stay: a room light that drops out of the scene changes every material's program (the habitat's lamp).
+    const hold=held?zone.view.children.filter(node=>node.visible&&!node.isLight):[];
+    const reveal=on=>{for(const node of hold)node.visible=on;};
+    reveal(false);
+    if(!camera||disposed){reveal(true);return;}
+    const settle=zone.settle=new AbortController();
+    const show=()=>{if(hold.length&&!zone.shown){zone.shown=true;if(resident.get(zone.id)===zone)reveal(true);}};
+    const fallback=hold.length?setTimeout(show,HOLD_LIMIT_MS):0;
+    const frame=async()=>{await nextFrame();if(hold.length&&walker.zone===zone.id)show();};
+    (async()=>{
+      await frame();
+      if(settle.signal.aborted||disposed||resident.get(zone.id)!==zone)return;
+      // compile walks visible objects only: the held parts are shown to it for that one synchronous pass.
+      let compiled;
+      reveal(true);
+      try{compiled=compileRoom(scene,camera,scene);}
+      finally{if(!zone.shown)reveal(false);}
+      await compiled;
+      const textures=texturesOf(scene);for(const texture of texturesOf(zone.view))textures.add(texture);
+      await warmTextures(textures,{upload:texture=>renderer.initTexture(texture),nextFrame:frame,signal:settle.signal});
+      await primeRoom(scene,settle.signal,frame);
+    })().catch(()=>{}).finally(()=>{clearTimeout(fallback);show();});
+  }
   async function warmGraphics(zone,signal){
     if(zone.entrance||!camera)return;
     const maps=new Set([zone.light]);
@@ -166,7 +211,6 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
         }
       }
     });
-    const nextFrame=()=>new Promise(resolve=>document.hidden?setTimeout(resolve,20):requestAnimationFrame(resolve));
     // One large full-resolution map can fill a frame's upload budget by itself.
     let started=performance.now(),count=0,pixels=0;
     for(const texture of maps){
@@ -178,6 +222,7 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
       }
     }
     await compileRoom(zone.view,camera,scene);
+    await primeRoom(zone.view,signal);
   }
   async function load(def, controller) {
     const { id } = def, zone = { id, images: [], originalMaterials: new Set(),sources:new Map(),entrance:firstRoom&&id===plan.start.id };
@@ -284,7 +329,10 @@ export function createZones({ scene, renderer, walker, exhibits, plan, lite, rep
       doors.mount(id,zone);
       exhibits.mount?.(id, zone.view);
       zone.releaseHousings=batchArchiveHousings(zone.view);
+      // A room that streamed in ahead of the visitor waits, undrawn, until its new shaders are in use (settleMounted).
+      const held=!zone.entrance&&pending.get(id)?.speculative===true&&walker.zone!==id;
       if(zone.entrance)firstRoom=false;
+      settleMounted(zone,held);
       return zone;
     } catch (error) {
       if (resident.get(id) === zone) {
