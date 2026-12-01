@@ -46,6 +46,8 @@ import { herdRoster, llamaPortrait } from './data/content/llamas.js';
 import { expoFromMenu } from './ui/unlocks/fate/llama/ending.js';   // the menu's ready row: the ending's own entry
 import { TRANSMISSION_AT_LLAMAS } from './data/editions.js';
 import { devSpeedDoor } from './ui/dev-speed.js';   // the phone bench's speedrun lever, tune hosts only
+import { PHONE_SHELL } from './ui/perf.js';   // feedback round 2: the phone cockpit's device reading for the Journey
+import { devicePlatform } from './ui/platform.js';
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -183,12 +185,15 @@ function start(init) {
     }
   };
 
+  /* Feedback round 2 (2026-12-01): on the phone cockpit the Journey passes over a row this device cannot use (Double
+   * Wielding needs a mouse), so its shop never runs dry before the ending (sim/journey.js createJourney canOffer). */
+  const phoneOffer = PHONE_SHELL ? devicePlatform(window, () => init.caps || {}).canOffer : null;
   engine = createEngine({
     run, life, ui, audio, registry: REGISTRY, save: persist,
     host: { send: bridge.send, isHosted: bridge.isHosted, on: bridge.on },
     /* lofi_radio (owner 2026-11-30, phone beta): the radio always reaches the shelf in the first minutes, whatever path.
      * Without it the plain shop lists open rows in data order and on the Watch path the eye rows filled every tile. */
-    env: { journey: JOURNEY_PREVIEW, featuredShop: ['lofi_radio', ...EMI_UPGRADES.slice(1), ...(feedPreview ? ['d_autoscroll'] : []), ...(trailPreview ? ['starburst', 'word_comet'] : [])], caps: init.caps || {}, identity: typeof init.identity?.displayName === 'string' && init.identity.displayName.trim() ? { displayName: init.identity.displayName.trim().slice(0, 40) } : null, mod: init.mod || 'default', hosted: bridge.isHosted, pictureSource: pictureDoor || 'none' },
+    env: { journey: JOURNEY_PREVIEW, canOffer: phoneOffer, featuredShop: ['lofi_radio', ...EMI_UPGRADES.slice(1), ...(feedPreview ? ['d_autoscroll'] : []), ...(trailPreview ? ['starburst', 'word_comet'] : [])], caps: init.caps || {}, identity: typeof init.identity?.displayName === 'string' && init.identity.displayName.trim() ? { displayName: init.identity.displayName.trim().slice(0, 40) } : null, mod: init.mod || 'default', hosted: bridge.isHosted, pictureSource: pictureDoor || 'none' },
   });
   engine.env.claimLifetime = claimLifetime;
   engine.subscribe('wave-equipped', persist);

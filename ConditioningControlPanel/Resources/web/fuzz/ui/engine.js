@@ -77,7 +77,7 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
    * stamp. A reload of a saved run keeps its stamp and never settles. */
   if (freshRun && life?.prestige && !small) P.settleLater(life.prestige);
   const stamp = small ? null : freshRun ? stampRun(run, prestigeOf()) : run.prestige || null;
-  const journey = env.journey ? createJourney(run) : null;
+  const journey = env.journey ? createJourney(run, { canOffer: env.canOffer || null }) : null;   // canOffer: the phone cockpit only (main.js)
   if (freshRun && stamp) {
     if (stamp.skip && journey) skipChapter(run, journey, stamp, prestigeOf().last);
     if (stamp.start) { run.fuzz += stamp.start; run.total += stamp.start; stamp.gift += stamp.start; }
