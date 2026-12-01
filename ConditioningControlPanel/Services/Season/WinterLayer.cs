@@ -583,6 +583,9 @@ namespace ConditioningControlPanel.Services.Season
 
         private void Knock(SnowLedge l, float frac, float cx)
         {
+            // The holiday card's cap is a picture, not a toy: its x and buttons sit under it, and closing the card
+            // knocked the cap with a snow sound every time (owner 2026-12-01, "here it is on closing the card").
+            if (_kind == WinterWindowKind.Card) return;
             // a click knocks off a section about 90 DIP wide around the pointer; a second click nearby clears more
             float total = _scene.Knock(l, frac, _calm, Now, cx, 45f);
             if (total > 12 && _w > 0)
