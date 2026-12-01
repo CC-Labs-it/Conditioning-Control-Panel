@@ -2301,6 +2301,8 @@ namespace ConditioningControlPanel
             Services.Prizes.WornLooks.Wire();
             // Winter (lane DRESS): Santa hats over EMI and the two logos while the season is on.
             Services.Season.WinterHats.Wire();
+            // Winter (lane SOUNDS): brush, wind, fireplace, chimes, played from SeasonCues under the one mute.
+            Services.Season.WinterSounds.Start();
             // Outside the preview the looks come from the account (owned = grants, worn = /v2/equip family looks).
             Services.Prizes.AccountLookStore.Wire();
 #if DEBUG

@@ -14,7 +14,7 @@ namespace ConditioningControlPanel.Services.Season
     /// The winter sounds (brief handoff-1201/WINTER-BRIEF.md, lane 3): a soft brush when snow is knocked off,
     /// a wind bed that swells with the gusts, a quiet fireplace bed, a chime on a bauble pop and a radio track
     /// change, a short jingle when the day's gift opens. Files rendered ahead of time in Resources/sounds/winter
-    /// (render-winter.mjs there); nothing is made live.
+    /// (Scripts/winter/render-winter.mjs renders them); nothing is made live.
     ///
     /// <para>One output, one mix (<see cref="WinterSoundsMixer"/>), sample gains only. Every level sits under
     /// the launcher's hover note (about -29 dBFS peak at full master volume). Obeys <see cref="WinterAudio.Muted"/>

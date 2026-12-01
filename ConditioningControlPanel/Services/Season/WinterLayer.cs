@@ -215,7 +215,7 @@ namespace ConditioningControlPanel.Services.Season
             float pc = _aCaps, pl = _aLights, ph = _aHat, pf = _aFrost;
             _aCaps = Ease(_aCaps, t, dt, FadeSecs(0.6));
             _aLights = Ease(_aLights, t, dt, FadeSecs(0.7));
-            _aHat = Ease(_aHat, t, dt, FadeSecs(0.5));
+            _aHat = 0;   // hats belong to WinterHats (lane DRESS); the layer never draws its own (merge 2026-12-01)
             _aFrost = Ease(_aFrost, t, dt, _calm ? FadeSecs(0.6) : 3.2);
             bool fading = pc != _aCaps || pl != _aLights || ph != _aHat || pf != _aFrost;
 

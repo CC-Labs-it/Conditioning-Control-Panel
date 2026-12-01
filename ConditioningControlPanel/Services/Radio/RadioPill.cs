@@ -98,12 +98,26 @@ namespace ConditioningControlPanel.Services.Radio
                 Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, StaysOpen = false,
                 AllowsTransparency = true, PopupAnimation = Services.MotionFx.AllowTransitions ? PopupAnimation.Fade : PopupAnimation.None,
             };
-            _popup.Opened += (_, _) => RenderList();
+            _popup.Opened += (_, _) => { RenderList(); DropTopmost(); };
             _popup.Closed += (_, _) => _closedAt = DateTime.UtcNow;
 
             MouseLeftButtonDown += (_, e) => e.Handled = true;   // never a title-bar drag from the pill
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        /// <summary>A Popup is born topmost; the radio list must not sit over the player's other apps.</summary>
+        private void DropTopmost()
+        {
+            try
+            {
+                if (PresentationSource.FromVisual(_popup.Child) is System.Windows.Interop.HwndSource src)
+                    SetWindowPos(src.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // NOSIZE|NOMOVE|NOACTIVATE
+            }
+            catch { }
         }
 
         private void OnLoaded(object? sender, RoutedEventArgs e)
