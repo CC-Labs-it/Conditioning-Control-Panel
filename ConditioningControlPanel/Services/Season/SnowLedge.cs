@@ -43,6 +43,8 @@ namespace ConditioningControlPanel.Services.Season
         public object? Key;
         /// <summary>Per-edge fade (0..1): an edge that leaves or comes back fades instead of popping.</summary>
         public float Alpha;
+        /// <summary>How opaque the element itself is right now (0..1): the cap is drawn at the same strength.</summary>
+        public float Fade = 1f;
 
         /// <summary>Bumped whenever <see cref="H"/> changes enough to show; the cap picture re-renders from it.</summary>
         public int Version;

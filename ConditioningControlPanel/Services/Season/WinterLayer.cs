@@ -99,6 +99,9 @@ namespace ConditioningControlPanel.Services.Season
                 window.MouseLeave += layer.OnMouseLeave;
                 window.PreviewMouseLeftButtonDown += layer.OnMouseDown;
                 window.Closed += (_, _) => layer.Detach();
+                // tiles that arrive later (a page built on first visit, a list filled after a fetch) are found when
+                // the layout that brings them runs, not at the next slow walk
+                root.LayoutUpdated += (_, _) => layer.OnLayout();
                 if (window.IsLoaded) layer.Wake(show: true);
             }
             catch (Exception ex) { App.Logger?.Debug("WinterLayer.Attach: {E}", ex.Message); }
@@ -133,6 +136,12 @@ namespace ConditioningControlPanel.Services.Season
 
         private double Now => _clock.Elapsed.TotalSeconds;
 
+        /// <summary>Some layout ran somewhere in the window (the panel's marquee does it every frame, so this is only
+        /// a hint): the next walk comes within <see cref="LayoutWalkEvery"/> instead of the slow walk.</summary>
+        private void OnLayout() { if (_surface != null) _layoutSoon = true; }
+        private bool _layoutSoon;
+        internal const double LayoutWalkEvery = 0.4;
+
         private bool WindowShowing => _window.IsVisible && _window.WindowState != WindowState.Minimized;
 
         /// <summary>Re-read the gates: build the surface when the season is on, run the right clock.</summary>
@@ -140,7 +149,21 @@ namespace ConditioningControlPanel.Services.Season
         {
             try
             {
-                if (show) _snapIn = true;
+                if (show)
+                {
+                    _snapIn = true;
+                    _showAt = Now; _settleUntil = _showAt + SettleSecs;
+                    // IsVisibleChanged reaches the window before its children: a walk made right here finds a page
+                    // whose tiles still read as hidden. Walk again as soon as this call returns, before the frame
+                    // is drawn, so the snow is in the first frame of the window (owner 2026-12-01: "the snow still
+                    // appears after a while on the launcher and home screen")
+                    _window.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                    {
+                        if (_surface == null || !WindowShowing) return;
+                        _snapIn = true; _lastWalk = -10;
+                        Tick();
+                    }));
+                }
                 bool want = WinterSeason.IsOn && WindowShowing;
                 if (want && _surface == null) Build();
                 if (_surface == null) return;
@@ -228,9 +251,22 @@ namespace ConditioningControlPanel.Services.Season
             if (snap) _lastWalk = -10;
             if (active) MeasureSome(snap ? 0 : 6, now);
 
-            if (active && (now - _lastWalk >= WalkEvery || (_walkSoon && now - _lastWalk >= 0.1)))
-            { _lastWalk = now; _walkSoon = false; Discover(now, snap ? 28 : 0); }
+            // a window that just appeared, or a page whose tiles are still arriving, is walked ten times a second
+            // until it holds still: a tile gets its snow on the frame it shows, never up to 1.2 s later
+            bool settling = active && now < _settleUntil;
+            if (active && (now - _lastWalk >= WalkEvery || ((_walkSoon || settling) && now - _lastWalk >= 0.1)
+                           || (_layoutSoon && now - _lastWalk >= LayoutWalkEvery)))
+            { _lastWalk = now; _walkSoon = false; _layoutSoon = false; Discover(now, snap); }
             bool moved = active && UpdateGeometry();
+            // a page just switched under the layer (an edge left, or one seen before came back): walk in this same
+            // tick, so the new page's snow is in the frame that shows the page
+            if (active && _walkSoon && now - _lastWalk >= 0.1)
+            {
+                _lastWalk = now; _walkSoon = false;
+                Discover(now, false);
+                moved |= UpdateGeometry();
+                _walkSoon = false;
+            }
 
             if (snap)
             {
@@ -251,7 +287,7 @@ namespace ConditioningControlPanel.Services.Season
             _scene.Fall.Density = (App.Settings?.Current?.WinterHeavySnow ?? false) ? SnowFall.Heavy : 1f;
             _scene.Step(now, dt, _w, _h, _falling, _calm, _aCaps, _mouseInside, _mx, _my);
 
-            bool animating = _falling || _scene.Busy || fading || _aTwinkle > 0;
+            bool animating = _falling || _scene.Busy || fading || _aTwinkle > 0 || settling;
             if (animating || moved || _dirty)
             {
                 _dirty = false;
@@ -260,6 +296,9 @@ namespace ConditioningControlPanel.Services.Season
                 if (Trace.On) Trace.Frame(now, (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency, surface.BackingSize, _scene.Particles);
             }
 
+#if DEBUG
+            DumpWhenDue(now);
+#endif
             // nothing left on screen and the season is off: drop the layer entirely
             if (!active && !_scene.Busy && _aCaps <= 0 && _aLights <= 0 && _aFrost <= 0)
             {
@@ -283,6 +322,7 @@ namespace ConditioningControlPanel.Services.Season
             private static readonly string? Path = null;
 #endif
             public static bool On => !string.IsNullOrEmpty(Path);
+            public static string? File => Path;
             private static double _since = -1, _sum, _max; private static int _n;
             public static void Line(string s) { try { System.IO.File.AppendAllText(Path!, s + Environment.NewLine); } catch { } }
             public static void Frame(double now, double ms, (int W, int H) size, int particles)
@@ -309,9 +349,15 @@ namespace ConditioningControlPanel.Services.Season
 
         // ---------------- edges ----------------
 
-        private void Discover(double now, int measureNow)
+        private void Discover(double now, bool snap)
         {
             if (_surface == null) return;
+            long t0 = Stopwatch.GetTimestamp();
+            // silhouettes are measured inside the walk that finds the edge, so its snow starts on its real contour;
+            // a walk that runs out of time leaves the rest for the next one, a tenth of a second later
+            double budgetMs = snap ? 80 : 30;
+            int ledgesBefore = _scene.Ledges.Count;
+            bool unsettled = false;
             _anchors.Clear();
             SnowEdges.Find(_root, _surface, _found, _anchorNames, _anchors);
             int wasFound = 0, wasOcc = 0;
@@ -329,8 +375,10 @@ namespace ConditioningControlPanel.Services.Season
                 bool retryDue = have && _retry.TryGetValue(fe, out var rt) && rt.Tries < MaxTries && now >= rt.At;
                 if (!have || retryDue || Math.Abs(gr.W - aw) > 1.5 || Math.Abs(gr.H - ah) > 1.5)
                 {
-                    if (measureNow > 0) { measureNow--; MeasureInto(fe, now); }
+                    if ((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency < budgetMs) MeasureInto(fe, now);
+                    else if (!have) { _walkSoon = true; unsettled = true; continue; }   // not yet: no cap on a guessed line
                     else if (_queued.Add(fe)) _queue.Add(fe);
+                    if (_retry.ContainsKey(fe)) unsettled = true;
                 }
                 _scene.Saw(fe, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, fe, f.Bounds), now,
                            _ground.TryGetValue(fe, out var g2) ? g2.G : null, (float)ah, StableId(fe));
@@ -349,6 +397,13 @@ namespace ConditioningControlPanel.Services.Season
             }
             if (_ground.Count > 400) { _ground.Clear(); _retry.Clear(); }
             _scene.EndWalk(now);
+            int nowFound = 0;
+            foreach (var l in _scene.Ledges) if (l.Found) nowFound++;
+            // the page is still changing (tiles arriving or leaving, a fade running), or nothing is there yet
+            // shortly after the window showed: keep walking fast
+            if (unsettled || nowFound != wasFound || _scene.Ledges.Count != ledgesBefore) _settleUntil = Math.Max(_settleUntil, now + 1.5);
+            else if (nowFound == 0 && now - _showAt < 8) _settleUntil = Math.Max(_settleUntil, now + 0.5);
+            if (Trace.On) Trace.Line($"{now:F2} walk took {(Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency:F1}ms found={nowFound} settleFor={Math.Max(0, _settleUntil - now):F1}s");
             if (prev != null)
             {
                 int lost = 0, back = 0, occOn = 0, occOff = 0, isNew = _scene.Ledges.Count - prev.Count;
@@ -370,16 +425,40 @@ namespace ConditioningControlPanel.Services.Season
 
         private float[] MeasureInto(FrameworkElement fe, double now)
         {
-            float[]? g = FadingIn(fe) ? null : SnowSilhouette.Measure(fe);
-            if (g == null)
+            // measured even mid-fade (the silhouette reads against the element's own strongest pixel); a tile caught
+            // fading is measured once more when it has settled, in case its picture was not all there yet
+            bool fading = FadingIn(fe);
+            float[]? g = SnowSilhouette.Measure(fe);
+            if (Trace.On)
             {
-                g = FlatGround(fe.ActualWidth);
-                int tries = _retry.TryGetValue(fe, out var rt) ? rt.Tries + 1 : 1;
-                _retry[fe] = (tries, now + Math.Min(5, 0.5 * tries));
+                int solid = 0; float top = float.NaN;
+                if (g != null) foreach (var v in g) if (!float.IsNaN(v)) { solid++; if (float.IsNaN(top) || v < top) top = v; }
+                Trace.Line($"{now:F2}   measure {fe.GetType().Name} '{fe.Name}' {fe.ActualWidth:F0}x{fe.ActualHeight:F0} fading={fading} maxA={SnowSilhouette.LastMaxAlpha} ground={(g == null ? "none" : solid + "/" + g.Length)} top={top:F1}");
+            }
+            int tries = _retry.TryGetValue(fe, out var rt) ? rt.Tries + 1 : 1;
+            // nothing to see yet: a flat cap on the box, tried again with a growing wait. A contour read through a
+            // fade is checked twice more, then trusted (a tile that simply stays dim is not fading)
+            if (g == null || (fading && tries <= 2))
+            {
+                g ??= FlatGround(fe.ActualWidth);
+                _retry[fe] = (tries, now + Math.Min(5, 0.4 * tries));
             }
             else _retry.Remove(fe);
+            // the same contour again (a settled re-measure): keep the array the edge already rests on
+            if (_ground.TryGetValue(fe, out var had) && had.G != null && Same(had.G, g)) g = had.G;
             _ground[fe] = (fe.ActualWidth, fe.ActualHeight, g);
             return g;
+        }
+
+        private static bool Same(float[] a, float[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                bool na = float.IsNaN(a[i]), nb = float.IsNaN(b[i]);
+                if (na != nb || (!na && Math.Abs(a[i] - b[i]) > 0.6f)) return false;
+            }
+            return true;
         }
 
         /// <summary>A flat ground across the element's top, a few columns in from each corner.</summary>
@@ -393,17 +472,23 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         /// <summary>The element or a parent is part-way through a fade: its picture is not its real silhouette yet.</summary>
-        private bool FadingIn(FrameworkElement fe)
+        private bool FadingIn(FrameworkElement fe) => OpacityOf(fe) < 0.95;
+
+        /// <summary>How opaque the element is on screen: its own opacity times every parent's up to the root.</summary>
+        private double OpacityOf(FrameworkElement fe)
         {
             double o = 1;
             DependencyObject? node = fe;
             for (int depth = 0; node != null && depth < 60 && !ReferenceEquals(node, _root); depth++)
             {
-                if (node is UIElement u) { o *= u.Opacity; if (o < 0.95) return true; }
+                if (node is UIElement u) { o *= u.Opacity; if (o < 0.02) return 0; }
                 node = VisualTreeHelper.GetParent(node);
             }
-            return false;
+            return o;
         }
+        private double _settleUntil, _showAt = -100;
+        /// <summary>How long a window that just appeared is walked at the fast rate (s).</summary>
+        private const double SettleSecs = 2.5;
         private readonly List<FrameworkElement> _queue = new();
         private readonly HashSet<FrameworkElement> _queued = new();
         private readonly Dictionary<FrameworkElement, string> _ids = new();
@@ -464,10 +549,13 @@ namespace ConditioningControlPanel.Services.Season
                     bool vis = ke.IsVisible;
                     if ((l.Found && b.IsEmpty) || (!l.Found && vis && !l.SeenVisible)) _walkSoon = true;
                     l.SeenVisible = vis;
+                    // the snow fades with its tile: a tile easing in or out carries its cap at the same strength
+                    if (l.Found && !b.IsEmpty) l.Fade = (float)Math.Clamp(OpacityOf(ke) / 0.6, 0, 1);
                 }
                 _scene.Move(l, b);
                 if (!b.IsEmpty) sig += b.Left * 1.3 + b.Top * 7.1 + b.Width * 0.7 + (l.Shown ? 1 : 0) + (l.Occluded ? 3 : 0);
                 if (l.Alpha > 0 && l.Alpha < 1) sig += l.Alpha;   // an edge mid-fade repaints
+                if (l.Fade < 1) sig += l.Fade * 0.37;
             }
 
             _topBar = Rect.Empty; _marquee = Rect.Empty;

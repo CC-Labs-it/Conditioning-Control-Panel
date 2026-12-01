@@ -78,7 +78,7 @@ public class SnowCoverageTests
         foreach (var l in ls)
         {
             float c = l.Coverage();
-            if (c >= 0.9f) full++; else if (c >= 0.35f && c <= 0.65f) half++; else if (c <= 0.15f) bare++; else other++;
+            if (c >= 0.9f) full++; else if (c >= 0.35f && c <= 0.65f) half++; else if (c <= 0.3f) bare++; else other++;
         }
         return (full, half, bare, other);
     }

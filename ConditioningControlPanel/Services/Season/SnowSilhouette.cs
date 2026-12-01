@@ -16,6 +16,8 @@ namespace ConditioningControlPanel.Services.Season
     {
         /// <summary>Alpha (0..255) that counts as solid.</summary>
         public const byte Solid = 90;
+        /// <summary>A rise in alpha from one row to the next (0..255) that counts as an element's own edge.</summary>
+        public const int Step = 40;
         /// <summary>Ground deeper than this below the highest point of the element is ignored (snow never floats
         /// halfway down a tile onto a lower picture).</summary>
         public const float MaxDrop = 40f;
@@ -24,7 +26,7 @@ namespace ConditioningControlPanel.Services.Season
         /// Ground per DIP column (local DIP from the element's top), NaN where nothing solid is under the column.
         /// <paramref name="pxPerDip"/> is the bitmap's scale. Lightly smoothed: one-pixel jaggies never show in the cap.
         /// </summary>
-        public static float[] FromPixels(ReadOnlySpan<byte> bgra, int w, int h, int stride, float pxPerDip)
+        public static float[] FromPixels(ReadOnlySpan<byte> bgra, int w, int h, int stride, float pxPerDip, float gain = 1f)
         {
             int cols = Math.Max(1, (int)Math.Ceiling(w / pxPerDip));
             var g = new float[cols];
@@ -33,16 +35,30 @@ namespace ConditioningControlPanel.Services.Season
             {
                 int x = Math.Min(w - 1, (int)((c + 0.5f) * pxPerDip));
                 g[c] = float.NaN;
+                // the visible top is the first SHARP step in alpha going down the column: a glow, a soft shadow or a
+                // faint plate above the tile ramps up a few levels a row and is passed over, the tile's own edge is
+                // a jump. A column with no sharp step (soft art) falls back to the first solid pixel.
+                int soft = -1, prev = 0;
                 for (int y = 0; y < h; y++)
                 {
-                    byte a = bgra[y * stride + x * 4 + 3];
-                    if (a >= Solid)
+                    int a = Math.Min(255, (int)(bgra[y * stride + x * 4 + 3] * gain));
+                    if (a - prev >= Step && a >= Solid / 2)
                     {
-                        // sub-pixel: a half-covered pixel above counts as half a row
-                        float frac = y > 0 ? bgra[(y - 1) * stride + x * 4 + 3] / 255f : 0;
-                        g[c] = (y - frac) / pxPerDip;
+                        // sub-pixel: an antialiased row counts for the share it covers
+                        int below = y + 1 < h ? Math.Min(255, (int)(bgra[(y + 1) * stride + x * 4 + 3] * gain)) : a;
+                        float frac = below > a + 8 && prev < 8 ? 1f - a / (float)below : 0;
+                        g[c] = (y + frac) / pxPerDip;
+                        soft = -2;
                         break;
                     }
+                    if (soft < 0 && a >= Solid) soft = y;
+                    else if (soft >= 0 && y > soft + 14) break;   // soft art: its own top, never a label far below
+                    prev = a;
+                }
+                if (soft >= 0)
+                {
+                    float frac = soft > 0 ? Math.Min(255, bgra[(soft - 1) * stride + x * 4 + 3] * gain) / 255f : 0;
+                    g[c] = (soft - frac) / pxPerDip;
                 }
                 if (!float.IsNaN(g[c])) top = Math.Min(top, g[c]);
             }
@@ -67,6 +83,13 @@ namespace ConditioningControlPanel.Services.Season
             return g;
         }
 
+        /// <summary>Strongest alpha of the last measured element (0 = it drew nothing).</summary>
+        public static int LastMaxAlpha;
+#if DEBUG
+        /// <summary>Desk trace: the alpha down two columns of each measured element.</summary>
+        public static Action<string>? DebugColumn;
+#endif
+
         /// <summary>Render the element (its own box, no outer transform) and read its ground. Null when it draws nothing.</summary>
         public static float[]? Measure(FrameworkElement fe)
         {
@@ -78,10 +101,21 @@ namespace ConditioningControlPanel.Services.Season
                 var dv = new DrawingVisual();
                 using (var dc = dv.RenderOpen())
                 {
+                    // A VisualBrush's absolute Viewbox is in the element's OUTER space: its layout offset inside its
+                    // parent and its own transform are part of it. Asking for (0,0,w,h) read the right pixels only
+                    // for an element sitting at its parent's origin (the first card of a grid, the first rail
+                    // door) and an empty patch for every other one, which then got a flat cap on its box top
+                    // (owner 2026-12-01: "the snow is still on those imaginary lines"). Ask for the box where it
+                    // really is, and map it back onto w x h.
+                    var box = new Rect(0, 0, w, h);
+                    var tf = VisualTreeHelper.GetTransform(fe);
+                    if (tf != null && !tf.Value.IsIdentity) box = tf.TransformBounds(box);
+                    var off = VisualTreeHelper.GetOffset(fe);
+                    box.Offset(off.X, off.Y);
                     var brush = new VisualBrush(fe)
                     {
-                        Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top,
-                        ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h),
+                        Stretch = Stretch.Fill, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top,
+                        ViewboxUnits = BrushMappingMode.Absolute, Viewbox = box,
                         ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, w, h),
                     };
                     dc.DrawRectangle(brush, null, new Rect(0, 0, w, h));
@@ -91,7 +125,26 @@ namespace ConditioningControlPanel.Services.Season
                 int stride = pw * 4;
                 var px = new byte[stride * ph];
                 rtb.CopyPixels(px, stride, 0);
-                var g = FromPixels(px, pw, ph, stride, 1f);
+                // an element caught part-way through a fade still shows its outline: read it against its own
+                // strongest pixel instead of calling a half-faded tile empty
+                int maxA = 0;
+                for (int i = 3; i < px.Length; i += 4) if (px[i] > maxA) maxA = px[i];
+                LastMaxAlpha = maxA;
+                if (maxA < 24) return null;
+                var g = FromPixels(px, pw, ph, stride, 1f, maxA >= 200 ? 1f : 255f / maxA);
+#if DEBUG
+                if (DebugColumn != null)
+                {
+                    var sb = new System.Text.StringBuilder();
+                    foreach (double fx in new[] { 0.5, 0.2 })
+                    {
+                        int x = Math.Min(pw - 1, (int)(pw * fx));
+                        sb.Append($" col{x}:");
+                        for (int y = 0; y < Math.Min(ph, 44); y++) sb.Append(px[y * stride + x * 4 + 3]).Append(' ');
+                    }
+                    DebugColumn(sb.ToString());
+                }
+#endif
                 foreach (var v in g) if (!float.IsNaN(v)) return g;
                 return null;
             }

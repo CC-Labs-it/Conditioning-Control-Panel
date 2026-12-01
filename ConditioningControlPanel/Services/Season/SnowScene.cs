@@ -547,7 +547,7 @@ namespace ConditioningControlPanel.Services.Season
                     if (!stale && !l.Urgent) budget--;
                     RenderCap(l, ppd, now);
                 }
-                DrawCap(cv, l, capsA * l.Alpha, now);
+                DrawCap(cv, l, capsA * l.Alpha * l.Fade, now);
             }
             if (calm) return;
             // glints: a cap surface catching the light now and then (slow, never a blink)
@@ -563,7 +563,7 @@ namespace ConditioningControlPanel.Services.Season
                     int c = l.CellAt(x);
                     if (c < 0 || l.H[c] < 1.5f || float.IsNaN(l.TopAt(c))) continue;
                     float k = (sn - 0.9f) / 0.1f;
-                    _batch.Add(SnowSprites.Sparkle, x, l.TopAt(c) + l.H[c] * 0.08f - 0.5f, 3 + k * 6, 0.4f, SKColors.White.WithAlpha(A(capsA * l.Alpha * k)));
+                    _batch.Add(SnowSprites.Sparkle, x, l.TopAt(c) + l.H[c] * 0.08f - 0.5f, 3 + k * 6, 0.4f, SKColors.White.WithAlpha(A(capsA * l.Alpha * l.Fade * k)));
                 }
             }
             _batch.Flush();
