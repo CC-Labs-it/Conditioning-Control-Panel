@@ -12,11 +12,13 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
     /// </summary>
     public partial class WinterSettingsCard : UserControl
     {
-        private bool _loading;
+        // True while the XAML builds: IsChecked="True" fires Checked before the later switches exist.
+        private bool _loading = true;
 
         public WinterSettingsCard()
         {
             InitializeComponent();
+            _loading = false;
             Loaded += (_, _) => { WinterSeason.Changed += OnExternal; WinterAudio.MutedChanged += OnExternal; Refresh(); };
             Unloaded += (_, _) => { WinterSeason.Changed -= OnExternal; WinterAudio.MutedChanged -= OnExternal; };
             IsVisibleChanged += (_, _) => { if (IsVisible) Refresh(); };
@@ -45,7 +47,7 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
 
         private void Chk_Changed(object sender, RoutedEventArgs e)
         {
-            if (_loading) return;
+            if (_loading || ChkWinterLook == null || ChkWinterSnowfall == null || ChkWinterSounds == null) return;
             var s = App.Settings?.Current;
             if (s == null) return;
             if (ReferenceEquals(sender, ChkWinterSounds))
