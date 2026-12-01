@@ -1,0 +1,14 @@
+Winter sounds (lane 3 SOUNDS, handoff-1201/WINTER-BRIEF.md)
+
+Every file here is our own offline render, made by render-winter.mjs in this folder from seeded
+noise and sine tones, following the owner-approved mockup's WebAudio recipes. No recordings, no
+third-party audio, no speech. Licence: ours (CC Labs), same as the rest of the app.
+
+  brush_1..3.wav  snow knocked off a ledge     bandpass noise swept 3600 -> 900 Hz, 0.4 s
+  wind_bed.wav    wind bed, loops (16 s)       noise through lowpass 520 + swaying bandpass 380
+  fire_bed.wav    fireplace bed, loops (20 s)  lowpass 160 rumble under crackle grains
+  chime_1..3.wav  bauble pop, radio track      four-partial bell, 2.2-2.7 kHz, 0.6 s
+  jingle.wav      gift opened                  five bells 45 ms apart, 1.0 s
+
+Files are normalised to a -1 dBFS peak; the playback level is set in Services/Season/WinterSounds.cs.
+Rerun: node render-winter.mjs (same bytes every time).
