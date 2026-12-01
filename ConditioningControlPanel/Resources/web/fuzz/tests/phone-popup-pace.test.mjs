@@ -11,7 +11,10 @@ const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 test('one knob: half, those five on the phone only', () => {
   assert.equal(POPUP_PACE, 0.5);
   assert.deepEqual([...POPUP_IDS], ['quiz', 'o_popup', 'o_skip', 'o_emi', 'boxes']);
-  for (const id of POPUP_IDS) { assert.equal(popupPace(id, true), 0.5, id); assert.equal(popupPace(id, false), 1, id); }
+  for (const id of POPUP_IDS) assert.equal(popupPace(id, true), 0.5, id);
+  // owner 2026-12-01: the quiz and the ad cards are half as often on web and desktop too; the boxes stay phone only
+  for (const id of ['quiz', 'o_popup', 'o_skip', 'o_emi']) assert.equal(popupPace(id, false), 0.5, id);
+  assert.equal(popupPace('boxes', false), 1);
   for (const id of ['mini_slots', 'dispenser', 'toy_box', 'wheel', 'o_video', 'golden']) assert.equal(popupPace(id, true), 1, id);
 });
 
@@ -34,7 +37,7 @@ test('each pays twice as much on the phone, so a minute pays about the same', ()
   const before = toyPay(70, 'boxes', TOY_PACE) / toyWaitMs(26000, TOY_PACE), after = box / toyWaitMs(26000, TOY_PACE * POPUP_PACE);
   assert.ok(Math.abs(after / before - 1) < 0.03, 'boxes a minute');
   assert.equal(popupPay(toyPay(70, 'quiz', toyPaceFor('quiz', true)), popupPace('quiz', true)), 140, 'the quiz: only the popup pace');
-  assert.equal(popupPay(toyPay(70, 'quiz', toyPaceFor('quiz', false)), popupPace('quiz', false)), 70);
+  assert.equal(popupPay(toyPay(70, 'quiz', toyPaceFor('quiz', false)), popupPace('quiz', false)), 140, 'the quiz pays double off the phone too');
 });
 
 test('wired: the quiz gap, three ad cards, the boxes and every pay', () => {
