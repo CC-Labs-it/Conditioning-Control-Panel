@@ -68,6 +68,7 @@ caps: {
   window: { fullscreen: bool },  // section 3.3; the host's window can go full screen, and is or is not right now
   account: bool,               // section 3.3; the host has an account page of its own (sign in, sign out)
   update: { current: string, latest: string|null, page: string, auto: bool },  // section 3.3; only a host that can check for a newer version of itself (the standalone program); never the CCP app, never the website
+  host: { version: string },   // optional, read only if sent: the notes card's footer says "in CCP <version>" (ui/notes-model.js footerLine); nothing sends it yet
   ownMedia: { folder: bool, path?: string, library?: bool, mediaOrigin?: url },  // section 3.3; the host keeps and serves the player's own folder, or (library) the app's own pictures
   dev: bool,                   // the hidden dev console (ui/preview-bar-model.js): only a host that prices nothing sends it (the standalone program); never the website, never the CCP app
   unsealed: bool,              // section 6.1; the host's small edition plays now, never the sealed notice (the standalone program); never the CCP app

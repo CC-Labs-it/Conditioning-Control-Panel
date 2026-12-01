@@ -52,6 +52,8 @@ import { PHONE_SHELL } from './ui/perf.js';   // feedback round 2: the phone coc
 import { devicePlatform } from './ui/platform.js';
 import { GAME_VERSION, NOTES_COPY } from './data/content/changelog.js';   // the changelog notepad (owner 2026-12-01, T&C 1.0)
 import { createNotesDesk } from './ui/notes-card.js';
+import { startStaleCheck } from './ui/stale-check.js';
+import { BUILD_TREE } from './data/build-stamp.js';
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -209,6 +211,8 @@ function start(init) {
     reload: () => { saveLife(); leaving = true; location.reload(); },
   });
   notes.wirePauseLine(document.getElementById('made-version-text'));   // the pause card's version line opens the notes too
+  /* The website only (hosted builds skip it): a tab left open across a deploy learns a newer build is live (ui/stale-check.js). */
+  if (!bridge.isHosted) startStaleCheck({ doc: document, win: window, version: GAME_VERSION, tree: BUILD_TREE, onStale: () => notes.setStale(true) });
 
   /* Feedback round 2 (2026-12-01): on the phone cockpit the Journey passes over a row this device cannot use (Double
    * Wielding needs a mouse), so its shop never runs dry before the ending (sim/journey.js createJourney canOffer). */
