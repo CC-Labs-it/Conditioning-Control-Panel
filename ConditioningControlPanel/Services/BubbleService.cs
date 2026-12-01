@@ -2314,6 +2314,7 @@ public partial class BubbleService : IDisposable
             // Normal pop sound. A skinned bubble plays one of its own three clips (BubbleSkinSounds);
             // soap and unknown skins get today's pops, and a skin clip missing on disk falls back to them.
             if (App.Settings?.Current?.BubbleClassicPop == true) skin = null;   // the opt-out: the original pop for every skin
+            else if (skin == BubbleCore.BubbleSkinIds.Baubles && Season.WinterSounds.PlaysBaublePops) return;   // the winter sounds play it (CCP pop + glass tink, one mute)
             var popFiles = BubbleCore.BubbleSkinSounds.PopClips(skin);
             var popPath = ModResourceResolver.ResolveAudioPath(popFiles[_random.Next(popFiles.Count)]);
             if (!File.Exists(popPath) && BubbleCore.BubbleSkinSounds.HasOwnPop(skin))

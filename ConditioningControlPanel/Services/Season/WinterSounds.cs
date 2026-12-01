@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 using NAudio.Wave;
 using Serilog;
@@ -11,45 +11,48 @@ using Serilog;
 namespace ConditioningControlPanel.Services.Season
 {
     /// <summary>
-    /// The winter sounds (brief handoff-1201/WINTER-BRIEF.md, lane 3): a soft brush when snow is knocked off,
-    /// a wind bed that swells with the gusts, a quiet fireplace bed, a chime on a bauble pop and a radio track
-    /// change, a short jingle when the day's gift opens. Files rendered ahead of time in Resources/sounds/winter
-    /// (Scripts/winter/render-winter.mjs renders them); nothing is made live.
+    /// The winter sounds, second design (handoff-1201/WINTER-SFX-DESIGN.md, owner-approved 2026-12-01). Only the
+    /// player's hand makes a sound: a CLICK that knocks snow off (puff or slump by the amount), a bauble bubble
+    /// popped, the day's present opened, and one quiet tink when the mute is switched off. Hover knocks, falling
+    /// snow, gusts, frost, lights and a radio track change are silent, and there is no bed. Twelve files in
+    /// Resources/sounds/winter, made by Scripts/winter/render-winter-sfx.mjs from recordings and pre-rendered
+    /// ElevenLabs takes (CREDITS.txt there); nothing is made live.
     ///
-    /// <para>One output, one mix (<see cref="WinterSoundsMixer"/>), sample gains only. Every level sits under
-    /// the launcher's hover note (about -29 dBFS peak at full master volume). Obeys <see cref="WinterAudio.Muted"/>
-    /// (the one winter mute, also the launcher speaker button), the master volume, Gentle visuals (quieter)
-    /// and <see cref="WinterSeason.IsOn"/>. The beds play only while a panel or launcher window is on screen
-    /// and no show runs; the wind only while snow falls. <see cref="WinterSeason.Panic"/> stops everything at once.</para>
+    /// <para>One output, one mix (<see cref="WinterSoundsMixer"/>), sample gains only. Obeys
+    /// <see cref="WinterAudio.Muted"/> at once (the mixer drops every voice on the next buffer), the master
+    /// volume, Gentle visuals (4 dB lower, slumps become puffs, half the snow budget) and
+    /// <see cref="WinterSeason.IsOn"/>. <see cref="WinterSeason.Panic"/> stops everything at once.</para>
     /// </summary>
     public static class WinterSounds
     {
-        // ---- levels: target PEAK in dBFS at master 100 %. Files peak at -1 dBFS. ------------------------
-        /// <summary>The launcher hover note's peak at full master (hover.wav -3.1 dBFS x 0.05). Everything sits under it.</summary>
+        // ---- levels: target PEAK in dBFS at master 100 %. Files peak at -1 dBFS (baubles: see BaubleLevel). ----
+        /// <summary>The launcher hover note's peak at full master (hover.wav -3.1 dBFS x 0.05).</summary>
         public const double HoverPeakDb = -29.0;
-        public const double BrushQuietDb = -46.0;   // a small knock
-        public const double BrushLoudDb = -33.0;    // a whole ledge
-        public const double BaubleChimeDb = -35.0;
-        public const double TrackChimeDb = -38.0;
-        public const double JingleDb = -32.0;
-        public const double WindBaseDb = -50.0;     // snow falling, no gust
-        public const double WindGustDb = -40.0;     // a full gust
-        public const double FireDb = -45.0;         // crackle peaks; the rumble sits far below
+        public const double PuffDb = -32.0;     // 3 dB under the hover note
+        public const double SlumpDb = -28.0;    // about level with it
+        public const double TinkDb = -32.0;     // the unmute answer
+        public const double GiftDb = -22.0;     // once a day, the one sound above the hover note
         public const double FilePeakDb = -1.0;
-        /// <summary>Gentle visuals: the same set, a little further back.</summary>
-        public const double GentleDb = -3.0;
-        /// <summary>Knocks smaller than this are silent (a hover grazing a thin cap).</summary>
-        public const double BrushFloor = 0.03;
+        /// <summary>Gentle visuals: the same set, further back.</summary>
+        public const double GentleDb = -4.0;
+
+        /// <summary>Snow: under this share of a ledge plays nothing, under <see cref="SlumpFrom"/> a puff, above a slump.</summary>
+        public const double SnowFloor = 0.05, SlumpFrom = 0.35;
+        /// <summary>Snow rate limits (both kinds together): gap between starts, voices at once, budget and refill.</summary>
+        public const int SnowGapMs = 140, SnowVoices = 2, SnowBudget = 5, SnowRefillMs = 700;
+        /// <summary>Bauble rate limits and the combo window in which pops climb the chord 1, 2, 3.</summary>
+        public const int BaubleGapMs = 60, BaubleVoices = 3, BaubleComboMs = 450;
+        /// <summary>Pan by the pointer's x, never further than this either side.</summary>
+        public const double MaxPan = 0.3;
 
         public static float Gain(double targetPeakDb) => (float)Math.Pow(10, (targetPeakDb - FilePeakDb) / 20);
 
-        /// <summary>A knock of <paramref name="amount01"/> as a peak level: louder for more snow, never past <see cref="BrushLoudDb"/>.</summary>
-        public static double BrushDb(double amount01) =>
-            BrushQuietDb + (BrushLoudDb - BrushQuietDb) * Math.Sqrt(Math.Clamp(amount01, 0, 1));
-
+        private const int GSnow = 1, GBauble = 2, GOther = 3;
         private const string Dir = "winter/";
-        private static readonly string[] Brushes = { "brush_1.wav", "brush_2.wav", "brush_3.wav" };
-        private static readonly string[] Chimes = { "chime_1.wav", "chime_2.wav", "chime_3.wav" };
+        private static readonly string[] Puffs = { "snow_puff_1.wav", "snow_puff_2.wav", "snow_puff_3.wav", "snow_puff_4.wav" };
+        private static readonly string[] Slumps = { "snow_slump_1.wav", "snow_slump_2.wav", "snow_slump_3.wav" };
+        private static readonly string[] Baubles = { "bauble_pop_1.wav", "bauble_pop_2.wav", "bauble_pop_3.wav" };
+        private const string GiftFile = "gift_open.wav", TinkFile = "tink.wav";
 
         private static readonly object Gate = new();
         private static readonly Dictionary<string, WinterClip?> Clips = new(StringComparer.OrdinalIgnoreCase);
@@ -59,12 +62,27 @@ namespace ConditioningControlPanel.Services.Season
         private static bool _opening;
         private static DateTime _retryAfter = DateTime.MinValue;
         private static DateTime _quietSince = DateTime.MaxValue;
-        private static DateTime _lastBrush = DateTime.MinValue;
         private static DateTime _panicUntil = DateTime.MinValue;
-        private static int _lastBrushIx = -1, _lastChimeIx = -1;
         private static DispatcherTimer? _tick;
         private static bool _started;
         private static bool _audible;
+
+        // snow gate
+        private static DateTime _lastSnow = DateTime.MinValue, _refillAt = DateTime.MinValue;   // _refillAt: last budget update
+        private static double _snowTokens = SnowBudget;
+        private static int _lastPuff = -1, _lastSlump = -1;
+        // bauble combo
+        private static DateTime _lastBauble = DateTime.MinValue;
+        private static int _baubleStep;
+
+        /// <summary>True once <see cref="Start"/> ran: the winter sounds play the Baubles pop themselves
+        /// (BubbleService then plays no pop of its own for that skin, so the pop is never doubled).</summary>
+        public static bool PlaysBaublePops => _started;
+
+        /// <summary>Is a mouse button down right now? A knock raised inside a mouse-down handler is a click;
+        /// one raised by a mouse move is a hover and stays silent (SeasonCues carries no source flag).</summary>
+        internal static Func<bool> IsClick = () =>
+            Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed;
 
         /// <summary>Hook the cues and the gates. Idempotent. Call once from App startup on the UI thread.</summary>
         public static void Start()
@@ -72,15 +90,15 @@ namespace ConditioningControlPanel.Services.Season
             if (_started) return;
             _started = true;
             SeasonCues.SnowKnocked += OnSnowKnocked;
-            SeasonCues.Gust += OnGust;
             SeasonCues.BaublePopped += OnBaublePopped;
-            SeasonCues.TrackChanged += OnTrackChanged;
             SeasonCues.GiftOpened += OnGiftOpened;
             WinterSeason.Changed += Reevaluate;
             WinterSeason.Panic += Panic;
             WinterAudio.MutedChanged += OnMutedChanged;
+            Mix.Muted = WinterAudio.Muted;
 
-            // Window visibility and the show have no single event: look every two seconds. A few property reads.
+            // Window visibility and the show have no single event: look every two seconds, a few property reads.
+            // The device stays open while a winter window is on screen, so a click sounds with no open delay.
             try
             {
                 _tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
@@ -93,44 +111,75 @@ namespace ConditioningControlPanel.Services.Season
 
         // ---- cues ------------------------------------------------------------------------------------------
 
+        private static double Pan(double xNorm) => Math.Clamp(xNorm * 2 - 1, -1, 1) * MaxPan;
+        private static double Semis(double range) => Math.Pow(2, (Rng.NextDouble() * 2 - 1) * range / 12);
+        private static float Jitter(double db) => (float)Math.Pow(10, (Rng.NextDouble() * 2 - 1) * db / 20);
+
         private static void OnSnowKnocked(double amount01, double xNorm)
         {
-            if (amount01 < BrushFloor) return;
+            if (amount01 < SnowFloor || !IsClick()) return;   // hover knocks are silent everywhere (owner pick)
             var now = DateTime.UtcNow;
-            if ((now - _lastBrush).TotalMilliseconds < 70) return;   // a sweep along a row is one rustle, not a drum roll
-            _lastBrush = now;
-            Cue(PickNew(Brushes, ref _lastBrushIx), BrushDb(amount01), xNorm * 2 - 1, jitter: true);
+            bool gentle = Safety.GentleVisuals.On;
+
+            // Budget: 5 (Gentle 2), one back every 700 ms; a gap of 140 ms between starts; 2 voices at once.
+            int budget = gentle ? SnowBudget / 2 : SnowBudget;
+            if (_refillAt != DateTime.MinValue)
+                _snowTokens += (now - _refillAt).TotalMilliseconds / SnowRefillMs;
+            _refillAt = now;
+            _snowTokens = Math.Min(_snowTokens, budget);
+            if (_snowTokens < 1 || (now - _lastSnow).TotalMilliseconds < SnowGapMs || Mix.Voices(GSnow) >= SnowVoices) return;
+            _snowTokens--;
+            _lastSnow = now;
+
+            bool slump = amount01 >= SlumpFrom && !gentle;
+            if (slump) Cue(PickNew(Slumps, ref _lastSlump), Gain(SlumpDb) * Jitter(2), Pan(xNorm), Semis(1), GSnow, SnowVoices);
+            else Cue(PickNew(Puffs, ref _lastPuff), Gain(PuffDb) * Jitter(2), Pan(xNorm), Semis(1.5), GSnow, SnowVoices);
         }
 
-        private static void OnGust(double strength01)
+        private static void OnBaublePopped(double xNorm)
         {
-            Mix.Gust(strength01);
+            if (App.Settings?.Current?.BubbleClassicPop == true) return;   // the opt-out: BubbleService plays the plain pop
+            var now = DateTime.UtcNow;
+            double since = (now - _lastBauble).TotalMilliseconds;
+            if (since < BaubleGapMs) return;
+            // Pops close together climb A6, C#7, E7 and stay on the top note; a lone pop is 1 or 2.
+            _baubleStep = since <= BaubleComboMs ? Math.Min(3, _baubleStep + 1) : 1 + Rng.Next(2);
+            _lastBauble = now;
+            Cue(Baubles[_baubleStep - 1], BaubleLevel(), Pan(xNorm), 1, GBauble, BaubleVoices, masterInGain: true);
         }
 
-        private static void OnBaublePopped(double xNorm) => Cue(PickNew(Chimes, ref _lastChimeIx), BaubleChimeDb, xNorm * 2 - 1);
+        /// <summary>The level a plain bubble pop plays at (BubbleService: (master x bubbles)^1.5). The bauble files
+        /// are levelled under Pop.mp3 like every skin pop, so a bauble is never louder than a plain bubble.</summary>
+        private static float BaubleLevel()
+        {
+            var s = App.Settings?.Current;
+            if (s == null) return 0f;
+            return (float)Math.Pow(Math.Clamp(s.MasterVolume / 100.0, 0, 1) * Math.Clamp(s.BubblesVolume / 100.0, 0, 1), 1.5);
+        }
 
-        private static void OnTrackChanged() => Cue(PickNew(Chimes, ref _lastChimeIx), TrackChimeDb, 0);
-
-        private static void OnGiftOpened() => Cue("jingle.wav", JingleDb, 0);
+        private static void OnGiftOpened() => Cue(GiftFile, Gain(GiftDb), 0, 1, GOther, 2);
 
         private static void OnMutedChanged()
         {
+            bool muted = WinterAudio.Muted;
+            Mix.Muted = muted;                 // at once: the next buffer is silent, ringing voices dropped
             _panicUntil = DateTime.MinValue;   // the player touched the sound switch: a panic hold ends
             Reevaluate();
+            if (!muted) Cue(TinkFile, Gain(TinkDb), 0, 1, GOther, 2);   // unmuting answers with one quiet tink
         }
 
-        private static void Cue(string file, double peakDb, double pan, bool jitter = false)
+        /// <summary>Gain without master is scaled by the master volume here; the bauble's gain already holds it.</summary>
+        private static void Cue(string file, float gain, double pan, double rate, int group, int cap, bool masterInGain = false)
         {
             try
             {
-                // Any winter interaction ends the hold a panic left on the beds.
-                _panicUntil = DateTime.MinValue;
+                _panicUntil = DateTime.MinValue;   // any winter interaction ends a panic hold
                 Reevaluate();
                 if (!_audible) return;
                 var clip = Load(file);
                 if (clip == null) return;
-                var gain = Gain(peakDb) * (jitter ? (float)(0.85 + Rng.NextDouble() * 0.3) : 1f);
-                Mix.Play(clip, gain, pan);
+                if (!masterInGain) gain *= (float)Math.Clamp((App.Settings?.Current?.MasterVolume ?? 0) / 100.0, 0, 1);
+                Mix.Play(clip, gain, pan, rate, group, cap);
                 EnsureOutput();
             }
             catch (Exception ex) { Log.Debug(ex, "[Winter] cue {File} failed", file); }
@@ -153,25 +202,22 @@ namespace ConditioningControlPanel.Services.Season
             {
                 var audio = App.Audio;
                 int master = App.Settings?.Current?.MasterVolume ?? 0;
+                bool muted = WinterAudio.Muted;
+                Mix.Muted = muted;
                 _audible = audio != null
                     && WinterSeason.IsOn
-                    && !WinterAudio.Muted
+                    && !muted
                     && !audio.IsOutputSuppressed
                     && master > 0;
 
                 double gentle = Safety.GentleVisuals.On ? Math.Pow(10, GentleDb / 20) : 1;
-                Mix.MasterTarget = _audible ? (float)(Math.Clamp(master / 100.0, 0, 1) * gentle) : 0f;
+                Mix.MasterTarget = _audible ? (float)gentle : 0f;
 
-                bool beds = _audible
+                bool keepOpen = _audible
                     && DateTime.UtcNow >= _panicUntil
                     && !MotionFx.ShowRunning
                     && AWindowIsOnScreen();
-                Mix.WindOn = beds && WinterSeason.SnowfallOn;
-                Mix.WindBase = Gain(WindBaseDb);
-                Mix.WindSwell = Gain(WindGustDb) - Gain(WindBaseDb);
-                Mix.FireTarget = beds ? Gain(FireDb) : 0f;
-
-                if (beds) EnsureOutput();
+                if (keepOpen) EnsureOutput();
                 else if (_out != null) CloseWhenQuiet();
             }
             catch (Exception ex) { Log.Debug(ex, "[Winter] sound gates not read"); }
@@ -195,7 +241,7 @@ namespace ConditioningControlPanel.Services.Season
             if (Mix.IsSounding) { _quietSince = DateTime.MaxValue; return; }
             var now = DateTime.UtcNow;
             if (_quietSince == DateTime.MaxValue) { _quietSince = now; return; }
-            if ((now - _quietSince).TotalSeconds < 6) return;   // let a last chime ring out, keep the device for a quick next cue
+            if ((now - _quietSince).TotalSeconds < 6) return;
             _quietSince = DateTime.MaxValue;
             ReleaseOutput("winter-sounds idle");
         }
@@ -210,19 +256,21 @@ namespace ConditioningControlPanel.Services.Season
                 if (_out != null || _opening || DateTime.UtcNow < _retryAfter) return;
                 _opening = true;
             }
-            // Opening a device and decoding the beds stay off the UI thread.
+            // Opening a device and decoding the twelve files stay off the UI thread.
             Task.Run(() =>
             {
                 WaveOutEvent? w = null;
                 try
                 {
-                    Mix.SetBeds(Load("wind_bed.wav"), Load("fire_bed.wav"));
-                    foreach (var f in Brushes.Concat(Chimes)) Load(f);
-                    Load("jingle.wav");
+                    foreach (var f in Puffs) Load(f);
+                    foreach (var f in Slumps) Load(f);
+                    foreach (var f in Baubles) Load(f);
+                    Load(GiftFile); Load(TinkFile);
 
                     w = App.Audio?.CreateWaveOut();
                     if (w == null) { lock (Gate) _retryAfter = DateTime.UtcNow.AddSeconds(30); return; }
-                    w.DesiredLatency = 200;
+                    w.DesiredLatency = 60;   // click to sound within about 60 ms (design section 9)
+                    w.NumberOfBuffers = 3;
                     w.Init(Mix);
                     w.PlaybackStopped += OnStopped;
                     w.Play();
@@ -263,8 +311,8 @@ namespace ConditioningControlPanel.Services.Season
             WaveOutTeardown.Release(w, (IDisposable?)null, tag);
         }
 
-        /// <summary>Panic or stop-all: silent now, device released, beds held until the player touches a winter
-        /// thing again or a minute passes.</summary>
+        /// <summary>Panic or stop-all: silent now and the device released; it is not held open again until the
+        /// player touches a winter thing or a minute passes.</summary>
         public static void Panic()
         {
             try
@@ -296,8 +344,8 @@ namespace ConditioningControlPanel.Services.Season
                     int n;
                     while ((n = r.Read(buf, 0, buf.Length)) > 0)
                         for (int i = 0; i < n; i++) all.Add(buf[i]);
-                    // Cap: a mod's 10-minute file must not sit in memory as a "brush".
-                    if (all.Count > 0 && all.Count <= fmt.SampleRate * fmt.Channels * 60)
+                    // Cap: a mod's long file must not sit in memory as a "puff".
+                    if (all.Count > 0 && all.Count <= fmt.SampleRate * fmt.Channels * 10)
                         clip = WinterClip.FromInterleaved(all.ToArray(), fmt.Channels, fmt.SampleRate);
                 }
             }
