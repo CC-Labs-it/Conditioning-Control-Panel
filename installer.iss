@@ -209,6 +209,27 @@ Type: files;      Name: "{app}\libvlc\win-x86\plugins\codec\libsdl_image_plugin.
 ; safe here because players never drop their own files into the game tree.
 Type: filesandordirs; Name: "{app}\Resources\web\fuzz\assets\expo"
 
+; RETIRED 2026-09-26 (help loops, e42caad144 + 48f65175fb): every "?" plays a drawn loop now, and
+; the repo's Resources\tutorial_videos holds only README.md, so no installer since then ships a clip.
+; Installs from before keep these 15 (about 83 MB, _test_loop.mp4 among them) because Inno never
+; removes what it did not install. Exact names only; HelpLoopsTests fails if a help topic names a
+; clip that is not shipped, so none of these is read.
+Type: files;      Name: "{app}\Resources\tutorial_videos\_test_loop.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\bouncingtext.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\bubblecount.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\bubblepop.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\calibration.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\flash_images.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\keyword_triggers.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\lockcard.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\mandatory_video.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\mod_creator.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\pinkfilter.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\sessioneditor.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\spiral.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\subliminals.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\timeline_editor.mp4"
+
 ; RETIRED 2026-09-25 (not pack payload, so not in the generated list above): orphaned Bambi
 ; trigger clips from the Resources\sounds ROOT that no code read. Duplicates of Resources\sub_audio.
 ; Exact names only, same rule as above. Resources\sounds\GOOD GIRL.mp3 and 00 Bimbo Drone.mp3 stay
