@@ -2,7 +2,7 @@
  *
  *   caps.media = { lofi?: <base>, podcast?: <base> }   desktop host only; the web game and the standalone send none.
  *
- * A base is https, has no login part and ends in a slash (the same shape check as caps.expo). The files under it are
+ * A base is https, has no login part and ends in a slash (the same shape check as the Expo pack base). The files under it are
  * named as in the tree: lofi `<base><id>.mp3` (the basename of a tracks.js src), podcast `<base><show>/<file>`.
  * A host that sends caps.media at all keeps some files remote; one that sends it with no base (CCP in Offline Mode)
  * says "those files are not here and will not be fetched": a lo-fi track that will not play is then skipped instead of
