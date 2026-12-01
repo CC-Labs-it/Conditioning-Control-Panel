@@ -4465,6 +4465,8 @@
   "tooltip_winter_look": "De la neige sur les boutons, du givre dans les coins, des guirlandes en haut. S'arrête tout seul après le 6 janvier.",
   "setting_winter_snowfall": "Chute de neige",
   "tooltip_winter_snowfall": "La neige qui tombe. Elle s'arrête pendant une session ou quand Visuels doux est activé.",
+  "setting_winter_heavy": "Neige abondante",
+  "tooltip_winter_heavy": "Environ deux fois plus de flocons. Un peu plus lourd sur les PC anciens.",
   "setting_winter_sounds": "Sons d'hiver",
   "tooltip_winter_sounds": "Les sons d'hiver et la radio. Le même interrupteur que le bouton muet de la radio.",
   "dialog_catalogue_submit_title": "Soumettre au catalogue",

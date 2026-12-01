@@ -4465,6 +4465,8 @@
   "tooltip_winter_look": "Schnee auf den Knöpfen, Frost in den Ecken, Lichter oben. Endet nach dem 6. Januar von selbst.",
   "setting_winter_snowfall": "Schneefall",
   "tooltip_winter_snowfall": "Fallender Schnee. Steht still, solange eine Session läuft oder Sanfte Visuals an ist.",
+  "setting_winter_heavy": "Starker Schneefall",
+  "tooltip_winter_heavy": "Etwa doppelt so viele Flocken. Kostet auf älteren PCs etwas mehr.",
   "setting_winter_sounds": "Wintersounds",
   "tooltip_winter_sounds": "Wintersounds und Radio. Derselbe Schalter wie die Stummtaste am Radio.",
   "dialog_catalogue_submit_title": "Im Katalog einreichen",

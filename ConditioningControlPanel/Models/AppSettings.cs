@@ -5971,6 +5971,10 @@ namespace ConditioningControlPanel.Models
         /// <summary>The player's "Snowfall" switch (falling snow only; settled snow follows WinterLook).</summary>
         public bool WinterSnowfall { get => _winterSnowfall; set { _winterSnowfall = value; OnPropertyChanged(); } }
 
+        private bool _winterHeavySnow;
+        /// <summary>The player's "Heavy snow" switch: about twice the falling flakes (snow v2, measured under 8 ms a frame at 1440p).</summary>
+        public bool WinterHeavySnow { get => _winterHeavySnow; set { _winterHeavySnow = value; OnPropertyChanged(); } }
+
         private bool _winterSoundsMuted;
         /// <summary>THE mute for the radio and every winter sound. Read through Services/Season/WinterAudio.</summary>
         public bool WinterSoundsMuted { get => _winterSoundsMuted; set { _winterSoundsMuted = value; OnPropertyChanged(); } }

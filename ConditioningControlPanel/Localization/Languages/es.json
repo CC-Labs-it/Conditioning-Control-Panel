@@ -4465,6 +4465,8 @@
   "tooltip_winter_look": "Nieve en los botones, escarcha en las esquinas, luces arriba. Termina solo después del 6 de enero.",
   "setting_winter_snowfall": "Nevada",
   "tooltip_winter_snowfall": "Nieve que cae. Se queda quieta mientras corre una sesión o con Visuales suaves activado.",
+  "setting_winter_heavy": "Nevada intensa",
+  "tooltip_winter_heavy": "Casi el doble de copos. Pide un poco más a los PC antiguos.",
   "setting_winter_sounds": "Sonidos de invierno",
   "tooltip_winter_sounds": "Sonidos de invierno y la radio. El mismo interruptor que el botón de silencio de la radio.",
   "dialog_catalogue_submit_title": "Enviar al catálogo",

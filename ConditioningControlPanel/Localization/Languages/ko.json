@@ -4465,6 +4465,8 @@
   "tooltip_winter_look": "버튼 위의 눈, 모서리의 성에, 위쪽의 전구. 1월 6일이 지나면 저절로 끝나요.",
   "setting_winter_snowfall": "눈 내림",
   "tooltip_winter_snowfall": "내리는 눈. 세션 중이거나 부드러운 화면이 켜져 있으면 멈춰요.",
+  "setting_winter_heavy": "폭설",
+  "tooltip_winter_heavy": "눈송이가 두 배쯤. 오래된 PC에서는 조금 더 무거워요.",
   "setting_winter_sounds": "겨울 사운드",
   "tooltip_winter_sounds": "겨울 사운드와 라디오. 라디오의 음소거 버튼과 같은 스위치예요.",
   "dialog_catalogue_submit_title": "카탈로그에 제출",

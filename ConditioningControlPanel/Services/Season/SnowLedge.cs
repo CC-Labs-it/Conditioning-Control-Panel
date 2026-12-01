@@ -1,17 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
-using System.Windows.Media;
 using SkiaSharp;
 
 namespace ConditioningControlPanel.Services.Season
 {
     /// <summary>
-    /// Settled snow on one top edge (winter brief lane 1, handoff-1201/WINTER-BRIEF.md): a 1D height map in cells of
-    /// <see cref="Cell"/> DIP that flakes deposit into, that slumps toward its neighbours, and that a hover or a click
-    /// knocks off as falling chunks. Ported from the owner-approved mockup (xmas/index.src.html, mkLedge / knock /
-    /// deposit / relax): uneven drifts at start, drips under the lip, the odd glint. Units are layer DIP; the mockup
-    /// worked in screenshot pixels at 125 %, so its lengths come in here times <see cref="P"/>.
+    /// Settled snow on one top edge (winter brief lane 1, handoff-1201/WINTER-BRIEF.md): a 1D height map that flakes
+    /// melt into, that slumps toward its neighbours, and that a hover or a click knocks off.
+    /// <para>
+    /// Snow v2 (owner 2026-12-01, "the snow was flickering"): the profile keeps its cell count while the element is
+    /// within a quarter of the width it was made at, and the cells are spread over whatever width the element has now.
+    /// The first cut resampled the profile AND re-rolled the drips with a fresh random every time a hover animation
+    /// scaled a tile by a pixel, so a growing button jittered its snow every frame. Drips and glints now come from the
+    /// ledge's own seed, and the cap is rendered into a small cached picture only when its heights change.
+    /// </para>
+    /// Units are layer DIP.
     /// </summary>
     internal sealed class SnowLedge
     {
@@ -25,77 +29,87 @@ namespace ConditioningControlPanel.Services.Season
         public float MaxH;
         public Drip[] Drips = Array.Empty<Drip>();
         public Glint[] Glints = Array.Empty<Glint>();
+        private readonly int _seed;
+        private float _madeWidth;
 
         /// <summary>Visible part of the edge in layer coords (scroll viewers and clipping parents).</summary>
         public Rect Clip = Rect.Empty;
+        /// <summary>The last walk of the window found this edge (it is still in the tree and visible).</summary>
+        public bool Found;
+        /// <summary>Found, on screen inside its clip, this frame.</summary>
         public bool Shown;
         public bool Occluded;
         public double LastSeen;
-        public FrameworkElement? Element;
+        public object? Key;
+        /// <summary>Per-edge fade (0..1): an edge that leaves or comes back fades instead of popping.</summary>
+        public float Alpha;
 
-        // cached fill shader, rebuilt when the edge moves vertically
-        public SKShader? Shader;
-        public float ShaderY = float.NaN;
+        /// <summary>Bumped whenever <see cref="H"/> changes enough to show; the cap picture re-renders from it.</summary>
+        public int Version;
+        public bool Urgent;
+        // knock wobble: the cap left behind squashes and settles
+        public double WobbleAt = -10;
+        public float WobbleAmp;
+
+        // cached cap picture (SnowScene draws it)
+        public SKImage? Cap;
+        public int CapVersion = -1;
+        public float CapPpd, CapWidth, CapTop, CapLeft, CapH;
+        public double CapAt;
 
         public struct Drip { public float Frac, L, W; }
-        public struct Glint { public int I; public float Ph, Sp; }
+        public struct Glint { public float Frac, Ph, Sp; }
 
         public float Width => X1 - X0;
+        public float CellW => N > 1 ? Width / (N - 1) : Width;
 
-        public static float MaxHeightFor(float width) => Math.Min(20f, 5f + width * 0.024f);
+        /// <summary>Cap height ceiling: 6 to 24 px as the brief asks, wider edges carry deeper snow.</summary>
+        public static float MaxHeightFor(float width) => Math.Clamp(8f + width * 0.065f, 8f, 32f);
 
-        public static SnowLedge Create(float x0, float x1, float y, float rh, Random r)
+        public static SnowLedge Create(float x0, float x1, float y, float rh, int seed)
         {
-            var l = new SnowLedge { X0 = x0, X1 = x1, Y = y, Rh = rh };
-            l.N = CellsFor(x1 - x0);
-            l.H = new float[l.N];
-            l.MaxH = MaxHeightFor(x1 - x0);
-            float fill = r.NextDouble() < 0.2 ? Rnd(r, 0.08f, 0.25f) : Rnd(r, 0.45f, 1f);
-            int bumpCount = 2 + r.Next(4);
-            var bc = new float[bumpCount]; var bw = new float[bumpCount]; var ba = new float[bumpCount];
-            for (int b = 0; b < bumpCount; b++)
-            {
-                bc[b] = (float)(r.NextDouble() * l.N);
-                bw[b] = Rnd(r, 4f, Math.Max(6f, l.N * 0.28f));
-                ba[b] = Rnd(r, 0.25f, 0.85f);
-            }
-            for (int i = 0; i < l.N; i++)
-            {
-                float v = 0.18f;
-                for (int b = 0; b < bumpCount; b++) { float q = (i - bc[b]) / bw[b]; v += ba[b] * MathF.Exp(-(q * q)); }
-                v += 0.07f * MathF.Sin(i * 0.9f + x0) + 0.05f * MathF.Sin(i * 2.3f + y);
-                l.H[i] = Math.Clamp(v * fill, 0f, 1f) * l.MaxH;
-            }
-            l.BuildDecor(r);
+            var l = new SnowLedge(seed) { X0 = x0, X1 = x1, Y = y, Rh = rh };
+            l.Shape(new Random(seed), fresh: true);
             return l;
         }
 
-        private void BuildDecor(Random r)
+        private SnowLedge(int seed) { _seed = seed; }
+
+        private void Shape(Random r, bool fresh)
         {
             float w = Width;
-            var drips = new List<Drip>();
-            int k = Math.Max(1, (int)(w / (55f * P)));
-            for (int j = 0; j < k; j++)
-                if (r.NextDouble() < 0.7 && w > 24)
-                    drips.Add(new Drip { Frac = (float)((10 * P + r.NextDouble() * (w - 20 * P)) / w), L = Rnd(r, 1.5f, 7f) * P, W = Rnd(r, 1.6f, 4f) * P });
-            drips.Sort((a, b) => b.Frac.CompareTo(a.Frac));
-            Drips = drips.ToArray();
-            int g = Math.Max(1, (int)(w / (90f * P)));
-            Glints = new Glint[g];
-            for (int j = 0; j < g; j++) Glints[j] = new Glint { I = r.Next(N), Ph = (float)(r.NextDouble() * 6.28), Sp = Rnd(r, 0.6f, 1.6f) };
-        }
-
-        private static int CellsFor(float width) => Math.Max(3, (int)Math.Ceiling(width / Cell) + 1);
-
-        /// <summary>The element moved or resized: follow it, resampling the profile when the cell count changes.</summary>
-        public void Place(float x0, float x1, float y, float rh, Random r)
-        {
-            bool widthChanged = Math.Abs((x1 - x0) - Width) > 0.5f;
-            X0 = x0; X1 = x1; Y = y; Rh = rh;
-            if (!widthChanged) return;
-            int n = CellsFor(x1 - x0);
-            MaxH = MaxHeightFor(x1 - x0);
-            if (n != N)
+            _madeWidth = w;
+            int n = CellsFor(w);
+            MaxH = MaxHeightFor(w);
+            if (fresh || H.Length == 0)
+            {
+                N = n;
+                H = new float[n];
+                // start well covered: a body of snow with a few rounded mounds, and now and then a drift to one end
+                float fill = r.NextDouble() < 0.15 ? Rnd(r, 0.45f, 0.6f) : Rnd(r, 0.72f, 1f);
+                int bumpCount = 2 + r.Next(3);
+                var bc = new float[bumpCount]; var bw = new float[bumpCount]; var ba = new float[bumpCount];
+                for (int b = 0; b < bumpCount; b++)
+                {
+                    bc[b] = (float)(r.NextDouble() * n);
+                    bw[b] = Math.Max(5f, n * Rnd(r, 0.1f, 0.26f));
+                    ba[b] = Rnd(r, 0.3f, 0.7f);
+                }
+                int drift = r.NextDouble() < 0.45 ? (r.NextDouble() < 0.5 ? -1 : 1) : 0;
+                var v = new float[n];
+                float top = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float x = n > 1 ? i / (n - 1f) : 0.5f;
+                    float s = 0.5f;
+                    for (int b = 0; b < bumpCount; b++) { float q = (i - bc[b]) / bw[b]; s += ba[b] * MathF.Exp(-(q * q)); }
+                    if (drift != 0) { float e = drift > 0 ? x : 1 - x; s += 0.45f * e * e; }
+                    s += 0.03f * MathF.Sin(i * 0.9f + _seed);
+                    v[i] = s; top = Math.Max(top, s);
+                }
+                for (int i = 0; i < n; i++) H[i] = v[i] / top * fill * MaxH;
+            }
+            else if (n != N)
             {
                 var old = H; int on = N;
                 var h = new float[n];
@@ -103,54 +117,96 @@ namespace ConditioningControlPanel.Services.Season
                 {
                     float src = on <= 1 ? 0 : i * (on - 1f) / Math.Max(1, n - 1);
                     int a = Math.Min(on - 1, (int)src); int b = Math.Min(on - 1, a + 1); float t = src - a;
-                    h[i] = Math.Min(MaxH, on == 0 ? 0 : old[a] * (1 - t) + old[b] * t);
+                    h[i] = Math.Min(MaxH, old[a] * (1 - t) + old[b] * t);
                 }
                 H = h; N = n;
-                BuildDecor(r);
             }
+            // decor from the ledge's own seed: the same drips every time this edge is shaped
+            var dr = new Random(_seed * 31 + 7);
+            var drips = new List<Drip>();
+            int k = Math.Max(1, (int)(w / 40f));
+            for (int j = 0; j < k; j++)
+                if (dr.NextDouble() < 0.75 && w > 24)
+                    drips.Add(new Drip { Frac = (float)((6 + dr.NextDouble() * (w - 12)) / w), L = Rnd(dr, 1.2f, 5.5f), W = Rnd(dr, 1.5f, 3.6f) });
+            drips.Sort((a, b) => b.Frac.CompareTo(a.Frac));
+            Drips = drips.ToArray();
+            int g = Math.Max(1, (int)(w / 64f));
+            Glints = new Glint[g];
+            for (int j = 0; j < g; j++) Glints[j] = new Glint { Frac = (float)dr.NextDouble(), Ph = (float)(dr.NextDouble() * 6.28), Sp = Rnd(dr, 0.5f, 1.4f) };
+            Version++;
+            Urgent = true;
         }
 
-        /// <summary>Knock a share of the snow off. Returns the height removed (sum over cells, DIP).</summary>
-        public float Knock(float frac, List<SnowChunk> chunks, bool calm, Random r, int chunkCap)
+        private static int CellsFor(float width) => Math.Max(3, (int)Math.Ceiling(width / Cell) + 1);
+
+        /// <summary>
+        /// The element moved or resized: follow it. Inside a quarter of the width it was shaped at the profile only
+        /// stretches (a hover scale never touches it); past that it is resampled once, decor from the same seed.
+        /// </summary>
+        public void Place(float x0, float x1, float y, float rh)
+        {
+            X0 = x0; X1 = x1; Y = y; Rh = rh;
+            float w = x1 - x0;
+            if (_madeWidth > 0 && Math.Abs(w - _madeWidth) <= _madeWidth * 0.25f) return;
+            Shape(new Random(_seed), fresh: false);
+        }
+
+        /// <summary>Cell under a layer x, or -1 when off the edge.</summary>
+        public int CellAt(float x)
+        {
+            if (x < X0 || x > X1 || N < 2) return -1;
+            return Math.Clamp((int)MathF.Round((x - X0) / CellW), 0, N - 1);
+        }
+
+        /// <summary>Surface of the cap at a layer x (the edge's top when off the edge).</summary>
+        public float SurfaceY(float x)
+        {
+            int c = CellAt(x);
+            return c < 0 ? Y : Y - H[c];
+        }
+
+        /// <summary>Knock a share of the snow off; <paramref name="takes"/> gets the height removed per cell.</summary>
+        public float Knock(float frac, float[] takes)
         {
             float total = 0;
             for (int i = 0; i < N; i++)
             {
-                float take = H[i] * frac; total += take;
-                if (!calm && i % 2 == 0 && take > 0.7f * P && chunks.Count < chunkCap)
-                    chunks.Add(new SnowChunk
-                    {
-                        X = X0 + i * Cell, Y = Y - H[i] * 0.6f,
-                        Vx = (float)(r.NextDouble() - 0.5) * 1.6f * P, Vy = -(float)r.NextDouble() * 1.8f * P,
-                        R = Math.Min(4.5f, 0.8f + take / P * 0.3f) * P, A = 1, Color = 0xFFFFFFFF,
-                    });
+                float take = H[i] * frac;
+                if (i < takes.Length) takes[i] = take;
+                total += take;
                 H[i] -= take;
             }
+            Version++; Urgent = true;
             return total;
         }
 
         private static readonly float[] DepositW = { 0.12f, 0.22f, 0.32f, 0.22f, 0.12f };
+        private float _pending;
 
         public void Deposit(int c, float amt)
         {
             for (int j = -2; j <= 2; j++)
             {
                 int i = c + j;
-                if (i >= 0 && i < N) H[i] = Math.Min(MaxH, H[i] + amt * DepositW[j + 2]);
+                if (i >= 0 && i < N) { float room = 1f - H[i] / MaxH; if (room > 0) H[i] += amt * DepositW[j + 2] * room * (1.4f - room * 0.4f); }
             }
+            _pending += amt;
+            if (_pending > 0.4f) { _pending = 0; Version++; }
         }
 
         /// <summary>Slump: a step steeper than the angle of repose spills a quarter of the excess sideways.</summary>
         public void Relax()
         {
-            const float repose = 1.1f * P;
+            const float repose = 1.5f * P;   // steep enough to keep rounded mounds
             var h = H;
+            float moved = 0;
             for (int i = 0; i < N - 1; i++)
             {
                 float d = h[i] - h[i + 1];
-                if (d > repose) { float m = (d - repose) * 0.25f; h[i] -= m; h[i + 1] += m; }
-                else if (d < -repose) { float m = (-d - repose) * 0.25f; h[i] += m; h[i + 1] -= m; }
+                if (d > repose) { float m = (d - repose) * 0.25f; h[i] -= m; h[i + 1] += m; moved += m; }
+                else if (d < -repose) { float m = (-d - repose) * 0.25f; h[i] += m; h[i + 1] -= m; moved += m; }
             }
+            if (moved > 0.3f) Version++;
         }
 
         public float Mean()
@@ -160,15 +216,8 @@ namespace ConditioningControlPanel.Services.Season
             return s / N;
         }
 
-        public void DisposeShader() { Shader?.Dispose(); Shader = null; ShaderY = float.NaN; }
+        public void DisposeCap() { Cap?.Dispose(); Cap = null; CapVersion = -1; }
 
         internal static float Rnd(Random r, float a, float b) => a + (float)r.NextDouble() * (b - a);
-    }
-
-    /// <summary>A knocked-off lump of snow or a glitter bit: falls with gravity, drifts with the wind, fades.</summary>
-    internal sealed class SnowChunk
-    {
-        public float X, Y, Vx, Vy, R, A;
-        public uint Color;
     }
 }

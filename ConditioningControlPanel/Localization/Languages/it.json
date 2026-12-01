@@ -898,6 +898,8 @@
   "tooltip_winter_look": "Neve sui pulsanti, brina negli angoli, luci in alto. Finisce da solo dopo il 6 gennaio.",
   "setting_winter_snowfall": "Nevicata",
   "tooltip_winter_snowfall": "Neve che cade. Resta ferma mentre gira una sessione o con Effetti visivi delicati attivi.",
+  "setting_winter_heavy": "Nevicata fitta",
+  "tooltip_winter_heavy": "Circa il doppio dei fiocchi. Pesa un po' di più sui PC datati.",
   "setting_winter_sounds": "Suoni invernali",
   "tooltip_winter_sounds": "Suoni invernali e radio. Lo stesso interruttore del tasto muto della radio.",
   "deeper_section_library": "LIBRERIA",

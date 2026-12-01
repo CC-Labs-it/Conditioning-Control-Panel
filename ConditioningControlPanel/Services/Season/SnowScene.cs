@@ -1,0 +1,648 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using SkiaSharp;
+
+namespace ConditioningControlPanel.Services.Season
+{
+    /// <summary>
+    /// Everything snow in one window, with no WPF in it (snow v2, owner 2026-12-01: "dense particles ... feel real
+    /// almost ... add juice and feel and fix the flickering"): the settled caps, the falling flakes, and the knock juice
+    /// (a powder puff that drifts with the wind, chunks with gravity that bounce on the next ledge below and settle into
+    /// it, fine dust that lingers, and a little settle wobble of what stays on the edge). <see cref="WinterLayer"/>
+    /// feeds it the edges it finds and paints it between the frost and the lights; the offscreen frame test drives it
+    /// over a fixed fake layout.
+    /// <para>
+    /// Edge bookkeeping lives here so it can be tested: an edge is shown while the LAST WALK found it, never by a timer
+    /// against the walk. The first cut hid every cap whose last sighting was more than 1.0 s old while the window was
+    /// walked every 1.2 s, so all settled snow blinked out for 0.2 s of every 1.2 s: the owner's flicker.
+    /// </para>
+    /// </summary>
+    internal sealed class SnowScene
+    {
+        public readonly List<SnowLedge> Ledges = new();
+        private readonly Dictionary<object, SnowLedge> _byKey = new();
+        public readonly SnowFall Fall;
+        private readonly Random _r;
+        private int _nextSeed = 17;
+
+        /// <summary>Snowfall fade, 0..1: falling snow fades in and out as a whole; flapping gates never restart it.</summary>
+        public float FallA;
+        private bool _seeded;
+
+        // ---- knock juice ----
+        private struct Chunk { public float X, Y, Vx, Vy, Size, Rot, Spin, A, Age; public byte Sprite, Bounces; public SnowLedge? From; }
+        private struct Puff { public float X, Y, Vx, Vy, Size, Grow, A0, Age, Life; }
+        private struct Mote { public float X, Y, Vx, Vy, Size, A0, Age, Life; }
+        private struct Melt { public SnowLedge L; public float Frac, Size, Rot, Age, Life, A0; public byte Sprite; }
+        private Chunk[] _chunks = new Chunk[256]; private int _nChunks;
+        private Puff[] _puffs = new Puff[128]; private int _nPuffs;
+        private Mote[] _motes = new Mote[512]; private int _nMotes;
+        private Melt[] _melts = new Melt[256]; private int _nMelts;
+        private float[] _takes = new float[64];
+
+        private readonly SpriteBatch _batch = new();
+        private List<SnowLedge>[] _buckets = Array.Empty<List<SnowLedge>>();
+        private const float BucketW = 64;
+        private double _now;
+
+        public SnowScene(Random r, double now)
+        {
+            _r = r;
+            Fall = new SnowFall(r, now);
+        }
+
+        public bool Busy => FallA > 0 || Fall.Count > 0 || _nChunks > 0 || _nPuffs > 0 || _nMotes > 0 || _nMelts > 0 || AnyWobble;
+        private bool AnyWobble { get { foreach (var l in Ledges) if (_now - l.WobbleAt < 1.2 || (l.Alpha > 0 && l.Alpha < 1)) return true; return false; } }
+        public bool Airborne => _nChunks > 0 || _nPuffs > 0 || _nMotes > 0;
+        public int Particles => Fall.Count + _nChunks + _nPuffs + _nMotes + _nMelts;
+
+        // ---------------- edges ----------------
+
+        /// <summary>A walk of the window started: every edge is unfound until <see cref="Saw"/> says otherwise.</summary>
+        public void BeginWalk() { foreach (var l in Ledges) l.Found = false; }
+
+        /// <summary>The walk found an edge (layer DIP). Creates its snow the first time.</summary>
+        public SnowLedge Saw(object key, Rect b, Rect clip, bool occluded, double now)
+        {
+            if (!_byKey.TryGetValue(key, out var l))
+            {
+                l = SnowLedge.Create((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height, _nextSeed++ * 7919 + (int)(b.Left * 3 + b.Top));
+                l.Key = key;
+                _byKey[key] = l;
+                Ledges.Add(l);
+            }
+            l.Found = true;
+            l.LastSeen = now;
+            l.Clip = clip;
+            l.Occluded = occluded;
+            return l;
+        }
+
+        /// <summary>The walk ended: forget edges unseen for half a minute (their snow is gone with them).</summary>
+        public void EndWalk(double now)
+        {
+            for (int i = Ledges.Count - 1; i >= 0; i--)
+            {
+                var l = Ledges[i];
+                if (now - l.LastSeen > 30)
+                {
+                    if (l.Key != null) _byKey.Remove(l.Key);
+                    l.DisposeCap();
+                    Ledges.RemoveAt(i);
+                }
+            }
+        }
+
+        /// <summary>Follow an edge this frame. Empty bounds = not on screen now.</summary>
+        public void Move(SnowLedge l, Rect b)
+        {
+            if (!l.Found || b.IsEmpty) { l.Shown = false; return; }
+            l.Shown = b.Top >= l.Clip.Top - 2 && b.Top <= l.Clip.Bottom;
+            l.Place((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height);
+        }
+
+        public SnowLedge? LedgeAt(float x, float y)
+        {
+            SnowLedge? best = null; float area = float.MaxValue;
+            foreach (var l in Ledges)
+            {
+                if (!l.Shown || l.Occluded || l.Alpha < 0.5f) continue;
+                if (x >= l.X0 && x <= l.X1 && y >= l.Y - 24 && y <= l.Y + l.Rh)
+                {
+                    float a = l.Width * l.Rh;
+                    if (a < area) { area = a; best = l; }
+                }
+            }
+            return best;
+        }
+
+        private bool Live(SnowLedge l) => l.Shown && !l.Occluded && l.Alpha > 0.5f;
+
+        private void Bucket(float w)
+        {
+            int n = Math.Max(1, (int)Math.Ceiling((w + 2 * BucketW) / BucketW));
+            if (_buckets.Length != n)
+            {
+                _buckets = new List<SnowLedge>[n];
+                for (int i = 0; i < n; i++) _buckets[i] = new List<SnowLedge>();
+            }
+            foreach (var b in _buckets) b.Clear();
+            foreach (var l in Ledges)
+            {
+                if (!Live(l)) continue;
+                int a = Math.Clamp((int)((Math.Max(l.X0, (float)l.Clip.Left) + BucketW) / BucketW), 0, n - 1);
+                int z = Math.Clamp((int)((Math.Min(l.X1, (float)l.Clip.Right) + BucketW) / BucketW), 0, n - 1);
+                for (int i = a; i <= z; i++) _buckets[i].Add(l);
+            }
+        }
+
+        private List<SnowLedge>? Column(float x)
+        {
+            int i = (int)((x + BucketW) / BucketW);
+            return i < 0 || i >= _buckets.Length ? null : _buckets[i];
+        }
+
+        /// <summary>The first live cap surface crossed going down from <paramref name="py"/> to <paramref name="y"/> at x.</summary>
+        private SnowLedge? Crossed(float x, float py, float y, SnowLedge? skip, out float surface)
+        {
+            surface = 0;
+            var col = Column(x);
+            if (col == null) return null;
+            SnowLedge? hit = null; float best = float.MaxValue;
+            foreach (var l in col)
+            {
+                if (l == skip || x <= l.X0 + 0.5f || x >= l.X1 - 0.5f || x < l.Clip.Left || x > l.Clip.Right) continue;
+                float s = l.SurfaceY(x);
+                if (py < s && y >= s && py > l.Y - 70 && s < best) { best = s; hit = l; }
+            }
+            surface = best;
+            return hit;
+        }
+
+        // ---------------- step ----------------
+
+        public void Step(double now, float dt, float w, float h, bool falling, bool calm, float capsA,
+                         bool mouseInside, float mx, float my)
+        {
+            _now = now;
+            // per-edge fades (0.25 s): an edge leaving, being covered or coming back never pops
+            foreach (var l in Ledges)
+            {
+                float t = l.Shown && !l.Occluded ? 1 : 0;
+                float d = dt / 0.25f;
+                l.Alpha = t > l.Alpha ? Math.Min(t, l.Alpha + d) : Math.Max(t, l.Alpha - d);
+                if (capsA > 0 && l.Shown) l.Relax();
+            }
+            Bucket(w);
+
+            // the snowfall fades as a whole: in over 1.6 s, out over 1.4 s, then the air is emptied
+            float target = falling ? 1 : 0;
+            FallA = target > FallA ? Math.Min(1, FallA + dt / 1.6f) : Math.Max(0, FallA - dt / 1.4f);
+            if (FallA <= 0 && !falling) { Fall.Clear(); _seeded = false; }
+            if (falling || Fall.Count > 0)
+            {
+                bool start = !_seeded; _seeded = true;
+                Fall.Step(now, dt, w, h, falling, start, mouseInside, mx, my, capsA > 0.5f ? Land : null);
+            }
+
+            StepJuice(now, dt, w, h);
+        }
+
+        private bool Land(float x, float py, float y, int i)
+        {
+            var l = Crossed(x, py, y, null, out float s);
+            if (l == null) return false;
+            ref var f = ref Fall.Flakes[i];
+            int c = l.CellAt(x);
+            if (c < 0) return false;
+            l.Deposit(c, f.Size * 1.1f);
+            if (_nMelts < _melts.Length)
+                _melts[_nMelts++] = new Melt
+                {
+                    L = l, Frac = (x - l.X0) / Math.Max(1, l.Width), Size = f.Size, Rot = f.Rot, Sprite = f.Sprite,
+                    Age = 0, Life = 0.6f + (float)_r.NextDouble() * 0.5f, A0 = f.A,
+                };
+            return true;
+        }
+
+        private void StepJuice(double now, float dt, float w, float h)
+        {
+            var wind = Fall.Wind;
+            for (int i = _nChunks - 1; i >= 0; i--)
+            {
+                ref var c = ref _chunks[i];
+                c.Age += dt;
+                wind.At(c.X, c.Y, now, out float wx, out _);
+                c.Vy += 980f * dt;
+                c.Vx += (wx * 0.3f - c.Vx) * Math.Min(1, dt * 0.9f);
+                float py = c.Y;
+                c.X += c.Vx * dt; c.Y += c.Vy * dt; c.Rot += c.Spin * dt;
+                bool gone = c.Y > h + 20 || c.Age > 6;
+                if (!gone && c.Vy > 0)
+                {
+                    // a chunk falls in front of its own edge (never lands back on it), and can hit the next one below
+                    var l = Crossed(c.X, py, c.Y, c.From, out float s);
+                    if (l != null)
+                    {
+                        if (c.Bounces == 0 && c.Vy > 140)
+                        {
+                            // a little bounce on the ledge below, and the lump breaks
+                            c.Y = s - 0.5f; c.Vy = -c.Vy * 0.26f; c.Vx *= 0.55f; c.Spin *= -0.6f; c.Bounces = 1;
+                            AddMotes(c.X, s, 3, 1.2f);
+                            if (c.Size > 5f && _nChunks < _chunks.Length)
+                            {
+                                float half = c.Size * 0.55f; c.Size *= 0.78f;
+                                _chunks[_nChunks++] = new Chunk
+                                {
+                                    X = c.X + 2, Y = c.Y, Vx = -c.Vx + R(-30, 30), Vy = c.Vy * 0.8f, Size = half, Rot = c.Rot + 1,
+                                    Spin = R(-6, 6), A = c.A, Sprite = c.Sprite, Bounces = 1,
+                                };
+                            }
+                        }
+                        else
+                        {
+                            // it settles into the snow on that ledge
+                            int cell = l.CellAt(c.X);
+                            if (cell >= 0) { l.Deposit(cell, c.Size * 0.9f); l.Urgent = true; }
+                            AddPuff(c.X, s - 1, c.Size * 1.3f, 0.16f);
+                            gone = true;
+                        }
+                    }
+                }
+                if (gone) _chunks[i] = _chunks[--_nChunks];
+            }
+
+            for (int i = _nPuffs - 1; i >= 0; i--)
+            {
+                ref var p = ref _puffs[i];
+                p.Age += dt;
+                wind.At(p.X, p.Y, now, out float wx, out float wy);
+                float k = Math.Min(1, dt * 1.6f);
+                p.Vx += (wx * 0.8f - p.Vx) * k;
+                p.Vy += (wy * 0.6f + 5f - p.Vy) * k;
+                p.X += p.Vx * dt; p.Y += p.Vy * dt;
+                p.Size += p.Grow * dt; p.Grow *= MathF.Exp(-dt * 1.4f);
+                if (p.Age >= p.Life) _puffs[i] = _puffs[--_nPuffs];
+            }
+
+            for (int i = _nMotes - 1; i >= 0; i--)
+            {
+                ref var m = ref _motes[i];
+                m.Age += dt;
+                wind.At(m.X, m.Y, now, out float wx, out float wy);
+                float k = Math.Min(1, dt * 2.2f);
+                m.Vx += (wx - m.Vx) * k;
+                m.Vy += (wy + 11f - m.Vy) * Math.Min(1, dt * 0.9f);
+                m.X += m.Vx * dt; m.Y += m.Vy * dt;
+                if (m.Age >= m.Life || m.Y > h + 10) _motes[i] = _motes[--_nMotes];
+            }
+
+            for (int i = _nMelts - 1; i >= 0; i--)
+            {
+                ref var m = ref _melts[i];
+                m.Age += dt;
+                if (m.Age >= m.Life || !m.L.Shown) _melts[i] = _melts[--_nMelts];
+            }
+        }
+
+        private float R(float a, float b) => a + (float)_r.NextDouble() * (b - a);
+
+        private void AddPuff(float x, float y, float size, float a0)
+        {
+            if (_nPuffs >= _puffs.Length) return;
+            _puffs[_nPuffs++] = new Puff
+            {
+                X = x, Y = y, Vx = R(-22, 22), Vy = R(-26, -6), Size = size, Grow = R(18, 40),
+                A0 = a0, Age = 0, Life = R(1.3f, 2.4f),
+            };
+        }
+
+        private void AddMotes(float x, float y, int n, float spread)
+        {
+            for (int k = 0; k < n && _nMotes < _motes.Length; k++)
+                _motes[_nMotes++] = new Mote
+                {
+                    X = x + R(-6, 6) * spread, Y = y + R(-3, 2), Vx = R(-30, 30), Vy = R(-40, -8),
+                    Size = R(1.1f, 2.4f), A0 = R(0.45f, 0.85f), Age = 0, Life = R(2.4f, 4.6f),
+                };
+        }
+
+        /// <summary>
+        /// Knock a share of an edge's snow off. Out of the stand-down it bursts (puff, chunks, dust, wobble); stood
+        /// down (session running, Gentle visuals) it only lets a soft puff fade out. Returns the snow removed (DIP).
+        /// </summary>
+        public float Knock(SnowLedge l, float frac, bool calm, double now)
+        {
+            if (_takes.Length < l.N) _takes = new float[l.N + 16];
+            float total = l.Knock(frac, _takes);
+            if (total < 0.5f) return total;
+            float cw = l.CellW;
+            int puffs = Math.Clamp((int)(total / 16f), 3, 14);
+            for (int k = 0; k < puffs; k++)
+            {
+                // puffs start where the most snow came off
+                int c = PickByTake(l.N);
+                AddPuff(l.X0 + c * cw + R(-4, 4), l.Y - l.H[c] - _takes[c] * 0.5f, R(14, 28) + _takes[c], calm ? 0.2f : R(0.32f, 0.5f));
+            }
+            if (!calm)
+            {
+                int chunks = Math.Clamp((int)(total / 9f), 3, 22);
+                for (int k = 0; k < chunks && _nChunks < _chunks.Length; k++)
+                {
+                    int i = PickByTake(l.N);
+                    float take = _takes[i];
+                    _chunks[_nChunks++] = new Chunk
+                    {
+                        X = l.X0 + i * cw + R(-cw, cw), Y = l.Y - l.H[i] - take * R(0.2f, 0.8f), Vx = R(-55, 55), Vy = R(-120, -10),
+                        Size = Math.Clamp(R(2.5f, 6.5f) + take * 0.45f, 2.5f, 11f), Rot = R(0, 6.28f), Spin = R(-7, 7), A = 1,
+                        Sprite = (byte)(SnowSprites.Chunk0 + _r.Next(2)), From = l,
+                    };
+                }
+                int motes = Math.Clamp((int)(total / 4f), 6, 70);
+                for (int k = 0; k < motes && _nMotes < _motes.Length; k++)
+                {
+                    int c = PickByTake(l.N);
+                    AddMotes(l.X0 + c * cw, l.Y - l.H[c] - 1, 1, 0.6f);
+                }
+                l.WobbleAt = now;
+                l.WobbleAmp = Math.Clamp(0.1f + 0.14f * frac, 0, 0.26f);
+            }
+            return total;
+        }
+
+        private int PickByTake(int n)
+        {
+            for (int tries = 0; tries < 6; tries++)
+            {
+                int c = _r.Next(n);
+                if (_takes[c] > 0.6f || tries == 5) return c;
+            }
+            return 0;
+        }
+
+        public void Clear()
+        {
+            Fall.Clear(); FallA = 0; _seeded = false;
+            _nChunks = _nPuffs = _nMotes = _nMelts = 0;
+        }
+
+        public void DisposeCaps() { foreach (var l in Ledges) l.DisposeCap(); }
+
+        /// <summary>The layer parked: forget every edge (list and key map together) and free their pictures.</summary>
+        public void ForgetEdges() { DisposeCaps(); Ledges.Clear(); _byKey.Clear(); }
+
+        // ---------------- paint ----------------
+
+        private static readonly SKColor DustTint = new(214, 228, 255);
+        private static readonly SKColor PlaneTint = new(250, 252, 255);
+        private readonly SKPaint _capPaint = new() { FilterQuality = SKFilterQuality.Low, IsAntialias = false };
+        private readonly SKPaint _fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
+        private readonly SKPaint _line = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
+        private readonly SKPath _path = new();
+        private readonly SKPath _top = new();
+
+        private static byte A(float a) => (byte)(Math.Clamp(a, 0, 1) * 255);
+
+        /// <summary>Far dust, behind the caps and the lights.</summary>
+        public void PaintBack(SKCanvas cv)
+        {
+            if (Fall.Count == 0 || FallA <= 0) return;
+            _batch.Begin(cv);
+            var fl = Fall.Flakes;
+            for (int i = 0; i < Fall.Count; i++)
+            {
+                ref var f = ref fl[i];
+                if (f.Band != 0) continue;
+                _batch.Add(f.Sprite, f.X, f.Y, f.Size, 0, DustTint.WithAlpha(A(f.A * FallA)));
+            }
+            _batch.Flush();
+        }
+
+        /// <summary>The settled caps (cached pictures, re-rendered only when their snow changed) and their glints.</summary>
+        public void PaintCaps(SKCanvas cv, float capsA, bool calm, double now)
+        {
+            if (capsA <= 0) return;
+            float ppd = Math.Max(0.05f, cv.TotalMatrix.ScaleX);
+            int budget = 2;
+            foreach (var l in Ledges)
+            {
+                if (l.Alpha <= 0) continue;
+                bool stale = l.CapVersion >= 0 && Math.Abs(l.CapPpd - ppd) > 0.001f || Math.Abs(l.Width - l.CapWidth) > Math.Max(3f, l.CapWidth * 0.06f);
+                bool changed = l.CapVersion != l.Version;
+                if (stale || (changed && (l.Urgent || (budget > 0 && now - l.CapAt > 0.2))))
+                {
+                    if (!stale && !l.Urgent) budget--;
+                    RenderCap(l, ppd, now);
+                }
+                DrawCap(cv, l, capsA * l.Alpha, now);
+            }
+            if (calm) return;
+            // glints: a cap surface catching the light now and then (slow, never a blink)
+            _batch.Begin(cv);
+            foreach (var l in Ledges)
+            {
+                if (l.Alpha <= 0 || l.Mean() < 2f) continue;
+                foreach (var g in l.Glints)
+                {
+                    float sn = MathF.Sin((float)now * g.Sp + g.Ph);
+                    if (sn <= 0.9f) continue;
+                    float x = l.X0 + g.Frac * l.Width;
+                    int c = l.CellAt(x);
+                    if (c < 0 || l.H[c] < 1.5f) continue;
+                    float k = (sn - 0.9f) / 0.1f;
+                    _batch.Add(SnowSprites.Sparkle, x, l.Y - l.H[c] * 0.92f - 0.5f, 3 + k * 6, 0.4f, SKColors.White.WithAlpha(A(capsA * l.Alpha * k)));
+                }
+            }
+            _batch.Flush();
+        }
+
+        private void DrawCap(SKCanvas cv, SnowLedge l, float a, double now)
+        {
+            if (l.Cap == null) return;
+            cv.Save();
+            var clip = l.Clip;
+            float top = l.Y + l.CapTop, h = l.CapH;
+            if (!clip.IsEmpty && clip.Width < 1e5)
+                cv.ClipRect(new SKRect((float)clip.Left, top - 2, (float)clip.Right, top + h + 2));
+            double since = now - l.WobbleAt;
+            if (since >= 0 && since < 1.2)
+            {
+                // the cap that stayed squashes and settles after a knock
+                float s = 1f + l.WobbleAmp * MathF.Sin((float)since * 2 * MathF.PI * 4.2f) * MathF.Exp(-(float)since / 0.28f);
+                cv.Translate(0, l.Y); cv.Scale(1, s); cv.Translate(0, -l.Y);
+            }
+            _capPaint.Color = SKColors.White.WithAlpha(A(a));
+            float left = l.X0 + l.CapLeft, right = l.X1 - l.CapLeft;
+            cv.DrawImage(l.Cap, new SKRect(left, top, right, top + h), _capPaint);
+            cv.Restore();
+        }
+
+        /// <summary>
+        /// Render one cap into its cached picture at device scale: soft underside shadow, body with a cold
+        /// vertical gradient, packed-snow texture, a bright rim along the top, overhang curls at both ends and drips.
+        /// </summary>
+        private void RenderCap(SnowLedge l, float ppd, double now)
+        {
+            l.Urgent = false;
+            l.CapVersion = l.Version; l.CapPpd = ppd; l.CapWidth = l.Width; l.CapAt = now;
+            const float pad = 13;   // room for the overhang curls
+            float wDip = l.Width + 2 * pad;
+            float topOff = -(l.MaxH + 6), botOff = 16;
+            float hDip = botOff - topOff;
+            int pw = Math.Max(1, (int)Math.Ceiling(wDip * ppd)), ph = Math.Max(1, (int)Math.Ceiling(hDip * ppd));
+            l.CapLeft = -pad; l.CapTop = topOff; l.CapH = hDip;
+            float mean = l.Mean();
+            l.Cap?.Dispose(); l.Cap = null;
+            if (mean < 0.05f || pw > 8192) return;
+
+            var info = new SKImageInfo(pw, ph, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var surf = SKSurface.Create(info);
+            if (surf == null) return;
+            var cv = surf.Canvas;
+            cv.Clear(SKColors.Transparent);
+            cv.Scale(pw / wDip, ph / hDip);
+            cv.Translate(pad, -topOff);   // local: x 0..Width along the edge, y 0 = the edge's top
+
+            float W = l.Width, cw = l.CellW;
+            var h = l.H; int n = l.N;
+            float Hd(int i)
+            {
+                float t = Math.Min(1f, Math.Min(i / 5f, (n - 1 - i) / 5f));
+                return h[i] * (0.55f + 0.45f * MathF.Sin(t * MathF.PI / 2));
+            }
+            float h0 = Hd(0), hn = Hd(n - 1);
+            float ovL = Math.Min(10f, 2 + h[Math.Min(2, n - 1)] * 0.42f), ovR = Math.Min(10f, 2 + h[Math.Max(0, n - 3)] * 0.42f);
+
+            // outline: overhang curl at the left, the surface through cell midpoints, curl at the right, the lip back
+            _path.Rewind(); _top.Rewind();
+            // the overhang drapes over the corner and curls down past the edge's top
+            _path.MoveTo(-ovL * 0.45f, 2.5f + ovL * 0.55f);
+            _path.QuadTo(-ovL * 1.15f, -h0 * 0.35f, 0, -h0 - 0.6f);
+            _top.MoveTo(-ovL * 0.8f, -h0 * 0.3f); _top.QuadTo(-ovL * 0.5f, -h0 - 0.4f, 0, -h0 - 0.6f);
+            for (int i = 1; i < n; i++)
+            {
+                float xa = (i - 1) * cw, xb = i * cw;
+                float ya = -Hd(i - 1) - 0.6f, yb = -Hd(i) - 0.6f;
+                float mx = (xa + xb) / 2, my = (ya + yb) / 2;
+                _path.QuadTo(xa, ya, mx, my); _top.QuadTo(xa, ya, mx, my);
+            }
+            _path.LineTo(W, -hn - 0.6f); _top.LineTo(W, -hn - 0.6f);
+            _path.QuadTo(W + ovR * 1.15f, -hn * 0.35f, W + ovR * 0.45f, 2.5f + ovR * 0.55f);
+            _top.QuadTo(W + ovR * 0.5f, -hn - 0.4f, W + ovR * 0.8f, -hn * 0.3f);
+            // the lip, right to left, with the drips hanging under it
+            if (mean > 1.2f)
+                foreach (var d in l.Drips)
+                {
+                    float dx = d.Frac * W;
+                    _path.LineTo(dx + d.W, 1.6f);
+                    _path.QuadTo(dx, 1.6f + d.L * 2, dx - d.W, 1.6f);
+                }
+            _path.LineTo(0, 1.6f);
+            _path.Close();
+
+            float depth = Math.Min(1f, mean / 4f);
+            // contact shadow on the element top and a soft underside shadow
+            _fill.Shader = null;
+            _fill.MaskFilter = null;
+            _fill.Color = new SKColor(10, 4, 26, A(0.42f * depth));
+            cv.DrawRect(-1, 0.6f, W + 2, 2.6f, _fill);
+            using (var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 1.6f))
+            {
+                _fill.MaskFilter = blur;
+                _fill.Color = new SKColor(12, 6, 30, A(0.32f * depth));
+                cv.Save(); cv.Translate(0.6f, 2.2f); cv.DrawPath(_path, _fill); cv.Restore();
+                _fill.MaskFilter = null;
+            }
+
+            // body
+            float maxH = l.MaxH;
+            float peak = 1;
+            for (int i = 0; i < n; i++) peak = Math.Max(peak, Hd(i));
+            // lit from above: bright crown, cooler blue-grey toward the shaded underside and the draped lip
+            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -peak - 1), new SKPoint(0, 6),
+                       new[] { new SKColor(255, 255, 255), new SKColor(240, 245, 255), new SKColor(204, 217, 243), new SKColor(156, 175, 222) },
+                       new[] { 0f, 0.45f, 0.8f, 1f }, SKShaderTileMode.Clamp))
+            {
+                _fill.Shader = sh;
+                _fill.Color = SKColors.White;
+                cv.DrawPath(_path, _fill);
+                _fill.Shader = null;
+            }
+
+            // packed-snow texture: faint cool pits and bright grains, the same pattern every render (ledge seed)
+            cv.Save();
+            cv.ClipPath(_path, SKClipOperation.Intersect, true);
+            var tr = new Random(l.Drips.Length * 977 + n * 13 + (int)maxH);
+            int grains = (int)(W * maxH / 9f);
+            for (int g = 0; g < grains; g++)
+            {
+                float x = (float)tr.NextDouble() * W, yy = -(float)tr.NextDouble() * maxH;
+                bool pit = tr.NextDouble() < 0.55;
+                _fill.Color = pit ? new SKColor(190, 206, 240, 46) : new SKColor(255, 255, 255, 120);
+                cv.DrawCircle(x, yy, 0.35f + (float)tr.NextDouble() * (pit ? 1.1f : 0.6f), _fill);
+            }
+            // a cool shade low on the cap, so it reads round
+            using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, -Math.Min(8f, peak * 0.45f)), new SKPoint(0, 4),
+                       new[] { new SKColor(150, 170, 222, 0), new SKColor(132, 154, 212, 105) }, null, SKShaderTileMode.Clamp))
+            {
+                _fill.Shader = sh;
+                cv.DrawRect(-ovL * 1.2f - 1, -peak, W + (ovL + ovR) * 1.2f + 2, peak + 16, _fill);
+                _fill.Shader = null;
+            }
+            cv.Restore();
+
+            // bright rim along the top: where the light falls on the snow
+            _line.Color = new SKColor(255, 255, 255, 235);
+            _line.StrokeWidth = 1.1f;
+            cv.DrawPath(_top, _line);
+            _line.Color = new SKColor(255, 255, 255, 70);
+            _line.StrokeWidth = 3.2f;
+            cv.DrawPath(_top, _line);
+
+            cv.Flush();
+            l.Cap = surf.Snapshot();
+        }
+
+        /// <summary>Plane flakes, melts, chunks, dust, puffs, then the close out-of-focus flakes on top.</summary>
+        public void PaintFront(SKCanvas cv, float capsA)
+        {
+            _batch.Begin(cv);
+            var fl = Fall.Flakes;
+            if (FallA > 0)
+                for (int i = 0; i < Fall.Count; i++)
+                {
+                    ref var f = ref fl[i];
+                    if (f.Band != 1) continue;
+                    // a tumbling flake shows its face and its edge in turn: a soft brightness flutter
+                    float face = 0.78f + 0.22f * MathF.Abs(MathF.Cos(f.Rot * 0.8f));
+                    float a = f.A * face * FallA;
+                    _batch.Add(f.Sprite, f.X, f.Y, f.Size * (f.Sprite == SnowSprites.Flake ? 1.25f : 1.35f), f.Rot, PlaneTint.WithAlpha(A(a)));
+                    if (f.Spark > 0)
+                    {
+                        float k = MathF.Sin(f.Spark / 0.5f * MathF.PI);
+                        _batch.Add(SnowSprites.Sparkle, f.X, f.Y, f.Size * (2.2f + 1.6f * k), 0.3f, SKColors.White.WithAlpha(A(k * 0.9f * FallA)));
+                    }
+                }
+            for (int i = 0; i < _nMelts; i++)
+            {
+                ref var m = ref _melts[i];
+                var l = m.L;
+                float x = l.X0 + m.Frac * l.Width;
+                float t = m.Age / m.Life;
+                float y = l.SurfaceY(x) - m.Size * 0.2f * (1 - t);
+                _batch.Add(m.Sprite, x, y, m.Size * (1 - 0.45f * t), m.Rot, PlaneTint.WithAlpha(A(m.A0 * (1 - t) * (1 - t) * l.Alpha * capsA)));
+            }
+            for (int i = 0; i < _nChunks; i++)
+            {
+                ref var c = ref _chunks[i];
+                _batch.Add(c.Sprite, c.X, c.Y, c.Size * 1.6f, c.Rot, SKColors.White.WithAlpha(A(c.A * capsA)));
+            }
+            for (int i = 0; i < _nMotes; i++)
+            {
+                ref var m = ref _motes[i];
+                float t = m.Age / m.Life;
+                float a = m.A0 * Math.Min(1, m.Age / 0.12f) * (t < 0.6f ? 1 : (1 - t) / 0.4f);
+                _batch.Add(SnowSprites.Flake, m.X, m.Y, m.Size, 0, PlaneTint.WithAlpha(A(a * capsA)));
+            }
+            for (int i = 0; i < _nPuffs; i++)
+            {
+                ref var p = ref _puffs[i];
+                float t = p.Age / p.Life;
+                float a = p.A0 * Math.Min(1, p.Age / 0.07f) * (1 - t) * (1 - t);
+                _batch.Add(SnowSprites.Puff, p.X, p.Y, p.Size, 0, new SKColor(246, 250, 255, A(a * capsA)));
+            }
+            if (FallA > 0)
+                for (int i = 0; i < Fall.Count; i++)
+                {
+                    ref var f = ref fl[i];
+                    if (f.Band != 2) continue;
+                    _batch.Add(SnowSprites.Bokeh, f.X, f.Y, f.Size, 0, SKColors.White.WithAlpha(A(f.A * FallA)));
+                }
+            _batch.Flush();
+        }
+
+        /// <summary>Sprites drawn since the counter was last read (frame-time tests).</summary>
+        public int TakeDrawn() { int d = _batch.Drawn; _batch.Drawn = 0; return d; }
+    }
+}

@@ -8,7 +8,7 @@ namespace ConditioningControlPanel.Services.Season
 {
     /// <summary>
     /// Drawing for <see cref="WinterLayer"/>, ported from the mockup's frame() / drawCap / drawString / drawHat / drawXtal.
-    /// Order: frost, far dust, settled snow, light strings, hat, landing flakes, crystals, chunks, soft close flakes.
+    /// Order: frost, far dust, settled snow, light strings, then the snow in front (SnowScene).
     /// SKIA STRETCH TRAP (AGENTS.md): every bitmap here is small, Bgra8888 premul and drawn with Low filtering.
     /// </summary>
     public sealed partial class WinterLayer
@@ -19,7 +19,6 @@ namespace ConditioningControlPanel.Services.Season
         };
 
         private SKImage[]? _glow;
-        private SKImage? _bokeh;
         private SKBitmap?[] _frost = new SKBitmap?[4];
         private float _frostSize;
 
@@ -103,7 +102,6 @@ namespace ConditioningControlPanel.Services.Season
                     _glow[i] = RadialSprite(c, c.WithAlpha(0x88), c.WithAlpha(0), 0, 0.35f);
                 }
             }
-            _bokeh ??= RadialSprite(new SKColor(255, 255, 255, 230), new SKColor(240, 246, 255, 115), new SKColor(240, 246, 255, 0), 4, 0.5f);
             if (_frost[0] == null) BuildFrost();
         }
 
@@ -182,7 +180,6 @@ namespace ConditioningControlPanel.Services.Season
         {
             if (_glow != null) foreach (var g in _glow) g.Dispose();
             _glow = null;
-            _bokeh?.Dispose(); _bokeh = null;
             for (int k = 0; k < 4; k++) { _frost[k]?.Dispose(); _frost[k] = null; }
         }
 
@@ -197,7 +194,7 @@ namespace ConditioningControlPanel.Services.Season
         private void Paint(SKPaintSurfaceEventArgs e)
         {
             if (_surface == null || _w <= 0) return;
-            if (_aCaps <= 0 && _aLights <= 0 && _aHat <= 0 && _aFrost <= 0 && _fall.Flakes.Count == 0 && _fall.Chunks.Count == 0) return;
+            if (_aCaps <= 0 && _aLights <= 0 && _aFrost <= 0 && !_scene.Busy) return;
             EnsureArt();
             if (_stringsDirty) RebuildStrings();
             var cv = e.Surface.Canvas;
@@ -223,102 +220,11 @@ namespace ConditioningControlPanel.Services.Season
                 _img.Color = SKColors.White;
             }
 
-            // far dust, behind the decorations
-            _fill.Shader = null;
-            _fill.Color = new SKColor(255, 255, 255, 97);
-            foreach (var f in _fall.Flakes) if (f.Layer == 0) cv.DrawCircle(f.X, f.Y, f.R, _fill);
-
-            // settled snow
-            if (_aCaps > 0) foreach (var l in _ledges) if (l.Shown && !l.Occluded) DrawCap(cv, l, _aCaps, now);
-
-            // light strings
+            // far dust behind the decorations, the settled caps, the light strings, then everything in front
+            _scene.PaintBack(cv);
+            _scene.PaintCaps(cv, _aCaps, _calm, Now);
             if (_aLights > 0) foreach (var st in _strings) DrawString(cv, st, _aLights, now);
-
-            // hat on the logo
-            if (_aHat > 0 && !_hatAnchor.IsEmpty) DrawHat(cv, _hatAnchor, _aHat);
-
-            // flakes that land, crystals, chunks, soft close ones
-            _fill.Color = new SKColor(255, 255, 255, 230);
-            foreach (var f in _fall.Flakes) if (f.Layer == 1 && !f.Xtal) cv.DrawCircle(f.X, f.Y, f.R, _fill);
-            _stroke.Color = new SKColor(255, 255, 255, 242); _stroke.StrokeWidth = 0.8f * P;
-            foreach (var f in _fall.Flakes) if (f.Xtal) DrawXtal(cv, f);
-            foreach (var c in _fall.Chunks)
-            {
-                var col = new SKColor(c.Color);
-                _fill.Color = col.WithAlpha((byte)(Math.Clamp(c.A, 0, 1) * col.Alpha));
-                cv.DrawCircle(c.X, c.Y, c.R, _fill);
-            }
-            if (_bokeh != null)
-                foreach (var f in _fall.Flakes)
-                    if (f.Layer == 2)
-                    {
-                        float sz = f.R * 4;
-                        _img.Color = SKColors.White.WithAlpha((byte)(f.A * 255));
-                        cv.DrawImage(_bokeh, SKRect.Create(f.X - sz / 2, f.Y - sz / 2, sz, sz), _img);
-                    }
-            _img.Color = SKColors.White;
-            cv.Restore();
-        }
-
-        private void DrawCap(SKCanvas cv, SnowLedge l, float alpha, float now)
-        {
-            float x0 = l.X0, x1 = l.X1, y = l.Y; var h = l.H; int n = l.N;
-            float mean = l.Mean();
-            if (mean < 0.05f) return;
-            cv.Save();
-            var clip = l.Clip;
-            if (!clip.IsEmpty && clip.Width < 1e5)
-                cv.ClipRect(new SKRect((float)clip.Left, y - 60 * P, (float)clip.Right, y + 14 * P));
-
-            _fill.Shader = null;
-            _fill.Color = new SKColor(11, 4, 24, (byte)(alpha * 0.45f * 255 * Math.Min(1f, mean / 2f)));
-            cv.DrawRect(x0, y + 1, x1 - x0, 3 * P, _fill);
-
-            _path.Rewind();
-            _path.MoveTo(x0 - 2 * P, y + 1.5f * P);
-            float c = SnowLedge.Cell;
-            for (int i = 0; i < n; i++)
-            {
-                float t = Math.Min(1f, Math.Min(i / 5f, (n - 1 - i) / 5f));
-                float p = 0.3f + 0.7f * MathF.Sin(t * MathF.PI / 2);
-                _path.LineTo(Math.Min(x1 + 2 * P, x0 - 2 * P + i * c + (i == n - 1 ? 4 * P : 0)), y - h[i] * p - 1);
-            }
-            _path.LineTo(x1 + 2 * P, y + 1.5f * P);
-            if (mean > 1f)
-                foreach (var d in l.Drips)
-                {
-                    float dx = x0 + d.Frac * (x1 - x0);
-                    _path.LineTo(dx + d.W, y + 1.5f * P);
-                    _path.QuadTo(dx, y + 1.5f * P + d.L * 2, dx - d.W, y + 1.5f * P);
-                }
-            _path.Close();
-
-            if (l.Shader == null || l.ShaderY != y)
-            {
-                l.Shader?.Dispose();
-                l.Shader = SKShader.CreateLinearGradient(new SKPoint(0, y - l.MaxH), new SKPoint(0, y + 6 * P),
-                    new[] { SKColors.White, SKColor.Parse("#eef4ff"), SKColor.Parse("#b9cff5") }, new[] { 0f, 0.7f, 1f }, SKShaderTileMode.Clamp);
-                l.ShaderY = y;
-            }
-            _fill.Shader = l.Shader;
-            _fill.Color = SKColors.White.WithAlpha((byte)(alpha * 255));
-            cv.DrawPath(_path, _fill);
-            _fill.Shader = null;
-
-            if (!_calm)
-            {
-                _fill.Color = SKColors.White.WithAlpha((byte)(alpha * 255));
-                foreach (var gl in l.Glints)
-                {
-                    float sn = MathF.Sin(now * gl.Sp + gl.Ph);
-                    if (gl.I >= n || sn <= 0.93f || h[gl.I] <= 1.5f * P) continue;
-                    float gx = x0 + gl.I * c, gy = y - h[gl.I] * 0.9f - 1, k = (sn - 0.93f) / 0.07f * 3 * P;
-                    _path.Rewind();
-                    _path.MoveTo(gx - k, gy); _path.LineTo(gx, gy - k * 0.3f); _path.LineTo(gx + k, gy); _path.LineTo(gx, gy + k * 0.3f); _path.Close();
-                    _path.MoveTo(gx, gy - k); _path.LineTo(gx + k * 0.3f, gy); _path.LineTo(gx, gy + k); _path.LineTo(gx - k * 0.3f, gy); _path.Close();
-                    cv.DrawPath(_path, _fill);
-                }
-            }
+            _scene.PaintFront(cv, _aCaps);
             cv.Restore();
         }
 
@@ -331,8 +237,9 @@ namespace ConditioningControlPanel.Services.Season
             cv.DrawPoints(SKPointMode.Polygon, st.Wire, _stroke);
             foreach (var b in st.Bulbs)
             {
-                // slowest twinkle: 2.4 * 2 rad/s = 0.76 blinks a second (brief: never faster than 3)
-                float tw = _calm ? 0.85f : 0.55f + 0.45f * MathF.Sin(now * b.Sp * 2 + b.Ph);
+                // slowest twinkle: 2.4 * 2 rad/s = 0.76 blinks a second (brief: never faster than 3); steady at 0.85 when
+                // stood down, and the two blend through _aTwinkle so a flapping gate never jumps a bulb
+                float tw = 0.85f + _aTwinkle * (0.55f + 0.45f * MathF.Sin(now * b.Sp * 2 + b.Ph) - 0.85f);
                 var col = BulbColours[b.C];
                 cv.Save();
                 cv.Translate(b.X, b.Y);
@@ -353,51 +260,6 @@ namespace ConditioningControlPanel.Services.Season
                 }
             }
             _img.Color = SKColors.White;
-        }
-
-        private void DrawHat(SKCanvas cv, Rect anchor, float alpha)
-        {
-            // the mockup hat is drawn in its own units with the brim centre at the origin; size it to the logo
-            float scale = (float)Math.Max(anchor.Height / 28.0, 0.7) * P;
-            float hx = (float)(anchor.Left + anchor.Width * 0.45), hy = (float)(anchor.Top + anchor.Height * 0.12);
-            byte a = (byte)(Math.Clamp(alpha, 0, 1) * 255);
-            cv.Save();
-            cv.Translate(hx, hy);
-            cv.Scale(scale, scale);
-            cv.RotateRadians(-0.3f);
-            _path.Rewind();
-            _path.MoveTo(-15, 0); _path.QuadTo(-7, -27, 10, -31); _path.QuadTo(24, -33, 26, -19); _path.QuadTo(15, -22, 15, 0); _path.Close();
-            using (var sh = SKShader.CreateLinearGradient(new SKPoint(-15, -30), new SKPoint(20, 0),
-                new[] { SKColor.Parse("#ff4a64"), SKColor.Parse("#b3122f") }, null, SKShaderTileMode.Clamp))
-            {
-                _fill.Shader = sh;
-                _fill.Color = SKColors.White.WithAlpha(a);
-                cv.DrawPath(_path, _fill);
-                _fill.Shader = null;
-            }
-            _fill.Color = SKColors.White.WithAlpha(a);
-            cv.DrawRoundRect(-18, -5, 36, 10, 5, 5, _fill);
-            _fill.Color = SKColor.Parse("#dfe8f7").WithAlpha(a);
-            cv.DrawRect(-16, 2, 32, 2, _fill);
-            _fill.Color = SKColors.White.WithAlpha(a);
-            cv.DrawCircle(26, -18, 5.5f, _fill);
-            cv.Restore();
-        }
-
-        private void DrawXtal(SKCanvas cv, SnowFlake f)
-        {
-            float R = f.R * 1.5f, m = R * 0.55f, b = R * 0.3f;
-            cv.Save();
-            cv.Translate(f.X, f.Y);
-            cv.RotateRadians(f.Rot);
-            for (int k = 0; k < 6; k++)
-            {
-                float a = k * MathF.PI / 3, c = MathF.Cos(a), s = MathF.Sin(a);
-                cv.DrawLine(0, 0, c * R, s * R, _stroke);
-                cv.DrawLine(c * m, s * m, c * m + MathF.Cos(a + 0.8f) * b, s * m + MathF.Sin(a + 0.8f) * b, _stroke);
-                cv.DrawLine(c * m, s * m, c * m + MathF.Cos(a - 0.8f) * b, s * m + MathF.Sin(a - 0.8f) * b, _stroke);
-            }
-            cv.Restore();
         }
     }
 }

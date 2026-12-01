@@ -932,6 +932,8 @@
   "tooltip_winter_look": "Snow on the buttons, frost in the corners, lights along the top. It ends on its own after 6 January.",
   "setting_winter_snowfall": "Snowfall",
   "tooltip_winter_snowfall": "Falling snow. It holds still while a session runs or Gentle visuals is on.",
+  "setting_winter_heavy": "Heavy snow",
+  "tooltip_winter_heavy": "About twice the flakes. Costs a little more on older PCs.",
   "setting_winter_sounds": "Winter sounds",
   "tooltip_winter_sounds": "Winter sounds and the radio. Same switch as the mute button on the radio.",
   "deeper_section_library": "LIBRARY",

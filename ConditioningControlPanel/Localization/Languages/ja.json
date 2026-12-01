@@ -4465,6 +4465,8 @@
   "tooltip_winter_look": "ボタンに雪、四隅に霜、上にライト。1月6日を過ぎると自動で終わります。",
   "setting_winter_snowfall": "降雪",
   "tooltip_winter_snowfall": "降る雪。セッション中ややさしい表示がオンのときは止まります。",
+  "setting_winter_heavy": "大雪",
+  "tooltip_winter_heavy": "雪片がおよそ2倍。古いPCでは少し重くなります。",
   "setting_winter_sounds": "冬のサウンド",
   "tooltip_winter_sounds": "冬のサウンドとラジオ。ラジオのミュートボタンと同じスイッチです。",
   "dialog_catalogue_submit_title": "カタログに投稿",
