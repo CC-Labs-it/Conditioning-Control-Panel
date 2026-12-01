@@ -16,6 +16,15 @@ export const holdSlop = touch => touch ? TOUCH_HOLD_SLOP : HOLD_SLOP;
 /** Round seven (owner 2026-11-29): on the phone cockpit a passive thing (a picture, a screen, the radio) moves on a plain
  *  drag, no hold: a finger that travels this far starts it at once; a finger that lifts without moving is still a tap. */
 export const FREE_DRAG_SLOP = 8;
+/** Feedback round 1, item 12 (owner: "i say we tap an item to interact, drag to move it, pinch to resize - this keeping
+ *  pressed to move is counter intuitive"): what a press on a thing on the phone glass is. Two fingers: a pinch (ui/cockpit.js
+ *  resizes it); one finger past FREE_DRAG_SLOP: a drag that moves it at once, no hold; lifted before that: a tap, however
+ *  long it stayed down; still down and inside the slop: not decided yet ('press'). Pure. */
+export function glassGesture({ fingers = 1, travel = 0, lifted = false, slop = FREE_DRAG_SLOP } = {}) {
+  if (fingers >= 2) return 'pinch';
+  if (travel > slop) return 'drag';
+  return lifted ? 'tap' : 'press';
+}
 /** The layout lock and the extent outline are owner 2026-11-09 asks: a lock beside the speaker, a dashed outline of the
  *  whole object (toys that hang below their box included) while the resize corner is hovered. */
 export const LOCK_COPY = Object.freeze({ lock: 'Lock layout', unlock: 'Unlock layout',
@@ -454,7 +463,9 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     if (kind === 'object' && !d.touch) {
       try { d.target.setPointerCapture?.(d.id); } catch { /* unsupported pointer */ }
     }
-    if (kind === 'object' || d.touch) d.timer = timer(hold, HOLD_MS);
+    // item 12: a touch on a thing the phone cockpit lets move freely arms no hold, so a still press that lifts stays a tap
+    d.free = kind === 'object' && d.touch && !!cockpit?.freeDrag?.(s) && !scrollContainer(d.from, s.root);
+    if ((kind === 'object' || d.touch) && !d.free) d.timer = timer(hold, HOLD_MS);
   }
   function reorder(s, index) {
     const list = ordered();
@@ -492,9 +503,9 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null,
     if (paused()) { cancel(s); return; }
     const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
     if (!d.held) {
-      // round seven: a passive thing on the phone cockpit needs no hold (never from a scrolling list inside it)
-      const free = d.touch && !!cockpit?.freeDrag?.(s) && !scrollContainer(d.from, s.root);
-      if (Math.hypot(dx, dy) <= (free ? FREE_DRAG_SLOP : holdSlop(d.touch))) return;
+      // round seven, item 12: a thing on the phone glass needs no hold (never from a scrolling list inside it, begin)
+      const free = d.free;
+      if (free ? glassGesture({ travel: Math.hypot(dx, dy) }) !== 'drag' : Math.hypot(dx, dy) <= holdSlop(d.touch)) return;
       // Touch needs the hold to distinguish moving an object from scrolling.
       // A mouse drag already expresses that intent and must not be cancelled.
       if (d.touch && !free) {

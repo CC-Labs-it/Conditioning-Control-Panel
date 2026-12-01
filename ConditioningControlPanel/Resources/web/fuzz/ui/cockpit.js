@@ -1803,8 +1803,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     saved: (s) => (s.ck ? { docked: !!s.ck.docked, home: s.ck.home || null, pos: s.ck.pos || {}, ...(s.ck.freeW > 0 ? { free: Math.round(s.ck.freeW) } : {}) } : null),
     // a toy on the glass is the one thing in play: nothing behind the glass moves until it folds
     canDrag: (s) => managed(s) && !!s.ck && !s.ck.docked && (!openS || openS === s),
-    /** Round seven: a passive thing moves on a plain drag, no hold (ui/dock.js FREE_DRAG_SLOP). */
-    freeDrag: (s) => managed(s) && !!s.ck && !s.ck.docked && s.ckKind === 'passive' && !s.ckBig && (!openS || openS === s),
+    /** Round seven: a passive thing moves on a plain drag, no hold (ui/dock.js FREE_DRAG_SLOP). Feedback round 1, item 12:
+     *  every thing on the glass does, whatever its kind or size; its own drags inside it stay its own (ui/dock.js canMoveFrom). */
+    freeDrag: (s) => managed(s) && !!s.ck && !s.ck.docked && (!openS || openS === s),
     /** A press on it: least recently touched docks first; NEW goes; an opened toy stays open while touched. */
     touched(s) { if (!s.ck) return; touch(s); queue.touch(idOf(s), now()); if (s.ckNew) { s.ckNew = false; dropNew(s); } },
     /** Feedback round 1, item 9: the z the dock's raise writes (ui/dock.js raise): an object opened on the glass (open,

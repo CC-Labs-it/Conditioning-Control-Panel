@@ -72,9 +72,10 @@ test('a passive thing moves on a plain drag of 8 px, no hold; the rest keep the 
   assert.equal(FREE_DRAG_SLOP, 8);
   assert.ok(FREE_DRAG_SLOP < TOUCH_HOLD_SLOP);
   const dk = src('../ui/dock.js');
-  assert.match(dk, /const free = d\.touch && !!cockpit\?\.freeDrag\?\.\(s\) && !scrollContainer\(d\.from, s\.root\);/);
+  assert.match(dk, /d\.free = kind === 'object' && d\.touch && !!cockpit\?\.freeDrag\?\.\(s\) && !scrollContainer\(d\.from, s\.root\);/);
   assert.match(dk, /if \(d\.touch && !free\) \{/);
-  assert.match(src('../ui/cockpit.js'), /freeDrag: \(s\) => managed\(s\) && !!s\.ck && !s\.ck\.docked && s\.ckKind === 'passive'/);
+  // feedback round 1, item 12: every kind on the glass (tests/phone-glass-gesture.test.mjs)
+  assert.match(src('../ui/cockpit.js'), /freeDrag: \(s\) => managed\(s\) && !!s\.ck && !s\.ck\.docked && \(!openS \|\| openS === s\),/);
 });
 
 test('the power-up strip is sticky: a shown tile stays until it is bought or retired', () => {
