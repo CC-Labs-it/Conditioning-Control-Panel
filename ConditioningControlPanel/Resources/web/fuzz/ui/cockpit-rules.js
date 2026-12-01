@@ -861,3 +861,31 @@ export function quizDrop(box, view) {
   const off = view.btn ? driftTarget(c, view.btn, { W: view.W, top: view.top, bottom: view.bottom }) : null;
   return off ? { x: off.x, y: off.y } : { x: c.x, y: c.y };
 }
+
+/* ---- feedback round 1, item 11 (2026-12-01, owner: "when we spawn new items, they should be slotted where possible,
+ * not overlapping") ---- A thing coming onto the phone glass takes its slot as before when that slot is clear of what is
+ * already there; when it is not, it takes the clear spot nearest its slot. Candidates step across the band from the top
+ * row of slots to the strip, never over the main button or the deck (avoid); each is scored by how much it overlaps the
+ * boxes already on the glass (the cockpit's cached rects, no layout read); least overlap wins, nearest the slot on a tie.
+ * With no spot better than its slot (a full screen) the slot stands. Nothing already on the glass moves. */
+export const FREE_STEP = 12;
+/** want: the box its slot gives it { x, y, w, h }; taken: the boxes on the glass; view { W, top, bottom, avoid, step,
+ *  side }. Answers { x, y, overlap } for a better spot, or null when its slot stands. Pure. */
+export function freeSpot(want, taken = [], { W, top = 0, bottom = Infinity, avoid = [], step = FREE_STEP, side = 4 } = {}) {
+  if (!want || !(want.w > 0) || !(want.h > 0)) return null;
+  const over = (b) => taken.reduce((n, t) => n + Math.max(0, Math.min(b.x + b.w, t.x + t.w) - Math.max(b.x, t.x)) * Math.max(0, Math.min(b.y + b.h, t.y + t.h) - Math.max(b.y, t.y)), 0);
+  const home = over(want);
+  if (home === 0) return null;   // its slot is clear: the current rule stands
+  const x0 = side, x1 = W - side - want.w, y0 = top, y1 = bottom - want.h;
+  if (!(x1 >= x0) || !(y1 >= y0)) return null;
+  const run = (a, b) => { const out = []; for (let v = a; v < b; v += Math.max(1, step)) out.push(v); out.push(b); return out; };
+  let best = null;
+  for (const y of run(y0, y1)) for (const x of run(x0, x1)) {
+    const b = { x, y, w: want.w, h: want.h };
+    if (avoid.some((a) => overlapsBox(b, a))) continue;
+    const o = over(b), d = Math.hypot(x - want.x, y - want.y);
+    if (!best || o < best.o || (o === best.o && d < best.d)) best = { x, y, o, d };
+  }
+  if (!best || best.o >= home) return null;   // the screen is full: the slot, as before
+  return { x: Math.round(best.x), y: Math.round(best.y), overlap: best.o };
+}

@@ -29,7 +29,9 @@ function phoneLanding(ctx, layer, lying) {
   const ctl = rect('#game-controls'), ups = rect('#ck-ups') || rect('#ck-deck'), strip = rect('#ck-strip'), b = rect('#btn');   // lane S: under the deck
   const top = Math.max(ctl ? ctl.bottom : 52, ups ? ups.bottom : 0) + 8;
   const bottom = strip ? strip.top : d.defaultView.innerHeight;
-  return boxLanding({ W, top, bottom, btn: b && { x: b.left, y: b.top, w: b.width, h: b.height }, taken: [...lying], rng: () => ctx.rng() });
+  // feedback round 1, item 11: clear of the things on the glass too (the cockpit's cached boxes), least overlap when full
+  const glass = ctx.cockpit?.taken?.() || [];
+  return boxLanding({ W, top, bottom, btn: b && { x: b.left, y: b.top, w: b.width, h: b.height }, taken: [...lying, ...glass], rng: () => ctx.rng() });
 }
 
 const pick = (ctx, list) => list[Math.floor(ctx.rng() * list.length)];

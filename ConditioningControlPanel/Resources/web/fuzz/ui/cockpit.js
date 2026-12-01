@@ -23,6 +23,7 @@ import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, coun
 import { ARRANGE_HOLD_MS, ARRANGE_LONG_MS, ARRANGE_DRAG_SLOP, ARRANGE_IDLE_MS, ARRANGE_BUZZ_MS, NEAR_PX, stripOrder, mergeOrder, savedOrderFor, stripCalm, dropIndex, holdStep } from './cockpit-strip.js';   // lane T
 import { foldMsFor } from './cockpit-rules.js';   // feedback round 1, item 8
 import { quizSpotFor, quizBack, quizDrop } from './cockpit-rules.js';   // feedback round 1, item 10
+import { freeSpot } from './cockpit-rules.js';   // feedback round 1, item 11
 import { glassGesture, canMoveFrom } from './dock.js';   // feedback round 1, item 10
 import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
 
@@ -755,11 +756,28 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       return false;
     }
     s.ck.home = r.slot; s.ck.docked = false;
+    spawnSpot(s);   // feedback round 1, item 11
     // NEW: one purchase of the last 30 s of play, gone on first touch; a burst of grants or a load shows none
     if (fresh) { s.ckNew = true; s.ckNewAt = now(); freshBurst.push(s); }
     return true;
   }
   const freshBurst = [];
+  /** Feedback round 1, item 11: the boxes on the glass as last laid out (put caches each size; no layout read), opened
+   *  toys aside (they fold back), and the clear spot a newcomer takes when its slot is not clear (cockpit-rules freeSpot).
+   *  A spot already kept for it (the player's drag, or an earlier pick) wins; only the newcomer moves. */
+  const takenBoxes = (but = null) => [...list].filter((o) => o !== but && managed(o) && o.ck && !o.ck.docked && o.ckWH && !isExpanded(stateOf(o)))
+    .map((o) => ({ x: o.x, y: o.y, w: o.ckWH[0], h: o.ckWH[1] }));
+  function spawnSpot(s) {
+    const st = stateOf(s), key = posKey(st);
+    if ((st !== 'prop' && st !== 'small') || s.ck.pos?.[key]) return;
+    const rect = lay.rects[s.ck.home]; if (!rect) return;
+    const a = aspectOf(s), natW = s.ckNatW || s.defaultW || 220, natH = s.ckNatH || (a > 0 ? natW / a : natW);
+    const want = fitWhole(rect, natW, natH, { minW: s.phone?.minW > 0 ? s.phone.minW * lay.sx : 0 });
+    const m = lay.rects.main, top = mainY();
+    const spot = freeSpot(want, takenBoxes(s), { W: win.innerWidth, top: Math.min(lay.rects.L1.y, lay.rects.C1.y, lay.rects.R1.y), bottom: lay.rects.strip.y,
+      avoid: [{ x: m.x, y: top, w: m.w, h: m.y + m.h - top }, deckParts(lay).deck] });
+    if (spot) s.ck.pos = { ...s.ck.pos, [key]: toRef([spot.x, spot.y], lay) };
+  }
   function tagIndex(s) {
     if (Number.isInteger(s.ckTag)) return s.ckTag;
     const fixed = TAG_ORDER.indexOf(ownerOf(s));
@@ -1070,6 +1088,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
        above the strip (clampBox above); the main button draws over it (#stage 64 over #l-side 62) */
     const cx = cx0 + m;
     s.x = cx; s.y = cy;
+    s.ckWH = [w || TAG, h || TAG];   // feedback round 1, item 11: its size as laid out, for a newcomer's free spot
     const r = s.root;
     if (s.gesture?.held && s.gesture.kind === 'object') {
       // round eight: while dragged it stays laid out where the drag began and travels by transform, lifted by DRAG_LIFT
@@ -1911,6 +1930,8 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     /** One overlay at a time: a card that fits the spot at 0.75 or more shows there; a bigger one (the quiz, a fork card)
      *  shows whole and centred where an opened toy would stand, and no toy opens while it is up. */
     popupPlace: (w, h, el = null) => quizAt(el, w, h, cardPlace(w, h)),   // feedback round 1, item 10: the quiz's own spot
+    /** Feedback round 1, item 11: the boxes on the glass as last laid out (screen px), so a Mystery Box lands clear of them. */
+    taken: () => takenBoxes(),
     /** The pile cleared its card (or showed a small one): toys may open again. */
     popupGone: () => { cardBig = false; deckBusy = false; if (root.hasAttribute('data-ck-card-big')) root.removeAttribute('data-ck-card-big'); },
     emiAt,
