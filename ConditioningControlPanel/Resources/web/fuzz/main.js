@@ -50,6 +50,7 @@ import { TRANSMISSION_AT_LLAMAS } from './data/editions.js';
 import { devSpeedDoor } from './ui/dev-speed.js';   // the phone bench's speedrun lever, tune hosts only
 import { PHONE_SHELL } from './ui/perf.js';   // feedback round 2: the phone cockpit's device reading for the Journey
 import { devicePlatform } from './ui/platform.js';
+import { GAME_VERSION } from './data/content/changelog.js';   // the changelog notepad (owner 2026-12-01, T&C 1.0)
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -121,6 +122,9 @@ function start(init) {
   const ed = editionState(), renewal = renewalAllowed(ed);
   const saved = load(storage, { ed });
   const life = saved?.life || createLife();
+  /* The changelog notepad (ui/notes-model.js): a fresh player (no save, or a fresh / memory session) has read this
+     version from the start, so only a returning save ever gets the "What changed" card. */
+  if (!saved) life.notesRead = GAME_VERSION;
   // The Expo launcher creates a disposable run. Its lifetime flags have a private preview slot.
   const expoPreview = fresh && qs.get('expoPreview') === '1';
   const flagKey = (item,key) => (expoPreview ? 'fuzz.dev.expo' : SAVE_KEY+'.once')+'.'+item+'.'+key;
