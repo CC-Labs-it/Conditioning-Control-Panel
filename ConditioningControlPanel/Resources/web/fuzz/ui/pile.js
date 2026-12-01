@@ -115,7 +115,7 @@ html[data-phone-shell] body:not(.phone-cockpit) .xe { transform: translate(var(-
  *  bench read. The cockpit (ui/cockpit.js, 2026-11-29) passes: fit(w, h) = where an item of that size sits ({ k, x, y }),
  *  so a card stays readable in its small popup spot; emi() = where EMI stands; skip = sources it places itself (the two
  *  banner spots). Without them the pile behaves as before. */
-export function startPile({ doc, win = doc.defaultView, slot, now = () => win.performance.now(), scanMs = 250, fit = null, emi = null, skip = [], hold = null, gone = null, arrive = null }) {
+export function startPile({ doc, win = doc.defaultView, slot, now = () => win.performance.now(), scanMs = 250, fit = null, emi = null, skip = [], hold = null, gone = null, arrive = null, gate = null }) {
   if (!doc.getElementById('ps-pile-css')) { const st = doc.createElement('style'); st.id = 'ps-pile-css'; st.textContent = PILE_CSS; doc.head.appendChild(st); }
   const root = doc.documentElement;
   /* the viewport from ui/perf.js viewSize() (no layout read), or the given window's own numbers when it is not this page's */
@@ -136,6 +136,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
   const sourceOf = (el) => (el.closest?.('[data-phone-kind]') ? undefined : sources.find((s) => el.matches?.(s.sel)));
   const ready = (it) => it.el.isConnected && (!it.src.ready || it.src.ready(it.el));
   let placed = null, placedAt = 0, rect = { x: 12, y: 300, w: 300, h: 300 };
+  let gateCard = null;   // item D: the card holding the gate
   const stats = { arrived: 0, gone: 0, opened: 0, peak: 0 };
 
   function track(el) {
@@ -201,7 +202,15 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
       else if (!on && pile.has(it)) { pile.drop(it, t); el.setAttribute(PILE_WAIT, ''); unplace(el); if (placed === it) placed = null; }
     }
     // hold: the cockpit has a toy open on the glass, so nothing new opens until it folds (one overlay at a time)
-    const { opened, closed } = hold?.() ? { opened: null, closed: null } : pile.step(t, ready);
+    /* Feedback round 2, item D (the phone cockpit passes its spacing gate): a card (the quiz, an ad card) opens by itself
+     * only when the gate lets it, and holds the gate while it stands in the slot; one the player asked for (its chip)
+     * opens at once. Passive items (a toast, a line) never ask. */
+    const gateOk = !gate || gate.can();
+    const mayOpen = (it) => ready(it) && (it.kind !== 'card' || gateOk || it.asked);
+    const { opened, closed } = hold?.() ? { opened: null, closed: null } : pile.step(t, mayOpen);
+    if (opened) opened.asked = false;
+    const slotCard = pile.active?.kind === 'card' ? pile.active : null;
+    if (gate && slotCard !== gateCard) { if (gateCard) gate.closed(gateCard); if (slotCard) gate.opened(slotCard); gateCard = slotCard; }
     if (closed) { closed.el.setAttribute(PILE_WAIT, ''); unplace(closed.el); if (placed === closed) placed = null; }
     let moved = false;   // the card in the slot was written to since the reads: its box is read again below
     if (opened) { stats.opened++; place(opened); try { arrive?.(opened.el, opened.src); } catch { /* the guard is a nicety */ } moved = true; placedKey = ''; }   // round eleven: ui/arrival-guard.js
@@ -251,6 +260,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     const el = ev?.detail?.root;
     const it = el && (items.get(el) || track(el));
     if (!it || !ready(it)) return;
+    it.asked = true;   // item D: the player's own open never waits for the gate
     const was = pile.front(it, now());
     if (was) { was.el.setAttribute(PILE_WAIT, ''); unplace(was.el); if (placed === was) placed = null; }
     scan();

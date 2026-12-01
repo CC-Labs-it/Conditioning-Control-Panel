@@ -944,3 +944,33 @@ export const popupPace = (id, phone) => (phone && POPUP_IDS.includes(id) ? POPUP
 export const popupWaitMs = (ms, pace = 1) => (pace === 1 ? ms : Math.round(ms / pace));
 /** What one of their pays asks at that pace. Pure. */
 export const popupPay = (amount, pace = 1) => (pace !== 1 && Number.isFinite(amount) ? amount / pace : amount);
+
+/* ---- feedback round 2, item D (2026-12-01, owner: "We should also try to space games and things like the popup
+ * ads/questions/boxes so they dont compete, if one is on, we add a 5 sec cooldown to the next so we pace ourself (tldr one
+ * auto open each 4-5 sec or more, never less, so we got a few secs to recover)") ---- On the phone cockpit one gate
+ * spaces everything that opens by itself: a timed toy the cockpit opens, a card the pile shows (EMI's quiz, an ad card)
+ * and a Mystery Box dropping on the page. While one is open nothing else opens by itself; after one opens or closes,
+ * whichever is later, the next waits AUTO_GAP_MS. What comes due in the gap waits for its end (the cockpit's line, the
+ * pile's line, the box's one deferred drop), and only one opens then. A player's own open (a tap) is never asked: it
+ * opens at once and counts as open. An entry older than AUTO_HOLD_MAX_MS is let go, so a lost close never jams it. */
+export const AUTO_GAP_MS = 5000;
+export const AUTO_HOLD_MAX_MS = 90000;
+/** The gate. now(): its clock in ms. Keys are anything (a string, a pile item). Pure apart from that clock. */
+export function createAutoGate({ gapMs = AUTO_GAP_MS, holdMaxMs = AUTO_HOLD_MAX_MS, now = () => 0 } = {}) {
+  const open = new Map();   // key -> when it opened
+  let freeAt = -Infinity;
+  const prune = (t) => { for (const [k, at] of open) if (t - at >= holdMaxMs) open.delete(k); };
+  const api = {
+    /** Something may open by itself now. */
+    can() { const t = now(); prune(t); return open.size === 0 && t >= freeAt; },
+    /** How long until it may (Infinity while something is open). */
+    waitMs() { const t = now(); prune(t); return open.size ? Infinity : Math.max(0, freeAt - t); },
+    /** It opened, by itself or by a tap: it holds the gate, and the gap counts from now. */
+    opened(key) { const t = now(); open.set(key, t); freeAt = Math.max(freeAt, t + gapMs); return api; },
+    /** It closed: the gap counts from now. A key not open changes nothing. */
+    closed(key) { if (open.delete(key)) freeAt = Math.max(freeAt, now() + gapMs); return api; },
+    isOpen: (key) => open.has(key),
+    get busy() { return open.size > 0; },
+  };
+  return api;
+}

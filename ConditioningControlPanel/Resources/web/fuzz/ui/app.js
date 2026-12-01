@@ -48,6 +48,7 @@ import { FLOAT_EDGE } from './cockpit-rules.js';
 import { STRIP_ORDER_KEY } from './cockpit-strip.js';   // lane T
 import { QUIZ_SPOT_KEY } from './cockpit-rules.js';   // feedback round 1, item 10
 import { TOY_FLY, toyFlies, toyFlyFrames } from './cockpit-rules.js';   // feedback round 2, item A
+import { autoGate } from './auto-gate.js';   // feedback round 2, item D
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
 import { createPress, createRings, wireSmallPresses, PRESS_CSS } from './juice.js';
 import { createArrivalGuard, arrivalGuarded, holdFor } from './arrival-guard.js';
@@ -754,7 +755,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
         /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
         ui.pile = cockpit
-          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h, el) => cockpit.popupPlace(w, h, el), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(),
+          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h, el) => cockpit.popupPlace(w, h, el), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(), gate: autoGate,
             arrive: (el, src) => { if (arrivalGuarded(src)) ui.arrivalGuard?.guard(el, { hold: holdFor(src) }); } })
           : startPile({ doc, win, slot: () => shell.slotRect() });
         ui.cockpit = cockpit;

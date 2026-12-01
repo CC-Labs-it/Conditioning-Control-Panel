@@ -25,6 +25,7 @@ import { foldMsFor } from './cockpit-rules.js';   // feedback round 1, item 8
 import { PLAYED_FOLD_MS } from './cockpit-rules.js';   // feedback round 2, item A
 import { quizSpotFor, quizBack, quizDrop } from './cockpit-rules.js';   // feedback round 1, item 10
 import { freeSpot } from './cockpit-rules.js';   // feedback round 1, item 11
+import { autoGate } from './auto-gate.js';   // feedback round 2, item D: one auto open at a time, AUTO_GAP_MS apart
 import { glassGesture, canMoveFrom } from './dock.js';   // feedback round 1, item 10
 import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
 
@@ -319,7 +320,7 @@ body.phone-cockpit .dk[data-ck-lean=r] > .ck-tag { rotate: ${DECK_TILT.r}deg; }
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
  *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
-export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', btnScale = BTN_SCALE, now = () => win.performance.now(), stripStore = null, quizStore = null }) {
+export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs = null, blur = 10, glass = true, autoOpen = true, fitOnce = false, tweens = true, safariPinch = 'always', btnScale = BTN_SCALE, now = () => win.performance.now(), stripStore = null, quizStore = null, gate = autoGate }) {
   /* stripStore (lane T): { read(), write(v), seed() } keeps the strip's order with the run (ui/app.js, phoneLayouts
      STRIP_ORDER_KEY); without it the order lives only as long as the page */
   const root = doc.documentElement, body = doc.body;
@@ -728,6 +729,16 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   const mainY = () => buttonTop(lay, btnSeen);
   let deckBusy = false;     // lane S: a small pile card stands in the deck's centre, so the banners wait their turn
   let openS = null;         // the toy opened on the glass or the skill toy grown (one at a time)
+  /* Feedback round 2, item D: the toy opened on the glass holds the page's spacing gate while it is open, however it
+   * opened; the line opens a toy by itself only when the gate lets it. */
+  let gateToy = null;
+  const gateSync = () => {
+    const cur = openS?.ckOpen ? 'toy:' + idOf(openS) : null;
+    if (cur === gateToy) return;
+    if (gateToy) gate?.closed(gateToy);
+    if (cur) gate?.opened(cur);
+    gateToy = cur;
+  };
   const idOf = (s) => s.serial;
   const byId = (id) => [...list].find((s) => idOf(s) === id) || null;
   const touch = (s) => { s.ckTouched = now(); };
@@ -1153,6 +1164,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       }, PLAYED_FOLD_MS)) || null;   // round 2, item A: half of the 600 ms it was
     } catch { s.ckUnplayed = null; }
     root.setAttribute('data-ck-open', '');
+    gateSync();   // item D
     paint(s);
   }
   function fold(s, { quiet = false } = {}) {
@@ -1163,6 +1175,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     queue.close(idOf(s), now());
     if (safe(() => s.phone?.ready?.()) !== true) { s.ckReady = false; s.ckTagEl?.classList.remove('ready'); }
     if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
+    gateSync();   // item D
     if (!quiet || !s.ck.docked) paint(s);
   }
   /** Round four: an alive or passive object (or a timed one standing as a prop) pinched open, on the glass, one at a time. */
@@ -1343,6 +1356,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   let lastSlow = 0;
   function tick() {
     const t = now();
+    gateSync();   // item D: a toy that left by another way (unregistered, grown over) lets the gate go
     // hectic-run round: the slow part reads geometry, so it goes first, before this tick writes anything
     if (t - lastSlow >= 1000) { lastSlow = t; slow(); }
     // NEW: three or more things arriving within 3 s are a grant or a load, not a purchase: none of them is marked;
@@ -1381,7 +1395,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       }
       s.chip?.classList.toggle('ck-ready', st === 'docked' && ready);
     }
-    const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS && !cardBig && shell?.open !== 'shop'; } });
+    const { opened, closed } = queue.step(t, { canOpen: (id) => { const s = byId(id); return !!s && stateOf(s) === 'tag' && !openS && !cardBig && shell?.open !== 'shop' && (!gate || gate.can()); } });   // item D: the gate
     if (closed) { const s = byId(closed); if (s) fold(s); }
     if (opened) { const s = byId(opened); if (s && !openS) openToy(s); else queue.close(opened, t); }
   }

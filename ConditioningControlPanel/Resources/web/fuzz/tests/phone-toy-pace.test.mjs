@@ -60,5 +60,5 @@ test('every timed toy takes its wait through the knob', () => {
   assert.match(src('../ui/unlocks/arcade/slots.js'), /slotStepRanked\(s,step,rank\(\),pace\)/);
   assert.match(src('../ui/unlocks/basics/prize-wheel.js'), /const fullWait = toyWaitMs\(WHEEL_WAIT \* 1000, toyPace\(PHONE_SHELL\)\) \/ 1000;/);
   assert.match(src('../ui/unlocks/arcade/toy-box.js'), /restoreBox\(ctx\.store\.get\('box'\), pace(, plus)?\) \|\| createToyBox\(ctx\.rng, pace\)/);
-  assert.match(src('../ui/unlocks/basics/side.js'), /ctx\.every\(toyWaitMs\(26000, toyPace\(phoneShell\) \* popupPace\('boxes', phoneShell\)\), drop\)/);
+  assert.match(src('../ui/unlocks/basics/side.js'), /ctx\.every\(toyWaitMs\(26000, toyPace\(phoneShell\) \* popupPace\('boxes', phoneShell\)\), due\)/);
 });

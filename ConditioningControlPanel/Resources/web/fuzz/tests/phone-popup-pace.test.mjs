@@ -43,6 +43,6 @@ test('wired: the quiz gap, three ad cards, the boxes and every pay', () => {
   assert.match(sell, /ctx\.every\(popupWaitMs\(35000, popupPace\('o_popup', PHONE_SHELL\)\), pop\)/);
   assert.match(sell, /ctx\.every\(popupWaitMs\(60000, popupPace\('o_skip', PHONE_SHELL\)\), play\)/);
   assert.match(sell, /ctx\.every\(popupWaitMs\(24000, popupPace\('o_emi', PHONE_SHELL\)\), read\)/);
-  assert.match(src('../ui/unlocks/basics/side.js'), /ctx\.every\(toyWaitMs\(26000, toyPace\(phoneShell\) \* popupPace\('boxes', phoneShell\)\), drop\)/);
+  assert.match(src('../ui/unlocks/basics/side.js'), /ctx\.every\(toyWaitMs\(26000, toyPace\(phoneShell\) \* popupPace\('boxes', phoneShell\)\), due\)/);
   assert.match(src('../ui/context.js'), /popupPay\(toyPay\(amount, item\.id, toyPaceFor\(item\.id, PHONE_SHELL\)\), popupPace\(item\.id, PHONE_SHELL\)\)/);
 });

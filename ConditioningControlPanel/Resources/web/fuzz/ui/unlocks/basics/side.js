@@ -16,6 +16,7 @@ import { sunriseStay } from '../../../sim/prestige-endings.js';  // prestige hoo
 import { PHONE_SHELL } from '../../perf.js';
 import { isGoldLlama, goldLlamaSvg } from '../../llama-drops.js';   // the golden llama (owner 2026-11-30)
 import { editionState } from '../../edition.js';
+import { autoGate } from '../../auto-gate.js';   // feedback round 2, item D
 import { boxLanding, toyPace, toyWaitMs, popupPace } from '../../cockpit-rules.js';   // phone cockpit (round sixteen); item 7 of feedback round 1; round 2, item C
 
 /* Mystery Boxes on a phone (round sixteen, owner: "the mistery boxes dont need a window or an icon, they can just drop and
@@ -253,8 +254,8 @@ export default {
   /* Mystery Boxes: fall in, wait six seconds, leave. Sparkle hooks in through the `box` event. The look and feel live in
    * box-fx.js (owner 2026-11-08): a crayon gift box that lands, idles, counts down on its paper tag, pops or poofs. */
   boxes: {
-    mount(ctx, { phoneShell = PHONE_SHELL } = {}) {
-      let live = 0;
+    mount(ctx, { phoneShell = PHONE_SHELL, gate = autoGate } = {}) {
+      let live = 0, seq = 0;
       const fx = createBoxFx(ctx);
       const layer = phoneShell ? docOf(ctx).getElementById('ck-boxes') : null;   // the phone cockpit's box layer
       const lying = new Set();   // phone: the footprints of the boxes on the page, so the next one lands clear of them
@@ -266,6 +267,8 @@ export default {
         if (layer && !spot) return;   // no room clear of the button: this drop is skipped, as a fourth box is
         if (spot) { x = spot.x; y = spot.y; lying.add(spot.foot); }
         live += 1;
+        const key = layer ? `box:${++seq}` : null;   // item D: a box lying on the phone page holds the gate
+        if (key) gate?.opened(key);
         const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)), spot ? { side: spot.side } : undefined);
         if (layer) layer.appendChild(box.el);
         const landMs = box.arrive();
@@ -274,7 +277,7 @@ export default {
         box.idle(landMs, life);
         let gone = false;
         if (!(ctx.gentle || ctx.reduced)) ctx.after(landMs, () => { if (!gone) sfx(ctx, 'sfx/thud.mp3', 0.15); });
-        const leave = () => { gone = true; live -= 1; if (spot) lying.delete(spot.foot); };
+        const leave = () => { gone = true; live -= 1; if (spot) lying.delete(spot.foot); if (key) gate?.closed(key); };
         const stop = ctx.after(life, () => {
           if (gone) return; leave(); box.expire(); ctx.say(themed(runThemes(ctx.state), 'boxExpired', pick(ctx, BOXES.expired)));
           if (autopilotShare(ctx.prestige)) ctx.pay(worth(ctx, 12) * prizeMult(ctx.prestige) * autopilotShare(ctx.prestige), 'boxes', box.center);  // prestige hook: Autopilot (idle_6)
@@ -293,8 +296,18 @@ export default {
           ctx.emit('box', { x: cx, y: cy });
         });
       };
-      if (fresh(ctx)) ctx.after(500, drop);
-      ctx.every(toyWaitMs(26000, toyPace(phoneShell) * popupPace('boxes', phoneShell)), drop);   // feedback round 1, item 7 and round 2, item C: fewer boxes on the phone, each paying more
+      /* Item D: on the phone a drop that comes due while the gate is shut waits for it to open (one deferred drop at most,
+       * never two stacked), then lands. */
+      let deferred = null;
+      const due = () => {
+        if (!layer || !gate) { drop(); return; }
+        if (deferred) return;
+        if (gate.can()) { drop(); return; }
+        const ms = gate.waitMs();
+        deferred = ctx.after(Number.isFinite(ms) ? Math.max(250, Math.ceil(ms)) : 1000, () => { deferred = null; due(); });
+      };
+      if (fresh(ctx)) ctx.after(500, due);
+      ctx.every(toyWaitMs(26000, toyPace(phoneShell) * popupPace('boxes', phoneShell)), due);   // feedback round 1, item 7 and round 2, item C: fewer boxes on the phone, each paying more
       return {};
     },
   },
