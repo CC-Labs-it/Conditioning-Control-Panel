@@ -20,7 +20,9 @@ export const FLOOR_COPY = Object.freeze({
 export const FLOOR_MIN_GB = 4;
 export const FLOOR_MIN_IOS = 17;
 export const FLOOR_DEATHS = 2;
-const KEY = 'fuzz.expo.visit';
+/* '.2' (2026-12-01): the first key counted a reload inside the Expo as a death, so a tester who reloaded twice was shut
+ * out on a brand new iPhone; the new key forgets those marks. */
+const KEY = 'fuzz.expo.visit.2';
 
 /** The iOS major of a user agent, or null when it is not an iPhone, iPad or a touch Mac (iPadOS asks for desktop pages). */
 export function iosMajor(ua = '', maxTouchPoints = 0) {
@@ -64,10 +66,14 @@ export function markVisit(win = globalThis.window) {
   const doc = win?.document;
   const onVisibility = () => writeMark(win, { open: doc.visibilityState !== 'hidden', deaths, at: Date.now() });
   doc?.addEventListener?.('visibilitychange', onVisibility);
+  // A reload or a navigation away fires pagehide; a tab the phone kills for memory fires nothing. Only the second is a death.
+  const onPageHide = () => writeMark(win, { open: false, deaths, at: Date.now() });
+  win?.addEventListener?.('pagehide', onPageHide);
   let closed = false;
   return () => {
     if (closed) return; closed = true;
     doc?.removeEventListener?.('visibilitychange', onVisibility);
+    win?.removeEventListener?.('pagehide', onPageHide);
     deaths = 0;
     writeMark(win, { open: false, deaths: 0, at: Date.now() });
   };

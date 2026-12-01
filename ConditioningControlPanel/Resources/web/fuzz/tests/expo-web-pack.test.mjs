@@ -250,7 +250,17 @@ test('phone floor: a visit that never closed while the page was in front counts 
   assert.equal(floorHere(win, { platform: 'web' }).ok, true, 'a tab dropped in the background did not die in front');
   doc.visibilityState = 'visible';
   const close = markVisit(win); close();
-  assert.equal(JSON.parse(store2.get('fuzz.expo.visit')).deaths, 0);
+  assert.equal(JSON.parse(store2.get('fuzz.expo.visit.2')).deaths, 0);
+});
+
+test('phone floor: a reload inside the Expo (pagehide) is never a death (owner, iPhone 18 Pro Max shut out 2026-12-01)', () => {
+  const store = new Map(), doc = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }, winListeners = new Map();
+  const win = { localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) }, navigator: { userAgent: '' }, document: doc,
+    addEventListener: (t, f) => winListeners.set(t, f), removeEventListener: (t) => winListeners.delete(t) };
+  for (let i = 0; i < 3; i++) { markVisit(win); winListeners.get('pagehide')(); }   // three reloads mid-visit
+  assert.equal(floorHere(win, { platform: 'web' }).ok, true);
+  store.set('fuzz.expo.visit', JSON.stringify({ open: true, deaths: 5 }));          // a mark left by the old key
+  assert.equal(floorHere(win, { platform: 'web' }).ok, true, 'old marks are forgotten');
 });
 
 test('the door shows the floor card before any load, and the transcoder ships with the game', async () => {
