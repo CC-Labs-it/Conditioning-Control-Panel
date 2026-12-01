@@ -530,11 +530,9 @@ function start(init) {
   else if (skyDemo && renewal) {
     const P = prestigeNow();
     const p = P.createPrestige();
-    // ?sky=demo&skyDepth=1: a first Renewal instead (nothing owned, 8 Stardust), as a tester first sees it
-    const firstSky = qs.get('skyDepth') === '1';
-    p.depth = firstSky ? 1 : 4; p.dust = firstSky ? 8 : 1400;
-    if (!firstSky) for (const id of ['pay_1', 'pay_2', 'pay_3', 'head_1', 'head_2', 'idle_1', 'idle_2', 'active_1', 'active_2', 'trig_1', 'trig_2', 'luck_1', 'ghost_1', 'ghost_2', 'fine_1', 'fine_2']) p.own[id] = 1;
-    p.lit = firstSky ? {} : { drop: 1, bi_end: 1 };
+    p.depth = 4; p.dust = 1400;
+    for (const id of ['pay_1', 'pay_2', 'pay_3', 'head_1', 'head_2', 'idle_1', 'idle_2', 'active_1', 'active_2', 'trig_1', 'trig_2', 'luck_1', 'ghost_1', 'ghost_2', 'fine_1', 'fine_2']) p.own[id] = 1;
+    p.lit = { drop: 1, bi_end: 1 };
     p.last = { route: {}, toys: ['wheel', 'toy_box'], ms: 5_400_000 };
     life.prestige = p;
     leaving = true;

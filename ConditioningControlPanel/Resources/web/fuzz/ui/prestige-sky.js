@@ -23,7 +23,7 @@ import * as GOLD_FX from './unlocks/basics/gold-fx.js';
 import * as P_API from '../sim/prestige.js';
 import * as LOOKS_API from '../sim/prestige-looks.js';
 import { PHONE_SHELL } from './perf.js';
-import { MAP_PINCH_ATTR, SKY_LOD, SKY_OPEN_PHONE, fingers, pinchZoom, skyFloor, skyZoomRange } from './map-zoom.js';
+import { MAP_PINCH_ATTR, SKY_HOME_PHONE, fingers, pinchZoom, skyFloor, skyZoomRange } from './map-zoom.js';
 import { SKY_RING, roomOf, skyGeometry, skyPoints, starScale } from './sky-layout.js';
 
 const { LANES, STAR_BY_ID, ENDING_STARS, FINE_RULES, WORD_BANK, MAX_DEPTH, STEPS, T_RUN, P_RUN } = PD;
@@ -274,19 +274,6 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   const isNext = (n) => (n.kind === 'star' ? n.k === lv(n.a) : n.kind === 'core' ? !coreOwned() && LANES.every((_, a) => lv(a) >= STEPS) : false);
   const canBuy = (n) => (n.kind === 'star' || n.kind === 'core') && !owned(n) && isNext(n) && ringOpen(n);
   const affordable = (n) => canBuy(n) && p.dust >= n.cost;
-  /* The phone sky's level of detail (owner 2026-12-01: "still too cluttered, depending on the zoom"). zr = the zoom
-     against the fit. A star that matters (owned, or the next on its lane) always keeps its spiral, its icon from
-     SKY_LOD.ICONS; an ending or an open star is a faint dot far out and grows its icon, then its spiral, as the sky
-     comes closer; a star still behind the fog stays a dot until SKY_LOD.FOG. A desktop always draws the whole star. */
-  const LOD_FULL = Object.freeze({ spiral: true, icon: true, name: true, a: 1 });
-  function lodOf(n, zr) {
-    if (!phone) return LOD_FULL;
-    if (owned(n) || isNext(n)) return { spiral: true, icon: zr >= SKY_LOD.ICONS, name: zr >= SKY_LOD.NAMES, a: 1 };
-    const open = n.kind === 'end' || ringOpen(n);
-    if (open && zr >= SKY_LOD.FAR) return { spiral: zr >= SKY_LOD.NEAR, icon: zr >= SKY_LOD.OPEN_ICONS, name: zr >= SKY_LOD.NAMES + 0.6, a: 1 };
-    if (!open && zr >= SKY_LOD.FOG) return { spiral: false, icon: true, name: false, a: 0.8 };
-    return { tiny: true, a: open ? 0.65 : 0.4 };
-  }
   /* The HUD shows the next run: in browse mode that is the record with the next-run bag settled (a copy, never saved). */
   const felt = () => { if (!browse || !P.settleLater) return p; try { const c = JSON.parse(JSON.stringify(p)); P.settleLater(c); return c; } catch { return p; } };
   const payMult = () => { try { const f = felt(); return (P.mult ? P.mult(f) : P.runMods(f)?.payMult) || 1; } catch { return 1; } };
@@ -402,18 +389,17 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     cx.fillStyle = g; cx.fillRect(0, 0, W, H);
     const R0 = ROT(), sp = renewSpin ? 6 : 1, still = calm() ? 0 : 1;
     const [ox, oy] = w2s(0, 0), size = 2900 * cam.z;
-    cx.save(); cx.translate(ox, oy); cx.rotate(nebRot + R0); cx.globalAlpha = phone ? 0.5 : 0.9; cx.drawImage(NEB, -size / 2, -size / 2, size, size); cx.restore();
+    cx.save(); cx.translate(ox, oy); cx.rotate(nebRot + R0); cx.globalAlpha = 0.9; cx.drawImage(NEB, -size / 2, -size / 2, size, size); cx.restore();
     const breathe = 1 + 0.06 * Math.sin(now * 0.3) * still, s2 = size * 1.25 * breathe;
-    cx.save(); cx.translate(ox, oy); cx.rotate(-nebRot * 1.6 + R0); cx.globalAlpha = (phone ? 0.4 : 0.75) + 0.2 * Math.sin(now * 0.21) * still; cx.drawImage(NEB2, -s2 / 2, -s2 / 2, s2, s2); cx.restore();
+    cx.save(); cx.translate(ox, oy); cx.rotate(-nebRot * 1.6 + R0); cx.globalAlpha = 0.75 + 0.2 * Math.sin(now * 0.21) * still; cx.drawImage(NEB2, -s2 / 2, -s2 / 2, s2, s2); cx.restore();
     const sr = 2500 * cam.z;
     cx.save(); cx.translate(ox, oy); cx.rotate(R0 - now * 0.09 * still * sp); cx.scale(sr, sr);
-    cx.strokeStyle = '#d9ccff'; cx.lineCap = 'round'; cx.lineWidth = (26 / sr) * (phone ? 0.7 : Math.max(1, cam.z / fitZ));   // a phone keeps the sky's spiral a thin thread
-    cx.globalAlpha = (phone ? 0.5 : 1) * (0.045 + 0.03 * (0.5 + 0.5 * Math.sin(now * 0.7)) * still); cx.stroke(SPIRAL);
-    cx.lineWidth = 3 / sr; cx.globalAlpha = phone ? 0.05 : 0.1; cx.setLineDash([6 / sr, 14 / sr]); cx.lineDashOffset = (-now * 40 / sr) * still; cx.stroke(SPIRAL); cx.setLineDash([]);
+    cx.strokeStyle = '#d9ccff'; cx.lineCap = 'round'; cx.lineWidth = (26 / sr) * Math.max(1, cam.z / fitZ);
+    cx.globalAlpha = 0.045 + 0.03 * (0.5 + 0.5 * Math.sin(now * 0.7)) * still; cx.stroke(SPIRAL);
+    cx.lineWidth = 3 / sr; cx.globalAlpha = 0.1; cx.setLineDash([6 / sr, 14 / sr]); cx.lineDashOffset = (-now * 40 / sr) * still; cx.stroke(SPIRAL); cx.setLineDash([]);
     cx.restore();
     const c = Math.cos(R0), sn = Math.sin(R0), cy0 = midY();
-    // a phone draws no drifting ghost icons and no bubbles: on a small screen they read as more stars (owner 2026-12-01)
-    if (!phone) for (const f of FLOATERS) {
+    for (const f of FLOATERS) {
       if (still) { f.a += (dt * 0.9) / Math.sqrt(f.r) * sp; f.r -= dt * f.r * 0.006 * sp; if (f.r < 260) { f.r = 2500 + Math.random() * 300; f.a = Math.random() * 7; f.born = now; } }
       const im = img(f.icon); if (!ok(im)) continue;
       const qz = cam.z * f.d + 0.1, wx = Math.cos(f.a) * f.r - cam.x * f.d, wy = Math.sin(f.a) * f.r - cam.y * f.d;
@@ -422,7 +408,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cx.globalAlpha = 0.2 * clamp((now - f.born) / 3, 0, 1) * clamp((f.r - 260) / 500, 0, 1); cx.drawImage(im, x - sz / 2, y - sz / 2, sz, sz);
     }
     const bi = img('_bubble');
-    if (ok(bi) && !phone) for (const b of BUBBLES) {
+    if (ok(bi)) for (const b of BUBBLES) {
       if (still) { b.y -= (dt * b.v) / H * sp; if (b.y < -0.15) { b.y = 1.12; b.x = Math.random(); } }
       const x = b.x * W + Math.sin(now * 0.6 + b.p) * b.w * still - cam.x * cam.z * 0.08, y = b.y * H - cam.y * cam.z * 0.08, sz = b.s * (1 + 0.04 * Math.sin(now * 2 + b.p) * still);
       cx.globalAlpha = 0.42; cx.drawImage(bi, x - sz / 2, y - sz / 2, sz, sz);
@@ -469,8 +455,6 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   function drawLabels() {
     const [ox, oy] = w2s(0, 0), small = W < 600, k = small ? 1 : clamp(cam.z / fitZ, 0.9, 1.25);
     LANES.forEach((lane, a) => {
-      // a phone names its lanes in the legend under the sky: a tag on the canvas sat over its stars at every zoom
-      if (phone) { LABELS[a] = null; return; }
       const [tx, ty] = w2s(...pos(a, -0.12)), dx = tx - ox, dy = ty - oy, L = Math.hypot(dx, dy) || 1;
       const fs = (small ? 12 : 15) * k, ts = (small ? 9.5 : 11) * k, ic = small ? 0 : 26 * k, pad = 8 * k;
       cx.font = `600 ${fs}px SkyFredoka, Fredoka, sans-serif`; const nw = cx.measureText(lane.name).width;
@@ -577,51 +561,42 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     // a floor on screen (ui/map-zoom.js: on a phone twice the desktop's at the opening zoom, so the icons read), held
     // inside the star's room (ui/sky-layout.js) so its spiral never reaches a neighbour's at any zoom
     const [sx, sy] = w2s(n.x, n.y), z = starScale(n.R, n.room, skyFloor(n.big ? 'big' : n.kind === 'end' ? 'end' : 'small', phone, cam.z / fitZ), cam.z);
-    const zr = cam.z / fitZ, lod = lodOf(n, zr);
-    n.sx = sx; n.sy = sy; n.sr = lod.tiny ? 6 : SKY_RING * n.R * z;
+    n.sx = sx; n.sy = sy; n.sr = SKY_RING * n.R * z;
     if (sx < -120 || sy < -120 || sx > W + 120 || sy > H + 120) return;
     const still = calm(), hue = n.kind === 'end' ? '#fff1c4' : LANES[n.a].hue, own = owned(n), open = ringOpen(n);
     const ready = canBuy(n), rich = ready && p.dust >= n.cost;
-    if (lod.tiny) {   // far out on a phone a star that does not matter yet is a faint dot on its lane, nothing more
-      cx.save(); cx.globalAlpha = alphaIn * armAlphaOf(n) * lod.a; cx.fillStyle = '#b9aee0'; cx.beginPath(); cx.arc(sx, sy, n.kind === 'end' ? 2.6 : 2, 0, 7); cx.fill(); cx.restore();
-      return;
-    }
     let scale = 1, lift = 0;
     if (!still) {
       const wakeT = now - n.wake; if (wakeT < 0.6) scale *= 1 + 0.35 * Math.sin(clamp(wakeT / 0.6, 0, 1) * Math.PI);
       const litT = now - n.lit; if (litT < 0.7) scale *= 1 + 0.55 * Math.sin(clamp(litT / 0.7, 0, 1) * Math.PI) * (1 - litT / 0.7);
       if (rich) { const h = (now + n.hop) % 7; if (h < 0.5) lift = -Math.sin((h / 0.5) * Math.PI) * 9; scale *= 1 + 0.05 * Math.sin(now * 3 + n.hop); }
     }
-    const zz = z * scale, y = sy + lift, ring = SKY_RING * n.R * zz, a0 = alphaIn * armAlphaOf(n) * lod.a;
-    if (!lod.spiral) n.sr = ring * 0.5;
+    const zz = z * scale, y = sy + lift, ring = SKY_RING * n.R * zz, a0 = alphaIn * armAlphaOf(n);
     cx.save();
     if (own || rich) {   // lit or within reach: a soft glow of the lane's colour inside the spiral
       const gl = cx.createRadialGradient(sx, y, 0, sx, y, ring * 1.15); gl.addColorStop(0, hexA(hue, own ? 0.42 : 0.3)); gl.addColorStop(1, hexA(hue, 0));
       cx.globalAlpha = a0; cx.fillStyle = gl; cx.beginPath(); cx.arc(sx, y, ring * 1.15, 0, 7); cx.fill();
     }
     // the faint spiral: the lane's colour when lit or next, the sky's lilac otherwise; it holds still in Gentle visuals
-    if (lod.spiral) {
-      cx.globalAlpha = a0 * (own ? 0.6 : rich ? 0.9 : ready && open ? 0.5 : open ? 0.26 : 0.12);
-      cx.translate(sx, y); cx.rotate(n.spin + (still ? 0 : now * (rich ? 0.9 : own ? 0.35 : 0.2)));
-      const sw = swirl(own || ready ? hue : '#ddd3f2'), k = (ring * 64) / 60; cx.drawImage(sw, -k, -k, k * 2, k * 2);
-    }
+    cx.globalAlpha = a0 * (own ? 0.6 : rich ? 0.9 : ready && open ? 0.5 : open ? 0.26 : 0.12);
+    cx.translate(sx, y); cx.rotate(n.spin + (still ? 0 : now * (rich ? 0.9 : own ? 0.35 : 0.2)));
+    const sw = swirl(own || ready ? hue : '#ddd3f2'), k = (ring * 64) / 60; cx.drawImage(sw, -k, -k, k * 2, k * 2);
     cx.restore();
-    // the heart: an icon disc on a big star or an ending, a plain dot on a small one (and on a big one far out on a phone)
-    const icon = n.icon && lod.icon ? n.icon : null;
-    const dR = (icon ? (n.kind === 'end' ? 20 / 32 : 34 / 56) : n.icon ? 0.26 : 0.36) * n.R * zz;
+    // the heart: an icon disc on a big star or an ending, a plain dot on a small one
+    const dR = (n.icon ? (n.kind === 'end' ? 20 / 32 : 34 / 56) : 0.36) * n.R * zz;
     cx.save(); cx.globalAlpha = a0 * (own ? 1 : open ? 0.9 : 0.4);
     if (own) { cx.fillStyle = 'rgba(5,2,14,.45)'; cx.beginPath(); cx.arc(sx + 2, y + 3, dR, 0, 7); cx.fill(); }   // one lamp: shadow down-right
-    cx.fillStyle = icon ? (own ? '#fbf6ee' : '#2b2244') : own ? hue : rich ? hexA(hue, 0.4) : '#2b2244'; cx.beginPath(); cx.arc(sx, y, dR, 0, 7); cx.fill();
-    cx.strokeStyle = own ? shade(hue, -0.3) : rich ? hue : '#8f84ad'; cx.lineWidth = Math.max(1.5, (icon ? 3 : 2.4) * zz);
+    cx.fillStyle = n.icon ? (own ? '#fbf6ee' : '#2b2244') : own ? hue : rich ? hexA(hue, 0.4) : '#2b2244'; cx.beginPath(); cx.arc(sx, y, dR, 0, 7); cx.fill();
+    cx.strokeStyle = own ? shade(hue, -0.3) : rich ? hue : '#8f84ad'; cx.lineWidth = Math.max(1.5, (n.icon ? 3 : 2.4) * zz);
     if (!open && !own) cx.setLineDash([dR * 0.4, dR * 0.35]);
     cx.stroke(); cx.setLineDash([]);
-    if (icon) {
-      const im = own || rich ? img(icon) : greyOf(icon), s = dR * 1.7;
+    if (n.icon) {
+      const im = own || rich ? img(n.icon) : greyOf(n.icon), s = dR * 1.7;
       if (im && (im.tagName !== 'IMG' || ok(im))) { cx.globalAlpha *= own || rich ? 1 : 0.7; cx.drawImage(im, sx - s / 2, y - s / 2, s, s); }
     }
     cx.restore();
-    if (icon && lod.name && zr > 1.3 && open && n.kind === 'star')
-      NAMES.push({ n, x: sx, y: y + (lod.spiral ? ring : dR) + 4, own, pri: rich ? 3 : ready ? 2 : own ? 1 : 0, a: alphaIn * armAlphaOf(n) * clamp((zr - (phone ? SKY_LOD.NAMES : 1.3)) * (phone ? 8 : 3), 0, 1) });
+    if (n.icon && cam.z / fitZ > 1.3 && open && n.kind === 'star')
+      NAMES.push({ n, x: sx, y: y + ring + 4, own, pri: rich ? 3 : ready ? 2 : own ? 1 : 0, a: alphaIn * armAlphaOf(n) * clamp((cam.z / fitZ - 1.3) * 3, 0, 1) });
   }
   /* a star's name is drawn only where it covers no other name and no other star (the one within reach first) */
   const hitsRect = (cx0, cy0, r, x, y, w, h) => { const dx = cx0 - clamp(cx0, x, x + w), dy = cy0 - clamp(cy0, y, y + h); return dx * dx + dy * dy < r * r; };
@@ -634,8 +609,6 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       const w = cx.measureText(c.n.name).width + 6, h = fs + 4, x = c.x - w / 2, y = c.y - 2;
       if (taken.some((r) => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y)) continue;
       if (NODES.some((m) => m !== c.n && m.sx !== undefined && hitsRect(m.sx, m.sy, m.sr, x, y, w, h))) continue;
-      if (LABELS.some((r) => r && x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y)) continue;   // nor a lane's tag
-      if (y < topH || y + h > H - botH) continue;   // nor the HUD
       taken.push({ x, y, w, h });
       cx.globalAlpha = c.a; cx.strokeText(c.n.name, c.x, c.y); cx.fillStyle = c.own ? '#fff7e8' : '#cfc4ea'; cx.fillText(c.n.name, c.x, c.y);
     }
@@ -799,7 +772,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   });
   function homeView() {
     const next = NODES.filter((n) => canBuy(n)).sort((m, n) => m.cost - n.cost)[0] || starAt(0, Math.min(lv(0), STEPS - 1));
-    return { x: next.x * 0.85, y: next.y * 0.85, z: fitZ * SKY_OPEN_PHONE };
+    return { x: next.x * 0.85, y: next.y * 0.85, z: fitZ * SKY_HOME_PHONE };
   }
   function goLane(a) { const n = starAt(a, Math.min(lv(a), STEPS - 1)); flyTo(n.x * 0.85, n.y * 0.85, Math.max(cam.z, fitZ * 1.7)); select(n); }
   function legend() {
@@ -1134,7 +1107,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   }
 
   fogR = fogTarget = ringEdge(viewDepth);
-  /* A phone opens closer than the whole-sky fit (SKY_OPEN_PHONE), on the cheapest star the player can light next, so the
+  /* A phone opens closer than the whole-sky fit (SKY_HOME_PHONE), on the cheapest star the player can light next, so the
      bigger stars stand apart; a pinch goes out to the whole sky. A desktop opens on the whole sky, as before. */
   const home = phone ? homeView() : { x: 0, y: 0, z: fitZ };
   Object.assign(cam, home);

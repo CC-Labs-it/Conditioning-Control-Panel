@@ -43,14 +43,6 @@ export const SKY_FLOOR_PHONE = Object.freeze({ small: 22, big: 42, end: 34 });
  *  and in to SKY_MAX_PHONE. */
 export const SKY_HOME_PHONE = 3;
 export const SKY_MAX_PHONE = 4.5;
-/** The zoom the phone sky actually opens at (owner 2026-12-01, "still too cluttered, depending on the zoom"): a middle
- *  zoom that shows the stars around the next one, never the core filling the top. The floors still reach their full
- *  size at SKY_HOME_PHONE; the sky's level of detail (ui/prestige-sky.js lodOf) keeps every zoom readable. */
-export const SKY_OPEN_PHONE = 2;
-/** The phone sky's level of detail, against the fit: under FAR only the stars that matter (owned, the next on each
- *  lane) draw as spirals, the rest as faint dots; their icons come in at ICONS, an open star's icon at OPEN_ICONS and
- *  its spiral at NEAR, names at NAMES, and a star still behind the fog shows its icon at FOG. */
-export const SKY_LOD = Object.freeze({ FAR: 1.6, ICONS: 1.6, OPEN_ICONS: 2, NEAR: 2.4, NAMES: 2.4, FOG: 3.2 });
 /** Zoomed out under the opening zoom, the phone stars shrink back toward this share of SKY_FLOOR_PHONE at the fit, so
  *  the whole sky reads as a sky and not a pile. */
 export const SKY_FIT_SHARE = 0.65;
