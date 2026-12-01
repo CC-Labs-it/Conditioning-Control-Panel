@@ -17,7 +17,10 @@ import { UPS_SOURCES, tileStamp, longCost } from './phone-ups.js';
 import { sheetSlide } from './phone-shell.js';
 
 /** The small edition's locked tile (ui/shop-locked.js) stands last in the shop's own grid; it has no row id. */
-export const SHOP_TAIL = '#rows > #locked-tile';
+export const SHOP_TAIL = '#rows > #locked-tile, #rows > .row.et-guest';
+/** EMI's guest tile (ui/unlocks/themes-b/emi-swarm.js, the Takeover set) has no row id either: without it the phone sheet
+ *  stood empty while she shopped toward the ending. Hers, never for sale: a tap reaches the tile's own read-only tip. */
+export const GUEST_KEY = 'et-guest';
 export const SHOP_GRID_SOURCES = `${UPS_SOURCES}, ${SHOP_TAIL}`;
 
 /** The word under a tile: the name the tile already carries (the shop keeps it in the tile, hidden, for the tip). Pure
@@ -106,7 +109,7 @@ export function startShopGrid({ doc, win = doc.defaultView, host, door, open = (
   if (!doc.getElementById('ck-shopgrid-css')) { const st = doc.createElement('style'); st.id = 'ck-shopgrid-css'; st.textContent = SHOP_GRID_CSS; doc.head.appendChild(st); }
   const copies = new Map();   // key -> { el, stamp, src }
   let order = [];
-  const keyOf = (el) => el.dataset.id || el.dataset.next || (el.id === 'locked-tile' ? 'locked-tile' : '');
+  const keyOf = (el) => el.dataset.id || el.dataset.next || (el.id === 'locked-tile' ? 'locked-tile' : el.classList.contains(GUEST_KEY) ? GUEST_KEY : '');
 
   function word(src) {
     const name = src.querySelector('.body > b')?.textContent || '';
@@ -145,7 +148,7 @@ export function startShopGrid({ doc, win = doc.defaultView, host, door, open = (
       const finger = pointer === 'touch' || pointer === 'pen';
       pointer = '';
       const now = copies.get(key)?.src || src;
-      if (key === 'locked-tile') { now.click(); return; }   // the small edition's door card, through the tile's own press
+      if (key === 'locked-tile' || key === GUEST_KEY) { now.click(); return; }   // the door card / EMI's tip, through the tile's own press
       const d = door?.();
       if (!d?.tap) return;
       d.tap(now.classList.contains('ghost') ? { ghost: key } : key, el, finger);
