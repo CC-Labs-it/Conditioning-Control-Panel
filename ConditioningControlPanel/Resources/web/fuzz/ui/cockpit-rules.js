@@ -796,3 +796,13 @@ export function emiHome(lay, size = 46) {
  * re-dressing with the button's on each press, the Pressed flinch no longer dips the whole world, and the spiral and
  * tunnel backgrounds keep their own pace instead of a kick per press. Their own motion carries on. Pure over the page. */
 export const pressStill = (doc) => !!doc?.body?.classList?.contains('phone-cockpit');
+
+/* ---- feedback round 1, item 4 (2026-12-01, owner: "the bouncing buttons also go past the shop bar, they should bounce
+ * there") ---- On the phone cockpit the bouncing copies take the strip's top as their floor. lay: the cockpit's layout
+ * (its cached rects, laid out again on a resize or refit); none (the desktop): the page's own height. Pure. */
+export const bounceFloor = (h, lay) => (Number.isFinite(lay?.rects?.strip?.y) ? Math.max(0, Math.min(h, lay.rects.strip.y)) : h);
+/** A copy caught under the floor comes back up to it over about a third of a second, never a snap. Pure. */
+export function riseTo(y, floor, dt, k = 12) {
+  const n = floor + (y - floor) * Math.exp(-k * Math.max(0, dt));
+  return n - floor < 1 ? floor : n;
+}

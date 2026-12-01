@@ -17,6 +17,7 @@ import { capPlan, capsFor, markStandIn, STAND_IN_CSS } from '../phone-caps.js'; 
 import { createRallyBadge, rallyTag, RALLY_CSS } from './basics/rally.js';
 import { rallyStep, rallyRatio } from '../../sim/economy.js';
 import { CONFIG } from '../../data/config.js';
+import { bounceFloor, riseTo } from '../cockpit-rules.js';   // feedback round 1, item 4
 
 /* Owner 2026-11-08: the little copies read plain triggers; once a theme is picked they glitch over to that theme's words
  * (and a Second Theme's). A word changes every second wall hit. Gentle and reduced motion swap with a plain fade. */
@@ -177,15 +178,19 @@ function bouncer(ctx,index,share=null,present=()=>false) {
     step(dt) {
       const {w:W,h:H} = art.sync();
       badge.keep();
-      const { w, h } = ctx.bounds();
+      const { w, h: fullH } = ctx.bounds();
+      const h = bounceFloor(fullH, ctx.cockpit?.layout);   // feedback round 1, item 4: the phone strip's top is the floor
       const r = ctx.rates().walls * (ctx.gentle ? 0.5 : 1);
       lastW = W; lastH = H; ux = r * 0.5 * (w - W); uy = r * 0.5 * (h - H);
+      // feedback round 1, item 4: a copy already under the strip's top (read before this step's move) comes back up, no wall hit
+      const rise = h < fullH && y > h - H + 1;
       // Half the hits on each axis: speed = hits/s * travel / 2.
       x += dx * r * 0.5 * (w - W) * dt;
+      if (rise) { y = riseTo(y, h - H, dt); dy = -Math.abs(dy); } else
       y += dy * r * 0.5 * (h - H) * dt;
       let hx = false, hy = false;
       if (x < 0) { x = 0; dx = Math.abs(dx); hx = true; } else if (x > w - W) { x = w - W; dx = -Math.abs(dx); hx = true; }
-      if (y < 0) { y = 0; dy = Math.abs(dy); hy = true; } else if (y > h - H) { y = h - H; dy = -Math.abs(dy); hy = true; }
+      if (y < 0) { y = 0; dy = Math.abs(dy); hy = true; } else if (!rise && y > h - H) { y = h - H; dy = -Math.abs(dy); hy = true; }
       // Near enough to a corner counts, and snaps there: two walls on one exact frame would almost never happen.
       if (hx && !hy) { if (y < CORNER_NEAR) { y = 0; dy = Math.abs(dy); hy = true; } else if (y > h - H - CORNER_NEAR) { y = h - H; dy = -Math.abs(dy); hy = true; } }
       if (hy && !hx) { if (x < CORNER_NEAR) { x = 0; dx = Math.abs(dx); hx = true; } else if (x > w - W - CORNER_NEAR) { x = w - W; dx = -Math.abs(dx); hx = true; } }
