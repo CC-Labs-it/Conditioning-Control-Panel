@@ -1747,8 +1747,12 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     for (const [id, target] of fingers) { try { target.dispatchEvent(new win.PointerEvent('pointercancel', { bubbles: true, pointerId: id, pointerType: 'touch' })); } catch { /* no PointerEvent */ } }
     return true;
   }
+  /* 2026-12-01 (owner, iPhone: walking while turning the camera in the Expo froze both): the stick and the camera drag
+     are two fingers, which this pinch took as its own (eating every move) or handed to Safari (cancelling both). While
+     the Expo is open its own controls own every finger, and Safari never zooms it. */
+  const expoOpen = () => !!doc.querySelector('.expo-root');
   doc.addEventListener('touchstart', (ev) => {
-    if (ev.touches.length < 2) return;
+    if (ev.touches.length < 2 || expoOpen()) return;
     exitArrange();   // lane T: a second finger ends the strip's rearrange mode
     if (!pinch && !safariOwns && (mapOwns || onMap(ev))) { mapOwns = true; return; }
     if (!pinch && !safariOwns) safariOwns = safariTakes(ev);
@@ -1772,7 +1776,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   doc.addEventListener('touchcancel', touchUp, opt);
   // Safari's own pinch: cancelled while ours runs (or with safari-pinch=off); otherwise only its zoom-in is refused
   for (const type of ['gesturestart', 'gesturechange', 'gestureend']) doc.addEventListener(type, (ev) => {
-    if (mapOwns || inMapPinch(ev.target)) { ev.preventDefault(); return; }   // the map zooms itself, Safari never
+    if (mapOwns || inMapPinch(ev.target)) { ev.preventDefault(); return; } if (expoOpen()) { ev.preventDefault(); return; }   // the map zooms itself, Safari never; nor the Expo (its two fingers are the stick and the camera)
     if (pinchMode === 'off' || (pinch && !safariOwns)) { ev.preventDefault(); return; }
     if (type === 'gesturechange' && refuseSafariZoom(ev.scale)) ev.preventDefault();
   }, opt);
