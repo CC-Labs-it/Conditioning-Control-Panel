@@ -111,7 +111,7 @@ export const saveSleepDue = (saved, ed, extras = saved?.extras) => sleepsSomethi
 function parseRun(src, ed) {
   if (!src || typeof src !== 'object') return null;
   const stamp = parseStamp(src.prestige);
-  const s = createRun({ seed: num(src.seed, 0, 2 ** 32), mood: MOODS[src.mood] ? src.mood : null, ed });
+  const s = createRun({ seed: num(src.seed, 0, 2 ** 32), mood: MOODS[src.mood] ? src.mood : null, ed, later: !!src.later || !!src.mood });
   /* pace already carries the run's prestige pay multiplier, so it is read back as saved, not multiplied again. */
   s.pace = num(src.pace, 1, CONFIG.MAX_PACE * (stamp?.pay || 1));
   if (stamp && runEdition(s)) sleepStamp(s, stamp, s.pace);

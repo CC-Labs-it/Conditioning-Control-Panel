@@ -147,7 +147,7 @@ function start(init) {
   /* No mood is rolled onto a run any more (owner 2026-12-01): a Mood Ring owner picks one on the start card below. A saved
      run that already carries a mood keeps it for that run. */
   const mood = MOODS[moodArg] ? moodArg : null;
-  const run = saved?.run || E.createRun({ pace: paceArg || 1, mood, seed: Math.floor(Math.random() * 2 ** 32), perk: life.perk, ed });
+  const run = saved?.run || E.createRun({ pace: paceArg || 1, mood, seed: Math.floor(Math.random() * 2 ** 32), perk: life.perk, ed, later: life.runs > 0 });
   /* The Panel (data/fate.js HERD_SETS): the sim reads the herd live from the life save, so an opt-out on this visit's
      terms counts at once. A getter, so it is never saved with the run. ?herd=12 sets a fresh (unsaved) life's herd. */
   if (fresh && Number(qs.get('herd')) > 0) life.llamas = Math.min(12, Math.floor(Number(qs.get('herd'))));

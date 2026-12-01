@@ -49,12 +49,13 @@ export const needsOf = (s, it) => (s[RULES] ? reqFor(it, s[RULES]) : it);
 /** prestige: a Renewal Sky run stamp (sim/prestige.js runStamp). Its pay multiplier rides on pace, which every income path
  *  already carries; its price scale and minutes are read by the Journey plan. null = a run that plays as Depth 0.
  *  ed: an edition reading (see above). A small run never takes a stamp: Renewal is full only. */
-export function createRun({ pace = 1, mood = null, seed = 1, perk = null, prestige = null, herd = 0, ed = null } = {}) {
+export function createRun({ pace = 1, mood = null, seed = 1, perk = null, prestige = null, herd = 0, ed = null, later = false } = {}) {
   if (ed?.edition === 'small') prestige = null;
   const s = {
     pace: Math.max(1, Math.min(CONFIG.MAX_PACE, pace)) * (prestige?.pay > 0 ? prestige.pay : 1),
     seed,
     mood,
+    later: !!later,    // not the player's first run (a mood no longer says so: moods are optional since 2026-12-01)
     clock: 0,          // ms played: stops on pause, suspend and end
     fuzz: 0,
     total: 0,          // ever earned this run
@@ -345,8 +346,8 @@ export function isOpen(s, it) {
   return !OFF_SHELF.has(it.id) && mainPathDone(s) && heldEnding(s) === it.id;
 }
 
-/** Shuffled Shop: from the second run on (a mood means not the first), open side rows sort by a price scaled per run. */
-const sideKey = (s, x) => (s.mood && x.it.lane === 'side' ? x.c * (0.3 + ((Math.imul(s.seed ^ x.it.cost, 2654435761) >>> 0) / 2 ** 32) * 1.6) : x.c);
+/** Shuffled Shop: from the second run on (s.later; an old save's mood also means not the first), open side rows sort by a price scaled per run. */
+const sideKey = (s, x) => ((s.later || s.mood) && x.it.lane === 'side' ? x.c * (0.3 + ((Math.imul(s.seed ^ x.it.cost, 2654435761) >>> 0) / 2 ** 32) * 1.6) : x.c);
 
 export const openItems = (s, mods = null) => ITEMS.filter((it) => isOpen(s, it))
   .map((it) => ({ it, c: price(s, it.id, mods) }))

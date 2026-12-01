@@ -410,7 +410,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       ];
       const settle = () => { for (const off of offs) off(); clauseCard = null; };
       const run = engine.run;
-      const purchase = run.buys - Object.keys(run.picks).length + 1, laterRun = !!run.mood;
+      const purchase = run.buys - Object.keys(run.picks).length + 1, laterRun = !!(run.later || run.mood);
       clauseCard = openClause({
         doc, item: it, riders, gentle, purchase, laterRun,
         icon: (() => { try { return iconFor(doc, it); } catch { return null; } })(),
