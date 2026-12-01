@@ -79,6 +79,12 @@ mod: 'default' | 'bambi' | 'sissy' | 'locked' | 'drone'
 `words.bank:'host'` with `urls` replaces the mantra and Voice clips by slug; a slug with no url stays silent.
 CCP Default, Locked and every web/phone build use the Circe clips in `assets/audio/words`.
 
+`media: { lofi?: url, podcast?: url }` (CCP desktop 7.4.3+, `ui/media-base.js`; https, ends in a slash): music the host
+keeps off disk. A lo-fi track whose shipped file fails plays from `<lofi><id>.mp3`; a podcast show reads its manifest
+and waves from `<podcast><show>/` first and plays every file its SHIPPED manifest does not name from there. `media: {}`
+(no base, CCP in Offline Mode) skips a lo-fi track that will not play instead of stopping the radio. No `media` (the
+website, the standalone) = every file from its relative path, as before.
+
 ### 3.2 Web host (app.cclabs.app/tc)
 
 The site frames `https://tc.cclabs.app/fuzz/?host=web` full viewport (`allow="autoplay; fullscreen"`). Same frames as

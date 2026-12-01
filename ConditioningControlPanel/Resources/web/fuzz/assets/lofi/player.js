@@ -106,7 +106,11 @@ globalThis.FuzzFM = (() => {
       info.textContent=pill.title;
       root.dataset.track=queue[current]?.id || "";
     }
-    function select(index,play) {
+    /* CCP 7.4.3 (ui/media-base.js): options.remote(track) names a second url for a file the host keeps off disk, tried
+     * once when the shipped path fails; options.skipMissing moves on past a track that plays from neither, at most once
+     * round the queue. Without them (the web game, the standalone) a failed track stops here as it always did. */
+    let picks=0;
+    function select(index,play,missed=0) {
       if(dead || !queue.length) return;
       const old=stream;
       stream=null;
@@ -117,10 +121,23 @@ globalThis.FuzzFM = (() => {
       setReadout(track);
       envelope=atob(globalThis.FUZZ_WAVES.tracks[track.id] || "");
       displayedTime=-1;paintWave(0,false);
-      const handle=options.openStream(prefix+track.src);
+      const pick=++picks;
+      open(prefix+track.src,options.remote?.(track) || null,missed);
+      if(play && pick===picks && !failed) start();
+    }
+    function open(url,second,missed) {
+      const handle=options.openStream(url);
       stream=handle;
       function reportError() {
         if(stream!==handle || dead) return;
+        if(second){
+          const wanted=intent;
+          handle?.stop?.();
+          open(second,null,missed);
+          if(wanted) start();
+          return;
+        }
+        if(options.skipMissing && missed+1<queue.length){select(current+1,intent,missed+1);return;}
         failed=true;intent=false;transport();
       }
       if(handle?.el){
@@ -130,8 +147,7 @@ globalThis.FuzzFM = (() => {
         },{once:true});
       }
       transport();
-      if(!handle?.el){reportError();return;}
-      if(play) start();
+      if(!handle?.el) reportError();
     }
     function start() {
       if(dead || !stream?.el) return;

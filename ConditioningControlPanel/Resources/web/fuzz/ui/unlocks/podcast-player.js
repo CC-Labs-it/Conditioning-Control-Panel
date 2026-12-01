@@ -20,6 +20,7 @@
 
 import { mountVolumeSlider } from './volume-slider.js';
 import { THEME_PALETTES, mixHex } from '../palette.js';
+import { readMedia, remoteFile } from '../media-base.js';  // CCP 7.4.3: the second season the host keeps off disk
 import { canCatchEverywhere, catchEverywhere, wordsForEverywhere } from './prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
 import { nextGapMs } from '../../sim/prestige-words.js';
 import { phoneToyCss } from './phone-toy.js';  // phone cockpit
@@ -88,12 +89,29 @@ export function speakerAt(w, file, t) {
 
 const pick =(ctx, list) => list[Math.floor(ctx.rng() * list.length) % list.length];
 
+const fetchJson = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+
+/** Every file a manifest names (episodes and clips): what sits on disk beside a shipped manifest. */
+export function manifestFiles(m) {
+  const out = new Set();
+  for (const e of m?.episodes || []) if (e?.file) out.add(e.file);
+  for (const list of Object.values(m?.clips || {})) for (const c of Array.isArray(list) ? list : []) if (c?.file) out.add(c.file);
+  return out;
+}
+
 export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${theme}/` }) {
   const ui = drawPlayer(ctx, { show, hue: hueOf(theme) });
   const rotates = base.endsWith(`/${theme}/`);
   const dirOf = t => (t === theme || !rotates ? base : base.slice(0, -theme.length - 1) + t + '/');
   const order = rotates ? stationOrder(theme) : [theme];
   const shows = new Map(), waves = new Map();
+  /* CCP 7.4.3: with caps.media.podcast (desktop host) a show reads its manifest and waves from <podcast><show>/ first,
+   * falling back to the shipped ones; a file the shipped manifest names plays from disk, any other from the remote
+   * folder. No caps.media.podcast (web, standalone, Offline Mode) = every file from its relative path, as before. */
+  const media = readMedia(ctx.caps);
+  const remoteDir = t => (media.podcast && base === `assets/audio/podcast/${theme}/` ? `${media.podcast}${t}/` : null);
+  const shipped = new Map(), fromRemote = new Set();
+  const fileUrl = (t, file) => (fromRemote.has(t) && !shipped.get(t)?.has(file) && remoteFile(remoteDir(t), file)) || dirOf(t) + file;
   let playlist = [], cur = 0, ep, clip, pendingNext = null, gone = false, misses = 0;
   let wanted = ctx.store.get('paused') !== true;
   let lastAd = ctx.state.clock, lastReact = ctx.state.clock, lastTap = lastReact, saveAt = 0;
@@ -116,7 +134,8 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
   function wavesFor(t) {
     if (waves.has(t)) return;
     waves.set(t, null);
-    fetch(dirOf(t) + 'waves.json').then(r => r.ok ? r.json() : null).then(w => {
+    const far = fromRemote.has(t) ? fetchJson(remoteDir(t) + 'waves.json') : Promise.resolve(null);
+    far.then(w => (w?.files ? w : fetchJson(dirOf(t) + 'waves.json'))).then(w => {
       if (!gone && w?.files) waves.set(t, w);
     }).catch(() => {});
   }
@@ -128,7 +147,7 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     remember(k);
     ui.now(shows.get(slot.theme)?.show || SHOWS[slot.theme] || show, slot.e.title || '', hueOf(slot.theme));
     wavesFor(slot.theme);
-    const stream = ctx.audio.stream(dirOf(slot.theme) + slot.e.file, { bus: 'podcast', autoplay: wanted });
+    const stream = ctx.audio.stream(fileUrl(slot.theme, slot.e.file), { bus: 'podcast', autoplay: wanted });
     if (!stream.el) return;
     stream.file = slot.e.file;
     stream.show = slot.theme;
@@ -167,7 +186,7 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     const pool = kinds.flatMap(k => m.clips[k] || []);
     if (!pool.length) return false;
     const c = pick(ctx, pool);
-    const stream = ctx.audio.stream(dirOf(from) + c.file, { bus: 'podcast' });
+    const stream = ctx.audio.stream(fileUrl(from, c.file), { bus: 'podcast' });
     if (!stream.el) return false;
     stream.file = c.file;
     stream.show = from;
@@ -221,7 +240,16 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     }
   });
 
-  const load = t => fetch(dirOf(t) + 'manifest.json').then(r => r.ok ? r.json() : null).catch(() => null);
+  const load = t => {
+    const mine = fetchJson(dirOf(t) + 'manifest.json'), r = remoteDir(t);
+    if (!r) return mine;
+    return Promise.all([mine, fetchJson(r + 'manifest.json')]).then(([local, far]) => {
+      shipped.set(t, manifestFiles(local));
+      if (!far) return local;
+      fromRemote.add(t);
+      return far;
+    });
+  };
   Promise.all(order.map(load)).then(found => {
     if (gone) return;
     found.forEach((m, i) => { if (m) shows.set(order[i], m); });
