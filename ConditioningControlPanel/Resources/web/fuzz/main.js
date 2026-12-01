@@ -12,7 +12,9 @@ import { CONFIG } from './data/config.js';
 import { createKit } from './audio/kit.js';
 import * as E from './sim/economy.js';
 import { CHAIN as EMI_UPGRADES } from './sim/takeover.js';  // featured after the pick only: go_tx is a fate seed and sits level with the others
-import { MOODS, rollMood } from './sim/moods.js';
+import { MOODS, hasMoodRing, rollMoods } from './sim/moods.js';
+import { moodPickSpec } from './ui/mood-pick.js';
+import { renewNudge } from './ui/renewal-nudge.js';   // the Renewal nudge (owner 2026-12-01)   // the Mood Ring's start card (owner 2026-12-01)
 import { createLife, forget, load, parse, serialize, store, JOURNEY_PREVIEW, PLAYER_PREVIEW, SAVE_KEY, sleepingSky, saveSleepDue } from './sim/save.js';
 import { mountSaveSleep, openSkyAsleep } from './ui/save-sleep.js';   // small: the save-sleep note and the asleep Sky card
 import { createUi } from './ui/app.js';
@@ -31,6 +33,7 @@ import { sealedFor, showSeal } from './ui/seal.js';
 import { setEdition, expoArrived, editionState, renewalAllowed, sendNudge, isSmall, saveSlotOn } from './ui/edition.js';
 import { mountSaveCarry } from './ui/save-carry.js';   // the pause card's carry to and from the account (CONTRACT.md 6.3)
 import { mountLlamaPen, herdOf } from './ui/llama-pen.js';
+import { findLlama, mountShopLlama } from './ui/llama-drops.js';
 import { mountTransmission } from './ui/transmission.js';
 import { endingNudge } from './ui/nudges.js';
 import { mountLockedTile, doorOpener } from './ui/shop-locked.js';
@@ -44,6 +47,13 @@ import { STICKER_BY_ID } from './data/content/stickers.js';
 import { herdRoster, llamaPortrait } from './data/content/llamas.js';
 import { expoFromMenu } from './ui/unlocks/fate/llama/ending.js';   // the menu's ready row: the ending's own entry
 import { TRANSMISSION_AT_LLAMAS } from './data/editions.js';
+import { devSpeedDoor } from './ui/dev-speed.js';   // the phone bench's speedrun lever, tune hosts only
+import { PHONE_SHELL } from './ui/perf.js';   // feedback round 2: the phone cockpit's device reading for the Journey
+import { devicePlatform } from './ui/platform.js';
+import { GAME_VERSION, NOTES_COPY } from './data/content/changelog.js';   // the changelog notepad (owner 2026-12-01, T&C 1.0)
+import { createNotesDesk } from './ui/notes-card.js';
+import { startStaleCheck } from './ui/stale-check.js';
+import { BUILD_TREE } from './data/build-stamp.js';
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -115,6 +125,9 @@ function start(init) {
   const ed = editionState(), renewal = renewalAllowed(ed);
   const saved = load(storage, { ed });
   const life = saved?.life || createLife();
+  /* The changelog notepad (ui/notes-model.js): a fresh player (no save, or a fresh / memory session) has read this
+     version from the start, so only a returning save ever gets the "What changed" card. */
+  if (!saved) life.notesRead = GAME_VERSION;
   // The Expo launcher creates a disposable run. Its lifetime flags have a private preview slot.
   const expoPreview = fresh && qs.get('expoPreview') === '1';
   const flagKey = (item,key) => (expoPreview ? 'fuzz.dev.expo' : SAVE_KEY+'.once')+'.'+item+'.'+key;
@@ -138,8 +151,10 @@ function start(init) {
   // A saved preference or a shared Scrolller link never opts this visit in.
   const pictureDoor = devDoor && (!combinedPreview || qs.get('pictures') === 'none')
     && qs.get('pictures') !== 'scrolller' ? qs.get('pictures') || (toyPreview ? 'online' : 'none') : null;
-  const mood = MOODS[moodArg] ? moodArg : rollMood(life.runs);
-  const run = saved?.run || E.createRun({ pace: paceArg || 1, mood, seed: Math.floor(Math.random() * 2 ** 32), perk: life.perk, ed });
+  /* No mood is rolled onto a run any more (owner 2026-12-01): a Mood Ring owner picks one on the start card below. A saved
+     run that already carries a mood keeps it for that run. */
+  const mood = MOODS[moodArg] ? moodArg : null;
+  const run = saved?.run || E.createRun({ pace: paceArg || 1, mood, seed: Math.floor(Math.random() * 2 ** 32), perk: life.perk, ed, later: life.runs > 0 });
   /* The Panel (data/fate.js HERD_SETS): the sim reads the herd live from the life save, so an opt-out on this visit's
      terms counts at once. A getter, so it is never saved with the run. ?herd=12 sets a fresh (unsaved) life's herd. */
   if (fresh && Number(qs.get('herd')) > 0) life.llamas = Math.min(12, Math.floor(Number(qs.get('herd'))));
@@ -180,11 +195,35 @@ function start(init) {
       writePreviewPreferences(preferenceStorage,extras);
     }
   };
+  /* The changelog notepad's save (owner 2026-12-01): read notes are remembered at once, on the main menu too, where
+     persist() writes nothing yet. A returning save is written back as it was loaded, with the new marker. */
+  const saveLife = () => {
+    if (leaving) return;
+    if (accepted || menuVisit) { persist(); return; }
+    if (saved) store(storage, saved.run ? run : null, life, extras);
+  };
+  let menuNow = null;   // the main menu while it shows (showMenu below): the notepad's dot is repainted on it
+  const notes = createNotesDesk({
+    doc: document, win: window, cards: ui.cards, life, hasSave: !!saved, save: saveLife, caps: init.caps || {},
+    phone: () => PHONE_SHELL || !!window.matchMedia?.('(max-width: 620px)').matches,
+    guard: () => ui.arrivalGuard || null,
+    small: () => isSmall(ed),   // the edition read at boot (ui/edition.js): the small edition sees only the everyone lines
+    onChange: () => menuNow?.paintNotepad?.(),
+    reload: () => { saveLife(); leaving = true; location.reload(); },
+  });
+  notes.wirePauseLine(document.getElementById('made-version-text'));   // the pause card's version line opens the notes too
+  /* The website only (hosted builds skip it): a tab left open across a deploy learns a newer build is live (ui/stale-check.js). */
+  if (!bridge.isHosted) startStaleCheck({ doc: document, win: window, version: GAME_VERSION, tree: BUILD_TREE, onStale: () => notes.setStale(true) });
 
+  /* Feedback round 2 (2026-12-01): on the phone cockpit the Journey passes over a row this device cannot use (Double
+   * Wielding needs a mouse), so its shop never runs dry before the ending (sim/journey.js createJourney canOffer). */
+  const phoneOffer = PHONE_SHELL ? devicePlatform(window, () => init.caps || {}).canOffer : null;
   engine = createEngine({
     run, life, ui, audio, registry: REGISTRY, save: persist,
     host: { send: bridge.send, isHosted: bridge.isHosted, on: bridge.on },
-    env: { journey: JOURNEY_PREVIEW, featuredShop: [...EMI_UPGRADES.slice(1), ...(feedPreview ? ['d_autoscroll'] : []), ...(trailPreview ? ['starburst', 'word_comet'] : [])], caps: init.caps || {}, identity: typeof init.identity?.displayName === 'string' && init.identity.displayName.trim() ? { displayName: init.identity.displayName.trim().slice(0, 40) } : null, mod: init.mod || 'default', hosted: bridge.isHosted, pictureSource: pictureDoor || 'none' },
+    /* lofi_radio (owner 2026-11-30, phone beta): the radio always reaches the shelf in the first minutes, whatever path.
+     * Without it the plain shop lists open rows in data order and on the Watch path the eye rows filled every tile. */
+    env: { journey: JOURNEY_PREVIEW, canOffer: phoneOffer, featuredShop: ['lofi_radio', ...EMI_UPGRADES.slice(1), ...(feedPreview ? ['d_autoscroll'] : []), ...(trailPreview ? ['starburst', 'word_comet'] : [])], caps: init.caps || {}, identity: typeof init.identity?.displayName === 'string' && init.identity.displayName.trim() ? { displayName: init.identity.displayName.trim().slice(0, 40) } : null, mod: init.mod || 'default', hosted: bridge.isHosted, pictureSource: pictureDoor || 'none' },
   });
   engine.env.claimLifetime = claimLifetime;
   engine.subscribe('wave-equipped', persist);
@@ -218,7 +257,20 @@ function start(init) {
     askPictures({ above: true, onClose: ui.resume });
   });
 
-  const newRun = () => { leaving = true; extras.again = 1; store(storage, null, life, extras); location.reload(); };
+  const plainNewRun = () => { leaving = true; extras.again = 1; store(storage, null, life, extras); location.reload(); };
+  /* The Renewal nudge (owner 2026-12-01): New run from the recap, by a player who owns Renewal and can afford at least
+     one star, opens the Renewal Sky first; its own Sign and start begins the run. Nothing affordable: start as before. */
+  const newRun = () => {
+    const P = prestigeNow();
+    if (!renewNudge({ renewal, ended: !!run.ended, prestige: life.prestige, P })) { plainNewRun(); return; }
+    leaving = true;
+    const visit = { caught: 0 };
+    saveSky(visit);
+    try {
+      openSky({ doc: document, win: window, life, P, audio, gentle: ui.gentle, visit,
+        frozen: () => engine.paused || engine.suspended, save: () => saveSky(visit), start: () => { saveSky(null); location.reload(); } });
+    } catch (err) { console.error(err); saveSky(null); location.reload(); }
+  };
   /* Endless ending star (onemore, Renewal Sky; Endings lane): Keep playing on the credits card. The same run is saved no
      longer ended (its ending lights now) and reloads, so every unlock mounts again as a restored run, at full pay. */
   const keepPlaying = () => {
@@ -239,7 +291,7 @@ function start(init) {
     try {
       await openRenewal({ doc: document, win: window, life, run, audio, gentle: ui.gentle, visit,
         frozen: () => engine.paused || engine.suspended, save: () => saveSky(visit), start: () => { saveSky(null); location.reload(); } });
-    } catch (err) { console.error(err); newRun(); }
+    } catch (err) { console.error(err); plainNewRun(); }
   };
   /* The Sky's saves: life with no run, the New run reload flag, and the open visit (null once Sign and start is pressed). */
   const saveSky = (visit) => {
@@ -374,6 +426,12 @@ function start(init) {
     tap(n = 1) { for (let i = 0; i < n; i++) engine.tap({}); },
     end(id = 'drop') { E.grant(run, id); run.ended = { id, at: run.clock }; engine.end(id); },
     newRun,
+    /** The phone bench's speedrun (ui/dev-speed.js): an income multiplier 1, 10 or 100, on a tune host only (null
+     *  elsewhere), never saved; and the rows owned / rows this run can own. */
+    speed: devSpeedDoor(location.hostname, E.setDevSpeed),
+    tally: () => E.ownableTally(run),
+    /** Round ten: the audio context's reported latency (ms), read by the phone bench's result line. */
+    get audioLatency() { return audio.latency; },
     prestige: { get p() { return life.prestige; }, get view() { return engine.prestige; }, renew: () => engine.renew() },
   };
 
@@ -394,6 +452,15 @@ function start(init) {
     if (!devConsoleAllowed(init.caps, { hosted: bridge.isHosted })) return;
     document.documentElement.dataset.devConsole = '';   // the Expo hands its visit over as window.__expo (ending.js)
     let bar = null, loading = false;
+    /* A phone has no chord: there the console shows its chip from boot (folded), still only for a host sending caps.dev. */
+    let touch = false;
+    try { touch = window.matchMedia('(pointer: coarse)').matches; } catch { touch = false; }
+    if (touch) {
+      import('./ui/preview-bar.js')
+        .then((m) => { bar = m.mountPreviewBar({ doc: document, win: window, engine, ui, life, hooks, remountPen: pen, live: () => playing }); window.fuzz.bar = bar; })
+        .catch((err) => console.error('dev console:', err));
+      return;
+    }
     window.addEventListener('keydown', (ev) => {
       if (!devChord(ev)) return;
       ev.preventDefault(); ev.stopPropagation();
@@ -420,15 +487,30 @@ function start(init) {
     mountSaveCarry({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, slot: saveSlotOn(ed), small: isSmall(ed), exportSave: () => serialize(run, life, extras), accept: acceptCarried, ed });
     if (isSmall(ed)) mountLockedTile({ doc: document, win: window, send: bridge.send, ed, links: doorLinks, gentle: doorGentle });   // small: the one locked tile, late, opening the door card
     /* small: the pause card's nudge line (ui/nudges.js mountPauseNudge) is no longer mounted (lane D, owner 2026-11-24). */
-    const penView = pen();   // the herd, top left, from the first second
-    /* The transmission (CONTRACT.md 6.5): at 4 llamas the card, then the pen sign; in small the nudge and the llama-8 card. */
-    mountTransmission({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, llamas: () => run.herd, clock: () => run.clock, extras, save: persist, pen: penView?.el });
+    pen();   // the herd, top left, from the first second
+    /* The transmission (CONTRACT.md 6.5): at 4 llamas the card, then the pen sign; in small the nudge and the llama-8 card.
+       The pen is read live: a llama found mid-run remounts it. */
+    mountTransmission({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, llamas: () => run.herd, clock: () => run.clock, extras, save: persist, pen: () => document.getElementById('llama-pen') });
+    /* Llamas found during a run (ui/llama-drops.js, owner 2026-11-30): the golden llama and the shop llama. Each finds one
+       more llama for the herd (life.llamas), saves, and the pen walks the newcomer in. */
+    const llamaFound = (herd) => { if (herd > 0) { persist(); pen(); } };
+    engine.subscribe('golden-llama', () => llamaFound(findLlama(life)));
+    mountShopLlama({ doc: document, life, onFind: llamaFound, gentle: ui.gentle });
     mountHomeTip({ doc: document, win: window, storage: fresh ? memoryStorage() : preferenceStorage });   // iPhone Safari, once
     engine.syncQuiet();
     ui.drawPhrase();
-    if (run.mood && run.clock < 500) {
-      const m = BY_ID[run.mood];
-      ui.cards.open({ title: 'Today', body: `${m.name}. ${m.what}`, buttons: [{ label: 'Fine' }] });
+    /* The Mood Ring (Renewal star pay_3): a fresh run offers two moods or none. Without the star there is no card and no
+       mood. Picked once at the start; a reload in the first half second asks again. */
+    if (!run.mood && run.clock < 500 && renewal && hasMoodRing(life.prestige)) {
+      ui.cards.open(moodPickSpec({ ids: rollMoods(true), doc: document, brand: brandText, onPick: (id) => {
+        if (!id || run.mood || run.ended) return;
+        run.mood = id;
+        E.recalc(run);
+        engine.mount(id);
+        engine.syncQuiet();
+        persist();
+        ui.draw(true);
+      } }));
     }
     ui.draw(true);
     ui.start();
@@ -499,7 +581,7 @@ function start(init) {
     const liveRun = !!saved?.run && !saved.run.ended;
     let menu = null, tx = null, sure = 0;
     const offReady = bridge.on('expo-ready', () => menu?.refresh());   // after expoArrived above: the row becomes the way in
-    const leave = () => { offReady?.(); return menu.close(); };
+    const leave = () => { offReady?.(); menuNow = null; return menu.close(); };
     const rowEl = (id) => menu.el.querySelector(`[data-row="${id}"] .mm-lab`);
     /* The menu's sounds: files the game already ships (ui/menu-model.js MENU_SOUNDS), on its sfx bus (the mixer's existing Effects row), so the game's mute and mixer hold. */
     const sound = (name) => { const file = menuSoundFile(name); if (file) audio.play(file, { bus: 'sfx', gain: MENU_SOUNDS[name][1] }); };
@@ -518,6 +600,9 @@ function start(init) {
         return { ...it, src: art.src, cls: art.cls };
       }),
       rows: () => menuRows({ life, run: saved?.run || null, ed: editionState() }),
+      /* The changelog notepad bottom-left (ui/notes-card.js): its dot while there are notes to read, a tap opens them. */
+      notepad: { version: GAME_VERSION, dot: notes.dot, open: () => notes.openNotes(), phone: PHONE_SHELL,
+        label: (dot) => (dot ? NOTES_COPY.padUnread : NOTES_COPY.pad) },
       actions: {
         continue: () => { menu.leave('continue').then(leave).then(proceed); },
         /* A live run: the pause card's own two taps. An ended run starts over at once; no run goes on into the contract. */
@@ -563,6 +648,14 @@ function start(init) {
           } else menu.rattle('expo');   // sealed
         },
       },
+    });
+    menuNow = menu;
+    /* A returning player's "What changed" card (ui/notes-card.js), once: after the entrance, with nothing over the menu.
+       It waits through a visit and gives up when the menu leaves for a run, so it never shows during one. */
+    notes.welcomeWhen({
+      alive: () => menu.open,
+      ready: () => menu.open && !menu.busy && !menu.el.hidden && !document.hidden
+        && !document.querySelector('#cards .backdrop:not(.clear), #pause:not([hidden]), #sticker-book:not([hidden]), #renewal-menu:not([hidden]), #ps-sky'),
     });
   }
 }
