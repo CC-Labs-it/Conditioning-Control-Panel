@@ -22,13 +22,11 @@ public static class BubbleSkinSounds
         id => id, id => Enumerable.Range(1, Variants).Select(v => $"bubbles/{id}_{v}.wav").ToArray());
 
     /// <summary>The clips for a skin: its own three, or <see cref="SoapPops"/> for soap and anything unknown.</summary>
+    // Baubles is not in BubbleSkinIds.All, so it pops with today's soap pops (owner 2026-12-01: its glass crack
+    // and chime were removed).
     public static IReadOnlyList<string> PopClips(string? skin) =>
-        skin != null && Clips.TryGetValue(Own(skin), out var own) ? own : SoapPops;
+        skin != null && Clips.TryGetValue(skin, out var own) ? own : SoapPops;
 
     /// <summary>True when <see cref="PopClips"/> gives this skin its own clips rather than today's pops.</summary>
-    public static bool HasOwnPop(string? skin) => skin != null && Clips.ContainsKey(Own(skin));
-
-    /// <summary>The winter Baubles skin breaks like glass: it borrows Frost's cracking clips (the season's chime on
-    /// top comes from SeasonCues.BaublePopped, played by the winter sounds).</summary>
-    private static string Own(string skin) => skin == BubbleSkinIds.Baubles ? BubbleSkinIds.Frost : skin;
+    public static bool HasOwnPop(string? skin) => skin != null && Clips.ContainsKey(skin);
 }

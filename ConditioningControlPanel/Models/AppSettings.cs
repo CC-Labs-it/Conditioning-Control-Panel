@@ -5979,6 +5979,11 @@ namespace ConditioningControlPanel.Models
         /// <summary>THE mute for the radio and every winter sound. Read through Services/Season/WinterAudio.</summary>
         public bool WinterSoundsMuted { get => _winterSoundsMuted; set { _winterSoundsMuted = value; OnPropertyChanged(); } }
 
+        private bool _bubbleBaubles;
+        /// <summary>The free Baubles bubble skin is picked on the Bubbles page (owner 2026-12-01: a skin everyone may wear,
+        /// never a season swap). Machine-local, never sent to the shop server. Read through Services/Prizes/LookWardrobe.</summary>
+        public bool BubbleBaubles { get => _bubbleBaubles; set { _bubbleBaubles = value; OnPropertyChanged(); } }
+
         private string? _radioPlaylist;
         /// <summary>The radio playlist the player picked; null = auto from the active mod.</summary>
         public string? RadioPlaylist { get => _radioPlaylist; set { _radioPlaylist = value; OnPropertyChanged(); } }

@@ -11,7 +11,7 @@ public static class BubbleSkinIds
     public const string Marble = "marble";
     public const string Disco = "disco";
     public const string Frost = "frost";
-    /// <summary>The winter skin: no shop item, never in <see cref="All"/>; the season puts it on (<see cref="BubbleSkinChoice.ForNewBubble"/>).</summary>
+    /// <summary>The winter skin: no shop item, never in <see cref="All"/>; a free pick for everyone on the Bubbles page (LookWardrobe.FreeBaubles).</summary>
     public const string Baubles = "baubles";
 
     public static readonly IReadOnlyList<string> All = new[] { Soap, Champagne, Heart, Spiral, Marble, Disco, Frost };
@@ -41,17 +41,6 @@ public static class BubbleSkinChoice
             try { worn = Worn?.Invoke(); } catch { worn = null; }
         }
         return Choose(forced, worn);
-    }
-
-    /// <summary>The skin a new desktop bubble wears: the worn one (<see cref="Current"/>); with nothing worn (soap),
-    /// the season's default from <paramref name="season"/> (winter: Baubles), so a bought skin is never covered.</summary>
-    public static string ForNewBubble(Func<string?>? season)
-    {
-        var worn = Current();
-        if (worn != BubbleSkinIds.Soap || season == null) return worn;
-        string? s;
-        try { s = season(); } catch { s = null; }
-        return Resolve(s);
     }
 
     /// <summary>A forced id (the DEBUG env var) beats the worn one; either way only a drawn skin counts.</summary>

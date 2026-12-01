@@ -5,8 +5,9 @@ using Xunit;
 
 namespace ConditioningControlPanel.Tests;
 
-/// <summary>The winter Baubles skin (lane DRESS): drawn, never a shop skin, fills only the default slot, a capped
-/// deterministic burst that stays in the glass, still under Off motion, no sparkles under Gentle, and a glass pop.</summary>
+/// <summary>The Baubles skin (lane DRESS; a free pick on the Bubbles page since owner 2026-12-01): drawn, never a shop
+/// skin, a capped deterministic burst that stays in the glass, still under Off motion, no sparkles under Gentle, and the
+/// plain soap pop.</summary>
 public class BubbleSkinsBaublesTests
 {
     private const string B = BubbleSkinIds.Baubles;
@@ -20,25 +21,28 @@ public class BubbleSkinsBaublesTests
         Assert.True(BubbleSkins.OwnsBody(B));
         Assert.InRange(BubbleSkins.PreBurst(B, false), .05, .2);
         Assert.True(BubbleSkins.PreBurst(B, true) >= .3);
-        Assert.True(BubbleSkinSounds.HasOwnPop(B));
-        Assert.Equal(BubbleSkinSounds.PopClips(BubbleSkinIds.Frost), BubbleSkinSounds.PopClips(B));
+        Assert.False(BubbleSkinSounds.HasOwnPop(B));                              // owner 2026-12-01: the normal pop
+        Assert.Equal(BubbleSkinSounds.SoapPops, BubbleSkinSounds.PopClips(B));
     }
 
     [Fact]
-    public void The_season_fills_only_the_default_slot()
+    public void The_season_no_longer_swaps_the_soap_bubble()
     {
         var keep = BubbleSkinChoice.Worn;
         try
         {
             BubbleSkinChoice.Worn = () => null;
-            Assert.Equal(B, BubbleSkinChoice.ForNewBubble(() => B));
-            Assert.Equal(BubbleSkinIds.Soap, BubbleSkinChoice.ForNewBubble(() => null));
-            Assert.Equal(BubbleSkinIds.Soap, BubbleSkinChoice.ForNewBubble(null));
-            Assert.Equal(BubbleSkinIds.Soap, BubbleSkinChoice.ForNewBubble(() => throw new InvalidOperationException()));
-            BubbleSkinChoice.Worn = () => BubbleSkinIds.Frost;
-            Assert.Equal(BubbleSkinIds.Frost, BubbleSkinChoice.ForNewBubble(() => B));   // a bought skin is never covered
+            Assert.Equal(BubbleSkinIds.Soap, BubbleSkinChoice.Current());
+            BubbleSkinChoice.Worn = () => B;
+            Assert.Equal(B, BubbleSkinChoice.Current());
         }
         finally { BubbleSkinChoice.Worn = keep; }
+        var root = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !System.IO.Directory.Exists(System.IO.Path.Combine(root.FullName, "ConditioningControlPanel", "Resources"))) root = root.Parent;
+        Assert.NotNull(root);
+        var svc = System.IO.File.ReadAllText(System.IO.Path.Combine(root!.FullName, "ConditioningControlPanel", "Services", "BubbleService.cs"));
+        Assert.DoesNotContain("SeasonSkin", svc);
+        Assert.DoesNotContain("BubbleSkinChoice.ForNewBubble", svc);
     }
 
     [Fact]

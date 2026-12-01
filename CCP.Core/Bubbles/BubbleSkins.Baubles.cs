@@ -5,8 +5,8 @@ namespace ConditioningControlPanel.BubbleCore;
 /// glass ornament (red, gold, pink, mint or ice) with a gold cap and loop, swaying slowly on its loop while a soft
 /// glint wanders round the glass and now and then catches the light. The pop breaks the glass: cracks run over the
 /// ball, then glitter in the ball's colour and pale gold, a few glass slivers, the cap and a few snowflakes fall away.
-/// It is no shop item: the desktop puts it on for everyone while the winter season is on, and only when no bought
-/// skin is worn (<see cref="BubbleSkinChoice.ForNewBubble"/>). Look approved in the winter mockup (drawBauble/popBauble).
+/// It is no shop item: everyone may pick it on the Bubbles page (owner 2026-12-01, a skin and never a season swap;
+/// LookWardrobe.FreeBaubles), and it pops with the plain soap pop. Look approved in the winter mockup (drawBauble).
 /// </summary>
 public static partial class BubbleSkins
 {

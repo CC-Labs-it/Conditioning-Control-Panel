@@ -93,7 +93,6 @@ public sealed partial class BubbleLayer
     {
         if (item.Skin == null || item.SkinBurst) return;
         item.SkinBurst = true;
-        if (item.Skin == BubbleSkinIds.Baubles) SkinPainter.BaublePopped(BaubleX(item.CenterXPx));   // the winter chime, even under Off motion
         float r = item.SizeDip * 0.5f * item.DpiScale * item.FrothScale * GlassOfHalf * Math.Max(1f, item.Scale);
         var parts = new SkinParticle[BubbleSkins.BurstCapacity];
         double motion = SkinMotion();
