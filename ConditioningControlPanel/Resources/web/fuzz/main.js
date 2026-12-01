@@ -13,7 +13,8 @@ import { createKit } from './audio/kit.js';
 import * as E from './sim/economy.js';
 import { CHAIN as EMI_UPGRADES } from './sim/takeover.js';  // featured after the pick only: go_tx is a fate seed and sits level with the others
 import { MOODS, hasMoodRing, rollMoods } from './sim/moods.js';
-import { moodPickSpec } from './ui/mood-pick.js';   // the Mood Ring's start card (owner 2026-12-01)
+import { moodPickSpec } from './ui/mood-pick.js';
+import { renewNudge } from './ui/renewal-nudge.js';   // the Renewal nudge (owner 2026-12-01)   // the Mood Ring's start card (owner 2026-12-01)
 import { createLife, forget, load, parse, serialize, store, JOURNEY_PREVIEW, PLAYER_PREVIEW, SAVE_KEY, sleepingSky, saveSleepDue } from './sim/save.js';
 import { mountSaveSleep, openSkyAsleep } from './ui/save-sleep.js';   // small: the save-sleep note and the asleep Sky card
 import { createUi } from './ui/app.js';
@@ -230,7 +231,20 @@ function start(init) {
     askPictures({ above: true, onClose: ui.resume });
   });
 
-  const newRun = () => { leaving = true; extras.again = 1; store(storage, null, life, extras); location.reload(); };
+  const plainNewRun = () => { leaving = true; extras.again = 1; store(storage, null, life, extras); location.reload(); };
+  /* The Renewal nudge (owner 2026-12-01): New run from the recap, by a player who owns Renewal and can afford at least
+     one star, opens the Renewal Sky first; its own Sign and start begins the run. Nothing affordable: start as before. */
+  const newRun = () => {
+    const P = prestigeNow();
+    if (!renewNudge({ renewal, ended: !!run.ended, prestige: life.prestige, P })) { plainNewRun(); return; }
+    leaving = true;
+    const visit = { caught: 0 };
+    saveSky(visit);
+    try {
+      openSky({ doc: document, win: window, life, P, audio, gentle: ui.gentle, visit,
+        frozen: () => engine.paused || engine.suspended, save: () => saveSky(visit), start: () => { saveSky(null); location.reload(); } });
+    } catch (err) { console.error(err); saveSky(null); location.reload(); }
+  };
   /* Endless ending star (onemore, Renewal Sky; Endings lane): Keep playing on the credits card. The same run is saved no
      longer ended (its ending lights now) and reloads, so every unlock mounts again as a restored run, at full pay. */
   const keepPlaying = () => {
@@ -251,7 +265,7 @@ function start(init) {
     try {
       await openRenewal({ doc: document, win: window, life, run, audio, gentle: ui.gentle, visit,
         frozen: () => engine.paused || engine.suspended, save: () => saveSky(visit), start: () => { saveSky(null); location.reload(); } });
-    } catch (err) { console.error(err); newRun(); }
+    } catch (err) { console.error(err); plainNewRun(); }
   };
   /* The Sky's saves: life with no run, the New run reload flag, and the open visit (null once Sign and start is pressed). */
   const saveSky = (visit) => {
