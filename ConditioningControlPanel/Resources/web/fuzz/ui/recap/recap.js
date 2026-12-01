@@ -115,6 +115,9 @@ export function openRunRecap({ cards, doc, id, run, life, hooks, audio, name = '
 
   /* ---- the card ---- */
   const root = h('div', 'rr');
+  /* held out of sight from its first paint until the intro starts its drop (owner, iPhone: the finished card showed
+     for a split second before it fell in); the intro's start() and stop() hand it back, the calm path shows it at once */
+  if (!calm()) root.style.opacity = '0';
   root.id = 'l-credits';
   root.setAttribute('aria-label', R.label);
   for (const [k, v] of Object.entries({ a: C.a, soft: C.soft, ink: C.ink, deep: C.deep, b: C.b, 'on-a': C.onA })) root.style.setProperty('--rr-' + k, v);
@@ -587,7 +590,7 @@ export function openRunRecap({ cards, doc, id, run, life, hooks, audio, name = '
       win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
         centrePoster();
         const settle = () => { root.classList.add('settled'); skip?.remove(); skip = null; centrePoster(); };
-        if (calm()) { root.classList.add('calm'); poster.start(0); sfx('chime', .28); settle(); return; }
+        if (calm()) { root.classList.add('calm'); root.style.opacity = ''; poster.start(0); sfx('chime', .28); settle(); return; }
         warm();
         intro = createIntro({ doc, root, scroller: backdrop, fx, sfx, stars: (i) => starSvg(i), poster, onSettled: settle });
         skip = button('rr-skip', backdrop); skip.textContent = R.skip;
