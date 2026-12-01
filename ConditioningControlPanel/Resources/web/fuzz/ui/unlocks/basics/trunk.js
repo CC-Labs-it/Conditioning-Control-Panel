@@ -23,6 +23,7 @@ import { dueThisRun, meterMult, METER_CELLS } from '../../../sim/stickers.js';
 import { STICKER_BY_ID } from '../../../data/content/stickers.js';
 import { createStickerToasts } from './sticker-toast.js';   // the corner card for a sticker earned while playing
 import { sellAllJoke, SELL_ALL_AD } from '../../sell-all.js';
+import { pressStill } from '../../cockpit-rules.js';   // feedback round 1, item 3
 
 /* A fork lands like a stamp: the choice crosses the middle of the screen. */
 const stampFork = {
@@ -491,7 +492,7 @@ export default {
         });
       }
       ctx.on('tap', ({ auto }) => {
-        if (auto || still() || !gl) return;
+        if (auto || still() || !gl || pressStill(docOf(ctx))) return;   // phone cockpit: the tunnel keeps its own pace
         st.speed = Math.min(1.6, st.speed + 0.12);
         if (st.rings.length < 4) st.rings.push({ z: 9 });
       });

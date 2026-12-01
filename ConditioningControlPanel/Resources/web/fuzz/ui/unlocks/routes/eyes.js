@@ -8,6 +8,7 @@ import { ROUTE_COPY } from './copy.js';
 import { capsFor, markStandIn, STAND_IN_CSS, wordPlan } from '../../phone-caps.js';   // small on a phone: one word drawn
 import { mountCountUp } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky): Count Up ending, spirals pay more
 import { fixOn } from '../../perf.js';
+import { pressStill } from '../../cockpit-rules.js';   // feedback round 1, item 3
 
 const COLOURS = ['#ff69b4', '#7bd0ff', '#ffd24d', '#9dff9d', '#d9a6ff'];
 
@@ -153,7 +154,7 @@ export default {
       const sp = mountSpiral(ctx, { opacity: 0.55, fadeMs: 1600 });
       sp.speedMul = 0.8;
       mountCountUp(ctx);  // prestige hook: Count Up ending (tr_end)
-      ctx.on('tap', () => { sp.kick = Math.min(1.2, sp.kick + 0.14); });
+      ctx.on('tap', () => { if (!pressStill(ctx.world?.ownerDocument)) sp.kick = Math.min(1.2, sp.kick + 0.14); });
       return { off() { sp.dispose(); } };
     },
   },

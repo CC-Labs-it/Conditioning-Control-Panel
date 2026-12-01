@@ -790,3 +790,9 @@ export function emiHome(lay, size = 46) {
   const below = lay.tags[2];   // the tag home under it: she stands clear of it on a short screen too
   return { x: Math.round(t.x + (TAG - size) / 2), y: Math.round(Math.min(t.y + (TAG - size) / 2, below ? below.y - size - 4 : Infinity)) };
 }
+
+/* ---- feedback round 1, item 3 (2026-12-01, owner: "on press only the main button animates on phone") ----
+ * On the phone cockpit a press moves the main button alone: the bouncing copies keep the face they cloned instead of
+ * re-dressing with the button's on each press, the Pressed flinch no longer dips the whole world, and the spiral and
+ * tunnel backgrounds keep their own pace instead of a kick per press. Their own motion carries on. Pure over the page. */
+export const pressStill = (doc) => !!doc?.body?.classList?.contains('phone-cockpit');

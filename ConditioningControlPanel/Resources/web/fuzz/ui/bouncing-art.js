@@ -1,5 +1,6 @@
 import { drawFace, FACE_CSS } from './unlocks/extras/emi-face.js';
 import { FACE_HTML } from './button-face-art.js';
+import { pressStill } from './cockpit-rules.js';   // feedback round 1, item 3
 
 export const COPY_CHOICES = {auto:'Match button', dvd:'DVD logo', bubble:'CCP bubble', emi:'Little EMIs'};
 export const EMI_CHOICES = {mix:'Mixed faces', happy:'Happy', annoyed:'Smug', rage:'Shocked'};
@@ -252,6 +253,9 @@ export function bindBounce(ctx, node, {index = 0, word = '', scale = 1, caption 
     /* The same face is still on the button and nothing in it changed since the last full look: nothing to do. A re-clone
      * that waits out RECLONE_MS (v ahead of seen) and the look after a flinch (allSeen reset) go the whole way. */
     const kept = !!live && live.parentNode === button && button.dataset.artFace === skin;   // a new face replaces the old one
+    /* feedback round 1, item 3: on the phone cockpit a copy keeps the face it cloned, so a press changes only the main
+     * button; the pendulum's swing still follows (a new skin re-clones through sync) */
+    if (kept && pressStill(button.ownerDocument)) { if (!still) for (const [a, b, what] of pairs) if (what === 'rot' && b.style.transform !== a.style.transform) b.style.transform = a.style.transform; return; }
     if (kept && watch?.live && watch.v === seen && watch.all === allSeen && still === stillSeen && !node.dataset.flinch) return;
     const current = kept ? live : button.dataset.artFace === skin ? button.querySelector(':scope > .fz-face') : null;
     const due = current !== live || (watch && watch.v !== seen && ctx.state.clock - clonedAt >= RECLONE_MS);
