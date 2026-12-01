@@ -111,7 +111,7 @@ test('the shown set survives a reload of the same run, never a new run, and live
   assert.equal(upsHeld(saved, { seed: 8, buys: 15 }), null, 'another run');
   assert.equal(upsHeld(saved, { seed: 7, buys: 2 }), null, 'a new run on the same seed');
   assert.equal(upsHeld(null, { seed: 7 }), null);
-  assert.match(src('../ui/app.js'), /layouts\.get\('cockpit:ups'\)/, 'kept with the phone layouts (extras.phoneLayouts), never in the run');
+  // lane S (2026-12-01): the strip is not started on the cockpit any more (the Shop sheet holds the tiles, ui/phone-shop.js); its rules stay pinned here
   const ups = src('../ui/phone-ups.js');
   assert.match(ups, /const live = !!shop && !shop\.hidden && info\.length > 0;/, 'a reload before the rows are built keeps what it held');
   assert.match(ups, /stickUps\(held, info, UPS_MAX\)/);

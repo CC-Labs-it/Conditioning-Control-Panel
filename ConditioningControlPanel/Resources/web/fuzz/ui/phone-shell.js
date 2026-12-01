@@ -185,6 +185,33 @@ html[data-phone-toy] #btn-zone { visibility: visible !important; }
 html[data-phone-toy] .dk.ps-in > .dk-b { overflow: visible; }
 `;
 
+/* ---- lane S (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md call 2): the Shop sheet on the phone cockpit ----
+ * The owner: "Shop opens the upgrades". The cockpit's Shop button opens a bottom sheet over the strip, in reach of the
+ * thumb, with two tabs: Shop (the shop's tiles with their names, ui/phone-shop.js) and Looks (the looks row that was the
+ * whole sheet before: the Button Shop and Cursor Shop doors, the colours, Dark, and the meter lines under them). The
+ * counter stays in view above it. Only html[data-phone-cockpit] ever matches these rules. */
+export const SHOP_TABS = Object.freeze([Object.freeze({ id: 'ups', label: 'Shop' }), Object.freeze({ id: 'looks', label: 'Looks' })]);
+/** Which tab the Shop button opens: the tiles while there are any, else the looks. Pure. */
+export const shopTabFor = ({ ups = false, looks = false } = {}) => (ups || !looks ? 'ups' : 'looks');
+/** The Shop button's state: it stands while the tiles or the looks have something, and wears its dot while a tile can be
+ *  bought now or a look is new or ready. Pure. */
+export const shopButtonState = ({ ups = 0, buyable = 0, looks = false, looksDot = false } = {}) => ({ exists: ups > 0 || !!looks, dot: buyable > 0 || !!looksDot });
+export const SHOP_SHEET_CSS = `
+#phone-sheet .ps-tabs, #phone-sheet .ps-ups { display: none; }
+html[data-phone-cockpit] #phone-sheet .ps-tabs { display: flex; gap: 8px; align-items: center; }
+html[data-phone-cockpit] #phone-sheet .ps-head > .ps-title { display: none; }
+html[data-phone-cockpit] #phone-sheet .ps-head { padding: 6px 8px 4px 12px; }
+html[data-phone-cockpit] #phone-sheet .ps-tabs button { min-height: 44px; min-width: 92px; padding: 0 16px; border-radius: 22px; border: 2px solid #3a2a12; background: var(--panel-short, #e9e3d6);
+  color: var(--ink); font: 700 15px/1 var(--font); touch-action: manipulation; }
+html[data-phone-cockpit] #phone-sheet .ps-tabs button[aria-selected=true] { background: linear-gradient(#ffe39b, #ffd27a); color: #2a1c06; }
+html[data-phone-cockpit] #phone-sheet .ps-tabs button[hidden] { display: none; }
+html[data-phone-cockpit] #phone-sheet[data-ck-tab=ups] .ps-ups { display: grid; order: 1; flex: 1 1 auto; min-height: 0; }
+html[data-phone-cockpit] #phone-sheet[data-ck-tab=ups] :is(.ps-looks, .ps-foot) { display: none; }
+/* the bottom sheet: it rests on the strip, as tall as what it holds, never taller than the room under the counter */
+html[data-phone-cockpit][data-phone-sheet=shop] #phone-sheet { top: auto; bottom: var(--ps-bottom, 60px); max-height: calc(100% - var(--ps-top, 140px) - var(--ps-bottom, 60px));
+  border-bottom: 0; border-radius: 18px 18px 0 0; }
+`;
+
 /** Builds the shell on the page. Returns the hooks ui/cockpit.js and ui/live-budget.js use.
  *  2026-11-29 cockpit: the owner turned the tabs and their drawers down ("to see something I gotta open a drawer - its
  *  bad"), so no tab bar is built any more and only the Shop sheet is left, opened by the cockpit's Shop button. The game's
@@ -193,6 +220,7 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
   const root = doc.documentElement;
   root.setAttribute('data-phone-shell', '');
   if (!doc.getElementById('phone-shell-css')) { const st = doc.createElement('style'); st.id = 'phone-shell-css'; st.textContent = CSS; doc.head.appendChild(st); }
+  if (!doc.getElementById('phone-shell-s-css')) { const st = doc.createElement('style'); st.id = 'phone-shell-s-css'; st.textContent = SHOP_SHEET_CSS; doc.head.appendChild(st); }
   const $ = (id) => doc.getElementById(id);
   const strip = $('dock-strip');
   if (strip) strip.hidden = false;
@@ -201,9 +229,10 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
   const nav = doc.createElement('nav'); nav.id = 'phone-tabs'; nav.setAttribute('aria-label', 'Features');
   const sheet = doc.createElement('div'); sheet.id = 'phone-sheet'; sheet.hidden = true; sheet.setAttribute('role', 'dialog');
   const head = doc.createElement('div'); head.className = 'ps-head';
-  const title = doc.createElement('span');
+  const title = doc.createElement('span'); title.className = 'ps-title';
   const x = doc.createElement('button'); x.type = 'button'; x.className = 'ps-x'; x.textContent = 'X'; x.setAttribute('aria-label', 'Close');
   head.append(title, x); sheet.appendChild(head);
+  const shopTabs = seatShopTabs();
   const lists = {}, buttons = {}, dots = {};
   for (const t of TABS.filter((x) => x.id === 'shop')) {
     const b = doc.createElement('button'); b.type = 'button'; b.dataset.tab = t.id; b.setAttribute('aria-pressed', 'false');
@@ -214,6 +243,28 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
     const l = doc.createElement('div'); l.className = 'ps-list'; l.dataset.tab = t.id; l.hidden = true; sheet.appendChild(l); lists[t.id] = l;
   }
   ($('world') || doc.body).appendChild(sheet);
+
+  /* ---- lane S: the Shop sheet's two tabs, and the host of the shop's tiles (ui/phone-shop.js fills it) ---- */
+  function seatShopTabs() {
+    const bar = doc.createElement('div'); bar.className = 'ps-tabs'; bar.setAttribute('role', 'tablist');
+    const btns = {};
+    for (const t of SHOP_TABS) {
+      const b = doc.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.ckTab = t.id; b.textContent = t.label; b.setAttribute('aria-selected', 'false');
+      bar.appendChild(b); btns[t.id] = b;
+    }
+    head.insertBefore(bar, head.firstChild);
+    const host = doc.createElement('div'); host.className = 'ps-ups'; host.id = 'ck-shopgrid'; host.setAttribute('role', 'tabpanel'); sheet.appendChild(host);
+    let tab = 'ups';
+    const pick = (id) => { tab = id; sheet.dataset.ckTab = id; for (const [k, b] of Object.entries(btns)) b.setAttribute('aria-selected', String(k === id)); };
+    bar.addEventListener('click', (ev) => { const b = ev.target.closest?.('[data-ck-tab]'); if (b && !b.hidden) pick(b.dataset.ckTab); });
+    pick('ups');
+    /** What the tiles and the looks hold now (read from the page, no layout). */
+    const read = () => {
+      const tiles = host.querySelectorAll(':scope > .row');
+      return { ups: tiles.length, buyable: host.querySelectorAll(':scope > .row.buyable:not(.short):not(.ghost)').length };
+    };
+    return { host, pick, read, btns, get tab() { return tab; } };
+  }
 
   let open = null;          // the tab whose sheet is open
   const inSheet = new Set();   // dock slots open in the sheet (one at most)
@@ -425,12 +476,21 @@ export function createPhoneShell({ doc, win = doc.defaultView, cockpit = () => n
         ready: c.hasAttribute?.('data-ready'),
         fresh: c.hasAttribute?.('data-new') || !!c.classList?.contains('fz-new'),
       }));
-      const exists = customShopOpen(items);
-      if (!exists && open === 'shop') setOpen(null);
-      return { exists, dot: customShopDot(items) };
+      /* lane S: the Shop button now opens the shop's tiles too (the Shop tab), the looks are their own tab */
+      const looks = customShopOpen(items), t = shopTabs.read();
+      if (shopTabs.btns.looks.hidden !== !looks) shopTabs.btns.looks.hidden = !looks;
+      if (!looks && shopTabs.tab === 'looks') shopTabs.pick('ups');
+      const st = shopButtonState({ ups: t.ups, buyable: t.buyable, looks, looksDot: customShopDot(items) });
+      if (!st.exists && open === 'shop') setOpen(null);
+      return st;
     },
-    /** The cockpit's Shop button: the shop, with the looks (colours, Dark, the wardrobe doors) at its top. */
-    toggleShop() { setOpen(open === 'shop' ? null : 'shop'); },
+    /** Lane S: where ui/phone-shop.js puts the shop's tiles (the Shop tab of the sheet). */
+    get upsHost() { return shopTabs.host; },
+    /** The cockpit's Shop button: the sheet with the shop's tiles (the Looks tab beside them). */
+    toggleShop() {
+      if (open !== 'shop') shopTabs.pick(shopTabFor({ ups: shopTabs.read().ups > 0, looks: !shopTabs.btns.looks.hidden }));
+      setOpen(open === 'shop' ? null : 'shop');
+    },
     /** Options: the notice again, from the pause card's Options view. */
     mountNoticeRow({ cards, storage }) {
       const opts = $('options'); if (!opts || $('phone-notice-row')) return;

@@ -658,3 +658,135 @@ export function setImportant(style, name, value) {
   style.setProperty(name, value, 'important');
   return true;
 }
+
+/* ---- lane S (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md calls 2, 3 and the upgrade-row part of 4) ----
+ * The Shop button opens the upgrades in a bottom sheet, so the band under the counter that the power-up strip held is
+ * free: the deck. It holds the ads (the banner spot), the passive cards (the pile's slot) and two toy tags at its ends,
+ * leaning like stickers. Toys open in the band between the deck and the main button. Anything resting on the main button
+ * drifts off it slowly, never under a finger. The tiles in the Shop sheet keep their places. */
+
+/** A drift off the main button takes this long (owner: "a slow drift away overtime, from the button", 4 to 5 s). */
+export const DRIFT_MS = 4500;
+/** It starts only after the thing has rested this long untouched, so a release is never followed by a jump. */
+export const DRIFT_REST_MS = 1200;
+/** Where a drift ends: this far from the main button's drawn edge. Touching = closer than DRIFT_TOUCH. */
+export const DRIFT_GAP = 10;
+export const DRIFT_TOUCH = 2;
+/** The two toy tags in the deck lean like stickers: left one, right the other (degrees). */
+export const DECK_TILT = Object.freeze({ l: -9, r: 8 });
+/** How many tag homes sit in the deck (TAG_ORDER's first two: the Slots and the Dispenser). */
+export const DECK_TAGS = 2;
+
+/** The deck: the band under the counter block, down to where the top row of slots starts. lay = layoutFor's answer. */
+export function deckRect(lay) {
+  const u = lay.rects.ups, slotTop = Math.min(lay.rects.L1.y, lay.rects.C1.y, lay.rects.R1.y);
+  return { x: u.x, y: u.y, w: u.w, h: Math.max(u.h, slotTop - u.y - 4) };
+}
+/** The deck's parts: a tag home at each end (TAG px, centred on the deck's height) and the centre between them, where
+ *  the banners and the pile's small cards take turns. */
+export function deckParts(lay) {
+  const d = deckRect(lay), pad = 4, side = TAG + pad * 2;
+  const ty = Math.round(d.y + (d.h - TAG) / 2);
+  return {
+    deck: d,
+    left: { x: d.x + pad, y: ty, w: TAG, h: TAG },
+    right: { x: d.x + d.w - pad - TAG, y: ty, w: TAG, h: TAG },
+    center: { x: d.x + side, y: d.y, w: Math.max(60, d.w - side * 2), h: d.h },
+  };
+}
+/** A tag's home: the first DECK_TAGS in the deck (left, then right), the rest where tagHome puts them. */
+export function deckTagHome(i, lay) {
+  if (i === 0) return deckParts(lay).left;
+  if (i === 1) return deckParts(lay).right;
+  return tagHome(i, lay);
+}
+/** Which way a tag in home i leans: 'l', 'r' or '' (not in the deck). */
+export const deckTilt = (i) => (i === 0 ? 'l' : i === 1 ? 'r' : '');
+/** Where an opened toy may stand: under the deck's top edge (room for its glass and X), above the main button. mainY
+ *  the main button's top as drawn (buttonTop), the zone's top when not given. */
+export function openBand(lay, gap = 14, mainY = lay.rects.main.y) {
+  return { top: deckRect(lay).y + gap, bottom: mainY - gap };
+}
+/** The main button's top as drawn, steadied: heat grows the button past its zone (mainButtonK), so its drawn top can sit
+ *  above the zone's. seen holds the last few readings (CSS px); the lowest of them is used, so a rise counts only once it
+ *  lasts (a pop pulse is over in one reading) and a press squish never lowers it under the zone's top. Pure. */
+export function buttonTop(lay, seen = []) {
+  const ok = (seen || []).filter((v) => Number.isFinite(v));
+  return ok.length ? Math.min(lay.rects.main.y, Math.max(...ok)) : lay.rects.main.y;
+}
+/** A big card (the quiz, a fork card) from the pile: whole, centred across, its top at the deck's top (under the counter,
+ *  as far from the main button as it goes), never down into the main button zone. w x h its natural size. */
+export function bigCardPlace(lay, w, h, { W, side = 16, gap = 8, mainY = lay.rects.main.y }) {
+  const top = deckRect(lay).y, bottom = mainY - gap;
+  const k = Math.min(1, (W - side * 2) / Math.max(1, w), (bottom - top) / Math.max(1, h));
+  return { k, x: Math.round((W - w * k) / 2), y: Math.round(top), big: true };
+}
+
+const touches = (a, b, m) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+/** Where a box resting on or touching the main button drifts to, or null when it is clear. box and btn { x, y, w, h }
+ *  (CSS px, as laid out); W the page's width; top and bottom the band it may stand in. The shortest of four ways off the
+ *  button (left, right, up, down) that keeps it whole on the screen and inside the band; with none, up as far as it goes.
+ *  Pure. */
+export function driftTarget(box, btn, { W, top = 0, bottom = Infinity, gap = DRIFT_GAP, touch = DRIFT_TOUCH } = {}) {
+  if (!box || !btn || !(box.w > 0) || !(btn.w > 0) || !touches(box, btn, touch)) return null;
+  const fits = (x, y) => x >= 0 && x + box.w <= W && y >= top && y + box.h <= bottom;
+  const ways = [
+    { x: btn.x - gap - box.w, y: box.y },
+    { x: btn.x + btn.w + gap, y: box.y },
+    { x: box.x, y: btn.y - gap - box.h },
+    { x: box.x, y: btn.y + btn.h + gap },
+  ].filter((p) => fits(p.x, p.y)).map((p) => ({ ...p, d: Math.hypot(p.x - box.x, p.y - box.y) }));
+  if (ways.length) { const b = ways.reduce((a, c) => (c.d < a.d ? c : a)); return { x: Math.round(b.x), y: Math.round(b.y) }; }
+  return { x: Math.round(Math.max(0, Math.min(W - box.w, box.x))), y: Math.round(Math.max(top, Math.min(bottom - box.h, btn.y - gap - box.h))) };
+}
+/** A drift in progress at time t: how far from its start it has gone (0 to 1, eased in and out). Pure. */
+export function driftAt(t, start, ms = DRIFT_MS) {
+  const p = Math.max(0, Math.min(1, (t - start) / Math.max(1, ms)));
+  return p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+}
+/** Whether a thing may start drifting now: not held, no finger on it, rested DRIFT_REST_MS since its last touch. Pure. */
+export const driftMay = ({ held = false, finger = false, touched = 0, now = 0, rest = DRIFT_REST_MS } = {}) => !held && !finger && now - touched >= rest;
+
+/** The Shop sheet's order (call 4: "new items join at the END of the upgrade row and the tiles already there never
+ *  move"). prev = the keys shown, in order ('' = the place a tile left while the sheet was open); keys = the tiles the
+ *  shop offers now, in shop order; open = the sheet is open. A tile shown keeps its index; a tile that left stays a hole
+ *  while the sheet is open (the tiles after it never move under a finger), and the holes close when it is shut; a new
+ *  tile joins at the end. Pure. */
+export function shopOrder(prev = [], keys = [], { open = false } = {}) {
+  const now = new Set(keys);
+  const out = [];
+  for (const k of prev) { if (k && now.has(k) && !out.includes(k)) out.push(k); else if (open) out.push(''); }
+  while (out.length && !out[out.length - 1]) out.pop();
+  for (const k of keys) if (!out.includes(k)) out.push(k);
+  return out;
+}
+/** An opened toy that drew taller than its band (parts hanging past its box) is drawn smaller by `away` (0 or 1 = as
+ *  fitted), about its centre, so every part of it stays above the main button. f = fitWhole's answer. Pure. */
+export function awayScale(f, away = 0) {
+  const a = away > 0 && away < 1 ? away : 1;
+  if (a === 1) return f;
+  const w = f.w * a, h = f.h * a;
+  return { x: Math.round(f.x + (f.w - w) / 2), y: Math.round(f.y + (f.h - h) / 2), w: Math.round(w), h: Math.round(h), k: f.k * a };
+}
+/** Where a toy's open tween starts (lane S, call 3): its tag's rect, lifted so its bottom stays at floorY (the main
+ *  button's top less a gap). The tween runs from there to the opened box, which also ends above the button, so no frame
+ *  of it crosses the button the way a tag beside the button used to sweep the growing glass over it. Pure. */
+export function tweenFrom(before, floorY) {
+  if (!before || !Number.isFinite(floorY) || before.y + before.h <= floorY) return before;
+  return { ...before, y: Math.round(floorY - before.h) };
+}
+/** The next `away` for an opened toy whose drawn height is `drawnH` in a band `room` tall: unchanged (null) when it fits,
+ *  else smaller in proportion, never under `min`. Pure. */
+export function awayNext(away, drawnH, room, min = 0.5) {
+  if (!(drawnH > 0) || !(room > 0) || drawnH <= room + 1) return null;
+  const a = away > 0 && away < 1 ? away : 1;
+  const next = Math.max(min, Math.floor(a * (room / drawnH) * 0.98 * 1000) / 1000);
+  return next < a - 0.005 ? next : null;
+}
+/** EMI's home on the phone cockpit (lane S): the tag home the deck freed (the table's second, left of the main button),
+ *  centred on it, so neither she nor the buttons she wakes lie on the main button. size = her px. Pure. */
+export function emiHome(lay, size = 46) {
+  const t = lay.tags[1];
+  const below = lay.tags[2];   // the tag home under it: she stands clear of it on a short screen too
+  return { x: Math.round(t.x + (TAG - size) / 2), y: Math.round(Math.min(t.y + (TAG - size) / 2, below ? below.y - size - 4 : Infinity)) };
+}
