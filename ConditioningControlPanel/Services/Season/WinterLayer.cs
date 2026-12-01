@@ -11,7 +11,8 @@ using ConditioningControlPanel.Controls;
 namespace ConditioningControlPanel.Services.Season
 {
     /// <summary>Which window a layer dresses: anchors for the light strings differ.</summary>
-    public enum WinterWindowKind { Panel, Launcher }
+    /// <summary>Card: a small card window (the holiday card). Settled snow on its edges only: no falling snow, lights or frost.</summary>
+    public enum WinterWindowKind { Panel, Launcher, Card }
 
     /// <summary>
     /// The winter look for one window (owner 2026-12-01, brief handoff-1201/WINTER-BRIEF.md lane 1, mockup
@@ -236,7 +237,7 @@ namespace ConditioningControlPanel.Services.Season
 
             bool showing = WindowShowing;
             bool active = showing && WinterSeason.IsOn && now >= _panicUntil;
-            _falling = active && WinterSeason.SnowfallOn;
+            _falling = active && WinterSeason.SnowfallOn && _kind != WinterWindowKind.Card;
             _calm = !_falling;
             _w = (float)surface.ActualWidth; _h = (float)surface.ActualHeight;
             if (!showing) { StopClocks(); return; }
@@ -282,6 +283,7 @@ namespace ConditioningControlPanel.Services.Season
             _aFrost = Ease(_aFrost, t, dt, _calm ? FadeSecs(0.6) : 3.2);
             // twinkle eases in and out with the snowfall gate, so a flapping gate never jumps the bulbs
             _aTwinkle = Ease(_aTwinkle, _falling ? 1 : 0, dt, FadeSecs(0.8));
+            if (_kind == WinterWindowKind.Card) _aLights = _aFrost = 0;   // a card wears its cap and nothing else
             bool fading = pc != _aCaps || pl != _aLights || pf != _aFrost || pt != _aTwinkle;
 
             _scene.Fall.Density = (App.Settings?.Current?.WinterHeavySnow ?? false) ? SnowFall.Heavy : 1f;
@@ -529,7 +531,7 @@ namespace ConditioningControlPanel.Services.Season
                 sb.Insert(0, "/" + seg);
                 node = parent; depth++;
             }
-            id = (_kind == WinterWindowKind.Panel ? "panel" : "launcher") + sb;
+            id = (_kind == WinterWindowKind.Panel ? "panel" : _kind == WinterWindowKind.Card ? "card" : "launcher") + sb;
             if (_ids.Count > 600) _ids.Clear();
             _ids[fe] = id;
             return id;

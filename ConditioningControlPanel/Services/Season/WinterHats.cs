@@ -255,7 +255,10 @@ namespace ConditioningControlPanel.Services.Season
             Visibility = Visibility.Collapsed;
         }
 
-        private bool Wanted => WinterSeason.IsOn && !(Blocked?.Invoke() ?? false);
+        /// <summary>Worn whatever the season says: the holiday card draws EMI in her hat even on a forced preview.</summary>
+        public bool Always { get; init; }
+
+        private bool Wanted => Always || (WinterSeason.IsOn && !(Blocked?.Invoke() ?? false));
 
         /// <summary>Re-read the season (and the blocker) and fade to match.</summary>
         public void Refresh(bool animate = true)

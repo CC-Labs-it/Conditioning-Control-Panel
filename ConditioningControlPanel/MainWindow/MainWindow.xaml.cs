@@ -262,6 +262,8 @@ namespace ConditioningControlPanel
             Services.Diagnostics.FxBisect.Watch(this);
             // Winter dressing (handoff-1201/WINTER-BRIEF.md lane 1): idle outside the season.
             Services.Season.WinterLayer.Attach(this, RootGrid, Services.Season.WinterWindowKind.Panel);
+            // The holiday card: once per winter, the first time the panel is really on screen (Services/Season/HolidayCard.cs).
+            Services.Season.HolidayCard.Watch(this);
             // Nav rework: lane-owned pages register their ShowTab hosts (MainWindow.TabNavigation.cs).
             RegisterLaneNavTabs();
 
