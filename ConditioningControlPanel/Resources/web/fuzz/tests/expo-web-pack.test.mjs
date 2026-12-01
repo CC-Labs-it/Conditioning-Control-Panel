@@ -4,6 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import * as Ed from '../ui/edition.js';
 import { EXPO_WEB_HOSTS, EXPO_DEFAULT_BASE } from '../data/editions.js';
 import { targetFor, transcodeKtx2, loadBasis, levelBytes } from '../ui/expo/basis-transcode.js';
@@ -96,6 +99,32 @@ test('the game transcodes the pack encoder\'s KTX2 maps, and the memory figures 
   }
   assert.deepEqual([ktx2Info(ETC1S).codec, ktx2Info(ETC1S).alpha, ktx2Info(UASTC).codec, ktx2Info(UASTC).alpha], ['etc1s', true, 'uastc', false]);
   assert.throws(() => transcodeKtx2(M, new Uint8Array(64), APPLE));
+});
+
+/* 2026-12-01: tc-beta (like tc.cclabs.app) serves script-src without 'unsafe-eval', and the stock embind glue built its
+ * callers with Function, so every KTX2 map failed and the Expo showed "could not open". The vendored transcoder must
+ * load and transcode in a realm that refuses code from strings, as that page does. */
+test('the KTX2 transcoder runs where code from strings is refused (the web pages\' CSP has no unsafe-eval)', () => {
+  const mod = new URL('../ui/expo/basis-transcode.js', import.meta.url).href;
+  const wasmPath = fileURLToPath(new URL('../vendor/basis/basis_transcoder.wasm', import.meta.url));
+  const code = `
+    import { readFileSync } from 'node:fs';
+    let refused = false; try { new Function('return 1'); } catch (e) { refused = e instanceof EvalError; }
+    if (!refused) throw new Error('this realm still allows code from strings');
+    const { loadBasis, transcodeKtx2 } = await import(${JSON.stringify(mod)});
+    const M = await loadBasis({ wasmUrl: 'x', load: async () => { const b = readFileSync(${JSON.stringify(wasmPath)}); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); } });
+    const out = [];
+    for (const name of ['ETC1S', 'UASTC']) for (const caps of [{ astc: true, etc2: true }, { bptc: true, s3tc: true }, {}]) {
+      const r = transcodeKtx2(M, Buffer.from(process.env['KTX2_' + name], 'base64'), caps);
+      out.push(name + ' ' + r.format + ' ' + r.width + 'x' + r.height);
+    }
+    console.log(JSON.stringify(out));`;
+  const stdout = execFileSync(process.execPath, ['--disallow-code-generation-from-strings', '--input-type=module', '-e', code],
+    { env: { ...process.env, KTX2_ETC1S: ETC1S.toString('base64'), KTX2_UASTC: UASTC.toString('base64') }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(stdout.trim().split('\n').pop()), [
+    'ETC1S ETC2_RGBA 8x8', 'ETC1S BC3 8x8', 'ETC1S RGBA32 8x8', 'UASTC ASTC_4x4 16x8', 'UASTC BC7 16x8', 'UASTC RGBA32 16x8']);
+  const vendored = readFileSync(fileURLToPath(new URL('../vendor/basis/basis_transcoder.module.js', import.meta.url)), 'utf8');
+  assert.doesNotMatch(vendored, /newFunc\(Function/, 'no caller built from strings is left in the glue');
 });
 
 test('the texture decoder works off the thread, and falls back to the page when Workers or their WebAssembly are refused', async () => {
