@@ -223,6 +223,10 @@
                                 <TextBlock x:Name="TxtWpSaveHint" x:FieldModifier="internal" Text="{loc:Str hint_wallpaper_save}"
                                            Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
                                            TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                <!-- ccp-bugs #1775: the reason Save is greyed in Dynamic, on screen, not only on hover. -->
+                                <TextBlock x:Name="TxtWpSaveDynamic" x:FieldModifier="internal" Text="{loc:Str hint_wallpaper_save_dynamic}"
+                                           Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontStyle="Italic"
+                                           TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="BtnWpOpenSaved" x:FieldModifier="internal" Content="{loc:Str btn_spiral_open_folder}"
