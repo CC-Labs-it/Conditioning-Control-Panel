@@ -211,7 +211,7 @@
                         <Border Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
 
                         <!-- Save this wallpaper (ccp-bugs #1542): copies the Static collage or Own image on the
-                             desktop now into Pictures\CCP Wallpapers. Not session-owned: a copy changes nothing.
+                             desktop now into the assets wallpapers folder. Not session-owned: a copy changes nothing.
                              Disabled while nothing of ours is up and in Dynamic (no file to copy). -->
                         <Grid>
                             <Grid.ColumnDefinitions>

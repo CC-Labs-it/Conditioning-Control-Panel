@@ -1305,7 +1305,7 @@
   "setting_wallpaper_own_missing": "{0} (introuvable)",
   "btn_wallpaper_own_browse": "Parcourir...",
   "setting_wallpaper_save": "Garder ce fond d'écran",
-  "hint_wallpaper_save": "Garde une copie de l'image du bureau dans Images\\CCP Wallpapers. Sinon, la suivante l'efface.",
+  "hint_wallpaper_save": "Garde une copie de l'image du bureau dans le dossier wallpapers de tes Ressources CCP. Sinon, la suivante l'efface.",
   "btn_wallpaper_save": "Garder",
   "tooltip_wallpaper_save": "Marche tant qu'un fond Statique ou Image perso est affiché. Dynamique n'a pas de fichier à garder.",
   "wallpaper_saved": "Gardé sous {0}. Mets-le dans Windows pour qu'il reste.",

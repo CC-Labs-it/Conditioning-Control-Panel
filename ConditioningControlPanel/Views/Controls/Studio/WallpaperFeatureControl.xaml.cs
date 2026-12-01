@@ -87,7 +87,7 @@ namespace ConditioningControlPanel.Views.Controls.Studio
             BtnWpSave.IsEnabled = false;
             var folder = Services.WallpaperSaver.DefaultFolder();
             var now = DateTime.Now;
-            // Off the UI thread: Pictures can sit on a slow or synced drive. The collage may rotate away
+            // Off the UI thread: the assets folder can sit on a slow or synced drive. The collage may rotate away
             // mid-copy; that lands as the quiet failure line.
             _ = System.Threading.Tasks.Task.Run(() =>
             {
