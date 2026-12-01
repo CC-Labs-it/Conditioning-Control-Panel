@@ -798,7 +798,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   function fold(s, { quiet = false } = {}) {
     if (!s.ckOpen) return;
-    s.ckOpen = false; s.ckAway = 0;
+    s.ckOpen = false;   // lane S: ckAway (its learned smaller draw) is kept, so the next open is the right size at once
     try { s.ckUnplayed?.(); } catch { /* gone */ }
     s.ckUnplayed = null;
     queue.close(idOf(s), now());
@@ -840,7 +840,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   }
   function shrink(s, { quiet = false } = {}) {
     if (!s.ckGrown) return;
-    s.ckGrown = false; s.ckRestW = 0; s.ckAway = 0;
+    s.ckGrown = false; s.ckRestW = 0;
     if (openS === s) { openS = null; root.removeAttribute('data-ck-open'); }
     if (!quiet) paint(s);
   }
@@ -1035,7 +1035,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const drift = driftRead();   // lane S: the main button as drawn and what rests on it, for the drift
     const changed = applyGeometry(geo);
     placeBanners(ban);
-    if (changed) { for (const s of list) paint(s); if (openS) keepWhole(openS); }
+    if (changed) { for (const s of list) { s.ckAway = 0; paint(s); } if (openS) keepWhole(openS); }   // lane S: a new layout learns its draws again
     else if (openS) moveWhole(openS, keep);   // round five: a toy's own layout can grow after it opened
     if (refit) fitRow(true);
     driftOff(drift);   // lane S (call 3): anything resting on the main button drifts off it

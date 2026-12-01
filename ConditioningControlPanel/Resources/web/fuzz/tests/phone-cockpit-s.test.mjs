@@ -63,6 +63,11 @@ test('a toy drawn taller than its band is drawn smaller, about its centre, never
   assert.ok(a > 0.7 && a < 0.75, String(a));
   assert.equal(awayNext(0, 2000, 300), 0.5, 'never under half');
   assert.equal(awayNext(0.5, 2000, 300), null, 'already at the floor');
+  // the smaller draw is learned once per toy and layout: a toy folded and opened again opens at that size at once (the
+  // audit caught the wheel's credit line on the button for the second it took to learn it), and a new layout relearns it
+  const ck = src('../ui/cockpit.js');
+  assert.doesNotMatch(ck, /s\.ckOpen = false; s\.ckAway = 0;/);
+  assert.match(ck, /if \(changed\) \{ for \(const s of list\) \{ s\.ckAway = 0; paint\(s\); \}/);
 });
 
 test('the drift: off the main button the shortest way, over 4 to 5 s, never under a finger, never off the screen', () => {
