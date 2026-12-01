@@ -16,7 +16,7 @@ public sealed record WinterGiftStatus(bool On, bool Open, bool Claimed, int Amou
 {
     public static readonly WinterGiftStatus Off = new(false, false, false, 0, null, null, 0);
 
-    /// <summary>Today is the last gift day (the 24th).</summary>
+    /// <summary>Today is the last gift day (the server's <c>to</c>, the 31st since 2026-12-01).</summary>
     public bool IsLastDay => Day != null && Day == LastDay;
 }
 

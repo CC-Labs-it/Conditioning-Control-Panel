@@ -15,11 +15,11 @@ namespace ConditioningControlPanel.Tests;
 
 /// <summary>
 /// The holiday card's rules: when it is owed (once per winter, only while the winter look is on) and which
-/// card a day gets (the gift card until the 24th while a gift can be opened, the thanks card otherwise).
+/// card a day gets (the gift card until the 31st while a gift can be opened, the thanks card otherwise).
 /// </summary>
 public class HolidayCardRulesTests
 {
-    private static readonly WinterGiftStatus OpenToday = new(true, true, false, 25, "2026-12-20", "2026-12-24", 3_600_000);
+    private static readonly WinterGiftStatus OpenToday = new(true, true, false, 25, "2026-12-20", "2026-12-31", 3_600_000);
     private static readonly DateTime Dec20 = new(2026, 12, 20, 21, 0, 0);
 
     [Fact]
@@ -51,6 +51,9 @@ public class HolidayCardRulesTests
     {
         Assert.Equal(HolidayCardKind.Gift, HolidayCardRules.Kind(Dec20, OpenToday));
         Assert.Equal(HolidayCardKind.Gift, HolidayCardRules.Kind(new DateTime(2026, 12, 24, 23, 59, 0), OpenToday));
+        // the window runs to the 31st since 2026-12-01 (owner): Christmas, the 26th and New Year's Eve still give
+        Assert.Equal(HolidayCardKind.Gift, HolidayCardRules.Kind(new DateTime(2026, 12, 25, 9, 0, 0), OpenToday));
+        Assert.Equal(HolidayCardKind.Gift, HolidayCardRules.Kind(new DateTime(2026, 12, 31, 23, 59, 0), OpenToday));
         // signed out, offline or never fetched; the server switch off; today's already opened
         Assert.Equal(HolidayCardKind.Thanks, HolidayCardRules.Kind(Dec20, null));
         Assert.Equal(HolidayCardKind.Thanks, HolidayCardRules.Kind(Dec20, OpenToday with { On = false }));
@@ -58,11 +61,11 @@ public class HolidayCardRulesTests
     }
 
     [Fact]
-    public void From_the_25th_the_card_only_says_thanks()
+    public void After_the_31st_the_card_only_says_thanks()
     {
-        Assert.Equal(HolidayCardKind.Thanks, HolidayCardRules.Kind(new DateTime(2026, 12, 25), OpenToday));
-        Assert.Equal(HolidayCardKind.Thanks, HolidayCardRules.Kind(new DateTime(2026, 12, 31), OpenToday));
+        Assert.Equal(HolidayCardKind.Thanks, HolidayCardRules.Kind(new DateTime(2027, 1, 1), OpenToday));
         Assert.Equal(HolidayCardKind.Thanks, HolidayCardRules.Kind(new DateTime(2027, 1, 3), OpenToday));
+        Assert.Equal(HolidayCardKind.Thanks, HolidayCardRules.Kind(new DateTime(2027, 1, 6, 23, 0, 0), OpenToday));
     }
 }
 
@@ -73,7 +76,7 @@ public class HolidayCardRulesTests
 [Collection(CompanionWpfRenderCollection.Name)]
 public class HolidayCardShotTests
 {
-    private static readonly WinterGiftStatus OpenToday = new(true, true, false, 25, "2026-12-20", "2026-12-24", 3_600_000);
+    private static readonly WinterGiftStatus OpenToday = new(true, true, false, 25, "2026-12-20", "2026-12-31", 3_600_000);
     private static readonly DateTime Dec20 = new(2026, 12, 20, 21, 0, 0);
 
     public static IEnumerable<object[]> Languages() => PromoCardShotTests.Languages();
@@ -99,7 +102,7 @@ public class HolidayCardShotTests
             loc.SetLanguage(lang);
             WpfRenderHarness.OnStaThread(() =>
             {
-                foreach (var (name, day, status) in new[] { ("gift", Dec20, OpenToday), ("thanks", new DateTime(2026, 12, 26), (WinterGiftStatus?)null) })
+                foreach (var (name, day, status) in new[] { ("gift", Dec20, OpenToday), ("thanks", new DateTime(2027, 1, 2), (WinterGiftStatus?)null) })
                 {
                     var rig = Realize(day, status);
                     var what = $"{lang}, {name}";
@@ -140,17 +143,76 @@ public class HolidayCardShotTests
     }
 
     [Fact]
-    public void After_the_24th_the_card_only_says_thanks()
+    public void After_the_31st_the_card_only_says_thanks()
     {
         Assert.True(PackUriBootstrap.Failure == null, PackUriBootstrap.Failure);
         WpfRenderHarness.OnStaThread(() =>
         {
-            var rig = Realize(new DateTime(2026, 12, 25, 9, 0, 0), OpenToday);
+            var rig = Realize(new DateTime(2027, 1, 1, 9, 0, 0), OpenToday);
             Assert.Equal(PromoCardWindow.HolidayFace.Thanks, rig.Window.HolidayState);
             Assert.Equal(new[] { Loc.Get("holiday_card_close"), Loc.Get("btn_close") }.OrderBy(x => x), Buttons(rig).OrderBy(x => x));
             Assert.Contains(Loc.Get("holiday_card_thanks_body"), Texts(rig));
             Assert.DoesNotContain(Loc.Get("holiday_card_open_gift"), Texts(rig));
         });
+    }
+
+    [Fact]
+    public void Christmas_day_still_has_a_gift_to_open()
+    {
+        Assert.True(PackUriBootstrap.Failure == null, PackUriBootstrap.Failure);
+        WpfRenderHarness.OnStaThread(() =>
+        {
+            var rig = Realize(new DateTime(2026, 12, 25, 9, 0, 0), OpenToday with { Day = "2026-12-25", Amount = 500 });
+            Assert.Equal(PromoCardWindow.HolidayFace.Gift, rig.Window.HolidayState);
+            Assert.Contains(Loc.Get("holiday_card_open_gift"), Buttons(rig));
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void The_thanks_body_is_two_lines_the_second_on_its_own(string lang)
+    {
+        // owner 2026-12-01: "Thanks for a year of clicks, pops and questionable choices." / "We counted every one :3".
+        // The break is a real line break: the second line starts on its own and fits on one line. The card steps
+        // the text down (15 to 12.5 px) so a first line a little wider than the plate does not wrap; a longer
+        // first line keeps 15 px and wraps.
+        Assert.True(PackUriBootstrap.Failure == null, PackUriBootstrap.Failure);
+        var loc = LocalizationManager.Instance;
+        var previous = loc.CurrentLanguage;
+        try
+        {
+            loc.SetLanguage(lang);
+            WpfRenderHarness.OnStaThread(() =>
+            {
+                var body = Loc.Get("holiday_card_thanks_body");
+                var parts = body.Split((char)10);
+                Assert.Equal(2, parts.Length);
+                Assert.EndsWith(":3", parts[1]);
+                var rig = Realize(new DateTime(2027, 1, 1, 9, 0, 0), null);
+                var message = Descendants(rig.Host).OfType<TextBlock>().Single(t => t.Text == body);
+                double Tall(string text)
+                {
+                    var probe = new TextBlock
+                    {
+                        Text = text, Width = message.ActualWidth, TextWrapping = TextWrapping.Wrap, FontSize = message.FontSize,
+                        FontFamily = message.FontFamily, FontWeight = message.FontWeight, LineHeight = message.LineHeight,
+                        LineStackingStrategy = message.LineStackingStrategy,
+                    };
+                    probe.Measure(new Size(message.ActualWidth, double.PositiveInfinity));
+                    return probe.DesiredSize.Height;
+                }
+                Assert.True(Math.Abs(Tall(parts[1]) - message.LineHeight) < 0.5, $"{lang}: '{parts[1]}' wraps");
+                Assert.True(Math.Abs(message.ActualHeight - (Tall(parts[0]) + message.LineHeight)) < 0.5,
+                    $"{lang}: the body is {message.ActualHeight:0} px, the first line {Tall(parts[0]):0} px plus one line");
+                // English, the owner's own words: exactly two lines on the card, no word left alone
+                if (lang == "en")
+                    Assert.True(Math.Abs(message.ActualHeight - 2 * message.LineHeight) < 0.5,
+                        $"en: the thanks body is {message.ActualHeight:0} px at {message.FontSize} px in {message.ActualWidth:0} px; '{parts[0]}' needs "
+                        + string.Join(", ", new[] { 15.0, 14, 13 }.Select(s => $"{new FormattedText(parts[0], System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(message.FontFamily, message.FontStyle, message.FontWeight, message.FontStretch), s, Brushes.Black, 1).WidthIncludingTrailingWhitespace:0} px at {s}")));
+                Assert.InRange(message.FontSize, 12.5, 15);
+            });
+        }
+        finally { loc.SetLanguage(previous); }
     }
 
     [Fact]

@@ -24,11 +24,12 @@ namespace ConditioningControlPanel.Services.Season
         public static string SeasonKey(DateTime local) =>
             (local.Month == 1 ? local.Year - 1 : local.Year).ToString(CultureInfo.InvariantCulture);
 
-        /// <summary>EMI wraps one gift a day until the 24th: from the 25th the card only says thanks.</summary>
-        public static bool GiftDays(DateTime local) => local.Month == 12 && local.Day <= 24;
+        /// <summary>EMI wraps one gift a day until the 31st (owner 2026-12-01, was the 24th): from 1 January the
+        /// card only says thanks. Inside December the server's status decides which days really hold a gift.</summary>
+        public static bool GiftDays(DateTime local) => local.Month == 12;
 
         /// <summary>The gift card needs a gift that can be opened right now. Anything else (the server switch off,
-        /// today's already opened, signed out, offline, after the 24th) is the thanks card, never an error.</summary>
+        /// today's already opened, signed out, offline, after the 31st) is the thanks card, never an error.</summary>
         public static HolidayCardKind Kind(DateTime local, WinterGiftStatus? status) =>
             GiftDays(local) && status is { On: true, Open: true } ? HolidayCardKind.Gift : HolidayCardKind.Thanks;
 

@@ -15,7 +15,7 @@ namespace ConditioningControlPanel;
 
 /// <summary>
 /// The holiday card (owner 2026-12-01, mockup concept 1): the paper promo card in winter clothes. EMI in
-/// her pixel Santa hat is the hero, the menu is one button that opens today's gift, and from the 25th (or
+/// her pixel Santa hat is the hero, the menu is one button that opens today's gift, and after the 31st (or
 /// whenever there is no gift to open) the card only says thanks. It answers no announcement, Escape and
 /// panic close it at once, and the only sound is the gift jingle the claim itself plays through the winter
 /// mute. Rules and the "once per winter" stamp: Services/Season/HolidayCard.cs.
@@ -63,6 +63,8 @@ public partial class PromoCardWindow
         Root.Margin = new Thickness(14, 38, 24, 26);
         // settled snow belongs on the card's own edge, never on the pills inside it
         SnowEdges.SetLedge(Sheet, false);
+        _messageSize = MessageText.FontSize;
+        MessageText.SizeChanged += (_, e) => { if (e.WidthChanged) FitHolidayLines(); };
 
         // EMI first, then the title, then the plate
         Body.Children.Remove(HeroRow);
@@ -160,6 +162,7 @@ public partial class PromoCardWindow
     private void DrawHoliday()
     {
         MessageText.Text = Loc.Get(_holidayFace == HolidayFace.Thanks ? "holiday_card_thanks_body" : "holiday_card_gift_body");
+        FitHolidayLines();
         MenuStack.Children.Clear();
         var pad = new Thickness(24, 0, 24, 0);
         switch (_holidayFace)
@@ -181,6 +184,34 @@ public partial class PromoCardWindow
                 break;
             }
         }
+    }
+
+    private double _messageSize = 15;
+    private const double ThanksMinSize = 12.5;
+
+    /// <summary>The thanks body is two lines by the owner's call (2026-12-01). When its first line is a little
+    /// wider than the plate, the text steps down from the card's size toward <see cref="ThanksMinSize"/> so it
+    /// does not leave one word alone on a line; a language whose line does not fit even there keeps the card's
+    /// size and wraps.
+    /// The gift body keeps the card's size.</summary>
+    private void FitHolidayLines()
+    {
+        try
+        {
+            var size = _messageSize;
+            var width = MessageText.ActualWidth;
+            if (_holidayFace == HolidayFace.Thanks && width > 0 && MessageText.Text.Contains('\n'))
+            {
+                var face = new Typeface(MessageText.FontFamily, MessageText.FontStyle, MessageText.FontWeight, MessageText.FontStretch);
+                var dip = VisualTreeHelper.GetDpi(MessageText).PixelsPerDip;
+                bool Fits(double s) => MessageText.Text.Split('\n').All(line => new FormattedText(line, System.Globalization.CultureInfo.CurrentUICulture,
+                    FlowDirection.LeftToRight, face, s, Brushes.Black, dip).WidthIncludingTrailingWhitespace <= width);
+                for (var s = _messageSize; s >= ThanksMinSize; s -= 0.5)
+                    if (Fits(s)) { size = s; break; }
+            }
+            if (Math.Abs(MessageText.FontSize - size) > 0.01) MessageText.FontSize = size;
+        }
+        catch (Exception ex) { App.Logger?.Debug("Holiday card fit: {E}", ex.Message); }
     }
 
     /// <summary>Re-reads the gift and moves the card to the matching state. Never shows an error: a gift that

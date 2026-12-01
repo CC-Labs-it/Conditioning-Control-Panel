@@ -30,17 +30,22 @@ public class WinterGiftTests
         }
     }
 
-    private static readonly WinterGiftStatus OpenToday = new(true, true, false, 25, "2026-12-15", "2026-12-24", 3_600_000);
+    private static readonly WinterGiftStatus OpenToday = new(true, true, false, 25, "2026-12-15", "2026-12-31", 3_600_000);
 
     [Fact]
     public void A_status_reply_reads_its_fields()
     {
         var s = WinterGiftApi.ParseStatus(JObject.Parse(
-            "{\"ok\":true,\"on\":true,\"day\":\"2026-12-24\",\"to\":\"2026-12-24\",\"open\":true,\"claimed\":false,\"amount\":150,\"nextInMs\":5000}"))!;
+            "{\"ok\":true,\"on\":true,\"day\":\"2026-12-31\",\"to\":\"2026-12-31\",\"open\":true,\"claimed\":false,\"amount\":500,\"nextInMs\":5000}"))!;
         Assert.True(s.On && s.Open && !s.Claimed);
-        Assert.Equal(150, s.Amount);
+        Assert.Equal(500, s.Amount);
         Assert.True(s.IsLastDay);
         Assert.Equal(5000, s.NextInMs);
+        // the 24th is no longer the last day (owner 2026-12-01: the window runs to the 31st)
+        var eve = WinterGiftApi.ParseStatus(JObject.Parse(
+            "{\"ok\":true,\"on\":true,\"day\":\"2026-12-24\",\"to\":\"2026-12-31\",\"open\":true,\"claimed\":false,\"amount\":100,\"nextInMs\":5000}"))!;
+        Assert.Equal(100, eve.Amount);
+        Assert.False(eve.IsLastDay);
     }
 
     [Fact]
