@@ -164,11 +164,20 @@ public partial class EmiDeskWindow
     /// babble. Hanging it here rather than in <c>SpeakLine</c> is what makes an ask, a chain's
     /// own bubble and a raw <c>Say</c> all sound the same, and it means the sound cannot outlive
     /// the words: the ONE place a bubble is cleared is the ONE place the voice is cut.
+    ///
+    /// <para>OFF ON THE DESK (owner 2026-12-01, "i hear a trtrtrtr sound ... remove it"): the babble
+    /// buzzed under the companion's recorded greeting every time the panel opened (measured from the
+    /// speaker output: 56 ms triangle blips at ~760 Hz with a 2.48 kHz overtone, for the whole line).
+    /// The desk bubble is silent now; <see cref="DeskBabble"/> brings it back. Only a cut still runs, so
+    /// anything already sounding stops with its bubble.</para>
     /// </summary>
+    internal static bool DeskBabble = false;
+
     private void Vox(string? text)
     {
         try
         {
+            if (!DeskBabble) { _vox?.Stop(); return; }
             _vox ??= new EmiVox();
             if (string.IsNullOrEmpty(text)) { _vox.Stop(); return; }
 
