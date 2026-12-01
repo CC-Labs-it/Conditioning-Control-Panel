@@ -22,6 +22,8 @@ import { shopDoor } from './shop.js';
 import { devicePlatform } from './platform.js';
 import { whole } from '../sim/format.js';
 import { FATE_GUIDE_CSS, fateClasses, fateMarks, LOCK_SVG } from './fate-look.js';
+import { PHONE_SHELL } from './perf.js';
+import { MAP_PINCH_ATTR, fingers, guideZoomRange, pinchScroll, pinchZoom } from './map-zoom.js';
 
 /** A locked tile's one line (small edition, owner 2026-11-29 "Locked tiles, no names"). APPROVED by the owner in the
  *  question dialog and FROZEN: show the old words against the new and ask before any change. */
@@ -226,6 +228,7 @@ const CSS = `
   .gr-card { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 60%; border-radius: 16px 16px 0 0; border-bottom: 0; box-shadow: 0 -4px 0 var(--shade); padding-top: 18px; }
   .gr-card .grab { display: block; position: absolute; left: 50%; top: 7px; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: color-mix(in srgb, var(--line) 30%, transparent); }
   .gr-card .ic { width: 76px; height: 76px; } .gr-card .ic .ico { width: 66px; height: 66px; }
+  .gr-scroll { touch-action: pan-x pan-y; }   /* two fingers are the map's pinch, never the page's zoom */
 }
 @media (hover: none) { .gr-tip { display: none; } }
 @media (prefers-reduced-motion: reduce) { .gr .tk, .gr .pin, .gr .sp .plank path, .gr .sw, .gr .isl { animation: none !important; transition: none !important; } }
@@ -470,7 +473,36 @@ export function createGuide(ctx) {
     if (keep) scroll.scrollTo(cx * scale / old - scroll.clientWidth / 2, cy * scale / old - scroll.clientHeight / 2);
     onView();
   }
-  const zoom = (d) => { scale = Math.min(1.25, Math.max(0.35, +(scale + d).toFixed(2))); applyScale(true); };
+  /* A phone pinches the map (owner 2026-12-01: "pinch to resize on phones, for this map and the power up maps"); the
+     range and the numbers are ui/map-zoom.js's. The buttons keep the same range, so + never jumps a pinch back. */
+  const pinchOn = () => PHONE_SHELL || phone();
+  const range = () => guideZoomRange(pinchOn());
+  const zoom = (d) => { const r = range(); scale = Math.min(r.max, Math.max(r.min, +(scale + d).toFixed(2))); applyScale(true); };
+  scroll.setAttribute(MAP_PINCH_ATTR, '');
+  let gp = null, pinchEnd = -1e9;
+  const touchPt = (t) => ({ x: t.clientX, y: t.clientY });
+  scroll.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2 || !pinchOn() || !shown) return;
+    e.preventDefault();
+    const r = scroll.getBoundingClientRect(), f = fingers(touchPt(e.touches[0]), touchPt(e.touches[1]));
+    gp = { d0: f.d, m0: { x: f.m.x - r.left, y: f.m.y - r.top }, start: { left: scroll.scrollLeft, top: scroll.scrollTop, z: scale }, r };
+    tip.hidden = true;
+  }, { passive: false });
+  scroll.addEventListener('touchmove', (e) => {
+    if (!gp || e.touches.length < 2) return;
+    e.preventDefault();
+    const f = fingers(touchPt(e.touches[0]), touchPt(e.touches[1])), r = range();
+    scale = pinchZoom(gp.start.z, gp.d0, f.d, Math.min(r.min, gp.start.z), Math.max(r.max, gp.start.z));
+    applyScale(false);
+    const to = pinchScroll(gp.start, gp.m0, { x: f.m.x - gp.r.left, y: f.m.y - gp.r.top }, scale);
+    scroll.scrollLeft = to.left; scroll.scrollTop = to.top;
+  }, { passive: false });
+  const touchDone = (e) => { if (gp && e.touches.length < 2) { gp = null; pinchEnd = win.performance.now(); } };
+  scroll.addEventListener('touchend', touchDone);
+  scroll.addEventListener('touchcancel', touchDone);
+  // a pinch never ends in a tap on a tile, and Safari's page zoom never starts on the map
+  scroll.addEventListener('click', (e) => { if (win.performance.now() - pinchEnd < 350) { e.stopPropagation(); e.preventDefault(); } }, { capture: true });
+  for (const type of ['gesturestart', 'gesturechange']) scroll.addEventListener(type, (e) => { if (pinchOn()) e.preventDefault(); }, { passive: false });
   zin.addEventListener('click', () => zoom(0.15));
   zout.addEventListener('click', () => zoom(-0.15));
   scroll.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoom(e.deltaY < 0 ? 0.1 : -0.1); }, { passive: false });

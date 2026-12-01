@@ -22,6 +22,8 @@ import { ICON_CATALOG } from './icon-catalog.js';
 import * as GOLD_FX from './unlocks/basics/gold-fx.js';
 import * as P_API from '../sim/prestige.js';
 import * as LOOKS_API from '../sim/prestige-looks.js';
+import { PHONE_SHELL } from './perf.js';
+import { MAP_PINCH_ATTR, SKY_HOME_PHONE, fingers, pinchZoom, skyFloor, skyZoomRange } from './map-zoom.js';
 
 const { LANES, STAR_BY_ID, ENDING_STARS, FINE_RULES, WORD_BANK, MAX_DEPTH, STEPS, T_RUN, P_RUN } = PD;
 const CORE_DATA = PD.CORE;
@@ -153,7 +155,7 @@ export const BROWSE_LABELS = Object.freeze({
  *  browse = true is the mid-run look from the Renewal menu (ui/renewal-menu.js): stars are bought with buyLater /
  *  buyCoreLater and felt from the next run, the Next run sheet only keeps its picks, nothing renews, signs or reloads,
  *  and "Back to the run" calls onBack(). */
-export function openSky({ doc = document, win = window, life, P, audio = null, gentle = () => false, frozen = () => false, save = () => {}, start = () => {}, renewal = null, visit = null, browse = false, onBack = () => {} }) {
+export function openSky({ doc = document, win = window, life, P, audio = null, gentle = () => false, frozen = () => false, save = () => {}, start = () => {}, renewal = null, visit = null, browse = false, onBack = () => {}, phone = PHONE_SHELL }) {
   if (browse) renewal = null;
   const p = life.prestige;
   const calm = () => !!gentle() || !!win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -192,6 +194,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     <div class="ps-over" hidden></div>
     <div class="ps-note" hidden><div class="paper">Tap a glowing star</div><svg viewBox="0 0 70 56"><path d="M4 8 C 30 0, 56 14, 62 46 M52 38 L62 48 L67 35"/></svg></div>
     <div class="ps-flash"></div>`;
+  root.setAttribute(MAP_PINCH_ATTR, '');   // two fingers on the sky zoom it (the phone cockpit leaves them to us)
   doc.body.appendChild(root);
   const q = (sel) => root.querySelector(sel);
   const K = (k) => root.querySelector(`[data-k="${k}"]`);
@@ -478,6 +481,8 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cx.font = `600 ${ts}px SkyFredoka, Fredoka, sans-serif`; const tag = lane.tag.toUpperCase(), tw = cx.measureText(tag).width + 10 * k;
       const w = pad + (ic ? ic + 5 * k : 0) + nw + 6 * k + tw + pad, h = Math.max(fs, ic) + 12 * k;
       let x = tx + (dx / L) * (w * 0.42) - w / 2, y = ty + (dy / L) * (h * 0.9) - h / 2;
+      // a phone opens zoomed in: a lane's tag whose tip is off the screen stays off, never pinned to an edge over other stars
+      if (phone && (x < -w / 2 || x > W - w / 2 || y < topH - h / 2 || y > H - botH - h / 2)) { LABELS[a] = null; return; }
       x = clamp(x, 8, W - w - 8); y = clamp(y, topH, H - h - botH);
       if (tx < -200 || ty < -200 || tx > W + 200 || ty > H + 200) { LABELS[a] = null; return; }
       LABELS[a] = { x, y, w, h };
@@ -558,7 +563,8 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     cx.restore();
   }
   function drawStar(n, i, alphaIn) {
-    const [sx, sy] = w2s(n.x, n.y), z = Math.max(cam.z, (n.big ? 21 : n.kind === 'end' ? 15 : 11) / n.R);
+    // a floor on screen (ui/map-zoom.js): on a phone twice the desktop's at the opening zoom, so the icons read (item G)
+    const [sx, sy] = w2s(n.x, n.y), z = Math.max(cam.z, skyFloor(n.big ? 'big' : n.kind === 'end' ? 'end' : 'small', phone, cam.z / fitZ) / n.R);
     n.sx = sx; n.sy = sy; n.sr = n.R * 1.3 * z;
     if (sx < -120 || sy < -120 || sx > W + 120 || sy > H + 120) return;
     const still = calm(), hue = n.kind === 'end' ? '#fff1c4' : LANES[n.a].hue, take = n.shape[frameOf(i)], own = owned(n), open = ringOpen(n);
@@ -752,6 +758,10 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     b.addEventListener('click', () => { if (!frozen()) goLane(a); });
     legendEl.appendChild(b);
   });
+  function homeView() {
+    const next = NODES.filter((n) => canBuy(n)).sort((m, n) => m.cost - n.cost)[0] || starAt(0, Math.min(lv(0), STEPS - 1));
+    return { x: next.x * 0.85, y: next.y * 0.85, z: fitZ * SKY_HOME_PHONE };
+  }
   function goLane(a) { const n = starAt(a, Math.min(lv(a), STEPS - 1)); flyTo(n.x * 0.85, n.y * 0.85, Math.max(cam.z, fitZ * 1.7)); select(n); }
   function legend() {
     [...legendEl.children].forEach((b, a) => { const n = lv(a); b.querySelector('b').textContent = `${n}/${STEPS}`; b.querySelector('i').style.width = (n / STEPS) * 100 + '%';
@@ -1012,14 +1022,20 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   }
 
   /* ---------- input ---------- */
-  const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = null, hoverLabel = false;
+  const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = null, pinched = false, hoverLabel = false;
+  const zRange = skyZoomRange(phone), zMin = () => fitZ * zRange.min, zMax = () => fitZ * zRange.max;
+  const xy = ([x, y]) => ({ x, y });
   function nodeAt(x, y) { let best = null, bd = 1e9; for (const n of NODES) { if (n.sx === undefined) continue; const d = Math.hypot(n.sx - x, n.sy - y); if (d < Math.max(n.sr, 16) + 6 && d < bd) { bd = d; best = n; } } return best; }
   const clampCam = () => { const lim = R_OUT * 1.1; cam.x = clamp(cam.x, -lim, lim); cam.y = clamp(cam.y, -lim, lim); };
-  function zoomAt(sx, sy, k) { const [wx, wy] = s2w(sx, sy); cam.z = clamp(cam.z * k, fitZ * 0.8, fitZ * 4.5); const [wx2, wy2] = s2w(sx, sy); cam.x += wx - wx2; cam.y += wy - wy2; clampCam(); }
+  function zoomAt(sx, sy, k) { const [wx, wy] = s2w(sx, sy); cam.z = clamp(cam.z * k, zMin(), zMax()); const [wx2, wy2] = s2w(sx, sy); cam.x += wx - wx2; cam.y += wy - wy2; clampCam(); }
   cv.addEventListener('pointerdown', (e) => {
     if (frozen()) return;
     cv.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); camFly = null;
-    if (ptrs.size === 1) { downAt = [e.clientX, e.clientY]; moved = 0; } else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z }; }
+    if (ptrs.size === 1) { downAt = [e.clientX, e.clientY]; moved = 0; pinched = false; }
+    else if (ptrs.size === 2) {
+      // a pinch zooms around the fingers and travels with them (ui/map-zoom.js); it never ends in a tap
+      const [a, b] = [...ptrs.values()], f = fingers(xy(a), xy(b)); pinch0 = { d: f.d, z: cam.z, w: s2w(f.m.x, f.m.y) }; pinched = true;
+    }
   });
   cv.addEventListener('pointermove', (e) => {
     if (frozen()) return;
@@ -1029,13 +1045,17 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cv.classList.toggle('hot', !!n || la >= 0 || sh); return;
     }
     const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    if (ptrs.size === 2 && pinch0) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch0.z * d) / pinch0.d / cam.z); return; }
+    if (ptrs.size === 2 && pinch0) {
+      const [a, b] = [...ptrs.values()], f = fingers(xy(a), xy(b));
+      cam.z = pinchZoom(pinch0.z, pinch0.d, f.d, zMin(), zMax());
+      const [wx, wy] = s2w(f.m.x, f.m.y); cam.x += pinch0.w[0] - wx; cam.y += pinch0.w[1] - wy; clampCam(); return;
+    }
     const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy);
     if (moved > 6) { cv.classList.add('drag'); const c = Math.cos(-ROT()), s = Math.sin(-ROT()); cam.x -= (dx * c - dy * s) / cam.z; cam.y -= (dx * s + dy * c) / cam.z; clampCam(); }
   });
   const up = (e) => {
     if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); cv.classList.remove('drag'); if (ptrs.size < 2) pinch0 = null;
-    if (frozen() || ptrs.size || moved > 6 || !downAt || e.type !== 'pointerup') return;
+    if (frozen() || ptrs.size || moved > 6 || pinched || !downAt || e.type !== 'pointerup') return;
     if (catchShooter(e.clientX, e.clientY)) return;
     const la = labelAt(e.clientX, e.clientY); if (la >= 0) { goLane(la); return; }
     const n = nodeAt(e.clientX, e.clientY);
@@ -1043,8 +1063,10 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', (e) => { e.preventDefault(); if (frozen()) return; camFly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
-  q('[data-act="zin"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z * 1.5, fitZ * 0.8, fitZ * 4.5), 0.35);
-  q('[data-act="zout"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z / 1.5, fitZ * 0.8, fitZ * 4.5), 0.35);
+  // Safari's own page zoom never starts on the sky: two fingers here are the sky's pinch
+  for (const type of ['gesturestart', 'gesturechange']) root.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+  q('[data-act="zin"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z * 1.5, zMin(), zMax()), 0.35);
+  q('[data-act="zout"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z / 1.5, zMin(), zMax()), 0.35);
   q('[data-act="zfit"]').onclick = () => flyTo(0, 0, fitZ, 0.6);
   nextBtn.onclick = () => { if (!frozen()) nextSheet(); };
   q('[data-act="looks"]').onclick = () => { if (!frozen()) looksSheet(); };
@@ -1073,7 +1095,11 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   }
 
   fogR = fogTarget = ringEdge(viewDepth);
-  if (!calm()) { cam.z = fitZ * 2.4; cam.rot = -0.5; flyTo(0, 0, fitZ, 2.2); tween(2.2, (pr) => { cam.rot = -0.5 * (1 - ease(pr)); }); }
+  /* A phone opens closer than the whole-sky fit (SKY_HOME_PHONE), on the cheapest star the player can light next, so the
+     bigger stars stand apart; a pinch goes out to the whole sky. A desktop opens on the whole sky, as before. */
+  const home = phone ? homeView() : { x: 0, y: 0, z: fitZ };
+  Object.assign(cam, home);
+  if (!calm()) { cam.z = home.z * 2.4; cam.rot = -0.5; flyTo(home.x, home.y, home.z, 2.2); tween(2.2, (pr) => { cam.rot = -0.5 * (1 - ease(pr)); }); }
   K('dust').textContent = fmt(shownDust);
   K('depth').textContent = viewDepth;
   hud(false);

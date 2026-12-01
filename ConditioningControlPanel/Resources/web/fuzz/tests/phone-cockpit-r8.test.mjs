@@ -81,7 +81,7 @@ test('the cockpit lets Safari keep a pinch it owns and claims ours as before', (
   const ck = src('../ui/cockpit.js');
   assert.match(ck, /root\.setAttribute\('data-safari-pinch', SAFARI_PINCH_MODES\.includes\(safariPinch\) \? safariPinch : 'always'\);/);
   assert.match(ck, /if \(!pinch && !safariOwns\) safariOwns = safariTakes\(ev\);\s+if \(safariOwns\) return;\s+ev\.preventDefault\(\); if \(!pinch\) pinchStart\(ev\);/, 'touchstart');
-  assert.match(ck, /doc\.addEventListener\('touchmove', \(ev\) => \{\s+if \(safariOwns\) return;/, 'touchmove');
+  assert.match(ck, /doc\.addEventListener\('touchmove', \(ev\) => \{\s+if \(safariOwns \|\| mapOwns\) return;/, 'touchmove');
   assert.match(ck, /if \(safariOwns\) \{ if \(ev\.touches\.length === 0\) safariOwns = false; return; \}/, 'touchend');
   assert.match(ck, /if \(pinchMode === 'off' \|\| \(pinch && !safariOwns\)\) \{ ev\.preventDefault\(\); return; \}\s+if \(type === 'gesturechange' && refuseSafariZoom\(ev\.scale\)\) ev\.preventDefault\(\);/, 'gesture events');
   assert.match(ck, /const own = !!pinchTarget\(m0, pt\(a\), objAt\);/, 'ours = the same target our pinch would take');
