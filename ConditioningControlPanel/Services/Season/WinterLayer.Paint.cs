@@ -21,6 +21,20 @@ namespace ConditioningControlPanel.Services.Season
         private SKImage[]? _glow;
         private SKBitmap?[] _frost = new SKBitmap?[4];
         private float _frostSize;
+        // Refreeze (owner 2026-12-01: a wiped corner never came back). _frost is what is drawn, _frostSrc the
+        // untouched frost, _wipe a coarse 0..255 hole mask per corner that the pointer raises and time lowers.
+        private readonly SKBitmap?[] _frostSrc = new SKBitmap?[4];
+        private readonly byte[]?[] _wipe = new byte[]?[4];
+        private readonly double[] _wipedAt = new double[4];
+        private readonly bool[] _holed = new bool[4];
+        private double _healAcc;
+        private SKBitmap? _wipeBmp;
+        /// <summary>Mask cells per side: one cell is 4 DIP of the 300 DIP corner.</summary>
+        private const int WipeCells = 75;
+        /// <summary>Seconds after the last wipe in a corner before it starts to freeze over again.</summary>
+        internal const double RefreezeDelaySecs = 4.0;
+        /// <summary>Seconds a fully wiped hole takes to freeze over completely, once it starts.</summary>
+        internal const double RefreezeSecs = 30.0;
 
         private readonly SKPaint _fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
         private readonly SKPaint _stroke = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
@@ -168,20 +182,23 @@ namespace ConditioningControlPanel.Services.Season
                         a += (float)(r.NextDouble() - 0.5) * 0.28f;
                         float nx = px + MathF.Cos(a) * step, ny = py + MathF.Sin(a) * step;
                         float dist = MathF.Sqrt((nx - cx) * (nx - cx) + (ny - cy) * (ny - cy));
-                        float al = Math.Max(0, 0.42f * (1 - dist / (320 * P)));
+                        float al = Math.Max(0, 0.22f * (1 - dist / (320 * P)));   // owner 2026-12-01: cracks too strong (was 0.42)
                         line.Color = new SKColor(240, 248, 255, (byte)(al * 255));
-                        line.StrokeWidth = (d > 1 ? 1.3f : 0.9f) * P;
+                        line.StrokeWidth = (d > 1 ? 1.0f : 0.7f) * P;
                         cv.DrawLine(px, py, nx, ny, line);
                         if (d > 0 && r.NextDouble() < 0.2)
                             Branch(nx, ny, a + (r.NextDouble() < 0.5 ? 1 : -1) * 1.05f, len * 0.32f * (1 - (float)s / steps), d - 1);
                         px = nx; py = ny;
                     }
                 }
-                for (int j = 0; j < 30; j++)
+                for (int j = 0; j < 22; j++)
                     Branch(cx + (float)(r.NextDouble() - 0.5) * 40 * P, cy + (float)(r.NextDouble() - 0.5) * 40 * P,
                         baseAng + (float)(r.NextDouble() - 0.5) * 1.7f, SnowLedge.Rnd(r, 50, 280) * P, 3);
                 cv.Flush();
-                _frost[k] = bmp;
+                _frostSrc[k] = bmp;
+                _frost[k] = bmp.Copy();
+                _wipe[k] = new byte[WipeCells * WipeCells];
+                _holed[k] = false;
             }
         }
 
@@ -195,25 +212,100 @@ namespace ConditioningControlPanel.Services.Season
         {
             if (_frost[0] == null) return false;
             bool any = false;
-            using var clear = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Clear };
             for (int k = 0; k < 4; k++)
             {
                 var rect = FrostRect(k);
                 float rad = 38 * P;
                 if (x < rect.Left - rad || x > rect.Right + rad || y < rect.Top - rad || y > rect.Bottom + rad) continue;
-                var bmp = _frost[k]!;
-                using var cv = new SKCanvas(bmp);
-                cv.DrawCircle(x - rect.Left, y - rect.Top, rad, clear);
+                var mask = _wipe[k];
+                if (mask == null) continue;
+                float cell = _frostSize / WipeCells;
+                float lx = (x - rect.Left) / cell, ly = (y - rect.Top) / cell, rc = rad / cell;
+                int x0 = Math.Max(0, (int)(lx - rc)), x1 = Math.Min(WipeCells - 1, (int)(lx + rc) + 1);
+                int y0 = Math.Max(0, (int)(ly - rc)), y1 = Math.Min(WipeCells - 1, (int)(ly + rc) + 1);
+                bool changed = false;
+                for (int cy = y0; cy <= y1; cy++)
+                    for (int cx = x0; cx <= x1; cx++)
+                    {
+                        float dx = cx + 0.5f - lx, dy = cy + 0.5f - ly;
+                        float d = MathF.Sqrt(dx * dx + dy * dy) / rc;
+                        if (d >= 1) continue;
+                        // soft rim: a full hole in the middle, feathered over the outer third
+                        byte v = (byte)(255 * Math.Clamp((1 - d) * 3f, 0f, 1f));
+                        int i = cy * WipeCells + cx;
+                        if (v > mask[i]) { mask[i] = v; changed = true; }
+                    }
+                if (!changed) continue;
+                _wipedAt[k] = Now;
+                _holed[k] = true;
+                ComposeFrost(k);
                 any = true;
             }
             return any;
+        }
+
+        /// <summary>
+        /// The refreeze: once a corner has gone RefreezeDelaySecs without a wipe, every hole in it fills back
+        /// in at the same slow rate (RefreezeSecs for a full hole). Recomposes about five times a second at
+        /// most. Returns true when the frost changed and wants a repaint.
+        /// </summary>
+        private bool HealFrost(double now, double dt)
+        {
+            _healAcc += dt;
+            if (_healAcc < 0.2) return false;
+            double step = _healAcc;
+            _healAcc = 0;
+            bool any = false;
+            for (int k = 0; k < 4; k++)
+            {
+                if (!_holed[k] || now - _wipedAt[k] < RefreezeDelaySecs) continue;
+                var mask = _wipe[k];
+                if (mask == null) { _holed[k] = false; continue; }
+                int dec = Math.Max(1, (int)Math.Round(255 * step / RefreezeSecs));
+                bool left = false;
+                for (int i = 0; i < mask.Length; i++)
+                {
+                    if (mask[i] == 0) continue;
+                    mask[i] = (byte)Math.Max(0, mask[i] - dec);
+                    if (mask[i] > 0) left = true;
+                }
+                _holed[k] = left;
+                ComposeFrost(k);
+                any = true;
+            }
+            return any;
+        }
+
+        /// <summary>Drawn frost for corner k = the untouched frost with the hole mask cut out of it.</summary>
+        private void ComposeFrost(int k)
+        {
+            var src = _frostSrc[k]; var dst = _frost[k]; var mask = _wipe[k];
+            if (src == null || dst == null || mask == null) return;
+            _wipeBmp ??= new SKBitmap(new SKImageInfo(WipeCells, WipeCells, SKColorType.Alpha8, SKAlphaType.Premul));
+            var px = _wipeBmp.GetPixels();
+            int rowBytes = _wipeBmp.RowBytes;
+            for (int r = 0; r < WipeCells; r++)
+                System.Runtime.InteropServices.Marshal.Copy(mask, r * WipeCells, px + r * rowBytes, WipeCells);
+            _wipeBmp.NotifyPixelsChanged();
+            using var cv = new SKCanvas(dst);
+            cv.Clear(SKColors.Transparent);
+            cv.DrawBitmap(src, 0, 0);
+            using var cut = new SKPaint { BlendMode = SKBlendMode.DstOut, FilterQuality = SKFilterQuality.Low };
+            cv.DrawBitmap(_wipeBmp, SKRect.Create(0, 0, dst.Width, dst.Height), cut);
+            cv.Flush();
         }
 
         private void DisposeArt()
         {
             if (_glow != null) foreach (var g in _glow) g.Dispose();
             _glow = null;
-            for (int k = 0; k < 4; k++) { _frost[k]?.Dispose(); _frost[k] = null; }
+            for (int k = 0; k < 4; k++)
+            {
+                _frost[k]?.Dispose(); _frost[k] = null;
+                _frostSrc[k]?.Dispose(); _frostSrc[k] = null;
+                _wipe[k] = null; _holed[k] = false;
+            }
+            _wipeBmp?.Dispose(); _wipeBmp = null;
         }
 
         // ---------------- paint ----------------

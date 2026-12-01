@@ -288,6 +288,8 @@ namespace ConditioningControlPanel.Services.Season
             _aTwinkle = Ease(_aTwinkle, _falling ? 1 : 0, dt, FadeSecs(0.8));
             if (_kind == WinterWindowKind.Card) _aLights = _aFrost = 0;   // a card wears its cap and nothing else
             bool fading = pc != _aCaps || pl != _aLights || pf != _aFrost || pt != _aTwinkle;
+            // wiped frost freezes back over, slowly (owner 2026-12-01)
+            if (_aFrost > 0 && HealFrost(now, dt)) _dirty = true;
 
             _scene.Fall.Density = (App.Settings?.Current?.WinterHeavySnow ?? false) ? SnowFall.Heavy : 1f;
             _scene.Step(now, dt, _w, _h, _falling, _calm, _aCaps, _mouseInside, _mx, _my);
