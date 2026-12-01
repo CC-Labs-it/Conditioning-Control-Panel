@@ -225,3 +225,18 @@ export const PICTURE_CARD = Object.freeze({
   rowNone: 'Pictures: empty frames',
   rowChange: 'Change',
 });
+
+/** The Version row in Options and the version on the pause card, only for a host that sends caps.update (the standalone
+ * program, CONTRACT.md 3.3). DRAFT words (2026-11-28), not approved: the owner reads them before anything ships. */
+export const VERSION_ROW = Object.freeze({
+  label: 'Version',
+  newest: 'You have the newest version.',
+  found: 'Version {latest} is out.',
+  checking: 'Checking...',
+  failed: 'Could not check. Try again later.',
+  check: 'Check now',
+  get: 'Get it',
+  auto: 'Look for a new version at start',
+  autoSub: 'Reads one small public file from GitHub. Nothing about you is sent.',
+  madeBy: 'version {current}',
+});
