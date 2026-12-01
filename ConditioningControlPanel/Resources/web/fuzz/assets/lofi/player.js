@@ -2,7 +2,7 @@
 
 globalThis.FuzzFM = (() => {
   const skinIds = ["trance","bimbo","drone","sissy","goon","chastity","censored","infection"];
-  const homeSets = {goon:"infection", censored:"trance"};
+  const homeSets = {censored:"trance"};
   const inks = {trance:"#625581",bimbo:"#aa5078",drone:"#267a80",sissy:"#89669d",
     goon:"#ac643c",chastity:"#864963",censored:"#a74a44",infection:"#68823b"};
   const imageCache = new Map();
