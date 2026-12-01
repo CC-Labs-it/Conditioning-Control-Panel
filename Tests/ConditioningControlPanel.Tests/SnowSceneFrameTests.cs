@@ -21,7 +21,7 @@ namespace ConditioningControlPanel.Tests;
 public class SnowSceneFrameTests
 {
     private const int Wd = 2560, Hd = 1440;      // layer DIP at 100 % = 1440p pixels
-    private const float Res = 0.6f;              // WinterLayer's FxSurface.ResolutionScale
+    private const float Res = 1f;                // WinterLayer's FxSurface.ResolutionScale (full since snow v2 pass 4)
     private const float Dt = 1f / 30f;
     private static readonly SKColor Panel = new(0x1B, 0x12, 0x2E);
     private static readonly SKColor CardFill = new(0x35, 0x22, 0x55);
@@ -100,9 +100,9 @@ public class SnowSceneFrameTests
             cv.Clear(SKColors.Transparent);
             cv.Save();
             cv.Scale(Res, Res);
-            scene.PaintBack(cv);
+            scene.PaintBack(surf, cv);
             scene.PaintCaps(cv, 1, calm: false, now);
-            scene.PaintFront(cv, 1);
+            scene.PaintFront(surf, cv, 1);
             cv.Restore();
             cv.Flush();
             sw.Stop();
@@ -155,6 +155,37 @@ public class SnowSceneFrameTests
         Assert.True(fixedWorst < 0.03, $"settled snow changed {fixedWorst:P1} between two frames");
         Assert.True(oldWorst > 0.15, $"the old rule should blink the caps, worst step {oldWorst:P1}");
         Report($"caps steadiness: fixed worst step {fixedWorst:P2}, old rule worst step {oldWorst:P1}");
+    }
+
+    /// <summary>The in-app twinkle: one fine flake drifting slowly, its total light per frame. The first cut drew it
+    /// as an 8 px sprite squeezed to about 1.6 px on the 0.6-resolution layer (its brightness pumps with the sub-pixel
+    /// phase); snow v2 splats it at full resolution with normalised weights.</summary>
+    [Fact]
+    public void A_fine_flake_keeps_its_light_as_it_drifts()
+    {
+        static (double spread, double mean) Measure(Func<SKSurface, SKCanvas, float, float, bool> draw, float ppd)
+        {
+            using var surf = SKSurface.Create(new SKImageInfo(64, 64, SKColorType.Bgra8888, SKAlphaType.Premul));
+            var cv = surf.Canvas;
+            var sums = new List<double>();
+            for (int f = 0; f < 90; f++)
+            {
+                cv.Clear(SKColors.Transparent);
+                cv.Save(); cv.Scale(ppd, ppd);
+                draw(surf, cv, 20 / ppd + f * 0.137f, 20 / ppd + f * 0.31f);
+                cv.Restore(); cv.Flush();
+                sums.Add(AlphaSum(surf));
+            }
+            double mean = sums.Average();
+            return ((sums.Max() - sums.Min()) / mean, mean);
+        }
+        var batch = new SpriteBatch();
+        var (oldSpread, _) = Measure((s, c, x, y) => { batch.Begin(c); batch.Add(SnowSprites.Flake, x, y, 1.8f, 0, SKColors.White.WithAlpha(150)); batch.Flush(); return true; }, 0.6f);
+        var splat = new SnowSplat();
+        var (newSpread, newMean) = Measure((s, c, x, y) => { splat.Begin(s, c); splat.Dot(x, y, 1.6f, 0.6f, 255, 255, 255); splat.End(); return true; }, 1f);
+        Assert.True(newMean > 0, "the splat drew nothing");
+        Assert.True(newSpread < 0.1, $"a drifting fine flake still pumps {newSpread:P1}");
+        Report($"fine flake light, max-min over mean across 90 frames: old sprite at 0.6 res {oldSpread:P1}, splat at full res {newSpread:P1}");
     }
 
     [Fact]

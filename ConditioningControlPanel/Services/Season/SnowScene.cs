@@ -42,6 +42,7 @@ namespace ConditioningControlPanel.Services.Season
         private float[] _takes = new float[64];
 
         private readonly SpriteBatch _batch = new();
+        private readonly SnowSplat _splat = new();
         private List<SnowLedge>[] _buckets = Array.Empty<List<SnowLedge>>();
         private const float BucketW = 64;
         private double _now;
@@ -365,6 +366,13 @@ namespace ConditioningControlPanel.Services.Season
                 };
             }
             if (removed > 1.2f && _r.NextDouble() < dt * 6) AddPuff(wd.Px, l.Y - 4, R(8, 14), 0.22f);
+            // where the furrow bites deep, a little lump slides off right there
+            if (removed > 2.5f && _nChunks < _chunks.Length && _r.NextDouble() < dt * 5)
+                _chunks[_nChunks++] = new Chunk
+                {
+                    X = wd.Px + R(-6, 6), Y = l.SurfaceY(Math.Clamp(wd.Px, l.X0, l.X1)), Vx = wd.Pvx * 0.15f + R(-15, 15), Vy = R(-30, 5),
+                    Size = R(2.2f, 4.2f), Rot = R(0, 6.28f), Spin = R(-5, 5), A = 1, Sprite = (byte)(SnowSprites.Chunk0 + _r.Next(2)), From = l,
+                };
         }
         private float _sprayAcc, _plowPrevX;
         private SnowLedge? _plowLedge;
@@ -393,10 +401,10 @@ namespace ConditioningControlPanel.Services.Season
         /// Knock a share of an edge's snow off. Out of the stand-down it bursts (puff, chunks, dust, wobble); stood
         /// down (session running, Gentle visuals) it only lets a soft puff fade out. Returns the snow removed (DIP).
         /// </summary>
-        public float Knock(SnowLedge l, float frac, bool calm, double now)
+        public float Knock(SnowLedge l, float frac, bool calm, double now, float cx = float.NaN, float halfWidth = 0)
         {
             if (_takes.Length < l.N) _takes = new float[l.N + 16];
-            float total = l.Knock(frac, _takes);
+            float total = l.Knock(frac, _takes, cx, halfWidth);
             if (total < 0.5f) return total;
             float cw = l.CellW;
             int puffs = Math.Clamp((int)(total / 16f), 3, 14);
@@ -466,18 +474,18 @@ namespace ConditioningControlPanel.Services.Season
         private static byte A(float a) => (byte)(Math.Clamp(a, 0, 1) * 255);
 
         /// <summary>Far dust, behind the caps and the lights.</summary>
-        public void PaintBack(SKCanvas cv)
+        public void PaintBack(SKSurface surface, SKCanvas cv)
         {
             if (Fall.Count == 0 || FallA <= 0) return;
-            _batch.Begin(cv);
+            if (!_splat.Begin(surface, cv)) return;
             var fl = Fall.Flakes;
             for (int i = 0; i < Fall.Count; i++)
             {
                 ref var f = ref fl[i];
                 if (f.Band != 0) continue;
-                _batch.Add(f.Sprite, f.X, f.Y, f.Size, 0, DustTint.WithAlpha(A(f.A * FallA)));
+                _splat.Dot(f.X, f.Y, f.Size, f.A * FallA, DustTint.Red, DustTint.Green, DustTint.Blue);
             }
-            _batch.Flush();
+            _splat.End();
         }
 
         /// <summary>The settled caps (cached pictures, re-rendered only when their snow changed) and their glints.</summary>
@@ -698,19 +706,40 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         /// <summary>Plane flakes, melts, chunks, dust, puffs, then the close out-of-focus flakes on top.</summary>
-        public void PaintFront(SKCanvas cv, float capsA)
+        public void PaintFront(SKSurface surface, SKCanvas cv, float capsA)
         {
-            _batch.Begin(cv);
             var fl = Fall.Flakes;
+            // the fine flakes and the lingering dust go straight into the pixels (no twinkle), the rest as sprites
+            if (_splat.Begin(surface, cv))
+            {
+                if (FallA > 0)
+                    for (int i = 0; i < Fall.Count; i++)
+                    {
+                        ref var f = ref fl[i];
+                        if (f.Band != 1 || f.Sprite != SnowSprites.Flake) continue;
+                        // a tumbling flake shows its face and its edge in turn: a slow, soft brightness flutter
+                        float face = 0.85f + 0.15f * MathF.Abs(MathF.Cos(f.Rot * 0.5f));
+                        _splat.Dot(f.X, f.Y, f.Size, f.A * face * FallA, PlaneTint.Red, PlaneTint.Green, PlaneTint.Blue);
+                    }
+                for (int i = 0; i < _nMotes; i++)
+                {
+                    ref var m = ref _motes[i];
+                    float t = m.Age / m.Life;
+                    float a = m.A0 * Math.Min(1, m.Age / 0.12f) * (t < 0.6f ? 1 : (1 - t) / 0.4f);
+                    _splat.Dot(m.X, m.Y, m.Size, a * capsA, PlaneTint.Red, PlaneTint.Green, PlaneTint.Blue);
+                }
+                _splat.End();
+            }
+            _batch.Begin(cv);
             if (FallA > 0)
                 for (int i = 0; i < Fall.Count; i++)
                 {
                     ref var f = ref fl[i];
                     if (f.Band != 1) continue;
-                    // a tumbling flake shows its face and its edge in turn: a soft brightness flutter
                     float face = 0.78f + 0.22f * MathF.Abs(MathF.Cos(f.Rot * 0.8f));
                     float a = f.A * face * FallA;
-                    _batch.Add(f.Sprite, f.X, f.Y, f.Size * (f.Sprite == SnowSprites.Flake ? 1.25f : 1.35f), f.Rot, PlaneTint.WithAlpha(A(a)));
+                    if (f.Sprite != SnowSprites.Flake)
+                        _batch.Add(f.Sprite, f.X, f.Y, f.Size * 1.35f, f.Rot, PlaneTint.WithAlpha(A(a)));
                     if (f.Spark > 0)
                     {
                         float k = MathF.Sin(f.Spark / 0.5f * MathF.PI);
@@ -730,13 +759,6 @@ namespace ConditioningControlPanel.Services.Season
             {
                 ref var c = ref _chunks[i];
                 _batch.Add(c.Sprite, c.X, c.Y, c.Size * 1.6f, c.Rot, SKColors.White.WithAlpha(A(c.A * capsA)));
-            }
-            for (int i = 0; i < _nMotes; i++)
-            {
-                ref var m = ref _motes[i];
-                float t = m.Age / m.Life;
-                float a = m.A0 * Math.Min(1, m.Age / 0.12f) * (t < 0.6f ? 1 : (1 - t) / 0.4f);
-                _batch.Add(SnowSprites.Flake, m.X, m.Y, m.Size, 0, PlaneTint.WithAlpha(A(a * capsA)));
             }
             for (int i = 0; i < _nPuffs; i++)
             {
