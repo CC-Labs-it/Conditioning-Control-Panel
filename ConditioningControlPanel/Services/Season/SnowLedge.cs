@@ -99,8 +99,8 @@ namespace ConditioningControlPanel.Services.Season
                 // coverage on arrival (owner 2026-12-01): about half the edges fully covered, a quarter half
                 // covered, a quarter bare or a light dusting; each then builds up toward its full cap at its own pace
                 double u = r.NextDouble();
-                float cov = u < 0.5 ? 1f : u < 0.75 ? Rnd(r, 0.42f, 0.58f) : Rnd(r, 0f, 0.12f);
-                BuildSecs = Rnd(r, 120f, 240f);
+                float cov = u < 0.5 ? 1f : u < 0.75 ? Rnd(r, 0.42f, 0.58f) : Rnd(r, 0.18f, 0.28f);
+                BuildSecs = Rnd(r, 40f, 90f);
                 T = (float[])TBase.Clone();
                 for (int i = 0; i < n; i++) H[i] = TBase[i] * cov;
             }

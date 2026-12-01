@@ -58,6 +58,7 @@ namespace ConditioningControlPanel.Services.Season
         private SnowLedge? _hover;
         private bool _dirty;
         private double _geomSig;
+        private double _lastEdgeDump = -100;   // DEBUG trace only
         private bool _falling, _calm;
 
         // geometry the painter reads, refreshed each tick
@@ -185,7 +186,7 @@ namespace ConditioningControlPanel.Services.Season
                 _root.Children.Remove(_surface);
                 _surface = null;
                 _scene.ForgetEdges();
-                _ground.Clear(); _queue.Clear(); _queued.Clear(); _ids.Clear();
+                _ground.Clear(); _retry.Clear(); _queue.Clear(); _queued.Clear(); _ids.Clear();
                 _scene.Clear();
                 DisposeArt();
             }
@@ -225,7 +226,7 @@ namespace ConditioningControlPanel.Services.Season
 
             bool snap = _snapIn && active;
             if (snap) _lastWalk = -10;
-            if (active) MeasureSome(snap ? 0 : 6);
+            if (active) MeasureSome(snap ? 0 : 6, now);
 
             if (active && (now - _lastWalk >= WalkEvery || (_walkSoon && now - _lastWalk >= 0.1)))
             { _lastWalk = now; _walkSoon = false; Discover(now, snap ? 28 : 0); }
@@ -325,15 +326,28 @@ namespace ConditioningControlPanel.Services.Season
                 var fe = f.Element;
                 double aw = fe.ActualWidth, ah = fe.ActualHeight;
                 bool have = _ground.TryGetValue(fe, out var gr);
-                if (!have || Math.Abs(gr.W - aw) > 1.5 || Math.Abs(gr.H - ah) > 1.5)
+                bool retryDue = have && _retry.TryGetValue(fe, out var rt) && rt.Tries < MaxTries && now >= rt.At;
+                if (!have || retryDue || Math.Abs(gr.W - aw) > 1.5 || Math.Abs(gr.H - ah) > 1.5)
                 {
-                    if (measureNow > 0) { measureNow--; gr = (aw, ah, SnowSilhouette.Measure(fe) ?? Nothing); _ground[fe] = gr; }
+                    if (measureNow > 0) { measureNow--; MeasureInto(fe, now); }
                     else if (_queued.Add(fe)) _queue.Add(fe);
                 }
                 _scene.Saw(fe, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, fe, f.Bounds), now,
                            _ground.TryGetValue(fe, out var g2) ? g2.G : null, (float)ah, StableId(fe));
+                if (Trace.On && now - _lastEdgeDump > 8)
+                {
+                    int cols = 0, solid = 0;
+                    if (_ground.TryGetValue(fe, out var g3) && g3.G != null) { cols = g3.G.Length; foreach (var v in g3.G) if (!float.IsNaN(v)) solid++; }
+                    Trace.Line($"  edge {fe.GetType().Name} '{fe.Name}' at {f.Bounds.X:F0},{f.Bounds.Y:F0} {f.Bounds.Width:F0}x{f.Bounds.Height:F0} covered={SnowEdges.IsCovered(_root, fe, f.Bounds)} ground={solid}/{cols} id={StableId(fe)}");
+                }
             }
-            if (_ground.Count > 400) _ground.Clear();
+            if (Trace.On && now - _lastEdgeDump > 8)
+            {
+                _lastEdgeDump = now;
+                foreach (var l in _scene.Ledges)
+                    Trace.Line($"  ledge {l.X0:F0}-{l.X1:F0} y={l.Y:F0} found={l.Found} occluded={l.Occluded}");
+            }
+            if (_ground.Count > 400) { _ground.Clear(); _retry.Clear(); }
             _scene.EndWalk(now);
             if (prev != null)
             {
@@ -348,14 +362,55 @@ namespace ConditioningControlPanel.Services.Season
             if (_hover != null && !_scene.Ledges.Contains(_hover)) _hover = null;
         }
 
-        private static readonly float[] Nothing = { float.NaN };
+        /// <summary>Silhouettes that came back empty (the tile was still fading in, or not drawn yet): measured again
+        /// with a growing wait, and until then the edge rests on a flat cap from its box, so no tile is ever bare
+        /// (owner 2026-12-01: "a minimum of snow should be on any tile that can be hit").</summary>
+        private readonly Dictionary<FrameworkElement, (int Tries, double At)> _retry = new();
+        private const int MaxTries = 10;
+
+        private float[] MeasureInto(FrameworkElement fe, double now)
+        {
+            float[]? g = FadingIn(fe) ? null : SnowSilhouette.Measure(fe);
+            if (g == null)
+            {
+                g = FlatGround(fe.ActualWidth);
+                int tries = _retry.TryGetValue(fe, out var rt) ? rt.Tries + 1 : 1;
+                _retry[fe] = (tries, now + Math.Min(5, 0.5 * tries));
+            }
+            else _retry.Remove(fe);
+            _ground[fe] = (fe.ActualWidth, fe.ActualHeight, g);
+            return g;
+        }
+
+        /// <summary>A flat ground across the element's top, a few columns in from each corner.</summary>
+        private static float[] FlatGround(double w)
+        {
+            int cols = Math.Max(1, (int)Math.Ceiling(w));
+            var g = new float[cols];
+            int inset = Math.Min(4, cols / 4);
+            for (int i = 0; i < cols; i++) g[i] = i < inset || i >= cols - inset ? float.NaN : 0f;
+            return g;
+        }
+
+        /// <summary>The element or a parent is part-way through a fade: its picture is not its real silhouette yet.</summary>
+        private bool FadingIn(FrameworkElement fe)
+        {
+            double o = 1;
+            DependencyObject? node = fe;
+            for (int depth = 0; node != null && depth < 60 && !ReferenceEquals(node, _root); depth++)
+            {
+                if (node is UIElement u) { o *= u.Opacity; if (o < 0.95) return true; }
+                node = VisualTreeHelper.GetParent(node);
+            }
+            return false;
+        }
         private readonly List<FrameworkElement> _queue = new();
         private readonly HashSet<FrameworkElement> _queued = new();
         private readonly Dictionary<FrameworkElement, string> _ids = new();
         private bool _snapIn, _walkSoon;
 
         /// <summary>Measure a few queued silhouettes this tick and hand them to their edges.</summary>
-        private void MeasureSome(int n)
+        private void MeasureSome(int n, double now)
         {
             while (n-- > 0 && _queue.Count > 0)
             {
@@ -363,8 +418,7 @@ namespace ConditioningControlPanel.Services.Season
                 _queue.RemoveAt(_queue.Count - 1);
                 _queued.Remove(fe);
                 if (!fe.IsVisible) continue;
-                var g = SnowSilhouette.Measure(fe) ?? Nothing;
-                _ground[fe] = (fe.ActualWidth, fe.ActualHeight, g);
+                var g = MeasureInto(fe, now);
                 _scene.SetGroundFor(fe, g, (float)fe.ActualHeight);
                 _dirty = true;
             }
