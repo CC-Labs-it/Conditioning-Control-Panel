@@ -11,6 +11,8 @@ import { getEmi } from './emi.js';
 import { attachQuestion, createQuizReactions } from './quiz-mascot.js';
 import { TRICK_FNS } from './tricks.js';
 import { STAGE_RETRY_MS, quizStage, stageBonus, stageGap } from './quiz-stages.js';
+import { PHONE_SHELL } from '../../perf.js';
+import { popupPace, popupWaitMs } from '../../cockpit-rules.js';   // feedback round 2, item C
 
 const CSS = `
 .xq-dock{left:var(--question-x,0px)!important;top:var(--question-y,0px)!important;max-height:none!important;transform:scale(var(--question-scale,1));transform-origin:0 0;}
@@ -283,7 +285,9 @@ function createQuiz(ctx) {
 
   /* The clock: nothing pops over a card or while one is up. Before the first stage a late one waits for the next round;
    * from stage 1 it tries again a few seconds later, so the faster pace holds (quiz-stages.js). */
-  const nextGap = () => stageGap(quizStage(ctx.has), ctx.rng()) ?? EVERY_MS + ctx.rng() * EVERY_JITTER;
+  /* Feedback round 2, item C: on the phone the gap is 1 / POPUP_PACE as long (each answer pays as much more). */
+  const gapPace = popupPace('quiz', PHONE_SHELL);
+  const nextGap = () => popupWaitMs(stageGap(quizStage(ctx.has), ctx.rng()) ?? EVERY_MS + ctx.rng() * EVERY_JITTER, gapPace);
   let stop = null;
   const schedule = (ms) => {
     stop?.();

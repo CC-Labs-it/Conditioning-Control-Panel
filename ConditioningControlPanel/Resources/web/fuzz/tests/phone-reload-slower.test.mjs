@@ -42,5 +42,5 @@ test('the pay: 1.5 times the round 1 phone pay, so a minute pays about the same'
 test('wired: the two toys and every pay take the toy\'s own pace', () => {
   assert.match(src('../ui/unlocks/arcade/dispenser.js'), /const pace = toyPaceFor\('dispenser', PHONE_SHELL\);/);
   assert.match(src('../ui/unlocks/arcade/slots.js'), /const pace=toyPaceFor\('mini_slots',PHONE_SHELL\);/);
-  assert.match(src('../ui/context.js'), /engine\.pay\(toyPay\(amount, item\.id, toyPaceFor\(item\.id, PHONE_SHELL\)\), source, at, item\.id\)/);
+  assert.match(src('../ui/context.js'), /engine\.pay\(popupPay\(toyPay\(amount, item\.id, toyPaceFor\(item\.id, PHONE_SHELL\)\), popupPace\(item\.id, PHONE_SHELL\)\), source, at, item\.id\)/);
 });

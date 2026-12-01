@@ -16,7 +16,7 @@ import { sunriseStay } from '../../../sim/prestige-endings.js';  // prestige hoo
 import { PHONE_SHELL } from '../../perf.js';
 import { isGoldLlama, goldLlamaSvg } from '../../llama-drops.js';   // the golden llama (owner 2026-11-30)
 import { editionState } from '../../edition.js';
-import { boxLanding, toyPace, toyWaitMs } from '../../cockpit-rules.js';   // phone cockpit (round sixteen); item 7 of feedback round 1
+import { boxLanding, toyPace, toyWaitMs, popupPace } from '../../cockpit-rules.js';   // phone cockpit (round sixteen); item 7 of feedback round 1; round 2, item C
 
 /* Mystery Boxes on a phone (round sixteen, owner: "the mistery boxes dont need a window or an icon, they can just drop and
  * be clicked on screen, stayng on top"): no casing, tag or pill any more. A box falls onto the page as on the desktop,
@@ -294,7 +294,7 @@ export default {
         });
       };
       if (fresh(ctx)) ctx.after(500, drop);
-      ctx.every(toyWaitMs(26000, toyPace(phoneShell)), drop);   // feedback round 1, item 7: fewer boxes on the phone, each paying more
+      ctx.every(toyWaitMs(26000, toyPace(phoneShell) * popupPace('boxes', phoneShell)), drop);   // feedback round 1, item 7 and round 2, item C: fewer boxes on the phone, each paying more
       return {};
     },
   },

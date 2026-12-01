@@ -930,3 +930,17 @@ export function toyFlyFrames(at, to, lift = TOY_FLY.lift) {
 export const RELOAD_SLOWER = Object.freeze({ mini_slots: 1.5, dispenser: 1.5 });
 /** The pace one toy runs at: TOY_PACE (slowed again by RELOAD_SLOWER for its id) on the phone cockpit, 1 elsewhere. Pure. */
 export const toyPaceFor = (id, phone) => (phone ? TOY_PACE / (RELOAD_SLOWER[id] || 1) : 1);
+
+/* ---- feedback round 2, item C (2026-12-01, owner: "finally make popup question, ads and boxes way more rare? About half
+ * as often (raise the fuzz here too)") ---- On the phone cockpit EMI's quiz card (quiz), the ad cards (Pop-up Ads,
+ * Skip Countdown, Sponsored Mascot) and the Mystery Boxes come round POPUP_PACE as often (their recurring wait is
+ * 1 / POPUP_PACE as long; a first showing keeps its time) and each of their pays is 1 / POPUP_PACE as much, so they pay
+ * about the same a minute. On top of TOY_PACE for the boxes. One knob for all of it. */
+export const POPUP_PACE = 0.5;
+export const POPUP_IDS = Object.freeze(['quiz', 'o_popup', 'o_skip', 'o_emi', 'boxes']);
+/** The pace one of those runs at: POPUP_PACE on the phone cockpit, 1 for anything else and everywhere else. Pure. */
+export const popupPace = (id, phone) => (phone && POPUP_IDS.includes(id) ? POPUP_PACE : 1);
+/** A recurring wait in ms at that pace. Pure. */
+export const popupWaitMs = (ms, pace = 1) => (pace === 1 ? ms : Math.round(ms / pace));
+/** What one of their pays asks at that pace. Pure. */
+export const popupPay = (amount, pace = 1) => (pace !== 1 && Number.isFinite(amount) ? amount / pace : amount);

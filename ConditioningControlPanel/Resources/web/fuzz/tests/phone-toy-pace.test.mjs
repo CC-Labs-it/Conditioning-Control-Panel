@@ -51,7 +51,7 @@ test('a timed toy pays 1 / TOY_PACE as much on the phone; anything else, and the
   }
   assert.equal(toyPay(70, 'gold', TOY_PACE), 70);
   assert.deepEqual([...TAG_ORDER], ['mini_slots', 'dispenser', 'toy_box', 'wheel', 'boxes']);
-  assert.match(src('../ui/context.js'), /pay: \(amount, source = item\.id, at = null\) => engine\.pay\(toyPay\(amount, item\.id, toyPaceFor\(item\.id, PHONE_SHELL\)\), source, at, item\.id\),/);
+  assert.match(src('../ui/context.js'), /pay: \(amount, source = item\.id, at = null\) => engine\.pay\(popupPay\(toyPay\(amount, item\.id, toyPaceFor\(item\.id, PHONE_SHELL\)\), popupPace\(item\.id, PHONE_SHELL\)\), source, at, item\.id\),/);
 });
 
 test('every timed toy takes its wait through the knob', () => {
@@ -60,5 +60,5 @@ test('every timed toy takes its wait through the knob', () => {
   assert.match(src('../ui/unlocks/arcade/slots.js'), /slotStepRanked\(s,step,rank\(\),pace\)/);
   assert.match(src('../ui/unlocks/basics/prize-wheel.js'), /const fullWait = toyWaitMs\(WHEEL_WAIT \* 1000, toyPace\(PHONE_SHELL\)\) \/ 1000;/);
   assert.match(src('../ui/unlocks/arcade/toy-box.js'), /restoreBox\(ctx\.store\.get\('box'\), pace(, plus)?\) \|\| createToyBox\(ctx\.rng, pace\)/);
-  assert.match(src('../ui/unlocks/basics/side.js'), /ctx\.every\(toyWaitMs\(26000, toyPace\(phoneShell\)\), drop\)/);
+  assert.match(src('../ui/unlocks/basics/side.js'), /ctx\.every\(toyWaitMs\(26000, toyPace\(phoneShell\) \* popupPace\('boxes', phoneShell\)\), drop\)/);
 });
