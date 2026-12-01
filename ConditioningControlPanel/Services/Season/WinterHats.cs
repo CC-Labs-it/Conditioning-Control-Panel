@@ -80,9 +80,11 @@ namespace ConditioningControlPanel.Services.Season
                     && row.Children[0] is Image heart && heart != title)
                     Adorn(heart, anchorX: .66, anchorY: .1, unit: .8 / 18, tilt: -.3);
 
-                // The launcher: the round CCP logo before the wordmark.
+                // The launcher: the square CCP logo before the wordmark. The brim sits on the square's top edge a
+                // little right of the middle, and the hat is sized so its crown fits in the 10 DIP between the logo
+                // and the window's top edge (owner 2026-12-01: the first, bigger hat was cut by that edge).
                 if (w.FindName("WordmarkImage") is Image mark)
-                    Adorn(mark, anchorX: .62, anchorY: .12, unit: .9 / 28, tilt: -.3);
+                    Adorn(mark, anchorX: .6, anchorY: .16, unit: .42 / 28, tilt: .12);
             }
             catch (Exception ex) { Diag.Swallowed(ex, "winter hats dress"); }
         }
