@@ -4,7 +4,7 @@ import { autopilotShare, peekRate, prizeMult } from '../prestige/boosts.js';  //
 import { lostKeyRate } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
 import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
 import { PHONE_SHELL } from '../../perf.js';
-import { toyPace, TOY_BOX_OPEN } from '../../cockpit-rules.js';   // feedback round 1, items 7 and 9
+import { toyPace, TOY_BOX_OPEN, finishPace, finishMs } from '../../cockpit-rules.js';   // feedback round 1, items 7 and 9; round 2, item A
 
 const art = (id) => `assets/toy-box/${id}.png`;
 const names = { pawn: 'Pawn', rook: 'Rook', knight: 'Knight', bishop: 'Bishop', queen: 'Queen', king: 'King' };
@@ -43,7 +43,11 @@ export function mountToyBox(ctx) {
   /* Timed on a phone: ready while the lid is open; the ring fills toward the next box on the box's own clock. */
   const phone = toyBoxPhone(() => state);
   /* One play = the open window, packed or missed, and the lid's flip played out. */
-  const latch = playLatch({ played: phone.played, settleMs: 0 });
+  /* Feedback round 2, item A: on the phone the play is over once the lid starts to close, and the toy leaves at
+   * FINISH_PACE of the flip; the desktop waits for the flip itself, as before. */
+  const fp = finishPace(PHONE_SHELL), earlyClose = fp !== 1;
+  const latch = playLatch({ played: phone.played, settleMs: earlyClose ? finishMs(BOX_FLIP * 1000, fp) : 0 });
+  let closeArmed = false;
   let live = false;
   const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, phone: phone.phone, onMin(hidden) { if (hidden && live) clearDrag(); } });   // the phone cockpit can fold it inside this very call, before drag exists
   const root = ctx.el('div', 'width:100%;max-width:282px;margin:auto;pointer-events:auto;', null, dock);
@@ -306,7 +310,10 @@ export function mountToyBox(ctx) {
     swingCarry(elapsed);
     const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)), pace, plus);  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
     state = result.box; save();
-    if (before === 'closing' && state.phase === 'closed') latch.arm(ctx.state.clock);
+    if (earlyClose) {   // item A: armed once per close, on the first frame of it
+      if (state.phase !== 'closing') closeArmed = false;
+      else if (!closeArmed) { closeArmed = true; latch.arm(ctx.state.clock); }
+    } else if (before === 'closing' && state.phase === 'closed') latch.arm(ctx.state.clock);
     latch.step(ctx.state.clock);
     if (result.timedOut && autopilotShare(ctx.prestige)) { const rt = ctx.rates(); ctx.pay(Math.max(rt.fps, rt.click * 2, 2) * boxPrizeSeconds(state.completed) * prizeMult(ctx.prestige) * autopilotShare(ctx.prestige), 'toy_box'); }  // prestige hook: Autopilot (idle_6)
     if (result.timedOut && state.phase === 'closing') closeBox();

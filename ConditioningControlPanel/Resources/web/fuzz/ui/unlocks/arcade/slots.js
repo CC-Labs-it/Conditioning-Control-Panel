@@ -10,7 +10,7 @@ import { autopilot, SLOT_MEAN } from './autopilot.js';  // prestige hook: Autopi
 import { wordsForEverywhere } from '../prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
 import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
 import { PHONE_SHELL } from '../../perf.js';
-import { toyPace } from '../../cockpit-rules.js';   // feedback round 1, item 7
+import { toyPace, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, item A
 
 const CSS = `
 .mini-slot{position:relative;height:230px;color:var(--ink);font:600 12px/1.3 var(--font,system-ui)}
@@ -54,7 +54,8 @@ export function mountSlots(ctx) {
   const phone=slotsPhone(()=>s,()=>coinMs(slotRank(ctx.state),pace));
   // A play has finished once the reels stopped and the win's show (marquee, flight) has played out.
   let rolling=false;
-  const latch=playLatch({played:phone.played,busy:()=>effects.active||rolling||!!s?.pending,settleMs:1400});
+  const fp=finishPace(PHONE_SHELL);   // feedback round 2, item A: the phone's slots leave sooner once the reels stopped
+  const latch=playLatch({played:phone.played,busy:()=>rolling||!!s?.pending,show:()=>effects.active,settleMs:finishMs(1400,fp),showCapMs:showCapMs(fp)});
   const dock=ctx.dock({title:'Mini Slots',edge:'right',width:230,reserveHeight:230,phone:phone.phone,onMin(value){
     visible=!value;
     if(value){effects.clear();holdArt();}else{scene?.resize();if(!art)loadPicture();}

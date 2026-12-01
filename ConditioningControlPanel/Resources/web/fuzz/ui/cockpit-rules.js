@@ -889,3 +889,36 @@ export function freeSpot(want, taken = [], { W, top = 0, bottom = Infinity, avoi
   if (!best || best.o >= home) return null;   // the screen is full: the slot, as before
   return { x: Math.round(best.x), y: Math.round(best.y), overlap: best.o };
 }
+
+/* ---- feedback round 2, item A (2026-12-01, owner: "Lets make the games go away faster as we complete them, so reduce the
+ * time we got for gaining the fuzz, add a fly through to the counter and shorten the time") ---- On the phone cockpit a
+ * timed toy that finished a play leaves about twice as soon: its settle after the play, the part of its payout show the
+ * cockpit waits for (at most SHOW_HOLD_MS, the longest show a toy plays) and the cockpit's own beat before it folds all
+ * take FINISH_PACE of their time. The show itself keeps playing on the glass. The won Fuzz flies to the counter as a
+ * bigger number on an arc (ui/app.js paid, the lump every pay with a place already throws). The desktop runs at pace 1. */
+export const FINISH_PACE = 0.5;
+/** The pace a finished toy leaves at: FINISH_PACE on the phone cockpit, 1 everywhere else. Pure. */
+export const finishPace = (phone) => (phone ? FINISH_PACE : 1);
+/** A finishing wait in ms at that pace. Pure. */
+export const finishMs = (ms, pace = 1) => (pace === 1 ? ms : Math.round(ms * pace));
+/** The longest payout show a toy plays (slot-effects words and the dispenser burst, 4.5 s). */
+export const SHOW_HOLD_MS = 4500;
+/** How long after its play a toy still waits for its show: the whole show at pace 1, FINISH_PACE of the longest one on the
+ *  phone. Pure. */
+export const showCapMs = (pace = 1) => (pace === 1 ? Infinity : finishMs(SHOW_HOLD_MS, pace));
+/** The cockpit's beat between a toy's play being over and its fold (600 ms before; phone only). */
+export const PLAYED_FOLD_MS = finishMs(600, FINISH_PACE);
+/** The won Fuzz of a timed toy (TAG_ORDER) flies to the counter bigger and slower on the phone; any other pay keeps the
+ *  plain lump. Pure. */
+export const TOY_FLY = Object.freeze({ ms: 820, lift: 44, px: 22 });
+export const toyFlies = (owner, phone) => !!phone && TAG_ORDER.includes(owner);
+/** The fly's keyframes from `at` to the counter's centre `to`: up off the toy, then an arc into the counter. Pure. */
+export function toyFlyFrames(at, to, lift = TOY_FLY.lift) {
+  const mx = (at.x + to.x) / 2, my = Math.min(at.y, to.y) - lift;
+  return [
+    { transform: `translate(${at.x}px,${at.y}px) translate(-50%,-50%) scale(.7)`, opacity: 0 },
+    { transform: `translate(${at.x}px,${at.y - lift / 2}px) translate(-50%,-50%) scale(1.15)`, opacity: 1, offset: 0.2 },
+    { transform: `translate(${mx}px,${my}px) translate(-50%,-50%) scale(1)`, opacity: 1, offset: 0.6 },
+    { transform: `translate(${to.x}px,${to.y}px) translate(-50%,-50%) scale(.5)`, opacity: 0.5 },
+  ];
+}

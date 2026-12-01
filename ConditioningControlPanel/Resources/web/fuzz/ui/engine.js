@@ -422,7 +422,7 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
     const extra = bank ? E.lump(run,bank,'activity_rank') : 0;
     const adF = source === 'ad' ? adClickFactor(run) * (P.lit(prestigeOf(), 'o_out') ? 2 : 1) : 1;   // Living Ad: ads pay double
     const got = extra + E.sideLump(run, amount * run.pace * adF, source);
-    ui.paid?.(got, at);
+    ui.paid?.(got, at, owner);   // owner: feedback round 2, item A (a timed toy's win flies bigger on the phone)
     ui.draw?.();
     return got;
   }

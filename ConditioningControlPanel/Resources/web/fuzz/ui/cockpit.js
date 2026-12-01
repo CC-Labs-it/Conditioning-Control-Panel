@@ -22,6 +22,7 @@ import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, coun
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
 import { ARRANGE_HOLD_MS, ARRANGE_LONG_MS, ARRANGE_DRAG_SLOP, ARRANGE_IDLE_MS, ARRANGE_BUZZ_MS, NEAR_PX, stripOrder, mergeOrder, savedOrderFor, stripCalm, dropIndex, holdStep } from './cockpit-strip.js';   // lane T
 import { foldMsFor } from './cockpit-rules.js';   // feedback round 1, item 8
+import { PLAYED_FOLD_MS } from './cockpit-rules.js';   // feedback round 2, item A
 import { quizSpotFor, quizBack, quizDrop } from './cockpit-rules.js';   // feedback round 1, item 10
 import { freeSpot } from './cockpit-rules.js';   // feedback round 1, item 11
 import { glassGesture, canMoveFrom } from './dock.js';   // feedback round 1, item 10
@@ -1149,7 +1150,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
         if (!s.ckOpen) return;
         if (safe(() => s.phone?.ready?.()) === true) { touch(s); queue.touch(idOf(s), now()); return; }
         fold(s);
-      }, 600)) || null;
+      }, PLAYED_FOLD_MS)) || null;   // round 2, item A: half of the 600 ms it was
     } catch { s.ckUnplayed = null; }
     root.setAttribute('data-ck-open', '');
     paint(s);

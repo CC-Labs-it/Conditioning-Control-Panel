@@ -6,7 +6,7 @@
  *
  *   timedPhone({ aspect, minW, progress, ready, count }) -> { phone, played }   play, then wait (folds to a tag while
  *                                                     recharging); count: only a toy with a real stock of plays
- *   playLatch({ played, busy, settleMs })          -> arm(now) when the sim says a play ended, step(now) every frame:
+ *   playLatch({ played, busy, show, settleMs, showCapMs }) -> arm(now) when the sim says a play ended, step(now) every frame:
  *                                                     `played` fires once, after the payout show (busy) has finished
  *   phoneStateOf(body) / phoneTag(body)            -> '' off the phone, else the root's data-phone-state
  *   watchPhoneState(ctx, body, fn)                 -> fn(state, previous) whenever the dock changes the state
@@ -59,15 +59,17 @@ export function timedPhone({ aspect = 1, minW = 96, progress, ready, count, grow
 }
 
 /** One play, once: arm(now) when the play itself has ended in the sim; step(now) fires `played` the first frame after
- *  `settleMs` in which the payout show is no longer `busy`. A second arm before it fired keeps the first. */
-export function playLatch({ played, busy = () => false, settleMs = 0 }) {
+ *  `settleMs` in which the payout show is no longer `busy`. A second arm before it fired keeps the first.
+ *  `show` (feedback round 2, item A): the payout show, waited for only until `showCapMs` after the arm (cockpit-rules
+ *  showCapMs: the whole show off the phone); `busy` is always waited for. */
+export function playLatch({ played, busy = () => false, show = () => false, settleMs = 0, showCapMs = Infinity }) {
   let at = null;
   return {
     arm(now) { if (at === null) at = Number.isFinite(now) ? now : 0; },
     get armed() { return at !== null; },
     cancel() { at = null; },
     step(now) {
-      if (at === null || now - at < settleMs || safe(busy, false)) return false;
+      if (at === null || now - at < settleMs || safe(busy, false) || (now - at < showCapMs && safe(show, false))) return false;
       at = null;
       played();
       return true;

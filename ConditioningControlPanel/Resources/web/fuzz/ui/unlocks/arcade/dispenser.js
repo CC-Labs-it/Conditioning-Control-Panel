@@ -8,7 +8,7 @@ import { sfx } from '../basics/fx.js';
 import { autopilot } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { timedPhone, playLatch, phoneTag, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
 import { PHONE_SHELL } from '../../perf.js';
-import { toyPace, toyWaitMs } from '../../cockpit-rules.js';   // feedback round 1, item 7
+import { toyPace, toyWaitMs, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, item A
 
 const CSS = `
 .prize-machine{position:relative;width:164px;height:260px;color:var(--ink);font:600 12px/1.2 var(--font,system-ui);text-align:center;user-select:none}
@@ -43,7 +43,8 @@ export function mountDispenser(ctx) {
   /* Timed on a phone: ready when the crank turns; the ring fills through the machine's own cooldown. */
   const phone = dispenserPhone(() => s, () => previousCooldown);
   /* One play = a crank, its capsules caught or gone, and the prize show played out. */
-  const latch = playLatch({ played: phone.played, busy: () => effects.active, settleMs: 900 });
+  const fp = finishPace(PHONE_SHELL);   // feedback round 2, item A: the phone's machine leaves sooner once its prize is in
+  const latch = playLatch({ played: phone.played, show: () => effects.active, settleMs: finishMs(900, fp), showCapMs: showCapMs(fp) });
   const dock = ctx.dock({ title: 'Prize Dispenser', edge: 'left', width: 164, reserveHeight: 270, phone: phone.phone, onMin(hidden) { if(hidden) effects.clear(); } });
   const root = ctx.el('section', '', null, dock); root.dataset.dockSurface = ''; root.className = 'prize-machine'; root.dataset.arcade = 'dispenser';
   const add = (tag, cls, text, host = root) => { const el = ctx.el(tag, '', text, host); el.className = cls; return el; };

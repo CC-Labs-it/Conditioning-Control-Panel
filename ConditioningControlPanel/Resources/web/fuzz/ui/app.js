@@ -47,6 +47,7 @@ import { createCockpit } from './cockpit.js';
 import { FLOAT_EDGE } from './cockpit-rules.js';
 import { STRIP_ORDER_KEY } from './cockpit-strip.js';   // lane T
 import { QUIZ_SPOT_KEY } from './cockpit-rules.js';   // feedback round 1, item 10
+import { TOY_FLY, toyFlies, toyFlyFrames } from './cockpit-rules.js';   // feedback round 2, item A
 import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
 import { createPress, createRings, wireSmallPresses, PRESS_CSS } from './juice.js';
 import { createArrivalGuard, arrivalGuarded, holdFor } from './arrival-guard.js';
@@ -156,14 +157,19 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     a.onfinish = a.oncancel = () => { if (done) return; done = true; floatDone(f); particles -= 1; };
   }
 
-  /** A lump flies to the counter from where it was earned. */
-  function paid(amount, at) {
-    if (!at || particles >= CONFIG.MAX_PARTICLES || gentle()) { bumpCounter(); return; }
+  /** A lump flies to the counter from where it was earned. owner: who paid (feedback round 2, item A: on the phone cockpit
+   *  a timed toy's win flies bigger, on an arc, and is never dropped for the float cap; gentle and reduced still skip it). */
+  function paid(amount, at, owner = '') {
+    const toy = toyFlies(owner, PHONE_SHELL) && !!at;
+    if (!at || (particles >= CONFIG.MAX_PARTICLES && !toy) || gentle()) { bumpCounter(); return; }
     particles += 1;
     const r = frameRect(el.counter);   // this frame's rect (ui/perf.js), no forced layout
-    const f = floatNode('');
+    const f = floatNode(toy ? `font-size:${TOY_FLY.px}px;font-weight:700;text-shadow:0 0 3px #000,0 2px 6px #000;` : '');
     f.textContent = `+${whole(amount)}`;
-    const a = f.animate([{ transform: `translate(${at.x}px,${at.y}px)`, opacity: 1 }, { transform: `translate(${r.left + r.width / 2}px,${r.top + r.height / 2}px)`, opacity: 0.4 }], { duration: 520, easing: 'cubic-bezier(.5,0,.8,.4)' });
+    const to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const a = toy
+      ? f.animate(toyFlyFrames(at, to), { duration: TOY_FLY.ms, easing: 'cubic-bezier(.4,0,.6,1)' })
+      : f.animate([{ transform: `translate(${at.x}px,${at.y}px)`, opacity: 1 }, { transform: `translate(${to.x}px,${to.y}px)`, opacity: 0.4 }], { duration: 520, easing: 'cubic-bezier(.5,0,.8,.4)' });
     let done = false;
     a.onfinish = a.oncancel = () => { if (done) return; done = true; floatDone(f); particles -= 1; bumpCounter(); };
   }

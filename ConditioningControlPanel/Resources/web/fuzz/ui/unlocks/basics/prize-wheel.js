@@ -7,7 +7,7 @@ import { autopilot, wheelMean } from '../arcade/autopilot.js';  // prestige hook
 import { sfx } from './fx.js';
 import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneToyCss } from '../phone-toy.js';  // phone cockpit
 import { PHONE_SHELL } from '../../perf.js';
-import { toyPace, toyWaitMs } from '../../cockpit-rules.js';   // feedback round 1, item 7
+import { toyPace, toyWaitMs, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, item A
 
 const firstAngle = wheelAngle(-(SECTORS[0].start + SECTORS[0].end) / 2);
 
@@ -26,7 +26,8 @@ export function mountPrizeWheel(ctx) {
   /* Timed on a phone: ready when a free spin waits; the ring fills through the wheel's own wait. */
   const phone = wheelPhone(() => ({ round, wait, holding, full: fullWait }));
   /* One play = the spin, its payout and the landing show (media) played out. */
-  const latch = playLatch({ played: phone.played, busy: () => !!round || !!media?.busy, settleMs: 1200 });
+  const fp = finishPace(PHONE_SHELL);   // feedback round 2, item A: the phone's wheel leaves sooner once it landed
+  const latch = playLatch({ played: phone.played, busy: () => !!round, show: () => !!media?.busy, settleMs: finishMs(1200, fp), showCapMs: showCapMs(fp) });
   const dock = ctx.dock({ width: 272, phone: phone.phone, onMin: hidden => { if (hidden) gesture?.cancel(); } });
   const hostDocument = dock.ownerDocument;
   /* Journey ranks, read live (a rank can be bought while the wheel is open): 1 Respin, 2 Big Wedge. */
