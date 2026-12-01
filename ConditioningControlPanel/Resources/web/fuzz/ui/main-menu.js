@@ -275,8 +275,10 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   }
   /* Leave out any place that would sit under the logo or the rows (a narrow window). Read once per draw and resize. */
   function fit() {
-    if (!sideEls.length || win.innerWidth <= 620) { for (const d of sideEls) d.hidden = false; return; }
-    const boxes = [img, tag, list, note].filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
+    /* A phone keeps its stickers tucked behind the rows on purpose; only the notepad's corner is kept clear there. */
+    const narrow = win.innerWidth <= 620;
+    if (!sideEls.length || (narrow && !note)) { for (const d of sideEls) d.hidden = false; return; }
+    const boxes = (narrow ? [note] : [img, tag, list, note]).filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
     for (const d of sideEls) {
       d.hidden = false;
       const r = d.getBoundingClientRect();
