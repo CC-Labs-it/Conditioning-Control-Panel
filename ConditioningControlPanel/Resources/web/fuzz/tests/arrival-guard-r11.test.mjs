@@ -38,7 +38,7 @@ test('a burst at 12 a second keeps it guarded until the ceiling, and its presses
 test('a guarded surface lets every tap through, its close x and its whole card included', () => {
   assert.equal(GUARD_ATTR, 'data-arrival-guard');
   assert.match(ARRIVAL_CSS, /\[data-arrival-guard\], \[data-arrival-guard\] \* \{ pointer-events: none !important; \}/);
-  assert.match(ARRIVAL_CSS, /\[data-arrival-guard\] \{ opacity: \.82; \}/);
+  assert.match(ARRIVAL_CSS, /\[data-arrival-guard\]:not\(\.stk-note\) \{ opacity: \.82; \}/);   // the sticker note stays solid (owner 2026-12-01)
   // the sticker card and its x set pointer-events: auto themselves; the !important rule on every descendant outranks them
   assert.match(src('../ui/unlocks/basics/sticker-toast.js'), /\.stk-x \{[^}]*pointer-events: auto;/);
 });

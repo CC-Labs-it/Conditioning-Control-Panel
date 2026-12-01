@@ -12,7 +12,7 @@
 export const ARRIVAL = Object.freeze({ minMs: 600, quietMs: 400, ceilMs: 1200 });
 export const GUARD_ATTR = 'data-arrival-guard';
 export const ARRIVAL_CSS = `[${GUARD_ATTR}], [${GUARD_ATTR}] * { pointer-events: none !important; }
-[${GUARD_ATTR}] { opacity: .82; }`;
+[${GUARD_ATTR}]:not(.stk-note) { opacity: .82; }`;   /* owner 2026-12-01: the sticker note stays solid while guarded */
 
 /** Pure: when a surface that arrived at arrivedAt starts taking taps. lastPress = the last press of the main button,
  *  burstStart = when the burst it belongs to began (both on one clock, -Infinity for none). */
