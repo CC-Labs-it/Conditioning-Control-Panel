@@ -68,6 +68,7 @@ test('a toy drawn taller than its band is drawn smaller, about its centre, never
   const ck = src('../ui/cockpit.js');
   assert.doesNotMatch(ck, /s\.ckOpen = false; s\.ckAway = 0;/);
   assert.match(ck, /if \(changed\) \{ for \(const s of list\) \{ s\.ckAway = 0; paint\(s\); \}/);
+  assert.match(ck, /if \(opens && s\.ckAwayDue\) \{ s\.ckAwayDue = false; layout\(s, st\); \}/, 'the first open learns it before its tween');
 });
 
 test('the drift: off the main button the shortest way, over 4 to 5 s, never under a finger, never off the screen', () => {

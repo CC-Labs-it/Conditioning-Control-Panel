@@ -586,7 +586,12 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (s.ckPinchHold) { s.ckPinchHold = false; s.root.style.transform = ''; s.root.style.transformOrigin = ''; }
     if (before && isExpanded(st) && !isExpanded(prev) && !(s.ckRestW > 0)) s.ckRestW = before.w;
     s.ckLastSt = st;
+    const opens = prev !== st && isExpanded(st) && !isExpanded(prev);
+    if (opens) { running.get(s.root)?.cancel?.(); running.delete(s.root); }   // lane S: keepWhole measures it for real
     layout(s, st);
+    // lane S (call 3): drawn taller than its band (a wheel's credit line hangs under its stage), the smaller draw at once,
+    // before the open tween, so it never stands on the main button while the slow tick learns it
+    if (opens && s.ckAwayDue) { s.ckAwayDue = false; layout(s, st); }
     if (prev !== st) motion(s, prev, st, before);
   }
   function layout(s, st) {
