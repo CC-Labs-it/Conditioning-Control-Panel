@@ -24,7 +24,7 @@ import * as P_API from '../sim/prestige.js';
 import * as LOOKS_API from '../sim/prestige-looks.js';
 import { PHONE_SHELL } from './perf.js';
 import { MAP_PINCH_ATTR, SKY_HOME_PHONE, fingers, pinchZoom, skyFloor, skyZoomRange } from './map-zoom.js';
-import { SKY_RING, roomOf, skyGeometry, skyPoints, starScale } from './sky-layout.js';
+import { SKY_RING, hideSmall, roomOf, skyGeometry, skyPoints, starScale } from './sky-layout.js';
 
 const { LANES, STAR_BY_ID, ENDING_STARS, FINE_RULES, WORD_BANK, MAX_DEPTH, STEPS, T_RUN, P_RUN } = PD;
 const CORE_DATA = PD.CORE;
@@ -355,6 +355,8 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   const SPIRAL = new Path2D();
   for (const off of [0, Math.PI]) for (let th = 0; th <= Math.PI * 8; th += 0.05) { const r = th / (Math.PI * 8), x = Math.cos(th + off) * r, y = Math.sin(th + off) * r; if (th === 0) SPIRAL.moveTo(x, y); else SPIRAL.lineTo(x, y); }
   const SPARK = sparkPath(1);
+  const BG_R = 2700;
+  const BG = Array.from({ length: 560 }, (_, i) => { const r = rngOf(i * 3 + 9); return { r: 60 + Math.sqrt(r()) * BG_R, a: r() * 7, s: 0.5 + r() * 1.7, p: r() * 7, f: 0.6 + r() * 2.4, cross: r() < 0.08, born: -9 }; });
   const FLOAT_ICONS = ['heart', 'bow', 'ring', 'lipstick', 'mic', 'radio', 'palette', 'spiral', 'bubbles', 'lock', 'crown', 'dice', 'headphones', 'eye', 'drop', 'cursor', 'confetti', 'moon'];
   const FLOATERS = FLOAT_ICONS.map((icon, i) => { const r = rngOf(i * 17 + 5); img(icon); return { icon, r: 900 + r() * 1700, a: r() * 7, s: 30 + r() * 30, p: r() * 7, d: 0.35 + r() * 0.3, born: -9 }; });
   const BUBBLES = Array.from({ length: 11 }, (_, i) => { const r = rngOf(i * 23 + 1); return { x: r(), y: r(), s: 26 + r() * 70, v: 10 + r() * 22, p: r() * 7, w: 10 + r() * 26 }; });
@@ -398,7 +400,21 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     cx.globalAlpha = 0.045 + 0.03 * (0.5 + 0.5 * Math.sin(now * 0.7)) * still; cx.stroke(SPIRAL);
     cx.lineWidth = 3 / sr; cx.globalAlpha = 0.1; cx.setLineDash([6 / sr, 14 / sr]); cx.lineDashOffset = (-now * 40 / sr) * still; cx.stroke(SPIRAL); cx.setLineDash([]);
     cx.restore();
-    const c = Math.cos(R0), sn = Math.sin(R0), cy0 = midY();
+    const c = Math.cos(R0), sn = Math.sin(R0), pz = cam.z * 0.55 + 0.12, px = cam.x * 0.55, py = cam.y * 0.55, cy0 = midY();
+    cx.fillStyle = '#efe7ff';
+    for (const b of BG) {
+      if (still) { b.a += (dt * 1.25) / Math.sqrt(b.r) * sp; b.r -= dt * b.r * 0.011 * sp; if (b.r < 50) { b.r = BG_R * (0.92 + Math.random() * 0.08); b.a = Math.random() * 7; b.born = now; } }
+      const wx = Math.cos(b.a) * b.r - px, wy = Math.sin(b.a) * b.r - py, x = W / 2 + (wx * c - wy * sn) * pz, y = cy0 + (wx * sn + wy * c) * pz;
+      if (x < -6 || y < -6 || x > W + 6 || y > H + 6) continue;
+      const tw = still ? 0.45 + 0.55 * Math.abs(Math.sin(now * b.f + b.p)) : 0.7, fade = clamp((now - b.born) / 2, 0, 1) * clamp(b.r / 260, 0, 1);
+      cx.globalAlpha = tw * 0.85 * fade;
+      if (b.cross) { cx.fillRect(x - b.s * 2, y - 0.5, b.s * 4, 1); cx.fillRect(x - 0.5, y - b.s * 2, 1, b.s * 4); }
+      else if (b.s > 1.7 && still) {
+        const a2 = b.a - (0.05 * 600) / b.r, wx2 = Math.cos(a2) * b.r * 1.004 - px, wy2 = Math.sin(a2) * b.r * 1.004 - py;
+        cx.strokeStyle = '#efe7ff'; cx.lineWidth = b.s * 0.9; cx.lineCap = 'round'; cx.globalAlpha *= 0.7; cx.beginPath(); cx.moveTo(x, y);
+        cx.lineTo(W / 2 + (wx2 * c - wy2 * sn) * pz, cy0 + (wx2 * sn + wy2 * c) * pz); cx.stroke();
+      } else { cx.beginPath(); cx.arc(x, y, b.s * 0.8, 0, 7); cx.fill(); }
+    }
     for (const f of FLOATERS) {
       if (still) { f.a += (dt * 0.9) / Math.sqrt(f.r) * sp; f.r -= dt * f.r * 0.006 * sp; if (f.r < 260) { f.r = 2500 + Math.random() * 300; f.a = Math.random() * 7; f.born = now; } }
       const im = img(f.icon); if (!ok(im)) continue;
@@ -562,6 +578,9 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     // inside the star's room (ui/sky-layout.js) so its spiral never reaches a neighbour's at any zoom
     const [sx, sy] = w2s(n.x, n.y), z = starScale(n.R, n.room, skyFloor(n.big ? 'big' : n.kind === 'end' ? 'end' : 'small', phone, cam.z / fitZ), cam.z);
     n.sx = sx; n.sy = sy; n.sr = SKY_RING * n.R * z;
+    // owner 2026-12-01 ("make the smaller star not visible"): on a phone zoomed out, a small star that is not owned and
+    // not buyable is not drawn (and not tappable) until the zoom passes SMALL_STAR_FROM
+    if (phone && hideSmall(n, cam.z / fitZ, owned(n), canBuy(n))) { n.sr = 0; return; }
     if (sx < -120 || sy < -120 || sx > W + 120 || sy > H + 120) return;
     const still = calm(), hue = n.kind === 'end' ? '#fff1c4' : LANES[n.a].hue, own = owned(n), open = ringOpen(n);
     const ready = canBuy(n), rich = ready && p.dust >= n.cost;

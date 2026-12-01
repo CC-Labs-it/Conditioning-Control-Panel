@@ -62,3 +62,8 @@ export function starScale(R, room, floor, camZ) {
   const z = Math.max(camZ, floor / R);
   return Math.min(z, (room * camZ) / (SKY_RING * R));
 }
+
+/** A phone zoomed out under this many times the whole-sky fit shows no small star (owner 2026-12-01, "make the smaller
+ *  star not visible"); owned and buyable ones always show, big stars and endings always show. */
+export const SMALL_STAR_FROM = 2.4;
+export const hideSmall = (n, zoomRatio, own, buyable) => !n.icon && n.kind === 'star' && !own && !buyable && zoomRatio < SMALL_STAR_FROM;

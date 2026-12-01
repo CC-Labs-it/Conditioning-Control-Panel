@@ -93,7 +93,23 @@ test('a desktop view still fits the whole sky and its stars are never held small
   }
 });
 
-test('a star is a faint turning spiral round its icon: no pointed star outline, no background star field', () => {
+test('a phone zoomed out hides the small stars, never an owned, buyable, big or ending one; the moving star field stays', async () => {
+  const { hideSmall, SMALL_STAR_FROM } = await import('../ui/sky-layout.js');
+  const small = { kind: 'star', icon: null }, big = { kind: 'star', icon: 'x' }, end = { kind: 'end', icon: 'y' };
+  assert.equal(hideSmall(small, 1, false, false), true);
+  assert.equal(hideSmall(small, SMALL_STAR_FROM, false, false), false, 'back once zoomed in');
+  assert.equal(hideSmall(small, 1, true, false), false, 'owned shows');
+  assert.equal(hideSmall(small, 1, false, true), false, 'buyable shows');
+  assert.equal(hideSmall(big, 1, false, false), false);
+  assert.equal(hideSmall(end, 1, false, false), false);
+  const src = readFileSync(new URL('../ui/prestige-sky.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(phone && hideSmall\(n, cam\.z \/ fitZ, owned\(n\), canBuy\(n\)\)\) \{ n\.sr = 0; return; \}/);
+  assert.match(src, /for \(const b of BG\)/, 'the owner wants the moving background stars');
+  assert.match(src, /for \(const b of BUBBLES\)/);
+  assert.match(src, /for \(const f of FLOATERS\)/);
+});
+
+test('a star is a faint turning spiral round its icon: no pointed star outline', () => {
   const src = readFileSync(new URL('../ui/prestige-sky.js', import.meta.url), 'utf8');
   const body = src.slice(src.indexOf('function drawStar('), src.indexOf('function drawCore('));
   assert.doesNotMatch(body, /take\.(star|cut|hatch)|n\.shape/, 'no crayon star outline around a node');
@@ -101,7 +117,6 @@ test('a star is a faint turning spiral round its icon: no pointed star outline, 
   assert.match(body, /cx\.rotate\(n\.spin \+ \(still \? 0 :/, 'the spiral holds still in Gentle visuals and reduced motion');
   assert.match(body, /starScale\(n\.R, n\.room,/);
   assert.match(src, /SWIRL\.set\(col, c\)/, 'one cached sprite per colour, never a per-frame path');
-  assert.doesNotMatch(src, /const BG = |for \(const b of BG\)/, 'the background star field is gone');
   assert.doesNotMatch(src, /shape: makeShape\(/, 'nodes carry no star shapes');
   assert.match(src, /drawNames\(\)/, 'names are drawn only where they cover nothing');
 });
