@@ -28,7 +28,7 @@ import { freeSpot } from './cockpit-rules.js';   // feedback round 1, item 11
 import { inMapPinch } from './map-zoom.js';   // 2026-12-01: a map that zooms itself (the Renewal Sky, the Guide) keeps two fingers
 import { autoGate } from './auto-gate.js';   // feedback round 2, item D: one auto open at a time, AUTO_GAP_MS apart
 import { glassGesture, canMoveFrom } from './dock.js';   // feedback round 1, item 10
-import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
+import { DRIFT_ON, DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -1421,13 +1421,13 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const keep = openS ? wholeShift(openS) : null;
     const geo = readGeometry();
     const ban = readBanners();   // last of the reads: a banner arriving or leaving is marked before it is measured
-    const drift = driftRead();   // lane S: the main button as drawn and what rests on it, for the drift
+    const drift = DRIFT_ON ? driftRead() : null;   // lane S (off since 2026-12-01): the main button as drawn and what rests on it, for the drift
     const changed = applyGeometry(geo);
     placeBanners(ban);
     if (changed) { for (const s of list) { s.ckAway = 0; paint(s); } if (openS) keepWhole(openS); }   // lane S: a new layout learns its draws again
     else if (openS) moveWhole(openS, keep);   // round five: a toy's own layout can grow after it opened
     if (refit) fitRow(true);
-    driftOff(drift);   // lane S (call 3): anything resting on the main button drifts off it
+    if (drift) driftOff(drift);   // lane S (call 3, off since 2026-12-01): anything resting on the main button drifts off it
     if (openS?.ckAwayDue) { openS.ckAwayDue = false; paint(openS); }   // lane S: an opened toy drawn taller than its band
     paintBusy(busy);
     paintShopBtn();

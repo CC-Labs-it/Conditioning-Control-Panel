@@ -199,3 +199,11 @@ test('a toy opens from its tag lifted above the main button, so no frame of the 
   }
   assert.match(src('../ui/cockpit.js'), /const from = grows && \(st === 'open' \|\| st === 'grown'\) \? tweenFrom\(before, awayBottom\(st\)\) : before;/);
 });
+
+test('the drift is switched off (owner 2026-12-01): nothing moves off the main button by itself', async () => {
+  const rules = await import('../ui/cockpit-rules.js');
+  assert.equal(rules.DRIFT_ON, false);
+  const ck = readFileSync(new URL('../ui/cockpit.js', import.meta.url), 'utf8');
+  assert.match(ck, /const drift = DRIFT_ON \? driftRead\(\) : null;/);
+  assert.match(ck, /if \(drift\) driftOff\(drift\);/);
+});

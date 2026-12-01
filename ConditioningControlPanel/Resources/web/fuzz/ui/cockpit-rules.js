@@ -674,6 +674,9 @@ export function setImportant(style, name, value) {
  * leaning like stickers. Toys open in the band between the deck and the main button. Anything resting on the main button
  * drifts off it slowly, never under a finger. The tiles in the Shop sheet keep their places. */
 
+/** The drift is OFF (owner 2026-12-01: "the image drift from the button is too strong, lets remove it"). The rules below
+ *  stay for a later call; nothing on the page drifts while this is false. */
+export const DRIFT_ON = false;
 /** A drift off the main button takes this long (owner: "a slow drift away overtime, from the button", 4 to 5 s). */
 export const DRIFT_MS = 4500;
 /** It starts only after the thing has rested this long untouched, so a release is never followed by a jump. */
