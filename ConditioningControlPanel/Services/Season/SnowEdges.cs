@@ -41,6 +41,9 @@ namespace ConditioningControlPanel.Services.Season
         internal static bool IsAutoEdge(FrameworkElement fe)
         {
             if (fe is ButtonBase) return fe is not CheckBox && fe is not RadioButton && fe is not ScrollBar && fe is not RepeatButton && fe is not Thumb;
+            // a clickable rounded card built from a plain Border (launcher game tiles, LauncherWindow.Tiles.cs)
+            if (fe is Border bd && ReferenceEquals(bd.Cursor, System.Windows.Input.Cursors.Hand)
+                && bd.CornerRadius.TopLeft >= 6 && bd.ActualWidth >= 60 && bd.ActualHeight >= 40) return true;
             var type = fe.GetType().Name;
             if (EndsWithAny(type)) return fe is not Window;
             var name = fe.Name;
