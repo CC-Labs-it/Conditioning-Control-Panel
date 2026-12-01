@@ -120,7 +120,7 @@ export const MOODS = Object.freeze([
   mood('m_broke', 'Sponsored', 'Ad cards pay double.', 'Brought to you by you.'),
   mood('m_watch', 'Watched', 'EMI shows up early, and every comment tips you a little {cur}.', 'Hi. I am early.'),
 ]);
-export const MOOD_CARD = Object.freeze({ title: 'Today you feel like this', button: 'Fine' });
+export const MOOD_CARD = Object.freeze({ title: 'Today you feel like this', button: 'Fine', none: 'No mood' });
 
 /* z_* After the Run */
 export const AFTER_RUN = Object.freeze({

@@ -1,67 +1,33 @@
-/* ui/unlocks/extras/moods.js - Run Moods, the first card of every run after the first. The rules are numbers in
- * sim/moods.js; this file is how you can tell: the start card rolls and lands, and a chip under the counter says which
- * mood you are in. Tap the chip for the rule, there is no hover. The start card itself is main.js's, dressed from outside. */
+/* ui/unlocks/extras/moods.js - Run Moods. The rules are numbers in sim/moods.js; a Mood Ring owner picks the mood on the
+ * start card (ui/mood-pick.js, opened by main.js). This file is how you can tell: a small badge under the counter shows
+ * the mood's emoji while it is on. Tap it for its name and what line, there is no hover. */
 
-import { MOODS, MOOD_CARD } from '../../../data/content/combos.js';
+import { MOODS } from '../../../data/content/combos.js';
 import { EMI_BUY_ANY, EMI_EARLY } from '../../../data/content/emi.js';
 import { BY_ID } from '../../../data/items.js';
 import { moodOf, watchTip } from '../../../sim/moods.js';
 import { getEmi } from './emi.js';
 import { arrive, buyLine } from './emi-unlocks.js';
-import { FONT, h, picker } from './kit.js';
+import { picker } from './kit.js';
 
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
 const contentOf = (id) => MOODS.find((m) => m.id === id);
 
-/** Turn main.js's plain "Today" card into the roll. It is on screen by the time the clock first runs. */
-function dressCard(ctx, id) {
-  const m = contentOf(id);
-  ctx.after(1, () => {
-    const card = document.querySelector('#cards .card');
-    const title = card?.querySelector('h2');
-    if (!title || title.textContent !== 'Today') return;
-    title.textContent = MOOD_CARD.title;
-    const body = card.querySelector('p');
-    if (body) body.textContent = `${m.name}. ${m.rule}`;
-    const ok = card.querySelector('.card-buttons button');
-    if (ok) ok.textContent = MOOD_CARD.button;
-    if (ctx.gentle) return;
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;justify-content:space-between;gap:2px;margin:2px 0 10px;';
-    const list = MOODS.map((x) => h('span', `flex:1;text-align:center;padding:3px 0;font:22px/1.3 ${EMOJI_FONT};opacity:.35;border-radius:5px;`, BY_ID[x.id].emoji, row));
-    card.insertBefore(row, body);
-    const end = MOODS.indexOf(m);
-    let i = 0, steps = MOODS.length * 2 + end;
-    const paint = () => { list.forEach((e, j) => { const on = j === i % list.length; e.style.opacity = on ? '1' : '.35'; e.style.background = on ? 'var(--ready)' : 'none'; }); };
-    if (body) body.style.visibility = 'hidden';
-    paint();
-    const stop = ctx.every(110, () => {
-      i += 1;
-      paint();
-      steps -= 1;
-      if (steps > 0) return;
-      stop();
-      if (body) body.style.visibility = '';
-      ctx.audio.play('assets/audio/sfx/reveal_chime.mp3', { bus: 'sfx', gain: 0.6 });
-      ctx.anim(list[end], [{ transform: 'scale(1.5)' }, { transform: 'none' }], { duration: 240, easing: 'ease-out' });
-    });
-  });
-}
-
-/** The chip under the counter. Press it to read the rule. */
+/** The badge under the counter (the top bar on the phone cockpit, never over the button): the mood's emoji only.
+ *  Press it to read its name and what line. */
 function chip(ctx, id) {
   const m = contentOf(id);
-  const b = ctx.el('button', `pointer-events:auto;margin-top:2px;padding:0 8px;min-height:24px;background:transparent;color:var(--ink-soft);border:1px solid var(--line);border-radius:12px;font:600 12px ${FONT};touch-action:manipulation;white-space:nowrap;`, `${BY_ID[id].emoji} ${m.name}`, 'meters');
+  const b = ctx.el('button', `pointer-events:auto;margin-top:2px;padding:0 6px;min-height:24px;min-width:28px;background:transparent;color:var(--ink-soft);border:1px solid var(--line);border-radius:12px;font:14px/1 ${EMOJI_FONT};touch-action:manipulation;white-space:nowrap;`, BY_ID[id].emoji, 'meters');
   b.type = 'button';
-  b.addEventListener('click', () => ctx.toast(m.rule));
+  b.setAttribute('aria-label', m.name);
+  b.title = m.name;
+  b.addEventListener('click', () => ctx.toast(`${m.name}. ${m.rule}`));
   return b;
 }
 
 const mood = (fn) => ({
   mount(ctx) {
-    const id = ctx.item.id;
-    if (ctx.state.clock < 500) dressCard(ctx, id);
-    const b = chip(ctx, id);
+    const b = chip(ctx, ctx.item.id);
     return fn?.(ctx, b) || {};
   },
 });

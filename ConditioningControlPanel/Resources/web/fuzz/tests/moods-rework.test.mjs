@@ -75,3 +75,50 @@ test('mood text: tile names and what lines are the approved ones', () => {
   for (const m of MOOD_TEXT) assert.equal(by[m.id].what, m.rule, m.id);
   for (const it of Object.values(by)) assert.doesNotMatch(it.name + it.what + it.line, /[–—]/);
 });
+
+test('Mood Ring: two different moods only with pay_3, never a mood without it', async () => {
+  const { rollMoods, rollMood, hasMoodRing, MOOD_STAR } = await import('../sim/moods.js');
+  assert.equal(MOOD_STAR, 'pay_3');
+  assert.deepEqual(rollMoods(false, () => 0), []);
+  assert.equal(rollMood(9, () => 0), null);
+  assert.equal(hasMoodRing({ own: { pay_2: 1 } }), false);
+  assert.equal(hasMoodRing({ own: { pay_3: 1 } }), true);
+  assert.equal(hasMoodRing(null), false);
+  for (const r of [0, 0.1, 0.33, 0.5, 0.7, 0.99, 0.999999]) {
+    for (const r2 of [0, 0.4, 0.999999]) {
+      let k = 0;
+      const two = rollMoods(true, () => (k++ === 0 ? r : r2));
+      assert.equal(two.length, 2);
+      assert.notEqual(two[0], two[1]);
+      for (const id of two) assert.ok(MOOD_IDS.includes(id), id);
+    }
+  }
+});
+
+test('Mood Ring card: two moods with emoji and name, then No mood; each press picks', async () => {
+  const { moodPickSpec } = await import('../ui/mood-pick.js');
+  const picked = [];
+  const spec = moodPickSpec({ ids: ['m_static', 'm_watch'], onPick: (id) => picked.push(id) });
+  assert.equal(spec.title, 'Today you feel like this');
+  assert.deepEqual(spec.buttons.map((b) => b.label), ['📺 Busy', '👀 Watched', 'No mood']);
+  for (const b of spec.buttons) b.onPress();
+  assert.deepEqual(picked, ['m_static', 'm_watch', null]);
+});
+
+test('Mood Ring star: pay_3 is the Mood Ring, its +10% moved into pay_2 so the lane pays the same', async () => {
+  const { STAR_BY_ID } = await import('../data/prestige.js');
+  const { payMult } = await import('../ui/unlocks/prestige/boosts.js');
+  assert.equal(STAR_BY_ID.pay_3.name, 'Mood Ring');
+  assert.equal(STAR_BY_ID.pay_3.plain, 'Each run you pick a mood from two, or none. Moods only help.');
+  assert.equal(STAR_BY_ID.pay_2.plain, 'All income +20%.');
+  /* The old lane: pay_2 +10%, pay_3 +10%. With both owned (every depth from 3), income is unchanged. */
+  const OLD = { pay_2: 0.1, pay_3: 0.1, pay_5: 0.15, pay_6: 0.15, pay_8: 0.2, pay_9: 0.2 };
+  for (let d = 3; d <= 10; d++) {
+    const own = {};
+    for (let n = 1; n <= d; n++) own[`pay_${n}`] = 1;
+    const p = { has: (id) => !!own[id], dust: 0 };   // the ctx.prestige view boosts.js reads (no dust, no saving: Compound and Interest 0)
+    const pct = Object.entries(OLD).reduce((a, [id, v]) => a + (own[id] ? v : 0), 0);
+    const old = 1.25 * (1 + pct) * (own.pay_10 ? 2 : 1);
+    assert.ok(Math.abs(payMult(p) - old) < 1e-9, `depth ${d}: ${payMult(p)} vs ${old}`);
+  }
+});

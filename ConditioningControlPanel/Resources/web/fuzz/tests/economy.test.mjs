@@ -237,10 +237,10 @@ test('moods change prices and pay without touching the base rows', () => {
   assert.ok(Math.abs(E.rates(E.createRun({ mood: 'm_static' })).walls - 0.35 * 1.25) < 1e-12);
 });
 
-test('every mood row in the design has its numbers; the first run has none', () => {
+test('every mood row in the design has its numbers; no mood is ever rolled onto a run (Mood Ring, owner 2026-12-01)', () => {
   const designed = ITEMS.filter((i) => i.lane === 'meta' && i.id !== 'm_mood').map((i) => i.id).sort();
   assert.deepEqual([...MOOD_IDS].sort(), designed);
   assert.equal(rollMood(0, () => 0), null);
-  assert.equal(rollMood(1, () => 0), MOOD_IDS[0]);
+  assert.equal(rollMood(5, () => 0), null);
   for (const id of MOOD_IDS) assert.ok(MOODS[id]);
 });

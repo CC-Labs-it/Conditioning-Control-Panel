@@ -12,7 +12,8 @@ import { CONFIG } from './data/config.js';
 import { createKit } from './audio/kit.js';
 import * as E from './sim/economy.js';
 import { CHAIN as EMI_UPGRADES } from './sim/takeover.js';  // featured after the pick only: go_tx is a fate seed and sits level with the others
-import { MOODS, rollMood } from './sim/moods.js';
+import { MOODS, hasMoodRing, rollMoods } from './sim/moods.js';
+import { moodPickSpec } from './ui/mood-pick.js';   // the Mood Ring's start card (owner 2026-12-01)
 import { createLife, forget, load, parse, serialize, store, JOURNEY_PREVIEW, PLAYER_PREVIEW, SAVE_KEY, sleepingSky, saveSleepDue } from './sim/save.js';
 import { mountSaveSleep, openSkyAsleep } from './ui/save-sleep.js';   // small: the save-sleep note and the asleep Sky card
 import { createUi } from './ui/app.js';
@@ -142,7 +143,9 @@ function start(init) {
   // A saved preference or a shared Scrolller link never opts this visit in.
   const pictureDoor = devDoor && (!combinedPreview || qs.get('pictures') === 'none')
     && qs.get('pictures') !== 'scrolller' ? qs.get('pictures') || (toyPreview ? 'online' : 'none') : null;
-  const mood = MOODS[moodArg] ? moodArg : rollMood(life.runs);
+  /* No mood is rolled onto a run any more (owner 2026-12-01): a Mood Ring owner picks one on the start card below. A saved
+     run that already carries a mood keeps it for that run. */
+  const mood = MOODS[moodArg] ? moodArg : null;
   const run = saved?.run || E.createRun({ pace: paceArg || 1, mood, seed: Math.floor(Math.random() * 2 ** 32), perk: life.perk, ed });
   /* The Panel (data/fate.js HERD_SETS): the sim reads the herd live from the life save, so an opt-out on this visit's
      terms counts at once. A getter, so it is never saved with the run. ?herd=12 sets a fresh (unsaved) life's herd. */
@@ -456,9 +459,18 @@ function start(init) {
     mountHomeTip({ doc: document, win: window, storage: fresh ? memoryStorage() : preferenceStorage });   // iPhone Safari, once
     engine.syncQuiet();
     ui.drawPhrase();
-    if (run.mood && run.clock < 500) {
-      const m = BY_ID[run.mood];
-      ui.cards.open({ title: 'Today', body: `${m.name}. ${m.what}`, buttons: [{ label: 'Fine' }] });
+    /* The Mood Ring (Renewal star pay_3): a fresh run offers two moods or none. Without the star there is no card and no
+       mood. Picked once at the start; a reload in the first half second asks again. */
+    if (!run.mood && run.clock < 500 && renewal && hasMoodRing(life.prestige)) {
+      ui.cards.open(moodPickSpec({ ids: rollMoods(true), doc: document, brand: brandText, onPick: (id) => {
+        if (!id || run.mood || run.ended) return;
+        run.mood = id;
+        E.recalc(run);
+        engine.mount(id);
+        engine.syncQuiet();
+        persist();
+        ui.draw(true);
+      } }));
     }
     ui.draw(true);
     ui.start();

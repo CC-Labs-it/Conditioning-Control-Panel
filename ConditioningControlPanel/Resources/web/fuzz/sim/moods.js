@@ -44,8 +44,22 @@ export function watchTip(perSecond, sinceS, mood = MOODS.m_watch) {
   return perSecond * Math.min(mood.tipSeconds, mood.tipShare * sinceS);
 }
 
-/** The first run stays a plain button: moods start with the second. */
-export function rollMood(runsDone, rng = Math.random) {
-  if (runsDone < 1) return null;
-  return MOOD_IDS[Math.floor(rng() * MOOD_IDS.length)];
+/* MOOD RING (owner 2026-12-01): moods are an optional Renewal star, Pay lane star 3 (data/prestige.js, id pay_3 kept
+ * for saves). Without it a run has no mood at all; with it the start card offers two different moods or none. */
+export const MOOD_STAR = 'pay_3';
+export const hasMoodRing = (prestige) => !!prestige?.own?.[MOOD_STAR];
+
+/** No mood is ever rolled onto a player any more: a mood is only picked on the start card (rollMoods). Always null. */
+export function rollMood() {
+  return null;
+}
+
+/** The two moods the start card offers: two different ids, only with the Mood Ring owned ([] without it). */
+export function rollMoods(hasRing, rng = Math.random) {
+  if (!hasRing) return [];
+  const n = MOOD_IDS.length;
+  const a = Math.min(n - 1, Math.floor(rng() * n));
+  let b = Math.min(n - 2, Math.floor(rng() * (n - 1)));
+  if (b >= a) b += 1;
+  return [MOOD_IDS[a], MOOD_IDS[b]];
 }
