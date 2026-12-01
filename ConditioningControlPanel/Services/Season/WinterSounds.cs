@@ -127,8 +127,14 @@ namespace ConditioningControlPanel.Services.Season
         private static double Semis(double range) => Math.Pow(2, (Rng.NextDouble() * 2 - 1) * range / 12);
         private static float Jitter(double db) => (float)Math.Pow(10, (Rng.NextDouble() * 2 - 1) * db / 20);
 
+        /// <summary>Snow knocked off by a click is SILENT (owner 2026-12-01: "its the sound of snow falling when i
+        /// click smth - its a t-t-t-t-t-tt- sound, remove it"). The snow still falls off; only the sound is gone.
+        /// Flip to bring the puffs and slumps back.</summary>
+        internal static bool SnowSounds = false;
+
         private static void OnSnowKnocked(double amount01, double xNorm)
         {
+            if (!SnowSounds) return;
             if (amount01 < SnowFloor || !IsClick()) return;   // hover knocks are silent everywhere (owner pick)
             var now = DateTime.UtcNow;
             bool gentle = Safety.GentleVisuals.On;
