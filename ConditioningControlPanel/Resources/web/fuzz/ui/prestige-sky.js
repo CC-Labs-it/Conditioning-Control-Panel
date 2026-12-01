@@ -23,7 +23,7 @@ import * as GOLD_FX from './unlocks/basics/gold-fx.js';
 import * as P_API from '../sim/prestige.js';
 import * as LOOKS_API from '../sim/prestige-looks.js';
 import { PHONE_SHELL } from './perf.js';
-import { SKY_HOME_PHONE, skyFloor } from './map-zoom.js';
+import { MAP_PINCH_ATTR, SKY_HOME_PHONE, fingers, pinchZoom, skyFloor, skyZoomRange } from './map-zoom.js';
 
 const { LANES, STAR_BY_ID, ENDING_STARS, FINE_RULES, WORD_BANK, MAX_DEPTH, STEPS, T_RUN, P_RUN } = PD;
 const CORE_DATA = PD.CORE;
@@ -194,6 +194,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     <div class="ps-over" hidden></div>
     <div class="ps-note" hidden><div class="paper">Tap a glowing star</div><svg viewBox="0 0 70 56"><path d="M4 8 C 30 0, 56 14, 62 46 M52 38 L62 48 L67 35"/></svg></div>
     <div class="ps-flash"></div>`;
+  root.setAttribute(MAP_PINCH_ATTR, '');   // two fingers on the sky zoom it (the phone cockpit leaves them to us)
   doc.body.appendChild(root);
   const q = (sel) => root.querySelector(sel);
   const K = (k) => root.querySelector(`[data-k="${k}"]`);
@@ -1021,14 +1022,20 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   }
 
   /* ---------- input ---------- */
-  const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = null, hoverLabel = false;
+  const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = null, pinched = false, hoverLabel = false;
+  const zRange = skyZoomRange(phone), zMin = () => fitZ * zRange.min, zMax = () => fitZ * zRange.max;
+  const xy = ([x, y]) => ({ x, y });
   function nodeAt(x, y) { let best = null, bd = 1e9; for (const n of NODES) { if (n.sx === undefined) continue; const d = Math.hypot(n.sx - x, n.sy - y); if (d < Math.max(n.sr, 16) + 6 && d < bd) { bd = d; best = n; } } return best; }
   const clampCam = () => { const lim = R_OUT * 1.1; cam.x = clamp(cam.x, -lim, lim); cam.y = clamp(cam.y, -lim, lim); };
-  function zoomAt(sx, sy, k) { const [wx, wy] = s2w(sx, sy); cam.z = clamp(cam.z * k, fitZ * 0.8, fitZ * 4.5); const [wx2, wy2] = s2w(sx, sy); cam.x += wx - wx2; cam.y += wy - wy2; clampCam(); }
+  function zoomAt(sx, sy, k) { const [wx, wy] = s2w(sx, sy); cam.z = clamp(cam.z * k, zMin(), zMax()); const [wx2, wy2] = s2w(sx, sy); cam.x += wx - wx2; cam.y += wy - wy2; clampCam(); }
   cv.addEventListener('pointerdown', (e) => {
     if (frozen()) return;
     cv.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); camFly = null;
-    if (ptrs.size === 1) { downAt = [e.clientX, e.clientY]; moved = 0; } else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z }; }
+    if (ptrs.size === 1) { downAt = [e.clientX, e.clientY]; moved = 0; pinched = false; }
+    else if (ptrs.size === 2) {
+      // a pinch zooms around the fingers and travels with them (ui/map-zoom.js); it never ends in a tap
+      const [a, b] = [...ptrs.values()], f = fingers(xy(a), xy(b)); pinch0 = { d: f.d, z: cam.z, w: s2w(f.m.x, f.m.y) }; pinched = true;
+    }
   });
   cv.addEventListener('pointermove', (e) => {
     if (frozen()) return;
@@ -1038,13 +1045,17 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cv.classList.toggle('hot', !!n || la >= 0 || sh); return;
     }
     const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    if (ptrs.size === 2 && pinch0) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch0.z * d) / pinch0.d / cam.z); return; }
+    if (ptrs.size === 2 && pinch0) {
+      const [a, b] = [...ptrs.values()], f = fingers(xy(a), xy(b));
+      cam.z = pinchZoom(pinch0.z, pinch0.d, f.d, zMin(), zMax());
+      const [wx, wy] = s2w(f.m.x, f.m.y); cam.x += pinch0.w[0] - wx; cam.y += pinch0.w[1] - wy; clampCam(); return;
+    }
     const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy);
     if (moved > 6) { cv.classList.add('drag'); const c = Math.cos(-ROT()), s = Math.sin(-ROT()); cam.x -= (dx * c - dy * s) / cam.z; cam.y -= (dx * s + dy * c) / cam.z; clampCam(); }
   });
   const up = (e) => {
     if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); cv.classList.remove('drag'); if (ptrs.size < 2) pinch0 = null;
-    if (frozen() || ptrs.size || moved > 6 || !downAt || e.type !== 'pointerup') return;
+    if (frozen() || ptrs.size || moved > 6 || pinched || !downAt || e.type !== 'pointerup') return;
     if (catchShooter(e.clientX, e.clientY)) return;
     const la = labelAt(e.clientX, e.clientY); if (la >= 0) { goLane(la); return; }
     const n = nodeAt(e.clientX, e.clientY);
@@ -1052,8 +1063,10 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', (e) => { e.preventDefault(); if (frozen()) return; camFly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
-  q('[data-act="zin"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z * 1.5, fitZ * 0.8, fitZ * 4.5), 0.35);
-  q('[data-act="zout"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z / 1.5, fitZ * 0.8, fitZ * 4.5), 0.35);
+  // Safari's own page zoom never starts on the sky: two fingers here are the sky's pinch
+  for (const type of ['gesturestart', 'gesturechange']) root.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+  q('[data-act="zin"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z * 1.5, zMin(), zMax()), 0.35);
+  q('[data-act="zout"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z / 1.5, zMin(), zMax()), 0.35);
   q('[data-act="zfit"]').onclick = () => flyTo(0, 0, fitZ, 0.6);
   nextBtn.onclick = () => { if (!frozen()) nextSheet(); };
   q('[data-act="looks"]').onclick = () => { if (!frozen()) looksSheet(); };

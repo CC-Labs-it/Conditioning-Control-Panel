@@ -25,6 +25,7 @@ import { foldMsFor } from './cockpit-rules.js';   // feedback round 1, item 8
 import { PLAYED_FOLD_MS } from './cockpit-rules.js';   // feedback round 2, item A
 import { quizSpotFor, quizBack, quizDrop } from './cockpit-rules.js';   // feedback round 1, item 10
 import { freeSpot } from './cockpit-rules.js';   // feedback round 1, item 11
+import { inMapPinch } from './map-zoom.js';   // 2026-12-01: a map that zooms itself (the Renewal Sky, the Guide) keeps two fingers
 import { autoGate } from './auto-gate.js';   // feedback round 2, item D: one auto open at a time, AUTO_GAP_MS apart
 import { glassGesture, canMoveFrom } from './dock.js';   // feedback round 1, item 10
 import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
@@ -1732,7 +1733,10 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
      so its own pinch (the tab overview) works; only its zoom-in is refused (gesturechange below). */
   const pinchMode = root.getAttribute('data-safari-pinch') || 'always';
   const pausedNow = () => { const p = doc.getElementById('pause'); return !!p && !p.hidden; };
-  let safariOwns = false;
+  let safariOwns = false, mapOwns = false;
+  /* 2026-12-01 (owner: "pinch to resize on phones, for this map and the power up maps"): two fingers that land on a map
+     wearing data-map-pinch (ui/map-zoom.js) are that map's zoom: neither our object pinch nor Safari's takes them. */
+  const onMap = (ev) => inMapPinch(ev.touches[0]?.target) && inMapPinch(ev.touches[1]?.target);
   function safariTakes(ev) {
     const [a, b] = [ev.touches[0], ev.touches[1]];
     const m0 = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
@@ -1746,16 +1750,18 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   doc.addEventListener('touchstart', (ev) => {
     if (ev.touches.length < 2) return;
     exitArrange();   // lane T: a second finger ends the strip's rearrange mode
+    if (!pinch && !safariOwns && (mapOwns || onMap(ev))) { mapOwns = true; return; }
     if (!pinch && !safariOwns) safariOwns = safariTakes(ev);
     if (safariOwns) return;
     ev.preventDefault(); if (!pinch) pinchStart(ev);
   }, opt);
   doc.addEventListener('touchmove', (ev) => {
-    if (safariOwns) return;
+    if (safariOwns || mapOwns) return;
     if (ev.touches.length >= 2 || pinch) ev.preventDefault();   // no page zoom, no scroll under a pinch
     if (pinch && !pinch.done) pinchMove(ev);
   }, opt);
   const touchUp = (ev) => {
+    if (mapOwns) { if (ev.touches.length < 2) mapOwns = false; return; }
     if (safariOwns) { if (ev.touches.length === 0) safariOwns = false; return; }
     if (!pinch) return;
     ev.preventDefault();
@@ -1766,6 +1772,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   doc.addEventListener('touchcancel', touchUp, opt);
   // Safari's own pinch: cancelled while ours runs (or with safari-pinch=off); otherwise only its zoom-in is refused
   for (const type of ['gesturestart', 'gesturechange', 'gestureend']) doc.addEventListener(type, (ev) => {
+    if (mapOwns || inMapPinch(ev.target)) { ev.preventDefault(); return; }   // the map zooms itself, Safari never
     if (pinchMode === 'off' || (pinch && !safariOwns)) { ev.preventDefault(); return; }
     if (type === 'gesturechange' && refuseSafariZoom(ev.scale)) ev.preventDefault();
   }, opt);
