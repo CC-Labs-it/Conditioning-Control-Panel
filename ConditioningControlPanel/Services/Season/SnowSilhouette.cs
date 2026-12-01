@@ -145,10 +145,55 @@ namespace ConditioningControlPanel.Services.Season
                     DebugColumn(sb.ToString());
                 }
 #endif
-                foreach (var v in g) if (!float.IsNaN(v)) return g;
+                foreach (var v in g) if (!float.IsNaN(v)) { MarkWords(fe, g); return g; }
                 return null;
             }
             catch { return null; }
         }
+
+        /// <summary>How much of its cap a column whose ground is a word keeps (owner 2026-12-01: "less amount of snow
+        /// on words for readability"): a light dusting, never a drift over the letters.</summary>
+        public const float OnWords = 0.18f;
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<float[], float[]> WordScale = new();
+
+        /// <summary>Per-column hold scale for a measured ground (1 = full, <see cref="OnWords"/> over text), or null.</summary>
+        public static float[]? HoldScale(float[] ground) => WordScale.TryGetValue(ground, out var s) ? s : null;
+
+        /// <summary>Columns whose ground lands inside a visible text run (a TextBlock under the element) hold only a
+        /// dusting, so a card without a solid top never buries its title.</summary>
+        private static void MarkWords(FrameworkElement fe, float[] g)
+        {
+            float[]? scale = null;
+            var stack = new System.Collections.Generic.Stack<(DependencyObject Node, int Depth)>();
+            stack.Push((fe, 0));
+            int seen = 0;
+            while (stack.Count > 0 && seen < 600)
+            {
+                var (node, depth) = stack.Pop();
+                seen++;
+                if (node is System.Windows.Controls.TextBlock tb && tb.IsVisible && tb.ActualWidth > 0 && tb.ActualHeight > 0)
+                {
+                    Rect r;
+                    try { r = tb.TransformToVisual(fe).TransformBounds(new Rect(0, 0, tb.ActualWidth, tb.ActualHeight)); }
+                    catch { continue; }
+                    int c0 = Math.Max(0, (int)Math.Floor(r.Left)), c1 = Math.Min(g.Length - 1, (int)Math.Ceiling(r.Right));
+                    for (int c = c0; c <= c1; c++)
+                    {
+                        float y = g[c];
+                        if (float.IsNaN(y) || y < r.Top - 3 || y > r.Bottom) continue;
+                        scale ??= Fill1(g.Length);
+                        scale[c] = OnWords;
+                    }
+                    continue;
+                }
+                if (depth >= 40) continue;
+                int n = VisualTreeHelper.GetChildrenCount(node);
+                for (int i = 0; i < n; i++) stack.Push((VisualTreeHelper.GetChild(node, i), depth + 1));
+            }
+            if (scale != null) WordScale.AddOrUpdate(g, scale);
+        }
+
+        private static float[] Fill1(int n) { var a = new float[n]; Array.Fill(a, 1f); return a; }
     }
 }

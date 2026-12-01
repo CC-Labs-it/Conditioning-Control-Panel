@@ -226,6 +226,17 @@ namespace ConditioningControlPanel.Services.Season
                             : !float.IsNaN(a) ? MathF.Abs(g - a) / 2 : !float.IsNaN(b) ? MathF.Abs(b - g) / 2 : 1;
                 sup[i] = Math.Clamp(1.15f - slope * 1.25f, 0, 1);
             }
+            // columns resting on a word hold only a dusting (SnowSilhouette.MarkWords), widened by one column each
+            // side so a letter's edge never catches a drift
+            var words = SnowSilhouette.HoldScale(groundDip);
+            if (words != null)
+                for (int i = 0; i < m && i < words.Length; i++)
+                {
+                    float w = words[i];
+                    if (i > 0) w = Math.Min(w, words[i - 1]);
+                    if (i < m - 1) w = Math.Min(w, words[i + 1]);
+                    sup[i] *= w;
+                }
             _gn = gn; _sup = sup;
             for (int c = 0; c < N; c++)
             {
