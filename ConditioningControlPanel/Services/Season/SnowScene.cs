@@ -52,7 +52,7 @@ namespace ConditioningControlPanel.Services.Season
             Fall = new SnowFall(r, now);
         }
 
-        public bool Busy => FallA > 0 || Fall.Count > 0 || _nChunks > 0 || _nPuffs > 0 || _nMotes > 0 || _nMelts > 0 || AnyWobble;
+        public bool Busy => FallA > 0 || _now < _plowUntil || Fall.Count > 0 || _nChunks > 0 || _nPuffs > 0 || _nMotes > 0 || _nMelts > 0 || AnyWobble;
         private bool AnyWobble { get { foreach (var l in Ledges) if (_now - l.WobbleAt < 1.2 || (l.Alpha > 0 && l.Alpha < 1)) return true; return false; } }
         public bool Airborne => _nChunks > 0 || _nPuffs > 0 || _nMotes > 0;
         public int Particles => Fall.Count + _nChunks + _nPuffs + _nMotes + _nMelts;
@@ -166,6 +166,7 @@ namespace ConditioningControlPanel.Services.Season
                          bool mouseInside, float mx, float my)
         {
             _now = now;
+            Fall.Wind.Pointer(mouseInside, mx, my, dt, now);
             // per-edge fades (0.25 s): an edge leaving, being covered or coming back never pops
             foreach (var l in Ledges)
             {
@@ -185,6 +186,7 @@ namespace ConditioningControlPanel.Services.Season
                 bool start = !_seeded; _seeded = true;
                 Fall.Step(now, dt, w, h, falling, start, mouseInside, mx, my, capsA > 0.5f ? Land : null);
             }
+            if (capsA > 0.5f) Plow(dt, calm, now);
 
             StepJuice(now, dt, w, h);
         }
@@ -196,7 +198,7 @@ namespace ConditioningControlPanel.Services.Season
             ref var f = ref Fall.Flakes[i];
             int c = l.CellAt(x);
             if (c < 0) return false;
-            l.Deposit(c, f.Size * 1.1f);
+            l.Deposit(c, f.Size * 2.2f);
             if (_nMelts < _melts.Length)
                 _melts[_nMelts++] = new Melt
                 {
@@ -261,7 +263,8 @@ namespace ConditioningControlPanel.Services.Season
                 float k = Math.Min(1, dt * 1.6f);
                 p.Vx += (wx * 0.8f - p.Vx) * k;
                 p.Vy += (wy * 0.6f + 5f - p.Vy) * k;
-                p.X += p.Vx * dt; p.Y += p.Vy * dt;
+                wind.Local(p.X, p.Y, out float lx, out float ly);
+                p.X += (p.Vx + lx * 0.5f) * dt; p.Y += (p.Vy + ly * 0.5f) * dt;
                 p.Size += p.Grow * dt; p.Grow *= MathF.Exp(-dt * 1.4f);
                 if (p.Age >= p.Life) _puffs[i] = _puffs[--_nPuffs];
             }
@@ -274,7 +277,9 @@ namespace ConditioningControlPanel.Services.Season
                 float k = Math.Min(1, dt * 2.2f);
                 m.Vx += (wx - m.Vx) * k;
                 m.Vy += (wy + 11f - m.Vy) * Math.Min(1, dt * 0.9f);
-                m.X += m.Vx * dt; m.Y += m.Vy * dt;
+                wind.Local(m.X, m.Y, out float lx, out float ly);
+                m.Vx += lx * dt * 1.5f;
+                m.X += (m.Vx + lx) * dt; m.Y += (m.Vy + ly) * dt;
                 if (m.Age >= m.Life || m.Y > h + 10) _motes[i] = _motes[--_nMotes];
             }
 
@@ -287,6 +292,82 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         private float R(float a, float b) => a + (float)_r.NextDouble() * (b - a);
+
+        private double _plowUntil;
+
+        /// <summary>The live cap the pointer is over or just above (its snow band, a little below the edge).</summary>
+        public SnowLedge? CapNear(float x, float y)
+        {
+            SnowLedge? best = null; float bd = float.MaxValue;
+            foreach (var l in Ledges)
+            {
+                if (!Live(l) || x < l.X0 - 2 || x > l.X1 + 2) continue;
+                float s = l.SurfaceY(Math.Clamp(x, l.X0, l.X1));
+                if (y < s - 16 || y > l.Y + 26) continue;
+                float d = MathF.Abs(y - l.Y);
+                if (d < bd) { bd = d; best = l; }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// The pointer over a cap ploughs a furrow that follows it: snow under it is pushed aside into small berms
+        /// and a little powder sprays up (owner 2026-12-01: "visibly disturbs the cap"). Resting still it only dents.
+        /// </summary>
+        private void Plow(float dt, bool calm, double now)
+        {
+            var wd = Fall.Wind;
+            if (!wd.PtrOn || dt <= 0) return;
+            var l = CapNear(wd.Px, wd.Py);
+            if (l == null) { _plowLedge = null; return; }
+            float sp = MathF.Sqrt(wd.Pvx * wd.Pvx + wd.Pvy * wd.Pvy);
+            // sweep the whole stretch the pointer crossed since the last frame, so a fast stroke leaves one smooth
+            // furrow (one dent per frame left a row of scallops)
+            float a = _plowLedge == l ? Math.Clamp(_plowPrevX, l.X0, l.X1) : wd.Px, b = wd.Px;
+            _plowLedge = l; _plowPrevX = wd.Px;
+            float lo = Math.Min(a, b), hi = Math.Max(a, b);
+            bool moving = hi - lo > 0.5f || sp > 40;
+            float pass = moving ? Math.Clamp(0.25f + sp / 900f, 0.25f, 0.7f) : 0.5f * dt;   // resting only dents
+            const float rad = 8f;
+            float cw = l.CellW;
+            int c0 = l.CellAt(Math.Max(l.X0, lo - rad * 2.2f)), c1 = l.CellAt(Math.Min(l.X1, hi + rad * 2.2f));
+            if (c0 < 0 || c1 < 0) return;
+            float removed = 0;
+            for (int c = c0; c <= c1; c++)
+            {
+                float x = l.X0 + c * cw;
+                float d = x < lo ? lo - x : x > hi ? x - hi : 0;
+                float take = l.H[c] * pass * MathF.Exp(-(d / rad) * (d / rad));
+                l.H[c] -= take; removed += take;
+            }
+            if (removed < 0.01f) return;
+            // the snow is pushed ahead of the pointer like a little plough, so a stroke carries a soft ridge along
+            int dir = b >= a ? 1 : -1;
+            if (moving)
+                for (int k = 0; k < 3; k++)
+                {
+                    int front = l.CellAt(Math.Clamp(b + dir * rad * (0.9f + k * 0.8f), l.X0, l.X1));
+                    if (front >= 0) l.Deposit(front, removed * (k == 0 ? 0.16f : 0.1f));
+                }
+            l.Version++; l.Urgent = true;
+            _plowUntil = now + 0.35;
+            if (calm) return;
+            // a little powder lifts off and drifts with the pointer
+            _sprayAcc += removed * 0.5f;
+            while (_sprayAcc >= 1f && _nMotes < _motes.Length)
+            {
+                _sprayAcc -= 1f;
+                float x = wd.Px + R(-rad, rad);
+                _motes[_nMotes++] = new Mote
+                {
+                    X = x, Y = l.SurfaceY(Math.Clamp(x, l.X0, l.X1)) - 1, Vx = wd.Pvx * 0.25f + R(-35, 35), Vy = R(-95, -30),
+                    Size = R(1f, 2.2f), A0 = R(0.5f, 0.9f), Age = 0, Life = R(1.2f, 2.6f),
+                };
+            }
+            if (removed > 1.2f && _r.NextDouble() < dt * 6) AddPuff(wd.Px, l.Y - 4, R(8, 14), 0.22f);
+        }
+        private float _sprayAcc, _plowPrevX;
+        private SnowLedge? _plowLedge;
 
         private void AddPuff(float x, float y, float size, float a0)
         {
@@ -492,29 +573,63 @@ namespace ConditioningControlPanel.Services.Season
                 return h[i] * (0.55f + 0.45f * MathF.Sin(t * MathF.PI / 2));
             }
             float h0 = Hd(0), hn = Hd(n - 1);
-            float ovL = Math.Min(10f, 2 + h[Math.Min(2, n - 1)] * 0.42f), ovR = Math.Min(10f, 2 + h[Math.Max(0, n - 3)] * 0.42f);
+            const float bare = 0.5f;
+            // a thin stretch eases down to the lip instead of stepping (a hard threshold drew a dotted rim)
+            float Yc(int i) { float k = Math.Clamp((h[i] - 0.15f) / 0.75f, 0, 1); return 1.6f + (-Hd(i) - 2.2f) * k; }
+            float y0 = Yc(0), yn = Yc(n - 1);
+            // overhangs only where the end carries snow; a cornice is blown out far over its corner
+            float ovL = h[0] < bare ? 0 : Math.Min(8f, 1.5f + h[Math.Min(2, n - 1)] * 0.35f);
+            float ovR = h[n - 1] < bare ? 0 : Math.Min(8f, 1.5f + h[Math.Max(0, n - 3)] * 0.35f);
+            if (l.Family == SnowLedge.Cornice)
+            {
+                if (l.Side < 0 && ovL > 0) ovL = Math.Min(18f, 4f + h[Math.Min(2, n - 1)] * 0.7f);
+                if (l.Side > 0 && ovR > 0) ovR = Math.Min(18f, 4f + h[Math.Max(0, n - 3)] * 0.7f);
+            }
 
-            // outline: overhang curl at the left, the surface through cell midpoints, curl at the right, the lip back
+            // outline: overhang curl at the left, the surface through cell midpoints (bare gaps drop to the lip),
+            // curl at the right, then the lip back with its drips. The rim is drawn only along the snowy runs.
             _path.Rewind(); _top.Rewind();
-            // the overhang drapes over the corner and curls down past the edge's top
-            _path.MoveTo(-ovL * 0.45f, 2.5f + ovL * 0.55f);
-            _path.QuadTo(-ovL * 1.15f, -h0 * 0.35f, 0, -h0 - 0.6f);
-            _top.MoveTo(-ovL * 0.8f, -h0 * 0.3f); _top.QuadTo(-ovL * 0.5f, -h0 - 0.4f, 0, -h0 - 0.6f);
+            bool run = false;
+            if (ovL > 0)
+            {
+                _path.MoveTo(-ovL * 0.45f, 2.5f + ovL * 0.55f);
+                _path.QuadTo(-ovL * 1.15f, -h0 * 0.35f, 0, y0);
+                _top.MoveTo(-ovL * 0.8f, -h0 * 0.3f); _top.QuadTo(-ovL * 0.5f, -h0 - 0.4f, 0, y0);
+                run = true;
+            }
+            else
+            {
+                _path.MoveTo(0, 1.6f); _path.LineTo(0, y0);
+                if (h[0] >= bare) { _top.MoveTo(0, y0); run = true; }
+            }
             for (int i = 1; i < n; i++)
             {
                 float xa = (i - 1) * cw, xb = i * cw;
-                float ya = -Hd(i - 1) - 0.6f, yb = -Hd(i) - 0.6f;
+                float ya = Yc(i - 1), yb = Yc(i);
                 float mx = (xa + xb) / 2, my = (ya + yb) / 2;
-                _path.QuadTo(xa, ya, mx, my); _top.QuadTo(xa, ya, mx, my);
+                _path.QuadTo(xa, ya, mx, my);
+                if (h[i - 1] >= bare && h[i] >= bare)
+                {
+                    if (!run) { _top.MoveTo(xa, ya); run = true; }
+                    _top.QuadTo(xa, ya, mx, my);
+                }
+                else run = false;
             }
-            _path.LineTo(W, -hn - 0.6f); _top.LineTo(W, -hn - 0.6f);
-            _path.QuadTo(W + ovR * 1.15f, -hn * 0.35f, W + ovR * 0.45f, 2.5f + ovR * 0.55f);
-            _top.QuadTo(W + ovR * 0.5f, -hn - 0.4f, W + ovR * 0.8f, -hn * 0.3f);
-            // the lip, right to left, with the drips hanging under it
+            _path.LineTo(W, yn);
+            if (run) _top.LineTo(W, yn);
+            if (ovR > 0)
+            {
+                _path.QuadTo(W + ovR * 1.15f, -hn * 0.35f, W + ovR * 0.45f, 2.5f + ovR * 0.55f);
+                if (run) _top.QuadTo(W + ovR * 0.5f, -hn - 0.4f, W + ovR * 0.8f, -hn * 0.3f);
+            }
+            else _path.LineTo(W, 1.6f);
+            // the lip, right to left, with the drips hanging under snowy stretches only
             if (mean > 1.2f)
                 foreach (var d in l.Drips)
                 {
                     float dx = d.Frac * W;
+                    int dc = l.N > 1 ? Math.Clamp((int)MathF.Round(dx / cw), 0, n - 1) : 0;
+                    if (h[dc] < 1f) continue;
                     _path.LineTo(dx + d.W, 1.6f);
                     _path.QuadTo(dx, 1.6f + d.L * 2, dx - d.W, 1.6f);
                 }
@@ -522,15 +637,13 @@ namespace ConditioningControlPanel.Services.Season
             _path.Close();
 
             float depth = Math.Min(1f, mean / 4f);
-            // contact shadow on the element top and a soft underside shadow
+            // a soft underside shadow that follows the snow (bare gaps cast none)
             _fill.Shader = null;
             _fill.MaskFilter = null;
-            _fill.Color = new SKColor(10, 4, 26, A(0.42f * depth));
-            cv.DrawRect(-1, 0.6f, W + 2, 2.6f, _fill);
             using (var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 1.6f))
             {
                 _fill.MaskFilter = blur;
-                _fill.Color = new SKColor(12, 6, 30, A(0.32f * depth));
+                _fill.Color = new SKColor(12, 6, 30, A(0.4f * depth + 0.1f));
                 cv.Save(); cv.Translate(0.6f, 2.2f); cv.DrawPath(_path, _fill); cv.Restore();
                 _fill.MaskFilter = null;
             }

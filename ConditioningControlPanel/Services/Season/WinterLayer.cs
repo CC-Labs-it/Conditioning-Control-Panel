@@ -314,8 +314,10 @@ namespace ConditioningControlPanel.Services.Season
             _mx = (float)p.X; _my = (float)p.Y; _mouseInside = true;
             bool wiped = _aFrost > 0.5f && WipeFrost(_mx, _my);
             var l = _scene.LedgeAt(_mx, _my);
-            if (l != null && l != _hover) Knock(l, 0.4f);
+            if (l != null && l != _hover) Knock(l, 0.25f);
             _hover = l;
+            // over a cap the scene ploughs a furrow under the pointer: run at frame rate while it does
+            if (_scene.CapNear(_mx, _my) != null) { _dirty = true; if (!_fast.IsEnabled) { _idle.Stop(); _fast.Start(); } }
             // a still layer (stood down) repaints on the next frame for the wipe, then drops back to idle
             if (wiped) { _dirty = true; if (!_fast.IsEnabled) { _idle.Stop(); _fast.Start(); } }
         }

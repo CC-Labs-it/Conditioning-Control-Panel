@@ -132,6 +132,80 @@ namespace ConditioningControlPanel.Services.Season
             }
         }
 
+        // ---- the pointer's wake (owner 2026-12-01: "visibly being displaced on hover") ----
+        public bool PtrOn;
+        public float Px, Py, Pvx, Pvy;
+        private struct Eddy { public float X, Y, S, Age, Life; }
+        private readonly Eddy[] _eddies = new Eddy[32];
+        private int _nEddies;
+        private double _nextEddy;
+        private float _eddySide = 1;
+        public const float WakeR = 105f;
+
+        /// <summary>Follow the pointer once a frame: its smoothed velocity, and the short-lived eddies it sheds
+        /// behind it while it moves (alternating sides, like a stick drawn through water).</summary>
+        public void Pointer(bool inside, float x, float y, float dt, double now)
+        {
+            if (!inside) { PtrOn = false; Pvx = Pvy = 0; }
+            else
+            {
+                if (PtrOn && dt > 0)
+                {
+                    float vx = Math.Clamp((x - Px) / dt, -1600, 1600), vy = Math.Clamp((y - Py) / dt, -1600, 1600);
+                    float k = Math.Min(1, dt * 14);
+                    Pvx += (vx - Pvx) * k; Pvy += (vy - Pvy) * k;
+                }
+                PtrOn = true; Px = x; Py = y;
+            }
+            for (int i = _nEddies - 1; i >= 0; i--)
+            {
+                _eddies[i].Age += dt;
+                if (_eddies[i].Age >= _eddies[i].Life) _eddies[i] = _eddies[--_nEddies];
+            }
+            float sp = MathF.Sqrt(Pvx * Pvx + Pvy * Pvy);
+            if (PtrOn && sp > 70 && now >= _nextEddy && _nEddies < _eddies.Length)
+            {
+                _nextEddy = now + 0.055;
+                float ux = Pvx / sp, uy = Pvy / sp, nx = -uy, ny = ux;
+                _eddySide = -_eddySide;
+                float str = Math.Min(1f, sp / 650f) * 150f;
+                _eddies[_nEddies++] = new Eddy
+                {
+                    X = x - ux * 34 + nx * 24 * _eddySide, Y = y - uy * 34 + ny * 24 * _eddySide,
+                    S = str * _eddySide, Life = 0.6f + (float)_r.NextDouble() * 0.5f,
+                };
+            }
+        }
+
+        public bool Stirring => PtrOn || _nEddies > 0;
+
+        /// <summary>The pointer's own push: flakes part around it radially, are dragged along its path, and swirl
+        /// in the eddies left behind. Added straight to a particle's motion (DIP/s), not through the slow air.</summary>
+        public void Local(float x, float y, out float vx, out float vy)
+        {
+            vx = vy = 0;
+            if (PtrOn)
+            {
+                float dx = x - Px, dy = y - Py, r2 = dx * dx + dy * dy;
+                if (r2 < WakeR * WakeR && r2 > 0.25f)
+                {
+                    float r = MathF.Sqrt(r2), k = 1 - r / WakeR; k *= k;
+                    vx += dx / r * 190f * k + Pvx * 0.6f * k;
+                    vy += dy / r * 190f * k + Pvy * 0.6f * k;
+                }
+            }
+            const float rc = 42f;
+            for (int i = 0; i < _nEddies; i++)
+            {
+                ref var e = ref _eddies[i];
+                float dx = x - e.X, dy = y - e.Y, r2 = dx * dx + dy * dy;
+                if (r2 > 9 * rc * rc || r2 < 0.25f) continue;
+                float r = MathF.Sqrt(r2), q = r / rc, life = 1 - e.Age / e.Life;
+                float vt = e.S * life * life * 2.33f * q * MathF.Exp(-q * q);
+                vx += -dy / r * vt; vy += dx / r * vt;
+            }
+        }
+
         private static float Smooth(float t) => t * t * (3 - 2 * t);
 
         // ---- 3D value noise (hash lattice, quintic fade) ----
@@ -181,9 +255,9 @@ namespace ConditioningControlPanel.Services.Season
         private double _nextSpark;
 
         /// <summary>Per DIP megapixel at density 1: far dust, plane flakes, close flakes.</summary>
-        public const float Dust = 700, Plane = 660, Close = 14;
+        public const float Dust = 430, Plane = 400, Close = 5;
         /// <summary>The "Heavy snow" density (Settings): measured under 8 ms a frame at 1440p on the offscreen test.</summary>
-        public const float Heavy = 1.8f;
+        public const float Heavy = 2f;
 
         public SnowFall(Random r, double now)
         {
@@ -218,14 +292,15 @@ namespace ConditioningControlPanel.Services.Season
             switch (band)
             {
                 case 0:
-                    f.Z = R(0f, 0.3f); f.Size = R(1.3f, 2.6f); f.Vy = R(13f, 26f); f.A = R(0.3f, 0.6f);
+                    f.Z = R(0f, 0.3f); f.Size = R(1f, 2f); f.Vy = R(13f, 26f); f.A = R(0.3f, 0.6f);
                     f.Amp = R(2f, 6f); f.Fq = R(0.6f, 1.6f); f.Sprite = (byte)SnowSprites.Flake;
                     break;
                 case 1:
                 {
                     // mostly clearly visible soft flakes, about one in seven a big clump
-                    bool clump = _r.NextDouble() < 0.15;
-                    f.Z = R(0.38f, 0.75f); f.Size = clump ? R(7f, 11f) : 3f + (float)Math.Pow(_r.NextDouble(), 1.3) * 3.6f; f.Vy = 30f + f.Size * 4f + R(-6f, 10f); f.A = R(0.75f, 1f);
+                    // fine powder: most flakes 1.6 to 3 DIP, a few larger, a rare clump
+                    double u = _r.NextDouble();
+                    f.Z = R(0.38f, 0.75f); f.Size = u < 0.82 ? R(1.6f, 3f) : u < 0.98 ? R(3f, 4.6f) : R(6f, 8.5f); f.Vy = 30f + f.Size * 4f + R(-6f, 10f); f.A = R(0.75f, 1f);
                     f.Amp = R(7f, 22f); f.Fq = R(1.1f, 3.2f); f.Spin = R(-1.2f, 1.2f); f.Rot = R(0, 6.28f);
                     f.Land = f.Z < 0.47f;   // about a quarter: the rest pass in front of the edges, so the snow below a row of cards stays dense
                     f.Sprite = f.Size < 4.6f ? (byte)SnowSprites.Flake
@@ -234,7 +309,7 @@ namespace ConditioningControlPanel.Services.Season
                     break;
                 }
                 default:
-                    f.Z = R(0.85f, 1f); f.Size = R(20f, 50f); f.Vy = R(95f, 165f); f.A = R(0.2f, 0.36f);
+                    f.Z = R(0.85f, 1f); f.Size = R(16f, 38f); f.Vy = R(95f, 165f); f.A = R(0.1f, 0.2f);
                     f.Amp = R(10f, 26f); f.Fq = R(0.6f, 1.4f); f.Sprite = (byte)SnowSprites.Bokeh;
                     break;
             }
@@ -277,7 +352,7 @@ namespace ConditioningControlPanel.Services.Season
                 }
             }
 
-            const float push = 90f;
+            bool stirring = Wind.Stirring;
             for (int i = Count - 1; i >= 0; i--)
             {
                 ref var f = ref Flakes[i];
@@ -286,21 +361,20 @@ namespace ConditioningControlPanel.Services.Season
                 Wind.At(f.X, f.Y, now, out float wx, out float wy);
                 float resp = 1.4f + 3.5f / (1f + f.Size * 0.4f);   // light flakes answer the air fast
                 f.Vx += (wx * d - f.Vx) * Math.Min(1f, dt * resp);
-                if (mouseInside && f.Band < 2)
+                float lx = 0, ly = 0;
+                if (stirring)
                 {
-                    float dx = f.X - mx, dy = f.Y - my, dd = dx * dx + dy * dy;
-                    if (dd < push * push && dd > 1)
-                    {
-                        float dist = MathF.Sqrt(dd), p = (push - dist) / push * 260f * dt;
-                        f.Vx += dx / dist * p;
-                        f.Y += dy / dist * p * 0.02f;
-                    }
+                    // the pointer's wake: straight into the motion, a share kept as momentum so flakes swirl on after
+                    Wind.Local(f.X, f.Y, out lx, out ly);
+                    float bw = f.Band == 2 ? 0.3f : f.Band == 0 ? 0.6f : 1f;
+                    lx *= bw; ly *= bw;
+                    f.Vx += lx * dt * 1.5f;
                 }
                 float sway = MathF.Sin(f.Ph) * f.Amp * d;
                 float glide = 1f + 0.24f * MathF.Cos(2 * f.Ph);
                 float py = f.Y;
-                f.X += (f.Vx + sway) * dt;
-                f.Y += (f.Vy * glide + wy * d) * dt;
+                f.X += (f.Vx + sway + lx) * dt;
+                f.Y += (f.Vy * glide + wy * d + ly) * dt;
                 f.Rot += (f.Spin + 0.9f * MathF.Cos(f.Ph)) * dt;
                 if (f.Spark > 0) f.Spark -= dt;
 
