@@ -48,7 +48,45 @@ export function stationOrder(theme) {
   return at < 0 ? [theme, ...RING] : [...RING.slice(at), ...RING.slice(0, at)];
 }
 
-const pick = (ctx, list) => list[Math.floor(ctx.rng() * list.length) % list.length];
+/** A slot's stable name in the save: show and file, so a show that grows keeps every saved place (T&C 1.0, 2026-12-01). */
+export const slotKey = slot => `${slot.theme}/${slot.e.file}`;
+
+/** Before 1.0 every show had three episodes and the save held only an index into the station's flat list. */
+export const OLD_PER_SHOW = 3;
+
+/** Where a station resumes in `playlist` (its flat list, `order` its shows): the saved show and file when the save has
+ * them; a save from before 1.0 (an index, no key) maps through the old three-a-show layout to the same show and
+ * episode it played then; anything else keeps the plain index. */
+export function resumeIndex(playlist, order, { key, ep } = {}) {
+  const index = Number.isInteger(ep) && ep >= 0 ? ep : 0;
+  if (typeof key === 'string' && key) {
+    const k = playlist.findIndex(s => slotKey(s) === key);
+    return k >= 0 ? k : index;
+  }
+  if (key != null || !index || !order.length) return index;
+  const t = order[Math.floor(index / OLD_PER_SHOW) % order.length], n = index % OLD_PER_SHOW;
+  const first = playlist.findIndex(s => s.theme === t);
+  return first >= 0 && playlist[first + n]?.theme === t ? first + n : index;
+}
+
+/** Who speaks at second t of `file` in a show's waves.json: the speaker of the turn holding t, -1 in a gap or with no
+ * turns. Turns run in start order but can sit inside a longer one (a quick reaction under the speaker), which a plain
+ * binary search can step past; then the nearest turn that holds t answers (the latest to start). */
+export function speakerAt(w, file, t) {
+  const turns = w?.files?.[file]?.turns;
+  if (!turns) return -1;
+  let lo = 0, hi = turns.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1, s = turns[m];
+    if (t < s[0]) hi = m - 1; else if (t >= s[1]) lo = m + 1; else return s[2];
+  }
+  for (let j = Math.min(hi, turns.length - 1); j >= 0; j--) {
+    if (t >= turns[j][0] && t < turns[j][1]) return turns[j][2];
+  }
+  return -1;
+}
+
+const pick =(ctx, list) => list[Math.floor(ctx.rng() * list.length) % list.length];
 
 export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${theme}/` }) {
   const ui = drawPlayer(ctx, { show, hue: hueOf(theme) });
@@ -60,6 +98,11 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
   let wanted = ctx.store.get('paused') !== true;
   let lastAd = ctx.state.clock, lastReact = ctx.state.clock, lastTap = lastReact, saveAt = 0;
   const showOf = () => playlist[cur]?.theme ?? theme;
+  /** The save keeps the index and, beside it, the slot's stable key (resumeIndex prefers the key). */
+  const remember = k => {
+    ctx.store.set('ep', k);
+    if (playlist[k]) ctx.store.set('epKey', slotKey(playlist[k]));
+  };
 
   function update() {
     ui.onAir(!!(ep || clip));
@@ -82,7 +125,7 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     if (!playlist.length) { update(); return; }
     const k = ((index % playlist.length) + playlist.length) % playlist.length, slot = playlist[k];
     cur = k;
-    ctx.store.set('ep', k);
+    remember(k);
     ui.now(shows.get(slot.theme)?.show || SHOWS[slot.theme] || show, slot.e.title || '', hueOf(slot.theme));
     wavesFor(slot.theme);
     const stream = ctx.audio.stream(dirOf(slot.theme) + slot.e.file, { bus: 'podcast', autoplay: wanted });
@@ -103,7 +146,7 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
       ep = null;
       stream.stop();
       pendingNext = (k + 1) % playlist.length;
-      ctx.store.set('ep', pendingNext);
+      remember(pendingNext);
       ctx.store.set('at', 0);
       if (!clip) closeEpisode();
     });
@@ -186,7 +229,8 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     playlist = order.flatMap(t => (shows.get(t)?.episodes || []).map(e => ({ theme: t, e })));
     const own = shows.get(theme);
     if (own?.show) ui.now(own.show, '', hueOf(theme));
-    const start = () => loadEpisode(ctx.store.get('ep') || 0, ctx.store.get('at') || 0);
+    const saved = { key: ctx.store.get('epKey'), ep: ctx.store.get('ep') };
+    const start = () => loadEpisode(resumeIndex(playlist, order, saved), ctx.store.get('at') || 0);
     if (ctx.store.get('heard') || !playClip(['opener'], start, theme)) start();
     ctx.store.set('heard', 1);
   });
@@ -397,16 +441,7 @@ function drawPlayer(ctx, { show, hue }) {
     const i = Math.floor(t * w.fps);
     return i < 0 || i >= env.length ? 0 : ENV_CODES[env.charCodeAt(i)] / 63;
   }
-  function speaker(w, file, t) {
-    const turns = w?.files?.[file]?.turns;
-    if (!turns) return -1;
-    let lo = 0, hi = turns.length - 1;
-    while (lo <= hi) {
-      const m = (lo + hi) >> 1, s = turns[m];
-      if (t < s[0]) hi = m - 1; else if (t >= s[1]) lo = m + 1; else return s[2];
-    }
-    return -1;
-  }
+  const speaker = speakerAt;
 
   function tick(now, src, want, waves) {
     if (!g || host.dock?.visible === false) return;
