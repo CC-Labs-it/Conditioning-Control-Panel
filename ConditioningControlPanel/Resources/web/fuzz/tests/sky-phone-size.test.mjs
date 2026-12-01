@@ -111,3 +111,39 @@ test('the fog\'s Depth tag never sits under the HUD chips', () => {
   assert.match(src, /function fogTagAt\(ox, oy, R, tw\) \{\s+const Y = topH \+ 16/);
   assert.match(src, /const tag = viewDepth < MAX_DEPTH && R > 40 \? fogTagAt\(ox, oy, R, tw\) : null;/);
 });
+
+// ---- level of detail (owner 2026-12-01, after the spread, from his iPhone: "still too cluttered, depending on the zoom") ----
+const MZ = await import('../ui/map-zoom.js');
+const SRC = readFileSync(new URL('../ui/prestige-sky.js', import.meta.url), 'utf8');
+
+test('the phone sky opens at a middle zoom, between the fit and the full-size floors, on the next star', () => {
+  assert.ok(MZ.SKY_OPEN_PHONE > 1 && MZ.SKY_OPEN_PHONE <= MZ.SKY_HOME_PHONE);
+  assert.match(SRC, /z: fitZ \* SKY_OPEN_PHONE \}/);
+});
+
+test('the level of detail comes in step by step as the phone zooms in', () => {
+  const L = MZ.SKY_LOD;
+  assert.ok(L.FAR > 1 && L.ICONS >= L.FAR && L.OPEN_ICONS >= L.ICONS && L.NEAR >= L.OPEN_ICONS && L.NAMES >= L.ICONS);
+  assert.ok(L.FOG > L.NEAR && L.FOG < MZ.SKY_MAX_PHONE, 'stars behind the fog show their icons only close in');
+  assert.ok(L.NAMES > MZ.SKY_OPEN_PHONE, 'no names at the opening zoom: only icons and spirals');
+});
+
+test('a phone star asks lodOf: far out only the stars that matter keep a spiral, the rest are dots', () => {
+  const lod = SRC.slice(SRC.indexOf('function lodOf('), SRC.indexOf('/* The HUD shows the next run'));
+  assert.match(lod, /if \(!phone\) return LOD_FULL;/, 'a desktop always draws the whole star');
+  assert.match(lod, /if \(owned\(n\) \|\| isNext\(n\)\) return \{ spiral: true,/, 'owned and next stars keep their spiral at every zoom');
+  assert.match(lod, /return \{ tiny: true,/);
+  const body = SRC.slice(SRC.indexOf('function drawStar('), SRC.indexOf('function drawCore('));
+  assert.match(body, /lod = lodOf\(n, zr\)/);
+  assert.match(body, /if \(lod\.tiny\) \{/);
+  assert.match(body, /if \(lod\.spiral\) \{/);
+  assert.match(body, /const icon = n\.icon && lod\.icon \? n\.icon : null;/);
+});
+
+test('a phone sky draws no ghost icons, no bubbles and no lane tags over its stars; names keep off tags and the HUD', () => {
+  assert.match(SRC, /if \(!phone\) for \(const f of FLOATERS\)/);
+  assert.match(SRC, /if \(ok\(bi\) && !phone\) for \(const b of BUBBLES\)/);
+  assert.match(SRC, /if \(phone\) \{ LABELS\[a\] = null; return; \}/);
+  assert.match(SRC, /if \(LABELS\.some\(/);
+  assert.match(SRC, /if \(y < topH \|\| y \+ h > H - botH\) continue;/);
+});
