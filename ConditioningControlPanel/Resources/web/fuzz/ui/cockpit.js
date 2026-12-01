@@ -17,7 +17,7 @@ import { untilt, viewSize } from './perf.js';
 import { LIMIT, TAG, OPEN_BOX, layoutFor, tagHome, fitWhole, admit, kindOf, counts, timedView, skillView, createOpenQueue,
   popupPlace, toRef, fromRef, clampBox, homeOf, TAG_ORDER, EMI_PHONE_LAYOUT_KEY, badgeText, tweensOn, flipFrom,
   PINCH, isExpanded, pinchable, rubber, ROW_STEPS, rowStep, rowLeftOf, pinchTransform, pinchDecision, pinchVelocity, pinchTarget, bigBox, onScreenShift, emiBubbleAt, bannerTurn, BANNER_FADE_MS, TICKER_ROW_H, TICKER_ROW_GAP, freeSizes, pinchRelease, dragTransform, pinchOwner, refuseSafariZoom, SAFARI_PINCH_MODES, canEnlarge, freeCap, freeOnLoad, floaterTier, sameMirror, setVar, setImportant, BTN_SCALE, mainButtonK, denseGlassCss } from './cockpit-rules.js';
-import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop } from './cockpit-rules.js';   // lane S
+import { DRIFT_MS, DECK_TILT, deckParts, deckTagHome, deckTilt, openBand, bigCardPlace, driftTarget, driftMay, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from './cockpit-rules.js';   // lane S
 
 /** The cockpit's motion (fix round three, 2026-11-29), in ms: ask for faster or slower here. Every tween is one-shot, on
  *  transform and opacity only, never delays a tap, and is an instant change under reduced motion and gentle mode. */
@@ -574,7 +574,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const shrinks = !isExpanded(st) && isExpanded(prev);
     if (!grows && !shrinks) return;
     const after = rectOf(r);
-    tween(r, [{ transform: flipFrom(before, after) }, { transform: 'none' }], { duration: grows ? TWEEN.open : TWEEN.close, easing: OVERSHOOT });
+    // lane S (call 3): an opening toy or skill toy grows from its tag lifted above the main button, never across it
+    const from = grows && (st === 'open' || st === 'grown') ? tweenFrom(before, awayBottom(st)) : before;
+    tween(r, [{ transform: flipFrom(from, after) }, { transform: 'none' }], { duration: grows ? TWEEN.open : TWEEN.close, easing: OVERSHOOT });
     if (st === 'open') tween(s.body, [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: TWEEN.open, easing: 'linear' });
   }
 

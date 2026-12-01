@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { layoutFor, tagHome, TAG, DRIFT_MS, DRIFT_REST_MS, DRIFT_GAP, DECK_TILT, DECK_TAGS, deckRect, deckParts, deckTagHome, deckTilt, openBand,
-  bigCardPlace, driftTarget, driftAt, driftMay, shopOrder, awayScale, awayNext, emiHome, buttonTop } from '../ui/cockpit-rules.js';
+  bigCardPlace, driftTarget, driftAt, driftMay, shopOrder, awayScale, awayNext, emiHome, buttonTop, tweenFrom } from '../ui/cockpit-rules.js';
 import { SHOP_TABS, shopTabFor, shopButtonState, SHOP_SHEET_CSS } from '../ui/phone-shell.js';
 import { tileWord, SHOP_GRID_CSS, SHOP_GRID_SOURCES } from '../ui/phone-shop.js';
 import { LANE_S_CSS } from '../ui/cockpit.js';
@@ -184,4 +184,18 @@ test('a heated main button that grows past its zone pushes the bands up with it;
   assert.match(ck, /const awayBottom = \(st\) => \(st === 'open' \|\| st === 'grown' \? mainY\(\) - 6/);
   // a saved or dragged spot never lays an opened toy on the button (audit: the wheel opened there and snapped up later)
   assert.match(ck, /const floor = st === 'open' \|\| st === 'grown' \? awayBottom\(st\) - m : lay\.rects\.strip\.y;/);
+});
+
+test('a toy opens from its tag lifted above the main button, so no frame of the open sweeps across it', () => {
+  for (const [W, H] of SIZES) {
+    const lay = layoutFor({ W, H }), floor = lay.rects.main.y - 6;
+    for (let i = 0; i < 5; i++) {
+      const c = tagHome(i, lay), tag = { x: c.x, y: c.y, w: c.w, h: c.h };
+      const from = tweenFrom(tag, floor);
+      assert.ok(from.y + from.h <= floor, `${W}x${H} tag ${i}: the tween starts above the button`);
+      assert.equal(from.x, tag.x, 'same column as its tag');
+      if (tag.y + tag.h <= floor) assert.equal(from, tag, 'a tag already above the button is where it starts');
+    }
+  }
+  assert.match(src('../ui/cockpit.js'), /const from = grows && \(st === 'open' \|\| st === 'grown'\) \? tweenFrom\(before, awayBottom\(st\)\) : before;/);
 });

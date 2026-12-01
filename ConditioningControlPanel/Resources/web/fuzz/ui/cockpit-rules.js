@@ -768,6 +768,13 @@ export function awayScale(f, away = 0) {
   const w = f.w * a, h = f.h * a;
   return { x: Math.round(f.x + (f.w - w) / 2), y: Math.round(f.y + (f.h - h) / 2), w: Math.round(w), h: Math.round(h), k: f.k * a };
 }
+/** Where a toy's open tween starts (lane S, call 3): its tag's rect, lifted so its bottom stays at floorY (the main
+ *  button's top less a gap). The tween runs from there to the opened box, which also ends above the button, so no frame
+ *  of it crosses the button the way a tag beside the button used to sweep the growing glass over it. Pure. */
+export function tweenFrom(before, floorY) {
+  if (!before || !Number.isFinite(floorY) || before.y + before.h <= floorY) return before;
+  return { ...before, y: Math.round(floorY - before.h) };
+}
 /** The next `away` for an opened toy whose drawn height is `drawnH` in a band `room` tall: unchanged (null) when it fits,
  *  else smaller in proportion, never under `min`. Pure. */
 export function awayNext(away, drawnH, room, min = 0.5) {
