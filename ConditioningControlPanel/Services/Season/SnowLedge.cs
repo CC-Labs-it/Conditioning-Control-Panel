@@ -85,29 +85,16 @@ namespace ConditioningControlPanel.Services.Season
             {
                 N = n;
                 H = new float[n];
-                // start well covered: a body of snow with a few rounded mounds, and now and then a drift to one end
-                float fill = r.NextDouble() < 0.15 ? Rnd(r, 0.45f, 0.6f) : Rnd(r, 0.72f, 1f);
-                int bumpCount = 2 + r.Next(3);
-                var bc = new float[bumpCount]; var bw = new float[bumpCount]; var ba = new float[bumpCount];
-                for (int b = 0; b < bumpCount; b++)
-                {
-                    bc[b] = (float)(r.NextDouble() * n);
-                    bw[b] = Math.Max(5f, n * Rnd(r, 0.1f, 0.26f));
-                    ba[b] = Rnd(r, 0.3f, 0.7f);
-                }
-                int drift = r.NextDouble() < 0.45 ? (r.NextDouble() < 0.5 ? -1 : 1) : 0;
+                // no two caps alike (owner 2026-12-01, "the piles all look samey"): each edge draws a profile
+                // family from its own seed, small chips and buttons mostly get a dusting
+                Family = PickFamily(r, w);
                 var v = new float[n];
+                float fill = Profile(r, v, n);
+                // thickness also drifts across the window (one side of a window catches more than the other)
+                float side = 0.75f + 0.25f * MathF.Sin(X0 * 0.0029f + 1.7f);
                 float top = 0;
-                for (int i = 0; i < n; i++)
-                {
-                    float x = n > 1 ? i / (n - 1f) : 0.5f;
-                    float s = 0.5f;
-                    for (int b = 0; b < bumpCount; b++) { float q = (i - bc[b]) / bw[b]; s += ba[b] * MathF.Exp(-(q * q)); }
-                    if (drift != 0) { float e = drift > 0 ? x : 1 - x; s += 0.45f * e * e; }
-                    s += 0.03f * MathF.Sin(i * 0.9f + _seed);
-                    v[i] = s; top = Math.Max(top, s);
-                }
-                for (int i = 0; i < n; i++) H[i] = v[i] / top * fill * MaxH;
+                for (int i = 0; i < n; i++) top = Math.Max(top, v[i]);
+                for (int i = 0; i < n; i++) H[i] = top <= 0 ? 0 : Math.Max(0, v[i]) / top * fill * side * MaxH;
             }
             else if (n != N)
             {
@@ -124,10 +111,17 @@ namespace ConditioningControlPanel.Services.Season
             // decor from the ledge's own seed: the same drips every time this edge is shaped
             var dr = new Random(_seed * 31 + 7);
             var drips = new List<Drip>();
-            int k = Math.Max(1, (int)(w / 40f));
+            // icicles on a few edges only; the rest carry at most a couple of small sags under the lip
+            bool icicles = w > 60 && dr.NextDouble() < 0.3;
+            int k = icicles ? Math.Max(2, (int)(w / 26f)) : dr.Next(3);
             for (int j = 0; j < k; j++)
-                if (dr.NextDouble() < 0.75 && w > 24)
-                    drips.Add(new Drip { Frac = (float)((6 + dr.NextDouble() * (w - 12)) / w), L = Rnd(dr, 1.2f, 5.5f), W = Rnd(dr, 1.5f, 3.6f) });
+                if (w > 24 && (icicles || dr.NextDouble() < 0.6))
+                    drips.Add(new Drip
+                    {
+                        Frac = (float)((6 + dr.NextDouble() * (w - 12)) / w),
+                        L = icicles ? Rnd(dr, 2.5f, 8.5f) : Rnd(dr, 0.8f, 2.6f),
+                        W = icicles ? Rnd(dr, 1.2f, 2.4f) : Rnd(dr, 1.8f, 3.6f),
+                    });
             drips.Sort((a, b) => b.Frac.CompareTo(a.Frac));
             Drips = drips.ToArray();
             int g = Math.Max(1, (int)(w / 64f));
@@ -135,6 +129,63 @@ namespace ConditioningControlPanel.Services.Season
             for (int j = 0; j < g; j++) Glints[j] = new Glint { Frac = (float)dr.NextDouble(), Ph = (float)(dr.NextDouble() * 6.28), Sp = Rnd(dr, 0.5f, 1.4f) };
             Version++;
             Urgent = true;
+        }
+
+        public const byte Mound = 0, TwoHumps = 1, Bank = 2, Dusting = 3, Patchy = 4, Cornice = 5;
+        /// <summary>The profile family this edge was given (stable per seed).</summary>
+        public byte Family;
+        /// <summary>Cornice and bank: the side the snow is blown to (-1 left, +1 right).</summary>
+        public int Side;
+
+        private static byte PickFamily(Random r, float w)
+        {
+            double u = r.NextDouble();
+            if (w < 170) return u < 0.62 ? Dusting : u < 0.78 ? Patchy : u < 0.9 ? Mound : Bank;
+            return u < 0.17 ? Mound : u < 0.34 ? TwoHumps : u < 0.5 ? Bank : u < 0.67 ? Dusting : u < 0.84 ? Patchy : Cornice;
+        }
+
+        private static float G(float x, float c, float w) { float q = (x - c) / w; return MathF.Exp(-q * q); }
+
+        /// <summary>Fill <paramref name="v"/> with the family's shape (0..1 x along the edge); returns the share of
+        /// the height ceiling the tallest point reaches.</summary>
+        private float Profile(Random r, float[] v, int n)
+        {
+            Side = r.NextDouble() < 0.5 ? -1 : 1;
+            float f1 = Rnd(r, 7f, 13f), f2 = Rnd(r, 17f, 29f), p1 = Rnd(r, 0, 6.28f), p2 = Rnd(r, 0, 6.28f);
+            float rip = Rnd(r, 0.02f, 0.07f);
+            float c1 = Rnd(r, 0.25f, 0.75f), c2 = Rnd(r, 0.15f, 0.4f), c3 = Rnd(r, 0.6f, 0.88f);
+            float w1 = Rnd(r, 0.18f, 0.34f), w2 = Rnd(r, 0.08f, 0.16f), w3 = Rnd(r, 0.08f, 0.16f), a3 = Rnd(r, 0.5f, 1f);
+            // patchy: a few bare gaps with soft edges
+            int gaps = 2 + r.Next(3);
+            var gc = new float[gaps]; var gw = new float[gaps];
+            for (int g = 0; g < gaps; g++) { gc[g] = Rnd(r, 0.08f, 0.92f); gw[g] = Rnd(r, 0.04f, 0.1f); }
+            for (int i = 0; i < n; i++)
+            {
+                float x = n > 1 ? i / (n - 1f) : 0.5f;
+                float e = Side > 0 ? x : 1 - x;
+                float ripple = rip * (MathF.Sin(x * f1 + p1) + 0.6f * MathF.Sin(x * f2 + p2));
+                float y = Family switch
+                {
+                    Mound => 0.12f + G(x, c1, w1) + ripple,
+                    TwoHumps => 0.12f + G(x, c2, w2 + 0.04f) + a3 * G(x, c3, w3 + 0.04f) + ripple,
+                    Bank => 0.08f + MathF.Pow(e, 2.2f) + ripple,
+                    Dusting => 0.75f + ripple * 2.2f,
+                    Patchy => 0.55f + 0.45f * G(x, c1, w1) + ripple * 2,
+                    _ => 0.06f + MathF.Pow(e, 3f) * (e > 0.94f ? 1f - (e - 0.94f) * 4f : 1f) + ripple,   // Cornice
+                };
+                if (Family == Patchy)
+                    for (int g = 0; g < gaps; g++) { float q = MathF.Abs(x - gc[g]) / gw[g]; if (q < 1) y *= Math.Clamp(q * 1.6f - 0.6f, 0, 1); }
+                v[i] = y;
+            }
+            return Family switch
+            {
+                Dusting => Rnd(r, 0.12f, 0.24f),
+                Patchy => Rnd(r, 0.2f, 0.4f),
+                Mound => Rnd(r, 0.4f, 0.75f),
+                TwoHumps => Rnd(r, 0.35f, 0.65f),
+                Bank => Rnd(r, 0.45f, 0.8f),
+                _ => Rnd(r, 0.55f, 0.85f),
+            };
         }
 
         private static int CellsFor(float width) => Math.Max(3, (int)Math.Ceiling(width / Cell) + 1);

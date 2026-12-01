@@ -47,11 +47,12 @@ public class SnowSceneFrameTests
         public readonly List<SKImage> Strip = new();
         public int Particles;
         public int Ledges;
+        public Rect Hovered = new(890, 140, 375, 250);
     }
 
     /// <param name="oldRule">re-create the first cut's rule: an edge counts as gone once its last sighting is older
     /// than 1.0 s, whatever the walk cadence.</param>
-    private static Run Simulate(int frames, float density, bool oldRule, int knockAt = -1, int stripFrom = -1, int stripEvery = 2, int stripCount = 0)
+    private static Run Simulate(int frames, float density, bool oldRule, int knockAt = -1, int stripFrom = -1, int stripEvery = 2, int stripCount = 0, int hoverFrom = -1)
     {
         var run = new Run();
         var rng = new Random(42);
@@ -85,7 +86,16 @@ public class SnowSceneFrameTests
             if (f == knockAt) scene.Knock(ledgeOf[edges[9]], 1f, false, now);
 
             sw.Restart();
-            scene.Step(now, Dt, Wd, Hd, falling: true, calm: false, capsA: 1, mouseInside: false, 0, 0);
+            // a pointer drawn along the top of the third card, left to right at 540 DIP/s, just above the edge
+            // (over the deepest cap of the first row of cards, so the furrow shows)
+            if (f == hoverFrom)
+            {
+                var best = edges.Skip(7).Take(6).OrderByDescending(e => ledgeOf[e].Mean()).First();
+                run.Hovered = best.B;
+            }
+            bool hover = hoverFrom >= 0 && f >= hoverFrom;
+            float mx = hover ? (float)run.Hovered.Left - 30 + (f - hoverFrom) * 18f : 0, my = hover ? (float)run.Hovered.Top - 4 : 0;
+            scene.Step(now, Dt, Wd, Hd, falling: true, calm: false, capsA: 1, mouseInside: hover, mx, my);
             // what FxSurface.Redraw + WinterLayer.Paint do for the snow: clear, scale to device pixels, three passes
             cv.Clear(SKColors.Transparent);
             cv.Save();
@@ -167,11 +177,11 @@ public class SnowSceneFrameTests
         var lines = new List<string>();
         foreach (var (name, dens) in new[] { ("default", 1f), ("heavy", SnowFall.Heavy) })
         {
-            // 8 s so a gust front has crossed; knock at 6.5 s; strip of 6 frames from the knock, every 3rd frame
-            var run = Simulate(240, dens, oldRule: false, knockAt: 195, stripFrom: 195, stripEvery: 3, stripCount: name == "default" ? 6 : 1);
+            // 8 s so a gust front has crossed; at 6.5 s a pointer sweeps along a card's top: strip of 6 frames, every 3rd
+            var run = Simulate(240, dens, oldRule: false, stripFrom: 198, stripEvery: 3, stripCount: name == "default" ? 6 : 1, hoverFrom: 195);
             var ms = run.FrameMs.Skip(30).OrderBy(x => x).ToList();
             lines.Add($"{name}: density {dens}, particles at end {run.Particles}, edges {run.Ledges}, frame ms median {ms[ms.Count / 2]:F2}, p95 {ms[(int)(ms.Count * 0.95)]:F2}, max {ms[^1]:F2} (1440p, surface {Res} res, step + clear + paint)");
-            if (name == "default") WriteStrip(Path.Combine(dir, "snow-strip.png"), run.Strip);
+            if (name == "default") WriteStrip(Path.Combine(dir, "snow-strip.png"), run.Strip, run.Hovered);
             WriteFull(Path.Combine(dir, $"snow-{name}-frame.png"), run.Strip[0]);
             foreach (var s in run.Strip) s.Dispose();
         }
@@ -196,9 +206,9 @@ public class SnowSceneFrameTests
     }
 
     /// <summary>The same crop (the knocked card's corner) from consecutive frames, side by side.</summary>
-    private static void WriteStrip(string path, List<SKImage> frames)
+    private static void WriteStrip(string path, List<SKImage> frames, Rect card)
     {
-        var crop = SKRectI.Create((int)(840 * Res), (int)(60 * Res), (int)(460 * Res), (int)(560 * Res));
+        var crop = SKRectI.Create((int)((card.Left - 50) * Res), (int)((card.Top - 80) * Res), (int)(460 * Res), (int)(300 * Res));
         int cw = crop.Width, ch = crop.Height, gap = 6;
         using var surf = SKSurface.Create(new SKImageInfo(frames.Count * (cw + gap), ch, SKColorType.Bgra8888, SKAlphaType.Premul));
         var c = surf.Canvas;
