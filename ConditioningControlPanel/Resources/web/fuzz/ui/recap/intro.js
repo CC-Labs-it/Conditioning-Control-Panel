@@ -226,8 +226,10 @@ export function createIntro({ doc, root, scroller, fx, sfx, stars, poster, onSet
     const secs = qa('[data-rr]').filter(shown);
     const col = q('.rr-col');
     const oneColumn = !col || win.getComputedStyle(col).display === 'contents';
-    if (!oneColumn) return secs.sort((a, b) => (a.dataset.rr === 'poster') - (b.dataset.rr === 'poster'));
-    return secs.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    /* Renew (the Next run panel) is the last thing the card shows (owner 2026-12-01): after it the card is gone. */
+    const last = (a, b) => (a.dataset.rr === 'next') - (b.dataset.rr === 'next');
+    if (!oneColumn) return secs.sort((a, b) => (a.dataset.rr === 'poster') - (b.dataset.rr === 'poster')).sort(last);
+    return secs.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).sort(last);
   }
   const inView = (el) => {
     const r = el.getBoundingClientRect(), v = scroller.getBoundingClientRect();

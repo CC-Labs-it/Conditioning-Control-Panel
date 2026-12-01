@@ -27,6 +27,7 @@ import { beatCue, playCardCue } from '../adcard/stage.js';
 import { crayonStarSvg, starVariant, LOOPY, RUSHED } from '../unlocks/basics/gold-fx.js';
 import { RECAP_COPY as R } from '../unlocks/extras/copy.js';
 import { createIntro, SOUNDS, SCALE, arrowPath } from './intro.js';
+import { RECAP_SURE, createSure } from './sure.js';   // Renew and New run ask first (owner 2026-12-01)
 import { BOOK_EVENT, newInRun, stickerArt } from '../sticker-book.js';
 
 const CLIP = 'assets/clipart/';
@@ -222,6 +223,19 @@ export function openRunRecap({ cards, doc, id, run, life, hooks, audio, name = '
   deck.hidden = true;
   const drawer = h('div', 'rr-drawer', null, nextRow);
   drawer.hidden = true;
+  /* The leave confirm (ui/recap/sure.js): Renew and New run ask here first, in place of the row, with no new card. */
+  const sureBox = h('div', 'rr-sure', null, next);
+  sureBox.hidden = true;
+  sureBox.setAttribute('role', 'alertdialog');
+  h('p', 'rr-sureq', RECAP_SURE.ask, sureBox);
+  const sureRow = h('div', 'rr-surerow', null, sureBox);
+  const sureYes = button('rr-sureyes', sureRow); sureYes.textContent = RECAP_SURE.yes;
+  const sureNo = button('rr-sureno', sureRow); sureNo.textContent = RECAP_SURE.no;
+  const sure = createSure();
+  const askSure = (action) => { sure.press(action); nextRow.hidden = true; sureBox.hidden = false; sureYes.focus?.({ preventScroll: true }); };
+  const closeSure = () => { sureBox.hidden = true; nextRow.hidden = false; };
+  sureYes.addEventListener('click', () => { closeSure(); sure.yes(); });
+  sureNo.addEventListener('click', () => { sure.no(); closeSure(); });
 
   // 5 poster or hero, stickers, credit
   h('div', 'rr-pshadow', null, posterCol).setAttribute('aria-hidden', 'true');
@@ -520,8 +534,7 @@ export function openRunRecap({ cards, doc, id, run, life, hooks, audio, name = '
     toastEl?.remove();
     if (wasQuiet !== undefined && audio) { audio.setQuiet(wasQuiet); audio.solo(null); }
   }
-  renew.addEventListener('click', () => {
-    if (!hooks.renew) return;
+  const doRenew = () => {
     sfx('gold', .34);
     const star = renew.querySelector('.rr-star');
     if (!calm() && star) {
@@ -529,12 +542,14 @@ export function openRunRecap({ cards, doc, id, run, life, hooks, audio, name = '
       intro?.burst(intro.local(star.getBoundingClientRect()), 14, 140);
     }
     win.setTimeout(() => { leave(); hooks.renew(); }, calm() ? 0 : 420);
-  });
-  newRun.addEventListener('click', () => {
+  };
+  renew.addEventListener('click', () => { if (hooks.renew) askSure(doRenew); });
+  const doNewRun = () => {
     sfx('thud', .2, 1.4);
     if (!calm()) newRun.querySelector('.rr-ic')?.animate([{ transform: 'none' }, { transform: 'translateY(3px) scale(1.12,.78)', offset: .3 }, { transform: 'translateY(-2px) scale(.96,1.05)', offset: .65 }, { transform: 'none' }], { duration: 320 });
     win.setTimeout(() => { leave(); hooks.newRun(); }, calm() ? 0 : 260);
-  });
+  };
+  newRun.addEventListener('click', () => askSure(doNewRun));
   keepPlay.addEventListener('click', () => { sfx('w12', .2); leave(); hooks.keepPlaying?.(); });
   peel.addEventListener('click', () => {
     const on = road.classList.toggle('flipped');
