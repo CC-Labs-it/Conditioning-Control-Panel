@@ -371,8 +371,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         /// <summary>ponytail: local twin of Services/Chaos/ChaosTips.Attach (title + wrapped body,
         /// pink title), hoist when that service moves to Core. The chrome it set per-tooltip is
-        /// the ToolTip selector in this window's Styles instead; ToolTipService's show delay and
-        /// duration have no Avalonia twin worth a converter here.</summary>
+        /// the ToolTip selector in this window's Styles instead; 250 ms show delay and 30 s
+        /// auto-dismiss match WPF ChaosTips.cs:57-58.</summary>
         private static void AttachTip(Control target, string title, string desc)
         {
             var sp = new StackPanel { MaxWidth = 260 };
@@ -392,6 +392,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 Foreground = new SolidColorBrush(Color.FromArgb(0xDD, 0xE0, 0xE0, 0xF0)),
             });
             ToolTip.SetTip(target, sp);
+            ToolTip.SetShowDelay(target, 250);
+            ToolTipLifetime.SetDuration(target, 30000);
         }
 
         /// <summary>WPF ChaosHudWindow.xaml.cs:196-201 and ChaosArt.cs:60-70,142-147.
