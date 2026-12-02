@@ -45,10 +45,10 @@
     <Setter Property="Cursor" Value="Arrow"/>
   </Style>
   <!-- Inputs.xaml:501: a checked row replaces its icon with a pink check. -->
-  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_IconPresenter, MenuFlyoutPresenter MenuItem:checked /template/ ContentControl#PART_IconPresenter">
+  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_IconPresenter, MenuFlyoutPresenter MenuItem:checked /template/ ContentControl#PART_IconPresenter, MenuItem MenuItem:checked /template/ ContentControl#PART_IconPresenter">
     <Setter Property="IsVisible" Value="False"/>
   </Style>
-  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter, MenuFlyoutPresenter MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter">
+  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter, MenuFlyoutPresenter MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter, MenuItem MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter">
     <Setter Property="Width" Value="10"/>
     <Setter Property="Height" Value="10"/>
     <Setter Property="Margin" Value="0,0,8,0"/>
@@ -57,5 +57,38 @@
         <fx:IconGlyph Kind="Checkmark" Size="10" Foreground="{DynamicResource PinkBrush}"/>
       </Template>
     </Setter>
+  </Style>
+  <!-- Inputs.xaml:615-673: SubmenuHeader rows. Stroked chevron, pink while open, and the
+       house shell flying out right at (4,-6). Inputs.xaml:521: muted gesture text. -->
+  <Style Selector="ContextMenu MenuItem:open /template/ Border#PART_LayoutRoot, MenuFlyoutPresenter MenuItem:open /template/ Border#PART_LayoutRoot, MenuItem MenuItem:open /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+  </Style>
+  <Style Selector="ContextMenu MenuItem /template/ Path#PART_ChevronPath, MenuFlyoutPresenter MenuItem /template/ Path#PART_ChevronPath, MenuItem MenuItem /template/ Path#PART_ChevronPath">
+    <Setter Property="Data" Value="M 0 0 L 4 4 L 0 8"/>
+    <Setter Property="Fill" Value="Transparent"/>
+    <Setter Property="Stroke" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="StrokeThickness" Value="1.5"/>
+    <Setter Property="StrokeLineCap" Value="Round"/>
+    <Setter Property="StrokeJoin" Value="Round"/>
+    <Setter Property="Stretch" Value="None"/>
+    <Setter Property="Width" Value="NaN"/>
+    <Setter Property="Height" Value="NaN"/>
+    <Setter Property="Margin" Value="18,0,0,0"/>
+  </Style>
+  <Style Selector="ContextMenu MenuItem /template/ Popup#PART_Popup, MenuFlyoutPresenter MenuItem /template/ Popup#PART_Popup, MenuItem MenuItem /template/ Popup#PART_Popup">
+    <Setter Property="Placement" Value="RightEdgeAlignedTop"/>
+    <Setter Property="HorizontalOffset" Value="4"/>
+    <Setter Property="VerticalOffset" Value="-6"/>
+  </Style>
+  <Style Selector="ContextMenu MenuItem /template/ Popup#PART_Popup > Border, MenuFlyoutPresenter MenuItem /template/ Popup#PART_Popup > Border, MenuItem MenuItem /template/ Popup#PART_Popup > Border">
+    <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink20Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="4"/>
+  </Style>
+  <Style Selector="ContextMenu MenuItem /template/ TextBlock#PART_InputGestureText, MenuFlyoutPresenter MenuItem /template/ TextBlock#PART_InputGestureText, MenuItem MenuItem /template/ TextBlock#PART_InputGestureText">
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+    <Setter Property="Margin" Value="18,0,0,0"/>
   </Style>
 </Styles>
