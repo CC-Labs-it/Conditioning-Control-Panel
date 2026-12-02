@@ -365,12 +365,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
         }
 
-        /// <summary>Pills with a real route on this head, including the existing Just Drop window.
+        /// <summary>Pills with a real route on this head, including the existing Just Drop window
+        /// and Play's Games pill ("play" opens the launcher's Games door, WPF NavSections.cs:96).
         /// Unknown page keys remain hidden.</summary>
         private static bool CanOpenNavTab(NavTab tab) => tab.Kind == NavTabKind.Launcher
             ? tab.Key is "mods" or "catalogue" or "phrases" or "medialog"
             : tab.Kind == NavTabKind.Window
-                ? tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable
+                ? tab.Key == "play" || (tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable)
                 : TabPanels.ContainsKey(tab.Key);
 
         /// <summary>WPF OnSectionPillChosen (:246): launchers through their old handlers, pages and

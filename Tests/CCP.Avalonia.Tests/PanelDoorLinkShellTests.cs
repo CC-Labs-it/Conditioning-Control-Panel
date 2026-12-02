@@ -109,7 +109,7 @@ public sealed class PanelDoorLinkShellTests
     });
 
     [Fact]
-    public Task LabLandsOnPlayEyesAndThePlayStripHasNoGamesPill() => Shell(shell =>
+    public Task LabLandsOnPlayEyesAndThePlayStripEndsWithTheGamesWindowPill() => Shell(shell =>
     {
         PanelDoorLink.OpenLauncherDoor = _ => throw new Xunit.Sdk.XunitException("lab must not open the launcher");
         shell.ShowTab("lab");
@@ -117,7 +117,8 @@ public sealed class PanelDoorLinkShellTests
 
         Assert.Equal("playeyes", shell.CurrentTab);
         var strip = shell.PageStrip!;
-        Assert.Equal(new[] { "playeyes", "playsessions", "deeper" }, strip.PillKeys);
+        // ccp-bugs #1633: the Games pill is back, last, as a window pill (WPF NavSections.cs:96).
+        Assert.Equal(new[] { "playeyes", "playsessions", "deeper", "play" }, strip.PillKeys);
         Assert.Equal("playeyes", strip.ActivePillKey);
     });
 
