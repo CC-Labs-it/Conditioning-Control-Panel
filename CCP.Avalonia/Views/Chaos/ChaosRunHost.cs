@@ -1169,6 +1169,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _slowMoRemainingSec -= ChaosRunEngine.TICK_SEC;
                 if (_slowMoRemainingSec <= 0) EndSlowMo();
             }
+            // WPF ChaosModeService.cs:983-984: refill a cleared field on the run tick.
+            if (_freezeRemainingSec <= 0 && BubbleOverlay.Field.Bubbles.Count == 0) SpawnTick();
             TickPendulum();
             _hud?.SetCursorOnLive(BubbleOverlay.CursorOnLive);
             // WPF ChaosModeService.cs:984-989: gather only while the run clock advances.
