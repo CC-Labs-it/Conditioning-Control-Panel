@@ -103,37 +103,4 @@ public sealed class LeashGateFxTests
             (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode, settings.GentleVisuals) = old;
         }
     });
-
-    [Fact]
-    public void StampCuePlaysOnFreshPresentationOnly() => AvaloniaTestDispatcher.Run(() =>
-    {
-        if (Application.Current == null) AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
-            .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-        var old = (CoreAudio.PlayOneShotProvider, CoreModArt.AudioOverridePathProvider, CoreAudio.IsOutputSuppressedProvider, LeashSound.Rules, CoreSettings.Current.MasterVolume);
-        var file = System.IO.Path.GetTempFileName();
-        var played = new System.Collections.Generic.List<string>();
-        var gate = new LeashGateCard();
-        try
-        {
-            CoreSettings.Current.MasterVolume = 50;
-            CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => played.Add(tag);
-            CoreModArt.AudioOverridePathProvider = _ => file;
-            CoreAudio.IsOutputSuppressedProvider = () => false;
-            LeashSound.Rules = new LeashSfxRules();
-            var now = DateTimeOffset.UtcNow;
-            var p = new Punishment("p", PunishKind.Lines, 3, null, new LeashPerson("h", "Vex", null), now, now.AddHours(1));
-            gate.Present(p, 0);
-            LeashSound.Rules = new LeashSfxRules();
-            gate.Present(p, 0);
-            Assert.Equal(new[] { "leash-stamp" }, played);
-            gate.Dismiss(); gate.Present(p, 0);
-            Assert.Equal(new[] { "leash-stamp", "leash-stamp" }, played);
-        }
-        finally
-        {
-            gate.Dismiss(); System.IO.File.Delete(file);
-            (CoreAudio.PlayOneShotProvider, CoreModArt.AudioOverridePathProvider, CoreAudio.IsOutputSuppressedProvider, LeashSound.Rules, CoreSettings.Current.MasterVolume) = old;
-        }
-    });
-
 }

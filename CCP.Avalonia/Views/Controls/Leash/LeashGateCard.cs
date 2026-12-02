@@ -13,9 +13,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
-using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Billboard;
-using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Leash;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
@@ -45,7 +43,6 @@ public sealed class LeashGateCard : Grid
     private long _entranceAt, _stampAt, _pipAt;
     private bool _entrance, _stamping, _popping;
     private double _amount;
-
 
     public event Action<Punishment>? StartRequested;
     public event Action<Punishment>? PardonRequested;
@@ -110,7 +107,6 @@ public sealed class LeashGateCard : Grid
             }
             if (fresh)
             {
-                LeashSound.Stamp(DateTime.UtcNow);
                 if (_amount > 0 && !RenderProof.Rendering && _stamp != null)
                 {
                     _stamping = true;
@@ -146,7 +142,7 @@ public sealed class LeashGateCard : Grid
             pip.RenderTransform = _pipScale;
             _popping = true;
             _pipAt = BeatLoop.Time.GetTimestamp();
-            if (!GentleVisuals.On) { UpdateLayout(); Spark(pip); }
+            UpdateLayout(); Spark(pip);
             StartFx();
         }
     }
