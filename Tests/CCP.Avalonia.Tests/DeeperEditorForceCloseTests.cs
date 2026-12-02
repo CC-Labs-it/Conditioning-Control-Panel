@@ -215,7 +215,7 @@ public sealed class DeeperEditorForceCloseTests
 
         // The lifetime's shutdown path: Avalonia closes each window with this reason, no ForceClose.
         typeof(Window).GetMethod("CloseCore", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(editor, new object[] { reason, true });
+            .Invoke(editor, new object[] { reason, true, false });
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(closed);
