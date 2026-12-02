@@ -88,26 +88,19 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>WPF ProfileSyncService.ParseHeartbeatProgression: the heartbeat's <c>progression</c> block, or null
-        /// when the body is empty, not JSON, has no block, or its numbers are invalid.</summary>
+        /// when the body is empty, not JSON, has no block, or its numbers are not numbers or out of range. Pure.</summary>
         public static (int Level, double TotalXp, string? Season)? ParseHeartbeatProgression(string? body)
         {
             if (string.IsNullOrWhiteSpace(body)) return null;
             JObject root;
             try { root = JObject.Parse(body); } catch { return null; }
-            if (root["progression"] is not JObject prog)
-            {
-                if (root["progression"] != null) Log.Debug("Heartbeat progression read skipped: invalid block");
-                return null;
-            }
+            if (root["progression"] is not JObject prog) return null;
+            // WPF ProfileSyncService.cs:846-849: a level past int range throws; skip it with a Debug log.
             try
             {
                 var level = prog["level"]?.Type == JTokenType.Integer ? prog["level"]!.Value<int>() : 0;
                 var xp = prog["xp"];
-                if (level <= 0 || xp is null || (xp.Type != JTokenType.Integer && xp.Type != JTokenType.Float))
-                {
-                    Log.Debug("Heartbeat progression read skipped: invalid level or xp");
-                    return null;
-                }
+                if (level <= 0 || xp is null || (xp.Type != JTokenType.Integer && xp.Type != JTokenType.Float)) return null;
                 var season = prog["current_season"]?.Type == JTokenType.String ? prog["current_season"]!.Value<string>() : null;
                 return (level, xp.Value<double>(), season);
             }
