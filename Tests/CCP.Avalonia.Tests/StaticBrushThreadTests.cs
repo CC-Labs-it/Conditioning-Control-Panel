@@ -16,9 +16,15 @@ using ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes;
 using ConditioningControlPanel.Avalonia.Controls.Super;
 using ConditioningControlPanel.Avalonia.Possession;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
+using ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime;
+using ConditioningControlPanel.Avalonia.Views.Controls.Invites;
+using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Super;
+using ConditioningControlPanel.Services.UI;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -158,5 +164,29 @@ public sealed class StaticBrushThreadTests
             CoreSettings.ServiceProvider = oldSettings;
             HelpLoopView.RequestAnimationFrame = oldRaf;
         }
+    }
+
+    [Fact]
+    public void PartC_ViewsControls_StaticBrushesReadOffDispatcherThenRenderedOnDispatcher()
+    {
+        AvaloniaTestDispatcher.Run(ShellTestPlatform.Ensure);
+        var collected = CollectStaticResourcesOffDispatcher(
+            typeof(AccountSettingsSection), typeof(WorkshopLibraryCell), typeof(DailyQuestCard),
+            typeof(FriendsDrawer), typeof(InvitePanel), typeof(LeashAskCard),
+            typeof(LeashExplainWindow), typeof(LeashGateCard), typeof(LeashHolderCard),
+            typeof(LeashSelfCard), typeof(SectionTabStrip));
+        Assert.Equal(56, collected.Brushes.Count);
+        Assert.Empty(collected.Pens);
+        Assert.Empty(collected.Drawings);
+        RenderCollectedOnDispatcher(collected, () =>
+        {
+            var strip = new SectionTabStrip { MotionOverride = MotionLevel.Off };
+            strip.Show(NavSections.Play, "dashboard");
+            return new Control[]
+            {
+                new DailyQuestCard { Width = 280, Height = 160 },
+                strip,
+            };
+        });
     }
 }

@@ -36,7 +36,7 @@ public sealed class FriendsDrawerHoverTests
         row, null!, row, default, 0, PointerPointProperties.None, KeyModifiers.None));
 
     private static void AssertWash(Border row) =>
-        Assert.Equal(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), Assert.IsType<SolidColorBrush>(row.Background).Color);
+        Assert.Equal(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
 
     // WPF FriendsDrawer.cs:514-526,588,608-609; FriendsDrawer.Juice.cs:93-102.
     [Fact]

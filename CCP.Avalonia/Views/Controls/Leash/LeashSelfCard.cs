@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -20,7 +21,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 
 public sealed class LeashSelfCard : Border
 {
-    private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#0B0716"));
+    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.Parse("#0B0716"));
     private readonly Func<ILeashService?> _service;
     private readonly StackPanel _body = new();
     private MyLeash _me;

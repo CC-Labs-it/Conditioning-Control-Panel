@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -261,7 +262,7 @@ public sealed class LeashHolderCard : Border
             Padding = new Thickness(4, 8, 4, 7), Margin = new Thickness(3, 0) };
     }
     // WPF LeashHolderCard.cs:423-430, LeashLook.cs:385-412: seven columns, a dot over its letter; Today is a dashed gold ring.
-    private static readonly IBrush Idle = new SolidColorBrush(Color.FromRgb(0x4A, 0x3D, 0x61));
+    private static readonly IBrush Idle = new ImmutableSolidColorBrush(Color.FromRgb(0x4A, 0x3D, 0x61));
     private static Control WeekCell(WeekDay d) => new StackPanel { Tag = "leash-week:" + d.Mark, HorizontalAlignment = HorizontalAlignment.Center, Children = {
         new global::Avalonia.Controls.Shapes.Ellipse { Width = 15, Height = 15, Fill = d.Mark switch { WeekMark.Did => F.Mint, WeekMark.Punished => F.Red, WeekMark.Today => Brushes.Transparent, _ => Idle },
             Stroke = d.Mark == WeekMark.Today ? F.Gold : null, StrokeThickness = 2, StrokeDashArray = d.Mark == WeekMark.Today ? new() { 1.6, 1.2 } : null },

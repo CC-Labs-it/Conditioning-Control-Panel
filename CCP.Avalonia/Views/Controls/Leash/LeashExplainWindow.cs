@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
@@ -18,9 +19,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 /// <summary>"How the leash works": a borderless window over its owner. Escape, X and "Got it" close it.</summary>
 public sealed class LeashExplainWindow : Window
 {
-    private static readonly IBrush Lilac22 = new SolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
-    private static readonly IBrush Lilac66 = new SolidColorBrush(Color.FromArgb(0x66, 0xB9, 0x9C, 0xFF));
-    private static readonly IBrush ButtonBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33));
+    private static readonly IBrush Lilac22 = new ImmutableSolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
+    private static readonly IBrush Lilac66 = new ImmutableSolidColorBrush(Color.FromArgb(0x66, 0xB9, 0x9C, 0xFF));
+    private static readonly IBrush ButtonBg = new ImmutableSolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33));
 
     internal LeashExplainWindow()
     {
