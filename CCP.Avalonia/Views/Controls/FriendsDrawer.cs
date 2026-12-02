@@ -132,8 +132,6 @@ public sealed partial class FriendsDrawer : Border
         Child = new Grid { Children = { root, _linkFx } };
         // WPF BuildAddBox: friend code, token or pasted first-party link.
         (_codeBox.FontFamily, _codeBox.Tag) = (Mono, "friends-code-box");
-        (_codeBox.MaxLength, _codeBox.FontSize, _codeBox.Foreground, _codeBox.Background) = (64, 14, Text, Ground);
-        (_codeBox.BorderBrush, _codeBox.CaretBrush, _codeBox.Padding, _codeBox.VerticalContentAlignment) = (Line2, Lilac, new Thickness(6, 3, 6, 3), VerticalAlignment.Center);
         ToolTip.SetTip(_codeBox, Loc.Get("friends_add_hint"));
         _addGo = Pill(Loc.Get("friends_add_go"), Mint, MintInk, "friends-add-go");
         _addGo.IsEnabled = false;
@@ -488,7 +486,7 @@ public sealed partial class FriendsDrawer : Border
             bool block = c.What == "block";
             var keep = Pill(Loc.Get("friends_confirm_keep"), Raised, Text, "friends-confirm-keep");
             keep.Click += (_, _) => { FriendsSfx.Click(); _confirm = null; Render(); };   // WPF FriendsDrawer.Blocked.cs:112
-            var yes = Pill(Loc.Get(block ? "friends_menu_block" : "friends_confirm_yes_remove"), Red, Rgb(0x2A, 0x06, 0x10), "friends-confirm-yes");
+            var yes = Pill(Loc.Get(block ? "friends_menu_block" : "friends_confirm_yes_remove"), Red, Text, "friends-confirm-yes");
             yes.Margin = new Thickness(6, 0, 0, 0);
             yes.Click += async (_, _) => await ConfirmAsync(f.Id, f.Name, c.What);
             card.Children.Add(new Border
@@ -870,7 +868,7 @@ public sealed partial class FriendsDrawer : Border
             AutomationProperties.SetName(copy, Loc.Get("friends_copy"));
             copy.Click += async (_, _) =>
             {
-                if (!await CopyText(code)) return;
+                try { await (TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(code) ?? Task.CompletedTask); } catch { return; }
                 FriendsSfx.Click();   // WPF FriendsDrawer.cs:980 CopyCode
                 copied.Text = Loc.Get("friends_copied");
                 copied.Foreground = Mint;
