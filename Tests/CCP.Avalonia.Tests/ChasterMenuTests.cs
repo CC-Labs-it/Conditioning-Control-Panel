@@ -116,6 +116,8 @@ public sealed class ChasterMenuTests
         Dispatcher.UIThread.RunJobs();
     }
 
+    private sealed class FrozenClock : TimeProvider { public override long GetTimestamp() => 0; }
+
     private sealed class PopClock : TimeProvider
     {
         public DateTimeOffset Now = DateTimeOffset.UnixEpoch;
@@ -205,6 +207,32 @@ public sealed class ChasterMenuTests
             ChasterTabView.RowPopTime = oldClock;
             CoreSettings.Current.MotionLevel = oldMotion;
         }
+        await Task.CompletedTask;
+    }));
+
+    [Fact]
+    public Task PanicStopsKeyBurstRingsAndRowFlicker() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, _, tab, w) =>
+    {
+        var oldMotion = CoreSettings.Current.MotionLevel;
+        var oldPerformance = CoreSettings.Current.PerformanceMode;
+        try
+        {
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            CoreSettings.Current.PerformanceMode = false;
+            var sparks = tab.FindControl<AmbientFxCanvas>("BurstLayer")!;
+            var rings = tab.FindControl<Canvas>("ShockwaveCanvas")!;
+            // Raised without pumping jobs and on a frozen beat clock: a slow runner would otherwise finish the rings and sparks first.
+            BeatLoop.Time = new FrozenClock();
+            tab.FindControl<Control>("BtnPresetStrict")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(sparks.BurstCount > 0);
+            Assert.Equal(2, rings.Children.Count);
+            Assert.Contains(BeatLoop.Running, beat => beat.Owner == rings);
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null);
+            Assert.Equal(0, sparks.BurstCount);
+            Assert.Empty(rings.Children);
+            Assert.DoesNotContain(BeatLoop.Running, beat => beat.Owner == rings);
+        }
+        finally { BeatLoop.Time = TimeProvider.System; CoreSettings.Current.MotionLevel = oldMotion; CoreSettings.Current.PerformanceMode = oldPerformance; }
         await Task.CompletedTask;
     }));
 

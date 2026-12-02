@@ -91,7 +91,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void Preset_Click(object? sender, RoutedEventArgs e)
         {
-            if ((sender as ToggleButton)?.Tag is not string id) return;
+            if ((sender as ToggleButton)?.Tag is not string id || sender is not ToggleButton tile) return;
             // The fourth key mirrors a hand-built set; pressing it rewrites nothing.
             if (id != TabPresets.Custom && TabPresets.Apply(id) is { Count: > 0 } ids)
             {
@@ -108,6 +108,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             RefreshLimits();
             RefreshPresets();
             RefreshHero();
+            FxPreset(tile, PresetColour(id));
+            if (id != TabPresets.Custom) FxKeyTurned();
         }
 
         /// <summary>Light the key for the set that is on. The fourth key lights for a hand-built set.</summary>
