@@ -402,4 +402,26 @@ public sealed class ChaosToyEffectsTests
             return Task.CompletedTask;
         });
     }
+
+    [Fact]
+    public async Task Toy_button_registers_passive_on_open()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                var w = new ChaosToyButtonWindow(new ChaosToyState { Name = "Toy", KeyLabel = "Q" }, 0);
+                try
+                {
+                    Assert.False(ConditioningControlPanel.Avalonia.Platform.Win32Overlay.IsPassive(w));
+                    w.Show();
+                    Assert.True(ConditioningControlPanel.Avalonia.Platform.Win32Overlay.IsPassive(w));
+                }
+                finally { w.Close(); }
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
 }
