@@ -8,7 +8,7 @@ using Serilog;
 namespace ConditioningControlPanel.Services.Chaos
 {
     /// <summary>
-    /// A creator mod's optional <c>resources/dtrh/</c> folder (WPF Services/Chaos/DtrhModContent.cs:29-250):
+    /// A creator mod's optional <c>resources/dtrh/</c> folder (WPF Services/Chaos/DtrhModContent.cs:29-313):
     /// dtrh.json (tint, modes, drone), fall_* bark pools, portrait stills, described to the page as the init
     /// message's <c>modContent</c> with <c>https://ccp.mod/</c> urls (null = shipped assets). Named apart from
     /// WPF's internal DtrhModContent because Core internals are visible to the WPF assembly. Never throws.
@@ -20,6 +20,11 @@ namespace ConditioningControlPanel.Services.Chaos
         private static readonly string[] PoolIds = { "drift", "sensory", "descent", "babble", "resolve" };
         private const int MaxClipsPerPool = 200;
         private const long MaxPortraitBytes = 10L * 1024 * 1024;
+        // Descent media mirrors the preset manifest's own constraints.
+        private static readonly string[] ImageExts = { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
+        private static readonly string[] VideoExts = { ".mp4", ".webm", ".m4v" };
+        private const long MaxImageBytes = 50L * 1024 * 1024;
+        private const long MaxVideoBytes = 500L * 1024 * 1024;
 
         internal sealed class DtrhModManifest
         {
@@ -85,6 +90,34 @@ namespace ConditioningControlPanel.Services.Chaos
             {
                 Log.Warning("DtrhModContent.BuildInitPayload failed: {E}", ex.Message);
                 return null;
+            }
+        }
+
+        /// <summary>WPF MergeMedia (:251): imageMode "replace" swaps out the preset pool of a kind the mod
+        /// ships, "mix" (default) appends; names get a "mod:" prefix so engagement stats can't collide.</summary>
+        internal static void MergeMedia(GameMediaManifest.Manifest m, string? installedPath)
+        {
+            try
+            {
+                var root = ModDtrhRoot(installedPath);
+                if (root == null) return;
+                var cfg = LoadManifest(root);
+                bool replace = NormalizeMode(cfg.ImageMode, defaultMode: "mix") == "replace";
+
+                var images = CollectMedia(Path.Combine(root, "images"), root, ImageExts, MaxImageBytes);
+                var videos = CollectMedia(Path.Combine(root, "videos"), root, VideoExts, MaxVideoBytes);
+                if (images.Count == 0 && videos.Count == 0) return;
+
+                if (replace && images.Count > 0) m.Images.Clear();
+                if (replace && videos.Count > 0) m.Videos.Clear();
+                m.Images.AddRange(images);
+                m.Videos.AddRange(videos);
+                Log.Information("DtrhModContent: merged {I} mod images, {V} mod videos ({Mode})",
+                    images.Count, videos.Count, replace ? "replace" : "mix");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("DtrhModContent.MergeMedia failed: {E}", ex.Message);
             }
         }
 
@@ -225,6 +258,23 @@ namespace ConditioningControlPanel.Services.Chaos
             }
             catch { }
             return false;
+        }
+
+        private static List<GameMediaManifest.Entry> CollectMedia(string dir, string root, string[] exts, long cap)
+        {
+            var list = new List<GameMediaManifest.Entry>();
+            if (!Directory.Exists(dir)) return list;
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(dir); } catch { return list; }
+            foreach (var f in files)
+            {
+                if (!exts.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
+                long len;
+                try { len = new FileInfo(f).Length; } catch { continue; }
+                if (len <= 0 || len > cap) continue;
+                list.Add(new GameMediaManifest.Entry("mod:" + Path.GetFileName(f), ToModUrl(root, f)));
+            }
+            return list;
         }
 
         internal static string ToModUrl(string root, string fullPath)
