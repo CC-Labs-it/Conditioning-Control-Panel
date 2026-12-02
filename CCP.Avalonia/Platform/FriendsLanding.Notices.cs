@@ -15,13 +15,17 @@ internal static partial class FriendsLanding
     private static FriendNotice Notice(NoticeKind kind, string id, string name, object payload, DateTimeOffset at) =>
         new(kind, id, name, LandingRules.NoticeAt(at, DateTimeOffset.UtcNow), FriendNoticeRules.LifetimeMs(kind), payload);
     internal static Action<string?> OpenDrawer { get; set; } = id => OpenDrawerIn(MainShellWindow.Current, id);
-    /// <summary>WPF Services/Friends/FriendsLanding.cs:457: the panel up, then (after a layout pass) the rail chip's drawer on the friend.</summary>
+    /// <summary>Open the panel if needed, then open its Friends drawer after layout.</summary>
     internal static void OpenDrawerIn(MainShellWindow? panel, string? id)
     {
-        if (panel == null) return;
-        void Shown(MainShellWindow shown) => Dispatcher.UIThread.Post(
-            () => shown.FindControl<FriendsRailChip>("FriendsChip")?.OpenDrawer(id), DispatcherPriority.ApplicationIdle);
-        if (LauncherWindow.Instance is { } launcher) launcher.OpenPanel(Shown);
+        if (panel == null || MainShellWindow.LockdownActive) return;
+        void Shown(MainShellWindow shown) => Dispatcher.UIThread.Post(() =>
+        {
+            if (!MainShellWindow.LockdownActive)
+                shown.FindControl<FriendsRailChip>("FriendsChip")?.OpenDrawer(id);
+        }, DispatcherPriority.ApplicationIdle);
+        if (panel is { IsVisible: true, WindowState: not WindowState.Minimized }) Shown(panel);
+        else if (LauncherWindow.Instance is { } launcher) launcher.OpenPanel(Shown);
         else { LauncherWindow.OpenPanel(panel); Shown(panel); }
     }
     // WPF FriendsSfx (Services/Friends/FriendsSfx.cs:25-39).
