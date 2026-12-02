@@ -641,6 +641,10 @@ internal static class X11Overlay
         }
     }
 
+    // WPF ChaosWindowZ.cs:47-50: explicitly leave the native topmost band on every request.
+    internal static bool Demote(TopLevel window) =>
+        TryGet(window, OverlayBackend.Win32, out var hwnd) && Win32Overlay.SetStacking(hwnd, false);
+
     /// <summary>Back on top of everything (WPF ReassertTopmost: SetWindowPos HWND_TOPMOST). An
     /// override-redirect window is outside the WM, so the plain XRaiseWindow is the one that holds.</summary>
     internal static bool Raise(TopLevel window)

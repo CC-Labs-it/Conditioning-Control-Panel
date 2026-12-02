@@ -49,6 +49,7 @@ internal static class SharedOverlayHost
     private static bool Pinned => !ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.IsActive
         || ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop;
 
+    internal static Func<Window, bool> Demote = X11Overlay.Demote;
     internal static Func<Window, bool> Raise = X11Overlay.Raise; // WPF SubliminalService.cs:829
     internal static Func<Window, IReadOnlyList<Window>, bool> StackBelow = X11Overlay.StackBelow;
     internal static Func<IReadOnlyList<Window>> LiveVideos = () => MandatoryVideoOverlay.Instance.Windows;
@@ -85,7 +86,7 @@ internal static class SharedOverlayHost
         internal void Raise()
         {
             if (_stage == null) return;
-            if (!Pinned) { _stage.Window.Topmost = false; return; }
+            if (!Pinned) { _stage.Window.Topmost = false; Demote(_stage.Window); return; }
             Seat(_stage.Window, raise: true);
         }
         public void Dispose()
