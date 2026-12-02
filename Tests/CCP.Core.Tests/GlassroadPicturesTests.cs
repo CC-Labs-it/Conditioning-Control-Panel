@@ -47,4 +47,33 @@ public class GlassroadPicturesTests
         Assert.Equal(new[] { "b", "a" }, ((JArray)GlassroadPictures.Feed(new[] { "a", "b" }, -1, Array.Empty<(string, string)>())["rows"]!).Select(r => (string?)r["url"]));
         Assert.Empty((JArray)GlassroadPictures.Feed(Array.Empty<string>(), 3, Array.Empty<(string, string)>())["rows"]!);
     }
+
+    [Fact]
+    public void FeedPlacesClipsFirstAndWrapsAtHalfStep()
+    {
+        var stills = Enumerable.Range(0, 20).Select(i => $"http://127.0.0.1:9/ccp.assets/.temp/{i}.jpg").ToArray();
+        var clips = Enumerable.Range(0, 12).Select(i => $"http://127.0.0.1:9/ccp.assets/.temp/{i}.mp4").ToArray();
+
+        var rows = (JArray)GlassroadPictures.Feed(stills, 6, Array.Empty<(string, string)>(), clips)["rows"]!;
+        Assert.Equal(GlassroadPictures.Rows, rows.Count);
+        Assert.Equal(GlassroadPictures.Rows / 2, rows.Count(r => (string?)r["kind"] == "video"));
+        Assert.Equal(GlassroadPictures.Rows / 2, rows.Count(r => (string?)r["kind"] == "image"));
+        Assert.Equal(clips[3], (string?)rows[0]["url"]);
+        Assert.Equal("video", (string?)rows[0]["kind"]);
+        Assert.Equal(stills[6], (string?)rows[6]["url"]);
+        Assert.Equal("image", (string?)rows[6]["kind"]);
+        Assert.Equal(rows.Count, rows.Select(r => (string?)r["url"]).Distinct().Count());
+
+        var few = (JArray)GlassroadPictures.Feed(stills, 0, Array.Empty<(string, string)>(), new[] { clips[0] })["rows"]!;
+        Assert.Equal(GlassroadPictures.Rows, few.Count);
+        Assert.Single(few, r => (string?)r["kind"] == "video");
+        Assert.Equal(GlassroadPictures.Rows - 1, few.Count(r => (string?)r["kind"] == "image"));
+
+        var onlyClips = (JArray)GlassroadPictures.Feed(Array.Empty<string>(), 0, Array.Empty<(string, string)>(), clips)["rows"]!;
+        Assert.Equal(GlassroadPictures.Rows, onlyClips.Count);
+        Assert.All(onlyClips, r => Assert.Equal("video", (string?)r["kind"]));
+
+        var wrappedNeg = (JArray)GlassroadPictures.Feed(Array.Empty<string>(), -2, Array.Empty<(string, string)>(), new[] { "c0", "c1" })["rows"]!;
+        Assert.Equal(new[] { "c1", "c0" }, wrappedNeg.Select(r => (string?)r["url"]));
+    }
 }
