@@ -49,7 +49,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     private readonly Func<string, Task<string?>> _execute;
     private readonly string _id = Guid.NewGuid().ToString("N");
     private DispatcherTimer? _startup;
-    private bool _closed, _loaded, _primary, _paused, _failed;
+    private bool _closed, _loaded, _primary, _paused, _failed, _blurBackground;
     private string _url = "";
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
@@ -57,9 +57,10 @@ internal sealed class BrowserVideoSurface : IDisposable
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
     }
-    internal void Start(string url, bool primary, int masterVolume) {
+    internal void Start(string url, bool primary, int masterVolume, bool blurBackground = false) {
         _url = url;
         _primary = primary;
+        _blurBackground = blurBackground;
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
@@ -70,7 +71,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         if (_closed || _loaded || uri.ToString() != "about:blank") return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _blurBackground));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
         }
@@ -145,18 +146,38 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, bool blurBackground = false) =>
         "(function(c){" + """
         const send=m=>{m.session=c.id; const s=JSON.stringify(m);
           if(typeof window.invokeCSharpAction==='function') window.invokeCSharpAction(s);
           else if(window.chrome?.webview) window.chrome.webview.postMessage(s);};
         document.body.style='margin:0;background:black;overflow:hidden';
-        const v=document.createElement('video'); v.playsInline=true; v.preload='auto';
-        v.style='width:100vw;height:100vh;object-fit:contain';
-        v.muted=c.volume===0; v.volume=c.volume; document.body.replaceChildren(v);
-        let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance;
+        // WPF index.html:19-20 and player.js:102-139 (#1257): one video decoder; when blurBackground is on,
+        // a 96x54 canvas behind #fg cover-fits the current frame at ~6 Hz with a 6 px overscan pad.
+        const bg=document.createElement('canvas'); bg.id='bg'; bg.width=96; bg.height=54;
+        const v=document.createElement('video'); v.id='fg'; v.playsInline=true; v.preload='auto';
+        v.muted=c.volume===0; v.volume=c.volume; document.body.replaceChildren(bg,v);
+        let blur=!!c.blurBackground, bgTimer=null, bgLastT=-1;
+        const bgCtx=blur?bg.getContext?.('2d',{alpha:false}):null;
+        document.body.classList.toggle('has-bg',blur);
+        const stopBg=()=>{
+          if(bgTimer!=null){clearInterval(bgTimer); bgTimer=null;}
+          if(bgCtx){bgCtx.filter='none'; bgCtx.fillStyle='#000'; bgCtx.fillRect(0,0,bg.width,bg.height);}
+        };
+        const paintBg=()=>{
+          if(!blur||!bgCtx||v.readyState<2||!v.videoWidth||!v.videoHeight) return;
+          const t=v.currentTime||0;
+          if((v.paused||v.ended)&&t===bgLastT) return;
+          bgLastT=t;
+          const s=Math.max((bg.width+12)/v.videoWidth,(bg.height+12)/v.videoHeight);
+          const dw=v.videoWidth*s, dh=v.videoHeight*s;
+          try{bgCtx.filter='blur(2px) brightness(0.7)'; bgCtx.drawImage(v,(bg.width-dw)/2,(bg.height-dh)/2,dw,dh);}
+          catch{blur=false; document.body.classList.toggle('has-bg',false); stopBg();}
+        };
+        let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance, watchdog=0;
+        const fail=code=>{clearInterval(watchdog); stopBg(); send({type:'error',code});};
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
-        const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') send({type:'error',code:v.error?.code||0});});};
+        const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') fail(v.error?.code||0);});};
         window.ccpVideo={
           pause:()=>{hostPaused=true; v.pause();},
           resume:()=>{hostPaused=false; lastAdvance=startAt=performance.now(); play();},
@@ -173,21 +194,23 @@ internal sealed class BrowserVideoSurface : IDisposable
           send({type:'time',ms:Math.round((v.currentTime||0)*1000),playedMs:Math.round(played*1000),paused:v.paused});
         };
         v.onended=()=>send({type:'ended'});
-        v.onerror=()=>send({type:'error',code:v.error?.code||0});
+        v.onerror=()=>fail(v.error?.code||0);
         // WPF player.js:486-493: the start and stall clocks are suspended while the host holds a pause.
-        const watchdog=setInterval(()=>{
+        watchdog=setInterval(()=>{
           if(hostPaused||v.ended) return;
-          if(!started){if(performance.now()-startAt>=10000){clearInterval(watchdog); send({type:'error',code:101});} return;}
+          if(!started){if(performance.now()-startAt>=10000){fail(101);} return;}
           if(v.paused) return;
           if(v.currentTime!==lastTime){lastTime=v.currentTime; lastAdvance=performance.now();}
-          else if(performance.now()-lastAdvance>=10000){clearInterval(watchdog); send({type:'error',code:100});}
+          else if(performance.now()-lastAdvance>=10000){fail(100);}
         },1000);
         window.addEventListener('contextmenu',e=>e.preventDefault());
         window.addEventListener('keydown',e=>{e.preventDefault(); if(!e.repeat)
           send({type:'key',key:e.key,alt:e.altKey});},true);
-        // WPF player.js:719-907 and player.css:70-144: attention targets. The host decides text, style, lifetime
-        // and scoring; the page paints and bounces them, reports a click once and waits for attentionHide.
-        const css=document.createElement('style'); css.textContent='#attn{position:fixed;inset:0;overflow:hidden;pointer-events:none}'
+        // WPF player.js:719-907 and player.css:33-60,70-144: blurred backdrop and attention targets. The host decides
+        // text, style, lifetime and scoring; the page paints and bounces them, reports a click once and waits for hide.
+        const css=document.createElement('style'); css.textContent='#bg,#fg{position:fixed;inset:0;width:100%;height:100%;background:transparent;pointer-events:none;-webkit-user-drag:none}'
+          +'#fg{object-fit:contain;z-index:1}#bg{object-fit:cover;z-index:0;display:none}body.has-bg #bg{display:block}'
+          +'#attn{position:fixed;inset:0;z-index:13;overflow:hidden;pointer-events:none}'
           +'.attn{position:absolute;left:0;top:0;min-width:150px;min-height:60px;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;will-change:transform,opacity;transition:opacity .3s linear}'
           +'.attn.attn-hit,body.attn-paused .attn,.attn.gone{pointer-events:none}.attn.gone{opacity:0}'
           +'.attn-box{padding:10px 20px;border-radius:20px;border:0 solid transparent;box-shadow:0 5px 15px rgba(0,0,0,.6)}'
@@ -264,6 +287,6 @@ internal sealed class BrowserVideoSurface : IDisposable
           if(t.hit) return;
           t.hit=true; t.el.classList.add('attn-hit'); send({type:'attentionClick',id:t.id});
         },true);
-        v.src=c.url; play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused }) + ");";
+        v.src=c.url; if(blur) bgTimer=setInterval(paintBg,160); play(); return true;
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, blurBackground }) + ");";
 }
