@@ -1,4 +1,4 @@
-// PORTED from WPF GlassroadHostService.Pictures.cs: the race's stills-only Scrolller bridge.
+// PORTED from WPF GlassroadHostService.Pictures.cs: the race's Scrolller stills and clips bridge.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -34,7 +34,7 @@ internal sealed partial class GameWindow
             // The Core pool owns these copies until Off or Dispose; the server serves this copy prefix only.
             GoonOnlineMedia.Materialize = DtrhRemoteMedia.AssetsTempCopier.Materialize;
             GoonOnlineMedia.ReleaseTempFile = DtrhRemoteMedia.AssetsTempCopier.Release;
-            _pool = GoonOnlineMedia.ForGameStills("race3d", snapshot);
+            _pool = GoonOnlineMedia.ForGame("race3d", snapshot);
         }
         public void Start(IReadOnlyList<string> channels) => _pool.Start(channels);
         public void Dispose() => _pool.Dispose();
@@ -45,6 +45,7 @@ internal sealed partial class GameWindow
     private IGlassroadPictures? _grPictures;
     private DispatcherTimer? _grPicturesTimer;
     private IReadOnlyList<string> _grPictureUrls = Array.Empty<string>();
+    private IReadOnlyList<string> _grPictureClips = Array.Empty<string>();
     private List<string> _grNiches = new();
     private IReadOnlyList<string> _grChannels = Array.Empty<string>();
     private int _grPictureOffset, _grPictureVersion, _grSettingVersion;
@@ -124,6 +125,7 @@ internal sealed partial class GameWindow
                 _grPictures.Dispose();
                 _grPictures = null;
                 _grPictureUrls = Array.Empty<string>();
+                _grPictureClips = Array.Empty<string>();
                 PostGlassroadFeed();
             }
             if (_grPictures == null)
@@ -153,17 +155,20 @@ internal sealed partial class GameWindow
         _grPicturesTimer?.Stop();
         _grPicturesTimer = null;
         _grPictureUrls = Array.Empty<string>();
+        _grPictureClips = Array.Empty<string>();
         PostGlassroadFeed();
     }
 
     private void OnGlassroadSnapshot(int version, GoonOnlineMedia.Snapshot snap)
     {
         var paths = snap.Images.Select(i => i.Path).ToArray();
+        var clipPaths = snap.Videos.Select(i => i.Path).ToArray();
         Dispatcher.UIThread.Post(() =>
         {
             if (!_grOpen || _closing || version != _grPictureVersion || !GlassroadPicturesOn() || _server == null) return;
             var root = CorePaths.EffectiveAssets;
             _grPictureUrls = paths.Select(path => _server.AssetUrl(Path.GetRelativePath(root, path))).ToArray();
+            _grPictureClips = clipPaths.Select(path => _server.AssetUrl(Path.GetRelativePath(root, path))).ToArray();
             PostGlassroadFeed();
         });
     }
@@ -172,7 +177,7 @@ internal sealed partial class GameWindow
     {
         if (!_grOpen || _closing) return;
         Post(GlassroadPictures.Feed(_grPictureUrls, _grPictureOffset,
-            FypOnlineCoordinator.Catalog.Select(n => (n.Id, n.Label))));
+            FypOnlineCoordinator.Catalog.Select(n => (n.Id, n.Label)), _grPictureClips));
     }
 
     private void OnGlassroadSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

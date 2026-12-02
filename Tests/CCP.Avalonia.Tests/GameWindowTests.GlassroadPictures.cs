@@ -198,4 +198,84 @@ public sealed partial class GameWindowTests
             (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = old;
         }
     });
+
+    [Fact]
+    public void GlassroadPictures_NonLinuxHostOffersClipsAndFeedsVideoRows() => RunGlassroad("1", (_, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode);
+        var (factory, oldHost) = (GameWindow.GlassroadPoolFactory, GlassroadHostRules.LinuxHostOverride);
+        var (oldMat, oldRel) = (GoonOnlineMedia.Materialize, GoonOnlineMedia.ReleaseTempFile);
+        GlassroadHostRules.LinuxHostOverride = false;
+        var pools = new List<PicturePool>();
+        try
+        {
+            // Default pool factory must allocate a stills + clips pool (ForGame), not stills-only (ForGameStills).
+            GoonOnlineMedia.Snapshot? initial = null;
+            GameWindow.IGlassroadPictures? realPool = null;
+            realPool = factory(snap => { if (initial == null) { initial = snap; realPool?.Dispose(); } });
+            try { realPool.Start(new[] { "EroticHypnosis" }); }
+            finally { realPool.Dispose(); }
+            Assert.NotNull(initial);
+            Assert.Equal(GoonOnlineMediaRules.StillTarget + GoonOnlineMediaRules.ClipTarget, initial!.Want);
+
+            (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = (true, "online", true, false, false);
+            GameWindow.GlassroadPoolFactory = cb => { var p = new PicturePool(cb); pools.Add(p); return p; };
+            var w = GameWindow.Launch(GameWindow.GlassroadId)!;
+            Dispatcher.UIThread.RunJobs();
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.PostGlassroadInit();
+            var scrolller = (JObject)sent.Last(o => (string?)o["type"] == "init")["caps"]!["scrolller"]!;
+            Assert.True((bool)scrolller["clips"]!);
+            Assert.Null(scrolller["mediaOrigin"]);
+
+            w.HandleMessage("{\"type\":\"scrolller-niches\",\"niches\":[\"hypno\"]}");
+            var pool = Assert.Single(pools);
+            var stillPath = Path.Combine(CorePaths.EffectiveAssets, ".temp", "ccp_temp_remote_still.jpg");
+            var clipPath = Path.Combine(CorePaths.EffectiveAssets, ".temp", "ccp_temp_remote_clip.mp4");
+            pool.Snapshot(new GoonOnlineMedia.Snapshot("ready", pool.Channels,
+                new[] { new GoonOnlineMedia.Item("s1", "https://ccp.assets/.temp/ccp_temp_remote_still.jpg", stillPath) },
+                new[] { new GoonOnlineMedia.Item("c1", "https://ccp.assets/.temp/ccp_temp_remote_clip.mp4", clipPath) }, 2, 2));
+            Dispatcher.UIThread.RunJobs();
+
+            var rows = (JArray)sent.Last(o => (string?)o["type"] == "scrolller-feed")["rows"]!;
+            Assert.Equal(2, rows.Count);
+            var clipUrl = new Uri((string)rows[0]["url"]!);
+            Assert.Equal(w.PageUrl!.Authority, clipUrl.Authority);
+            Assert.Equal("/ccp.assets/.temp/ccp_temp_remote_clip.mp4", clipUrl.AbsolutePath);
+            Assert.Equal("video", (string?)rows[0]["kind"]);
+            var stillUrl = new Uri((string)rows[1]["url"]!);
+            Assert.Equal(w.PageUrl!.Authority, stillUrl.Authority);
+            Assert.Equal("/ccp.assets/.temp/ccp_temp_remote_still.jpg", stillUrl.AbsolutePath);
+            Assert.Equal("image", (string?)rows[1]["kind"]);
+
+            // Switching niches must drop previous clips as well as stills immediately.
+            w.HandleMessage("{\"type\":\"scrolller-niches\",\"niches\":[\"sissy\"]}");
+            Assert.Empty((JArray)sent.Last(o => (string?)o["type"] == "scrolller-feed")["rows"]!);
+
+            // Going offline clears clips and rejects stale clip snapshots.
+            var current = pools.Last();
+            current.Snapshot(new GoonOnlineMedia.Snapshot("ready", current.Channels,
+                Array.Empty<GoonOnlineMedia.Item>(),
+                new[] { new GoonOnlineMedia.Item("c2", "https://ccp.assets/.temp/ccp_temp_remote_clip.mp4", clipPath) }, 1, 1));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single((JArray)sent.Last(o => (string?)o["type"] == "scrolller-feed")["rows"]!);
+            s.OfflineMode = true;
+            Assert.Empty((JArray)sent.Last(o => (string?)o["type"] == "scrolller-feed")["rows"]!);
+            current.Snapshot(new GoonOnlineMedia.Snapshot("ready", current.Channels,
+                Array.Empty<GoonOnlineMedia.Item>(),
+                new[] { new GoonOnlineMedia.Item("c3", "https://ccp.assets/.temp/ccp_temp_remote_clip.mp4", clipPath) }, 1, 1));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty((JArray)sent.Last(o => (string?)o["type"] == "scrolller-feed")["rows"]!);
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            GameWindow.GlassroadPoolFactory = factory;
+            GlassroadHostRules.LinuxHostOverride = oldHost;
+            (GoonOnlineMedia.Materialize, GoonOnlineMedia.ReleaseTempFile) = (oldMat, oldRel);
+            (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = old;
+        }
+    });
 }
