@@ -1175,13 +1175,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
         }
 
+        internal static string PickAttentionTargetText(IDictionary<string, bool> pool, Random random)
+        {
+            var enabled = pool.Where(p => p.Value).Select(p => p.Key).ToList();
+            return MandatoryVideoScheduler.FormatTriggerText(enabled.Count > 0 ? enabled[random.Next(enabled.Count)] : Loc.Get("video_attention_default_target"));
+        }
+
         /// <summary>WPF SpawnTarget: one target per screen from the enabled pool ("CLICK ME" when
         /// empty); catching any one of the batch scores once and clears the rest.</summary>
         internal void Spawn(double elapsed)
         {
             var s = CoreSettings.Current;
-            var pool = s.AttentionPool.Where(p => p.Value).Select(p => p.Key).ToList();
-            var text = MandatoryVideoScheduler.FormatTriggerText(pool.Count > 0 ? pool[_random.Next(pool.Count)] : "CLICK ME");
+            var text = PickAttentionTargetText(s.AttentionPool, _random);
             Scheduler.NoteSpawn();
             var batch = new List<Target>();
             var caught = false;
@@ -1360,9 +1365,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var m = App.Mods;
             var text = verdict switch
             {
-                AttentionVerdict.Mercy => m?.GetAttentionCheckMercyMessage() ?? "BAMBI GETS MERCY",
-                AttentionVerdict.Troll => m?.GetAttentionCheckTrollMessage() ?? "NICE TRY!\nWATCH AGAIN \U0001F61C",
-                _ => m?.GetAttentionCheckFailMessage() ?? "MISSED IT!\nTRY AGAIN",
+                AttentionVerdict.Mercy => m?.GetAttentionCheckMercyMessage() ?? Loc.Get("video_attention_mercy"),
+                AttentionVerdict.Troll => m?.GetAttentionCheckTrollMessage() ?? Loc.Get("video_attention_troll"),
+                _ => m?.GetAttentionCheckFailMessage() ?? Loc.Get("video_attention_fail"),
             };
             var host = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             foreach (var screen in Targets(host, fillAll: true))

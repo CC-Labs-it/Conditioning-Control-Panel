@@ -1,4 +1,5 @@
 {
+  "video_attention_default_target": "CLICCAMI", "video_attention_mercy": "BAMBI HA GRAZIA", "video_attention_troll": "BEL TENTATIVO\nGUARDA ANCORA", "video_attention_fail": "MANCATO\nRIPROVA", "takeover_announcer_eyebrow": "TAKEOVER", "speak_cue_eyebrow": "DILLO",
   "race_load_track_title": "Carica una traccia", "race_filter_audio": "Audio", "race_err_no_audio": "La riproduzione audio non è disponibile su questo dispositivo", "race_err_not_found": "File della traccia non trovato", "race_err_open": "Impossibile aprire la traccia", "race_err_decode_timeout": "La decodifica della traccia ha richiesto troppo tempo", "race_err_decode": "Impossibile decodificare la traccia",
   "chaos_no_focus_announce": "FOCUS INSUFFICIENTE PER DISINNESCARE",
   "chaos_unleashed_announce": "SCATENATA",

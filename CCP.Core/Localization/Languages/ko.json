@@ -1,4 +1,5 @@
 {
+  "video_attention_default_target": "클릭해", "video_attention_mercy": "밤비에게 자비", "video_attention_troll": "좋은 시도\n다시 보기", "video_attention_fail": "놓쳤어\n다시 시도", "takeover_announcer_eyebrow": "테이크오버", "speak_cue_eyebrow": "말해",
   "race_load_track_title": "트랙 불러오기", "race_filter_audio": "오디오", "race_err_no_audio": "이 기기에서는 오디오 재생을 사용할 수 없습니다", "race_err_not_found": "트랙 파일을 찾을 수 없습니다", "race_err_open": "트랙을 열 수 없습니다", "race_err_decode_timeout": "트랙 디코딩 시간이 너무 오래 걸렸습니다", "race_err_decode": "트랙을 디코딩할 수 없습니다",
   "chaos_no_focus_announce": "해제할 집중력이 부족합니다",
   "chaos_unleashed_announce": "해방",

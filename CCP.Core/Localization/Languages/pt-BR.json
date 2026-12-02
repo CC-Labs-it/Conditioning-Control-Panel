@@ -1,4 +1,5 @@
 {
+  "video_attention_default_target": "CLIQUE AQUI", "video_attention_mercy": "BAMBI TEM PIEDADE", "video_attention_troll": "BOA TENTATIVA\nASSISTA DE NOVO", "video_attention_fail": "PERDEU\nTENTE DE NOVO", "takeover_announcer_eyebrow": "TOMADA DE CONTROLE", "speak_cue_eyebrow": "DIGA",
   "race_load_track_title": "Carregar uma faixa", "race_filter_audio": "Áudio", "race_err_no_audio": "A reprodução de áudio não está disponível neste computador", "race_err_not_found": "Arquivo de faixa não encontrado", "race_err_open": "Não foi possível abrir a faixa", "race_err_decode_timeout": "A decodificação da faixa demorou demais", "race_err_decode": "Não foi possível decodificar a faixa",
   "chaos_no_focus_announce": "SEM FOCO PARA DESARMAR",
   "chaos_unleashed_announce": "LIBERADA",
