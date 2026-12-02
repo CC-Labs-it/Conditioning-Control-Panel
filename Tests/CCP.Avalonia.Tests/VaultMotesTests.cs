@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -66,17 +68,30 @@ public sealed class VaultMotesTests
     public Task VaultLayerGuardSkipsDrawWhenFlagCleared() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureSkiaHeadless();
-        var s = CoreSettings.Current;
-        s.MotionLevel = MotionLevel.Full; s.PerformanceMode = false; s.AutoPerformanceMode = false;
-        var fx = new AmbientFxCanvas();
-        fx.Arrange(new Rect(0, 0, 200, 200));
-        var cfg = new AmbientFxConfig { Layers = AmbientFxLayers.VaultMotes };
-        fx.StartLayers(cfg);
-        for (int i = 0; i < 30; i++) fx.StepVault(0.05f);
-        Assert.True(fx.VaultMoteCount > 0);
-        cfg.Layers = AmbientFxLayers.None;
-        var pixels = RenderPixels(fx, 200, 200);
-        Assert.DoesNotContain(pixels, b => b != 0);
+        var provider = CoreSettings.ServiceProvider;
+        var dir = Directory.CreateTempSubdirectory("ccp-vault-guard");
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        try
+        {
+            CoreSettings.ServiceProvider = () => settings;
+            var s = settings.Current;
+            s.MotionLevel = MotionLevel.Full; s.PerformanceMode = false; s.AutoPerformanceMode = false;
+            var fx = new AmbientFxCanvas();
+            fx.Arrange(new Rect(0, 0, 200, 200));
+            var cfg = new AmbientFxConfig { Layers = AmbientFxLayers.VaultMotes };
+            fx.StartLayers(cfg);
+            for (int i = 0; i < 30; i++) fx.StepVault(0.05f);
+            Assert.True(fx.VaultMoteCount > 0);
+            cfg.Layers = AmbientFxLayers.None;
+            var pixels = RenderPixels(fx, 200, 200);
+            Assert.DoesNotContain(pixels, b => b != 0);
+            fx.Stop();
+        }
+        finally
+        {
+            CoreSettings.ServiceProvider = provider;
+            dir.Delete(true);
+        }
         return Task.CompletedTask;
     });
 
@@ -87,6 +102,12 @@ public sealed class VaultMotesTests
         var fx = new AmbientFxCanvas();
         fx.Arrange(new Rect(0, 0, 100, 100));
         fx.StartLayers(AmbientFxLayers.VaultMotes);
+
+        // A mote at the end of its life (envelope 0) adds no draw operation.
+        var spent = MakeMote(fx, 0.5f, 0.5f, 10f, 0f, 0f, 0xFFD27A, false);
+        spent.GetType().GetField("Life")!.SetValue(spent, 2f);
+        SeedMotes(fx, spent);
+        Assert.DoesNotContain(RenderPixels(fx, 100, 100), b => b != 0);
 
         // Circle mote: additive halo + core alpha exceeds SrcOver (~161) and lands near 191.
         SeedMotes(fx, MakeMote(fx, 0.5f, 0.5f, 10f, 0f, 0f, 0xFFD27A, false));

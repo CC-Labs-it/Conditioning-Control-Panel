@@ -132,7 +132,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private void DrawVault(DrawingContext ctx, float w, float h)
         {
-            if (_vaultN == 0) return;
             var sprites = new List<VaultSprite>(_vaultN);
             for (int i = 0; i < _vaultN; i++)
             {
@@ -149,7 +148,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         internal static void PaintVault(SKCanvas canvas, VaultSprite[] sprites, SKRect bounds)
         {
-            if (sprites.Length == 0) return;
             canvas.SaveLayer(bounds, null);
             try
             {
