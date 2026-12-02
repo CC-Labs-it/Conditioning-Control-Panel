@@ -175,7 +175,11 @@ namespace ConditioningControlPanel.Services.Season
             return (float)Math.Pow(Math.Clamp(s.MasterVolume / 100.0, 0, 1) * Math.Clamp(s.BubblesVolume / 100.0, 0, 1), 1.5);
         }
 
-        private static void OnGiftOpened() => Cue(GiftFile, Gain(GiftDb), 0, 1, GOther, 2);
+        /// <summary>Opening the present is SILENT (owner 2026-12-02: the jingle was heard as the same t-t-t-t stutter
+        /// the snow sounds made; the stars keep their own bells). Flip to bring the jingle back.</summary>
+        internal static bool GiftSound = false;
+
+        private static void OnGiftOpened() { if (GiftSound) Cue(GiftFile, Gain(GiftDb), 0, 1, GOther, 2); }
 
         private static void OnMutedChanged()
         {
