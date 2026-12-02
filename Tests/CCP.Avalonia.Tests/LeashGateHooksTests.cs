@@ -10,24 +10,24 @@ namespace CCP.Avalonia.Tests;
 public sealed class LeashGateHooksTests
 {
     [Fact]
-    public void LauncherHoldDefersGateAndPanicKeepsItSnoozed() => LeashGateCardTests.Run(punished: true, (shell, _, _) =>
+    public void LauncherHoldDefersGateAndPanicKeepsItSnoozed() => LeashGateCardTests.Run(punished: true, (shell, launcher, _) =>
     {
         var oldSurfaces = PanicSurfaces.All;
         PanicSurfaces.All = Array.Empty<PanicSurfaces.Surface>();
-        StartupLadder.Hold();
         try
         {
-            shell.PresentLeashGate();
-            Assert.False(shell.LeashGate!.IsUp);
+            LeashGateCardTests.PressTile(launcher);    // the panel is up with the gate on it
+            Assert.True(shell.LeashGate!.IsUp);
+            StartupLadder.Hold();
+            shell.CheckLeashGate();
+            Assert.False(shell.LeashGate.IsUp);
             StartupLadder.Release();
             shell.CheckLeashGate();
             Assert.True(shell.LeashGate.IsUp);
 
-            StartupLadder.Hold();
             LeashGateCardTests.Click(LeashGateCardTests.Find(shell, "leash-gate-panic"));
             Assert.False(shell.LeashGate.IsUp);
-            StartupLadder.Release();
-            shell.CheckLeashGate();                     // the hold is gone, the panic snooze is not
+            shell.CheckLeashGate();                     // the 2 s check: the panic snooze holds
             Assert.False(shell.LeashGate.IsUp);
         }
         finally { StartupLadder.Release(); PanicSurfaces.All = oldSurfaces; }
