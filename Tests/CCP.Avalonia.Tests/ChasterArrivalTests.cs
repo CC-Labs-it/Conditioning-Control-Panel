@@ -82,7 +82,7 @@ public class ChasterArrivalTests
             Dispatcher.UIThread.RunJobs();
             var hero = view.FindControl<Border>("HeroCard")!;
             Assert.Equal(0, hero.Opacity);
-            Assert.Equal  (10, ((TranslateTransform)hero.RenderTransform!).Y);
+            Assert.Equal(10, ((TranslateTransform)hero.RenderTransform!).Y);
             PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null);
             Assert.Equal(1, hero.Opacity);
             Assert.Equal(0, ((TranslateTransform)hero.RenderTransform!).Y);
@@ -92,32 +92,6 @@ public class ChasterArrivalTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(1, hero.Opacity);
             Assert.Equal(0, ((TranslateTransform)hero.RenderTransform!).Y);
-        }
-        finally
-        {
-            window?.Close();
-            ChasterTabView.ArrivalTime = TimeProvider.System;
-            CoreSettings.Current.MotionLevel = old;
-        }
-    });
-
-    [Fact]
-    public void PanicSnapsAnActiveArrival() => AvaloniaTestDispatcher.Run(() =>
-    {
-        var old = CoreSettings.Current.MotionLevel;
-        ChasterTabView.ArrivalTime = new Clock();
-        Window? window = null;
-        try
-        {
-            CoreSettings.Current.MotionLevel = MotionLevel.Full;
-            var view = new ChasterTabView();
-            window = new Window { Content = view, Width = 1200, Height = 800 };
-            window.Show();
-            Dispatcher.UIThread.RunJobs();
-            var hero = view.FindControl<Border>("HeroCard")!;
-            Assert.Equal(0, hero.Opacity);
-            PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null);
-            Assert.Equal(1, hero.Opacity);
         }
         finally
         {
