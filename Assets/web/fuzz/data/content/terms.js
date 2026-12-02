@@ -211,6 +211,7 @@ export const PICTURE_CARD = Object.freeze({
   refused: Object.freeze({
     'sign-in': 'Sign in to your CC Labs account, then try Scrolller again.',
     'allowance-used': 'You have used today\'s Scrolller allowance. You can still play with local files.',
+    'offline': 'Offline Mode is on, so Scrolller cannot load. Turn it off in Settings > Data > Offline Mode, then try again.',
     'disabled': 'Online pictures are off in your CC Labs profile. Turn them on, then try again.',
     'declined': 'Online pictures stayed off. You can still play with local files.',
   }),
@@ -224,4 +225,19 @@ export const PICTURE_CARD = Object.freeze({
   rowFolder: 'Pictures: your folder ({n} files)',   // a host that keeps the folder (CONTRACT.md 3.3)
   rowNone: 'Pictures: empty frames',
   rowChange: 'Change',
+});
+
+/** The Version row in Options and the version on the pause card, only for a host that sends caps.update (the standalone
+ * program, CONTRACT.md 3.3). Words approved by the owner unchanged (2026-12-01). */
+export const VERSION_ROW = Object.freeze({
+  label: 'Version',
+  newest: 'You have the newest version.',
+  found: 'Version {latest} is out.',
+  checking: 'Checking...',
+  failed: 'Could not check. Try again later.',
+  check: 'Check now',
+  get: 'Get it',
+  auto: 'Look for a new version at start',
+  autoSub: 'Reads one small public file from GitHub. Nothing about you is sent.',
+  madeBy: 'version {current}',
 });

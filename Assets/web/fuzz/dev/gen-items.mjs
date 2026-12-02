@@ -176,8 +176,12 @@ const LATE_FROM = 20000, LATE_PAY = 0.82;
  * gifs and clips as later upgrades of that lane, the theme's first rows between the pick and minute 10, its podcast at about
  * minute 10. Measured on the real game: dev/measure.mjs. A row that moves keeps its value for money: pay follows price along
  * the design's own curve. */
+/* Owner 2026-11-30 (phone beta): Pick a Theme shows about 2,500 (f5 below), and the second Watch and Listen bundles
+ * (More Bouncing Words + Big Word + Edge Words, Whispers + A Voice + Binaural) show about 3,200 instead of 9,951 and
+ * 5,939. Price only: their pay stays, so they simply arrive sooner (scaling the pay down put Pictures past minute 5). */
+const PRICE_ONLY = { e_words: 550, e_flash: 650, e_sublim: 800, a_whisp: 400, a_voice: 700, a_bin: 900 };
 const TRUNK_MOVES = {
-  f5: 2000, f3: 3300, depth: 3600, f2: 4200, banner: 5000, f4: 6500, glossy: 8000, taste2: 45000, overlay: 150000, takeover: 230000,
+  f5: 1560, f3: 3300, depth: 3600, f2: 4200, banner: 5000, f4: 6500, glossy: 8000, taste2: 45000, overlay: 150000, takeover: 230000,
   /* The picture lanes, whichever fork: first screen, then a slot each. */
   v_frame: 3500, v_frame2: 5500, v_frame3: 8000, v_gif: 12000, v_wall: 22000, v_fav: 40000, v_video: 65000,
   d_scroll: 3500, d_like: 5500, d_clips: 8000, d_foryou: 12000, d_streak: 22000, d_refresh: 40000, d_end: 65000,
@@ -195,7 +199,7 @@ const moved = (r, cost) => {
   return { ...r, cost, ...(r.fps ? { fps: Math.round(r.fps * k) } : {}), ...(r.click ? { click: Math.round(r.click * k) } : {}) };
 };
 function moveRows(rows) {
-  const out = rows.map((r) => (TRUNK_MOVES[r.id] ? moved(r, TRUNK_MOVES[r.id]) : r.kind === 'end' && r.cost === 2000000 ? { ...r, cost: END_COST } : r));
+  const out = rows.map((r) => (PRICE_ONLY[r.id] ? { ...r, cost: PRICE_ONLY[r.id] } : TRUNK_MOVES[r.id] ? moved(r, TRUNK_MOVES[r.id]) : r.kind === 'end' && r.cost === 2000000 ? { ...r, cost: END_COST } : r));
   const byId = new Map(out.map((r) => [r.id, r]));
   for (const lane of THEME_LANES) {
     const chain = out.filter((r) => r.lane === lane && r.kind !== 'end').sort((a, b) => a.cost - b.cost);

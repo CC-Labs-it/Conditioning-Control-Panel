@@ -14,14 +14,34 @@ import { iconFor } from './icons.js';
 import { _loadDemos } from './fork.js';
 import { THEME_IDS, THEME_PALETTES } from './palette.js';
 import { sfx } from './unlocks/basics/fx.js';
-import { islandGone, islandState, layoutWorld, SHOP_BY_ID, TYPES, worldStates } from './guide-world-model.js';
+import { islandGone, islandLocked, islandState, layoutWorld, SHOP_BY_ID, TYPES, worldStates } from './guide-world-model.js';
 import { createSea, depthLabel } from './guide-sea.js';
 import { paintBadges, standingBadges } from './repeat-badge.js';
 import { TIP_REPLAY } from '../data/content/tips.js';
 import { shopDoor } from './shop.js';
 import { devicePlatform } from './platform.js';
 import { whole } from '../sim/format.js';
-import { FATE_GUIDE_CSS, fateClasses, fateMarks } from './fate-look.js';
+import { FATE_GUIDE_CSS, fateClasses, fateMarks, LOCK_SVG } from './fate-look.js';
+import { PHONE_SHELL } from './perf.js';
+import { MAP_PINCH_ATTR, fingers, guideZoomRange, pinchScroll, pinchZoom } from './map-zoom.js';
+
+/** A locked tile's one line (small edition, owner 2026-11-29 "Locked tiles, no names"). APPROVED by the owner in the
+ *  question dialog and FROZEN: show the old words against the new and ask before any change. */
+export const LOCKED_ROW_COPY = Object.freeze({ line: 'In the full game.' });
+/* Locked tiles and the locked island: the shop's lock (ui/fate-look.js LOCK_SVG) on a greyed stamp; nothing of the
+   thing itself shows (no icon, badge, tick or fate mark), and its card holds the line and nothing else. */
+const LOCKED_ISL = Object.freeze({ w: 150, h: 120 });   // the locked island's size on the map (world px)
+const LOCKED_CSS = `
+.gr .tk.cut { background: #d9d3cb; border-style: dashed; box-shadow: none; opacity: .78; }
+.gr .tk.cut > :not(.cut-lock) { display: none !important; }
+.gr .tk.cut > .cut-lock { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: var(--paper); rotate: -10deg; pointer-events: none; }
+.gr .tk.cut > .cut-lock svg { width: 19px; height: 19px; }
+.gr .tk:not(.cut) > .cut-lock { display: none; }
+.gr .isl[data-tc-locked] { width: ${LOCKED_ISL.w}px !important; height: ${LOCKED_ISL.h}px !important; opacity: .7; filter: grayscale(1); }
+.gr .isl[data-tc-locked] > .tt { display: none; }
+.gr .tk.cut-isl { margin: -35px 0 0 -35px; }
+.gr .gr-card .hd.cut-hd .ic { color: var(--paper); background: var(--ink); border-radius: 50%; display: grid; place-items: center; }
+`;
 
 const STATUS = { own: 'You have this.', offer: 'On offer now.', skip: 'Walked past it. Still on offer.', later: 'Not open yet.', off: 'Not on your route this run.' };
 const CHIP_NAME = { own: 'Owned', offer: 'On offer', skip: 'Walked past', later: 'Later', off: 'Not this run' };
@@ -208,6 +228,7 @@ const CSS = `
   .gr-card { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 60%; border-radius: 16px 16px 0 0; border-bottom: 0; box-shadow: 0 -4px 0 var(--shade); padding-top: 18px; }
   .gr-card .grab { display: block; position: absolute; left: 50%; top: 7px; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: color-mix(in srgb, var(--line) 30%, transparent); }
   .gr-card .ic { width: 76px; height: 76px; } .gr-card .ic .ico { width: 66px; height: 66px; }
+  .gr-scroll { touch-action: pan-x pan-y; }   /* two fingers are the map's pinch, never the page's zoom */
 }
 @media (hover: none) { .gr-tip { display: none; } }
 @media (prefers-reduced-motion: reduce) { .gr .tk, .gr .pin, .gr .sp .plank path, .gr .sw, .gr .isl { animation: none !important; transition: none !important; } }
@@ -224,6 +245,7 @@ export function createGuide(ctx) {
   ctx.css(CSS);
   ctx.css('[data-tc-gone] { display: none !important; }');   // small edition: cut rows and their islands (S3)
   ctx.css(FATE_GUIDE_CSS);   // the Fate pocket: the shop's fate card look (ui/fate-look.js)
+  ctx.css(LOCKED_CSS);   // small edition: locked tiles and the locked island (owner 2026-11-29)
   /* Rows this device cannot use (ui/platform.js) read as off, with the reason on their card. */
   const platform = devicePlatform(win, () => ctx.caps || {});
   const statusOf = (id, st) => (view?.device?.[id] ? platform.whyNot(id) : STATUS[st]) || '';
@@ -298,7 +320,8 @@ export function createGuide(ctx) {
   let scale = 0.85, filter = null, laneSel = null, card = null, selected = null, stopDemo = null, demoToken = 0;
   let view = null, seen = null;
   let shown = false, built = false, memo = null, outAnim = null;
-  const tokens = {};
+  const tokens = {}, lockTokens = {};
+  const lockMark = () => { const s = mk('span', 'cut-lock'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = LOCK_SVG; return s; };
 
   /* ---- the world, drawn once; states are classes, updated on every buy ---- */
   function build() {
@@ -339,6 +362,17 @@ export function createGuide(ctx) {
       b.append(...fateMarks(doc, BY_ID[n.id]));
       tokens[n.id] = b;
     }
+    /* One lock token per island, shown only while the island is locked (an island only the full game has). */
+    for (const i of W.islands) {
+      const b = mk('button', 'tk cut cut-isl', world);
+      b.type = 'button';
+      b.dataset.cutIsl = i.id;
+      b.style.left = i.x + LOCKED_ISL.w / 2 + 'px';
+      b.style.top = i.y + LOCKED_ISL.h / 2 + 'px';
+      b.setAttribute('aria-label', LOCKED_ROW_COPY.line);
+      b.toggleAttribute('data-tc-gone', true);
+      lockTokens[i.id] = b;
+    }
     const pin = doc.createElementNS(SVG, 'svg');
     pin.setAttribute('class', 'pin'); pin.setAttribute('viewBox', '0 0 46 60'); pin.setAttribute('aria-hidden', 'true');
     pin.innerHTML = '<path d="M23 58C23 58 4 34 4 21a19 19 0 0 1 38 0c0 13-19 37-19 37z" fill="#ff6fb5" stroke="#2a2031" stroke-width="3"/><circle cx="23" cy="21" r="8" fill="#fbf6ee" stroke="#2a2031" stroke-width="3"/>';
@@ -370,13 +404,20 @@ export function createGuide(ctx) {
     mini.querySelector('.tr').style.cssText = `left:${Math.round(W.CX * k) - 1}px;top:${Math.round(100 * k)}px;width:2px;height:${Math.round((W.H - 600) * k)}px`;
   }
 
+  let lockedIsl = new Set();
   function applyStates() {
     view = worldStates(ctx.state, W, { canOffer: platform.canOffer });
+    lockedIsl = new Set(W.islands.filter((i) => islandLocked(view, W, i)).map((i) => i.id));
     const picked = E.fateOf(ctx.state);
     for (const [id, b] of Object.entries(tokens)) {
       const st = view.states[id];
-      for (const s of ['own', 'offer', 'skip', 'later', 'off']) b.classList.toggle(s, s === st);
-      b.toggleAttribute('data-tc-gone', st === 'gone');   // small: a cut row is not on the map
+      for (const s of ['own', 'offer', 'skip', 'later', 'off', 'cut']) b.classList.toggle(s, s === st);
+      b.toggleAttribute('data-tc-gone', st === 'gone' || (st === 'cut' && lockedIsl.has(W.nodes.find((n) => n.id === id)?.lane)));   // small: a cut row is not on the map
+      if (st === 'cut') {   // small: a locked tile, nothing of the thing on it
+        if (!b.querySelector('.cut-lock')) b.appendChild(lockMark());
+        b.setAttribute('aria-label', LOCKED_ROW_COPY.line);
+        continue;
+      }
       b.setAttribute('aria-label', `${nameOf(id)}, ${statusOf(id, st)}`);
       if (BY_ID[id]) paintBadges(b, standingBadges(BY_ID[id], ctx.state));   // level and copies, ui/repeat-badge.js
       if (BY_ID[id]?.fate) {   // the picked set lit; a seed this run can never take wears the stamp (ui/fate-look.js)
@@ -389,8 +430,11 @@ export function createGuide(ctx) {
       const el = world.querySelector(`.isl[data-isl="${i.id}"]`);
       el.classList.toggle('picked', st === 'picked');
       el.classList.toggle('shut', st === 'shut');
-      const gone = islandGone(view, W, i);   // small: an island whose every row is cut
-      el.toggleAttribute('data-tc-gone', gone);
+      const locked = lockedIsl.has(i.id);   // small: an island only the full game has, one lock and no name
+      const gone = islandGone(view, W, i) || locked;   // small: an island whose every row is cut
+      el.toggleAttribute('data-tc-gone', gone && !locked);
+      el.toggleAttribute('data-tc-locked', locked);
+      if (lockTokens[i.id]) { lockTokens[i.id].toggleAttribute('data-tc-gone', !locked); if (locked && !lockTokens[i.id].firstChild) lockTokens[i.id].appendChild(lockMark()); }
       for (const l of world.querySelectorAll(`.lad[data-lad="${i.id}"]`)) { l.classList.toggle('shut', st === 'shut'); l.toggleAttribute('data-tc-gone', gone); }
       for (const t of world.querySelectorAll(`path[data-lane="${i.id}"], circle[data-lane="${i.id}"]`)) t.toggleAttribute('data-tc-gone', gone);
       for (const t of world.querySelectorAll(`.roads [data-lane="${i.id}"]`)) {
@@ -429,7 +473,36 @@ export function createGuide(ctx) {
     if (keep) scroll.scrollTo(cx * scale / old - scroll.clientWidth / 2, cy * scale / old - scroll.clientHeight / 2);
     onView();
   }
-  const zoom = (d) => { scale = Math.min(1.25, Math.max(0.35, +(scale + d).toFixed(2))); applyScale(true); };
+  /* A phone pinches the map (owner 2026-12-01: "pinch to resize on phones, for this map and the power up maps"); the
+     range and the numbers are ui/map-zoom.js's. The buttons keep the same range, so + never jumps a pinch back. */
+  const pinchOn = () => PHONE_SHELL || phone();
+  const range = () => guideZoomRange(pinchOn());
+  const zoom = (d) => { const r = range(); scale = Math.min(r.max, Math.max(r.min, +(scale + d).toFixed(2))); applyScale(true); };
+  scroll.setAttribute(MAP_PINCH_ATTR, '');
+  let gp = null, pinchEnd = -1e9;
+  const touchPt = (t) => ({ x: t.clientX, y: t.clientY });
+  scroll.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2 || !pinchOn() || !shown) return;
+    e.preventDefault();
+    const r = scroll.getBoundingClientRect(), f = fingers(touchPt(e.touches[0]), touchPt(e.touches[1]));
+    gp = { d0: f.d, m0: { x: f.m.x - r.left, y: f.m.y - r.top }, start: { left: scroll.scrollLeft, top: scroll.scrollTop, z: scale }, r };
+    tip.hidden = true;
+  }, { passive: false });
+  scroll.addEventListener('touchmove', (e) => {
+    if (!gp || e.touches.length < 2) return;
+    e.preventDefault();
+    const f = fingers(touchPt(e.touches[0]), touchPt(e.touches[1])), r = range();
+    scale = pinchZoom(gp.start.z, gp.d0, f.d, Math.min(r.min, gp.start.z), Math.max(r.max, gp.start.z));
+    applyScale(false);
+    const to = pinchScroll(gp.start, gp.m0, { x: f.m.x - gp.r.left, y: f.m.y - gp.r.top }, scale);
+    scroll.scrollLeft = to.left; scroll.scrollTop = to.top;
+  }, { passive: false });
+  const touchDone = (e) => { if (gp && e.touches.length < 2) { gp = null; pinchEnd = win.performance.now(); } };
+  scroll.addEventListener('touchend', touchDone);
+  scroll.addEventListener('touchcancel', touchDone);
+  // a pinch never ends in a tap on a tile, and Safari's page zoom never starts on the map
+  scroll.addEventListener('click', (e) => { if (win.performance.now() - pinchEnd < 350) { e.stopPropagation(); e.preventDefault(); } }, { capture: true });
+  for (const type of ['gesturestart', 'gesturechange']) scroll.addEventListener(type, (e) => { if (pinchOn()) e.preventDefault(); }, { passive: false });
   zin.addEventListener('click', () => zoom(0.15));
   zout.addEventListener('click', () => zoom(-0.15));
   scroll.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoom(e.deltaY < 0 ? 0.1 : -0.1); }, { passive: false });
@@ -487,9 +560,13 @@ export function createGuide(ctx) {
   scroll.addEventListener('pointerleave', () => { endDrag(); tip.hidden = true; });
   function showTip(tk, cx, cy) {
     const id = tk.dataset.id, st = view?.states[id];
+    if (tk.classList.contains('cut')) { tip.innerHTML = `<span>${esc(LOCKED_ROW_COPY.line)}</span>`; tip.hidden = false; placeTip(cx, cy); return; }
     const cost = BY_ID[id] ? E.price(ctx.state, id) : SHOP_BY_ID[id]?.cost;
     tip.innerHTML = `<b>${esc(nameOf(id))}</b><span>${esc(statusOf(id, st))}${st !== 'own' && cost ? ' ' + esc(ctx.fmt(cost)) + ' ' + esc(ctx.brand.currency) : ''}</span>`;
     tip.hidden = false;
+    placeTip(cx, cy);
+  }
+  function placeTip(cx, cy) {
     const r = root.getBoundingClientRect();
     let x = cx - r.left + 16, y = cy - r.top + 16;
     if (x + tip.offsetWidth > r.width - 8) x = cx - r.left - tip.offsetWidth - 16;
@@ -524,6 +601,7 @@ export function createGuide(ctx) {
   }
   world.addEventListener('click', (e) => {
     const tk = e.target.closest('.tk');
+    if (tk?.classList.contains('cut')) { e.stopPropagation(); const key = tk.dataset.id || `isl:${tk.dataset.cutIsl}`; if (selected === key && card) shutCard(); else selectLocked(key, tk); return; }
     if (tk) { e.stopPropagation(); if (selected === tk.dataset.id && card) shutCard(); else select(tk.dataset.id); return; }
     const tt = e.target.closest('.tt');
     if (tt) { e.stopPropagation(); selectIsland(tt.dataset.sel, false); return; }
@@ -551,7 +629,7 @@ export function createGuide(ctx) {
     dropDemo();
     const old = card;
     card = null;
-    if (selected) tokens[selected]?.classList.remove('sel');
+    if (selected) tokenOf(selected)?.classList.remove('sel');
     selected = null;
     if (!old) return;
     if (!animate || still()) { old.remove(); return; }
@@ -579,7 +657,7 @@ export function createGuide(ctx) {
     const ic = mk('span', 'ic', hd);
     ic.appendChild(art);
     const t = mk('div', '', hd);
-    mk('h3', '', t, title);
+    if (title) mk('h3', '', t, title);
     if (line) mk('p', 'stl', t, line);
   }
   function chips(c, label, ids) {
@@ -599,7 +677,17 @@ export function createGuide(ctx) {
     if (!i) return lane === 'trunk' ? 'The main road' : '';
     return i.kind === 'route' ? `${brandText(i.name)} route` : `${brandText(i.name)}, every run`;
   };
-  const mark = (id) => { if (selected) tokens[selected]?.classList.remove('sel'); selected = id; tokens[id]?.classList.add('sel'); };
+  const tokenOf = (key) => (String(key).startsWith('isl:') ? lockTokens[String(key).slice(4)] : tokens[key]);
+  const mark = (id) => { if (selected) tokenOf(selected)?.classList.remove('sel'); selected = id; tokenOf(id)?.classList.add('sel'); };
+  /** A locked tile's card (small): the lock and the one line, nothing about the thing. */
+  function selectLocked(key) {
+    const c = newCard();
+    mark(key);
+    const art = mk('span', 'cut-lock');
+    art.innerHTML = LOCK_SVG;
+    header(c, art, '', LOCKED_ROW_COPY.line);
+    c.querySelector('.hd')?.classList.add('cut-hd');
+  }
   function select(id) {
     if (SHOP_BY_ID[id]) { selectShop(id); return; }
     const it = BY_ID[id];
@@ -684,6 +772,8 @@ export function createGuide(ctx) {
     theme: () => THEME_PALETTES[ctx.state.picks?.f5] || null,
     words: () => [...(THEME_STRAY_WORDS[ctx.state.picks?.f5] || STRAY_WORDS)],
     shut: (i) => islandState(ctx.state, i) === 'shut',
+    /* small: no shore round an island that is not drawn, a small one round the locked island (round fourteen) */
+    rim: (i) => (lockedIsl.has(i.id) ? { x: i.x, y: i.y, w: LOCKED_ISL.w, h: LOCKED_ISL.h } : view && islandGone(view, W, i) ? null : i),
     font: win.getComputedStyle(root).fontFamily || 'sans-serif',
   });
   const resize = () => { if (shown) { sizeMini(); onView(); } };
