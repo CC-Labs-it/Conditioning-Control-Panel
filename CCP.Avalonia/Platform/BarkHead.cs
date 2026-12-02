@@ -73,6 +73,8 @@ internal static class BarkHead
             (_, _) => e.Raise("XPChanged", c => c.Set("xp", CoreSettings.Current.PlayerXP)));
         Wire<Action<CompanionId, int>>(h => global::ConditioningControlPanel.Services.Companion.CompanionCore.LevelUp += h,
             h => global::ConditioningControlPanel.Services.Companion.CompanionCore.LevelUp -= h, (_, level) => e.Raise("CompanionLevelUp", c => c.Set("level", level)));
+        Wire<Action<string, int>>(h => Views.Overlays.FlashOverlay.LuckyProc += h,
+            h => Views.Overlays.FlashOverlay.LuckyProc -= h, (_, _) => e.Raise("LuckyProc"));
         if (App.Achievements is { } a)
             Wire<EventHandler<Achievement>>(h => a.Unlocked += h, h => a.Unlocked -= h,
                 (_, achievement) => e.Raise("AchievementUnlocked", c => c.Set("achievement", achievement.Id)));
