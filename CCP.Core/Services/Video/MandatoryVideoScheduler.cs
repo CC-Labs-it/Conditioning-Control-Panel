@@ -263,10 +263,12 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF SetupStrictHandlers minus the grace pause. Strict: the panic key, Alt+F4 and the
         /// System key do nothing - but only while a global panic listener is live to stop the video
         /// (<paramref name="panicListenerLive"/>: panic enabled AND its listener bound). Without one, the panic key and Esc force-stop it:
-        /// strict must never trap the user behind a topmost full-screen window (LockCardWindow #875).
+        /// strict must never trap the user behind a topmost full-screen window outside Lockdown (LockCardWindow #875).
         /// Otherwise Esc dismisses (the run goes on) and the panic key force-stops.</summary>
-        public static VideoKeyAction KeyAction(bool strict, string key, bool alt, bool panicEnabled, string? panicKey, bool panicListenerLive = true)
+        public static VideoKeyAction KeyAction(bool strict, string key, bool alt, bool panicEnabled, string? panicKey, bool panicListenerLive = true, bool lockdownActive = false)
         {
+            if (strict && lockdownActive && (key == "Escape" || key == panicKey))
+                return VideoKeyAction.Swallow;
             if (strict && !panicListenerLive && (key == "Escape" || key == panicKey))
                 return VideoKeyAction.ForceStop;
             if (strict)
@@ -305,13 +307,13 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>WPF SetupStrictHandlers: whether this press first tries the grace pause, and if so
         /// whether it counts as the panic key (null = not a grace key). Strict: only Esc, only with a
-        /// panic key that is not Esc; never when the strict fall-open force-stop owns the key.
+        /// panic key that is not Esc; never during Lockdown or when the strict fall-open force-stop owns the key.
         /// Otherwise Esc (as the panic key when it is bound to Esc) and the panic key.</summary>
-        public static bool? GraceKey(bool strict, string key, bool panicEnabled, string? panicKey, bool panicListenerLive = true)
+        public static bool? GraceKey(bool strict, string key, bool panicEnabled, string? panicKey, bool panicListenerLive = true, bool lockdownActive = false)
         {
             var escIsPanic = Safety.PanicPolicy.EscapeIsThePanicKey(panicEnabled, panicKey);
             if (strict)
-                return panicListenerLive && key == "Escape" && panicEnabled && !escIsPanic ? false : null;
+                return !lockdownActive && panicListenerLive && key == "Escape" && panicEnabled && !escIsPanic ? false : null;
             if (key == "Escape") return escIsPanic;
             return panicEnabled && key == panicKey ? true : null;
         }

@@ -1343,6 +1343,17 @@ public sealed class MandatoryVideoSchedulerTests
     public void Strict_keys(bool strict, string key, bool alt, VideoKeyAction expected) =>
         Assert.Equal(expected, MandatoryVideoScheduler.KeyAction(strict, key, alt, panicEnabled: true, panicKey: "F12"));
 
+    [Theory]
+    [InlineData("Escape")]
+    [InlineData("F12")]
+    public void Strict_lockdown_swallows_keys_without_panic_listener(string key)
+    {
+        Assert.Equal(VideoKeyAction.Swallow, MandatoryVideoScheduler.KeyAction(true, key, false, false, "F12", false, lockdownActive: true));
+        Assert.Null(MandatoryVideoScheduler.GraceKey(true, key, false, "F12", false, lockdownActive: true));
+        Assert.Null(MandatoryVideoScheduler.GraceKey(true, key, true, "F12", true, lockdownActive: true));
+        Assert.Equal(VideoKeyAction.ForceStop, MandatoryVideoScheduler.KeyAction(true, key, false, false, "F12", false));
+    }
+
     // #875: no live global panic listener -> strict must not trap; panic key and Esc force-stop.
     [Theory]
     [InlineData("F12", VideoKeyAction.ForceStop)]
