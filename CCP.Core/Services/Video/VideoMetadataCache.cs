@@ -47,11 +47,11 @@ namespace ConditioningControlPanel.Services
         private Timer? _reaper;
         private Timer? _saveTimer;
         private int _reaping;
-        private readonly LibVLC _libVlc;
+        private readonly LibVLC? _libVlc;
         private readonly object _saveLock = new();
         private bool _dirty;
 
-        public VideoMetadataCache(LibVLC libVlc)
+        public VideoMetadataCache(LibVLC? libVlc)
         {
             _libVlc = libVlc;
             Load();
@@ -134,7 +134,7 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public void StoreDuration(string path, double seconds)
         {
-            if (seconds <= 0) return;
+            if (!double.IsFinite(seconds) || seconds <= 0) return;
             try
             {
                 var key = ComputeKey(path);
@@ -150,6 +150,7 @@ namespace ConditioningControlPanel.Services
 
         private async Task<double?> ParseDurationAsync(string path, string key)
         {
+            if (_libVlc == null) return null;
             Media? media = null;
             try
             {
