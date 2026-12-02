@@ -297,7 +297,7 @@ public sealed class GazeMinigameTests
     {
         EnsureApp();
         var providers = (CoreSettings.ServiceProvider, CoreSession.IsEngineRunningProvider, OverlayPulse.Clock);
-        var skip = (PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.PulseHold);
+        var skip = (PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.PulseHold, PinkFilterOverlay.AiHold);
         var service = new SettingsService(); // CCP_USERDATA_DIR is the assembly's temporary sandbox
         var s = service.Current;
         var clock = new SteppedClock();
@@ -307,8 +307,9 @@ public sealed class GazeMinigameTests
             OverlayPulse.Cancel();
             PinkFilterOverlay.CloseAll();
             host.Close();
-            (PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.PulseHold) = skip;
+            (PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.PulseHold, PinkFilterOverlay.AiHold) = skip;
             (CoreSettings.ServiceProvider, CoreSession.IsEngineRunningProvider, OverlayPulse.Clock) = providers;
+            RemoteCommands.ReleaseOverlayStop();
         });
         CoreSettings.ServiceProvider = () => service;
         CoreSession.IsEngineRunningProvider = () => false;
@@ -350,6 +351,23 @@ public sealed class GazeMinigameTests
         Assert.True(OverlayPulse.IsPulsing);
         PinkFilterOverlay.CloseAll();
         Assert.False(OverlayPulse.IsPulsing); // closing the beat owner cancels without a late restore
+        // WPF SpiralCommand.cs:30-34 and RemoteControlService EnsureOverlayRunning start the service with the engine off.
+        PinkFilterOverlay.PulseHold = false;
+        foreach (var remote in new[] { false, true })
+        {
+            if (remote) RemoteCommands.EnsureOverlayRunning(); else PinkFilterOverlay.AiHold = true;
+            PinkFilterOverlay.Refresh(host);
+            OverlayPulse.PulseOverlays();
+            Assert.True(OverlayPulse.IsPulsing);
+            RemoteCommands.StopOverlays(); // WPF remote stop ends the service: the pulse stops and is refused
+            OverlayPulse.Tick();
+            Assert.False(OverlayPulse.IsPulsing);
+            OverlayPulse.PulseOverlays();
+            Assert.False(OverlayPulse.IsPulsing);
+            PinkFilterOverlay.CloseAll();
+            PinkFilterOverlay.AiHold = false;
+            RemoteCommands.ReleaseOverlayStop();
+        }
     });
 
     [Fact]
