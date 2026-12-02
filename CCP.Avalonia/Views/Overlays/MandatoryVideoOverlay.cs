@@ -311,6 +311,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Log.Warning(ex, "VideoService: replacement video engine failed"); return false; }
         }
 
+        private const int WedgeStopBudgetMs = 3000;
+
+        /// <summary>WPF VideoService.cs:7593-7632, 7653-7715: on the watchdog thread while the UI thread is
+        /// wedged, so the player fields and floater list are not changing under this read.</summary>
+        private void RescueWedge(VideoWedgeLadder.WedgeAction action)
+        {
+            var generation = EscapeGeneration;
+            if (action == VideoWedgeLadder.WedgeAction.StopPlayers)
+            {
+                var players = _floaters.Select(f => f.Playback).Append(_playback)
+                    .OfType<IMandatoryPlayback>().Where(p => p is not BrowserPlayback).ToArray();
+                var stops = players.Select(p => Task.Run(() =>
+                {
+                    try { p.Stop(); }
+                    catch (Exception ex) { Log.Debug(ex, "Wedge rescue: player stop failed"); }
+                })).ToArray();
+                if (!Task.WaitAll(stops, WedgeStopBudgetMs))
+                    Log.Warning("VideoService: a wedge rescue player stop is still running after {Ms} ms", WedgeStopBudgetMs);
+            }
+            else
+            {
+                _engineUnusable = true;   // the next clip builds on a fresh engine
+                LibVlcAudio.Retire(_playingEngine);
+            }
+            // Generation-guarded: a teardown that already ran (and its replacement clip) is left alone.
+            Dispatcher.UIThread.Post(() => { if (generation == EscapeGeneration) Scheduler.RescueWedge(); });
+        }
+
         internal Action GuardPresentation(Action callback)
         {
             var generation = EscapeGeneration;
@@ -325,7 +353,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool PlayReady(string path, bool strict, bool muted)
         {
             _wedge?.Dispose();   // a Show that failed before any surface skipped CloseAll: never leak its 1 s timers
-            _wedge = new VideoWedgeWatchdog();
+            _wedge = new VideoWedgeWatchdog(cleaning: () => Volatile.Read(ref _closing), rescue: RescueWedge);
             _userMuted = muted;   // the output heal replays the same clip: its mute button state stays
             (_path, _strict) = (path, strict);
             ResetCreditBadges();
@@ -355,6 +383,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 _playingEngine = PlaybackEngineForTests?.Invoke();
                 _playback = _playbackFactory();
+                _wedge.ArmPlayback();
                 FirstFrameMs = 0;
                 FrameTs = Stopwatch.GetTimestamp();
                 if (Floating) { _surfaces.Add(Build(null, strict)); RevealVideoSurfaces(); }
@@ -381,6 +410,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // bouncing text, and arm the attention checks.
             if (s.AudioDuckingEnabled && !_didDuck) { CoreAudio.Duck(s.DuckingLevel); _didDuck = true; }
             BouncingTextOverlay.PauseForVideo(true);
+            // WPF VideoService.cs:3542-3550: windows are up and the duck is done; the pre-roll stall does not count.
+            if (_surfaces.Count > 0) _wedge?.ArmPlayback();
             if (browser) { StartBrowserClocks(path); return true; }
             if (RoutedPlaybackForTests is { } routedPlayback)
             {
