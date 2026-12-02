@@ -13,6 +13,14 @@ namespace CCP.Avalonia.Tests;
 
 public class VideoWedgeWatchdogTests
 {
+    // Uninitialized engines have no native handle; their finalizer must never run.
+    private static LibVLCSharp.Shared.LibVLC Fake()
+    {
+        var engine = (LibVLCSharp.Shared.LibVLC)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC));
+        GC.SuppressFinalize(engine);
+        return engine;
+    }
+
     [Fact]
     public void RetireCapKeepsTheSharedEngine()
     {
@@ -23,12 +31,12 @@ public class VideoWedgeWatchdogTests
         {
             var saved = retired.ToArray();
             var old = LibVlcAudio.Shared;
-            var suspect = (LibVLCSharp.Shared.LibVLC)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC));
+            var suspect = Fake();
             try
             {
                 retired.Clear();
-                for (var i = 0; i < 3; i++) retired.Add((LibVLCSharp.Shared.LibVLC)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC)));
-                var fourth = (LibVLCSharp.Shared.LibVLC)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC));
+                for (var i = 0; i < 3; i++) retired.Add(Fake());
+                var fourth = Fake();
                 Assert.True(LibVlcAudio.Retire(fourth));
                 Assert.True(LibVlcAudio.Retire(fourth));
                 Assert.Equal(4, retired.Count);
