@@ -246,6 +246,35 @@ public sealed partial class GameWindowTests
         Assert.False(GameWindow.IsAnyOpen());
     });
 
+    [Theory]
+    [InlineData(GameWindow.DtrhId, false)]
+    [InlineData("breakoutdemo", true)]
+    [InlineData(GameWindow.FypId, false)]
+    public void PrizeCounter_ClosesBeforeTheLegacyPanicHandOff(string gameId, bool gameSuspends) => RunCounter((shell, _, sent) =>
+    {
+        var settings = CoreSettings.Current;
+        settings.PanicKey = "F8";
+        settings.PanicKeyEnabled = true;
+        settings.PanicOverridesAll = false;
+        var events = new List<string>();
+        var game = new GameWindow(GameWindow.Games[gameId]);
+        game.Show();
+        game.Closed += (_, _) => events.Add("game closed");
+        game.Posted += json =>
+        {
+            if ((string?)JObject.Parse(json)["type"] == "suspend") events.Add("game suspended");
+        };
+        var counter = OpenCounter(sent, reason => events.Add("counter " + reason));
+
+        shell.HandlePanicKeyPress(new DateTime(2026, 12, 2));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(new[] { "counter panic", gameSuspends ? "game suspended" : "game closed" }, events);
+        Assert.False(counter.IsVisible);
+        Assert.Equal(gameSuspends, game.IsVisible);
+        Assert.Equal(0, shell.PanicPressCountForTest);
+    });
+
     /// <summary>WPF TryRacePauseOnEscape: a first Escape is the counter's back, a second inside 2 s a full panic.</summary>
     [Fact]
     public void PrizeCounter_EscapeIsItsBack_ASecondEscapeIsAPanic() => RunCounter((shell, _, sent) =>

@@ -74,6 +74,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static void CloseCounterForExit() => OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseAppExit);
         private static GameWindow? OpenCounterWindow() { lock (Open) return Open.Find(x => x.Spec.Id == PrizeCounterId); }
 
+        internal static void CloseCounterBeforePanicHandOff()
+        {
+            var counter = OpenCounterWindow();
+            bool handOffGameActive;
+            lock (Open) handOffGameActive = Open.Exists(w => w.IsDtrh || w.IsBreakout || w.Spec.Id == FypId);
+            if (PanicPolicy.CounterClosesBeforeHandOff(counter != null, handOffGameActive))
+                counter?.CloseFor(PrizeCounterRules.ClosePanic);
+        }
+
         /// <summary>WPF CloseFor (:412): the first reason named wins.</summary>
         internal void CloseFor(string reason) { _closeReason ??= reason; Close(); }
         private void WireCounter()
