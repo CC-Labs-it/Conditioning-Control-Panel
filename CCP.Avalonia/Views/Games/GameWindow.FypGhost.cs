@@ -55,9 +55,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // WPF :797-803 watchdog + :828 topmost: false = colour key lost. :748 fresh thumbnail after a heal.
         internal static Func<IDisposable, bool> FypGhostMirrorTick = m => (m as Win32GhostMirror)?.Tick() ?? true;
         internal static Action<IDisposable> FypGhostMirrorRefresh = m => (m as Win32GhostMirror)?.Refresh();
+        internal static Func<TopLevel, PixelRect, int, (PixelRect Restore, PixelRect Park)?> FypGhostPark = Win32GhostMirror.ParkWindow;
+        internal static Func<TopLevel, PixelRect, bool> FypGhostMove = Win32GhostMirror.MoveWindow;
         private IDisposable? _fypMirror;
         private bool _fypMirrored;
         private PixelPoint _fypPark;
+        private PixelRect? _fypNativeRestore;
+        private PixelRect _fypParkRect;
         private static double ClampFypGhostOpacity(double value) =>
             double.IsFinite(value) ? Math.Clamp(value, 0.01, 1.0) : 1.0;
 
@@ -84,24 +88,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _fypGhosted = true;   // armed before the window moves: ExitFypGhost is the only way out (:493)
                 try
                 {
-                    // Manual monitor-fill bounds, never a Maximized/FullScreen state change (FypGhostOverlay.cs:110).
                     var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
                     var home = screen?.Bounds ?? new PixelRect(Position, new PixelSize((int)Width, (int)Height));
-                    WindowState = WindowState.Normal;
-                    WindowDecorations = WindowDecorations.None;
-                    Topmost = true;
-                    if (screen != null)
+                    if (FypGhostMirror == null)
                     {
-                        Position = screen.Bounds.Position;
-                        Width = screen.Bounds.Width / screen.Scaling;
-                        Height = screen.Bounds.Height / screen.Scaling;
+                        // Manual monitor-fill bounds, never a Maximized/FullScreen state change (FypGhostOverlay.cs:110).
+                        WindowState = WindowState.Normal;
+                        WindowDecorations = WindowDecorations.None;
+                        Topmost = true;
+                        if (screen != null)
+                        {
+                            Position = screen.Bounds.Position;
+                            Width = screen.Bounds.Width / screen.Scaling;
+                            Height = screen.Bounds.Height / screen.Scaling;
+                        }
                     }
                     if (FypGhostMirror is { } open)
                     {
-                        // WPF :503-525: park the real window past every monitor's right edge, still shown, so
-                        // DWM keeps composing it. Never alpha or click-through on the feed: WebView2 goes black.
+                        // WPF FypHostService.cs:776-824: normalize if needed, keep chrome (DWM clips to client
+                        // area), and park directly off-screen without flashing monitor-sized on home.
                         _fypMirrored = true;
-                        Position = _fypPark = new PixelPoint(Screens.All.Select(s => s.Bounds.Right).Append(home.Right).Max() + 200, home.Y);
+                        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+                        int virtualRight = Screens.All.Select(s => s.Bounds.Right).Append(home.Right).Max();
+                        if (FypGhostPark(this, home, virtualRight) is { } parked)
+                            (_fypNativeRestore, _fypParkRect, _fypPark) = (parked.Restore, parked.Park, parked.Park.Position);
+                        else
+                        {
+                            Position = _fypPark = new PixelPoint(virtualRight + 200, home.Y);
+                            if (screen != null) (Width, Height) = (screen.Bounds.Width / screen.Scaling, screen.Bounds.Height / screen.Scaling);
+                        }
                         (_fypMirror, why) = open(this, home, ClampFypGhostOpacity(CoreSettings.Current.FypWindowOpacity));
                         if (why == null && _fypMirror == null) why = "mirror-failed";
                         if (why == null)
@@ -158,12 +173,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (!_closing)
                 {
                     var r = _fypRestore;
-                    (WindowDecorations, Topmost, Position, Width, Height) = (r.Deco, r.Top, r.Pos, r.W, r.H);
-                    WindowState = r.State;
+                    if (_fypMirrored)
+                    {
+                        // WPF FypHostService.cs:963-969: un-minimize first, restore physical bounds atomically,
+                        // then re-apply maximized/fullscreen state; chrome and topmost were never altered.
+                        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                        if (!(_fypNativeRestore is { } nr && FypGhostMove(this, nr))) (Width, Height, Position) = (r.W, r.H, r.Pos);
+                        if (r.State != WindowState.Minimized && WindowState != r.State) WindowState = r.State;
+                    }
+                    else
+                    {
+                        (WindowDecorations, Topmost, Position, Width, Height) = (r.Deco, r.Top, r.Pos, r.W, r.H);
+                        WindowState = r.State;
+                    }
                 }
             }
             catch (Exception ex) { Log.Debug("[Game] fyp: ghost restore: {E}", ex.Message); }
-            _fypMirrored = false;
+            (_fypMirrored, _fypNativeRestore, _fypParkRect) = (false, null, default);
             _fypGhostExitUtc = FypGhostNow();
             Post(new { type = "clickThrough", on = false });
             Log.Information("[Game] fyp: ghost mode off");
@@ -171,7 +197,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal void ReassertFypGhost()
         {
-            if (!_fypGhosted) return;
+            if (!_fypGhosted || _closing) return;
             if (_fypMirror != null && !FypGhostMirrorTick(_fypMirror))
             {
                 // WPF :797-803: take the ghost down rather than leave a black sheet over the monitor.
@@ -202,7 +228,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal void HealFypGhostSource()
         {
             if (!_fypGhosted || !_fypMirrored || _closing) return;
-            if (WindowState == WindowState.Minimized) { WindowState = WindowState.Normal; Position = _fypPark; }
+            if (WindowState == WindowState.Minimized)
+            {
+                WindowState = WindowState.Normal;
+                if (!(_fypParkRect.Width > 0 && FypGhostMove(this, _fypParkRect))) Position = _fypPark;
+            }
             if (_fypMirror != null) FypGhostMirrorRefresh(_fypMirror);
             Log.Information("[Game] fyp: parked ghost source healed");
         }
