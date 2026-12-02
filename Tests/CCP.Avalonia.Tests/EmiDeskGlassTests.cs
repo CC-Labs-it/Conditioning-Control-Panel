@@ -39,6 +39,7 @@ public class EmiDeskGlassTests
         var oldPick = EmiDeskWindow.GlassPick; EmiDeskWindow.GlassPick = _ => "offair";
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
         var desk = new EmiDeskWindow();
+        desk.AlivePointer = () => null; // the real Win32 cursor can start an approach perk, and a live chain keeps the glass shut
         try
         {
             LocalizationManager.Instance.SetLanguage("en");
