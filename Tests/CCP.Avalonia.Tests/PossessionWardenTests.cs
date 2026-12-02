@@ -398,6 +398,38 @@ public sealed class PossessionWardenTests
     });
 
     [Fact]
+    public Task LockdownEndsDuringStealClearsNote() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true; CoreSettings.Current.AvatarTubeDetached = true;
+        CoreSettings.Current.LockdownWardenEnabled = true; CoreSettings.Current.LockdownPossessionEnabled = true;
+        CoreSettings.Current.LockdownForceStrictLock = false; CoreSettings.Current.LockdownDisablePanicKey = false;
+        using var lockdown = new LockdownService();
+        using var warden = new Warden(lockdown);
+        using var director = new PossessionDirector(lockdown, Array.Empty<IPossessionEffect>(), PossessionAvaloniaHead.CreateDirectorHead()) { Warden = warden };
+        var tube = new AvatarTubeWindow(null) { PossessionMoveSupportedOverride = true };
+        try
+        {
+            tube.Show(); AvatarTubeWindow.TestLive = tube;
+            var home = new PixelPoint(200, 250); tube.Position = home;
+            lockdown.Activate(TimeSpan.FromMinutes(2));
+            await warden.LeaveAsync(CancellationToken.None);
+            var note = tube.FindControl<Border>("PossessionNoteCard")!;
+            Assert.True(note.IsVisible);
+            var lease = warden.BeginSteal(CancellationToken.None, out var owned);
+            Assert.NotNull(lease); Assert.Same(tube, owned);
+            var returning = warden.EndStealAsync(lease, tube);
+            lockdown.Deactivate();
+            Assert.False(note.IsVisible);
+            Assert.False((bool)typeof(Warden).GetField("_hasLeft", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(warden)!);
+            await returning;
+            Assert.Equal(home, tube.Position);
+            Assert.False(note.IsVisible);
+        }
+        finally { warden.Stop(); AvatarTubeWindow.TestLive = null; tube.Close(); CoreSettings.ServiceProvider = null; }
+    });
+
+    [Fact]
     public Task StealRetainsTubeUntilReturnFinishes() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;

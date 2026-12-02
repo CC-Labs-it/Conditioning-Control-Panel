@@ -179,10 +179,15 @@ internal sealed class Warden : IPossessionWarden, IDisposable
 
     public async Task ReturnAsync(CancellationToken ct)
     {
-        if (_returning || _stopped || _external) return;
+        if (_returning || _stopped) return;
+        if (_external || _ownedTube == null)
+        {
+            _hasLeft = false;
+            (_ownedTube ?? AvatarTubeWindow.Live)?.HidePossessionNote();
+            return;
+        }
         _active?.Cancel();
         var tube = _ownedTube;
-        if (tube == null) return;
         tube.HidePossessionNote();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(WardenRules.VerbTimeout);
