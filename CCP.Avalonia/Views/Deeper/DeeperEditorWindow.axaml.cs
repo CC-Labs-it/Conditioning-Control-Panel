@@ -1149,7 +1149,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (a == null) return;
             _isPlaying = false;
             PlayPauseGlyph.Kind = IconKind.Play;
-            a.Dispose();
+            try { a.Dispose(); }
+            catch (Exception ex) { Log.Debug("DeeperEditor: local media dispose warning: {Error}", ex.Message); }
         }
 
         /// <summary>Stop local media even before the editor has observed playback. A local video
@@ -3184,12 +3185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _enhancement!.MediaSource = "";
             MarkDirty();
             RefreshLinkedFilesUi();
-            ++_previewGeneration;
             TeardownPreview();
-            DisposeLocalAudio();
-            _waveformPeaks = null;
-            _hasWaveformDuration = false;
-            UpdateWaveformPath();
             ShowPlaceholder();
             ScheduleValidation();
         }
@@ -3457,21 +3453,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             DisposePlayback();
         }
 
-        /// <summary>WPF also detached the WebView2 handlers and disposed the CoreWebView2
-        /// environment; WebHost owns its control's lifetime, so the page is blanked instead. The
-        /// blank matters on a media swap, not on close - without it a swap away from a URL leaves
-        /// the old page's audio running behind whatever replaces it. Preview fullscreen exits
+        /// <summary>Stops and disposes preview resources tied to the current media so a swap or
+        /// clear starts cleanly (WPF DeeperEditorWindow.xaml.cs:5203-5248). Preview fullscreen exits
         /// first so BrowserPreview is back in PreviewHost (WPF DeeperEditorWindow.xaml.cs:5194).</summary>
         private void TeardownPreview()
         {
-            if (_isPreviewFullscreen || _previewFullscreenWindow != null) ExitPreviewFullscreen();
-            _panicStoppedLocalVideo = null;
-            StopBrowserPreview();
-            _stripMessageTimer?.Stop();
-            try { _playheadTimer?.Stop(); } catch { }
-            try { _validationTimer?.Stop(); } catch { }
-            try { _htFetchCts?.Cancel(); _htFetchCts?.Dispose(); } catch { }
-            _htFetchCts = null;
+            // Local media first: a throw later in this block must not leave it playing.
+            DisposeLocalAudio();
+            try
+            {
+                if (_isPreviewFullscreen || _previewFullscreenWindow != null) ExitPreviewFullscreen();
+                _panicStoppedLocalVideo = null;
+                _panicStoppedVideoTime = 0;
+                ++_previewGeneration;
+                StopBrowserPreview();
+                _isPlaying = false;
+                PlayPauseGlyph.Kind = IconKind.Play;
+                _waveformPeaks = null;
+                _hasWaveformDuration = false;
+                UpdateWaveformPath();
+                _totalSeconds = 0;
+                _currentSeconds = 0;
+                TxtTotalTime.Text = FormatTime(0);
+                TxtCurrentTime.Text = FormatTime(0);
+                UpdatePlayheadPosition();
+                _stripMessageTimer?.Stop();
+                try { _playheadTimer?.Stop(); } catch { }
+                try { _validationTimer?.Stop(); } catch { }
+                try { _htFetchCts?.Cancel(); _htFetchCts?.Dispose(); } catch { }
+                _htFetchCts = null;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("DeeperEditor: teardown preview warning: {Error}", ex.Message);
+            }
         }
 
         /// <summary>WPF disposed MediaPlayer, Media, WaveOutEvent and AudioFileReader here. The
