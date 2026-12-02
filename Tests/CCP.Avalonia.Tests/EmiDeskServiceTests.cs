@@ -25,14 +25,15 @@ public sealed class EmiDeskServiceTests
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var oldSettings = CoreSettings.ServiceProvider;
-        var settings = new SettingsService();
+        var root = Directory.CreateTempSubdirectory("arcademy-farewell-").FullName;
+        var settings = new SettingsService(Path.Combine(root, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         CoreSettings.Current.EmiDeskEnabled = true;
         CoreSettings.Current.EmiDeskMuteAvatar = false;
         var oldServer = GameWindow.Server;
-        var root = Directory.CreateTempSubdirectory("arcademy-farewell-").FullName;
         using var server = new WebAssetServer(root);
         GameWindow.Server = () => server;
+        GameWindow.Games.TryGetValue("arcademy", out var oldGame);
         GameWindow.Games["arcademy"] = new GameWindow.Game("arcademy", "tab_fyp", "arcademy/index.html");
         var desk = EmiDeskService.Instance;
         var oldEngine = desk.LineEngine;
@@ -61,7 +62,7 @@ public sealed class EmiDeskServiceTests
             GameWindow.CloseAllForPanic();
             desk.Window?.ShutDown();
             desk.LineEngine = oldEngine;
-            GameWindow.Games.Remove("arcademy");
+            if (oldGame != null) GameWindow.Games["arcademy"] = oldGame; else GameWindow.Games.Remove("arcademy");
             GameWindow.Server = oldServer;
             CoreSettings.ServiceProvider = oldSettings;
             Directory.Delete(root, true);
