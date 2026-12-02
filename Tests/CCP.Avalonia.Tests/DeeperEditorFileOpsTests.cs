@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Deeper;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models.Deeper;
+using ConditioningControlPanel.Services.Deeper;
 using Xunit;
 using AppA = ConditioningControlPanel.Avalonia.App;
 
@@ -70,10 +71,11 @@ public sealed class DeeperEditorFileOpsTests
         var dir = Directory.CreateTempSubdirectory("ccp-deeper-fileops-").FullName;
         var directPath = Path.Combine(dir, "direct.ccpenh.json");
         var saveAsPath = Path.Combine(dir, "picked.ccpenh.json");
-        var settings = CoreSettings.Current;
-        var oldSeeded = settings.HasSeededDeeperDemos;
-        var oldLastDir = settings.DeeperLastDirectory;
-        var oldRecent = settings.DeeperRecentFiles.ToList();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var service = new ConditioningControlPanel.Services.SettingsService(Path.Combine(dir, "settings.json"))
+            { SaveDebounceDueTimeMilliseconds = System.Threading.Timeout.Infinite };
+        CoreSettings.ServiceProvider = () => service;
+        var settings = service.Current;
         var (storageScope, picker) = BindSavePicker(dir, saveAsPath);
         using var _ = storageScope;
         var editor = new DeeperEditorWindow(new Enhancement
@@ -88,10 +90,20 @@ public sealed class DeeperEditorFileOpsTests
         {
             settings.HasSeededDeeperDemos = true;
             settings.DeeperLastDirectory = "";
+            editor.Show(); Dispatcher.UIThread.RunJobs();
+
+            // Without the app library, WPF's fallback name and the editor's own writer and reader apply.
+            Assert.Null(AppA.DeeperLibrary);
+            await (Task)Call(editor, "SaveAsAsync")!;
+            Assert.Equal("Untitled" + EnhancementLibrary.FileSuffix, picker.SaveOptions!.SuggestedFileName);
+            Assert.True(File.Exists(saveAsPath));
+            await (Task)Call(editor, "OpenProjectAsync", saveAsPath)!;
+            Assert.Equal(saveAsPath, editor.LoadedFilePath);
+            File.Delete(saveAsPath);
+
             AppA.StartDeeperLibrary();
             var library = AppA.DeeperLibrary!;
             library.LibraryChanged += OnChanged;
-            editor.Show(); Dispatcher.UIThread.RunJobs();
 
             await (Task)Call(editor, "SaveAsAsync")!;
             var model = (Enhancement)typeof(DeeperEditorWindow).GetField("_enhancement", Private)!.GetValue(editor)!;
@@ -116,9 +128,7 @@ public sealed class DeeperEditorFileOpsTests
             foreach (var w in editor.OwnedWindows.ToArray()) w.Close();
             editor.ForceClose();
             AppA.StopDeeperLibrary();
-            settings.HasSeededDeeperDemos = oldSeeded;
-            settings.DeeperLastDirectory = oldLastDir;
-            settings.DeeperRecentFiles = oldRecent;
+            CoreSettings.ServiceProvider = oldProvider;
             Directory.Delete(dir, true);
         }
     });
