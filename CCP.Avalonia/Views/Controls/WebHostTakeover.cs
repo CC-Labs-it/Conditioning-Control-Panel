@@ -42,6 +42,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 };
                 let fsNotified = false, enteredFs = false;
                 const notifyFsExit = () => { if (fsNotified) return; fsNotified = true; post({ type: 'fsExit' }); };
+                // WPF MainWindow.Browser.cs:890: after a held exit the re-check re-enters, so the next real exit still reports.
+                window.__ccpTakeoverFsRearm = () => { fsNotified = false; };
                 video.addEventListener('ended', () => { exitFullscreen(); notifyFsExit(); }, { once: true });
                 video.addEventListener('dblclick', e => {
                     if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -83,6 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 if (window._ccpTakeoverStopped || document.fullscreenElement || document.webkitFullscreenElement) return;
                 var v = document.querySelector('video');
                 if (!v || v.ended || !v.requestFullscreen) return;
+                try { if (window.__ccpTakeoverFsRearm) window.__ccpTakeoverFsRearm(); } catch (_) {}
                 try {
                     var p = v.requestFullscreen();
                     if (p && p.catch) p.catch(function(err) {

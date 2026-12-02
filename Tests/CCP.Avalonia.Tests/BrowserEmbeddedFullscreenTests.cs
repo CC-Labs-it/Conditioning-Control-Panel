@@ -292,6 +292,43 @@ public sealed class BrowserEmbeddedFullscreenTests
         finally { media.OnMediaStopped("test"); }
     });
 
+    // WPF BrowserFullscreenGate.cs:43-131, MainWindow.Browser.cs:1196-1200, 2889-2895 (#1649): page exits right after an
+    // app-started takeover's enter are the reparent, not the user, so the host stays and the takeover is kept.
+    [Fact]
+    public Task TakeoverPageExitsDuringTheEnterAreHeldButEscapeIsNot() => WithShell(false, (shell, page, host, _) =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        try
+        {
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            shell.ArmTakeoverGestureRetry(host);
+            host.OnNativeFullscreenEntered();
+            var window = shell.BrowserTakeoverWindow!;
+            host.OnNativeFullscreenExited();
+            host.OnWebMessage("ccp_browser_fullscreen_off");
+            shell.OnBrowserMediaMessage("{\"type\":\"fsExit\"}");
+            Assert.Same(window, shell.BrowserTakeoverWindow);
+            Assert.True(media.IsTakeover);
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            AssertBackInCard(shell, page, host, window);
+        }
+        finally { media.OnMediaStopped("test"); }
+    });
+
+    // Safety: panic ends the hold, so a late page fullscreen after it leaves the moment the page exits.
+    [Fact]
+    public Task PanicEndsTheTakeoverExitHold() => WithShell(false, (shell, page, host, _) =>
+    {
+        shell.ArmTakeoverGestureRetry(host);
+        host.OnNativeFullscreenEntered();
+        PanicSurfaces.StopAll("takeover exit hold test", shell);
+        Assert.Null(shell.BrowserTakeoverWindow);
+        host.OnNativeFullscreenEntered();
+        var late = shell.BrowserTakeoverWindow!;
+        host.OnNativeFullscreenExited();
+        AssertBackInCard(shell, page, host, late);
+    });
+
     [Fact]
     public Task WebKitStopDuringPageSetupRestoresPageAndNeverEnters() => WithShell(false, (shell, page, host, _) =>
     {
