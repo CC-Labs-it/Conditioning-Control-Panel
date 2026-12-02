@@ -47,6 +47,32 @@ public sealed class FlashDecodeBudgetTests
         finally { foreach (var f in frames) f.Dispose(); Directory.Delete(dir, true); }
     });
 
+    [Fact]
+    public void DecodeFailuresWarnOncePerPathAndThenLogDebug()
+    {
+        var method = typeof(FlashOverlay).GetMethod("LogDecodeFailure", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(method);
+        var sink = new DecodeLogSink();
+        var previous = Serilog.Log.Logger;
+        using var logger = new Serilog.LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(sink).CreateLogger();
+        Serilog.Log.Logger = logger;
+        try
+        {
+            var path = Guid.NewGuid().ToString();
+            method.Invoke(null, new object[] { path, "bad data" });
+            method.Invoke(null, new object[] { path.ToUpperInvariant(), "bad data" });
+            method.Invoke(null, new object[] { path + "other", "bad data" });
+            Assert.Equal(new[] { Serilog.Events.LogEventLevel.Warning, Serilog.Events.LogEventLevel.Debug, Serilog.Events.LogEventLevel.Warning }, sink.Levels);
+        }
+        finally { Serilog.Log.Logger = previous; }
+    }
+
+    private sealed class DecodeLogSink : Serilog.Core.ILogEventSink
+    {
+        public List<Serilog.Events.LogEventLevel> Levels { get; } = new();
+        public void Emit(Serilog.Events.LogEvent logEvent) => Levels.Add(logEvent.Level);
+    }
+
     /// <summary>A looping GIF with a <paramref name="width"/> x <paramref name="height"/> screen and
     /// <paramref name="count"/> one-pixel frames, frame i lasting <paramref name="delayCs"/>(i) centiseconds.</summary>
     internal static string WriteGif(int width, int height, int count, Func<int, int> delayCs, out string dir)
