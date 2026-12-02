@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Services.Chaos;
 using Serilog;
@@ -38,12 +39,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     public partial class ChaosSlotPickerWindow : Window
     {
         private static readonly Color BrandPink = Color.FromRgb(0xE8, 0x43, 0x93);
-        private static readonly IBrush CardBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x1A, 0x36));
-        private static readonly IBrush CardBgSel = new SolidColorBrush(Color.FromRgb(0x2A, 0x20, 0x42));
-        private static readonly IBrush CardBorder = new SolidColorBrush(Color.FromArgb(0x44, 0xE8, 0x43, 0x93));
-        private static readonly IBrush CardBorderSel = new SolidColorBrush(BrandPink);
-        private static readonly IBrush TextDim = new SolidColorBrush(Color.FromArgb(0xAA, 0xB8, 0xB8, 0xD0));
-        private static readonly IBrush TextMut = new SolidColorBrush(Color.FromArgb(0x88, 0xA0, 0xA0, 0xC0));
+        private static readonly IBrush CardBg = new ImmutableSolidColorBrush(Color.FromRgb(0x1C, 0x1A, 0x36));
+        private static readonly IBrush CardBgSel = new ImmutableSolidColorBrush(Color.FromRgb(0x2A, 0x20, 0x42));
+        private static readonly IBrush CardBorder = new ImmutableSolidColorBrush(Color.FromArgb(0x44, 0xE8, 0x43, 0x93));
+        private static readonly IBrush CardBorderSel = new ImmutableSolidColorBrush(BrandPink);
+        private static readonly IBrush TextDim = new ImmutableSolidColorBrush(Color.FromArgb(0xAA, 0xB8, 0xB8, 0xD0));
+        private static readonly IBrush TextMut = new ImmutableSolidColorBrush(Color.FromArgb(0x88, 0xA0, 0xA0, 0xC0));
         private static readonly IBrush White = Brushes.White;
 
         private readonly StackPanel _slotsPanel;

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
@@ -23,9 +24,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// </summary>
     internal sealed class ChaosWaveTimerWindow : Window
     {
-        private static readonly IBrush WaveBrush = new SolidColorBrush(Color.FromRgb(0xE8, 0x9B, 0xC8));
-        private static readonly IBrush UrgentBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x5A, 0x5A));
-        private static readonly IBrush ScoreBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
+        private static readonly IBrush WaveBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xE8, 0x9B, 0xC8));
+        private static readonly IBrush UrgentBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x5A, 0x5A));
+        private static readonly IBrush ScoreBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
 
         internal static ChaosWaveTimerWindow? Active { get; private set; }
 

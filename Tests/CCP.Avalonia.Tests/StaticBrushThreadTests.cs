@@ -8,10 +8,16 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls.Billboard;
+using ConditioningControlPanel.Avalonia.Controls.HelpLoops;
+using ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes;
 using ConditioningControlPanel.Avalonia.Controls.Super;
 using ConditioningControlPanel.Avalonia.Possession;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Super;
 using Xunit;
 
@@ -105,5 +111,52 @@ public sealed class StaticBrushThreadTests
             new SuperCorner(SuperEffect.Scrawl, bottomRight: false),
             new WheelArtView { Width = 160, Height = 100 },
         });
+    }
+
+    [Fact]
+    public void PartB_HelpLoopsAndChaos_StaticBrushesReadOffDispatcherThenRenderedOnDispatcher()
+    {
+        AvaloniaTestDispatcher.Run(ShellTestPlatform.Ensure);
+        var collected = CollectStaticResourcesOffDispatcher(
+            typeof(BubbleCountLoop), typeof(GazeMinigameLoop), typeof(IntensityRampLoop),
+            typeof(LockCardLoop), typeof(PresetsLoop), typeof(SubliminalsLoop),
+            typeof(WebcamCalibrationLoop), typeof(ChaosHubWindow), typeof(ChaosPopText),
+            typeof(ChaosSlotPickerWindow), typeof(ChaosToyButtonWindow), typeof(ChaosWaveTimerWindow));
+        Assert.NotEmpty(collected.Brushes);
+        Assert.NotEmpty(collected.Pens);
+        Assert.Empty(collected.Drawings);
+
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldRaf = HelpLoopView.RequestAnimationFrame;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.MotionLevel = MotionLevel.Off;
+        HelpLoopView.RequestAnimationFrame = (_, _) => { };
+        try
+        {
+            HelpLoopView? bubbleView = null;
+            HelpLoopView? rampView = null;
+            RenderCollectedOnDispatcher(collected, () =>
+            {
+                bubbleView = new HelpLoopView(new BubbleCountLoop()) { Width = 160, Height = 90 };
+                rampView = new HelpLoopView(new IntensityRampLoop()) { Width = 160, Height = 90 };
+                return new Control[] { bubbleView, rampView };
+            });
+            Assert.False(bubbleView!.Failed);
+            Assert.False(rampView!.Failed);
+
+            AvaloniaTestDispatcher.Run(() =>
+            {
+                var pop = new ChaosPopText();
+                pop.Show();
+                try { HeadlessRendering.RenderLiveTree(pop); }
+                finally { pop.Close(); }
+            });
+        }
+        finally
+        {
+            CoreSettings.ServiceProvider = oldSettings;
+            HelpLoopView.RequestAnimationFrame = oldRaf;
+        }
     }
 }
