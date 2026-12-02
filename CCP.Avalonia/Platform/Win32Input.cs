@@ -42,6 +42,9 @@ internal static class Win32Input
         });
         Win32PanicKey.KeyDown += (vk, _) =>
         {
+            if (vk == VirtualKeys.Tab && Win32PanicKey.AltDown && CoreEngine.IsRunning
+                && !MainShellWindow.LockdownActive)
+                App.Achievements?.TrackAltTab();
             OnPauseKeyDown(vk);
             if (vk != VirtualKeys.Escape || _escDown) return;   // a held Esc is one press here too
             _escDown = true;
