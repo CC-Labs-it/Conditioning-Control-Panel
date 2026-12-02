@@ -21,6 +21,8 @@ public class EmiGlassOfferLandingTests
     public Task LandingOffersItsChannel(string channel) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         AmbientBeatLoopsTests.Setup();
+        // A line or offer left on the shared engine by an earlier test paints a bubble, and a visible bubble gates the flip.
+        using var scope = new EmiTestScope();
         var old = CoreSettings.ServiceProvider;
         var bedtime = EmiState.Current.BedtimeUntil;
         var settings = new SettingsService();
