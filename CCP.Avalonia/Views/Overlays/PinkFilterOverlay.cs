@@ -187,7 +187,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (RemoteCommands.OverlaysStopped && AiHold) Stop();
             var s = CoreSettings.Current;
-            if (VoiceOpacity == null && !HasTimedPayload && (!s.PinkFilterEnabled || !ShouldShow())) { HideAll(); SyncSuper(); return; }
+            if (VoiceOpacity == null && !HasTimedPayload && (!s.PinkFilterEnabled || !ShouldShow()))
+            {
+                HideAll();
+                // WPF OverlayService.cs:181 listens for a replacement while the tint is off too, so a restore can show it.
+                HookOwner(TopLevel.GetTopLevel(host) as Window);
+                SyncSuper();
+                return;
+            }
 
             var screens = ScreenList.Enumerate(host);
             var primary = -1;

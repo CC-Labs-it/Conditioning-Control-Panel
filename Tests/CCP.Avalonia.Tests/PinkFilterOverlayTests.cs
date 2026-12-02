@@ -44,9 +44,11 @@ public class PinkFilterOverlayTests
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(PinkFilterOverlay.Shown);
 
-            service.Current.PinkFilterEnabled = true;
-            PinkFilterOverlay.Refresh(host);
+            // Off to on: no tint showing, a restore that enables the filter shows it (WPF OverlayService.cs:191-207).
+            service.RestoreFrom(new AppSettings { PinkFilterEnabled = true, GentleVisuals = false });
+            Dispatcher.UIThread.RunJobs();
             Assert.Single(PinkFilterOverlay.Shown);
+
             service.RestoreFrom(new AppSettings { PinkFilterEnabled = true, GentleVisuals = false });
             PinkFilterOverlay.Stop();
             Dispatcher.UIThread.RunJobs();
