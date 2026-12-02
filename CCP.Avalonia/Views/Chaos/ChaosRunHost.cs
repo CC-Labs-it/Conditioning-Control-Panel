@@ -184,6 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         static ChaosRunHost()
         {
+            RevealService.Pending += OnRevealPending;
             ChaosLessons.LessonCompleted += OnLessonCompleted;
             // WPF ChaosModeService.cs:126, :210-224: one subscription for every first-time award
             // (pop, defuse, draft pick, sin, toy), so each one floats and feeds once (#3505).
@@ -919,6 +920,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             if (_state == null || ChaosFirstTimes.IsAwarded(bonusId)) return;
             ChaosFirstTimes.TryAward(bonusId);
+        }
+
+        private static DateTime _lastRevealToastUtc = DateTime.MinValue;
+
+        private static void OnRevealPending(string id)
+        {
+            var run = _state;
+            if (run == null) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_spawning || !ReferenceEquals(_state, run)) return;
+                var now = DateTime.UtcNow;
+                if ((now - _lastRevealToastUtc).TotalSeconds < 8) return;
+                _lastRevealToastUtc = now;
+                run.PushEvent(Loc.Get("chaos_event_reveal"));
+            });
         }
 
         /// <summary>WPF OnFirstTimeAwarded (:209): a feed line and a float where the hand was. Inline on

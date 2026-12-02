@@ -56,6 +56,38 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    [Fact]
+    public Task Reveal_batch_posts_one_line_only_during_the_run() => WithFreshRun(() =>
+    {
+        ChaosRunHost.StartRun(Cfg());
+        ChaosRunHost.Overlay!.FinishCountdown();
+        ChaosRunHost.StopTimerForTests();
+        var state = ChaosRunHost.State!;
+        RevealService.Sync("test");
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var text = LocalizationManager.Instance.Get("chaos_event_reveal");
+        Assert.Equal(1, state.RecentEvents.Count(e => e == text));
+        ChaosMeta.State.PendingReveals.Clear();
+        RevealService.Sync("test");
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, state.RecentEvents.Count(e => e == text));
+        ChaosMeta.State.PendingReveals.Clear();
+        RevealService.Sync("test");
+        ChaosRunHost.ForceShutdown();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, state.RecentEvents.Count(e => e == text));
+        typeof(ChaosRunHost).GetField("_lastRevealToastUtc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .SetValue(null, DateTime.MinValue);
+        ChaosRunHost.StartRun(Cfg());
+        ChaosRunHost.Overlay!.FinishCountdown();
+        ChaosRunHost.StopTimerForTests();
+        var restarted = ChaosRunHost.State!;
+        ChaosMeta.State.PendingReveals.Clear();
+        RevealService.Sync("test");
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, restarted.RecentEvents.Count(e => e == text));
+    });
+
     private static ChaosRunConfig Cfg() => new() { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false };
 
     // WPF ChaosModeService.cs:371, :378: current config and run-state magnet sampled at spawn (includes #3500).
