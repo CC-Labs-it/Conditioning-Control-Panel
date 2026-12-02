@@ -50,4 +50,37 @@ public class PanelQuietTests
         }).Select(Path.GetFileName).ToArray();
         Assert.True(bad.Length == 0, "asks the panel gate: " + string.Join(", ", bad));
     }
+
+    /// <summary>Panel chrome that owns a loop must ask the panel gate and stand down while the show runs.
+    /// The winter dressing kept frame-rate redraws and edge walks on the UI dispatcher during sessions
+    /// (7.4.3, ccp-bugs #1808 lane); it now asks the gate and re-reads it via WinterSeason.Changed.</summary>
+    [Theory]
+    [InlineData("Services/Season/WinterLayer.cs")]
+    public void Panel_chrome_loops_ask_the_panel_gate(string rel)
+    {
+        var text = File.ReadAllText(Path.Combine(AppDir(), rel.Replace('/', Path.DirectorySeparatorChar)));
+        Assert.Contains("MotionFx.AllowAmbientLoops", text);
+    }
+
+    [Fact]
+    public void Winter_season_re_reads_the_gate_when_it_moves()
+    {
+        var text = File.ReadAllText(Path.Combine(AppDir(), "Services", "Season", "WinterSeason.cs"));
+        Assert.Contains("MotionFx.AmbientChanged += RaiseChanged", text);
+    }
+
+    [Theory]
+    [InlineData(Services.Season.WinterWindowKind.Panel, false, true)]
+    [InlineData(Services.Season.WinterWindowKind.Card, false, true)]
+    [InlineData(Services.Season.WinterWindowKind.Launcher, false, false)]   // the launcher keeps its own rule
+    [InlineData(Services.Season.WinterWindowKind.Panel, true, false)]
+    public void The_winter_dressing_stands_down_with_the_panel(Services.Season.WinterWindowKind kind, bool allowLoops, bool expected)
+        => Assert.Equal(expected, Services.Season.WinterLayer.StandsDown(kind, allowLoops));
+
+    [Fact]
+    public void Stood_down_the_winter_layer_ticks_slower_and_walks_less()
+    {
+        Assert.True(Services.Season.WinterLayer.QuietIdleMs > Services.Season.WinterLayer.IdleMs);
+        Assert.True(Services.Season.WinterLayer.QuietWalkEvery > Services.Season.WinterLayer.WalkEvery);
+    }
 }

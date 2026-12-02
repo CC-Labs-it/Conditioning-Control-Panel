@@ -77,7 +77,7 @@ namespace ConditioningControlPanel.Services.Season
             _anchorNames = kind == WinterWindowKind.Panel
                 ? new HashSet<string> { "MarqueeBanner", "TitleBarBorder", "HeaderSparkleWallet" }
                 : new HashSet<string> { "WordmarkImage", "ContentRoot" };
-            _idle = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
+            _idle = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher) { Interval = TimeSpan.FromMilliseconds(IdleMs) };
             _idle.Tick += (_, _) => Tick();
             _fast.Tick += (_, _) => Tick();
         }
@@ -147,6 +147,23 @@ namespace ConditioningControlPanel.Services.Season
         internal const double LayoutWalkEvery = 0.4;
 
         private bool WindowShowing => _window.IsVisible && _window.WindowState != WindowState.Minimized;
+
+        // ---- the panel stands down while the show runs (AGENTS.md "PANEL STANDS DOWN WHILE THE SHOW RUNS") ----
+        // The overlay compositor records its frames on the UI dispatcher, so a frame-rate snow loop in the panel is
+        // paid out of overlay frame time (ccp-bugs #1808, 7.4.3). While MotionFx.AllowAmbientLoops is false the
+        // dressing is drawn once and held still on a slow idle clock: no settling walks, no fast clock, no hover
+        // plough. WinterSeason re-raises Changed on MotionFx.AmbientChanged, which wakes the layer to resume.
+        internal const int IdleMs = 250;
+        internal const int QuietIdleMs = 1000;
+        internal const double QuietWalkEvery = 4.0;
+        private bool _stoodDown;
+
+        /// <summary>Pure: does this window's dressing stand down? Panel chrome (and a card over it) asks the panel
+        /// gate; the launcher keeps its own rule (it is not on screen with the panel).</summary>
+        internal static bool StandsDown(WinterWindowKind kind, bool allowAmbientLoops)
+            => kind != WinterWindowKind.Launcher && !allowAmbientLoops;
+
+        private bool StoodDown => StandsDown(_kind, MotionFx.AllowAmbientLoops);
 
         /// <summary>Re-read the gates: build the surface when the season is on, run the right clock.</summary>
         private void Wake(bool show = false)
@@ -244,10 +261,19 @@ namespace ConditioningControlPanel.Services.Season
             _calm = !_falling;
             _w = (float)surface.ActualWidth; _h = (float)surface.ActualHeight;
             if (!showing) { StopClocks(); return; }
+            bool quiet = StoodDown;
+            if (quiet != _stoodDown)
+            {
+                _stoodDown = quiet;
+                _idle.Interval = TimeSpan.FromMilliseconds(quiet ? QuietIdleMs : IdleMs);
+                if (quiet) { _scene.Still(); _settleUntil = 0; _layoutSoon = false; _dirty = true; }
+            }
             if (_w <= 0 || _h <= 0)
             {
-                // not laid out yet: retry at frame rate (the surface's SizeChanged also ticks a pending show at once)
-                if (!_fast.IsEnabled) { _idle.Stop(); _fast.Start(); }
+                // not laid out yet: retry at frame rate (the surface's SizeChanged also ticks a pending show at once);
+                // stood down it waits on the slow idle clock instead
+                if (quiet) { if (!_idle.IsEnabled) { _fast.Stop(); _idle.Start(); } }
+                else if (!_fast.IsEnabled) { _idle.Stop(); _fast.Start(); }
                 return;
             }
 
@@ -256,10 +282,12 @@ namespace ConditioningControlPanel.Services.Season
             if (active) MeasureSome(snap ? 0 : 6, now);
 
             // a window that just appeared, or a page whose tiles are still arriving, is walked ten times a second
-            // until it holds still: a tile gets its snow on the frame it shows, never up to 1.2 s later
-            bool settling = active && now < _settleUntil;
-            if (active && (now - _lastWalk >= WalkEvery || ((_walkSoon || settling) && now - _lastWalk >= 0.1)
-                           || (_layoutSoon && now - _lastWalk >= LayoutWalkEvery)))
+            // until it holds still: a tile gets its snow on the frame it shows, never up to 1.2 s later. Stood down,
+            // the walk only comes every QuietWalkEvery (or when a page switched), never on a layout hint.
+            bool settling = active && !quiet && now < _settleUntil;
+            double walkEvery = quiet ? QuietWalkEvery : WalkEvery;
+            if (active && (now - _lastWalk >= walkEvery || ((_walkSoon || settling) && now - _lastWalk >= 0.1)
+                           || (!quiet && _layoutSoon && now - _lastWalk >= LayoutWalkEvery)))
             { _lastWalk = now; _walkSoon = false; _layoutSoon = false; Discover(now, snap); }
             bool moved = active && UpdateGeometry();
             // a page just switched under the layer (an edge left, or one seen before came back): walk in this same
@@ -286,15 +314,19 @@ namespace ConditioningControlPanel.Services.Season
             _aFrost = Ease(_aFrost, t, dt, _calm ? FadeSecs(0.6) : 3.2);
             // twinkle eases in and out with the snowfall gate, so a flapping gate never jumps the bulbs
             _aTwinkle = Ease(_aTwinkle, _falling ? 1 : 0, dt, FadeSecs(0.8));
+            // stood down: no fades at frame rate, the dressing jumps to where it ends and holds still
+            if (quiet) { _aCaps = t; _aLights = t; _aFrost = t; _aTwinkle = 0; }
             if (_kind == WinterWindowKind.Card) _aLights = _aFrost = 0;   // a card wears its cap and nothing else
             bool fading = pc != _aCaps || pl != _aLights || pf != _aFrost || pt != _aTwinkle;
             // wiped frost freezes back over, slowly (owner 2026-12-01)
             if (_aFrost > 0 && HealFrost(now, dt)) _dirty = true;
 
             _scene.Fall.Density = (App.Settings?.Current?.WinterHeavySnow ?? false) ? SnowFall.Heavy : 1f;
-            _scene.Step(now, dt, _w, _h, _falling, _calm, _aCaps, _mouseInside, _mx, _my);
+            // stood down the pointer never ploughs (the scene would run at frame rate under it)
+            _scene.Step(now, dt, _w, _h, _falling, _calm, _aCaps, _mouseInside && !quiet, _mx, _my);
+            if (quiet && _scene.Busy) _scene.Still();
 
-            bool animating = _falling || _scene.Busy || fading || _aTwinkle > 0 || settling;
+            bool animating = !quiet && (_falling || _scene.Busy || fading || _aTwinkle > 0 || settling);
             if (animating || moved || _dirty)
             {
                 _dirty = false;
@@ -600,7 +632,7 @@ namespace ConditioningControlPanel.Services.Season
                 try { SeasonCues.RaiseSnowKnocked(Math.Min(1.0, total / 400.0), cx / _w); } catch { }
             }
             _dirty = true;
-            if (!_fast.IsEnabled && _surface != null) { _idle.Stop(); _fast.Start(); }
+            if (!_fast.IsEnabled && _surface != null && !StoodDown) { _idle.Stop(); _fast.Start(); }
         }
 
         // ---------------- input (never handled: the window gets every event as before) ----------------
@@ -608,6 +640,8 @@ namespace ConditioningControlPanel.Services.Season
         private void OnMouseMove(object sender, MouseEventArgs e)
         {
             if (_surface == null || _aCaps <= 0) return;
+            // stood down while the show runs: no plough, no wipe, no frame clock (PANEL STANDS DOWN rule)
+            if (StoodDown) { _mouseInside = false; return; }
             var p = e.GetPosition(_surface);
             _mx = (float)p.X; _my = (float)p.Y; _mouseInside = true;
             bool wiped = _aFrost > 0.5f && WipeFrost(_mx, _my);
@@ -625,7 +659,7 @@ namespace ConditioningControlPanel.Services.Season
 
         private void OnMouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (_surface == null || _aCaps <= 0) return;
+            if (_surface == null || _aCaps <= 0 || StoodDown) return;
             var p = e.GetPosition(_surface);
             var l = _scene.LedgeAt((float)p.X, (float)p.Y);
             if (l != null) Knock(l, 1f, (float)p.X);
