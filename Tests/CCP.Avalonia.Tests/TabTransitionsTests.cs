@@ -26,7 +26,7 @@ public sealed class TabTransitionsTests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var s = CoreSettings.Current;
         var (offline, motion, perf) = (s.OfflineMode, s.MotionLevel, s.PerformanceMode);
-        var (seenPrograms, seenDeeper, deeper) = (s.HasSeenProgramsTab, s.HasSeenDeeperTab, s.EnableDeeper);
+        var (seenPrograms, seenDeeper, seenDeeperWelcome, deeper) = (s.HasSeenProgramsTab, s.HasSeenDeeperTab, s.HasSeenDeeperWelcome, s.EnableDeeper);
         var seen = s.SeenFeatureIntros.ToArray();
         var lastTabs = s.NavLastTabBySection;
         s.OfflineMode = true;
@@ -47,7 +47,7 @@ public sealed class TabTransitionsTests
         {
             shell?.Close();
             (s.OfflineMode, s.MotionLevel, s.PerformanceMode) = (offline, motion, perf);
-            (s.HasSeenProgramsTab, s.HasSeenDeeperTab, s.EnableDeeper) = (seenPrograms, seenDeeper, deeper);
+            (s.HasSeenProgramsTab, s.HasSeenDeeperTab, s.HasSeenDeeperWelcome, s.EnableDeeper) = (seenPrograms, seenDeeper, seenDeeperWelcome, deeper);
             s.SeenFeatureIntros.Clear();
             s.SeenFeatureIntros.AddRange(seen);
             s.NavLastTabBySection = lastTabs;
@@ -133,6 +133,39 @@ public sealed class TabTransitionsTests
         shell.StartFirstVisitPulses();
         Assert.False(shell.NavDoorHeaderPulsing("programs"));
         Assert.True(shell.NavDoorHeaderPulsing("deeper"));
+    });
+
+    [Fact]
+    public Task DeeperVisitRetiresFirstVisitPulseAndSyncsWelcomeCard() => Run(shell =>
+    {
+        var s = CoreSettings.Current;
+        shell.ShowTab("settings");
+        s.EnableDeeper = true;
+        s.HasSeenDeeperTab = false;
+        s.HasSeenDeeperWelcome = true;
+
+        shell.StartFirstVisitPulses();
+        Assert.True(shell.NavDoorHeaderPulsing("deeper"));
+
+        // WPF MainWindow.DeeperTab.cs:39-52,145: visiting Deeper retires the flag,
+        // stops the rail pulse, and syncs the welcome card to HasSeenDeeperWelcome.
+        shell.ShowTab("deeper");
+        Dispatcher.UIThread.RunJobs();
+        var card = shell.Named<Control>("DeeperTab")!.FindControl<Border>("DeeperWelcomeCard")!;
+        Assert.True(s.HasSeenDeeperTab);
+        Assert.False(shell.NavDoorHeaderPulsing("deeper"));
+        Assert.Equal(1.0, shell.Named<Button>("DoorPlay")!.Opacity);
+        Assert.False(card.IsVisible);
+
+        // Revisiting after retirement still syncs welcome card visibility and never re-arms the pulse.
+        shell.ShowTab("settings");
+        shell.StartFirstVisitPulses();
+        Assert.False(shell.NavDoorHeaderPulsing("deeper"));
+
+        s.HasSeenDeeperWelcome = false;
+        shell.ShowTab("deeper");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(card.IsVisible);
     });
 
     [Fact]

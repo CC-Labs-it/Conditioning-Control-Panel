@@ -2,11 +2,11 @@
 // Sorted member by member against the fifteen Core seams; the blanket "wired when the services
 // move to Core" claim was wrong for the tab's own entry path, which is restored below.
 //
-// WHAT IS REAL HERE: opening the Deeper tab. BtnDeeper_Click navigates, retires the rail pulse
-// flag (HasSeenDeeperTab, CCP.Core/Models/AppSettings.cs:7929) through CoreSettings, and shows or
-// hides the welcome card from HasSeenDeeperWelcome (:7935). DismissDeeperWelcomeCard writes the
-// other flag and folds the card; the card's tour / demo / dismiss buttons relay to it from
-// DeeperTabView.axaml.cs through MainShellWindow.DeeperHub.cs.
+// WHAT IS REAL HERE: opening the Deeper tab. ShowTab("deeper") in MainShellWindow.TabNavigation.cs
+// retires HasSeenDeeperTab (CCP.Core/Models/AppSettings.cs:10247), stops the "deeper" nav-door
+// pulse, and calls UpdateDeeperWelcomeCardVisibility() from HasSeenDeeperWelcome (:10253).
+// DismissDeeperWelcomeCard writes HasSeenDeeperWelcome and folds the card; the card's tour, demo,
+// and dismiss buttons relay to it from DeeperTabView.axaml.cs through MainShellWindow.DeeperHub.cs.
 //
 // THE x:NAME HAZARD APPLIES TWICE HERE, and both hops go through FindControl for that reason.
 // This window loads with AvaloniaXamlLoader.Load(this), so "DeeperTab" is reached with Named<T>.
@@ -53,26 +53,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var enabled = CoreSettings.Current.EnableDeeper;
             if (!enabled && Named<Control>("DeeperTab") is { IsVisible: true }) ShowTab("settings");
-        }
-
-        /// <summary>
-        /// The rail's Deeper entry. Navigates, then retires the "you have not opened this yet"
-        /// pulse flag and stops the Play row's pulse exactly where WPF does - on the first open,
-        /// not on install (MainShellWindow.TabTransitions.cs).
-        /// </summary>
-        private void BtnDeeper_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        {
-            ShowTab("deeper");
-
-            var s = CoreSettings.Current;          // never null; the seam hands over a real instance
-            if (!s.HasSeenDeeperTab)
-            {
-                s.HasSeenDeeperTab = true;
-                CoreSettings.Save();
-            }
-
-            UpdateDeeperWelcomeCardVisibility();
-            // The rescan rides ShowTab's "deeper" case (SwitchTabFx), as on WPF.
         }
 
         /// <summary>
