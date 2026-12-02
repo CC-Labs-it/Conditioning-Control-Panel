@@ -69,7 +69,7 @@ public sealed class FriendsDrawerFinishTests
         Init();
         using var svc = FriendsDrawerTests.Service().Svc;
         await svc.RefreshAsync();
-        var d = new FriendsDrawer(svc);
+        var d = new FriendsDrawer(svc) { CopyText = _ => Task.FromResult(false) };   // no clipboard
         var label = Find<TextBlock>(d, "friends-copy-label")!;
         Click(d, "friends-copy");
         Assert.Equal(Loc.Get("friends_my_code"), label.Text);
