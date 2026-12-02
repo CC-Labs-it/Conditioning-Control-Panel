@@ -3421,6 +3421,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             try { Close(); } catch { }
         }
 
+        /// <summary>WPF MainWindow.WindowChrome.cs:297-301: force-close open editors on shell shutdown.</summary>
+        internal static void ForceCloseAll()
+        {
+            foreach (var ed in s_open.ToArray()) ed.ForceClose();
+        }
+
         // Set once the user has answered the unsaved-changes prompt, so the Close() that
         // follows falls straight through to teardown instead of asking again.
         private bool _closeConfirmed;
@@ -3434,7 +3440,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// </summary>
         private async void Window_Closing(object? sender, WindowClosingEventArgs e)
         {
-            if (_isDirty && !_suppressDirtyPromptOnClose && !_closeConfirmed)
+            // Avalonia runs owned windows' Closing before the owner's OnClosing, unlike WPF.
+            // Let MainShellWindow.OnClosing decide first: tray hide and Lockdown cancel the shell
+            // close and keep this editor intact, while real exit calls ForceCloseAll() to close
+            // and tear down every open editor cleanly (WPF MainWindow.WindowChrome.cs:297-301).
+            if (!_suppressDirtyPromptOnClose && e.CloseReason == WindowCloseReason.OwnerWindowClosing && Owner is MainShellWindow)
+                return;
+            var appShutdown = e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown;
+            if (_isDirty && !_suppressDirtyPromptOnClose && !_closeConfirmed && !appShutdown)
             {
                 e.Cancel = true;                    // before the first await, or it is not read
                 var choice = await UnsavedChangesDialog.AskAsync(this,
