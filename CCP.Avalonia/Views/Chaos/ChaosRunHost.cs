@@ -784,27 +784,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             // Other payload families still need their runners.
             EffectLabel(b);   // WPF Detonate :4862
-            if (spec.IsEcho)   // WPF ChaosModeService.cs:1431-1444,2058-2061: no payload, it splits
-            {
-                double scale = BubbleOverlay.ScaleFor(b);
-                for (int i = 0; i < 2; i++)
-                {
-                    var child = ChaosBubbleVariants.BuildEchoChild(spec.SizePx,
-                        b.CenterX * scale + Rng.Next(-70, 71), b.CenterY * scale + Rng.Next(-50, 51),
-                        _state.Config.EffectIntensity);
-                    BubbleOverlay.SpawnChaos(child, motion: child.Motion);
-                }
-                _state.PushEvent("◌ it splits, two more");
-                Pulse(Color.FromRgb(0xC9, 0xC4, 0xE8), 0.30);
-            }
-            else FirePayloadForDetonation(spec);
+            FirePayloadForDetonation(spec);
             ChaosRunLessons.OnDetonation();   // silk_touch: the loop is no longer clean
             string name = spec.Payload.DisplayName;
             double s = spec.Strength / 100.0;
             _runDetonations++;   // WPF :2068
             int comboBeforeBreak = _state.Combo;   // WPF :2122
             var outcome = ChaosFieldMath.ApplyDetonation(_state, BubbleOverlay.Field.Clock() < _invulnUntilUtc);
-            if (spec.IsEcho) _state.EffectsFired--;   // WPF :2063 counts fired payloads only
             string diff = _state.Config.Difficulty.ToString();
             bool bare = outcome is not (ChaosFieldMath.Detonation.SnapChainHeld or ChaosFieldMath.Detonation.ShieldAbsorbed or ChaosFieldMath.Detonation.CollarHeld);
             switch (outcome)
