@@ -46,6 +46,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ["raceclassic"] = (() => !ConditioningControlPanel.Services.Race.RacingAccess.CanLaunch, _ => Games.GameWindow.Launch("raceclassic")),
                 // WPF LauncherCatalogue :241: Basic (or the daily-free drop); GameWindow.Launch runs DemandPremium.
                 [Games.GameWindow.DtrhId] = (Games.GameWindow.DtrhLocked, _ => Games.GameWindow.Launch(Games.GameWindow.DtrhId)),
+                // WPF LauncherCatalogue.cs:330: free Goon launch once its host is registered.
+                ["goon"] = (() => false, _ => Games.GameWindow.Launch("goon")),
                 // The Tools door (WPF LauncherCatalogue.BuildTools): two panel tabs, the Mod Manager, two windows.
                 ["deepereditor"] = (() => false, panel => panel.ShowTab("deeper")),
                 ["sessioneditor"] = (() => false, panel => panel.ShowTab("presets")),
@@ -72,9 +74,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF LauncherCatalogue.Find(id)?.Available: a game.* palette row is listed only
         /// when this head can start it (seeded as SettingsPaletteIndex.GameAvailableProvider).</summary>
-        internal static bool CanStartGame(string id) => Destinations.ContainsKey(id);
+        internal static bool CanStartGame(string id) => Destinations.ContainsKey(id)
+            && (!string.Equals(id, "goon", StringComparison.OrdinalIgnoreCase) || Games.GameWindow.Games.ContainsKey("goon"));
 
-        internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(c => Destinations.ContainsKey(c.Id));
+        internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(c => CanStartGame(c.Id));
 
         /// <summary>Every card this head can open, behind either door (WPF LauncherCatalogue.All.Where(Available)).</summary>
         internal static IEnumerable<LauncherCard> OpenableCards => LauncherCards.Every.Where(Available);
@@ -636,7 +639,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the sign-in ask or a game whose gate refused; the leash gate and a panel tab count as handled.</summary>
         internal bool Play(LauncherCard card)
         {
-            if (!Destinations.TryGetValue(card.Id, out var dest)) return false;
+            if (!CanStartGame(card.Id) || !Destinations.TryGetValue(card.Id, out var dest)) return false;
             var launchId = LaunchIdFor(card.Id);
             bool game = Games.GameWindow.Games.ContainsKey(launchId);
             bool needsAccount = card.RequiresAccount && !CoreAccount.IsLoggedIn;

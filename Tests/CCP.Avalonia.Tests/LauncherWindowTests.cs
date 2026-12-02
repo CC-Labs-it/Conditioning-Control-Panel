@@ -64,6 +64,25 @@ public sealed class LauncherWindowTests
         });
     }
 
+    [Fact]
+    public void GoonTileAppearsOnlyWhenItsGameIsRegistered() => Run(shell =>
+    {
+        var games = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games;
+        var had = games.Remove("goon", out var old);
+        try
+        {
+            var card = LauncherCards.Find("goon")!;
+            Assert.False(LauncherWindow.Available(card));
+            games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
+            Assert.True(LauncherWindow.Available(card));
+        }
+        finally
+        {
+            games.Remove("goon");
+            if (had) games["goon"] = old!;
+        }
+    });
+
     private sealed class LobbyTimer : IUiTimer
     {
         public TimeSpan Interval { get; set; }
