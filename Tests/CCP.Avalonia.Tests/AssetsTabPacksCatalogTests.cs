@@ -100,11 +100,25 @@ public sealed class AssetsTabPacksCatalogTests
         Assert.True(card.IsDownloaded); Assert.False(card.IsDownloading); Assert.Equal(2, card.PreviewImages.Count); Assert.NotNull(card.CurrentPreviewImage);
     });
 
+    [Fact]
+    public Task StaleLoadDiscardsItsPreviewsWhenANewerLoadStarts() => RunAsync(async (tab, root, store, svc) =>
+    {
+        WritePack(root, "pack-stale", ("a.png", Png(SKColors.Gold)));
+        store.Rescan();
+        var stale = new PackCardViewModel { Id = "pack-stale", IsDownloaded = true };
+        var staleLoad = tab.LoadPackPreviewsAsync(new[] { stale }, svc);
+        // The decode finishes off the UI thread and queues its apply; holding the UI thread lets the newer load bump the generation first.
+        Thread.Sleep(500);
+        await tab.LoadPackPreviewsAsync(Array.Empty<PackCardViewModel>(), svc);
+        await staleLoad; Dispatcher.UIThread.RunJobs();
+        Assert.False(stale.HasPreviewImages);
+    });
+
     private static Task RunAsync(Func<AssetsTabView, string, ContentPackStore, ContentPackService, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         LocalizationManager.Instance.SetLanguage("en");
         var root = Directory.CreateTempSubdirectory("ccp-pack-prev-").FullName;
-        var (oldAssets, oldSettings, oldStore, oldSvc, settings) = (CorePaths.EffectiveAssetsProvider, CoreSettings.ServiceProvider, ContentPackStore.Current, ContentPackService.Current, new SettingsService());
+        var (oldAssets, oldSettings, oldStore, oldSvc, settings) = (CorePaths.EffectiveAssetsProvider, CoreSettings.ServiceProvider, ContentPackStore.Current, ContentPackService.Current, new SettingsService(Path.Combine(root, "settings.json")));
         try
         {
             CorePaths.EffectiveAssetsProvider = () => root; CoreSettings.ServiceProvider = () => settings;
