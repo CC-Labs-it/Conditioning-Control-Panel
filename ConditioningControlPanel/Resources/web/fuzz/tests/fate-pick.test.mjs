@@ -64,6 +64,12 @@ test('Already seen: every card of a set and its ending know their ending, and we
   assert.match(shop, /if \(endingOfCard\(item\)\) \{ seen = doc\.createElement\('i'\); seen\.className = 'fate-seen'; seen\.textContent = FATE_SEEN_TAG;/);
   assert.match(shop, /seenEnding\(engine\.life, it\)/);
   assert.match(src('ui/shop-tip.js'), /'\.fate-seen'/);
+  /* the Guide map's fate cards and its road end wear it too, from the same rule */
+  const map = src('ui/guide-map.js');
+  assert.match(map, /function paintSeen\(b, item\) \{\s*const s = seenEnding\(ctx\.life, item\);/);
+  assert.match(map, /paintSeen\(b, BY_ID\[id\]\);/);
+  assert.match(map, /paintSeen\(b, BY_ID\[roadEndOf\(ctx\.state\)\]\)/);
+  assert.match(src('ui/fate-look.js'), /\.gr \.tk \.fate-seen \{[^}]*background: #fbf6ee;/);
   /* the sticker is drawn in the paper look and kept readable on a phone tile */
   assert.match(src('ui/fate-look.js'), /\.row\.fate \.fate-seen \{[^}]*background: #fbf6ee;[^}]*font: 800 10px/);
   assert.ok(!bad(FATE_SEEN_TAG) && FATE_SEEN_TAG.length <= 14);
