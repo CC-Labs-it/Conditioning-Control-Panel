@@ -105,6 +105,47 @@ public sealed class PossessionDissolveToggleTests
         finally { await effect.UndoAsync(TimeSpan.Zero); window.Close(); }
     });
 
+    [Fact]
+    public Task PanicUndoesALiveDissolve() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var button = new Button { Width = 120, Height = 30, Content = "Test", Opacity = 0.7 };
+        var layer = new Canvas { IsHitTestVisible = false };
+        var window = new Window { Width = 240, Height = 120, Content = new Grid { Children = { button, layer } } };
+        var frames = new FakeFrames();
+        var host = new Host(window, layer, frames);
+        host.Targets = new[] { new PossessionTarget { Visual = button, Role = PossessionRole.Button, Key = "button", DisplayName = "button" } };
+        var effect = Assert.Single(PossessionAvaloniaHead.CreateEffects(), e => e.Id == "dissolve");
+        using var lockdown = new LockdownService();
+        using var director = new PossessionDirector(lockdown, new[] { effect }, new PossessionDirectorHead { Attribution = _ => new Attribution() });
+        var previous = ConditioningControlPanel.Avalonia.App.Possession;
+        ConditioningControlPanel.Avalonia.App.Possession = director;
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        try
+        {
+            director.AttachHost(host);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(PossessionDirector).GetField("_intensity", flags)!.SetValue(director, PossessionIntensity.Eerie);
+            var hosts = (IList)typeof(PossessionDirector).GetField("_hosts", flags)!.GetValue(director)!;
+            var starting = (Task)typeof(PossessionDirector).GetMethod("StartOneAsync", flags)!
+                .Invoke(director, new object[] { hosts[0]!, PossessionRung.Melt, TimeSpan.FromMinutes(1), 0.5 })!;
+            window.MouseMove(new Point(120, 60)); Dispatcher.UIThread.RunJobs();
+            Assert.True(effect.IsLive);
+            Assert.Equal(0, button.Opacity);
+            Assert.NotEmpty(layer.Children);
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            Assert.False(effect.IsLive);
+            Assert.Equal(0.7, button.Opacity);
+            Assert.Empty(layer.Children);
+            frames.Frame(TimeSpan.FromMilliseconds(500));
+            window.MouseMove(new Point(1, 1));
+            window.MouseMove(new Point(120, 60)); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0.7, button.Opacity);
+            Assert.Empty(layer.Children);
+            await starting.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally { director.UndoAll(); ConditioningControlPanel.Avalonia.App.Possession = previous; window.Close(); }
+    });
+
     [Theory]
     [InlineData(PossessionRung.Drift, false)]
     [InlineData(PossessionRung.Melt, true)]
