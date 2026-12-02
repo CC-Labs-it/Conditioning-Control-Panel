@@ -16,6 +16,7 @@ using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Leash;
 using Xunit;
 using Runner = ConditioningControlPanel.Controls.Leash.ILeashTaskRunner;
@@ -47,6 +48,7 @@ public sealed class LeashCardsTests
         public Punishment? GateDue => null;
         public void Push(MyLeash? me, params HeldLeash[] held) { Snapshot = new(me, held, Array.Empty<LeashOffer>()); SnapshotChanged?.Invoke(Snapshot); }
         public void Receipts() => ReceiptsChanged?.Invoke();
+        public void PushOffer(LeashOffer o) { Snapshot = Snapshot with { Offers = new[] { o } }; SnapshotChanged?.Invoke(Snapshot); }
         public void NoteShown(string? id) { if (id != null) Seen.Add(id); }
         public IReadOnlyList<LeashSentItem> SentTo(string id) => new[] { new LeashSentItem("l1", LeashItemKind.Tug, id, null, LeashStep.Seen, Now, Now) };
         public bool Throw;
@@ -66,6 +68,35 @@ public sealed class LeashCardsTests
         public Task CompleteAsync(string id) => System.Threading.Tasks.Task.CompletedTask;
         public Task<bool> PardonAsync(string id) => System.Threading.Tasks.Task.FromResult(false);
         public Task<LeashAnswerResult> AnswerAsync(string id, bool yes, LeashIntensity i) => System.Threading.Tasks.Task.FromResult(LeashAnswerResult.Done);
+    }
+    /// <summary>Signed in, no network (KnockCardTests.FakeFriends).</summary>
+    private sealed class FakeFriends : IFriendsService
+    {
+        public bool Available => true;
+        public FriendsSnapshot Snapshot => FriendsSnapshot.Empty;
+        public bool PresenceShared { get; set; }
+        public event Action<FriendsSnapshot>? SnapshotChanged { add { } remove { } }
+        public event Action<InboxItem>? Delivered;
+        public event Action<SendKind, Friend>? Sent { add { } remove { } }
+        public event Action<FriendRequest>? RequestArrived { add { } remove { } }
+        public event Action<string>? RequestGone { add { } remove { } }
+        public void Deliver(InboxItem item) => Delivered?.Invoke(item);
+        public void ReportReceipt(ReceiptReport report) { }
+        public Task<SendResult> PokeAsync(string friendId, string pokeId) => throw new NotSupportedException();
+        public Task<SendResult> InviteAsync(string friendId, string destination, string? code) => throw new NotSupportedException();
+        public Task<SendResult> SendWatchAsync(string friendId, WatchRef watch) => throw new NotSupportedException();
+        public Task<AddResult> AddByCodeAsync(string code) => throw new NotSupportedException();
+        public Task<ActResult> AcceptAsync(string requesterId) => throw new NotSupportedException();
+        public Task<ActResult> DeclineAsync(string requesterId) => throw new NotSupportedException();
+        public Task<ActResult> CancelRequestAsync(string targetId) => throw new NotSupportedException();
+        public Task<ActResult> RemoveAsync(string friendId) => throw new NotSupportedException();
+        public Task<ActResult> BlockAsync(string friendId) => throw new NotSupportedException();
+        public Task<ActResult> UnblockAsync(string friendId) => throw new NotSupportedException();
+        public Task<ActResult> SetSquelchAsync(string friendId, bool on) => throw new NotSupportedException();
+        public Task<ActResult> ReportAsync(string friendId, string reason) => throw new NotSupportedException();
+        public void SetActivity(PresenceActivity activity) { }
+        public void SetDrawerOpen(bool open) { }
+        public Task RefreshAsync() => Task.CompletedTask;
     }
     private static void Run(Action body) => AvaloniaTestDispatcher.Run(() =>
     {
@@ -258,6 +289,42 @@ public sealed class LeashCardsTests
             drawer.OnClosed(); Assert.Null(new FriendsDrawer(null, asPage: true).LeashSection);
         }
         finally { LeashHead.Service = old; }
+    });
+    [Fact] // WPF FriendsDrawer.Folds.cs:28-35,225-301 and FriendsDrawer.cs:395-397.
+    public void FriendsDrawerFoldsTheLeashWithSummaryBadgeAndOfferOpen() => Run(() =>
+    {
+        var old = LeashHead.Service; var svc = new Service(); LeashHead.Service = svc;
+        ConditioningControlPanel.Services.Friends.FriendsFold.UseMemory();
+        var tables = ConditioningControlPanel.Services.GoonGame.GoonOpenTables.Fetch;
+        ConditioningControlPanel.Services.GoonGame.GoonOpenTables.Fetch = _ => new TaskCompletionSource<ConditioningControlPanel.Services.GoonGame.OpenTablesReply>().Task; // OnOpened polls tables: never the network
+        var drawer = new FriendsDrawer(new FakeFriends());
+        try
+        {
+            using var cleanup = new WindowCleanup(new Window { Content = drawer });
+            drawer.OnOpened(); svc.Push(Me(), Held());
+            Border Body() => (Border)drawer.LeashSection!.Parent!;
+            Assert.True(drawer.LeashFold.IsVisible);
+            Assert.False(Body().IsVisible); // folded by default
+            Assert.Equal(0, drawer.LeashBadge); // the first look takes what is there as seen
+            var summary = Find<TextBlock>(drawer.LeashFold, "friends-fold-summary").Text;
+            Assert.Equal(Loc.GetF("friends_leash_held_by", "Friend") + "  ·  " + Loc.GetF("friends_leash_holding", "Friend"), summary);
+            svc.Push(Me(TaskVideo), Held());
+            Assert.Equal(1, drawer.LeashBadge);
+            Assert.NotNull(Find<Border>(drawer.LeashFold, "friends-fold-badge"));
+            Assert.NotNull(Find<Button>(drawer.LeashFold, "friends-fold-toggle:leash")); // a press also plays FriendsSfx
+            drawer.ToggleLeash();
+            Assert.True(Body().IsVisible);
+            Assert.Equal(0, drawer.LeashBadge);
+            Assert.DoesNotContain(drawer.LeashFold.GetLogicalDescendants().OfType<TextBlock>(), t => t.Tag as string == "friends-fold-summary");
+            drawer.ToggleLeash(); Assert.False(Body().IsVisible);
+            // A live offer opens the fold without touching the stored switch; folding over it keeps it folded.
+            svc.PushOffer(new LeashOffer(Person, Now, DateTimeOffset.UtcNow.AddMinutes(5)) { Id = "o1" });
+            Assert.True(Body().IsVisible);
+            Assert.False(ConditioningControlPanel.Services.Friends.FriendsFold.State.LeashOpen);
+            drawer.ToggleLeash(); svc.Push(Me(TaskVideo), Held()); svc.PushOffer(new LeashOffer(Person, Now, DateTimeOffset.UtcNow.AddMinutes(5)) { Id = "o1" });
+            Assert.False(Body().IsVisible);
+        }
+        finally { drawer.OnClosed(); ConditioningControlPanel.Services.GoonGame.GoonOpenTables.Fetch = tables; LeashHead.Service = old; ConditioningControlPanel.Services.Friends.FriendsFold.UseMemory(); }
     });
     [Fact] // WPF LeashHolderCard.cs:432-443,505-539,594-645.
     public void HolderActionsUseFourColoredIconCellsAndSheetsHaveLabeledRows() => Run(() =>

@@ -46,6 +46,11 @@ public partial class LeashTabView : UserControl
     }
 
     internal bool ShowingEmpty => EmptyPanel.IsVisible;
+    /// <summary>The drawer's leash fold reads these for its header (WPF LeashDrawerSection.cs:32,46-49).</summary>
+    internal event Action? Changed;
+    internal LeashSnapshot Current { get; private set; } = LeashSnapshot.Empty;
+    internal ILeashService? Service => _service;
+    internal bool HasCards => SectionHost.Children.Count > 0;
     internal LeashSelfCard? SelfCard => _self;
 
     // WPF FriendsDrawer.cs:189-218: the drawer owns the section while open.
@@ -84,6 +89,7 @@ public partial class LeashTabView : UserControl
         MyLeash? me = null;
         var snap = LeashSnapshot.Empty;
         try { if (_service?.Available == true) snap = _service.Snapshot; me = snap.Me; } catch { }
+        Current = snap;
         var cards = new List<Control>();
         // WPF LeashDrawerSection.cs:118, :94: offers precede the own card and are seen on screen.
         foreach (var offer in snap.Offers)
@@ -117,6 +123,7 @@ public partial class LeashTabView : UserControl
                 SectionHost.Children.Insert(i, cards[i]);
             }
         EmptyPanel.IsVisible = cards.Count == 0;
+        Changed?.Invoke();
     }
 
     // WPF LeashDrawerSection.cs:159-196: sender, copy and Look pill.

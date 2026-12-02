@@ -151,7 +151,7 @@ public sealed partial class FriendsDrawer
         var count = fresh > 0
             ? Tagged(Label(Loc.GetF("friends_feed_new", fresh), 10, Pink, Mono), "friends-feed-count")
             : Tagged(Label(lines.Count.ToString(), 10, Dim, Mono), "friends-feed-total");
-        _feedBox.Children.Add(FoldHead("feed", Loc.Get("friends_feed_title"), "friends-feed-title", open, ToggleFeed, count, clear));
+        _feedBox.Children.Add(FoldHead("feed", Loc.Get("friends_feed_title"), "friends-feed-title", open, ToggleFeed, right: count, extra: clear));
 
         var friends = _svc?.Snapshot?.Friends ?? (IReadOnlyList<Friend>)Array.Empty<Friend>();
         for (var i = 0; i < shown.Count; i++)
