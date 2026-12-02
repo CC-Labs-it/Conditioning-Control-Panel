@@ -1,8 +1,6 @@
 using System;
-using System.Linq;
 using System.Threading;
 using Avalonia.Threading;
-using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Companion;
@@ -45,7 +43,7 @@ public partial class AvatarTubeWindow
             UpdateTitleDisplay();
             if (level != CompanionProgress.MaxLevel && level % 10 != 0)
             {
-                if (version == Volatile.Read(ref _levelReactionVersion) && !PanicAftermath.TriggersSilenced()) SpeakLevelUpPhrase();
+                if (version == Volatile.Read(ref _levelReactionVersion) && !PanicAftermath.TriggersSilenced()) GiggleFromCategory("LevelUp");
                 return;
             }
             var name = CompanionDefinition.GetById(companion).Name;
@@ -70,16 +68,8 @@ public partial class AvatarTubeWindow
         RunOnAvatar(() =>
         {
             if (_levelReactionsAttached && version == Volatile.Read(ref _levelReactionVersion) && !PanicAftermath.TriggersSilenced())
-                SpeakLevelUpPhrase();
+                GiggleFromCategory("LevelUp");
         });
-    }
-
-    private void SpeakLevelUpPhrase()
-    {
-        var phrases = CompanionPhraseEditorDialog.LoadPhrases().Where(p => p.Category == "LevelUp" && p.IsEnabled).ToArray();
-        if (phrases.Length == 0) return;
-        var phrase = phrases[_random.Next(phrases.Length)];
-        Giggle(phrase.Text, phraseAudioPath: phrase.AudioFilePath ?? CompanionEventAudio.Resolve(phrase.Text));
     }
 
     private void OnTubeCompanionSwitched(CompanionId companion)
@@ -87,8 +77,9 @@ public partial class AvatarTubeWindow
         int version = Volatile.Read(ref _levelReactionVersion);
         RunOnAvatar(() =>
         {
-            if (!_levelReactionsAttached || version != Volatile.Read(ref _levelReactionVersion) || PanicAftermath.TriggersSilenced()) return;
-            UpdateTitleDisplay();
+            if (!_levelReactionsAttached || version != Volatile.Read(ref _levelReactionVersion)) return;
+            UpdateTitleDisplay();   // WPF RefreshCompanionDisplay runs even when the greeting is silenced
+            if (PanicAftermath.TriggersSilenced()) return;
             ClearSpeechQueue();
             _speechTimer?.Stop();
             _isGiggling = false;
