@@ -9,17 +9,20 @@ namespace ConditioningControlPanel.Services.Descent;
 /// <summary>Main abac4fa02: the silent offer path. No UI or network side effects.</summary>
 public static class DescentAutoRestore
 {
-    public static bool ApplyOffer(AppSettings s, JObject reply, DescentStage? stage, DateTime now, Action persist)
+    public static DescentMigrationOffer? ParseOffer(JObject reply)
     {
         if (reply["descent_migration"] is not JObject b || b["required"]?.Type != JTokenType.Boolean
-            || !b.Value<bool>("required")) return false;
-        return ApplyChoice(s, DescentMigrationChoices.Restore, new DescentMigrationOffer
+            || !b.Value<bool>("required")) return null;
+        return new DescentMigrationOffer
         {
             TotalXpEarned = b.Value<double?>("total_xp_earned") ?? 0,
             RestoreBasisXp = b.Value<double?>("restore_basis_xp") ?? 0,
             DevotionDays = b.Value<int?>("devotion_days") ?? 0,
-        }, stage, now, persist);
+        };
     }
+
+    public static bool ApplyOffer(AppSettings s, JObject reply, DescentStage? stage, DateTime now, Action persist)
+        => ParseOffer(reply) is { } offer && ApplyChoice(s, DescentMigrationChoices.Restore, offer, stage, now, persist);
 
     /// <summary>Persist the ledger before arming the submit. An interrupted first save can only replay
     /// the same server basis; an interrupted submit retries with the already rewritten ledger.</summary>

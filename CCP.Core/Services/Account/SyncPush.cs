@@ -168,9 +168,78 @@ namespace ConditioningControlPanel.Services
         /// <summary>Raised (on the sync's thread) the first time <see cref="CosmeticsAccount"/> becomes an account.</summary>
         public event Action? CosmeticsReady;
         internal int SessionVersion => Volatile.Read(ref _sessionVersion);
+        private Descent.DescentCountdownService? _countdown;
         /// <summary>The fuse fed by each successful response's <c>descent_countdown</c> block.</summary>
-        public Descent.DescentCountdownService? Countdown { get; set; }
+        public Descent.DescentCountdownService? Countdown
+        {
+            get => _countdown;
+            set
+            {
+                if (_countdown != null) { _countdown.PhaseChanged -= OnMigrationPhase; _countdown.ZeroReached -= OnMigrationZero; _countdown.ZeroObservedLate -= OnMigrationZero; }
+                _countdown = value;
+                if (_countdown != null) { _countdown.PhaseChanged += OnMigrationPhase; _countdown.ZeroReached += OnMigrationZero; _countdown.ZeroObservedLate += OnMigrationZero; }
+            }
+        }
         public Descent.DescentService? DescentReader { get; set; }
+        private readonly object _migrationGate = new();
+        private Descent.DescentMigrationOffer? _heldMigrationOffer;
+        private string? _heldMigrationAccount;
+        private int _heldMigrationSession;
+
+        /// <summary>WPF DescentMigrationService.LiveOffer / SpiralWithheld: true while a live offer is held behind a pre-zero fuse.</summary>
+        public bool HasLiveMigrationOffer(AppSettings? settings)
+        {
+            if (settings == null || string.IsNullOrEmpty(settings.UnifiedId)) return false;
+            lock (_migrationGate)
+                return _heldMigrationOffer != null
+                    && _heldMigrationSession == Volatile.Read(ref _sessionVersion)
+                    && string.Equals(_heldMigrationAccount, settings.UnifiedId, StringComparison.Ordinal);
+        }
+
+        // WPF DescentShowDirector.cs:281-300: hold offers while the fuse is armed ahead of zero.
+        private bool MigrationHeld => _countdown is { CeremonyAtUtc: not null, ZeroPassedWhileAway: false } fuse
+            && fuse.Phase < Descent.DescentFusePhase.Zero;
+
+        private bool ShouldHoldMigration(bool countdownRead, string? ceremonyAt) => _countdown != null
+            && (countdownRead
+                ? Descent.DescentCountdownService.ParseCeremonyAt(ceremonyAt) is { } at && at > DateTime.UtcNow
+                : MigrationHeld);
+
+        private void ClearHeldMigrationOffer() { lock (_migrationGate) { _heldMigrationOffer = null; _heldMigrationAccount = null; } }
+
+        private void OnMigrationPhase(object? sender, Descent.DescentFusePhaseChangedEventArgs e)
+        {
+            if (e.Current == Descent.DescentFusePhase.Dark || e.Current >= Descent.DescentFusePhase.Zero) ReleaseHeldMigrationOffer();
+        }
+
+        private void OnMigrationZero(object? sender, EventArgs e) => ReleaseHeldMigrationOffer();
+
+        private void ReleaseHeldMigrationOffer()
+        {
+            Descent.DescentMigrationOffer? offer; string? account; int session;
+            lock (_migrationGate)
+            {
+                (offer, account, session) = (_heldMigrationOffer, _heldMigrationAccount, _heldMigrationSession);
+                if (offer == null || MigrationHeld) return;
+                if (session != Volatile.Read(ref _sessionVersion)) { _heldMigrationOffer = null; _heldMigrationAccount = null; return; }
+            }
+            var s = CoreSettings.Current;
+            if (session != Volatile.Read(ref _sessionVersion) || string.IsNullOrEmpty(s.UnifiedId)
+                || !string.Equals(s.UnifiedId, account, StringComparison.Ordinal)) return;
+            try
+            {
+                if (!Descent.DescentAutoRestore.ApplyChoice(s, Descent.DescentMigrationChoices.Restore, offer,
+                        DescentReader?.Current?.Stage, UtcNow(), PersistMigration))
+                {
+                    if (s.DescentMigrationCompleted || Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice)) ClearHeldMigrationOffer();
+                    return;
+                }
+            }
+            catch (Exception ex) { Log.Debug("[Descent] Held migration offer could not be applied: {Error}", ex.Message); return; }
+            ClearHeldMigrationOffer();
+            DescentReader?.NotifySurfaces("descent migration committed");
+            Nudge("descent migration");
+        }
         /// <summary>WPF DescentMigrationService.StageCeremonyDue: one queued stage released after a successful sync,
         /// at most once per local day (the companion carries the moment). Raised on the UI dispatcher.</summary>
         public Action<int>? StageCeremonyDue { get; set; }
@@ -243,8 +312,9 @@ namespace ConditioningControlPanel.Services
         {
             StopHeartbeat();
             Prizes?.Clear();
-            DescentReader?.Reset();
             Interlocked.Increment(ref _sessionVersion);
+            ClearHeldMigrationOffer();
+            DescentReader?.Reset();
             Loaded = false;
             CosmeticsAccount = null;
             _adopted = false;
@@ -464,6 +534,7 @@ namespace ConditioningControlPanel.Services
                 if (clearing && cosmetics?.IsEmpty == true) _pendingCosmeticsClear = false;
                 Log.Information("V2 Profile synced successfully ({Bytes} bytes)", json.Length);
                 int? stageDue = null;
+                var countdownApplied = false;
                 var replyStartLevel = s.PlayerLevel;
                 var replyStartXp = s.PlayerXP;
                 try
@@ -492,10 +563,15 @@ namespace ConditioningControlPanel.Services
                     ClaimWebXp(s, reply, allowUnread, session, id);
                     ApplyQuestResets(s, id, session, reply);
                     ApplyStats(s, id, session, reply, allowUnread);
-                    // Then the level/XP adopt (held while a migration is pending) and WPF's migration handshake
-                    // (ProfileSyncService.cs:1903-1904): the ack first, the offer second. A taken offer syncs again.
-                    if (ApplyReply(s, reply, DescentReader?.Current?.Stage, UtcNow(), PersistMigration))
+                    // WPF ProfileSyncService.cs:2130-2135 runs ack, offer (deferred via PostApply), then countdown.
+                    // Read the reply's ceremony_at before ReceiveMigrationOffer so inline handling sees its fuse state.
+                    ApplyReplyAck(s, reply, UtcNow());
+                    if (s.DescentMigrationCompleted) ClearHeldMigrationOffer();
+                    string? ceremonyAt = null;
+                    var countdownRead = Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out ceremonyAt);
+                    if (ReceiveMigrationOffer(s, reply, id, session, countdownRead, ceremonyAt))
                         Nudge("descent migration");
+                    if (countdownRead) { countdownApplied = true; Countdown!.ApplyCeremonyAt(ceremonyAt); }
                     // WPF ProfileSyncService.cs:1915 -> DescentMigrationService.TickStageDrip (:390-412).
                     stageDue = Descent.DescentMigration.ReleaseStageCeremony(s, DateTime.Now);
                 }
@@ -510,8 +586,8 @@ namespace ConditioningControlPanel.Services
                         catch (Exception ex) { Log.Warning(ex, "Sync progression notification failed"); }
                     });
                 // THE FUSE's cache, off the RAW body (WPF ProfileSyncService.HandleDescentCountdown).
-                if (Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out var ceremonyAt))
-                    Countdown.ApplyCeremonyAt(ceremonyAt);
+                if (!countdownApplied && Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out var fallbackCeremonyAt))
+                    Countdown.ApplyCeremonyAt(fallbackCeremonyAt);
                 if (DescentReader?.HasSeenBlock == true) DescentReader.RequestRefresh("profile synced");
                 CoreSettings.Save();
                 if (stageDue is { } due && StageCeremonyDue is { } speak)
@@ -605,16 +681,43 @@ namespace ConditioningControlPanel.Services
             return payload.ToString(Formatting.None);
         }
 
-        // All ordinary response handling precedes the local relevel. Until ack, the old server
-        // ledger must not resurrect a pending migration, including after a process restart.
-        internal static bool ApplyReply(AppSettings s, JObject reply, Descent.DescentStage? stage,
-            DateTime now, Action persist)
+        private bool ReceiveMigrationOffer(AppSettings s, JObject reply, string account, int session, bool countdownRead, string? ceremonyAt)
+        {
+            if (Descent.DescentAutoRestore.ParseOffer(reply) is not { } offer) return false;
+            if (s.DescentMigrationCompleted || Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice))
+                return false;
+            bool hold;
+            lock (_migrationGate)
+            {
+                if (session != Volatile.Read(ref _sessionVersion)) return false;
+                hold = ShouldHoldMigration(countdownRead, ceremonyAt);
+                if (hold) (_heldMigrationOffer, _heldMigrationAccount, _heldMigrationSession) = (offer, account, session);
+            }
+            if (hold) { DescentReader?.NotifySurfaces("descent migration offered"); return false; }
+            if (session != Volatile.Read(ref _sessionVersion)) return false;
+            if (!Descent.DescentAutoRestore.ApplyChoice(s, Descent.DescentMigrationChoices.Restore, offer,
+                    DescentReader?.Current?.Stage, UtcNow(), PersistMigration))
+                return false;
+            ClearHeldMigrationOffer();
+            DescentReader?.NotifySurfaces("descent migration committed");
+            return true;
+        }
+
+        private static void ApplyReplyAck(AppSettings s, JObject reply, DateTime now)
         {
             var ack = reply["descent_migration"] is JObject b
                 && b["completed"]?.Type == JTokenType.Boolean && b.Value<bool>("completed");
             if (!Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice) || ack)
                 ProfileAdopt.ApplySyncResponse(s, reply, now);
             Descent.DescentMigrationAck.Apply(s, reply);
+        }
+
+        // All ordinary response handling precedes the local relevel. Until ack, the old server
+        // ledger must not resurrect a pending migration, including after a process restart.
+        internal static bool ApplyReply(AppSettings s, JObject reply, Descent.DescentStage? stage,
+            DateTime now, Action persist)
+        {
+            ApplyReplyAck(s, reply, now);
             return Descent.DescentAutoRestore.ApplyOffer(s, reply, stage, now, persist);
         }
 
