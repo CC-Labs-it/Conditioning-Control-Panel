@@ -1791,6 +1791,20 @@ public sealed class ChaosRunHostTests
         return Task.CompletedTask;
     });
     [Fact]
+    public Task Echo_detonation_splits_without_firing_payload() => TeaseRun((state, barks) =>
+    {
+        int fired = 0;
+        EffectPayload.Firer = _ => fired++;
+        var parent = BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildEcho(0.5));
+        int count = BubbleOverlay.Field.Bubbles.Count;
+        ChaosRunHost.OnDetonated(parent);
+        var children = BubbleOverlay.Field.Bubbles.Skip(count).ToArray();
+        Assert.Equal(2, children.Length);
+        Assert.All(children, child => { Assert.True(child.Spec!.IsLive); Assert.False(child.Spec.IsEcho); });
+        Assert.Equal(0, fired);
+        Assert.Equal(0, state.EffectsFired);
+    });
+    [Fact]
     public Task Tease_spawn_respects_rank_and_scripted_run_and_replaces_a_slot() => TeaseRun((state, barks) =>
     {
         var cfg = state.Config; ChaosMeta.State.RunsCompleted = 0;
