@@ -2,17 +2,20 @@
 // The oldest pending punishment stands over the panel: "Vex says / Lines, five times", progress pips
 // (or a bar), the one action, a PUNISHED stamp, the pardon button when a token is held. Panic and Cut
 // leash sit on the card ALWAYS; neither is ever disabled here.
-// Flat on this head (P82): the WPF glow Effects become a BoxShadow on the card and nothing on the bar;
-// the stamp sits at its 10 degree rest.
-// Not ported yet: the fade/thud/stamp swing and pip sparks (WPF LeashFx, lands with the leash
-// fx unit), and the holder's avatar picture (initials only, as the friends drawer draws them).
+// WPF glow effects are represented by a BoxShadow on the card.
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Services.Billboard;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Leash;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
@@ -31,6 +34,18 @@ public sealed class LeashGateCard : Grid
     private bool _unplayable;
     private readonly Border _card = new();
     private readonly StackPanel _body = new();
+    private readonly Canvas _fx = new() { IsHitTestVisible = false, ClipToBounds = false };
+    private readonly ScaleTransform _cardScale = new(1, 1);
+    private readonly List<(Ellipse Dot, double X, double Y, double Duration, long Start)> _sparks = new();
+    private BeatLoop? _beat;
+    private Border? _stamp;
+    private StackPanel? _pipRow;
+    private ScaleTransform? _stampScale, _pipScale;
+    private RotateTransform? _stampTurn;
+    private long _entranceAt, _stampAt, _pipAt;
+    private bool _entrance, _stamping, _popping;
+    private double _amount;
+
 
     public event Action<Punishment>? StartRequested;
     public event Action<Punishment>? PardonRequested;
@@ -60,7 +75,10 @@ public sealed class LeashGateCard : Grid
             GradientStops = { new GradientStop(Color.FromRgb(0x3A, 0x10, 0x30), 0), new GradientStop(Color.FromRgb(0x0D, 0x09, 0x14), 1) },
         };
         _card.BoxShadow = BoxShadows.Parse("0 0 30 0 #40FF5F7A");
-        _card.Child = _body;
+        _card.RenderTransformOrigin = RelativePoint.Center;
+        _card.RenderTransform = _cardScale;
+        _card.Child = new Grid { Children = { _body, _fx } };
+        DetachedFromVisualTree += (_, _) => StopFx();
         Children.Add(_card);
     }
 
@@ -80,20 +98,57 @@ public sealed class LeashGateCard : Grid
         _unplayable = unplayable;
         if (unplayable) _running = false;
         Render();
+        bool entering = !IsUp;
         IsVisible = true;
+        if (entering || fresh)
+        {
+            _amount = F.FeedMotionAmount;
+            if (entering && _amount > 0 && !RenderProof.Rendering)
+            {
+                _entrance = true;
+                _entranceAt = BeatLoop.Time.GetTimestamp();
+            }
+            if (fresh)
+            {
+                LeashSound.Stamp(DateTime.UtcNow);
+                if (_amount > 0 && !RenderProof.Rendering && _stamp != null)
+                {
+                    _stamping = true;
+                    _stampAt = BeatLoop.Time.GetTimestamp();
+                    _stampScale = new ScaleTransform(1, 1);
+                    _stampTurn = new RotateTransform(10);
+                    _stamp.RenderTransformOrigin = RelativePoint.Center;
+                    _stamp.RenderTransform = new TransformGroup { Children = { _stampScale, _stampTurn } };
+                }
+            }
+            StartFx();
+        }
         if (!fresh) return;
         // The panel only presents the gate while it is up and idle: the punishment is on screen.
         try { Platform.LeashHead.Service?.NoteShown(p.Pid); }
         catch (Exception ex) { Serilog.Log.Debug("[Leash] gate seen note failed: {E}", ex.Message); }
     }
 
-    public void Dismiss() => IsVisible = false;
+    public void Dismiss() { StopFx(); IsVisible = false; }
 
     /// <summary>The runner moved: pips fill, the button relabels.</summary>
     public void SetProgress(int done, int total, bool running)
     {
+        bool moved = done > _done;
         (_done, _total, _running) = (done, total, running);
         Render();
+        _amount = F.FeedMotionAmount;
+        if (moved && _amount > 0 && !RenderProof.Rendering && _pipRow != null && done > 0 && done <= _pipRow.Children.Count
+            && _pipRow.Children[done - 1] is Control pip)
+        {
+            _pipScale = new ScaleTransform(1, 1);
+            pip.RenderTransformOrigin = RelativePoint.Center;
+            pip.RenderTransform = _pipScale;
+            _popping = true;
+            _pipAt = BeatLoop.Time.GetTimestamp();
+            if (!GentleVisuals.On) { UpdateLayout(); Spark(pip); }
+            StartFx();
+        }
     }
 
     /// <summary>The runner went idle without finishing: the pips stay, the button is live again.</summary>
@@ -107,6 +162,7 @@ public sealed class LeashGateCard : Grid
     private void Render()
     {
         _body.Children.Clear();
+        _pipRow = null;
         if (_p is not { } p) return;
 
         var top = new Grid();
@@ -114,7 +170,7 @@ public sealed class LeashGateCard : Grid
         help.HorizontalAlignment = HorizontalAlignment.Left;
         help.VerticalAlignment = VerticalAlignment.Top;
         top.Children.Add(help);
-        var stamp = new Border
+        var stamp = _stamp = new Border
         {
             BorderBrush = F.Red, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
@@ -123,7 +179,7 @@ public sealed class LeashGateCard : Grid
         };
         top.Children.Add(stamp);
         var from = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-        var av = F.Avatar(p.From.Name, 26, null, p.From.Look);
+        var av = F.Avatar(p.From.Name, 26, null, p.From.Look, p.From.AvatarUrl);
         av.Margin = new Thickness(0, 0, 8, 0);
         from.Children.Add(av);
         from.Children.Add(F.Label(Loc.GetF("leash_gate_says", p.From.Name), 13.5, F.Gold, null, FontWeight.SemiBold));
@@ -226,7 +282,7 @@ public sealed class LeashGateCard : Grid
         int n = LeashUiRules.Pips(p);
         if (n > 0)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), Tag = "leash-gate-pips" };
+            var row = _pipRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), Tag = "leash-gate-pips" };
             double w = n > 6 ? 24 : 32;
             for (int i = 0; i < n; i++)
             {
@@ -261,6 +317,80 @@ public sealed class LeashGateCard : Grid
             },
         });
         return track;
+    }
+
+    private void StartFx()
+    {
+        if (!_entrance && !_stamping && !_popping && _sparks.Count == 0) return;
+        if (_beat != null) return;
+        _beat = new BeatLoop(this, _ => AdvanceFx());
+        _beat.Start();
+    }
+
+    private void StopFx()
+    {
+        _beat?.Stop(); _beat = null;
+        _entrance = _stamping = _popping = false;
+        Opacity = 1;
+        _cardScale.ScaleX = _cardScale.ScaleY = 1;
+        if (_stampScale != null) _stampScale.ScaleX = _stampScale.ScaleY = 1;
+        if (_stampTurn != null) _stampTurn.Angle = 10;
+        if (_pipScale != null) _pipScale.ScaleX = _pipScale.ScaleY = 1;
+        _fx.Children.Clear(); _sparks.Clear();
+    }
+
+    private void AdvanceFx()
+    {
+        double Age(long at) => BeatLoop.Time.GetElapsedTime(at).TotalMilliseconds;
+        double Thud(double ms) => BillboardTiming.Thud(Math.Clamp(ms / 340, 0, 1));
+        if (_entrance)
+        {
+            double ms = Age(_entranceAt);
+            Opacity = Math.Clamp(ms / 200, 0, 1);
+            _cardScale.ScaleX = _cardScale.ScaleY = 1 + 0.06 * _amount * (1 - Thud(ms));
+            if (ms >= 340) _entrance = false;
+        }
+        if (_stamping && _stampScale != null && _stampTurn != null)
+        {
+            double ms = Age(_stampAt);
+            double t = Thud(ms - 180);
+            _stampScale.ScaleX = _stampScale.ScaleY = ms < 180 ? 1 : 1 + 1.4 * _amount * (1 - t);
+            _stampTurn.Angle = ms < 180 ? 10 : -14 * _amount + (10 + 14 * _amount) * t;
+            if (ms >= 520) _stamping = false;
+        }
+        if (_popping && _pipScale != null)
+        {
+            double ms = Age(_pipAt);
+            _pipScale.ScaleX = _pipScale.ScaleY = 1 + 0.4 * _amount * (1 - Thud(ms));
+            if (ms >= 340) _popping = false;
+        }
+        for (int i = _sparks.Count - 1; i >= 0; i--)
+        {
+            var (dot, x, y, duration, start) = _sparks[i];
+            double p = Math.Clamp(Age(start) / duration, 0, 1), q = 1 - (1 - p) * (1 - p);
+            if (dot.RenderTransform is TranslateTransform t) { t.X = x * q; t.Y = y * q; }
+            dot.Opacity = 1 - p;
+            if (p >= 1) { _fx.Children.Remove(dot); _sparks.RemoveAt(i); }
+        }
+        if (!_entrance && !_stamping && !_popping && _sparks.Count == 0) StopFx();
+    }
+
+    private void Spark(Control pip)
+    {
+        var center = pip.TranslatePoint(new Point(pip.Bounds.Width / 2, pip.Bounds.Height / 2), _fx);
+        if (center is not { } c) return;
+        var rng = Random.Shared;
+        for (int i = 0; i < (int)(8 * _amount); i++)
+        {
+            double size = 3 + rng.NextDouble() * 4, angle = rng.NextDouble() * Math.PI * 2;
+            double distance = (24 + rng.NextDouble() * 60) * _amount;
+            var dot = new Ellipse { Width = size, Height = size, Fill = i % 2 == 0 ? F.Pink : F.Gold,
+                IsHitTestVisible = false, RenderTransform = new TranslateTransform() };
+            Canvas.SetLeft(dot, c.X - size / 2); Canvas.SetTop(dot, c.Y - size / 2);
+            _fx.Children.Add(dot);
+            _sparks.Add((dot, Math.Cos(angle) * distance, Math.Sin(angle) * distance + 10,
+                520 + rng.Next(320), BeatLoop.Time.GetTimestamp()));
+        }
     }
 
     private static IconKind PunishIcon(PunishKind k) => k switch

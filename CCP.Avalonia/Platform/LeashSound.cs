@@ -52,6 +52,8 @@ internal static class LeashSound
     // WPF LeashFx.Jingle: the holder's own tug, as it goes out.
     internal static void Jingle(DateTime now) => Play(LeashCue.Jingle, "chaos/chain_pop.mp3", 0.22f, now);
 
+    internal static void Stamp(DateTime now) => Play(LeashCue.Stamp, "chaos/shield_thunk.mp3", 0.2f, now);
+
     internal static void Cut(DateTime now) => Play(LeashCue.Cut, "chaos/snap.mp3", 0.22f, now);
 
     /// <summary>WPF LeashHolderCard.ReleaseAsync: the cut when the server took the Let go, else Denied.</summary>
