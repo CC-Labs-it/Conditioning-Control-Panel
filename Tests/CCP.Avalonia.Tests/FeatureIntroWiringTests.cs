@@ -192,4 +192,72 @@ public sealed class FeatureIntroWiringTests
         var at = dismiss.TranslatePoint(new Point(0, 0), scroll)!.Value;
         Assert.InRange(at.Y, 0, scroll.Bounds.Height - dismiss.Bounds.Height);
     }, "lockdown");
+
+    [Fact]
+    public Task OneAccountCtaUsesOpenPlayWebAppFallbackAndRespectsPanic() => Run((opened, shell) =>
+    {
+        var seen = CoreSettings.Current.SeenFeatureIntros;
+        var previousOpen = MainShellWindow.OpenWebAppLink;
+        var links = new List<string>();
+        var browserTakesIt = false;
+        MainShellWindow.OpenWebAppLink = (_, url) =>
+        {
+            links.Add(url);
+            return Task.FromResult(browserTakesIt);
+        };
+        try
+        {
+            // Dashboard launch opened one-account; no browser -> link-copied fallback dialog, then retire banner.
+            seen.Remove(MainShellWindow.WebBannerSeenKey);
+            var popup = Assert.Single(opened.OfType<FeatureIntroPopup>());
+            Assert.Equal(FeatureIntros.All["one-account"].Title, popup.FindControl<TextBlock>("TxtTitle")?.Text);
+            popup.FindControl<Button>("BtnAction")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            Assert.Equal(new[] { "https://app.cclabs.app" }, links);
+            var prompt = Assert.Single(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>());
+            Assert.Contains("https://app.cclabs.app", prompt.FindControl<TextBlock>("TxtMessage")!.Text);
+            Assert.DoesNotContain(MainShellWindow.WebBannerSeenKey, seen);
+            prompt.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(MainShellWindow.WebBannerSeenKey, seen);
+
+            // Browser takes the link: no fallback dialog, banner beat retires immediately.
+            seen.Remove("one-account");
+            seen.Remove(MainShellWindow.WebBannerSeenKey);
+            FeatureIntroPopup.ResetForTests();
+            browserTakesIt = true;
+            FeatureIntroPopup.ShowIfFirstTime("one-account", shell, null);
+            Dispatcher.UIThread.RunJobs();
+            var second = Assert.Single(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            second.FindControl<Button>("BtnAction")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(2, links.Count);
+            Assert.Empty(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>());
+            Assert.Contains(MainShellWindow.WebBannerSeenKey, seen);
+
+            // Panic before the queued CTA runs cancels it without opening a link or retiring the beat.
+            seen.Remove("one-account");
+            seen.Remove(MainShellWindow.WebBannerSeenKey);
+            FeatureIntroPopup.ResetForTests();
+            StartupLadder.ResetForTests();
+            browserTakesIt = false;
+            FeatureIntroPopup.ShowIfFirstTime("one-account", shell, null);
+            Dispatcher.UIThread.RunJobs();
+            var third = Assert.Single(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            third.FindControl<Button>("BtnAction")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PanicSurfaces.All.Single(s => s.Id == "upgrade-intro").Stop(shell);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(2, links.Count);
+            Assert.Empty(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>());
+            Assert.DoesNotContain(MainShellWindow.WebBannerSeenKey, seen);
+        }
+        finally
+        {
+            MainShellWindow.OpenWebAppLink = previousOpen;
+        }
+    }, "one-account");
 }
