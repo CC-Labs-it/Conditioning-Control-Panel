@@ -113,13 +113,8 @@ public sealed class LeashHolderCard : Border
         _root.Children.Add(_body);
         _root.Children.Add(_fx);
         LeashCardUi.Frame(this, _root, readOnly ? "leash-preview" : "leash-holder-card:" + held.Who.Id);
-        Background = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops = { new GradientStop(Color.Parse("#2A1D12"), 0), new GradientStop(Color.Parse("#1F1528"), 1) },
-        };
-        BorderBrush = new SolidColorBrush(Color.Parse("#6B5320"));
+        Background = LeashAskCard.Card; // WPF LeashLook.CardBrush, gold over violet
+        BorderBrush = LeashAskCard.GoldDeep;
         _resultTimer.Tick += (_, _) => { _resultTimer.Stop(); _result = null; Render(); };
         AttachedToVisualTree += (_, _) => { AmbientFxCanvas.Env.MotionGateChanged += OnAmbientChanged; StartSwing(); };
         DetachedFromVisualTree += (_, _) =>
