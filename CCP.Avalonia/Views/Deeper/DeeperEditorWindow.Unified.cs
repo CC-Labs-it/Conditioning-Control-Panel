@@ -581,10 +581,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 HandleSelectionClick(item, e.KeyModifiers);
                 if (ctrl)
                 {
-                    // Pure toggle - refresh all lanes so the new selection-set membership shows.
-                    RebuildRegionVisuals();
-                    RebuildHapticVisuals();
-                    RebuildEffectVisuals();
+                    // Pure toggle: refresh all lanes, summary, and items list without swapping primary.
+                    RefreshSelectionVisuals();
                     return;
                 }
                 SelectEffect(item);
@@ -659,9 +657,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // Ctrl+Click is a pure selection toggle - no drag-init, no capture, no primary swap.
             if (ctrl)
             {
-                RebuildRegionVisuals();
-                RebuildHapticVisuals();
-                RebuildEffectVisuals();
+                RefreshSelectionVisuals();
                 e.Handled = true;
                 return;
             }
@@ -1031,12 +1027,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 PushUndoSnapshot();
                 _enhancement.TimelineItems.Remove(_selectedEffect);
-                _selectedEffect = null;
+                _selectionSet.Remove(_selectedEffect);
+                SelectNothing();
                 MarkDirty();
-                RebuildEffectVisuals();
-                HideAllEditors();
-                if (SelectedPlaceholder != null) SelectedPlaceholder.IsVisible = true;
-                RefreshRulesList();
                 ScheduleValidation();
             }
             catch (Exception ex)
