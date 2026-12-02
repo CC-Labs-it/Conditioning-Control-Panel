@@ -894,9 +894,9 @@ internal static class X11Overlay
         Marshal.WriteIntPtr(e, 32, xid);                          // window to restack
         Marshal.WriteIntPtr(e, 40, atom);
         Marshal.WriteInt32(e, 48, 32);                            // format
-        Marshal.WriteIntPtr(e, 56, new IntPtr(SourcePager));              // data.l[0] source
+        Marshal.WriteIntPtr(e, 56, new IntPtr(SourcePager));          // data.l[0] source
         Marshal.WriteIntPtr(e, 64, siblingXid);                   // data.l[1] sibling
-        Marshal.WriteIntPtr(e, 72, new IntPtr(detail));                   // data.l[2] detail
+        Marshal.WriteIntPtr(e, 72, new IntPtr(detail));               // data.l[2] detail
     }
 
     /// <summary>Slot above video while preserving higher windows. Native Win32/X11 only.</summary>
