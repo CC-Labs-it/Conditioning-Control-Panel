@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Video.Browser;
+using LibVLCSharp.Shared;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -25,6 +27,7 @@ namespace CCP.Avalonia.Tests;
 /// for normal clips without LibVLC, skips media temp paths, and ignores non-positive or stale meta.</summary>
 public sealed class MandatoryVideoBrowserMetaTests
 {
+    private static readonly LibVLC TransitionOwner = (LibVLC)RuntimeHelpers.GetUninitializedObject(typeof(LibVLC));
     [Fact]
     public Task BrowserMetaBackfillsCacheWithoutLibVlcAndIgnoresNonPositiveMeta() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -51,6 +54,24 @@ public sealed class MandatoryVideoBrowserMetaTests
         SendMeta(page, 45000);
         Assert.Equal(45000, browser.Length);
         Assert.Equal(45.0, MandatoryVideoOverlay.LengthOf(rig.Clip));
+
+        // Transitioning LibVlcAudio.Shared before the 3 s save debounce flushes and retires the old timer.
+        var prevCache = MandatoryVideoOverlay.MetadataCache();
+        var prevShared = LibVlcAudio.Shared;
+        try
+        {
+            LibVlcAudio.Shared = TransitionOwner;
+            var nextCache = MandatoryVideoOverlay.MetadataCache();
+            Assert.NotSame(prevCache, nextCache);
+            Assert.Equal(45.0, nextCache.TryGetDuration(rig.Clip));
+            Assert.Equal(45.0, MandatoryVideoOverlay.LengthOf(rig.Clip));
+            Assert.Null(Rig.SaveTimerOf(prevCache));
+        }
+        finally
+        {
+            Rig.SaveTimerOf(prevCache)?.Dispose();
+            LibVlcAudio.Shared = prevShared;
+        }
     });
 
     [Fact]
@@ -107,12 +128,15 @@ public sealed class MandatoryVideoBrowserMetaTests
         private static readonly FieldInfo OwnerField = typeof(MandatoryVideoOverlay).GetField("_lengthsOwner", BindingFlags.Static | BindingFlags.NonPublic)!;
         private static readonly FieldInfo SaveTimerField = typeof(VideoMetadataCache).GetField("_saveTimer", BindingFlags.Instance | BindingFlags.NonPublic)!;
         private static readonly FieldInfo LifetimeField = typeof(Application).GetField("_applicationLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        private static readonly string MetaFile = Path.Combine(CorePaths.UserData, "video_metadata.json");
+        internal static Timer? SaveTimerOf(VideoMetadataCache cache) => SaveTimerField.GetValue(cache) as Timer;
 
         private readonly (Func<string>?, Func<SettingsService?>?, Func<string, string?, bool>?, Func<BrowserVideoSurface?>, bool) _env =
             (CorePaths.EffectiveAssetsProvider, CoreSettings.ServiceProvider, BrowserVideoGate.EngineAccepts, BrowserVideoSurface.Create, BrowserVideoSurface.StoodDown);
         private readonly (Action<int>?, Action<long>?, MandatoryVideoScheduler, Func<bool>, MandatoryVideoScheduler?) _host =
             (CoreAudio.DuckProvider, CoreAudio.UnduckProvider, MandatoryVideoOverlay.Instance.Scheduler, MandatoryVideoOverlay.PanicListenerLive, CoreEngine.Video);
         private readonly (object?, object?) _cache = (LengthsField.GetValue(null), OwnerField.GetValue(null));
+        private readonly byte[]? _prevMetaFile = File.Exists(MetaFile) ? File.ReadAllBytes(MetaFile) : null;
         private object? _lifetime;
         private Func<Visual, IReadOnlyList<Screen>>? _query;
         private bool _twoScreens;
@@ -184,9 +208,10 @@ public sealed class MandatoryVideoBrowserMetaTests
         {
             Video.Stop();
             if (LengthsField.GetValue(null) is VideoMetadataCache created && !ReferenceEquals(created, _cache.Item1))
-                (SaveTimerField.GetValue(created) as Timer)?.Dispose();
+                SaveTimerOf(created)?.Dispose();
             LengthsField.SetValue(null, _cache.Item1);
             OwnerField.SetValue(null, _cache.Item2);
+            if (_prevMetaFile != null) File.WriteAllBytes(MetaFile, _prevMetaFile); else if (File.Exists(MetaFile)) File.Delete(MetaFile);
             if (_twoScreens) { ScreenList.QueryOverride = _query; LifetimeField.SetValue(Application.Current, _lifetime); }
             (CoreAudio.DuckProvider, CoreAudio.UnduckProvider, MandatoryVideoOverlay.Instance.Scheduler, MandatoryVideoOverlay.PanicListenerLive, CoreEngine.Video) = _host;
             (CorePaths.EffectiveAssetsProvider, CoreSettings.ServiceProvider, BrowserVideoGate.EngineAccepts, BrowserVideoSurface.Create, BrowserVideoSurface.StoodDown) = _env;

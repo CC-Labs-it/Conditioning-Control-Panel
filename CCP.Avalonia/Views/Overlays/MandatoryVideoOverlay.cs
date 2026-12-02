@@ -180,6 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (_lengths == null || !ReferenceEquals(_lengthsOwner, vlc))
                 {
+                    _lengths?.Flush();
                     _lengthsOwner = vlc;
                     _lengths = new VideoMetadataCache(vlc);
                 }

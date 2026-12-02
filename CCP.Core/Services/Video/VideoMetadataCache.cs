@@ -327,6 +327,12 @@ namespace ConditioningControlPanel.Services
             Save();
         }
 
+        public void Flush()
+        {
+            lock (_saveTimerLock) { _saveTimer?.Dispose(); _saveTimer = null; }
+            Save();
+        }
+
         public void Save()
         {
             if (!_dirty) return;
