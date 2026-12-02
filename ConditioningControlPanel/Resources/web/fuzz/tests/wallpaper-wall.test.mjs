@@ -9,6 +9,8 @@ import { mountPictureWall } from '../ui/unlocks/routes/slides.js';
 import { BY_ID } from '../data/items.js';
 import { FAKE_DESKTOP } from '../data/content/fakes.js';
 import { CLAUSES } from '../data/content/clauses.js';
+import { existsSync } from 'node:fs';
+import { WALLPAPER_DEMO, DESIGN, demoSources } from '../dev/gen-items.mjs';
 
 const read = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const block = (src, from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
@@ -81,4 +83,14 @@ test('the desktop card and its clause carry the owner-approved words, with no re
   assert.equal(FAKE_DESKTOP.body, 'This is a picture of a desktop, wallpapered with your pictures. Your real one is untouched.');
   assert.equal(CLAUSES.wallpaper[0], 'I accept a desktop that is only a picture, wearing my pictures. My real one is left alone.');
   for (const s of [FAKE_DESKTOP.body, ...CLAUSES.wallpaper]) assert.doesNotMatch(s, /real (desktop )?wallpaper|panic puts/i);
+});
+
+test('the Wallpaper shop demo is the picture-tile desktop the generator makes: no words, no Panic pitch', () => {
+  const tree = read('ui/demos/basics.js').split('\r\n').join('\n');
+  const block = (src) => (/^  wallpaper: \(k\) => \{[\s\S]+?^  \},\n/m.exec(src) || [''])[0];
+  assert.equal(block(tree), WALLPAPER_DEMO, 'ui/demos/basics.js carries the generator\'s block');
+  assert.equal((WALLPAPER_DEMO.match(/k\.pic\(/g) || []).length, 1);
+  assert.match(WALLPAPER_DEMO, /i < 6; i\+\+\) w\.appendChild\(k\.pic\(/, 'six tiles, 3 x 2');
+  assert.doesNotMatch(WALLPAPER_DEMO, /Panic|Try CCP|k\.ad\(|k\.btn\(|k\.finger\(|k\.spiral\(/);
+  if (existsSync(DESIGN)) assert.equal(block(demoSources()['basics.js']), WALLPAPER_DEMO, 'the generator swaps the design source\'s block');
 });
