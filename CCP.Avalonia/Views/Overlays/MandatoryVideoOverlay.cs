@@ -286,7 +286,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool ReplaceVideoEngine(LibVLC? owner)
         {
             _engineUnusable = true;
-            if (!LibVlcAudio.Retire(owner)) return false;
+            // At the cap WPF keeps playing on the current instance (VideoService.cs:1127-1137).
+            if (!LibVlcAudio.Retire(owner)) { _engineUnusable = false; return true; }
             if (ReplaceEngineForTests is { } replace)
             {
                 if (!replace()) return false;

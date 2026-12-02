@@ -42,13 +42,14 @@ public class VideoWedgeWatchdogTests
                 Assert.Equal(4, retired.Count);
                 LibVlcAudio.Shared = suspect;
                 LibVlcAudio.Retire(suspect);
-                Assert.Same(suspect, LibVlcAudio.Shared);
+                Assert.True(ReferenceEquals(suspect, LibVlcAudio.Shared));
                 Assert.False(LibVlcAudio.IsRetired(suspect));
                 var replacements = 0;
                 var overlay = new MandatoryVideoOverlay(null) { ReplaceEngineForTests = () => { replacements++; return true; } };
                 var replace = typeof(MandatoryVideoOverlay).GetMethod("ReplaceVideoEngine", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-                Assert.False((bool)replace.Invoke(overlay, new object?[] { suspect })!);
+                Assert.True((bool)replace.Invoke(overlay, new object?[] { suspect })!);
                 Assert.Equal(0, replacements);
+                Assert.False((bool)typeof(MandatoryVideoOverlay).GetField("_engineUnusable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(overlay)!);
             }
             finally { retired.Clear(); retired.AddRange(saved); LibVlcAudio.Shared = old; }
         }
