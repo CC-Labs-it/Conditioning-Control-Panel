@@ -1,4 +1,10 @@
 {
+  "chaos_teach_hold": "segure um alvo ativo para capturá-lo",
+  "chaos_teach_hold_event": "segure para capturar. soltar ativa o alvo.",
+  "chaos_teach_focus": "o foco está baixo. petiscos o recuperam, capturas o gastam.",
+  "chaos_teach_focus_event": "foco baixo. estoure petiscos antes de pegar um alvo ativo.",
+  "chaos_teach_heat": "a luxúria sobe enquanto você joga. paga até x2",
+  "chaos_teach_heat_event": "a barra laranja é a luxúria. um gatilho a reduz a zero.",
   "chaos_no_focus_announce": "SEM FOCO PARA DESARMAR",
   "chaos_unleashed_announce": "LIBERADA",
   "mod_art_frame_surface_railChip": "Bloco lateral", "mod_art_frame_surface_railCard": "Atalho lateral", "mod_art_frame_surface_playCard": "Cabeçalho do cartão", "mod_art_frame_surface_playCardTall": "Cabeçalho do cartão (alto)", "mod_art_frame_surface_loomStrip": "Faixa Loom", "mod_art_frame_surface_playHero": "Banner principal de jogo", "mod_art_frame_surface_pageHeader": "Cabeçalho da página", "mod_art_frame_surface_intakeStrip": "Faixa de entrada",
