@@ -192,6 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _win = WindowsDucker.ForApp(Path.GetDirectoryName(path)!);
                 CoreAudio.DuckProvider = _win.Duck;
                 CoreAudio.UnduckProvider = _win.Unduck;
+                CoreAudio.ForceUnduckProvider = ForceUnduck;
                 CoreAudio.DuckGenerationProvider = () => _win.Generation;
                 return;
             }
@@ -220,6 +221,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (!OperatingSystem.IsLinux()) return;
             CoreAudio.DuckProvider = Duck;
             CoreAudio.UnduckProvider = Unduck;
+            CoreAudio.ForceUnduckProvider = ForceUnduck;
             CoreAudio.DuckGenerationProvider = () => { lock (_duckLock) return _duckGeneration; };
         }
 
