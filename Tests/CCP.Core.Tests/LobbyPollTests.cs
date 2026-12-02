@@ -251,4 +251,16 @@ public sealed class LobbyPollTests {
         now += 1;
         using (lobby.WatchBadge()) Assert.Equal(callsAfterStop + 1, calls);
     }
+    [Fact]
+    public void TickWithNoLeaseStopsTimerWithoutRound() {
+        // WPF LobbyService.OnTick (origin/main): an unwatched tick stops the timer and asks nobody.
+        var timer = new Timer(); var calls = 0;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(PbpLobbyReply.Empty); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        timer.Start();
+        timer.Fire();
+        Assert.False(timer.Running); Assert.Equal(0, calls);
+    }
 }
