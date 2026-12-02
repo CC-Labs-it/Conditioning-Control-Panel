@@ -175,6 +175,7 @@ public sealed class ChasterHoverAndClockFxTests
         tag.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         clock.Step(0.102);
         Assert.True(ScaleOf(tag) > 1.01);
+        Assert.Equal(new RelativePoint(0.5, 0, RelativeUnit.Relative), tag.RenderTransformOrigin);
         Assert.True(tab.TagDrop > 0);
         PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null);
         Assert.Equal(1, ScaleOf(tag), 3);

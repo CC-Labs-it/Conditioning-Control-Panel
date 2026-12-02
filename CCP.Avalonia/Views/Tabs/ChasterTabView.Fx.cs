@@ -194,7 +194,7 @@ public partial class ChasterTabView
 
     private static ScaleTransform? EnsureScale(Control el)
     {
-        el.RenderTransformOrigin = RelativePoint.Center;
+        if (!el.IsSet(Visual.RenderTransformOriginProperty)) el.RenderTransformOrigin = RelativePoint.Center;
         if (el.RenderTransform is ScaleTransform s) return s;
         if (el.RenderTransform is TransformGroup g)
             return g.Children.OfType<ScaleTransform>().FirstOrDefault() ?? AddScale(g);
