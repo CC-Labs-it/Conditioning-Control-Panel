@@ -190,6 +190,25 @@ public sealed class TubeAvatarClickTests
         return Task.CompletedTask;
     });
 
+    // WPF GetRandomBambiPhrase (Speech.cs:2255): disabled built-ins never play, custom phrases do.
+    [Fact]
+    public void RandomBambiPhraseSkipsDisabledAndPlaysCustom()
+    {
+        var settings = CoreSettings.Current;
+        var old = (settings.DisabledPhraseIds, settings.CustomCompanionPhrases);
+        try
+        {
+            settings.DisabledPhraseIds = new System.Collections.Generic.HashSet<string>();
+            foreach (var category in new[] { "Generic", "RandomFloating" })
+                for (var i = 0; i < (CoreMods.GetPhrases(category)?.Length ?? 0); i++)
+                    settings.DisabledPhraseIds.Add($"{category}:{i}");
+            settings.CustomCompanionPhrases = new System.Collections.Generic.List<ConditioningControlPanel.Models.CustomCompanionPhrase>
+                { new() { Category = "Generic", Text = "custom only", Enabled = true } };
+            for (var i = 0; i < 20; i++) Assert.Equal("custom only", AvatarTubeWindow.RandomBambiPhrase());
+        }
+        finally { (settings.DisabledPhraseIds, settings.CustomCompanionPhrases) = old; }
+    }
+
     [Fact]
     public Task TwentyClicksReachAchievementEngine() => AvaloniaTestDispatcher.RunAsync(() =>
     {
