@@ -1809,12 +1809,5 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
-<h2 id="2026-12-02-chaos-shared-host-toggle-retired">2026-12-02: The Chaos hub offers no "Smooth bubbles (experimental)" toggle (chaos-bubble-host; worker)</h2>
-<ul>
-<li>Decision: the Chaos hub drops the shared host checkbox. The stored <code>ChaosBubbleSharedHost</code> setting stays so WPF keeps its value.</li>
-<li>Why: WPF uses the toggle to pick one shared host window over a window per bubble (<code>Services/BubbleService.cs:1557-1558</code>), and under the unified overlay host it already renders on the shared layer whatever the toggle says (<code>Services/BubbleService.cs:3751-3757</code>). This head only has the shared per-screen surface (<code>Views/Overlays/BubbleOverlay.cs:295-305</code>), so the checkbox changed nothing.</li>
-<li>Visible difference: one fewer checkbox in the Chaos settings.</li>
-<li>Alternatives: port the per-bubble window renderer only to back the toggle.</li>
-</ul>
 </body>
 </html>
