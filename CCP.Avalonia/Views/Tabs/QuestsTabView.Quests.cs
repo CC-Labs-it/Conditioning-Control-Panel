@@ -112,10 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             try
             {
                 _weeklyHoverBeat?.Stop();
-                bool allow;
-                try { allow = AmbientFxCanvas.Env.AllowTransitions; }
-                catch { allow = true; }
-                if (!allow)
+                if (!AmbientFxCanvas.Env.AllowTransitions)
                 {
                     _weeklyLiftScale.ScaleX = _weeklyLiftScale.ScaleY = on ? WeeklyHoverLiftScale : 1.0;
                     WeeklyHoverRim.Opacity = on ? 1 : 0;

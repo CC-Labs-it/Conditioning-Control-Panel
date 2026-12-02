@@ -34,18 +34,18 @@ public sealed class WeeklyQuestHoverTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var (oldSettings, oldQuests, oldTime) = (CoreSettings.ServiceProvider, AvApp.Quests, BeatLoop.Time);
-        var settings = new SettingsService();
-        CoreSettings.ServiceProvider = () => settings;
-        (settings.Current.MotionLevel, settings.Current.GentleVisuals) = (MotionLevel.Full, false);
-        var clock = new Clock();
-        BeatLoop.Time = clock;
         var dir = Directory.CreateTempSubdirectory("ccp-weekly-hover-").FullName;
-        using var quests = new QuestService(null, dir);
-        quests.Progress.WeeklyQuest = new ActiveQuest("flash_monsoon_w");
-        AvApp.Quests = quests;
+        var settings = new SettingsService(Path.Combine(dir, "settings.json"));
         Window? w = null;
         try
         {
+            CoreSettings.ServiceProvider = () => settings;
+            (settings.Current.MotionLevel, settings.Current.GentleVisuals) = (MotionLevel.Full, false);
+            var clock = new Clock();
+            BeatLoop.Time = clock;
+            using var quests = new QuestService(null, dir);
+            quests.Progress.WeeklyQuest = new ActiveQuest("flash_monsoon_w");
+            AvApp.Quests = quests;
             var view = new QuestsTabView();
             w = new Window { Content = view, Width = 1400, Height = 1000 };
             w.Show(); Dispatcher.UIThread.RunJobs(); w.UpdateLayout();
