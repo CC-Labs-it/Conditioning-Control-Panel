@@ -154,6 +154,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool IsShowing => Windows.Count > 0;
         private static (int Index, PixelRect Bounds, double Scaling)[] _shownOn = Array.Empty<(int, PixelRect, double)>();
         private static Window? _hookedOwner;
+        private static SettingsService? _hookedSettingsService;
+        private static int _ownerGeneration;
 
         /// <summary>The colour the tint renders: the user's pick if set, else the active mod's
         /// filter colour, which unseeded is the built-in default manifest's. Same order as
@@ -320,6 +322,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             QuestMinutes.Follow(false);
             SyncSuper();
             if (_hookedOwner is not null) { _hookedOwner.Closed -= OnOwnerClosed; _hookedOwner.Screens.Changed -= OnScreensChanged; _hookedOwner = null; }
+            if (_hookedSettingsService is not null) _hookedSettingsService.CurrentReplaced -= OnSettingsReplaced;
+            _hookedSettingsService = null;
+            _ownerGeneration++;
         }
 
         /// <summary>
@@ -397,9 +402,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (owner is null || ReferenceEquals(owner, _hookedOwner)) return;
             if (_hookedOwner is not null) { _hookedOwner.Closed -= OnOwnerClosed; _hookedOwner.Screens.Changed -= OnScreensChanged; }
+            if (_hookedSettingsService is not null) _hookedSettingsService.CurrentReplaced -= OnSettingsReplaced;
+            _ownerGeneration++;
             _hookedOwner = owner;
+            _hookedSettingsService = CoreSettings.Service;
+            if (_hookedSettingsService is not null) _hookedSettingsService.CurrentReplaced += OnSettingsReplaced;
             owner.Closed += OnOwnerClosed;
             owner.Screens.Changed += OnScreensChanged;
+        }
+
+        private static void OnSettingsReplaced()
+        {
+            var generation = _ownerGeneration;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation == _ownerGeneration && _hookedOwner is { } owner) Refresh(owner);
+            });
         }
 
         private static void OnScreensChanged(object? sender, EventArgs e)
