@@ -41,13 +41,34 @@ public class BackRoomFlashBridgeTests
     [Fact]
     public void RefusesRemoteAndEscapingPathsAndPreservesChaosWash()
     {
-        int heroes = 0, closed = 0;
-        var bridge = new BackRoomFlashBridge((_, _) => { }, (_, _, _, _, _) => heroes++, () => { }, () => closed++,
-            () => true, () => 100, Path.GetDirectoryName(typeof(object).Assembly.Location)!, Path.GetTempPath());
-        foreach (var url in new[] { "https://example.com/" + Path.GetFileName(typeof(object).Assembly.Location), "file:///tmp/a.gif", "https://ccp.assets/%2e%2e%2fetc%2fpasswd" })
-            bridge.GifFull(new BackRoomGif("k", url, 0, 0, ""), 100, .2, () => { });
-        bridge.GlitchWash(100, .2); bridge.StopAll();
-        Assert.Equal(0, heroes); Assert.Equal(0, closed);
+        var parent = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            // Real drawable files, so only the host and traversal guards in LocalFile can refuse them.
+            var root = Path.Combine(parent, "root");
+            Directory.CreateDirectory(root);
+            File.WriteAllBytes(Path.Combine(root, "a.gif"), new byte[16]);
+            File.WriteAllBytes(Path.Combine(parent, "outside.gif"), new byte[16]);
+            int heroes = 0, closed = 0;
+            var bridge = new BackRoomFlashBridge((_, _) => { }, (_, _, _, _, _) => heroes++, () => { }, () => closed++,
+                () => true, () => 100, root, root);
+            foreach (var url in new[] { "https://example.com/a.gif", "file:///tmp/a.gif", "https://ccp.assets/%2e%2e%2foutside.gif" })
+                bridge.GifFull(new BackRoomGif("k", url, 0, 0, ""), 100, .2, () => { });
+            bridge.GlitchWash(100, .2); bridge.StopAll();
+            Assert.Equal(0, heroes); Assert.Equal(0, closed);
+        }
+        finally { Directory.Delete(parent, true); }
+    }
+
+    [Fact]
+    public void StandInSkipsAnImageThePlayerUnticked()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "assets");
+        var off = Path.Combine(root, "images", "off", "a.gif");
+        var on = Path.Combine(root, "images", "b.gif");
+        var s = new ConditioningControlPanel.Models.AppSettings();
+        s.DisabledAssetFolders.Add("images/off");
+        Assert.Equal(new[] { on }, BackRoomFlashBridge.OwnImages(new List<string> { off, on }, root, s));
     }
 
     [Fact]
