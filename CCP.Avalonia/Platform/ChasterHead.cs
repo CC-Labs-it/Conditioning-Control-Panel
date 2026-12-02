@@ -97,6 +97,23 @@ internal static class ChasterHead
         };
     }
 
+    internal static string? SlotLineRow(string? line) => line switch
+    {
+        "melt" => "melt",
+        "emi3" => CircesTab.JackpotEventId,
+        _ => null,
+    };
+
+    internal static void SlotLanded(string? line)
+    {
+        if (Service is not { } chaster) return;
+        switch (SlotLineRow(line))
+        {
+            case "melt": Safe(() => chaster.Note("melt")); break;
+            case CircesTab.JackpotEventId: Safe(() => chaster.Wipe()); break;
+        }
+    }
+
     private static readonly HashSet<ChasterService> Attached = new();
 
     private static int OpenDailies(QuestService quests) => quests.Progress?.DailyQuests?.Count(q => q != null && !q.IsCompleted) ?? 0;

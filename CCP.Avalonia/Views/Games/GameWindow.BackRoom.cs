@@ -81,6 +81,7 @@ internal sealed partial class GameWindow
             Relay = BackRoomRelay(sp => _room?.AdoptSp(sp, SameRoomAccount)),
             Media = new BundledRoomMedia(() => _server!),
             BuildInit = BackRoomInit,
+            SlotLanded = ChasterHead.SlotLanded,
             CloseWindow = () => { if (!_closing) Close(); },
             Schedule = (delay, action) =>
             {
