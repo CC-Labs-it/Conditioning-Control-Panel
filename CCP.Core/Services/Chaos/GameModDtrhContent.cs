@@ -15,7 +15,8 @@ namespace ConditioningControlPanel.Services.Chaos
     /// </summary>
     internal static class GameModDtrhContent
     {
-        private const string ModHost = "ccp.mod";
+        /// <summary>WPF's virtual host for the mod's dtrh folder; the Avalonia loopback server passes its own path prefix.</summary>
+        internal const string WpfModOrigin = "https://ccp.mod/";
         private static readonly string[] AudioExts = { ".mp3", ".ogg", ".wav" };
         private static readonly string[] PoolIds = { "drift", "sensory", "descent", "babble", "resolve" };
         private const int MaxClipsPerPool = 200;
@@ -48,7 +49,7 @@ namespace ConditioningControlPanel.Services.Chaos
         }
 
         /// <summary>WPF BuildInitPayload (:68): the init payload, or null when the mod ships no DTRH content.</summary>
-        internal static object? BuildInitPayload(string? installedPath, string modId, string? companionName, string? modName)
+        internal static object? BuildInitPayload(string? installedPath, string modId, string? companionName, string? modName, string urlBase = WpfModOrigin)
         {
             try
             {
@@ -57,8 +58,8 @@ namespace ConditioningControlPanel.Services.Chaos
                 var cfg = LoadManifest(root);
 
                 var pools = CollectDriftPools(root);
-                var portrait = CollectPortrait(root);
-                var droneUrl = ResolveDrone(root, cfg.Drone);
+                var portrait = CollectPortrait(root, urlBase);
+                var droneUrl = ResolveDrone(root, cfg.Drone, urlBase);
                 var tint = ParseTintPair(cfg.TintA, cfg.TintB);
 
                 bool hasAnything = pools.Values.Any(p => p.Count > 0) || portrait != null || droneUrl != null || tint != null;
@@ -80,7 +81,7 @@ namespace ConditioningControlPanel.Services.Chaos
                         pools = pools.ToDictionary(kv => kv.Key, kv => kv.Value.Select(f => new
                         {
                             file = Path.GetFileName(f),
-                            url = ToModUrl(root, f),
+                            url = ToModUrl(root, f, urlBase),
                         })),
                     },
                     portrait,
@@ -95,7 +96,7 @@ namespace ConditioningControlPanel.Services.Chaos
 
         /// <summary>WPF MergeMedia (:251): imageMode "replace" swaps out the preset pool of a kind the mod
         /// ships, "mix" (default) appends; names get a "mod:" prefix so engagement stats can't collide.</summary>
-        internal static void MergeMedia(GameMediaManifest.Manifest m, string? installedPath)
+        internal static void MergeMedia(GameMediaManifest.Manifest m, string? installedPath, string urlBase = WpfModOrigin)
         {
             try
             {
@@ -104,8 +105,8 @@ namespace ConditioningControlPanel.Services.Chaos
                 var cfg = LoadManifest(root);
                 bool replace = NormalizeMode(cfg.ImageMode, defaultMode: "mix") == "replace";
 
-                var images = CollectMedia(Path.Combine(root, "images"), root, ImageExts, MaxImageBytes);
-                var videos = CollectMedia(Path.Combine(root, "videos"), root, VideoExts, MaxVideoBytes);
+                var images = CollectMedia(Path.Combine(root, "images"), root, ImageExts, MaxImageBytes, urlBase);
+                var videos = CollectMedia(Path.Combine(root, "videos"), root, VideoExts, MaxVideoBytes, urlBase);
                 if (images.Count == 0 && videos.Count == 0) return;
 
                 if (replace && images.Count > 0) m.Images.Clear();
@@ -176,7 +177,7 @@ namespace ConditioningControlPanel.Services.Chaos
             return "drift";
         }
 
-        private static object? CollectPortrait(string root)
+        private static object? CollectPortrait(string root, string urlBase)
         {
             try
             {
@@ -191,7 +192,7 @@ namespace ConditioningControlPanel.Services.Chaos
                     try { len = new FileInfo(f).Length; } catch { continue; }
                     if (len <= 0 || len > MaxPortraitBytes) continue;
                     var stem = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
-                    var url = ToModUrl(root, f);
+                    var url = ToModUrl(root, f, urlBase);
                     if (stem == "default") defaultUrl = url;
                     else emotes[stem] = url;
                 }
@@ -202,7 +203,7 @@ namespace ConditioningControlPanel.Services.Chaos
             catch { return null; }
         }
 
-        private static string? ResolveDrone(string root, string? rel)
+        private static string? ResolveDrone(string root, string? rel, string urlBase)
         {
             if (string.IsNullOrWhiteSpace(rel)) return null;
             try
@@ -217,7 +218,7 @@ namespace ConditioningControlPanel.Services.Chaos
                 if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return null;
                 if (!AudioExts.Contains(Path.GetExtension(full).ToLowerInvariant())) return null;
                 if (!File.Exists(full)) return null;
-                return ToModUrl(root, full);
+                return ToModUrl(root, full, urlBase);
             }
             catch { return null; }
         }
@@ -260,7 +261,7 @@ namespace ConditioningControlPanel.Services.Chaos
             return false;
         }
 
-        private static List<GameMediaManifest.Entry> CollectMedia(string dir, string root, string[] exts, long cap)
+        private static List<GameMediaManifest.Entry> CollectMedia(string dir, string root, string[] exts, long cap, string urlBase)
         {
             var list = new List<GameMediaManifest.Entry>();
             if (!Directory.Exists(dir)) return list;
@@ -272,16 +273,16 @@ namespace ConditioningControlPanel.Services.Chaos
                 long len;
                 try { len = new FileInfo(f).Length; } catch { continue; }
                 if (len <= 0 || len > cap) continue;
-                list.Add(new GameMediaManifest.Entry("mod:" + Path.GetFileName(f), ToModUrl(root, f)));
+                list.Add(new GameMediaManifest.Entry("mod:" + Path.GetFileName(f), ToModUrl(root, f, urlBase)));
             }
             return list;
         }
 
-        internal static string ToModUrl(string root, string fullPath)
+        internal static string ToModUrl(string root, string fullPath, string urlBase)
         {
             var rel = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
             var escaped = string.Join('/', rel.Split('/').Select(Uri.EscapeDataString));
-            return "https://" + ModHost + "/" + escaped;
+            return urlBase + escaped;
         }
     }
 }
