@@ -30,7 +30,6 @@ public partial class MainShellWindow
     internal Window? BrowserTakeoverWindow => _browserTakeoverWindow;
     private bool _browserTakeoverClosing;
     private double? _browserPreFullscreenZoom;
-    private DisplayMirror? _browserMirror;
 
     // A page may report exit; native signals and the guarded takeover fallback can enter.
     private const string BrowserFullscreenExitScript = @"(function(){
@@ -130,9 +129,6 @@ public partial class MainShellWindow
         window.AddHandler(KeyDownEvent, BrowserFullscreenKeyDown, RoutingStrategies.Tunnel);
         try
         {
-            // WPF :2831-2842: clone the screens only when "Show content on" covers more than one.
-            if (contentScreens.Length > 1 && _browserMirror == null && ScreenMirrorHead.For(this) is { } mirror && mirror.EnableMirror())
-                _browserMirror = mirror;
             // WPF :2963-2964: the page runs at 100 % while it fills the screen.
             _browserPreFullscreenZoom = host.BrowserZoom;
             if (_browserPreFullscreenZoom != null) host.SetBrowserZoom(1.0);
@@ -213,8 +209,6 @@ public partial class MainShellWindow
 
     internal void ExitBrowserPopoutFullscreen()
     {
-        // WPF :3085-3089: mirroring goes first, and a failed restore is retried by the next stop.
-        if (_browserMirror is { } mirror && mirror.DisableMirror()) _browserMirror = null;
         var window = _browserFullscreenWindow;
         if (window == null) return;
         _browserFullscreenWindow = null;
