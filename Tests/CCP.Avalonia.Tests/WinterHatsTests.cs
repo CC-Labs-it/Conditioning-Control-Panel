@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models;
@@ -23,6 +24,7 @@ public sealed class WinterHatsTests
     {
         private readonly Func<DateTime> _clock = WinterSeason.Clock;
         private readonly Func<ConditioningControlPanel.Services.SettingsService?>? _provider = CoreSettings.ServiceProvider;
+        private readonly Func<bool>? _ambient = WinterSeason.AllowAmbientLoopsProvider;
         private readonly string _dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-winter-hats-" + Guid.NewGuid().ToString("N"));
         public Window? Host;
         public Scope(bool look = true, MotionLevel motion = MotionLevel.Off)
@@ -35,9 +37,13 @@ public sealed class WinterHatsTests
         }
         public void Dispose()
         {
-            Host?.Close(); Dispatcher.UIThread.RunJobs(); BeatLoop.Time = TimeProvider.System;
-            WinterSeason.Clock = _clock; WinterSeason.SetServer(true, null, null); CoreSettings.ServiceProvider = _provider;
-            try { System.IO.Directory.Delete(_dir, true); } catch { }
+            try { Host?.Close(); Dispatcher.UIThread.RunJobs(); }
+            finally
+            {
+                BeatLoop.Time = TimeProvider.System; AmbientFxCanvas.Env.MotionGateChanged -= WinterSeason.RaiseChanged; WinterSeason.AllowAmbientLoopsProvider = _ambient;
+                WinterSeason.Clock = _clock; WinterSeason.SetServer(true, null, null); CoreSettings.ServiceProvider = _provider;
+                try { System.IO.Directory.Delete(_dir, true); } catch { }
+            }
         }
     }
     private static bool SeasonSubscribed(object target) =>
