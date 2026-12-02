@@ -40,6 +40,43 @@ public sealed class BubbleCountAudioRoutingTests
         Assert.Contains("\"sinkLabel\":null", mirror);
     }
 
+    [Fact]
+    public Task BrowserVideoInstallsPermissionsBeforeNavigation() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        using var surface = new BrowserVideoSurface();
+        var pending = new TaskCompletionSource<bool>();
+        var installs = new List<string>();
+        surface.View.SinkScriptInstaller = script =>
+        {
+            installs.Add(script);
+            return pending.Task;
+        };
+
+        surface.View.NewScrolllerEngine()(true);
+        Assert.Empty(Assert.Single(installs));
+        Assert.Null(surface.View.ScrolllerGate);
+        pending.SetResult(true);
+        await Task.Yield();
+        Assert.True(surface.View.ScrolllerGate);
+    });
+
+    [Fact]
+    public Task BrowserVideoAllowsOnlyAssetOriginMicrophoneRequests() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        using var surface = new BrowserVideoSurface();
+        var server = WebAssetServer.Shared;
+        var ownPage = server.AssetUrl("clip.mp4");
+
+        Assert.False(surface.View.DecideSinkPermission(true, "about:blank"));
+        Assert.False(surface.View.DecideSinkPermission(true, "https://example.test/"));
+        Assert.False(surface.View.DecideSinkPermission(true, server.RelayOrigin));
+        Assert.True(surface.View.DecideSinkPermission(true, ownPage));
+        Assert.False(surface.View.DecideSinkPermission(false, ownPage));
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData("none")]
     [InlineData("close")]

@@ -11,12 +11,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 public partial class WebHost
 {
     internal bool HostedPageSink { get; set; }
+    internal bool HandleVideoPermissions { get; set; }
     internal Func<string, Task<bool>>? SinkScriptInstaller { get; set; }
     private Task<bool>? _sinkInstall;
 
-    /// <summary>Once per engine, only with a chosen device that has a label (BrowserSinkLabel.Resolve).</summary>
+    /// <summary>Once per engine, before the held navigation is released.</summary>
     private Task<bool>? SinkInstall()
     {
+        // The video page runs its own routing script, so install only the permission handler.
+        if (HandleVideoPermissions && (OperatingSystem.IsWindows() || SinkScriptInstaller != null))
+            return _sinkInstall ??= InstallSinkAsync(string.Empty);
         if (!HostedPageSink || BrowserSinkLabel.Resolve() is not { } label) return null;
         return _sinkInstall ??= InstallSinkAsync(BrowserSinkLabel.RoutingScript(label));
     }
@@ -33,8 +37,14 @@ public partial class WebHost
         catch (Exception ex) { Log.Debug("WebHost: sink routing install failed: {E}", ex.Message); return false; }
     }
 
-    // WPF OnPermissionRequested (ChaosWebViewHost.cs:1374-1389): the microphone, for the label probe, only
-    // for this app's own local pages; any other origin is denied; other permissions are left alone.
+    // WPF BrowserVideoSurface.cs:219-235 denies every other permission on the video surface.
+    // Hosted pages handle only the microphone (WPF ChaosWebViewHost.cs:1374-1389).
+    internal bool? DecideSinkPermission(bool microphone, string? uri)
+    {
+        if (microphone) return Platform.WebAssetServer.AllowsSharedMicrophone(uri);
+        return HandleVideoPermissions ? false : null;
+    }
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private async Task InstallWindowsSink(string script)
@@ -44,12 +54,13 @@ public partial class WebHost
         var core = Microsoft.Web.WebView2.Core.CoreWebView2.CreateFromComICoreWebView2(win.CoreWebView2);
         core.PermissionRequested += (_, e) =>
         {
-            if (e.PermissionKind != Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone) return;
-            e.State = Platform.WebAssetServer.AllowsSharedMicrophone(e.Uri)
+            var microphone = e.PermissionKind == Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone;
+            if (DecideSinkPermission(microphone, e.Uri) is not { } allow) return;
+            e.State = allow
                 ? Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Allow
                 : Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Deny;
             e.Handled = true;
         };
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        if (script.Length > 0) await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
     }
 }

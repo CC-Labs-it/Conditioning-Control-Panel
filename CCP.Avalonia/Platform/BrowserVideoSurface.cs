@@ -55,6 +55,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
         View.AllowNavigation = uri => uri.ToString() == "about:blank";
+        View.HandleVideoPermissions = true;
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
     }
