@@ -7,6 +7,7 @@ using System.Linq;
 using ConditioningControlPanel.Services;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Localization;
@@ -75,7 +76,13 @@ namespace ConditioningControlPanel.Avalonia.Possession
 {
     internal sealed class DeleteDialogEffect : PossessionEffectBase
     {
+        private static readonly HashSet<DeleteDialogEffect> Fading = new();
         private Views.Dialogs.DeleteDialogWindow? _dialog;
+        private IFrameSource? _fadeFrames;
+        private IDisposable? _fadeTimeout;
+        private TaskCompletionSource? _faded;
+        private TimeSpan? _fadeStart;
+        private double _fadeMs;
         private readonly Func<string[]> _names;
         public DeleteDialogEffect() : this(() => ReadSessionNames(SessionFileService.CustomSessionsFolder)) { }
         internal DeleteDialogEffect(Func<string[]> names) => _names = names;
@@ -120,16 +127,52 @@ namespace ConditioningControlPanel.Avalonia.Possession
             var owner = (ctx.Host as IAvaloniaPossessionHost)?.PossessionWindow;
             if (owner == null) return;
             var dialog = _dialog = new Views.Dialogs.DeleteDialogWindow(_names(), HoldFor, ctx.Rng);
-            dialog.Closed += (_, _) => { if (ReferenceEquals(_dialog, dialog)) _dialog = null; try { ctx.Name("deletedialog_closed", Loc.Get("possession_delete_target")); } catch { } };
+            dialog.Closed += (_, _) => { if (ReferenceEquals(_dialog, dialog)) CloseDialog(); try { ctx.Name("deletedialog_closed", Loc.Get("possession_delete_target")); } catch { } };
+            _fadeFrames = ((IAvaloniaPossessionHost)ctx.Host).PossessionFrames;
             dialog.Show(owner);
             await dialog.Walk.WaitAsync(ct).ConfigureAwait(true);
         }
+        private void CloseDialog()
+        {
+            _fadeFrames?.Unsubscribe(FadeFrame); _fadeFrames = null;
+            _fadeTimeout?.Dispose(); _fadeTimeout = null;
+            _fadeStart = null; Fading.Remove(this);
+            var faded = _faded; _faded = null; faded?.TrySetResult();
+            var dialog = _dialog; _dialog = null;
+            dialog?.Close();
+        }
+
         protected override Task UndoCoreAsync(TimeSpan duration)
         {
-            var dialog = _dialog;
-            _dialog = null;
-            dialog?.Close();
-            return Task.CompletedTask;
+            if (_dialog == null || duration <= TimeSpan.Zero || _fadeFrames == null)
+            {
+                CloseDialog();
+                return Task.CompletedTask;
+            }
+            _fadeMs = Math.Clamp(duration.TotalMilliseconds, 120, 320);
+            _fadeStart = null;
+            var faded = _faded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Fading.Add(this);
+            _fadeFrames.Subscribe(FadeFrame);
+            _fadeTimeout = DispatcherTimer.RunOnce(() => { if (ReferenceEquals(_faded, faded)) CloseDialog(); },
+                TimeSpan.FromMilliseconds(_fadeMs + 100));
+            return faded.Task;
+        }
+
+        private void FadeFrame(TimeSpan now)
+        {
+            if (_dialog == null) return;
+            _fadeStart ??= now;
+            var t = Math.Clamp((now - _fadeStart.Value).TotalMilliseconds / _fadeMs, 0, 1);
+            var ease = t < .5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
+            _dialog.Opacity = 1 - ease;
+            if (t >= 1) CloseDialog();
+        }
+
+        internal static void StopFades(IPossessionHost? host = null)
+        {
+            foreach (var effect in Fading.ToArray())
+                if (host == null || ReferenceEquals(effect.Context?.Host, host)) effect.CloseDialog();
         }
     }
 }
