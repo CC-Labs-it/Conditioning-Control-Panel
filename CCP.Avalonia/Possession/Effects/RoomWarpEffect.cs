@@ -4,7 +4,9 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using ConditioningControlPanel.Services;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
@@ -18,6 +20,11 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     private static readonly HashSet<RoomWarpEffect> Live = new();
     private static int _liveCount;
     private bool _ownsRoom;
+    private LockdownService? _lockdown;
+    private Window? _window;
+    private double _width0, _height0;
+    private PixelPoint _position0;
+    private int _shrunk;
     private PossessionLease? _lease;
     private Canvas? _layer;
     private Border? _wash;
@@ -70,6 +77,28 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         _frames = host.PossessionFrames;
         _frames.Subscribe(OnFrame);
         _subscribed = true;
+        _window = host.PossessionWindow;
+        _lockdown = LockdownService.Current;
+        if (_lockdown != null) _lockdown.EscapeAttempted += OnEscape;
+    }
+
+    private void OnEscape(EscapeAttempt attempt)
+    {
+        var w = _window;
+        if (w == null || w.WindowState != WindowState.Normal || _shrunk >= 40) return;
+        double width = double.IsNaN(w.Width) ? w.Bounds.Width : w.Width;
+        double height = double.IsNaN(w.Height) ? w.Bounds.Height : w.Height;
+        double nextWidth = width - 1, nextHeight = height - 1;
+        if (nextWidth < Math.Max(w.MinWidth, 400) || nextHeight < Math.Max(w.MinHeight, 300)) return;
+        var position = w.Position;
+        var screen = w.Screens.ScreenFromPoint(position) ?? w.Screens.Primary;
+        if (screen == null) return;
+        double scale = screen.Scaling;
+        var next = new PixelPoint(position.X + (int)Math.Round(2 * scale), position.Y + (int)Math.Round(2 * scale));
+        if (next.X + nextWidth * scale > screen.WorkingArea.Right || next.Y + nextHeight * scale > screen.WorkingArea.Bottom) return;
+        if (_shrunk == 0) { _width0 = width; _height0 = height; _position0 = position; }
+        w.Width = nextWidth; w.Height = nextHeight; w.Position = next;
+        _shrunk++;
     }
 
     private void OnFrame(TimeSpan now)
@@ -95,6 +124,8 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     // WPF RoomWarpEffect.cs:107-140: ease home on reassembly; zero is synchronous panic.
     protected override async Task UndoCoreAsync(TimeSpan duration)
     {
+        if (_lockdown != null) _lockdown.EscapeAttempted -= OnEscape;
+        _lockdown = null;
         if (duration <= TimeSpan.Zero || _lease == null || _frames == null) { Finish(); return; }
         Park();
         _returning = true;
@@ -122,6 +153,9 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     private void Finish()
     {
         Park();
+        if (_shrunk > 0 && _window is { WindowState: WindowState.Normal } window)
+        { window.Width = _width0; window.Height = _height0; window.Position = _position0; }
+        _shrunk = 0; _window = null;
         _start = null;
         if (_wash != null) _layer?.Children.Remove(_wash);
         _wash = null;
