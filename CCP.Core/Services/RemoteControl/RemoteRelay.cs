@@ -92,7 +92,7 @@ namespace ConditioningControlPanel.Services
         public bool HasRelay => _baseUrl != null;
         public double PollInterval { get; private set; } = PollIntervalSeconds;
 
-        public event EventHandler? ControllerConnectedChanged, ControllerIdleChanged, SessionEnded;
+        public event EventHandler? ControllerConnectedChanged, ControllerIdleChanged, SessionStarted, SessionEnded;
         /// <summary>Raised for every command that ran (WPF CommandReceived); refused ones are not.</summary>
         public event EventHandler<string>? CommandReceived;
 
@@ -158,6 +158,7 @@ namespace ConditioningControlPanel.Services
                 (_consecutiveFailures, PollInterval, _lastStatusPush, _statusBackoffUntil) = (0, PollIntervalSeconds, DateTime.MinValue, DateTime.MinValue);
                 if (AutoPoll) StartLoop();
                 Log.Information("[RemoteControl] Session started: {Code}, tier: {Tier}", code, tier);
+                SessionStarted?.Invoke(this, EventArgs.Empty);
                 return code;
             }
             catch (Exception ex) { Log.Error(ex, "[RemoteControl] Start error"); return null; }
