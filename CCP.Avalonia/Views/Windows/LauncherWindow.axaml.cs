@@ -852,6 +852,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (needsAccount) plate.Children.Add(Pill("launcher_pill_sign_in", null, Res("AccentGradientBrush"), Brushes.White, 10));
             else if (locked) plate.Children.Add(Pill("launcher_prime_pill", "🔒", Res("Tier2DiamondBorderBrush"),
                 new SolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x08)), 10));
+            if (OpenTablesBadgeFor(card.Id, !needsAccount) is { } openBadge) plate.Children.Add(openBadge);
             if (card.IsNew) plate.Children.Add(Pill("exclusives_badge_new", null, Res("AccentGradientBrush"), Brushes.White,
                 needsAccount || locked ? 40 : 10));
             if (LauncherDoorRules.OffersShortcut(card.Door)) plate.Children.Add(ShortcutButton(tile, card.Id));
