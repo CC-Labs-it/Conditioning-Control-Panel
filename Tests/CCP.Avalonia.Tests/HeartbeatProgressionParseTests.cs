@@ -19,6 +19,8 @@ public sealed class HeartbeatProgressionParseTests
     [InlineData("")]
     [InlineData("not json")]
     [InlineData("{\"effective_tier\":1}")]
+    [InlineData("{\"progression\":{\"level\":2147483648,\"xp\":10}}")]
+    [InlineData("{\"progression\":{\"level\":{},\"xp\":10}}")]
     [InlineData("{\"progression\":{\"level\":0,\"xp\":10}}")]
     [InlineData("{\"progression\":{\"level\":\"5\",\"xp\":10}}")]
     [InlineData("{\"progression\":{\"level\":5,\"xp\":\"10\"}}")]
