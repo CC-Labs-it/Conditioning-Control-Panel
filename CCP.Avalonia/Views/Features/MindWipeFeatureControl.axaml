@@ -134,7 +134,7 @@
                                         <ColumnDefinition Width="Auto" MinWidth="120"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="CUSTOM AUDIO" FontSize="13" FontWeight="SemiBold"
+                                    <TextBlock Grid.Column="0" Text="{loc:Str label_mind_wipe_custom_audio}" FontSize="13" FontWeight="SemiBold"
                                                Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="1" x:Name="TxtAudioFile" Text="{loc:Str label_mind_wipe_audio_default}"
                                                Foreground="{DynamicResource PinkBrush}" FontSize="12"

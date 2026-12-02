@@ -9431,5 +9431,13 @@
   "promo_minutes": "мин",
   "native_repair_title": "Conditioning Control Panel - ошибка запуска",
   "native_repair_message": "Не удалось загрузить графические библиотеки, поэтому Conditioning Control Panel не может запуститься.\n\nЗакройте приложение, удалите эту временную папку и запустите его снова:\n\n{0}\n\nПапка будет создана автоматически. Если это не поможет, проверьте, не поместил ли антивирус файлы в карантин.\n\nПодробности: {1}",
+  "webhost_unavailable_title": "Веб-просмотр недоступен",
+  "webhost_unavailable_no_engine": "На этой платформе нет встроенного веб-просмотра.",
+  "webhost_copy_command": "Копировать команду",
+  "btn_close_esc": "Закрыть (Esc)",
+  "label_mind_wipe_custom_audio": "СВОЁ АУДИО",
+  "label_spiral_library": "БИБЛИОТЕКА СПИРАЛЕЙ",
+  "btn_subliminal_messages": "Сообщения",
+  "setting_lockcard_solve_by_voice": "Решать голосом",
   "brain_drain_capture_failed": "Brain Drain не удалось захватить экран. Отправьте отчёт об ошибке."
 }

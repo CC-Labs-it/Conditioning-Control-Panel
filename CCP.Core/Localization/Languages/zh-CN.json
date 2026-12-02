@@ -9932,5 +9932,13 @@
   "promo_minutes": "分钟",
   "native_repair_title": "Conditioning Control Panel - 启动失败",
   "native_repair_message": "Conditioning Control Panel 无法加载图形库，因此无法启动。\n\n请关闭应用，删除此临时文件夹，然后重新启动：\n\n{0}\n\n文件夹会自动重建。如果仍无法启动，请检查杀毒软件是否隔离了应用文件。\n\n详情：{1}",
+  "webhost_unavailable_title": "网页视图不可用",
+  "webhost_unavailable_no_engine": "此平台没有原生网页视图。",
+  "webhost_copy_command": "复制命令",
+  "btn_close_esc": "关闭 (Esc)",
+  "label_mind_wipe_custom_audio": "自定义音频",
+  "label_spiral_library": "螺旋库",
+  "btn_subliminal_messages": "消息",
+  "setting_lockcard_solve_by_voice": "语音解锁",
   "brain_drain_capture_failed": "Brain Drain 无法捕获屏幕。请提交错误报告。"
 }

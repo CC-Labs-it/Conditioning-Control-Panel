@@ -119,7 +119,7 @@
                                               ToolTip.Tip="{loc:Str tooltip_devices_cam_pick}"/>
                                     <Button x:Name="BtnWebcamDeviceRefresh"
                                             ToolTip.Tip="{loc:Str tooltip_devices_cam_refresh}"
-                                            AutomationProperties.Name="Re-scan connected video-capture devices."
+                                            AutomationProperties.Name="{loc:Str tooltip_devices_cam_refresh}"
                                             Padding="9,3" Margin="6,0,0,0" VerticalAlignment="Center"
                                             Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
@@ -328,14 +328,14 @@
                             <!-- The fallback entry. PopulateMicDevices (code-behind) replaces the
                                  list from CoreSpeech.EnumerateInputDevices(); an empty enumeration
                                  means no speech head is attached, and this item stays. -->
-                            <ComboBoxItem Content="System default"/>
+                            <ComboBoxItem Content="{loc:Str set2_mic_system_default}"/>
                         </ComboBox>
                         <Button Grid.Column="2" x:Name="BtnMicRefresh"
                                 Padding="10,3" Background="#33FF69B4" Foreground="White" FontSize="12"
                                 BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" Cursor="Hand"
                                 VerticalAlignment="Center"
                                 ToolTip.Tip="{loc:Str tooltip_devices_mic_refresh}"
-                                AutomationProperties.Name="Re-scan microphones.">
+                                AutomationProperties.Name="{loc:Str tooltip_devices_mic_refresh}">
                             <fx:IconGlyph Kind="ArrowClockwise" Size="13"/>
                         </Button>
                     </Grid>

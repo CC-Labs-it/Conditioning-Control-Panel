@@ -44,9 +44,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             SliderAwarenessCooldown.ValueChanged += SliderAwarenessCooldown_ValueChanged;
             SliderAwarenessCooldownMax.ValueChanged += SliderAwarenessCooldownMax_ValueChanged;
             BtnPrivacySpoiler.Click += BtnPrivacySpoiler_Click;
+            Loaded += (_, _) => { LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged; LocalizationManager.Instance.LanguageChanged += OnLanguageChanged; SyncIntensity(); };
+            Unloaded += (_, _) => LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
 
             SyncIntensity();
         }
+
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (IsLoaded) SyncIntensity(); });
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
