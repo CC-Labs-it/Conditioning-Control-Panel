@@ -1278,6 +1278,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal PixelRect[] Rects = new PixelRect[64];
         internal int InputRectCount { get; private set; }
         private int _lastCount = -1;
+        private long _lastSyncTimestamp;
         private readonly Layer _layer;
         private SharedOverlayHost.Lease? _stage;
         internal Window? StageWindow { get; private set; }
@@ -1368,7 +1369,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var p = e.GetPosition(this);
             var b = BubbleOverlay.Field.HitTest(Index, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
-            if (b == null) return;
+            if (b == null)
+            {
+                // ccp-bugs #1808: the input region is the live discs, so a press it took that hits nothing means the region went stale (UI stall).
+                Log.Information("Bubbles: taken click found no bubble at {X},{Y}; input region last synced {Ms:F0} ms ago",
+                    p.X, p.Y, Stopwatch.GetElapsedTime(_lastSyncTimestamp).TotalMilliseconds);
+                return;
+            }
             if (b.Spec != null && e.GetCurrentPoint(this).Properties.IsRightButtonPressed &&
                 ChaosRunHost.OnBubbleRightDown(new Point(Bounds.X + p.X * RenderScaling, Bounds.Y + p.Y * RenderScaling),
                     Screens.Primary?.Scaling ?? 1))
@@ -1397,6 +1404,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>After a step: input region = live clickable bubbles here; repaint if any were drawn.</summary>
         internal void Sync()
         {
+            _lastSyncTimestamp = Stopwatch.GetTimestamp();
             var n = 0;
             var bubbles = BubbleOverlay.Field.Bubbles;
             for (var i = 0; i < bubbles.Count; i++)
