@@ -41,14 +41,21 @@ namespace ConditioningControlPanel.Services.Season
     /// <summary>What the anniversary gift held (owner 2026-12-02), for the card's Year One face: the Sparkles booked
     /// in all, the day a gifted Prime pass runs to (null: none, the account already pays for Prime), whether the account owns
     /// the Year One set, and the last day a free account can still earn it by subscribing.</summary>
-    internal sealed record YearOnePresent(int Sparkles, DateTime? PrimeUntil, bool Set, DateTime SetBy);
+    public sealed record YearOnePresent(int Sparkles, DateTime? PrimeUntil, bool Set, DateTime SetBy);
 
     /// <summary>What the card window needs from the outside; the defaults are the live app, a test swaps them.</summary>
     internal sealed class HolidayCardModel
     {
         /// <summary>The anniversary gift just opened, or null on every ordinary day (the card then shows its plain
-        /// "opened" line). The live source is the claim's own answer; nothing sends one yet.</summary>
+        /// "opened" line). The live source is the claim's own answer (<see cref="WinterGiftService.YearOne"/>).</summary>
         public Func<YearOnePresent?> Present { get; init; } = () => null;
+        /// <summary>Open straight on the Year One face when a present is held: the card owed from a claim made on the
+        /// title bar present or elsewhere (<see cref="YearOneCard"/>).</summary>
+        public bool StartOnPresent { get; init; }
+        /// <summary>Called once, when the Year One face is really on screen.</summary>
+        public Action? PresentShown { get; init; }
+        /// <summary>The avatar as a picture already in memory (the panel's own); wins over <see cref="Avatar"/>.</summary>
+        public Func<System.Windows.Media.ImageSource?> AvatarImage { get; init; } = () => null;
         /// <summary>The player's avatar picture for the frame preview (null: a plain disc).</summary>
         public Func<string?> Avatar { get; init; } = () => null;
         /// <summary>A picture for the Deck card preview (null: the plain pink card), and whether it is Scrolller's.</summary>
@@ -63,6 +70,17 @@ namespace ConditioningControlPanel.Services.Season
         public Func<string?> Body { get; init; } = () => EmiDesk.EmiChains.BodyPath("idle");
         /// <summary>Lay the winter snow layer over the card (the cap on its top edge). Off in render tests.</summary>
         public bool Snow { get; init; } = true;
+
+        /// <summary>The live app's card: the gift service's present, the player's own avatar, and a Wear that puts the
+        /// set on. The Deck preview keeps its plain card (previews never show the player's media).</summary>
+        public static HolidayCardModel Live(bool startOnPresent = false) => new()
+        {
+            Present = () => WinterGiftService.YearOne,
+            PresentShown = WinterGiftService.YearOneShown,
+            AvatarImage = () => App.MainWindowRef?.OwnAvatarImage,
+            Wear = YearOneWear.Wear,
+            StartOnPresent = startOnPresent,
+        };
     }
 
     /// <summary>
@@ -152,7 +170,7 @@ namespace ConditioningControlPanel.Services.Season
             {
                 // the season ended, or the look was switched off, while the row waited: nothing to show
                 if (!WinterSeason.IsOn && !Forced) return;
-                PromoCardWindow.ShowHoliday(new HolidayCardModel());
+                PromoCardWindow.ShowHoliday(HolidayCardModel.Live());
             }
             catch (Exception ex) { App.Logger?.Warning("Holiday card failed to open: {Error}", ex.Message); }
         }

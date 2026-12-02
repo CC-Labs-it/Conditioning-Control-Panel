@@ -118,6 +118,13 @@ namespace ConditioningControlPanel
         /// /user/lookup, then applies cosmetics synchronously - so on that path "empty" means "not
         /// here yet", and a null check alone painted a preset bust over everyone's Discord avatar.
         /// </summary>
+        /// <summary>The picture the own profile card shows now (the account's picture or a preset), for a surface
+        /// that frames the player's own face, such as the Year One card. Null when there is none.</summary>
+        internal System.Windows.Media.ImageSource? OwnAvatarImage
+        {
+            get { try { return DiscordTab?.ProfileViewerAvatar?.ImageSource; } catch { return null; } }
+        }
+
         private void ApplyProfileAvatarPreset(string? avatarId)
         {
             try

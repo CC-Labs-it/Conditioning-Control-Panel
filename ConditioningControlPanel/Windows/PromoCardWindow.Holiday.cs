@@ -30,6 +30,8 @@ public partial class PromoCardWindow
 
     private readonly HolidayCardModel? _holiday;
     private HolidayFace _holidayFace = HolidayFace.Thanks;
+    private YearOnePresent? _yearOneHeld;
+    private bool _presentShown;
     private bool _holidayClaimed, _holidayFailed, _holidayWired;
     private Grid? _emi;
     private EmiFace? _emiFace;
@@ -103,7 +105,10 @@ public partial class PromoCardWindow
         TagStamp.RenderTransform = new TransformGroup { Children = { _stampPop, new RotateTransform(-4) } };
 
         _holidayFace = HolidayCardRules.Kind(_holiday!.Today(), SafeStatus()) == HolidayCardKind.Gift ? HolidayFace.Gift : HolidayFace.Thanks;
+        // a Year One card owed from a claim made elsewhere opens on its own face
+        if (_holiday.StartOnPresent && SafePresent() is { } owed) { _yearOneHeld = owed; _holidayFace = HolidayFace.YearOne; }
         DrawHoliday();
+        if (_holidayFace == HolidayFace.YearOne) { try { _emiFace?.Draw(Services.EmiDesk.EmiChains.SettleFace); } catch { } }
     }
 
     /// <summary>EMI as the desk draws her: the shipped body sprite, her face on the glass by the desk's own
@@ -161,7 +166,7 @@ public partial class PromoCardWindow
     /// <summary>Draws the plate and the menu for the current state.</summary>
     private void DrawHoliday()
     {
-        if (_holidayFace == HolidayFace.YearOne && SafePresent() is { } present) { DrawYearOne(present); return; }
+        if (_holidayFace == HolidayFace.YearOne && (_yearOneHeld ?? SafePresent()) is { } present) { DrawYearOne(present); return; }
         MessageText.Text = Loc.Get(_holidayFace == HolidayFace.Thanks ? "holiday_card_thanks_body" : "holiday_card_gift_body");
         FitHolidayLines();
         MenuStack.Children.Clear();
@@ -228,6 +233,7 @@ public partial class PromoCardWindow
             : HolidayFace.Thanks;
         if (next == _holidayFace) return;
         _holidayFace = next;
+        if (next == HolidayFace.YearOne) _yearOneHeld ??= SafePresent();
         DrawHoliday();
         if (IsLoaded && Moves)
             foreach (var row in MenuStack.Children.OfType<FrameworkElement>()) PopIn(row, 0, 0.8);
@@ -235,6 +241,7 @@ public partial class PromoCardWindow
         {
             // the anniversary gift: she keeps her usual face (owner 2026-12-02), and the card stays until the player closes it
             try { _emiFace?.Draw(Services.EmiDesk.EmiChains.SettleFace); } catch { }
+            NotePresentShown();
             return;
         }
         if (next != HolidayFace.Opened) return;
@@ -288,6 +295,17 @@ public partial class PromoCardWindow
         }
         catch (Exception ex) { App.Logger?.Debug("Holiday card snow: {E}", ex.Message); }
         SyncHoliday();
+        if (_holidayFace == HolidayFace.YearOne) NotePresentShown();
+    }
+
+    /// <summary>The Year One face is on screen: say so once (the model stamps it and tells the server). Never from a
+    /// card that was only built, such as a render test's.</summary>
+    private void NotePresentShown()
+    {
+        if (_presentShown || !IsLoaded) return;
+        _presentShown = true;
+        try { _holiday?.PresentShown?.Invoke(); }
+        catch (Exception ex) { App.Logger?.Debug("Year One shown: {E}", ex.Message); }
     }
 
     private void StopHoliday()

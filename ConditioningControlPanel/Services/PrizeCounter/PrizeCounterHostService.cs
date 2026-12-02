@@ -281,7 +281,11 @@ internal static partial class PrizeCounterHostService
     /// RAISE the wallet (<see cref="Prizes.V2WalletAdoption"/>), its <c>prizes</c> block fills the grants.
     /// Fire and forget, never throws, nothing while offline or signed out.
     /// </summary>
-    public static void RefreshWalletInBackground()
+    public static void RefreshWalletInBackground() => RefreshWalletInBackground(force: false);
+
+    /// <summary>The same read; <paramref name="force"/> skips the ten-minute spacing (a gift just handed over grants
+    /// the app has not heard of yet).</summary>
+    public static void RefreshWalletInBackground(bool force)
     {
         try
         {
@@ -289,7 +293,7 @@ internal static partial class PrizeCounterHostService
             if (id == null || App.Settings?.Current?.OfflineMode == true) return;
             var account = id.Value.UnifiedId;
             var now = DateTime.UtcNow;
-            if (!WalletReadDue(account, _walletReadFor, _walletReadAt, now)) return;
+            if (!force && !WalletReadDue(account, _walletReadFor, _walletReadAt, now)) return;
             _walletReadFor = account;
             _walletReadAt = now;
             var relay = new PrizeCounterRelay(null,

@@ -21,32 +21,29 @@ namespace ConditioningControlPanel;
 /// paper card the gift was opened from. A row per thing: the Sparkles, the Prime pass, and the Year One set (the
 /// profile frame alive round the player's own avatar, a corner of a Deck card wearing the band). A paying account
 /// owns the set and may wear it at once; a free account sees it dimmed with the date it can still be earned by.
-/// The card stays until the player closes it. COPY: the top of the card is the owner's own words (2026-12-02);
-/// the rows, the set's lines and the buttons are still draft. All of <see cref="YearOneCopy"/> is English only
-/// and moves to the ten language files once the rest is approved.
+/// The card stays until the player closes it. Its words live in the ten language files (<see cref="YearOneCopy"/>).
 /// </summary>
 public partial class PromoCardWindow
 {
-    /// <summary>Draft words, English only (see the class note).</summary>
+    /// <summary>The card's words, from the ten language files (keys <c>year_one_card_*</c>). The top five lines are
+    /// the owner's own (2026-12-02); the rest he approved as drafted the same day.</summary>
     internal static class YearOneCopy
     {
-        public const string Tag = "YEAR ONE";
-        // The owner's own words (2026-12-02), the same for every account: the year, two lines, the signature in
-        // italics, then the line that hands over the gift (a heart and a spiral follow it, drawn, not typed).
-        public const string Dates = "22 Dec 2025 - 22 Dec 2026";
-        public const string Line1 = "A year of clicks, pops and questionable choices";
-        public const string Line2 = "Thanks for being here :3";
-        public const string Signed = "the CC Labs team";
-        public const string Wrapped = "We wrapped a little gift for you";
-        public const string Sparkles = "+{0} Sparkles";
-        public const string InWallet = "in your wallet";
-        public const string Pass = "Prime for 14 days";
-        public const string Until = "until {0}";
-        public const string Set = "The Year One set";
-        public const string NeverSold = "NEVER SOLD";
-        public const string SetOwned = "A frame for your card and a band for your Deck. Yours for good.";
-        public const string SetLater = "A frame for your card and a band for your Deck. Subscribe by {0} and it stays with you.";
-        public const string Wear = "Wear them";
+        public static string Tag => Loc.Get("year_one_card_tag");
+        public static string Dates => Loc.Get("year_one_card_dates");
+        public static string Line1 => Loc.Get("year_one_card_line1");
+        public static string Line2 => Loc.Get("year_one_card_line2");
+        public static string Signed => Loc.Get("year_one_card_signed");
+        public static string Wrapped => Loc.Get("year_one_card_wrapped");
+        public static string Sparkles => Loc.Get("year_one_card_sparkles");
+        public static string InWallet => Loc.Get("year_one_card_in_wallet");
+        public static string Pass => Loc.Get("year_one_card_pass");
+        public static string Until => Loc.Get("year_one_card_until");
+        public static string Set => Loc.Get("year_one_card_set");
+        public static string NeverSold => Loc.Get("year_one_card_never_sold");
+        public static string SetOwned => Loc.Get("year_one_card_set_owned");
+        public static string SetLater => Loc.Get("year_one_card_set_later");
+        public static string Wear => Loc.Get("year_one_card_wear");
     }
 
     private const double FrameBox = 98, AvatarShare = 0.78, DeckW = 84, DeckH = 110;
@@ -90,10 +87,12 @@ public partial class PromoCardWindow
         MenuStack.Children.Clear();
         MenuStack.Children.Add(WrappedLine());
         var amount = p.Sparkles.ToString("N0", Loc.Culture);
-        MenuStack.Children.Add(Tilted(Reward(StarIcon(26), string.Format(CultureInfo.CurrentCulture, YearOneCopy.Sparkles, amount), YearOneCopy.InWallet, Gold, Ink), -1.2, -10, 0));
+        // a card for the set alone (earned by a later subscription) holds no Sparkles
+        if (p.Sparkles > 0)
+            MenuStack.Children.Add(Tilted(Reward(StarIcon(26), string.Format(CultureInfo.CurrentCulture, YearOneCopy.Sparkles, amount), YearOneCopy.InWallet, Gold, Ink), -1.2, -10, 0));
         if (p.PrimeUntil is { } until)
             MenuStack.Children.Add(Tilted(Reward(TicketIcon(), YearOneCopy.Pass,
-                string.Format(CultureInfo.CurrentCulture, YearOneCopy.Until, Loc.Date(until.ToLocalTime(), "d MMM")), Violet, Colors.White), 1.1, 12, 12));
+                string.Format(CultureInfo.CurrentCulture, YearOneCopy.Until, ShortDay(until.ToLocalTime())), Violet, Colors.White), 1.1, 12, 12));
         MenuStack.Children.Add(Tilted(SetPlate(p), -0.7, 0, 16));
 
         if (p.Set && _holiday!.Wear != null)
@@ -141,6 +140,16 @@ public partial class PromoCardWindow
             VerticalAlignment = VerticalAlignment.Center,
         });
         return line;
+    }
+
+    /// <summary>"5 Jan" in the app's language. Japanese, Korean and Chinese write the month first and take their
+    /// own month-day pattern, where "d MMM" would read "5 1月".</summary>
+    internal static string ShortDay(DateTime day)
+    {
+        var culture = Loc.Culture;
+        return culture.TwoLetterISOLanguageName is "ja" or "ko" or "zh"
+            ? day.ToString(culture.DateTimeFormat.MonthDayPattern, culture)
+            : Loc.Date(day, "d MMM");
     }
 
     private void OnYearOneWear(object sender, RoutedEventArgs e)
@@ -229,7 +238,7 @@ public partial class PromoCardWindow
 
         var line = new TextBlock
         {
-            Text = p.Set ? YearOneCopy.SetOwned : string.Format(CultureInfo.CurrentCulture, YearOneCopy.SetLater, Loc.Date(p.SetBy.ToLocalTime(), "d MMM")),
+            Text = p.Set ? YearOneCopy.SetOwned : string.Format(CultureInfo.CurrentCulture, YearOneCopy.SetLater, ShortDay(p.SetBy.ToUniversalTime())),
             FontFamily = Round, FontSize = 13, Foreground = Frozen(new SolidColorBrush(Slate)), TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center, Margin = new Thickness(4, 4, 4, 0), MaxWidth = 300,
         };
@@ -268,7 +277,14 @@ public partial class PromoCardWindow
         Brush face = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x23, 0x50)));
         try
         {
-            var path = _holiday!.Avatar();
+            var image = _holiday!.AvatarImage();
+            var path = image == null ? _holiday.Avatar() : null;
+            if (image != null)
+            {
+                var own = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+                if (own.CanFreeze) own.Freeze();
+                face = own;
+            }
             if (!string.IsNullOrEmpty(path))
             {
                 var bmp = new BitmapImage();
