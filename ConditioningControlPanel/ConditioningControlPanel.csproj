@@ -346,6 +346,10 @@
          the next build picks them up with no csproj edit. -->
     <Resource Include="Resources\tube_midnight.png" Condition="Exists('Resources\tube_midnight.png')" />
     <Resource Include="Resources\tube2_midnight.png" Condition="Exists('Resources\tube2_midnight.png')" />
+    <!-- TUBE GLASS: NEON (2026-12-02). The original tube art from before the 7 October 2026 redraw,
+         free for everyone and worn only when the player picks it. Same Exists() fallback. -->
+    <Resource Include="Resources\tube_neon.png" Condition="Exists('Resources\tube_neon.png')" />
+    <Resource Include="Resources\tube2_neon.png" Condition="Exists('Resources\tube2_neon.png')" />
     
     <!-- Avatar Set 1: Default (Level 1-19) -->
     <Resource Include="Resources\avatar_pose1.png" />

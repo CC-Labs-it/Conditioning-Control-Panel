@@ -6629,6 +6629,8 @@
   "label_braindrain": "Brain Drain",
   "tube_midnight_setting": "Vetro di Mezzanotte",
   "tube_midnight_setting_hint": "Un vetro più scuro per il suo tubo. Si compra alla Sala dei Premi.",
+  "tube_neon_setting": "Tubo al Neon",
+  "tube_neon_setting_hint": "Il tubo originale: tubi al neon e bordo rosa illuminato. Gratis per tutti. Spegne il Vetro di Mezzanotte.",
   "_comment_arcademy_door": "The Arcademy (Play wall card, Ctrl+K row, failure dialogs)",
   "play_arcademy_title": "The Arcademy",
   "play_arcademy_new": "NUOVO",

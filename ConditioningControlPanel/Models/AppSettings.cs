@@ -6517,6 +6517,22 @@ namespace ConditioningControlPanel.Models
             set { _tubeMidnightGlass = value; OnPropertyChanged(); }
         }
 
+        private bool _tubeNeonGlass = false;
+        /// <summary>
+        /// TUBE GLASS: NEON (2026-12-02) - wear the original tube art (neon pipes, pink-lit rim,
+        /// as shipped before the 7 October 2026 redraw). Free for everyone, no wallet check.
+        ///
+        /// <para>Defaults OFF, so nothing changes for anyone who does not pick it. One glass at a
+        /// time: the Companion tab switches Midnight Glass off when this goes on and back, and mod
+        /// art still outranks both.</para>
+        /// </summary>
+        [JsonProperty]
+        public bool TubeNeonGlass
+        {
+            get => _tubeNeonGlass;
+            set { _tubeNeonGlass = value; OnPropertyChanged(); }
+        }
+
         private bool _aiChatEnabled = true;
         /// <summary>
         /// Whether AI chat is enabled (requires OPENAI_API_KEY environment variable)
