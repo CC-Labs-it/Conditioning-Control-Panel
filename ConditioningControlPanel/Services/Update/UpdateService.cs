@@ -31,7 +31,7 @@ namespace ConditioningControlPanel.Services
 a small hotfix for 7.4.4. the new fix comes first, and everything 7.4.4 and 7.4.3 brought is recapped under it for anyone who skipped them.
 
 NEW IN 7.4.5
-- opening EMI's present no longer makes a stuttering noise: the wrapping is silent now, and the Sparkles still ring on their way to your wallet.
+- opening EMI's present no longer ends in a stuttering noise: the winter sounds had a fast audio line of their own that tripped over itself, and they now play like every other sound in the app.
 
 FROM 7.4.4
 - the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again, and the frame rate under a busy show went from about 22 to about 72 on our test PC.
