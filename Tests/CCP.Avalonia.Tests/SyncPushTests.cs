@@ -121,6 +121,7 @@ public sealed partial class AccountSeedTests
             foreach (var n in Touched) Set(s, n, saved[n]);
             (s.AuthToken, AccountSeed.NewV2, s.OfflineMode) = (oldToken, oldNew, oldOffline);
             CoreAccount.UnifiedUserId = null;
+            AccountSeed.LastKnownUnifiedId = null;
             CoreSettings.ServiceProvider = oldSettings;
             CoreDispatch.PostProvider = oldPost;
         }

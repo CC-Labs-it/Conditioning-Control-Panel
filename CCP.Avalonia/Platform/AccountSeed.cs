@@ -150,7 +150,7 @@ internal static class AccountSeed
 
     /// <summary>WPF App.xaml.cs:844 + MainWindow.Login.cs:354 (_lastKnownUnifiedId): the stored unified id at launch,
     /// refreshed on every logout, kept after an expired session clears it, so a later sign-in to a different account still wipes the old account's local progression (LoginDialog.ClearIfOtherAccount).</summary>
-    internal static string? LastKnownUnifiedId { get; private set; }
+    internal static string? LastKnownUnifiedId { get; set; }
 
     /// <summary>WPF App.xaml.cs:2267 restore: the unified id persisted from the previous session. Unlike WPF,
     /// only when something can still prove it (an auth token, or a signed-in provider): with no Secret Service
