@@ -297,7 +297,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// </summary>
         public void Relabel()
         {
-            _crumbSep.Text = SafeLoc("nav_crumb_sep", "›");
             _section = null;
             _crumbKey = null;
         }
