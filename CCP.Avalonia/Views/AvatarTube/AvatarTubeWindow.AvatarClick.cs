@@ -11,6 +11,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     public partial class AvatarTubeWindow
     {
         private DateTime _avatarLastClick = DateTime.MinValue;
+        private DateTime _avatarLastInteraction = DateTime.MinValue;
         private Action _cancelMutedIndicator = static () => { };
 
         internal void HandleAvatarClick()
@@ -22,6 +23,15 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (IsMuted) ShowAvatarMutedIndicator();
                 else if (CoreSettings.Current.AiChatEnabled && CoreAi.IsAvailable) OpenChatInput();
+                else if (!_isGiggling && !_isWaitingForAi
+                    && !ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()
+                    && (now - _avatarLastInteraction).TotalSeconds >= 1.5)
+                {
+                    _avatarLastInteraction = now;
+                    var settings = CoreSettings.Current;
+                    if (settings.TriggerModeEnabled && settings.CustomTriggers.Count > 0)
+                        GigglePriority(settings.CustomTriggers[_random.Next(settings.CustomTriggers.Count)], aiGenerated: false);
+                }
             }
             _avatarLastClick = now;
         }

@@ -152,6 +152,37 @@ public sealed class TubeAvatarClickTests
     });
 
     [Fact]
+    public Task DoubleClickUsesTriggerAndPanicStopsSpeech() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var settings = CoreSettings.Current;
+        var old = (settings.AiChatEnabled, settings.AvatarMuted, settings.TriggerModeEnabled, settings.CustomTriggers);
+        var tube = new AvatarTubeWindow(null);
+        try
+        {
+            tube.Show();
+            settings.AiChatEnabled = false; settings.AvatarMuted = false;
+            settings.TriggerModeEnabled = true;
+            settings.CustomTriggers = new System.Collections.Generic.List<string> { "test trigger" };
+            var clock = new Clock(); tube.SpeechClock = clock;
+            tube.HandleAvatarClick(); clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick();
+            Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+            tube.PanicSilence();
+            Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+            ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+            clock.Now += TimeSpan.FromSeconds(2); tube.HandleAvatarClick();
+            clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick();
+            Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            tube.Close();
+            (settings.AiChatEnabled, settings.AvatarMuted, settings.TriggerModeEnabled, settings.CustomTriggers) = old;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task TwentyClicksReachAchievementEngine() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
