@@ -29,12 +29,12 @@ public class VideoWedgeWatchdogTests
         var gate = typeof(LibVlcAudio).GetField("_engineGate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
         lock (gate)
         {
-            var saved = retired.ToArray();
+            using var isolated = LibVlcAudio.IsolateRetiredForTests();
             var old = LibVlcAudio.Shared;
             var suspect = Fake();
             try
             {
-                retired.Clear();
+                Assert.Empty(retired);
                 for (var i = 0; i < 3; i++) retired.Add(Fake());
                 var fourth = Fake();
                 Assert.True(LibVlcAudio.Retire(fourth));
@@ -51,7 +51,7 @@ public class VideoWedgeWatchdogTests
                 Assert.Equal(0, replacements);
                 Assert.False((bool)typeof(MandatoryVideoOverlay).GetField("_engineUnusable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(overlay)!);
             }
-            finally { retired.Clear(); retired.AddRange(saved); LibVlcAudio.Shared = old; }
+            finally { LibVlcAudio.Shared = old; }
         }
     }
 

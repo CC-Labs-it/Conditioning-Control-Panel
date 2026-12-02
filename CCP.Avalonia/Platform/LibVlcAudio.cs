@@ -76,6 +76,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static readonly object _engineGate = new(), _rebuildGate = new();
         private static readonly List<LibVLC> _retired = new();
         internal static bool IsRetired(LibVLC? engine) { lock (_engineGate) return engine != null && _retired.Any(item => ReferenceEquals(item, engine)); }
+        /// <summary>Test seam: empties the retired list; the returned scope restores it.</summary>
+        internal static IDisposable IsolateRetiredForTests()
+        {
+            LibVLC[] saved;
+            lock (_engineGate) { saved = _retired.ToArray(); _retired.Clear(); }
+            return new RetiredRestore(saved);
+        }
+        private sealed class RetiredRestore(LibVLC[] saved) : IDisposable
+        { public void Dispose() { lock (_engineGate) { _retired.Clear(); _retired.AddRange(saved); } } }
         // WPF VideoService.cs:1139-1163, 7769-7779: never dispose a retired instance; rebuild off-thread.
         internal static bool Retire(LibVLC? engine)
         {
