@@ -9,7 +9,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>ConditioningControlPanel</AssemblyName>
     <RootNamespace>ConditioningControlPanel</RootNamespace>
-    <Version>7.4.2</Version>
+    <Version>7.4.3</Version>
     <Company>CodeBambi</Company>
     <Product>Conditioning Control Panel</Product>
     <Description>A professional visual conditioning application with gamification features.</Description>
@@ -20,7 +20,16 @@
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    
+
+    <!-- LibVLC at publish: the VideoLAN.LibVLC.Windows targets add libvlc for x64, x86 AND arm64
+         as Content, and single-file publish packed all three INSIDE the exe (296 MB, 970 entries)
+         that nothing loads: VideoService and DualMonitorVideoService load <exe dir>\libvlc, the
+         loose copy made by CopyLibVLCAfterPublish below. Off for publish only (`dotnet publish`
+         sets _IsPublishing), so dev and test builds still get bin\...\libvlc\win-x64. -->
+    <VlcWindowsX64Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsX64Enabled>
+    <VlcWindowsX86Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsArm64Enabled>
+
     <!-- ON. GenerateAssemblyInfo=false switches off the whole generation target, including the
          per-attribute GenerateAssemblyVersionAttribute/FileVersion/InformationalVersion opt-ins,
          so the <Version> above never reached the binary: the shipped exe read 0.0.0.0 in file

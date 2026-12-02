@@ -1303,7 +1303,7 @@ public partial class BubbleService : IDisposable
             spec = null;
         // Super Froth took the bubbles' star from Inner Bloom (owner, 2026-11-15): no bloom is
         // started here any more. The bloom code is parked in BubbleService.InnerBloom.cs.
-        var skin = BubbleCore.BubbleSkinChoice.Current();
+        var skin = BubbleCore.BubbleSkinChoice.Current();   // the worn skin (Baubles is a free pick on the Bubbles page, owner 2026-12-01)
         var sprite = SpriteForNewBubble(skin);
         if (spec == null)
             return new Bubble(screen, sprite, _random, OnPop, OnMiss, OnDestroy, isClickable,
@@ -2314,6 +2314,7 @@ public partial class BubbleService : IDisposable
             // Normal pop sound. A skinned bubble plays one of its own three clips (BubbleSkinSounds);
             // soap and unknown skins get today's pops, and a skin clip missing on disk falls back to them.
             if (App.Settings?.Current?.BubbleClassicPop == true) skin = null;   // the opt-out: the original pop for every skin
+            else if (skin == BubbleCore.BubbleSkinIds.Baubles && Season.WinterSounds.PlaysBaublePops) return;   // the winter sounds play it (CCP pop + glass tink, one mute)
             var popFiles = BubbleCore.BubbleSkinSounds.PopClips(skin);
             var popPath = ModResourceResolver.ResolveAudioPath(popFiles[_random.Next(popFiles.Count)]);
             if (!File.Exists(popPath) && BubbleCore.BubbleSkinSounds.HasOwnPop(skin))

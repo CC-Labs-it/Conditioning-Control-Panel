@@ -20,41 +20,45 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Current application version - UPDATE THIS WHEN BUMPING VERSION
         /// </summary>
-        public const string AppVersion = "7.4.2";
+        public const string AppVersion = "7.4.3";
 
         /// <summary>
         /// Patch notes for the current version - UPDATE THIS WHEN BUMPING VERSION
         /// These are shown in the update dialog and can be used when GitHub release notes are unavailable.
         /// </summary>
-        public const string CurrentPatchNotes = @"v7.4.2 - Terms & Conditioning
+        public const string CurrentPatchNotes = @"v7.4.3 - The Naughty List
 
-a round of fixes on top of 7.4.1.
+EMI is keeping a list this year, and she checks it every day you open the panel. sit still, stare at the snow, pop what she hangs in front of you, and there is a present waiting each day until the year runs out.
 
 TERMS & CONDITIONING
-- playing it in the app now pays Sparkles, for reaching an end and for stickers. it never did before, which was not in the contract either way.
-- a new sticker shows up as a small card in the corner instead of a pile of them at once.
-- saving your card as a GIF or a video is about three times faster and no longer hangs at the end, and the card says where the file went.
-- saying yes to Scrolller pictures inside the game now gives you pictures, even when your Library is set to My own assets. your Library setting stays as it was.
+- the game is 1.0 now, and the notepad on its main menu confesses what changed.
 
-GETTING STARTED
-- three short cards show where pictures come from, how to add your own and how to switch things on. they are in the Inbox and in Help.
+BEING GOOD FOR EMI
+- EMI, in a hat like the logo, wraps a gift every day of the season and leaves it in the title bar with Sparkles inside, one a day while signed in. some days she is more generous than others.
+- a holiday card arrives once, carrying her thank-you for a year of doing as you were told.
+
+SNOW ON EVERYTHING
+- winter runs until 6 January, then packs itself up. snow settles on the buttons and tiles of the panel and launcher while you stare, frost creeps in from the corners and lights hang along the top.
+- a click knocks the snow off and frost wipes away where your pointer goes, so fidgeting shows.
+- a Baubles bubble skin is free for everyone: pick it on the Bubbles page beside Soap.
+- the Winter card in Settings switches the whole look, falling snow, heavier snow and winter sounds. falling snow holds still during a session or with Gentle visuals on.
+
+A RADIO TO KEEP YOU UNDER
+- a radio lives in the title bar all year: the game's lo-fi stations, a Mix of them all and, for now, Winter Holidays with new Christmas songs.
+- it starts on the station that fits your mod until you pick one, then remembers yours. it never starts itself, and pauses for a session and returns after.
+- songs outside the installer download on first play and stay on your PC, and Offline Mode keeps to the ones you have.
+- one mute button covers the radio and every winter sound, the launcher's speaker included.
 
 FIXES
-- Presets and sessions: with many presets the sessions list was squeezed down to one row. the presets now scroll in their own box and the list keeps its room.
-- Mandatory Video: the length values lost their first digit in the new font. they have it back.
-- other apps stay quiet for a whole floating video. the quiet used to lift after five minutes while the video was still playing.
-- opening the Blink Trainer or Settings > Devices no longer freezes the app while it looks for cameras.
-- Companion links: a pool you emptied stays empty, and a pool with one video may play it again.
-- a fresh install starts the Library on Both, so there is something to look at before you add your own files. it still asks first.
-- the question about online pictures says Scrolller, where the pictures come from, and no longer says Reddit.
-- six option rows lost a stray colon, and Bubble Pop's Speed row speaks your language.
-- chess: in a cup replay the losing king waits for the last move to land before it falls.
-- the installer closes a CCP that is running hidden instead of failing on it.
+- fullscreen web videos show on every content screen you picked again.
+- Wallpaper Save goes to the wallpapers folder in your CCP assets, and Dynamic says why it has nothing to save.
+- the in-app browser takes fullscreen, takeover and audio sync requests from the page itself only, never an ad or frame.
+- toy audio sync listens only to Hypnotube and BambiCloud, over public https, up to 1.5 GB.
+- EMI's desk bubble no longer buzzes under her greeting.
+- the app is about 300 MB smaller, and an update clears about 240 MB of old files earlier installs left behind.
+- the Mod Creator links to the full modding guide.
 
-UNDER THE HOOD
-- when stopping takes longer than a second, the log now says which step took the time. if the app froze on you after Stop, a bug report from this version tells us far more than before.
-
-this is a pre-release for testers. tell us what breaks.";
+this is a pre-release for testers, so break it and tell us, because EMI is taking names.";
 
         private const string GitHubOwner = "CC-Labs-it";
         private const string GitHubRepo = "Conditioning-Control-Panel";

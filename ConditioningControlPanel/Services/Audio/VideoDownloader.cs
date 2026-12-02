@@ -1,8 +1,12 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using ConditioningControlPanel.Services.Haptics;
+using ConditioningControlPanel.Services.Logging;
 using Serilog;
 
 namespace ConditioningControlPanel.Services.Audio
@@ -27,7 +31,17 @@ namespace ConditioningControlPanel.Services.Audio
 
         public VideoDownloader()
         {
-            _httpClient = new HttpClient
+            // The URL comes from a web page, so the handler checks every address it connects to
+            // (redirects included) against AudioSyncUrlRules. No proxy: the check must see the real
+            // destination, not a proxy on this machine.
+            var handler = new SocketsHttpHandler
+            {
+                UseProxy = false,
+                AllowAutoRedirect = true,
+                MaxAutomaticRedirections = 5,
+                ConnectCallback = ConnectToPublicAddressAsync,
+            };
+            _httpClient = new HttpClient(handler, disposeHandler: true)
             {
                 Timeout = TimeSpan.FromMinutes(10) // Long timeout for large videos
             };
@@ -63,6 +77,14 @@ namespace ConditioningControlPanel.Services.Audio
                     TryDeleteFile(tempPath);
                     throw;
                 }
+                catch (Exception ex) when (FindRefusal(ex) is DownloadRefusedException refused)
+                {
+                    // A refusal is final: retrying the same URL cannot change the answer.
+                    TryDeleteFile(tempPath);
+                    Log.Warning("VideoDownloader: Refused download from {Host}: {Reason}",
+                        UrlLog.Host(videoUrl), refused.Reason);
+                    throw refused;
+                }
                 catch (Exception ex) when (attempt < MAX_RETRIES)
                 {
                     lastException = ex;
@@ -79,10 +101,20 @@ namespace ConditioningControlPanel.Services.Audio
 
         private async Task DownloadToFileAsync(string url, string filePath, CancellationToken ct)
         {
+            if (!AudioSyncUrlRules.IsAllowedDownloadUrl(url, out var urlReason))
+                throw new DownloadRefusedException(urlReason);
+
             using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
             response.EnsureSuccessStatusCode();
 
+            // A redirect may have moved the request; the final URL obeys the same rules.
+            var finalUri = response.RequestMessage?.RequestUri;
+            if (finalUri != null && !AudioSyncUrlRules.IsAllowedDownloadUrl(finalUri.AbsoluteUri, out var finalReason))
+                throw new DownloadRefusedException("redirect-" + finalReason);
+
             var totalBytes = response.Content.Headers.ContentLength;
+            if (AudioSyncUrlRules.ExceedsSizeCap(totalBytes, 0))
+                throw new DownloadRefusedException("size");
             long downloadedBytes = 0;
 
             await using var contentStream = await response.Content.ReadAsStreamAsync(ct);
@@ -94,8 +126,10 @@ namespace ConditioningControlPanel.Services.Audio
 
             while ((bytesRead = await contentStream.ReadAsync(buffer, ct)) > 0)
             {
-                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
                 downloadedBytes += bytesRead;
+                if (AudioSyncUrlRules.ExceedsSizeCap(null, downloadedBytes))
+                    throw new DownloadRefusedException("size");
+                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
 
                 // Report progress every 100ms
                 if ((DateTime.UtcNow - lastProgressReport).TotalMilliseconds > 100)
@@ -135,6 +169,51 @@ namespace ConditioningControlPanel.Services.Audio
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Resolves the host and connects only when every address it resolves to is public, so a
+        /// name or a redirect that points at this machine or the local network is refused before
+        /// a byte is sent. The checked addresses are the ones connected to (no second lookup).
+        /// </summary>
+        private static async ValueTask<Stream> ConnectToPublicAddressAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+        {
+            var host = context.DnsEndPoint.Host;
+            if (AudioSyncUrlRules.IsLocalHostName(host))
+                throw new DownloadRefusedException("localname");
+
+            IPAddress[] addresses = IPAddress.TryParse(host.Trim('[', ']'), out var literal)
+                ? new[] { literal }
+                : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+
+            if (addresses.Length == 0)
+                throw new DownloadRefusedException("noaddress");
+            foreach (var address in addresses)
+            {
+                if (AudioSyncUrlRules.IsBlockedAddress(address))
+                    throw new DownloadRefusedException("address");
+            }
+
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, ct).ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        private static DownloadRefusedException? FindRefusal(Exception? ex)
+        {
+            for (var e = ex; e != null; e = e.InnerException)
+            {
+                if (e is DownloadRefusedException refused) return refused;
+            }
+            return null;
         }
 
         private static void TryDeleteFile(string path)
@@ -181,5 +260,18 @@ namespace ConditioningControlPanel.Services.Audio
     {
         public AudioSyncException(string message) : base(message) { }
         public AudioSyncException(string message, Exception? inner) : base(message, inner) { }
+    }
+
+    /// <summary>
+    /// The haptic sync download was refused by <see cref="Haptics.AudioSyncUrlRules"/> (address,
+    /// scheme or size). <see cref="Reason"/> is a short fixed word, safe for logs.
+    /// </summary>
+    public class DownloadRefusedException : AudioSyncException
+    {
+        public string Reason { get; }
+        public DownloadRefusedException(string reason) : base("Video download refused: " + reason)
+        {
+            Reason = reason;
+        }
     }
 }

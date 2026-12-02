@@ -28,6 +28,9 @@ this file disagree, this file wins until it is amended here first. Shape and hyg
 | `set-setting` | `key:'media.remoteConsent', value, ask:true` | Only from the player's own press on the consent card. |
 | `set-setting` | `key:'window.fullscreen', value: bool` | Section 3.3. The Options view's Full screen row, only to a host that sent `caps.window.fullscreen`. The host answers `setting` with what the window now is. |
 | `account` | | Section 3.3. The player pressed Account in Options: the host shows its own account page. Only to a host that sent `caps.account`. |
+| `set-setting` | `key:'update.auto', value: bool` | Section 3.3. The Version row's switch (look for a new version at start), only to a host that sent `caps.update`. The host remembers it and answers `setting` with the key and the stored value, like `window.fullscreen`. |
+| `update-check` | | Section 3.3. The player pressed Check now in the Version row. Only to a host that sent `caps.update`. Answered by `update`. |
+| `update-open` | | Section 3.3. The player pressed the button of a found version. The host opens `caps.update.page` in the system browser. Only from a trusted press (`ev.isTrusted`), like `account`, and only to a host that sent `caps.update`. |
 | `own-media-list` | | Section 3.3. Once at start, only to a host that sent `caps.ownMedia.folder` (the files of the folder it remembers) or `caps.ownMedia.library` (the pictures the app itself uses). Answered by `own-media`. |
 | `own-media-pick` | | Section 3.3. The player pressed the folder button: the host opens its own folder window. Answered by `own-media` with `asked:true`. |
 | `haptic` | `level, ms, tag?` | Optional toy pulse on crits and the Drop; hosts clamp. |
@@ -45,7 +48,8 @@ this file disagree, this file wins until it is amended here first. Shape and hyg
 | `suspend` | `on, reason:'panic'\|'focus'\|'arcade'` | Level. On: stop audio and fx now, keep state. A `focus` suspend still pays per-second income as away time (ui/away.js); `panic` and `arcade` pay nothing, and panic wins over focus. |
 | `close` | `reason` | Answer `exit-done` within 300 ms; the host force-closes at 800 ms. |
 | `kept-escape` | | Escape the host kept: `host-escape.js` replays it as one keydown (pause card, never close). |
-| `setting` | `key, value` | A setting changed while open (`gentle`, `motion`, `media.remoteConsent`, `window.fullscreen`). |
+| `setting` | `key, value` | A setting changed while open (`gentle`, `motion`, `media.remoteConsent`, `window.fullscreen`, `update.auto`). |
+| `update` | `v:1, ok: bool, current: string, latest: string or null` | Section 3.3. Only from a host that sent `caps.update`. Sent when a check finishes after `init` already went out, and as the answer to `update-check`. `latest` is a version string only when it is newer than `current`, otherwise null. `ok:false` means the check could not be made. |
 | `own-media` | `v:1, path, rows:[{url, name, type, size, mtime, kind?}], asked?: bool, reason?` | Section 3.3. The player's own folder, or the app's own library, served by the host. |
 
 ### 3.1 `init.caps`
@@ -63,6 +67,8 @@ caps: {
   expo: { state: 'ready' | 'absent', base?: url, mb?: int },  // section 6.5; desktop and full only
   window: { fullscreen: bool },  // section 3.3; the host's window can go full screen, and is or is not right now
   account: bool,               // section 3.3; the host has an account page of its own (sign in, sign out)
+  update: { current: string, latest: string|null, page: string, auto: bool },  // section 3.3; only a host that can check for a newer version of itself (the standalone program); never the CCP app, never the website
+  host: { version: string },   // optional, read only if sent: the notes card's footer says "in CCP <version>" (ui/notes-model.js footerLine); nothing sends it yet
   ownMedia: { folder: bool, path?: string, library?: bool, mediaOrigin?: url },  // section 3.3; the host keeps and serves the player's own folder, or (library) the app's own pictures
   dev: bool,                   // the hidden dev console (ui/preview-bar-model.js): only a host that prices nothing sends it (the standalone program); never the website, never the CCP app
   unsealed: bool,              // section 6.1; the host's small edition plays now, never the sealed notice (the standalone program); never the CCP app
@@ -72,6 +78,12 @@ mod: 'default' | 'bambi' | 'sissy' | 'locked' | 'drone'
 
 `words.bank:'host'` with `urls` replaces the mantra and Voice clips by slug; a slug with no url stays silent.
 CCP Default, Locked and every web/phone build use the Circe clips in `assets/audio/words`.
+
+`media: { lofi?: url, podcast?: url }` (CCP desktop 7.4.3+, `ui/media-base.js`; https, ends in a slash): music the host
+keeps off disk. A lo-fi track whose shipped file fails plays from `<lofi><id>.mp3`; a podcast show reads its manifest
+and waves from `<podcast><show>/` first and plays every file its SHIPPED manifest does not name from there. `media: {}`
+(no base, CCP in Offline Mode) skips a lo-fi track that will not play instead of stopping the radio. No `media` (the
+website, the standalone) = every file from its relative path, as before.
 
 ### 3.2 Web host (app.cclabs.app/tc)
 
@@ -96,7 +108,7 @@ sections 1 and 2; only the transport differs (`bridge.js`, transport `web`):
   a clip, `{url, kind:'video', mime:'video/mp4'}` (one mp4 rendition, short side at most 720, served from Scrolller's rotating
   CDN shards, so the stage CSP's media-src is `https://*.scrolller.com`); stills stay on `images.scrolller.com`. Remote rows need
   no `clips` (the page accepts a remote video row either way); the web host sends `clips:true` to say it may send them. A refused
-  `set-setting` echo may carry `reason` (`sign-in`, `allowance-used`, `disabled`, `declined`); the picture card says it plainly.
+  `set-setting` echo may carry `reason` (`sign-in`, `allowance-used`, `offline`, `disabled`, `declined`; the desktop answers `offline` for its Offline Mode); the picture card says it plainly.
 - `exit` (the Leave button, hosted only) and `open-url` are the host's to act on. The save stays in this origin's
   localStorage, so a standalone player who signs in on the site keeps their run.
 - Standalone, the picture card's first choice is "Sign in with your CC Labs account": a real press sends the same tab to
@@ -128,6 +140,16 @@ row; the unframed page uses the browser's own full screen instead.
   (`https://ccp.assets`), the one other origin the page accepts rows from. The page asks `own-media-list` once at start
   and keeps the answer; nothing changes source until the player presses Use local files. An empty library answers
   `rows:[]` and the press opens the browser's own file picker, as without a host. There is no row in Options.
+- **Version (standalone 0.1.3, owner 2026-11-27).** `caps.update` = `{ current, latest, page, auto }`. Only a host that
+  can check for a newer version of itself sends it; the CCP app and the website never do, and nothing changes for them.
+  `latest` is a version string only when it is newer than `current`, otherwise null; `auto` is whether the check at
+  launch is switched on; `page` is the download page the host will open (the page never opens it itself). With the cap,
+  Options shows a Version row and the pause card's made-by line names the version. The row says what the last check
+  found (a null `latest` at start claims nothing until a check answers), Check now sends `update-check`, the button of a
+  found version sends `update-open` (trusted presses only), and the switch sends `set-setting` with key `update.auto`.
+  The host answers `update-check` with `update` (`v:1, ok, current, latest`), sends the same frame when a check started
+  at launch finishes after `init`, and answers the switch with `setting` (`update.auto`, the stored value). `ok:false`
+  means the check could not be made. Nothing installs from inside the game.
 
 ## 4. Safety
 

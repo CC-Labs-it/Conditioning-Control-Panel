@@ -5962,6 +5962,40 @@ namespace ConditioningControlPanel.Models
             set { _gentleVisuals = value; OnPropertyChanged(); }
         }
 
+        // ---- Winter dressing + CC Labs Radio (owner 2026-12-01, handoff-1201/WINTER-BRIEF.md). Machine-local, never in presets. ----
+        private bool _winterLook = true;
+        /// <summary>The player's "Winter look" switch. Read through Services/Season/WinterSeason.IsOn.</summary>
+        public bool WinterLook { get => _winterLook; set { _winterLook = value; OnPropertyChanged(); } }
+
+        private bool _winterSnowfall = true;
+        /// <summary>The player's "Snowfall" switch (falling snow only; settled snow follows WinterLook).</summary>
+        public bool WinterSnowfall { get => _winterSnowfall; set { _winterSnowfall = value; OnPropertyChanged(); } }
+
+        private bool _winterHeavySnow;
+        /// <summary>The player's "Heavy snow" switch: about twice the falling flakes (snow v2, measured under 8 ms a frame at 1440p).</summary>
+        public bool WinterHeavySnow { get => _winterHeavySnow; set { _winterHeavySnow = value; OnPropertyChanged(); } }
+
+        private bool _winterSoundsMuted;
+        /// <summary>THE mute for the radio and every winter sound. Read through Services/Season/WinterAudio.</summary>
+        public bool WinterSoundsMuted { get => _winterSoundsMuted; set { _winterSoundsMuted = value; OnPropertyChanged(); } }
+
+        private bool _bubbleBaubles;
+        /// <summary>The free Baubles bubble skin is picked on the Bubbles page (owner 2026-12-01: a skin everyone may wear,
+        /// never a season swap). Machine-local, never sent to the shop server. Read through Services/Prizes/LookWardrobe.</summary>
+        public bool BubbleBaubles { get => _bubbleBaubles; set { _bubbleBaubles = value; OnPropertyChanged(); } }
+
+        private string? _radioPlaylist;
+        /// <summary>The radio playlist the player picked; null = auto from the active mod.</summary>
+        public string? RadioPlaylist { get => _radioPlaylist; set { _radioPlaylist = value; OnPropertyChanged(); } }
+
+        private double _radioVolume = 0.55;
+        /// <summary>Radio volume 0..1, applied as a sample gain (never the device volume).</summary>
+        public double RadioVolume { get => _radioVolume; set { _radioVolume = Math.Clamp(value, 0, 1); OnPropertyChanged(); } }
+
+        private bool _radioAutoStart;
+        /// <summary>Resume the radio on launch. Off by default: the radio never plays unasked on a first launch.</summary>
+        public bool RadioAutoStart { get => _radioAutoStart; set { _radioAutoStart = value; OnPropertyChanged(); } }
+
         private double _gentleFadeSeconds = Services.Safety.GentleVisuals.DefaultFadeSeconds;
         public double GentleFadeSeconds
         {

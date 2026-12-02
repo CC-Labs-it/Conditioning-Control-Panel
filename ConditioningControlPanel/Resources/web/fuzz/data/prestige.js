@@ -28,8 +28,8 @@ export const CORE_COST = 25000;
 const RAW = [
   { id: 'pay', name: 'Pay', tag: 'Always on', kind: 'boost', hue: '#f6c544', icons: ['wallet', 'jewel', 'chart', 'crown'], stars: [
     ['Allowance', 'Signing pays.', 'Everything you earn in a run is multiplied by 1.25.'],
-    ['Raise', 'You asked so nicely.', 'All income +10%.'],
-    ['Bonus', 'For good behaviour.', 'All income +10%.'],
+    ['Raise', 'You asked so nicely.', 'All income +20%.'],
+    ['Mood Ring', 'Pick how today feels.', 'Each run you pick a mood from two, or none. Moods only help.'],   // owner 2026-12-01: was Bonus +10%, moved into Raise
     ['Compound', 'Savings breed.', 'Each Stardust you leave unspent adds +0.5% income, up to +50%.'],
     ['Overtime', 'You stayed late.', 'All income +15%.'],
     ['Payday', 'Right on time.', 'All income +15%.'],

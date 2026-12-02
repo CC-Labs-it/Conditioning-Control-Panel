@@ -10,17 +10,20 @@ import { FORKS } from '../../../data/items.js';
 import { SECOND_THEME } from './copy.js';
 import { THEME_PALETTES } from '../../palette.js';
 import { burst, btnCenter, chip, docOf, fresh, pop, sfx, spiralCanvas, squish } from './fx.js';
+import { seatOff } from '../../live-budget.js';
 import { THEME_TASTES } from '../theme-skins.js';
 import { buttonImpulse, contactSparks } from './tap-feel.js';
 import { setIconSet } from '../../icons.js';
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one ad strip drawn
 import { mediaSlot, themeLists, themeNiche } from '../../screens.js';
 import { createTunnelGL, cssRgb, mixRgb } from './warp-tunnel.js';
+import { HEAT, canvasDpr, fixOn } from '../../perf.js';
 import { BURST_HOLD_MS, burstTiers, createTapWindow } from '../../../sim/tap-rate.js';
 import { dueThisRun, meterMult, METER_CELLS } from '../../../sim/stickers.js';
 import { STICKER_BY_ID } from '../../../data/content/stickers.js';
 import { createStickerToasts } from './sticker-toast.js';   // the corner card for a sticker earned while playing
 import { sellAllJoke, SELL_ALL_AD } from '../../sell-all.js';
+import { pressStill } from '../../cockpit-rules.js';   // feedback round 1, item 3
 
 /* A fork lands like a stamp: the choice crosses the middle of the screen. */
 const stampFork = {
@@ -89,6 +92,10 @@ export default {
       ctx.every(9000, next);
       ctx.stage.register(ctx.layer('ticker'));   // the strip fades with the cast (ui/stage.js)
       ctx.layer('ticker').classList.add('on');   // a phone gives the owned strip its own row under the controls (styles.css)
+      /* #stage[data-ticker] says the same to the rules that move the stage (styles.css, ui/cockpit.js), so no rule on
+       * #stage has to test its children; like the class, it stays for the page's life. */
+      const strip = ctx.layer('ticker'), host = strip.parentElement;
+      if (host?.id === 'stage' && !host.hasAttribute('data-ticker')) host.setAttribute('data-ticker', '');
       return {};
     },
   },
@@ -122,6 +129,7 @@ export default {
          host's `achievement` frame. The old queue replayed every sticker the run already had when the row was bought
          ("about 15 sec of pings"): those now go on the meter and in the book quietly, with one silent summary card. */
       const toasts = createStickerToasts(ctx, {
+        onOpen: (id) => ctx.emit('sticker-book', { id }),   // a tap on the card opens the book on its sticker (owner 2026-11-29)
         onShow: () => {
           hop();
           const r = row.getBoundingClientRect();
@@ -141,6 +149,7 @@ export default {
       const earnedNow = (a, newInBook) => {
         if (newInBook) ctx.host?.('achievement', { id: a.id });
         toasts.add(a);
+        ctx.emit('sticker-earned', { id: a.id });   // the top row's book door lights its red dot (ui/sticker-book.js)
       };
       ctx.on('wall', ({ corner, hits = 1 }) => { if (corner) note('corner', hits); });   // hits: a capped phone copy's whole hits
       ctx.on('golden', () => { note('golden'); ctx.stickers.note('golden'); });
@@ -187,6 +196,7 @@ export default {
       for (const a of backlog) ctx.stickers.earn(a.id);
       const waiting = backlog.length + ctx.stickers.sync().length;
       if (waiting && fresh(ctx)) toasts.waiting(waiting);
+      ctx.emit('sticker-earned', { n: waiting });   // the purchase unlocked the book: its top row door appears
       check();
       ctx.every(1000, check);
       return {};
@@ -283,7 +293,7 @@ export default {
         frame.next(niches[Math.floor(ctx.rng() * niches.length)]);
       };
       const buildFrame = (id) => {
-        const dock = ctx.dock({ edge: 'left', title: THEMES[id].label, width: 190,
+        const dock = ctx.dock({ edge: 'left', title: THEMES[id].label, width: 190, phone: { kind: 'passive', role: 'frame', aspect: 190 / 150, minW: 90 },   // phone cockpit: a picture frame
           onMin(hidden) {
             visible = !hidden;
             frame?.sync();
@@ -356,7 +366,10 @@ export default {
        * so the backdrop turns with the page and still covers every corner of the viewport at the full lean (2.2 degrees needs
        * about 2% of the width; 10vmax is a wide margin). Layers keep their own clipping, so nothing inside them spills out. */
       ctx.css('#world{overflow:visible;background:inherit}');
-      ctx.el('div', 'position:absolute;inset:-10vmax;z-index:-1;pointer-events:none;background:inherit;', null, ctx.world);
+      /* Hectic-run round (lever layerFit): the box stays at -10vmax, so the copied gradients sit exactly where they did, but
+       * only 3vmax past the world edge is painted. At 2.2 degrees the screen's corners reach at most 1.92vmax past it
+       * (long side / 2 x sin 2.2), so nothing that can show is cut, and the world's layer shrinks by the rest. */
+      ctx.el('div', `position:absolute;inset:-10vmax;z-index:-1;pointer-events:none;background:inherit;${fixOn('layerFit') ? 'clip-path:inset(7vmax);' : ''}`, null, ctx.world);
       /* The theme backdrops (spirals, washes, galleries) live in the back and wash layers, which end at the viewport edge, so
        * the lean still showed a bare wedge at the top (owner 2026-11-10). Those two layers grow from their centre by exactly
        * what a 2.2 degree turn needs on this screen shape (cos + long/short * sin), a little over. Their children keep their
@@ -384,6 +397,7 @@ export default {
       stepAside();
       ctx.on('buy', stepAside);
       const icons = ctx.el('div', 'position:absolute;left:10px;bottom:34px;display:flex;flex-direction:column;gap:12px;', null, desk);
+      icons.className = 'wp-icons';   // the phone cockpit hides them (ui/cockpit.js): the left edge there is the toy tags' column
       for (const name of FAKE_DESKTOP.icons) {
         const i = ctx.el('div', 'width:62px;text-align:center;font-size:11px;color:var(--ink);', null, icons);
         ctx.el('div', 'width:30px;height:24px;margin:0 auto 2px;background:#fff;border:1px solid #333;border-radius:3px;', null, i);
@@ -429,11 +443,15 @@ export default {
       colours();
       ctx.on('buy', colours);
       ctx.every(3000, colours);   // a theme pick or a Second Theme repaints the page; the tunnel follows within seconds
+      /* Phone heat (ui/perf.js HEAT, 0 on a desktop): the backing goes through the phone pixel cap (canvasDpr), the
+       * tunnel draws at most tunnelFps a second, and a still tunnel draws only when its size or colours change. */
+      const px = HEAT.tunnelPx > 0 ? HEAT.tunnelPx * canvasDpr() : 0.6 * (doc.defaultView.devicePixelRatio || 1);
+      let drawn = '';
       const size = () => {
         const { w, h } = ctx.bounds();
-        const k = Math.min(0.6 * (doc.defaultView.devicePixelRatio || 1), 1280 / Math.max(1, w));   // half-ish resolution: soft walls, cheap
+        const k = Math.min(px, 1280 / Math.max(1, w));   // half-ish resolution: soft walls, cheap
         const W = Math.max(64, Math.round(w * k)), H = Math.max(64, Math.round(h * k));
-        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; drawn = ''; }
       };
       size();
       const st = { t: 0, spin: 0, speed: 0.5, surge: 0, cx: 0.5, cy: 0.45, rings: [] };
@@ -444,11 +462,22 @@ export default {
       };
       [st.cx, st.cy] = aim();
       const draw = () => gl?.draw({ ...st, ...paint, alpha: 1, rings: st.rings.map((r) => r.z) });
+      const drawEvery = HEAT.tunnelFps > 0 ? 1 / HEAT.tunnelFps - 0.002 : 0;
+      let sinceDraw = Infinity;
+      const drawDue = (dt) => { sinceDraw += dt; if (sinceDraw < drawEvery) return false; sinceDraw = 0; return true; };
       if (gl) {
         ctx.after(30, () => { cv.style.opacity = '1'; });
         ctx.frame((dt) => {
+          if (seatOff(cv)) return;   // phone budget (ui/live-budget.js): no seat, no paint; it starts again where it is
           size();
-          if (still()) { st.rings.length = 0; draw(); return; }
+          if (still()) {
+            st.rings.length = 0;
+            if (!drawEvery) { draw(); return; }
+            const key = `${cv.width}x${cv.height} ${paint.a} ${paint.b} ${paint.d} ${st.t} ${st.cx} ${st.cy}`;
+            if (key !== drawn) { drawn = key; draw(); }
+            return;
+          }
+          drawn = '';
           const [ax, ay] = aim();
           st.cx += (ax - st.cx) * Math.min(1, dt * 2);
           st.cy += (ay - st.cy) * Math.min(1, dt * 2);
@@ -459,11 +488,11 @@ export default {
           // a ring leaves the far end (big depth) and rushes out toward the screen edge (small depth)
           for (const r of st.rings) r.z -= dt * r.z * 1.7;
           st.rings = st.rings.filter((r) => r.z > 0.25);
-          draw();
+          if (!drawEvery || drawDue(dt)) draw();
         });
       }
       ctx.on('tap', ({ auto }) => {
-        if (auto || still() || !gl) return;
+        if (auto || still() || !gl || pressStill(docOf(ctx))) return;   // phone cockpit: the tunnel keeps its own pace
         st.speed = Math.min(1.6, st.speed + 0.12);
         if (st.rings.length < 4) st.rings.push({ z: 9 });
       });

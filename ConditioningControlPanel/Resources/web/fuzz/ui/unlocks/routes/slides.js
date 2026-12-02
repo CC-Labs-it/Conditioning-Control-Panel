@@ -8,6 +8,7 @@ import { ROUTE_COPY } from './copy.js';
 import { screen, liveScreens, themeLists, themeNiche, mediaSlot } from '../../screens.js';
 import { addFrameCollection } from '../../frame-rank.js';
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one picture frame drawn
+import { HEAT } from '../../perf.js';
 
 const NICHES = { base: 'pretty', second: 'close', third: 'soft', fav: 'favourite' };
 const shared = { favs: 0 };
@@ -19,18 +20,58 @@ const WALL_CSS = '.vw-k{position:absolute;inset:-7%;background-position:center;b
   + '@keyframes vw-kb{from{transform:scale(1.02) translate(var(--kx0,0),var(--ky0,0))}to{transform:scale(1.15) translate(var(--kx1,0),var(--ky1,0))}}'
   + '.vw-sway{animation:vw-sway 41s ease-in-out infinite alternate}'
   + '@keyframes vw-sway{from{transform:translate(calc(var(--sw) * -1),calc(var(--sw) * -.6))}to{transform:translate(var(--sw),calc(var(--sw) * .6))}}'
-  + 'body.gentle .vw-k,body.gentle .vw-sway{animation:none}';
+  + 'body.gentle .vw-k,body.gentle .vw-sway{animation:none}'
+  /* Phone heat: a tile without its own drift holds a pose from inside its drift, so the picture is framed the same way. */
+  + '.vw-k.vw-hold{animation:none;transform:scale(1.08) translate(var(--kx0,0),var(--ky0,0))}';
+
+/* Phone heat (ui/perf.js HEAT, all 0 on a desktop): how many cells the Wall cuts the page into, at most. Pure. */
+export function wallGrid(w, h, maxTiles = 0) {
+  let cell = Math.ceil(Math.sqrt((w * h) / 34));
+  const fit = () => [Math.ceil((w + cell) / cell), Math.ceil((h + cell) / cell)];
+  let [cols, rows] = fit();
+  if (maxTiles > 0) {
+    cell = Math.max(cell, Math.ceil(Math.sqrt((w * h) / maxTiles)));
+    for ([cols, rows] = fit(); cols * rows > maxTiles && cell < Math.max(w, h) * 2; [cols, rows] = fit()) cell += 4;
+  }
+  return { cell, cols, rows };
+}
+
+/** Pure: the `count` cell indexes nearest the middle of the page (the grid sits half a cell up and left). */
+export function middleCells(cols, rows, cell, w, h, count) {
+  if (!(count > 0)) return new Set();
+  const cx = w / 2 + cell / 2, cy = h / 2 + cell / 2;
+  const d = (i) => Math.hypot((i % cols + 0.5) * cell - cx, (Math.floor(i / cols) + 0.5) * cell - cy);
+  return new Set(Array.from({ length: cols * rows }, (_, i) => i).sort((a, b) => d(a) - d(b) || a - b).slice(0, count));
+}
+
+/* Hectic-run round (2026-11-30): a Wall tile's picture is decoded before the tile shows it. A CSS background decodes on the
+ * frame that first paints it, so a turnover used to pay the decode inside a frame; now the swap waits for decode(), at most
+ * DECODE_WAIT_MS (a slow load then swaps as before), and a picture that cannot decode swaps at once, as before. */
+const DECODE_WAIT_MS = 1500;
+function decodeFirst(doc, url) {
+  const win = doc?.defaultView, Img = win?.Image;
+  if (!url || typeof Img !== 'function') return Promise.resolve(null);
+  const img = new Img();
+  img.decoding = 'async';
+  img.src = url;
+  if (typeof img.decode !== 'function') return Promise.resolve(img);
+  return Promise.race([
+    img.decode().then(() => img, () => img),
+    new Promise((done) => win.setTimeout(() => done(img), DECODE_WAIT_MS)),
+  ]);
+}
 
 /** One background tile, for the Wall: too many to be real screens. Null draws a hatch in the theme's colour. */
-function wallSlot(ctx, parent) {
+function wallSlot(ctx, parent, hold = false) {
   const box = ctx.el('div', 'position:relative;width:100%;height:100%;overflow:hidden;', null, parent);
   const creditEl = ctx.el('div', 'position:absolute;right:2px;bottom:1px;font:10px Arial,Helvetica,sans-serif;color:#fff;text-shadow:0 1px 2px #000;z-index:2;', '', box);
-  let top = null, ask = 0, version = -1;
+  creditEl.classList.add('fz-credit');   // lane T (phone beta fix round, call 7): a fixed readable size on the phone cockpit
+  let top = null, ask = 0, version = -1, held = null;
   const fading = new Set();
   const layer = (pic) => {
     const e = ctx.el('div', 'position:absolute;inset:0;overflow:hidden;', null, box);
     const k = ctx.el('div', '', null, e);
-    k.className = 'vw-k';
+    k.className = hold ? 'vw-k vw-hold' : 'vw-k';
     k.style.backgroundImage = pic ? `url("${pic.url}")` : HATCH;
     const r = ctx.rng, pct = () => `${((r() - 0.5) * 9).toFixed(1)}%`;
     for (const v of ['--kx0', '--ky0', '--kx1', '--ky1']) k.style.setProperty(v, pct());
@@ -56,6 +97,9 @@ function wallSlot(ctx, parent) {
       }
       const pic = await ctx.pictures.next({ niche, still: true, allowScrolller: true });
       if (mine !== ask || revision !== ctx.pictures.rewardRevision || !box.isConnected) return;
+      const ready = await decodeFirst(box.ownerDocument, pic?.url);
+      if (mine !== ask || revision !== ctx.pictures.rewardRevision || !box.isConnected) return;
+      held = ready;   // the decoded copy stays referenced while its tile shows it
       const e = layer(pic);
       box.insertBefore(e, creditEl);
       creditEl.textContent = pic?.credit || '';
@@ -140,14 +184,17 @@ export default {
       const { w, h } = ctx.bounds();
       ctx.css(WALL_CSS);
       /* One cell larger than the page on every side, so the sway never shows an edge. */
-      const cell = Math.ceil(Math.sqrt((w * h) / 34)), cols = Math.ceil((w + cell) / cell), rows = Math.ceil((h + cell) / cell);
+      const { cell, cols, rows } = wallGrid(w, h, HEAT.wallTiles);
       const host = ctx.el('div', `position:absolute;inset:0;overflow:hidden;${onDark(ctx) ? 'opacity:.7;' : ''}`, null, 'back');
       const grid = ctx.el('div', `position:absolute;left:${-Math.round(cell / 2)}px;top:${-Math.round(cell / 2)}px;width:${cols * cell}px;height:${rows * cell}px;--sw:${Math.round(cell * 0.32)}px;`, null, host);
       grid.className = 'vw-sway';
       const cells = [], movers = [];
       /* A few tiles carry a clip or a gif when the source has one (else a picture). Few at once: each is a live decoder. */
-      const total = cols * rows, MOVERS = 3;
+      const total = cols * rows, MOVERS = HEAT.wallMovers > 0 ? Math.round(HEAT.wallMovers) : 3;
       const moverAt = new Set(Array.from({ length: MOVERS }, (_, i) => Math.floor(total * (i + 0.5) / MOVERS + cols / 2) % total));
+      /* Phone heat: only the wallKenBurns picture tiles nearest the middle keep their own drift. null: every tile drifts. */
+      const drift = HEAT.wallKenBurns > 0
+        ? new Set([...middleCells(cols, rows, cell, w, h, total)].filter((i) => !moverAt.has(i)).slice(0, HEAT.wallKenBurns)) : null;
       let n = 0;
       const niche = (base) => themeNiche(themeLists(ctx), base, ctx.rng);
       const add = () => {
@@ -159,7 +206,7 @@ export default {
           slot.next(niche(NICHES.base));
           movers.push(slot);
         } else {
-          const slot = wallSlot(ctx, c);
+          const slot = wallSlot(ctx, c, !!drift && !drift.has(n));
           slot.next(niche(NICHES.base));
           cells.push(slot);
         }
@@ -173,7 +220,8 @@ export default {
         if (at >= order.length) { order = cells.map((_, i) => i).sort(() => ctx.rng() - 0.5); at = 0; }
         cells[order[at++]]?.next(niche(ctx.rng() < 0.5 ? NICHES.base : NICHES.second));
       };
-      ctx.every(ctx.gentle ? 520 : Math.max(110, Math.round(5200 / Math.max(1, total - MOVERS))), turnOne);
+      const turnMs = Math.max(110, Math.round(5200 / Math.max(1, total - MOVERS)), HEAT.wallTurns > 0 ? Math.round(1000 / HEAT.wallTurns) : 0);
+      ctx.every(ctx.gentle ? 520 : turnMs, turnOne);
       ctx.every(ctx.gentle ? 16000 : 8500, () => { const m = movers[Math.floor(ctx.rng() * movers.length)]; if (m && !m.busy) m.next(niche(NICHES.base)); });
       ctx.on('pictures', () => { for (const c of cells) c.next(niche(NICHES.base)); for (const m of movers) m.next(niche(NICHES.base)); });
       /* A plate in the page's own colour, so the page's ink always reads on it, whatever the theme did to both. */

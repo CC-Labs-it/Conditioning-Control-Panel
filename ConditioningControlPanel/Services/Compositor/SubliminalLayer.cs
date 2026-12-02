@@ -75,7 +75,9 @@ public sealed class SubliminalLayer : BaseLayer
                 else
                 {
                     var match = SKTypeface.FromFamilyName(name, SKFontStyle.Bold);
-                    if (match != null && string.Equals(match.FamilyName, name, StringComparison.OrdinalIgnoreCase))
+                    // An icon font (Segoe MDL2 Assets...) maps no letters: every word drew as boxes.
+                    if (match != null && string.Equals(match.FamilyName, name, StringComparison.OrdinalIgnoreCase)
+                        && match.ContainsGlyph('A') && match.ContainsGlyph('a') && match.ContainsGlyph('e'))
                         face = match;
                 }
             }

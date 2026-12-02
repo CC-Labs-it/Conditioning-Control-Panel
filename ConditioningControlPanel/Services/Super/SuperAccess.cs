@@ -61,12 +61,20 @@ namespace ConditioningControlPanel.Services.Super
         /// </summary>
         public static bool IsSelected(SuperEffect effect)
         {
+            // Blocked by another setting (the Deck with Clickable off): reads off everywhere.
+            if (IsBlocked(effect)) return false;
 #if DEBUG
             // Unlocks the gate only: the player's own switch still decides.
             if (Environment.GetEnvironmentVariable("CCP_SUPER_ALL") == "1") return IsSwitchedOn(effect);
 #endif
             return SuperPreviewRule.IsOn(TierGate.HasPremium, IsSwitchedOn(effect), effect, SuperPreview.Trying);
         }
+
+        /// <summary>Is the V2 stopped by another setting right now (<see cref="SuperBase.BlockerFor"/>).</summary>
+        public static bool IsBlocked(SuperEffect effect) => SuperBase.IsBlocked(effect, App.Settings?.Current);
+
+        /// <summary>What a V2 switch shows: switched on and not blocked. A press flips this.</summary>
+        public static bool IsShownOn(SuperEffect effect) => IsSwitchedOn(effect) && !IsBlocked(effect);
 
         /// <summary>Is the effect's base feature main toggle on right now.</summary>
         public static bool IsBaseOn(SuperEffect effect) => SuperBase.IsBaseOn(effect, App.Settings?.Current);
@@ -187,6 +195,14 @@ namespace ConditioningControlPanel.Services.Super
         {
             var s = App.Settings?.Current;
             if (s == null) return;
+            // Switching a blocked V2 on clears its blocker (the Deck turns Clickable back on), so the
+            // switch never reads on while the effect cannot run. Before the same-mode return: a
+            // blocked switch can already hold the running mode.
+            if (SuperModeRule.RunsSuper(mode) && SuperBase.IsBlocked(effect, s))
+            {
+                SuperBase.Unblock(effect, s);
+                App.Settings?.Save();
+            }
             var next = SuperModeRule.With(s.SuperModes, effect, mode);
             if (s.SuperModes.TryGetValue(effect.ToString(), out var old) && old == next[effect.ToString()]) return;
             // SetMode raises for its one effect itself; the settings hook stays quiet meanwhile.
