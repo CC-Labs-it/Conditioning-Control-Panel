@@ -189,7 +189,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static FontFamily Family()
         {
             var f = CoreSettings.Current.BouncingTextFont;
-            return new FontFamily(string.IsNullOrWhiteSpace(f) ? $"Segoe UI, {AppFonts.UiSans}" : $"{f}, Segoe UI, {AppFonts.UiSans}");
+            return new FontFamily(string.IsNullOrWhiteSpace(f) || !FontLetters.HasLetters(f) ? $"Segoe UI, {AppFonts.UiSans}" : $"{f}, Segoe UI, {AppFonts.UiSans}");
         }
 
         private static (double, double) Measure(string text, int size)
