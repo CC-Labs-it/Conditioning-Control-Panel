@@ -72,6 +72,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static DispatcherTimer? _runTimer, _spawnTimer;
         private static int _spawnSerial, _ordinarySpawns, _waveDetonatedAt, _chromeTicks;
         private static int _regenPopCount;
+        private static int _memSampleTick;
+        private static long _peakNativeMb;
         internal static Action<Window> RaiseChromeWindow = w => X11Overlay.RaiseManaged(w);
         internal static Action<Window> RaiseOverlayWindow = w => X11Overlay.Raise(w);
         internal static Action RaiseBubbles = () => BubbleOverlay.RaiseAll(RaiseOverlayWindow);
@@ -294,6 +296,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosRunLessons.OnRunStarted();   // WPF :399
             BarkHead.Engine?.Raise("ChaosRunStarted", c => c.Set("difficulty", _state.Config.Difficulty.ToString()));
             _spawning = true;
+            _peakNativeMb = 0; _memSampleTick = 0;
+            LogMemSample("run-start");
             _chromeTicks = 0;
             _fx = ChaosFxWindow.Open();   // WPF BeginRun :500, one impact-vignette window per run
             _runTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(ChaosRunEngine.TICK_SEC) };
@@ -1142,6 +1146,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             KeepChromeTopmost(raiseWave);
         }
 
+        private static void LogMemSample(string phase)
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                long ws = process.WorkingSet64 / (1024 * 1024);
+                long priv = process.PrivateMemorySize64 / (1024 * 1024);
+                long managed = GC.GetTotalMemory(false) / (1024 * 1024);
+                long native = Math.Max(0, ws - managed);
+                _peakNativeMb = Math.Max(_peakNativeMb, native);
+                int bubbles = BubbleOverlay.ChaosCount;
+                double elapsed = _state?.ElapsedSec ?? 0;
+                var settings = CoreSettings.Current;
+                if (settings.ChaosMemTelemetry)
+                    Log.Debug("[CHAOSMEM] {Phase} t={Elapsed:F0}s ws={Ws}MB priv={Priv}MB managed={Managed}MB native~={Native}MB peakNative={Peak}MB bubbles={Bubbles} skiaFx={Skia}",
+                        phase, elapsed, ws, priv, managed, native, _peakNativeMb, bubbles, settings.ChaosSkiaFxEnabled);
+                int monitors = _overlay?.Screens.All.Count ?? 1;
+                ChaosCrashSentinel.Mark(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "v{0} mode={1} skiaFx={2} pinTop={3} difficulty={4} monitors={5} elapsed={6:F0}s peakNative={7}MB bubbles={8}",
+                    CoreReleaseContent.AppVersion, ActiveMode, settings.ChaosSkiaFxEnabled, settings.ChaosPinOnTop,
+                    _state?.Config.Difficulty, monitors, elapsed, _peakNativeMb, bubbles));
+            }
+            catch { }
+        }
+
         /// <summary>One RunTick, the clock half of WPF ChaosModeService.cs:929-1099.</summary>
         internal static void Tick()
         {
@@ -1154,6 +1183,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (CoreEngine.Video?.IsPlaying == true) RaiseGameLayerAboveVideo();
                 else KeepChromeTopmost();
             }
+            if (++_memSampleTick >= 60) { _memSampleTick = 0; LogMemSample("tick"); }
             double elapsed = ChaosRunEngine.Advance(_state);
             if (_videoGuard?.Tick(_state.RunDurationSec - elapsed <= 3) == true)
                 _state.PushEvent(Loc.Get("chaos_tape_snaps"));
@@ -1597,6 +1627,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static void EndRun()
         {
             if (!_spawning || _state == null) return;
+            LogMemSample("run-end");
+            ChaosCrashSentinel.Clear();
             bool ranFullCourse = _state.ElapsedSec >= _state.RunDurationSec;
             if (ranFullCourse) AwardLoopTip();   // a quit forfeits it
             // WPF :3211: final-loop + end-of-descent lessons (a quit didn't run the full course).
@@ -1833,6 +1865,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF CleanupAfterRun :3322 (also reached by ForceShutdown / panic).</summary>
         private static void CleanupAfterRun()
         {
+            ChaosCrashSentinel.Clear();
             ChaosHubWindow.SetCompanionActive(false);
             ChaosBackdropWindow.CloseActive();   // WPF CleanupAfterRun :3321; EndRun keeps the plate under the recap
             ChaosUnlockCardOverlay.CloseActive();
