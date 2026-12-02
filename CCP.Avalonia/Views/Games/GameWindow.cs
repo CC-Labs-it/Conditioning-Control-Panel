@@ -139,10 +139,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 live.HandoffRaceRoom(room);
                 // #4286: a feed the WM hid (ghost restored on hide) comes back with its door.
                 if (live.Spec.Id == FypId && !live.IsVisible) live.Show();
-                // WPF ChaosWebViewHost.cs:837-868,890-898: restore from minimized, activate, and focus the web surface.
+                // WPF JustDropHostService.cs:114 and every HostService Launch: a live host is refocused through FocusWeb.
                 if (live.RaceShell != null) live.RaceShell.Focus();
                 else if (live.Spec.Id == JustDropId) live.FocusJustDropPage();
-                else RestoreAndFocus(live, live.Web);   // the shell's window is never shown
+                else ActivateAndFocusWeb(live, live.Web);   // the shell's window is never shown
                 if (live.IsRace) live.QueueRaceFocus();
                 // WPF PieceByPieceHostService.cs:165: reopening a live board returns its keyboard too.
                 if (live.Spec.Id == PbpId)
@@ -189,13 +189,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
-        // WPF ChaosWebViewHost.cs:837-868,890-898: restore a minimized host window, activate it,
-        // and return keyboard focus to the web surface.
-        internal static void RestoreAndFocus(Window window, WebHost web)
+        // WPF ChaosWebViewHost.FocusWeb (:890-898): activate, then return keyboard focus to the web surface.
+        // No restore from minimized: WPF only restores in BringToFront (first show), not on refocus.
+        internal static void ActivateAndFocusWeb(Window window, WebHost web)
         {
-            if (!window.IsVisible) return;
-            if (window.WindowState == WindowState.Minimized)
-                window.WindowState = WindowState.Normal;
             window.Activate();
             try { web.FocusPage(); }
             catch (Exception ex) { Log.Debug("WebHost: focus on refocus failed: {E}", ex.Message); }

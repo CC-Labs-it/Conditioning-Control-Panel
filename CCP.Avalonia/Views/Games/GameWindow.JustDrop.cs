@@ -207,10 +207,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal Action? JustDropActivatePanelForTests;
         internal static Action<GameWindow>? JustDropFocusPageForTests;
 
-        // WPF ChaosWebViewHost.cs:837-868,890-898: restore from minimized, activate, then hand focus to the page.
+        // WPF ChaosWebViewHost.FocusWeb (:890-898): Activate, then hand the keyboard to the page.
         private void FocusJustDropPage()
         {
-            RestoreAndFocus(this, Web);
+            ActivateAndFocusWeb(this, Web);
             JustDropFocusPageForTests?.Invoke(this);
         }
 

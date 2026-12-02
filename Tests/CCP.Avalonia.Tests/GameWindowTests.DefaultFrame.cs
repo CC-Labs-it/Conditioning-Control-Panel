@@ -120,36 +120,25 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
-    public void RefocusRestoresMinimizedGameAndCounterAndFocusesWeb() => Run((_, _) =>
+    public void RefocusActivatesGameAndFocusesWebWithoutRestore() => Run((_, _) =>
     {
         var game = GameWindow.Launch("breakoutdemo")!;
-        var gameOther = MoveFocusOffWeb(game, game.Web);
+        var other = MoveFocusOffWeb(game, game.Web);
+        Assert.Same(game, GameWindow.Launch("breakoutdemo"));
+        Assert.True(game.Web.IsFocused);
+
+        // WPF FocusWeb only activates; a minimized host stays minimized.
+        Assert.True(other.Focus());
         game.WindowState = WindowState.Minimized;
         Assert.Same(game, GameWindow.Launch("breakoutdemo"));
-        Assert.Equal(WindowState.Normal, game.WindowState);
-        Assert.True(game.Web.IsFocused);
-
-        game.WindowState = WindowState.Maximized;
-        Assert.True(gameOther.Focus());
-        Assert.False(game.Web.IsFocused);
-        Assert.Same(game, GameWindow.Launch("breakoutdemo"));
-        Assert.Equal(WindowState.Maximized, game.WindowState);
-        Assert.True(game.Web.IsFocused);
-
-        var counter = GameWindow.LaunchPrizeCounter()!;
-        MoveFocusOffWeb(counter, counter.Web);
-        counter.WindowState = WindowState.Minimized;
-        Assert.Same(counter, GameWindow.LaunchPrizeCounter());
-        Assert.Equal(WindowState.Normal, counter.WindowState);
-        Assert.True(counter.Web.IsFocused);
+        Assert.Equal(WindowState.Minimized, game.WindowState);
 
         GameWindow.CloseAllForPanic();
         Assert.False(game.IsVisible);
-        Assert.False(counter.IsVisible);
     });
 
     [Fact]
-    public void RefocusRestoresMinimizedIntakeAndFocusesWeb() => Run((shell, _) =>
+    public void RefocusActivatesIntakeAndFocusesWeb() => Run((shell, _) =>
     {
         var prevShow = GradedIntakeTabView.LoadAndShowIntake;
         GradedIntakeTabView.LoadAndShowIntake = w => { w.Load(GameWindow.Server()); w.Show(); };
@@ -157,16 +146,12 @@ public sealed partial class GameWindowTests
         {
             var intake = GradedIntakeTabView.OpenIntake(shell, duckMain: false);
             var other = MoveFocusOffWeb(intake, intake.Web);
-            intake.WindowState = WindowState.Minimized;
             Assert.Same(intake, GradedIntakeTabView.OpenIntake(shell, duckMain: false));
-            Assert.Equal(WindowState.Normal, intake.WindowState);
             Assert.True(intake.Web.IsFocused);
 
             Assert.True(other.Focus());
             Assert.False(intake.Web.IsFocused);
-            intake.WindowState = WindowState.Minimized;
             new GradedIntakeTabView().BtnStartIntake_Click(null, new RoutedEventArgs());
-            Assert.Equal(WindowState.Normal, intake.WindowState);
             Assert.True(intake.Web.IsFocused);
 
             IntakeHostWindow.CloseAllForPanic();

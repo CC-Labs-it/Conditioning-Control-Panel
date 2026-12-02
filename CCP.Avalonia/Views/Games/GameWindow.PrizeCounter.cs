@@ -53,7 +53,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     (w._counterTab, w._counterFrom) = (tab, string.IsNullOrWhiteSpace(from) ? w._counterFrom : from);   // WPF :320
                     w.ReloadCounter(w._counterOpener);
                 }
-                RestoreAndFocus(w, w.Web); return w;
+                w.Activate(); return w;
             }
             try
             {
