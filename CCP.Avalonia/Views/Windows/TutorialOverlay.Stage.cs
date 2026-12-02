@@ -331,8 +331,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (CoreTutorial.CurrentStep is { } step) UpdateStep(step);
         }
 
-        /// <summary>True when the step's window is not the one the card is on and it could be moved
-        /// there (UpdateStep ran again from RetargetToWindow, so the caller returns).</summary>
+        private bool IsWaitingForWindow(CoreTutorial.Step step) =>
+            _live && step.TargetWindowTypeName != null && _targetWindow != null &&
+            _targetWindow.GetType().Name != step.TargetWindowTypeName;
+
+        /// <summary>Retarget to an already open window and update the step there.</summary>
         private bool RetargetIfNeeded(CoreTutorial.Step step)
         {
             if (!_live || step.TargetWindowTypeName == null || _targetWindow == null) return false;
@@ -345,16 +348,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void OnWindowLoadedEvent(string typeName)
         {
-            if (CoreTutorial.CurrentStep is { } step && step.TargetWindowTypeName == typeName
-                && FindWindowByTypeName(typeName) is { } w)
-                RetargetToWindow(w);
-            else
+            if (CoreTutorial.CurrentStep is { } step && step.TargetWindowTypeName == typeName)
             {
-                var service = TutorialHead.Service;
-                var next = service.CurrentStepIndex + 1;
-                if (next < service.CurrentSteps.Count && service.CurrentSteps[next].TargetWindowTypeName == typeName)
-                    Advance(); // WPF fallback when WindowLoaded precedes the opening button's Click.
+                if (FindWindowByTypeName(typeName) is { } w) RetargetToWindow(w);
+                return;
             }
+            var service = TutorialHead.Service;
+            var next = service.CurrentStepIndex + 1;
+            if (next < service.CurrentSteps.Count && !string.IsNullOrEmpty(service.CurrentSteps[next].TargetWindowTypeName)
+                && service.CurrentSteps[next].TargetWindowTypeName == typeName)
+                Advance(); // WPF fallback when WindowLoaded precedes the opening button's Click.
         }
 
         // ---- the head step behind the card ---------------------------------------------------
