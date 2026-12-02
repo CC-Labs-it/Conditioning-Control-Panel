@@ -6,6 +6,27 @@
     <Setter Property="fx:InputPopupFx.OpenRequested" Value="{Binding IsSubMenuOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"/>
     <Setter Property="IsOpen" Value="{Binding (fx:InputPopupFx.IsPresented), RelativeSource={RelativeSource Self}}"/>
   </Style>
+  <!-- Inputs.xaml:543-612: menu-bar entries (TopLevelItem / TopLevelHeader) and the dropdown
+       shell below them; the shell template is InputTopLevelMenuItemTheme in Styles.xaml. -->
+  <Style Selector="Menu > MenuItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="10,4"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Menu > MenuItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+  </Style>
+  <Style Selector="Menu > MenuItem:open /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+  </Style>
+  <Style Selector="Menu > MenuItem /template/ ContentPresenter#PART_HeaderPresenter">
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+  </Style>
+  <Style Selector="Menu > MenuItem:disabled">
+    <Setter Property="Opacity" Value="0.45"/>
+  </Style>
   <!-- Inputs.xaml:476: context-menu rows. Keep Fluent's popup and part names so local
        view styles and submenu behavior continue to work. -->
   <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, MenuItem MenuItem">
