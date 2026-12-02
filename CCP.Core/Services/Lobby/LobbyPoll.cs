@@ -21,11 +21,15 @@ public sealed class LobbyPoll : IDisposable
     private int _watchers;
     private int _badgeWatchers;
     private long _lastRoundMs;
+    private RaceOpenReply? _raceLocked;
+    private long _raceLockedUntilMs;
     private bool _disposed;
     internal Func<long> NowMs { get; set; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public LobbySnapshot Snapshot { get; private set; } = LobbySnapshot.Empty;
+    public TimeSpan CurrentInterval => _timer.Interval;
     public bool LastRoundOk { get; private set; } = true;
-    public bool BadgeOnly => _watchers == 0 && _badgeWatchers > 0;
+    public bool IsWatched { get { lock (_gate) return _watchers + _badgeWatchers > 0; } }
+    public bool BadgeOnly { get { lock (_gate) return _watchers == 0 && _badgeWatchers > 0; } }
     public event Action<LobbySnapshot>? Changed;
     public LobbyPoll(IUiTimer timer, Func<bool> signedIn, Func<IReadOnlyList<Friend>> friends,
         Func<Task<PbpLobbyReply>> chess, Func<Task<OpenTablesReply>> goon,
@@ -39,8 +43,15 @@ public sealed class LobbyPoll : IDisposable
     }
     public IDisposable Watch()
     {
-        if (_disposed) return new Lease(null, false);
-        if (++_watchers == 1) { _timer.Interval = LobbyPollPlan.Base; _timer.Start(); }
+        bool firstFull;
+        lock (_gate)
+        {
+            if (_disposed) return new Lease(null, false);
+            firstFull = ++_watchers == 1;
+            // WPF LobbyService.Watch (LobbyService.cs:104): opening the lobby asks the race list again.
+            if (firstFull) { _raceLocked = null; _raceLockedUntilMs = 0; }
+        }
+        if (firstFull) { _timer.Interval = LobbyPollPlan.Base; _timer.Start(); }
         _ = RefreshAsync();
         return new Lease(this, false);
     }
@@ -48,16 +59,21 @@ public sealed class LobbyPoll : IDisposable
     /// is on screen; a full Watch lease beside it wins.</summary>
     public IDisposable WatchBadge()
     {
-        if (_disposed) return new Lease(null, true);
-        bool start = ++_badgeWatchers == 1 && _watchers == 0;
-        bool round = _watchers == 0 && LobbyPollPlan.BadgeWantsRoundNow(NowMs(), _lastRoundMs);
+        bool start, round;
+        lock (_gate)
+        {
+            if (_disposed) return new Lease(null, true);
+            start = ++_badgeWatchers == 1 && _watchers == 0;
+            round = _watchers == 0 && LobbyPollPlan.BadgeWantsRoundNow(NowMs(), _lastRoundMs);
+        }
         if (start) { _timer.Interval = LobbyPollPlan.Badge; _timer.Start(); }
         if (round) _ = RefreshAsync();
         return new Lease(this, true);
     }
     private void OnTick(object? sender, EventArgs e)
     {
-        if (!_disposed && (_watchers > 0 || _badgeWatchers > 0)) _ = RefreshAsync();
+        if (!IsWatched) { _timer.Stop(); return; }
+        _ = RefreshAsync();
     }
     public Task RefreshAsync()
     {
@@ -76,6 +92,27 @@ public sealed class LobbyPoll : IDisposable
     {
         try { return await fetch().ConfigureAwait(false); } catch { return empty; }
     }
+    /// <summary>WPF LobbyService.SafeRace (LobbyService.cs:235-252): cache a tier refusal for
+    /// TierLockHold instead of re-asking every round.</summary>
+    private async Task<RaceOpenReply> SafeRace()
+    {
+        if (_race == null) return RaceOpenReply.Empty;
+        long now = NowMs();
+        RaceOpenReply? held;
+        lock (_gate) held = now < _raceLockedUntilMs ? _raceLocked : null;
+        if (held != null) return held;
+        try
+        {
+            var reply = await _race().ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (reply.TierLocked) { _raceLocked = reply; _raceLockedUntilMs = now + (long)LobbyPollPlan.TierLockHold.TotalMilliseconds; }
+                else { _raceLocked = null; _raceLockedUntilMs = 0; }
+            }
+            return reply;
+        }
+        catch { return RaceOpenReply.Empty; }
+    }
     private async Task RunAsync(TaskCompletionSource completion)
     {
         var snapshot = Snapshot;
@@ -89,7 +126,7 @@ public sealed class LobbyPoll : IDisposable
                 var goon = Safe(_goon, OpenTablesReply.Empty);
                 var remote = Safe(_remote, ((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), false));
                 // WPF LobbyService fans out to /v2/race/open too (Glassroad rooms).
-                var race = _race == null ? Task.FromResult(RaceOpenReply.Empty) : Safe(_race, RaceOpenReply.Empty);
+                var race = SafeRace();
                 await Task.WhenAll(chess, goon, remote, race).ConfigureAwait(false);
                 // Goon has no error distinction in WPF; a race tier refusal counts as an answer.
                 ok = chess.Result.Ok || remote.Result.Item2 || race.Result.Ok;
@@ -107,9 +144,8 @@ public sealed class LobbyPoll : IDisposable
         {
             try
             {
-                if (_disposed) return;
+                lock (_gate) { if (_disposed) return; _lastRoundMs = NowMs(); }
                 Snapshot = result; LastRoundOk = success;
-                _lastRoundMs = NowMs();
                 _timer.Interval = LobbyPollPlan.Next(_timer.Interval, success, BadgeOnly);
                 try { Changed?.Invoke(result); } catch { /* WPF isolates subscriber failures. */ }
             }
@@ -122,15 +158,21 @@ public sealed class LobbyPoll : IDisposable
     }
     public void Dispose()
     {
-        _disposed = true; _watchers = 0; _badgeWatchers = 0;
+        lock (_gate) { _disposed = true; _watchers = 0; _badgeWatchers = 0; }
         _timer.Stop(); _timer.Tick -= OnTick;
     }
     private void Unwatch(bool badge)
     {
-        if (badge) { if (_badgeWatchers > 0) _badgeWatchers--; }
-        else if (_watchers > 0) _watchers--;
-        if (_watchers == 0 && _badgeWatchers == 0) _timer.Stop();
-        else if (!badge && _watchers == 0 && _badgeWatchers > 0) _timer.Interval = LobbyPollPlan.Badge;
+        bool stop, slow;
+        lock (_gate)
+        {
+            if (badge) { if (_badgeWatchers > 0) _badgeWatchers--; }
+            else if (_watchers > 0) _watchers--;
+            stop = _watchers == 0 && _badgeWatchers == 0;
+            slow = !badge && _watchers == 0 && _badgeWatchers > 0;
+        }
+        if (stop) _timer.Stop();
+        else if (slow) _timer.Interval = LobbyPollPlan.Badge;
     }
     private sealed class Lease(LobbyPoll? owner, bool badge) : IDisposable
     {
