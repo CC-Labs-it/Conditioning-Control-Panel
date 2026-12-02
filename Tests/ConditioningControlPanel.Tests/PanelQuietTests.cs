@@ -13,13 +13,24 @@ namespace ConditioningControlPanel.Tests;
 /// </summary>
 public class PanelQuietTests
 {
+    // Owner call 2026-12-02 (ccp-bugs #1808): the panel stands down whenever the show runs, engine,
+    // session or Lockdown, whatever "Auto performance" says, and resumes when it stops.
     [Theory]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, true)]
-    [InlineData(true, false, false)]   // Auto performance off is the user's opt-out
     [InlineData(false, false, false)]
-    public void Quiet_only_while_the_show_runs_with_auto_performance(bool show, bool auto, bool expected)
-        => Assert.Equal(expected, MotionFx.QuietRule(show, auto));
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]    // a Lockdown counts as the show
+    [InlineData(true, true, true)]
+    public void Quiet_whenever_the_show_or_a_lockdown_runs(bool show, bool lockdown, bool expected)
+        => Assert.Equal(expected, MotionFx.QuietRule(show, lockdown));
+
+    [Fact]
+    public void Panel_quiet_and_show_on_screen_are_one_rule_and_ignore_auto_performance()
+    {
+        var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "MotionFx.cs"));
+        Assert.Contains("public static bool PanelQuiet => ShowOnScreen;", src);
+        Assert.Contains("public static bool ShowOnScreen => QuietRule(_showRunning, _lockdownRunning);", src);
+        Assert.DoesNotContain("AutoPerformanceMode", src);
+    }
 
     private static string AppDir()
     {
@@ -74,7 +85,7 @@ public class PanelQuietTests
     [InlineData(Services.Season.WinterWindowKind.Card, false, false, true)]
     [InlineData(Services.Season.WinterWindowKind.Launcher, false, true, false)]   // the launcher keeps its own rule
     [InlineData(Services.Season.WinterWindowKind.Panel, true, false, false)]
-    // "Auto performance" off keeps the panel gate open while the show runs: the dressing still stands down
+    // The panel gate open while the show is on screen (no longer reachable since the 2026-12-02 rule): still down
     [InlineData(Services.Season.WinterWindowKind.Panel, true, true, true)]
     [InlineData(Services.Season.WinterWindowKind.Card, true, true, true)]
     public void The_winter_dressing_stands_down_with_the_panel(Services.Season.WinterWindowKind kind, bool allowLoops, bool showOnScreen, bool expected)
@@ -84,7 +95,7 @@ public class PanelQuietTests
     public void The_show_on_screen_gate_counts_lockdown_and_ignores_auto_performance()
     {
         var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "MotionFx.cs"));
-        Assert.Contains("public static bool ShowOnScreen => _showRunning || _lockdownRunning;", src);
+        Assert.Contains("public static bool ShowOnScreen => QuietRule(_showRunning, _lockdownRunning);", src);
         var lockdown = File.ReadAllText(Path.Combine(AppDir(), "Services", "Haptics", "LockdownService.cs"));
         Assert.Contains("MotionFx.SetLockdownRunning(true)", lockdown);
         Assert.Contains("MotionFx.SetLockdownRunning(false)", lockdown);
