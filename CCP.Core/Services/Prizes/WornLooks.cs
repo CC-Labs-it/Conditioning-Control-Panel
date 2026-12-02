@@ -10,9 +10,8 @@ namespace ConditioningControlPanel.Services.Prizes;
 /// second colour, word style). Answers counter row ids (<c>fx.bubble.champagne</c>); the effect asks at
 /// the moment it starts something new and may listen to <see cref="Changed"/> to restyle what is on screen.
 ///
-/// <para>Today only the DEBUG shop preview feeds it (<see cref="Source"/>); without it every slot reads
-/// its free default, which is exactly today's look. The synced account equip is a later lane and plugs
-/// in here, so no effect needs to change again.</para>
+/// <para>The account store or DEBUG shop preview supplies <see cref="Source"/>. Slots without a source
+/// value read their free defaults.</para>
 /// </summary>
 public static class WornLooks
 {

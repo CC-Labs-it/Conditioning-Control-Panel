@@ -1147,6 +1147,13 @@ namespace ConditioningControlPanel.Avalonia
                 CorePaths.EnsureCustomAssetsDirectories(Settings.Current.CustomAssetsPath);
                 // WPF ConditioningControlPanel/App.xaml.cs:3494-3503: never auto-start.
                 MantraChant.StopAndDisarm();
+                Services.Prizes.WornLooks.Wire();
+                new Services.Prizes.AccountLooks.AccountLookStore(() =>
+                {
+                    var current = Settings?.Current;
+                    return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
+                        || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
+                }).Wire();
                 // Core RacingAccess asks this head's prize store (WPF seeds PrizeGrants.IsGranted in App()).
                 global::ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 CorePaths.EffectiveAssetsProvider = ResolveEffectiveAssetsPath;
