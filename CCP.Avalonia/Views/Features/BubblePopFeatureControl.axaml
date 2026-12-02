@@ -95,7 +95,7 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Speed" FontSize="13" FontWeight="SemiBold"
+                                <TextBlock Grid.Column="0" Text="{loc:Str setting_speed}" FontSize="13" FontWeight="SemiBold"
                                            Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
                                 <Slider Grid.Column="1" x:Name="SliderSpeed" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="500" Value="0"
                                         VerticalAlignment="Center" Margin="14,0"/>
@@ -152,16 +152,16 @@
 
                             <!-- Trigger Bubbles: a share of bubbles fire a Chaos effect when popped. The egg
                                  hint stays VISIBLE (code-behind rewrites it with the active persona's name). -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="Some bubbles fire an effect when popped (flash, video, overlays…)">
+                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_trigger_bubbles}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="Trigger Bubbles" FontSize="13" FontWeight="SemiBold"
+                                    <TextBlock Text="{loc:Str setting_trigger_bubbles}" FontSize="13" FontWeight="SemiBold"
                                                Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="TxtTriggerEggHint"
-                                               Text="careful — Bambi loves these…"
+                                               Text=""
                                                Foreground="{DynamicResource PinkBrush}" FontSize="10.5" FontStyle="Italic"
                                                VerticalAlignment="Center" Margin="8,1,0,0"/>
                                 </StackPanel>
@@ -266,13 +266,13 @@
                                 <TextBlock Text="Effect types" FontSize="13" FontWeight="SemiBold"
                                            Foreground="{StaticResource TextLightBrush}" Margin="0,2,0,8"/>
                                 <WrapPanel Background="Transparent" ToolTip.Tip="Each ticked effect has an equal chance">
-                                    <CheckBox x:Name="ChkTypeFlash"      Tag="flash"      Content="Flash"       Foreground="White" Margin="0,0,16,8"/>
-                                    <CheckBox x:Name="ChkTypeSubliminal" Tag="subliminal" Content="Subliminal"  Foreground="White" Margin="0,0,16,8"/>
-                                    <CheckBox x:Name="ChkTypePink"       Tag="pink"       Content="Pink Filter" Foreground="White" Margin="0,0,16,8"/>
-                                    <CheckBox x:Name="ChkTypeSpiral"     Tag="spiral"     Content="Spiral"      Foreground="White" Margin="0,0,16,8"/>
-                                    <CheckBox x:Name="ChkTypeGlitch"     Tag="glitch"     Content="Glitch"      Foreground="White" Margin="0,0,16,8"/>
+                                    <CheckBox x:Name="ChkTypeFlash"      Tag="flash"      Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_flash}"/></CheckBox>
+                                    <CheckBox x:Name="ChkTypeSubliminal" Tag="subliminal" Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_allow_subliminal}"/></CheckBox>
+                                    <CheckBox x:Name="ChkTypePink"       Tag="pink"       Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_pink_filter_2}"/></CheckBox>
+                                    <CheckBox x:Name="ChkTypeSpiral"     Tag="spiral"     Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_spiral}"/></CheckBox>
+                                    <CheckBox x:Name="ChkTypeGlitch"     Tag="glitch"     Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str option_flash_exit_glitch}"/></CheckBox>
                                     <CheckBox x:Name="ChkTypeCascade"    Tag="htlink"     Content="Cascade"     Foreground="White" Margin="0,0,16,8"/>
-                                    <CheckBox x:Name="ChkTypeVideo"      Tag="video"      Content="Video"       Foreground="White" Margin="0,0,16,8"/>
+                                    <CheckBox x:Name="ChkTypeVideo"      Tag="video"      Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str setting_video}"/></CheckBox>
                                     <CheckBox x:Name="ChkBrainDrainBubble" Content="{loc:Str setting_bubble_braindrain}" ToolTip.Tip="{loc:Str tooltip_bubble_braindrain}" Foreground="White" Margin="0,0,16,8" IsVisible="False"/>
                                 </WrapPanel>
                             </StackPanel>
