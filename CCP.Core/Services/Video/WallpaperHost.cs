@@ -17,7 +17,7 @@ public sealed class WallpaperHost
     private readonly object _gate = new();
     private Task _tail = Task.CompletedTask;
     private string? _original, _current;
-    private bool _closed;
+    private volatile bool _closed;
     public bool IsActive { get; private set; }
     public Task WhenIdle { get { lock (_gate) return _tail; } }
     private static readonly string[] Extensions = [".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff"];
@@ -80,5 +80,9 @@ public sealed class WallpaperHost
         IsActive = false;
         return ok;
     }
-    public Task<bool> ShutdownAsync() => Queue(() => { _closed = true; return Restore(); });
+    public Task<bool> ShutdownAsync()
+    {
+        _closed = true; // Queued shuffles must see shutdown before they start.
+        return Queue(() => Restore());
+    }
 }
