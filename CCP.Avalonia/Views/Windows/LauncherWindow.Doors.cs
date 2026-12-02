@@ -67,7 +67,7 @@ public partial class LauncherWindow
     /// <summary>WPF LauncherEntry.Available: this head can open it (Just Drop also asks its door).</summary>
     internal static bool Available(LauncherCard card)
     {
-        if (!Destinations.ContainsKey(card.Id)) return false;
+        if (!CanStartGame(card.Id)) return false;
         if (!string.Equals(card.Id, Games.GameWindow.JustDropId, StringComparison.OrdinalIgnoreCase)) return true;
         try { return JustDropService.DoorAvailable; }
         catch (Exception ex) { Log.Debug(ex, "[Launcher] just drop door probe failed"); return false; }

@@ -64,6 +64,67 @@ public sealed class LauncherWindowTests
         });
     }
 
+    [Fact]
+    public void GoonTileAppearsOnlyWhenItsGameIsRegistered() => Run(shell =>
+    {
+        var games = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games;
+        var had = games.Remove("goon", out var old);
+        try
+        {
+            var card = LauncherCards.Find("goon")!;
+            Assert.False(LauncherWindow.Available(card));
+            games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
+            Assert.True(LauncherWindow.Available(card));
+        }
+        finally
+        {
+            games.Remove("goon");
+            if (had) games["goon"] = old!;
+        }
+    });
+
+    [Fact]
+    public void GoonTile_ShowsOpenTablesBadge_HiddenAtZero() => Run(shell =>
+    {
+        var games = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games;
+        var had = games.Remove("goon", out var old);
+        var (oldFetch, oldNow) = (GoonOpenTables.Fetch, GoonOpenTables.UtcNow);
+        var clock = DateTime.UtcNow.AddHours(1);
+        var reply = OpenTablesReply.Empty;
+        try
+        {
+            games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
+            CoreAccount.IsLoggedInProvider = () => true;
+            GoonOpenTables.UtcNow = () => clock;
+            GoonOpenTables.Fetch = _ => Task.FromResult(reply);
+            LauncherWindow.BackToLauncher(shell);
+            shell.StepLauncherFade(1);
+            Dispatcher.UIThread.RunJobs();
+            var w = Seat(LauncherWindow.Instance!);
+            Border Badge() => w.FindControl<UniformGrid>("GamesGrid")!.GetVisualDescendants().OfType<Border>()
+                .Single(b => Equals(b.Tag, "launcher-open-tables"));
+            void Refresh(int n)
+            {
+                reply = new(true, true, Enumerable.Range(0, n).Select(i => new OpenTable("T" + i, "n", 1, null, false, null, false, 0, false, 0)).ToArray(), null);
+                clock = clock.AddMinutes(1);
+                GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+            }
+            Refresh(2);
+            Assert.True(Badge().IsVisible);
+            Assert.Equal(Loc.GetF("launcher_goon_open", 2), ((TextBlock)Badge().Child!).Text);
+            Refresh(0);
+            Assert.False(Badge().IsVisible);
+        }
+        finally
+        {
+            (GoonOpenTables.Fetch, GoonOpenTables.UtcNow) = (oldFetch, oldNow);
+            GoonOpenTables.ResetForTests();
+            games.Remove("goon");
+            if (had) games["goon"] = old!;
+        }
+    });
+
     private sealed class LobbyTimer : IUiTimer
     {
         public TimeSpan Interval { get; set; }
