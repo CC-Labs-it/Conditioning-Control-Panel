@@ -188,23 +188,53 @@ public sealed class MandatoryVideoBrowserTests
     }
 
     [Fact]
-    public Task AttentionChecksKeepTheClipOnLibVlc() => AvaloniaTestDispatcher.RunAsync(async () =>
+    // Parity correction: WPF routes attention clips to the browser (ShouldUseBrowser has no attention gate,
+    // VideoService.Browser.cs:238 arms SetupAttention for the browser session) and draws the targets in the page.
+    public Task AttentionChecksPlayInThePageAndScoreFromIt() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var rig = new Rig();
         var o = MandatoryVideoOverlay.Instance;
-        var browserCreates = 0;
+        var scripts = new List<string>();
         var nativeCreates = 0;
-        var createBrowser = BrowserVideoSurface.Create;
-        BrowserVideoSurface.Create = () => { browserCreates++; return createBrowser(); };
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
         o.RoutedPlaybackForTests = () => { nativeCreates++; return new FakePlayback(); };
         try
         {
-            rig.Settings.Current.AttentionChecksEnabled = true;        // in-window targets: the web view would cover them
+            (rig.Settings.Current.AttentionChecksEnabled, rig.Settings.Current.VideoGazeClickEnabled) = (true, true);
             await rig.Open(strict: false);
             Assert.True(o.AttentionArmed);
-            Assert.Equal(1, nativeCreates);
-            Assert.Equal(0, browserCreates);
-            Assert.Null(o.Browser);
+            Assert.Equal(0, nativeCreates);
+            var page = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser).Views[0];
+
+            o.Spawn(0);                                                     // before the page script ran: queued
+            Assert.DoesNotContain(scripts, s => s.Contains("attentionShow"));
+            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            Dispatcher.UIThread.RunJobs();
+            var show = Assert.Single(scripts, s => s.StartsWith("window.ccpVideo?.attentionShow?.("));
+            Assert.Contains("\"reportMotion\":true", show);
+            var target = Assert.Single(o.GazeTargets);
+            Assert.Null(target.Root);                                       // nothing drawn under the web view
+
+            Send(page, new { type = "playing" });
+            Send(page, new { type = "attentionMove", id = target.Id, xPct = 0.25, yPct = 0.5, wPct = 0.1, hPct = 0.1 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(target.GazeBounds is { Width: > 0, Height: > 0 });  // Focus Gaze sees the page target
+
+            Assert.True(o.TryGracePause(false));                            // a click racing the pause takes no hit
+            Send(page, new { type = "attentionClick", id = target.Id });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, o.LiveTargets);
+            o.ResumeFromGrace("test card resume");
+
+            Send(page, new { type = "attentionClick", id = target.Id });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, o.LiveTargets);
+            Assert.Equal(1, o.Scheduler.AttentionHits);
+            Assert.Contains(scripts, s => s.StartsWith("window.ccpVideo?.attentionHide?.(") && s.Contains("\"fade\":true"));
+
+            PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);    // panic still ends an attention clip
+            Assert.Empty(o.Windows);
             Assert.False(BrowserVideoSurface.SessionActive);
         }
         finally { o.RoutedPlaybackForTests = null; }
