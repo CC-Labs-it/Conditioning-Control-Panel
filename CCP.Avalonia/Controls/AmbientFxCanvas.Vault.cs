@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Rendering.SceneGraph;
+using Avalonia.Skia;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.UI;
+using SkiaSharp;
 
 namespace ConditioningControlPanel.Avalonia.Controls
 {
@@ -18,11 +22,12 @@ namespace ConditioningControlPanel.Avalonia.Controls
             public bool Diamond;
         }
 
+        internal readonly record struct VaultSprite(float X, float Y, float Size, float Alpha, float Tilt, uint Rgb, bool Diamond, bool Glint);
+
         private VMote[] _vault = Array.Empty<VMote>();
         private int _vaultN;
         private float _vaultT;
         private VaultZone[] _vaultZones = Array.Empty<VaultZone>();
-        private readonly Dictionary<uint, (IBrush Halo, IBrush Core)> _vaultTints = new();
 
         /// <summary>Motes alive right now (tests).</summary>
         internal int VaultMoteCount => _vaultN;
@@ -127,46 +132,147 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private void DrawVault(DrawingContext ctx, float w, float h)
         {
+            if (_vaultN == 0) return;
+            var sprites = new List<VaultSprite>(_vaultN);
             for (int i = 0; i < _vaultN; i++)
             {
                 var m = _vault[i];
-                double env = Math.Sin(Math.PI * Math.Clamp(1 - m.Life / m.Max, 0, 1));
-                double twinkle = 0.55 + 0.45 * Math.Sin(m.Phase), a = env * twinkle;
-                if (a <= 0.01) continue;
-                if (!_vaultTints.TryGetValue(m.Rgb, out var tint))
+                float env = (float)Math.Sin(Math.PI * Math.Clamp(1.0 - m.Life / m.Max, 0.0, 1.0));
+                float twinkle = 0.55f + 0.45f * (float)Math.Sin(m.Phase);
+                float a = env * twinkle;
+                if (a <= 0.01f) continue;
+                sprites.Add(new VaultSprite(m.X * w, m.Y * h, m.SizePx, a, m.Spin * m.Phase * 0.15f, m.Rgb, m.Diamond, twinkle > 0.93f));
+            }
+            if (sprites.Count == 0) return;
+            ctx.Custom(new VaultDrawOp(new Rect(0, 0, w, h), sprites.ToArray()));
+        }
+
+        internal static void PaintVault(SKCanvas canvas, VaultSprite[] sprites, SKRect bounds)
+        {
+            if (sprites.Length == 0) return;
+            canvas.SaveLayer(bounds, null);
+            try
+            {
+                var tints = new Dictionary<uint, SKColorFilter>();
+                using var haloPaint = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Plus };
+                using var shapePaint = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Plus, Style = SKPaintStyle.Fill };
+                using var path = new SKPath();
+                try
                 {
-                    var c = Color.FromRgb((byte)(m.Rgb >> 16), (byte)(m.Rgb >> 8), (byte)m.Rgb);
-                    _vaultTints[m.Rgb] = tint = (MakeDot(c, 0), new SolidColorBrush(c).ToImmutable());
-                }
-                float x = m.X * w, y = m.Y * h, s = m.SizePx;
-                DrawSprite(ctx, tint.Halo, x, y, s * 4.2f, s * 4.2f, (float)(0.42 * a));
-                using (ctx.PushOpacity(0.95 * a))
-                {
-                    if (m.Diamond)
+                    foreach (var m in sprites)
                     {
-                        // Rotate a rectangle into the tall, slowly turning Prime rhombus.
-                        var transform = Matrix.CreateRotation(Math.PI / 4) * Matrix.CreateScale(0.62 * Math.Sqrt(2), Math.Sqrt(2))
-                            * Matrix.CreateRotation(m.Spin * m.Phase * 0.15) * Matrix.CreateTranslation(x, y);
-                        using (ctx.PushTransform(transform))
-                            ctx.DrawRectangle(tint.Core, null, new Rect(-s / 2, -s / 2, s, s));
+                        if (!tints.TryGetValue(m.Rgb, out var filter))
+                        {
+                            filter = SKColorFilter.CreateBlendMode(
+                                new SKColor((byte)(m.Rgb >> 16), (byte)(m.Rgb >> 8), (byte)m.Rgb), SKBlendMode.Modulate);
+                            tints[m.Rgb] = filter;
+                        }
+                        float x = m.X, y = m.Y, s = m.Size;
+
+                        haloPaint.ColorFilter = filter;
+                        haloPaint.Color = SKColors.White.WithAlpha(VaultAlpha(0.42f * m.Alpha));
+                        float hr = s * 2.1f;
+                        canvas.DrawImage(FogDot.Value, new SKRect(x - hr, y - hr, x + hr, y + hr), haloPaint);
+
+                        shapePaint.Color = new SKColor((byte)(m.Rgb >> 16), (byte)(m.Rgb >> 8), (byte)m.Rgb, VaultAlpha(0.95f * m.Alpha));
+                        if (m.Diamond)
+                        {
+                            float cos = (float)Math.Cos(m.Tilt), sin = (float)Math.Sin(m.Tilt);
+                            float hw = s * 0.62f, hh = s;
+                            path.Reset();
+                            path.MoveTo(x - sin * hh, y - cos * hh);
+                            path.LineTo(x + cos * hw, y - sin * hw);
+                            path.LineTo(x + sin * hh, y + cos * hh);
+                            path.LineTo(x - cos * hw, y + sin * hw);
+                            path.Close();
+                            canvas.DrawPath(path, shapePaint);
+                        }
+                        else
+                        {
+                            canvas.DrawCircle(x, y, s * 0.45f, shapePaint);
+                        }
+
+                        if (m.Glint)
+                        {
+                            float g = s * (m.Diamond ? 2.6f : 2.0f);
+                            shapePaint.Color = SKColors.White.WithAlpha(VaultAlpha(0.75f * m.Alpha));
+                            shapePaint.Style = SKPaintStyle.Stroke;
+                            shapePaint.StrokeWidth = Math.Max(1f, s * 0.22f);
+                            canvas.DrawLine(x - g, y, x + g, y, shapePaint);
+                            canvas.DrawLine(x, y - g, x, y + g, shapePaint);
+                            shapePaint.Style = SKPaintStyle.Fill;
+                        }
                     }
-                    else ctx.DrawEllipse(tint.Core, null, new Point(x, y), s * 0.45, s * 0.45);
                 }
-                if (twinkle > 0.93)
+                finally
                 {
-                    double g = s * (m.Diamond ? 2.6 : 2);
-                    double stroke = Math.Max(1, s * 0.22);
-                    // Scale the cached 1 px pen instead of allocating size-specific pens per frame.
-                    g /= stroke;
-                    using (ctx.PushTransform(Matrix.CreateScale(stroke, stroke) * Matrix.CreateTranslation(x, y)))
-                    using (ctx.PushOpacity(0.75 * a))
+                    foreach (var filter in tints.Values) filter.Dispose();
+                }
+            }
+            finally { canvas.Restore(); }
+        }
+
+        private static byte VaultAlpha(float a) => (byte)Math.Clamp(a * 255f, 0f, 255f);
+
+        private static readonly ImmutablePen VaultGlintPen = new(Brushes.White, 1);
+
+        private sealed class VaultDrawOp : ICustomDrawOperation
+        {
+            private readonly VaultSprite[] _sprites;
+            public VaultDrawOp(Rect bounds, VaultSprite[] sprites) => (Bounds, _sprites) = (bounds, sprites);
+            public Rect Bounds { get; }
+            public bool HitTest(Point p) => false;
+            public bool Equals(ICustomDrawOperation? other) => false;
+            public void Dispose() { }
+            public void Render(ImmediateDrawingContext context)
+            {
+                var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
+                if (feature != null)
+                {
+                    using var lease = feature.Lease();
+                    PaintVault(lease.SkCanvas, _sprites, new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height));
+                    return;
+                }
+                var tints = new Dictionary<uint, (IImmutableBrush Halo, IImmutableBrush Core)>();
+                foreach (var m in _sprites)
+                {
+                    if (!tints.TryGetValue(m.Rgb, out var tint))
                     {
-                        ctx.DrawLine(_vaultGlint, new Point(-g, 0), new Point(g, 0));
-                        ctx.DrawLine(_vaultGlint, new Point(0, -g), new Point(0, g));
+                        var c = Color.FromRgb((byte)(m.Rgb >> 16), (byte)(m.Rgb >> 8), (byte)m.Rgb);
+                        tints[m.Rgb] = tint = (
+                            new ImmutableRadialGradientBrush(
+                                new[] { new ImmutableGradientStop(0, c), new ImmutableGradientStop(1, Color.FromArgb(0, c.R, c.G, c.B)) },
+                                radiusX: new RelativeScalar(0.5, RelativeUnit.Relative), radiusY: new RelativeScalar(0.5, RelativeUnit.Relative)),
+                            new ImmutableSolidColorBrush(c));
+                    }
+                    float x = m.X, y = m.Y, s = m.Size;
+                    using (context.PushOpacity(Math.Clamp(0.42 * m.Alpha, 0, 1), Bounds))
+                        context.DrawEllipse(tint.Halo, null, new Point(x, y), s * 2.1, s * 2.1);
+                    using (context.PushOpacity(Math.Clamp(0.95 * m.Alpha, 0, 1), Bounds))
+                    {
+                        if (m.Diamond)
+                        {
+                            var transform = Matrix.CreateRotation(Math.PI / 4) * Matrix.CreateScale(0.62 * Math.Sqrt(2), Math.Sqrt(2))
+                                * Matrix.CreateRotation(m.Tilt) * Matrix.CreateTranslation(x, y);
+                            using (context.PushPreTransform(transform))
+                                context.DrawRectangle(tint.Core, null, new Rect(-s / 2, -s / 2, s, s));
+                        }
+                        else context.DrawEllipse(tint.Core, null, new Point(x, y), s * 0.45, s * 0.45);
+                    }
+                    if (m.Glint)
+                    {
+                        double g = s * (m.Diamond ? 2.6 : 2);
+                        double stroke = Math.Max(1, s * 0.22);
+                        g /= stroke;
+                        using (context.PushOpacity(Math.Clamp(0.75 * m.Alpha, 0, 1), Bounds))
+                        using (context.PushPreTransform(Matrix.CreateScale(stroke, stroke) * Matrix.CreateTranslation(x, y)))
+                        {
+                            context.DrawLine(VaultGlintPen, new Point(-g, 0), new Point(g, 0));
+                            context.DrawLine(VaultGlintPen, new Point(0, -g), new Point(0, g));
+                        }
                     }
                 }
             }
         }
-        private readonly Pen _vaultGlint = new(Brushes.White, 1);
     }
 }

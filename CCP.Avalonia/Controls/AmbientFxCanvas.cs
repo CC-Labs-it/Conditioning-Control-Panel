@@ -1180,7 +1180,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if ((layers & AmbientFxLayers.EdgeFog) != 0) DrawEdgeFog(context);
                 if (!_fogOnly && (layers & AmbientFxLayers.EdgeDrift) != 0) DrawEdge(context, w, h, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) DrawSheen(context, w, h, intensity);
-                DrawVault(context, w, h);
+                if ((layers & AmbientFxLayers.VaultMotes) != 0) DrawVault(context, w, h);
                 DrawBurst(context, w, h, min);
                 DrawTokens(context, w, h, min);
             }
