@@ -14,7 +14,7 @@ internal static class FriendsHead
 {
     // WPF Services/Session/SessionEngine.cs:396: all session exits restore the activity beneath it.
     internal static void WatchSessionStop(SessionRunner runner) =>
-        runner.Stopped += (_, _) => Service?.LeaveActivity(PresenceActivity.Session);
+        runner.Stopped += (_, _, _) => Service?.LeaveActivity(PresenceActivity.Session);
 
     internal const string EnvVar = "CCP_FRIENDS_API_URL";
 

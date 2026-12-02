@@ -12,7 +12,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
     internal static class ProgramEngineBridge
     {
         private static SessionRunner? _attached;
-        private static Action<Models.Session, bool>? _stopped;
+        private static Action<Models.Session, bool, bool>? _stopped;
 
         /// <summary>A session started or ended; the Programs tab repaints its session row (WPF
         /// OnSessionStarted/OnSessionStopped -> UpdateProgramSessionRow).</summary>
@@ -30,7 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
             // WPF raises SessionStopped then SessionCompleted; OnEngineSessionEnded posts its held
             // rollover, so the completion below always lands first either way.
-            _stopped = (session, completed) =>
+            _stopped = (session, completed, _) =>
             {
                 var ours = service.IsProgramSession(session);   // before the credit clears the expected id
                 if (completed) service.OnEngineSessionCompleted(session.Id);
@@ -40,9 +40,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             runner.Stopped += _stopped;
             _attached = runner;
 
-            // SessionRunner has no abandon tracker, so suppressAbandonTracking has nothing to suppress.
             service.AttachEngine(() => runner.IsRunning, () => runner.CurrentSession?.Id,
-                _ => runner.Stop(completed: false));
+                suppress => runner.Stop(completed: false, suppressAbandonTracking: suppress));
         }
     }
 }

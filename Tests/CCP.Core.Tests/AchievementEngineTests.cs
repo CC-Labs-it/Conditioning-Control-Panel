@@ -29,6 +29,25 @@ public sealed class AchievementEngineTests : IDisposable
     private static bool OnDisk(string path, string id) =>
         new AchievementStore(path).Load().IsUnlocked(id);
 
+    [Fact]
+    public void SessionTrackingCountsStartsAndAbandons()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.Progress.AltTabPressedThisSession = true;
+        var start = typeof(AchievementEngine).GetMethod("TrackSessionStart");
+        var abandoned = typeof(AchievementEngine).GetMethod("TrackSessionAbandoned");
+        Assert.NotNull(start);
+        Assert.NotNull(abandoned);
+        start.Invoke(engine, null);
+        Assert.Equal(1, engine.Progress.TotalSessionsStarted);
+        Assert.False(engine.Progress.AltTabPressedThisSession);
+        Assert.True(engine.IsDirty);
+        engine.IsDirty = false;
+        abandoned.Invoke(engine, null);
+        Assert.Equal(1, engine.Progress.TotalSessionsAbandoned);
+        Assert.True(engine.IsDirty);
+    }
+
     // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
     [Fact]
     public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()

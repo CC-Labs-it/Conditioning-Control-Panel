@@ -68,6 +68,29 @@ public sealed class SessionRunnerTests : IDisposable
         },
     };
 
+    [Fact]
+    public void StopReportsCompletionAndSuppressedAbandon()
+    {
+        var stop = typeof(SessionRunner).GetMethod("Stop", new[] { typeof(bool), typeof(bool) });
+        Assert.NotNull(stop);
+        var reported = new System.Collections.Generic.List<(bool, bool)>();
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        var engine = new AchievementEngine(new AchievementStore(path));
+        _runner.Stopped += (_, completed, suppressed) =>
+        {
+            reported.Add((completed, suppressed));
+            if (!completed && !suppressed) engine.TrackSessionAbandoned();
+        };
+        _runner.Start(OneMinute());
+        stop.Invoke(_runner, new object[] { false, false });
+        _runner.Start(OneMinute());
+        stop.Invoke(_runner, new object[] { true, false });
+        _runner.Start(OneMinute());
+        stop.Invoke(_runner, new object[] { false, true });
+        Assert.Equal(new[] { (false, false), (true, false), (false, true) }, reported);
+        Assert.Equal(1, engine.Progress.TotalSessionsAbandoned);
+    }
+
     // WPF SessionEngine.cs:1498-1525, :818-832, :925-935, :521/:570.
     [Theory]
     [InlineData(false, 0)]
@@ -245,7 +268,7 @@ public sealed class SessionRunnerTests : IDisposable
         };
         var settings = CoreSettings.Current;
         settings.PropertyChanged += handler;
-        _runner.Stopped += (_, _) => stopped = true;
+        _runner.Stopped += (_, _, _) => stopped = true;
         try
         {
             _runner.Stop();

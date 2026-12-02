@@ -111,7 +111,7 @@ internal static class BarkHead
         if (App.Sessions is { } run)
         {
             Wire<Action>(h => run.Started += h, h => run.Started -= h, () => { _phaseName = ""; e.Raise("SessionStarted"); });
-            Wire<Action<Session, bool>>(h => run.Stopped += h, h => run.Stopped -= h, (_, completed) =>
+            Wire<Action<Session, bool, bool>>(h => run.Stopped += h, h => run.Stopped -= h, (_, completed, _) =>
             {
                 e.Raise("SessionStopped");
                 if (completed) e.Raise("SessionCompleted");
