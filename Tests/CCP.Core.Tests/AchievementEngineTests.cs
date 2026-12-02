@@ -30,20 +30,17 @@ public sealed class AchievementEngineTests : IDisposable
         new AchievementStore(path).Load().IsUnlocked(id);
 
     [Fact]
+    // WPF AchievementService.cs:873-884,1108-1121.
     public void SessionTrackingCountsStartsAndAbandons()
     {
         var engine = new AchievementEngine(new AchievementStore(MainPath));
         engine.Progress.AltTabPressedThisSession = true;
-        var start = typeof(AchievementEngine).GetMethod("TrackSessionStart");
-        var abandoned = typeof(AchievementEngine).GetMethod("TrackSessionAbandoned");
-        Assert.NotNull(start);
-        Assert.NotNull(abandoned);
-        start.Invoke(engine, null);
+        engine.TrackSessionStart();
         Assert.Equal(1, engine.Progress.TotalSessionsStarted);
         Assert.False(engine.Progress.AltTabPressedThisSession);
         Assert.True(engine.IsDirty);
         engine.IsDirty = false;
-        abandoned.Invoke(engine, null);
+        engine.TrackSessionAbandoned();
         Assert.Equal(1, engine.Progress.TotalSessionsAbandoned);
         Assert.True(engine.IsDirty);
     }
