@@ -59,7 +59,7 @@ internal static class GameActivity
     }
 
     private static bool IsHost(Window w) =>
-        w is IntakeHostWindow || w is GameWindow || w is EmergencyExitWindow;
+        w is IntakeHostWindow || w is GameWindow || w is EmergencyExitWindow || w is EmiCodexWindow;
 
     private static bool Counts(Window w) => w is IntakeHostWindow ||
         w is GameWindow game && game.Spec.Id != GameWindow.FypId && game.Spec.Id != "loom";

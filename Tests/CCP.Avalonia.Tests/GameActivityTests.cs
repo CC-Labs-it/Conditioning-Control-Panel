@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Avalonia.Views.AvatarTube;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -51,9 +53,15 @@ public class GameActivityTests
     [InlineData("fyp")]
     [InlineData("loom")]
     [InlineData("emergency-exit")]
+    [InlineData("codex")]
     public void NonGamesDoNotCount(string id) => AvaloniaTestDispatcher.Run(() =>
     {
-        Window window = id == "emergency-exit" ? new EmergencyExitWindow() : new GameWindow(GameWindow.Games[id]);
+        Window window = id switch
+        {
+            "emergency-exit" => new EmergencyExitWindow(),
+            "codex" => new EmiCodexWindow("bundle"),
+            _ => new GameWindow(GameWindow.Games[id]),
+        };
         int changes = 0, hostChanges = 0;
         Action changed = () => changes++;
         Action hostChanged = () => hostChanges++;
@@ -100,8 +108,12 @@ public class GameActivityTests
     [Fact]
     public void AttachedTubeStandsDownAndSinksWhileAnyHostIsActive() => AvaloniaTestDispatcher.Run(() =>
     {
-        var settings = CoreSettings.Current;
-        bool oldDetached = settings.AvatarTubeDetached;
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-tube-zorder-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var service = new SettingsService(Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        var settings = service.Current;
         Window? shell = null; AvatarTubeWindow? tube = null; GameWindow? host = null;
         try
         {
@@ -161,15 +173,21 @@ public class GameActivityTests
         finally
         {
             host?.Close(); tube?.Close(); shell?.Close();
-            settings.AvatarTubeDetached = oldDetached;
+            CoreSettings.ServiceProvider = oldProvider;
+            service.SealForReset();
+            try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     });
 
     [Fact]
     public void NativeOwnerSinksAttachedTubeAndSlotsHostAboveVisibleTube() => AvaloniaTestDispatcher.Run(() =>
     {
-        var settings = CoreSettings.Current;
-        bool oldDetached = settings.AvatarTubeDetached;
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-tube-zorder-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var service = new SettingsService(Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        var settings = service.Current;
         var oldHandle = NativeWindowOwner.HandleForTests;
         Window? shell = null; AvatarTubeWindow? tube = null;
         try
@@ -217,7 +235,9 @@ public class GameActivityTests
         {
             NativeWindowOwner.HandleForTests = oldHandle;
             tube?.Close(); shell?.Close();
-            settings.AvatarTubeDetached = oldDetached;
+            CoreSettings.ServiceProvider = oldProvider;
+            service.SealForReset();
+            try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     });
 }
