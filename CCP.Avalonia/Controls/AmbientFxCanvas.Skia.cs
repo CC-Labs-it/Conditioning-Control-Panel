@@ -15,6 +15,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private static readonly Lazy<SKImage> DotSprite = new(() => BakeRadial(128, 0f));
         private static readonly Lazy<SKImage> GlowDotSprite = new(() => BakeRadial(160, 0.28f));
+        // WPF _paint FilterQuality.Medium (ConditioningControlPanel/Controls/AmbientFxCanvas.cs:363), as SkiaSharp maps it.
+        private static readonly SKSamplingOptions SpriteSampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
 
         private static SKImage BakeRadial(int size, float coreStop)
         {
@@ -75,10 +77,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     if (sprite.Angle != 0f)
                     {
                         canvas.Save(); canvas.Translate(sprite.X, sprite.Y); canvas.RotateDegrees(sprite.Angle);
-                        canvas.DrawImage(img, new SKRect(-hw, -hh, hw, hh), paint);
+                        canvas.DrawImage(img, new SKRect(-hw, -hh, hw, hh), SpriteSampling, paint);
                         canvas.Restore();
                     }
-                    else canvas.DrawImage(img, new SKRect(sprite.X - hw, sprite.Y - hh, sprite.X + hw, sprite.Y + hh), paint);
+                    else canvas.DrawImage(img, new SKRect(sprite.X - hw, sprite.Y - hh, sprite.X + hw, sprite.Y + hh), SpriteSampling, paint);
                 }
             }
             finally { filter?.Dispose(); canvas.Restore(); }
