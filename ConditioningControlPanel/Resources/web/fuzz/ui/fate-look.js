@@ -224,7 +224,7 @@ export const FATE_GUIDE_CSS = `
 .gr .tk.fate.fate-stamp .fate-no { display: block; }
 .gr .tk .fate-pick-tag { display: none; }
 .gr .tk .fate-seen { position: absolute; left: 50%; translate: -50% 0; bottom: -11px; z-index: 5; rotate: -5deg; background: #fbf6ee; color: #2a2031;
-  border: 2px solid #2a2031; border-radius: 3px; padding: 0 4px; font: 800 9px/1.2 system-ui, sans-serif; white-space: nowrap;
+  border: 2px solid #2a2031; border-radius: 3px; padding: 0 4px; font: 800 12px/1.2 system-ui, sans-serif; white-space: nowrap;
   font-style: normal; box-shadow: 1px 2px 0 rgba(0, 0, 0, .4); pointer-events: none; }
 .gr .tk .fate-seen[hidden] { display: none; }
 .gr .tk.fate.fate-stamp { opacity: .7; }
