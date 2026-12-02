@@ -215,6 +215,7 @@ public sealed class ChasterMenuTests
     {
         var oldMotion = CoreSettings.Current.MotionLevel;
         var oldPerformance = CoreSettings.Current.PerformanceMode;
+        var (oldDay, oldBacklog) = (CoreSettings.Current.ChasterDayLimit, CoreSettings.Current.ChasterBacklogLimit);
         try
         {
             CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
@@ -232,7 +233,8 @@ public sealed class ChasterMenuTests
             Assert.Empty(rings.Children);
             Assert.DoesNotContain(BeatLoop.Running, beat => beat.Owner == rings);
         }
-        finally { BeatLoop.Time = TimeProvider.System; CoreSettings.Current.MotionLevel = oldMotion; CoreSettings.Current.PerformanceMode = oldPerformance; }
+        finally { BeatLoop.Time = TimeProvider.System; CoreSettings.Current.MotionLevel = oldMotion; CoreSettings.Current.PerformanceMode = oldPerformance;
+            (CoreSettings.Current.ChasterDayLimit, CoreSettings.Current.ChasterBacklogLimit) = (oldDay, oldBacklog); }
         await Task.CompletedTask;
     }));
 
