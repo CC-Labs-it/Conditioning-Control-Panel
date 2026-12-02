@@ -3,6 +3,7 @@
 using System;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Brush = Avalonia.Media.IBrush;
 using DrawingContext = ConditioningControlPanel.Avalonia.Controls.Billboard.Wdc;
 using Matrix = ConditioningControlPanel.Avalonia.Controls.Billboard.WMatrix;
@@ -409,15 +410,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             }
         }
 
-        private static Brush MakeTrophyBrush()
-        {
-            var g = new LinearGradientBrush { StartPoint = Rel(0, 0), EndPoint = Rel(1, 1) };
-            g.GradientStops.Add(new GradientStop(Color.FromRgb(0xff, 0xf1, 0xb8), 0));
-            g.GradientStops.Add(new GradientStop(Gold, 0.42));
-            g.GradientStops.Add(new GradientStop(Color.FromRgb(0xc8, 0x7a, 0x1c), 1));
-            g.Freeze();
-            return g;
-        }
+        private static Brush MakeTrophyBrush() => new ImmutableLinearGradientBrush(
+            new[] { new ImmutableGradientStop(0, Color.FromRgb(0xff, 0xf1, 0xb8)), new ImmutableGradientStop(0.42, Gold), new ImmutableGradientStop(1, Color.FromRgb(0xc8, 0x7a, 0x1c)) },
+            startPoint: Rel(0, 0), endPoint: Rel(1, 1));
 
         /// <summary>A cup with two handles, a stem and a foot, about one unit tall, centred.</summary>
         private static Geometry MakeTrophy()
@@ -890,12 +885,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
 
         private static readonly Brush FingerBrush = MakeFinger();
 
-        private static Brush MakeFinger()
-        {
-            var tip = RadialAt(Radial(Color.FromArgb(0xee, 0xff, 0xff, 0xff), Color.FromArgb(0x90, 0xd8, 0xd0, 0xff)), origin: new Point(0.35, 0.3));
-            tip.Freeze();
-            return tip;
-        }
+        private static Brush MakeFinger() => new ImmutableRadialGradientBrush(
+            new[] { new ImmutableGradientStop(0, Color.FromArgb(0xee, 0xff, 0xff, 0xff)), new ImmutableGradientStop(1, Color.FromArgb(0x90, 0xd8, 0xd0, 0xff)) },
+            gradientOrigin: Rel(0.35, 0.3), radiusX: new RelativeScalar(0.5, RelativeUnit.Relative), radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
 
         private static Geometry MakeCursor()
         {
@@ -1173,12 +1165,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
 
         private static readonly Brush TileFace = MakeTileFace();
 
-        private static Brush MakeTileFace()
-        {
-            var g = LinearBrush(Color.FromRgb(0x4a, 0x3a, 0x7a), Color.FromRgb(0x1d, 0x16, 0x38), new Point(0, 0), new Point(1, 1));
-            g.Freeze();
-            return g;
-        }
+        private static Brush MakeTileFace() => new ImmutableLinearGradientBrush(
+            new[] { new ImmutableGradientStop(0, Color.FromRgb(0x4a, 0x3a, 0x7a)), new ImmutableGradientStop(1, Color.FromRgb(0x1d, 0x16, 0x38)) },
+            startPoint: Rel(0, 0), endPoint: Rel(1, 1));
 
         private static Point OnCircle(double a, double r) => new(Math.Cos(a) * r, Math.Sin(a) * r);
 
