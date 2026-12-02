@@ -193,4 +193,36 @@ public sealed partial class AccountSeedTests
         Assert.Equal(level == 1 ? generation + 1 : generation, LoginStreakHead.ProfileGeneration);
         return Task.CompletedTask;
     });
+
+    // WPF MainWindow.Login.cs:354: logout refreshes the last known id, so launch-as-A, B, logout, B again keeps B's quests.
+    [Fact]
+    public void LogoutRefreshesTheLastKnownIdSoTheSameAccountKeepsItsQuests() => WithFreshInstall(async () =>
+    {
+        var oldQuests = AvApp.Quests;
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-quest-relogin-" + Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        var quests = new QuestService(null, dir);
+        try
+        {
+            AvApp.Quests = quests;
+            var s = CoreSettings.Current;
+            (s.UnifiedId, s.AuthToken) = ("a", "tok");
+            AccountSeed.RestoreSession();
+            quests.StampOwner("a");
+            quests.Progress.TotalDailyQuestsCompleted = 17;
+            await AccountSeed.Logout();
+            ConditioningControlPanel.Avalonia.Views.Dialogs.LoginDialog.ClearIfOtherAccount("b");
+            var (wire, _, _) = SignIn("b", profile: null);
+            Assert.False(await AccountSeed.LoadProfileAsync());
+            Assert.Equal(0, quests.Progress.TotalDailyQuestsCompleted); // A to B still wipes
+            quests.Progress.TotalDailyQuestsCompleted = 5;
+            await AccountSeed.Logout();
+            ConditioningControlPanel.Avalonia.Views.Dialogs.LoginDialog.ClearIfOtherAccount("b");
+            SignIn("b", profile: null, wire);
+            Assert.False(await AccountSeed.LoadProfileAsync());
+            Assert.Equal("b", quests.Progress.OwnerUnifiedId);
+            Assert.Equal(5, quests.Progress.TotalDailyQuestsCompleted);
+        }
+        finally { AvApp.Quests = oldQuests; quests.Dispose(); Directory.Delete(dir, true); }
+    });
 }
