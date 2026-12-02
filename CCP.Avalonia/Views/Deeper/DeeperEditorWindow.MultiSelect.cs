@@ -65,6 +65,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
         }
 
+        internal void RemoveHapticFromModel(HapticEvent ev)
+        {
+            _selectionSet.Remove(ev);
+            foreach (var track in _enhancement.HapticTracks)
+            {
+                if (track?.Events == null || !track.Events.Remove(ev)) continue;
+                // Drop a now-empty default track to keep the file clean.
+                if (track.Events.Count == 0 && track.Id == DefaultTrackId)
+                    _enhancement.HapticTracks.Remove(track);
+                break;
+            }
+        }
+
         // -- Clipboard ---------------------------------------------------------
         // Process-wide so the user can copy in one editor window and paste in another.
         internal static class DeeperClipboard
@@ -428,10 +441,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _selectedEffect = _selectionSet.OfType<TimelineItem>().FirstOrDefault();
                 _selectedRule = null;
                 UpdateSelectedSidePanel();
-
-                RebuildRegionVisuals();
-                RebuildHapticVisuals();
-                RebuildEffectVisuals();
+                RefreshSelectionVisuals();
             }
             finally
             {
@@ -456,8 +466,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                             RemoveRegionFromModel(r);
                             break;
                         case HapticEvent ev:
-                            foreach (var track in _enhancement.HapticTracks)
-                                if (track?.Events != null && track.Events.Remove(ev)) break;
+                            RemoveHapticFromModel(ev);
                             break;
                         case TimelineItem ti:
                             _enhancement.TimelineItems.Remove(ti);
@@ -881,9 +890,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 if (ti.EffectType == EffectTypes.Haptic) continue;
                 _selectionSet.Add(ti);
             }
-            RebuildRegionVisuals();
-            RebuildHapticVisuals();
-            RebuildEffectVisuals();
+            RefreshSelectionVisuals();
         }
 
         // -- Deep clone helper ------------------------------------------------
