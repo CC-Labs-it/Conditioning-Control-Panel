@@ -7,6 +7,7 @@ using ConditioningControlPanel.Avalonia.Views.BackRoom;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.BackRoom;
+using ConditioningControlPanel.Services.Flash;
 using Newtonsoft.Json.Linq;
 
 namespace ConditioningControlPanel.Avalonia.Views.Games;
@@ -29,12 +30,15 @@ internal sealed partial class GameWindow
         SubliminalWhisperShow.Custom(text, opacity, hold, suppress, fadeIn, fadeOut);
     internal Action StopRoomSubliminal = SubliminalWhisperShow.StopOneShots;
     internal Func<IFxScheduler> RoomFxSchedulerFactory = () => new RainScheduler();
+    // WPF BackRoomFxServices.cs:39-43: a room picture pays as a flash image, base times the lucky flash roll.
+    internal Action<int> RoomPictureXp = baseXp => CoreProgression.AddXP(baseXp * FlashFxRules.RollLucky(
+        ConditioningControlPanel.Models.SkillTreeRules.HasSkill(CoreSettings.Current, FlashFxRules.LuckySkillId), 0, remixMirror: false, Random.Shared), "Flash");
 
     private BackRoomFx RoomFx => _backRoomFx ??= new BackRoomFx(new RainSink(RainBridgeFactory(), FlashBridgeFactory?.Invoke() ??
         new BackRoomFlashBridge(this, () => Chaos.ChaosRunHost.IsDescending, CorePaths.EffectiveAssets,
             Path.Combine(AppContext.BaseDirectory, "Resources", "web")), RoomSubliminal, StopRoomSubliminal),
         RoomFxSchedulerFactory(), () => new FxEnvironment(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level,
-            CoreSettings.Current.BackRoomFxIntensity), supports: p => p is FxPrim.GifRain or FxPrim.GlitchBubbles or FxPrim.GifFull or FxPrim.SubSingle or FxPrim.SubSeq or FxPrim.SubBurst9);
+            CoreSettings.Current.BackRoomFxIntensity), xp: RoomPictureXp, supports: p => p is FxPrim.GifRain or FxPrim.GlitchBubbles or FxPrim.GifFull or FxPrim.SubSingle or FxPrim.SubSeq or FxPrim.SubBurst9);
 
     // WPF BackRoomHostService.cs:426 passes its FX service as BackRoomBridge.Deps.Fx; the room host (#3553) wires this.
     internal IBackRoomFx RoomEffects => RoomFx;
