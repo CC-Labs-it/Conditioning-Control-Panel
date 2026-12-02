@@ -326,9 +326,6 @@ internal static class SparkleFlightDirector
         if (host != null && !ReferenceEquals(host, keep)) host.ReleaseCount(snap);
     }
 
-    /// <summary>The bell on each landing star. Off: heard as a stutter (owner 2026-12-02). Flip to bring it back.</summary>
-    internal static bool TickBells = false;
-
     private static void FlyGain(ISparkleFlightHost host, int before, int balance, FrameworkElement? origin)
     {
         var count = SparkleFlightPlan.StarCount(balance - before, MotionFx.Level);
@@ -363,8 +360,7 @@ internal static class SparkleFlightDirector
             host.Kick(settle: false);
             if (landed % 2 == 1) layer.Ping(wallet, big: false);
             var now = Environment.TickCount64;
-            // No bell per star (owner 2026-12-02: a bell every 60 ms reads as a t-t-t-t stutter). The air and the settle chord stay.
-            if (TickBells && now - lastTick >= SparkleFlightPlan.TickGapMs) { lastTick = now; SparkleSfx.Bell(SparkleFlightPlan.BellFor((double)landed / count)); }
+            if (now - lastTick >= SparkleFlightPlan.TickGapMs) { lastTick = now; SparkleSfx.Bell(SparkleFlightPlan.BellFor((double)landed / count)); }
         });
     }
 
@@ -392,7 +388,7 @@ internal static class SparkleFlightDirector
             if (id != _flightId) return;
             if (++gone >= count) { Finish(); return; }
             var now = Environment.TickCount64;
-            if (TickBells && now - lastTick >= SparkleFlightPlan.TickGapMs) { lastTick = now; SparkleSfx.Bell(SparkleFlightPlan.BellFor(1 - (double)i / count)); }
+            if (now - lastTick >= SparkleFlightPlan.TickGapMs) { lastTick = now; SparkleSfx.Bell(SparkleFlightPlan.BellFor(1 - (double)i / count)); }
         });
     }
 
