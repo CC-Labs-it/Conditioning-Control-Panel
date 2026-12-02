@@ -97,6 +97,16 @@ public sealed class BrowserPopupTests
         var got = new System.Collections.Generic.List<string>();
         host.WebMessage += got.Add;
         host.OnNavigationCompleted(new Uri("https://example.org/watch"));
+        if (OperatingSystem.IsWindows())
+        {
+            // WebView2 keeps its own per-frame channel, so the gate is off: no token, no wrapper, messages unchanged.
+            Assert.Null(host.TopFrameToken);
+            Assert.DoesNotContain(scripts, js => js.Contains("ccpTop"));
+            var raw = new[] { "{\"type\":\"fsExit\"}", "{\"ccpTop\":\"stale\",\"m\":\"ccp_browser_fullscreen_off\"}" };
+            foreach (var m in raw) host.OnWebMessage(m);
+            Assert.Equal(raw, got);
+            return;
+        }
         var token = host.TopFrameToken!;
         Assert.Contains(scripts, js => js.Contains("'" + token + "'"));
         host.OnWebMessage("{\"type\":\"fsExit\"}");                       // an iframe's spoof
