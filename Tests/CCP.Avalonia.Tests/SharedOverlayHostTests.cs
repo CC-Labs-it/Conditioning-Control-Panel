@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -52,14 +53,20 @@ public sealed class SharedOverlayHostTests
         if (OperatingSystem.IsWindows()) return; // X11 path only; Windows demotes via SetOverrideRedirect
         SubliminalSilentHintTests.EnsureAvalonia();
         var w = new Window { Topmost = false };
+        var savedScreens = ScreenList.QueryOverride;
+        // Secondary screen at 2x: the stage must size with that screen's scaling, not the window's.
+        ScreenList.QueryOverride = _ => new[] { GameWindowTests.DefaultFrameScreen(new PixelRect(0, 0, 1600, 900), true),
+            GameWindowTests.DefaultFrameScreen(new PixelRect(1600, 0, 2000, 1000), false, 2) };
         try
         {
             // Headless has no XID, so an override-redirect request would fail: true proves it was skipped.
-            Assert.True(SharedOverlayHost.Place(w, new PixelRect(40, 30, 300, 200)));
-            Assert.Equal(new PixelPoint(40, 30), w.Position);
+            Assert.True(SharedOverlayHost.Place(w, new PixelRect(1600, 0, 2000, 1000)));
+            Assert.Equal(new PixelPoint(1600, 0), w.Position);
+            Assert.Equal(1000, w.Width);
+            Assert.Equal(500, w.Height);
             w.Topmost = true;
             Assert.False(SharedOverlayHost.Place(w, new PixelRect(40, 30, 300, 200)));
         }
-        finally { w.Close(); }
+        finally { w.Close(); ScreenList.QueryOverride = savedScreens; }
     });
 }

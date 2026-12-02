@@ -50,9 +50,11 @@ internal static class SharedOverlayHost
     {
         if (w.Topmost || OperatingSystem.IsWindows()) return X11Overlay.SetOverrideRedirect(w, bounds, topmost: w.Topmost);
         w.WindowStartupLocation = WindowStartupLocation.Manual;
+        // Size before Position on a WM-managed window: Position first lets KWin replay a stale default size (X11Overlay.cs:331-339).
+        var scale = X11Overlay.TargetScaling(w, bounds);
+        w.Width = bounds.Width / scale;
+        w.Height = bounds.Height / scale;
         w.Position = bounds.Position;
-        w.Width = bounds.Width / w.DesktopScaling;
-        w.Height = bounds.Height / w.DesktopScaling;
         return true;
     }
 

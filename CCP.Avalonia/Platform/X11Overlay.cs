@@ -348,12 +348,18 @@ internal static class X11Overlay
         var ok = SetOverrideRedirect(window, passive, topmost);
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Position = bounds.Position;
-        var center = new PixelPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-        var screen = ScreenList.Enumerate(window).FirstOrDefault(s => s.Bounds.Contains(center));
-        var scale = screen is { Scaling: > 0 } ? screen.Scaling : window.DesktopScaling;
+        var scale = TargetScaling(window, bounds);
         window.Width = bounds.Width / scale;
         window.Height = bounds.Height / scale;
         return ok;
+    }
+
+    // The screen holding the centre of bounds, not the window's initial monitor.
+    internal static double TargetScaling(Window window, PixelRect bounds)
+    {
+        var center = new PixelPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var screen = ScreenList.Enumerate(window).FirstOrDefault(s => s.Bounds.Contains(center));
+        return screen is { Scaling: > 0 } ? screen.Scaling : window.DesktopScaling;
     }
 
     internal static bool SetOverrideRedirect(TopLevel window, bool passive, bool topmost = true)
