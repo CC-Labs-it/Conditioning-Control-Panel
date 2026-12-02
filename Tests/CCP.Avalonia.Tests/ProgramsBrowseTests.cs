@@ -318,6 +318,14 @@ public sealed class ProgramsBrowseTests
                 Assert.Equal(new Thickness(0), presenter.Padding);
                 var fill = presenter.Background as global::Avalonia.Media.ISolidColorBrush;
                 Assert.True(fill is null || fill.Color.A == 0, $"selected card fill {fill?.Color}");
+
+                // WPF ItemsControl rows cannot take focus, so the card never shows a focus ring.
+                var layer = global::Avalonia.Controls.Primitives.AdornerLayer.GetAdornerLayer(row)!;
+                Assert.NotNull(layer.DefaultFocusAdorner);
+                Assert.True(row.Focus(global::Avalonia.Input.NavigationMethod.Tab));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(row.FocusAdorner);
+                Assert.DoesNotContain(layer.Children, child => global::Avalonia.Controls.Primitives.AdornerLayer.GetAdornedElement(child) == row);
             }
             finally
             {
