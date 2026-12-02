@@ -45,6 +45,17 @@ const stageOf = (s) => (s.clock > 18 * 60000 ? 'late' : s.clock > 8 * 60000 ? 'm
 /** Pure (T&C 1.0.1): what the fake desktop (Wallpaper) wears. The run's own Wall of Frames when it has one (the desktop
  * never covers it), else its own picture wall whenever there are pictures to show, else the old spiral, which still steps
  * aside for a page-wide spiral elsewhere. */
+/** Pure (T&C 1.0.1 follow-up): where the fake desktop's icon column sits, in px from the screen's left and bottom edges,
+ * so it stays whole while Page Tilt leans the page `lean` degrees either way about its centre. A corner at (dx, dy) from
+ * the centre moves by about dy * sin + dx * (1 - cos) toward the edge, so the column steps in by that much plus a margin. */
+export function deskIconBox({ w = 1360, h = 800, lean = 2.2 } = {}) {
+  const t = Math.max(0, lean) * Math.PI / 180, sin = Math.sin(t), cos = Math.cos(t);
+  return {
+    left: Math.ceil(10 + (h / 2) * sin + (w / 2) * (1 - cos)),
+    bottom: Math.ceil(34 + (w / 2) * sin + (h / 2) * (1 - cos)),
+  };
+}
+
 export function deskWear({ runWall = false, source = 'none', spiralElsewhere = false } = {}) {
   const ownWall = !runWall && source !== 'none';
   return { ownWall, spiral: !ownWall && !runWall && !spiralElsewhere };
@@ -410,15 +421,27 @@ export default {
       const wall = spiralCanvas(ctx, 'position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;opacity:.24;', desk, { px: 512, turnMs: 30000 });
       /* One page-wide spiral at a time: a second one under the first costs as much as anything on the page and shows as stripes. */
       const spiralElsewhere = () => ctx.has('e_spiral') || ctx.has('a_spiral') || ctx.pick('f5') === 'trance';
-      const chrome = ctx.el('div', 'position:absolute;inset:0;overflow:hidden;pointer-events:none;', null, 'back');
-      const icons = ctx.el('div', 'position:absolute;left:10px;bottom:34px;display:flex;flex-direction:column;gap:12px;', null, chrome);
+      /* The desktop's own chrome undoes Page Tilt's enlargement of the back layer (--tilt-grow, about 1.07 at 1360x800), so
+       * the icon column sits on the screen and not past its left edge; deskIconBox keeps it inside the lean as well. The
+       * taskbar bleeds past the screen so the lean never shows its end. */
+      const chrome = ctx.el('div', 'position:absolute;inset:0;pointer-events:none;transform:scale(calc(1 / var(--tilt-grow, 1)));transform-origin:50% 50%;', null, 'back');
+      const icons = ctx.el('div', 'position:absolute;left:10px;bottom:34px;display:flex;flex-direction:column;gap:10px;', null, chrome);
       icons.className = 'wp-icons';   // the phone cockpit hides them (ui/cockpit.js): the left edge there is the toy tags' column
+      /* Each label on a small plate in the taskbar's colour, so it reads over any picture. Plain, nothing moves. */
       for (const name of FAKE_DESKTOP.icons) {
-        const i = ctx.el('div', 'width:62px;text-align:center;font-size:11px;color:var(--ink);text-shadow:0 0 3px var(--page),0 0 2px var(--page);', null, icons);
-        ctx.el('div', 'width:30px;height:24px;margin:0 auto 2px;background:#fff;border:1px solid #333;border-radius:3px;', null, i);
-        i.append(name);
+        const i = ctx.el('div', 'width:70px;text-align:center;', null, icons);
+        ctx.el('div', 'width:30px;height:24px;margin:0 auto 3px;background:#fff;border:1px solid #333;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,.45);', null, i);
+        ctx.el('span', 'display:inline-block;max-width:70px;padding:1px 6px;border-radius:8px;background:rgba(27,34,48,.86);color:#fff;font:600 11px/1.3 Arial,Helvetica,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', name, i);
       }
-      ctx.el('div', 'position:absolute;left:0;right:0;bottom:0;height:22px;background:#1b2230;', null, chrome);
+      ctx.el('div', 'position:absolute;left:-12vmax;right:-12vmax;bottom:-12vmax;height:calc(22px + 12vmax);background:#1b2230;', null, chrome);
+      const placeIcons = () => {
+        const { w, h } = ctx.bounds();
+        const box = deskIconBox({ w, h, lean: ctx.has('takeover') && !ctx.gentle ? 2.2 : 0 });
+        icons.style.left = box.left + 'px';
+        icons.style.bottom = box.bottom + 'px';
+      };
+      placeIcons();
+      ctx.every(1000, placeIcons);
       let pics = null;
       const wear = () => {
         const runWall = ctx.has('v_wall');

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { deskWear } from '../ui/unlocks/basics/trunk.js';
+import { deskWear, deskIconBox } from '../ui/unlocks/basics/trunk.js';
 import { mountPictureWall } from '../ui/unlocks/routes/slides.js';
 import { BY_ID } from '../data/items.js';
 
@@ -26,7 +26,8 @@ test('the desktop is the bottom of the back layer, so nothing behind the page is
   assert.ok(wp.includes("e.dataset.fzOwner === 'v_wall'"), 'icons and taskbar ride just above the run\'s Wall');
   assert.ok(wp.includes("ctx.on('pictures', wear)"), 'a source change puts the wall on or takes it off');
   assert.ok(wp.includes("icons.className = 'wp-icons';"), 'the phone cockpit still hides the icon column');
-  assert.match(BY_ID.wallpaper.what, /wearing your pictures/);
+  assert.equal(BY_ID.wallpaper.what, 'The page turns into a fake desktop, and your pictures are its wallpaper.');
+  assert.doesNotMatch(BY_ID.wallpaper.what, /real wallpaper/, 'nothing in the app or a host changes the real one');
   assert.ok(!/[–—!]/.test(BY_ID.wallpaper.what));
   /* The Wall of Frames row builds the same wall as before. */
   assert.ok(block(read('ui/unlocks/routes/slides.js'), '  v_wall: {', '  v_fav: {').includes("mountPictureWall(ctx, 'back');"));
@@ -53,4 +54,23 @@ test('a desktop wall stops its clocks and leaves the page when the run buys its 
   wall.off();
   assert.equal(wall.host.removed, true);
   assert.deepEqual(stopped.sort(), ['every', 'every', 'every', 'on']);
+});
+
+test('the icon column stays whole on screen under Page Tilt at 1360, 1920 and 390, with a plate under every label', () => {
+  const t = 2.2 * Math.PI / 180;
+  for (const [w, h] of [[1360, 800], [1920, 1080], [390, 844]]) {
+    const box = deskIconBox({ w, h });
+    /* The column's bottom-left corner, leaned the worse way: it must stay at least 8 px inside the left and bottom edges. */
+    const dx = -w / 2 + box.left, dy = h / 2 - box.bottom;
+    for (const s of [-1, 1]) {
+      const x = dx * Math.cos(s * t) - dy * Math.sin(s * t) + w / 2, y = dx * Math.sin(s * t) + dy * Math.cos(s * t) + h / 2;
+      assert.ok(x >= 8, `${w}x${h} lean ${s}: left ${x.toFixed(1)}`);
+      assert.ok(h - y >= 8, `${w}x${h} lean ${s}: bottom ${(h - y).toFixed(1)}`);
+    }
+  }
+  assert.deepEqual(deskIconBox({ w: 1360, h: 800, lean: 0 }), { left: 10, bottom: 34 }, 'no tilt: the old spot');
+  const wp = block(read('ui/unlocks/basics/trunk.js'), '  wallpaper: {', '  tunnel: {');
+  assert.ok(wp.includes('transform:scale(calc(1 / var(--tilt-grow, 1)))'), 'the chrome undoes the back layer enlargement');
+  assert.match(wp, /background:rgba\(27,34,48,\.86\);color:#fff;/, 'labels sit on a taskbar-coloured plate');
+  assert.ok(!/animation|ctx\.anim\(i|ctx\.anim\(icons/.test(wp.slice(wp.indexOf('for (const name of FAKE_DESKTOP.icons)'), wp.indexOf('const placeIcons'))), 'the plates never move');
 });

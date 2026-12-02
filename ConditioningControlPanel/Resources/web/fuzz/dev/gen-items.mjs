@@ -264,7 +264,7 @@ const WHAT_OVERRIDE = {
   /* Copy the design source promises and the game does not do, or no longer does. */
   remote: 'Preset buttons that poke your own run. No friend is on the other end.',
   /* T&C 1.0.1 (#tnc-feedback): the fake desktop wears the picture wall, so the upgrade adds instead of taking away. */
-  wallpaper: 'The CCP app changes your real wallpaper; the web shows a fake desktop wearing your pictures.',
+  wallpaper: 'The page turns into a fake desktop, and your pictures are its wallpaper.',
   /* TOYS lane (owner 2026-11-10): both toy rows are offered only with a toy connected in the CCP desktop app; Big grows in place. */
   buzz: 'Your connected toy buzzes on lucky taps.',
   toy: 'A toy you connected in the CCP desktop app follows how fast you earn.',
