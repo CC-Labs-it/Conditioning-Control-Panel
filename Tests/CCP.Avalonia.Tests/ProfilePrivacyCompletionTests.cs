@@ -121,18 +121,18 @@ public sealed class ProfilePrivacyCompletionTests
         tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = "other", DiscordId = "987654" });
         tab.OpenDiscordProfile = _ => throws ? Task.FromException<bool>(new InvalidOperationException("test")) : Task.FromResult(false);
         await shell.Clipboard!.SetTextAsync("untouched");
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var held = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tab.CopyFeedbackDelay = delay => { held.TrySetResult(delay); return release.Task; };
         var opening = tab.OpenProfileDiscordAsync();
         var label = tab.FindControl<TextBlock>("TxtProfileDiscordId")!;
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), await held.Task.WaitAsync(TimeSpan.FromSeconds(5))); // WPF MainWindow.Browser.cs:1746 holds feedback for 1500 ms.
         Assert.Equal("987654", await shell.Clipboard.TryGetTextAsync());
-        Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("label_id_copied"), label.Text);
-        await Task.Delay(1000);
-        Assert.False(opening.IsCompleted); // WPF MainWindow.Browser.cs:1746 holds feedback for 1500 ms.
+        Assert.False(opening.IsCompleted);
         Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("label_id_copied"), label.Text);
         if (changeCard) tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = "next", DiscordId = "654321" });
+        release.SetResult();
         await opening.WaitAsync(TimeSpan.FromSeconds(5));
-        // Task.Delay(1500) completes on the millisecond timer tick; the Stopwatch is finer and can read 1499.x.
-        Assert.True(clock.ElapsedMilliseconds >= 1500 - 20, $"restored after {clock.ElapsedMilliseconds} ms");
         Assert.Equal(changeCard ? "next" : "other", label.Text);
     });
 
