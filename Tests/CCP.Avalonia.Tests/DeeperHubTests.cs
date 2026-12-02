@@ -741,6 +741,11 @@ public sealed class DeeperHubTests
         var seeded = CoreSettings.Current.HasSeededDeeperDemos;
         var seenWelcome = CoreSettings.Current.HasSeenDeeperWelcome;
         var priorRecent = CoreSettings.Current.DeeperRecentFiles.ToList();
+        var folderField = typeof(EnhancementLibrary)
+            .GetField("<LibraryFolder>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        EnhancementLibrary? library = null;
+        string? originalFolder = null;
+        var openedAfterClose = 0;
         var shell = new MainShellWindow();
         try
         {
@@ -751,19 +756,28 @@ public sealed class DeeperHubTests
             File.WriteAllText(movedDemo, EnhancementSerializer.Save(demo));
 
             shell.Show();
-            var library = shell.BrowserEnhancementLibrary!;
-            typeof(EnhancementLibrary)
-                .GetField("<LibraryFolder>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .SetValue(library, movedDir.FullName);
+            library = shell.BrowserEnhancementLibrary!;
+            originalFolder = library.LibraryFolder;
+            folderField.SetValue(library, movedDir.FullName);
 
             shell.BtnDeeperWelcomeDemo_Click();
             Dispatcher.UIThread.RunJobs();
             var editor = Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>());
             Assert.Equal(movedDemo, editor.LoadedFilePath);
             Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
+
+            // A closed shell opens nothing.
+            editor.Close();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            using var hook = Window.WindowOpenedEvent.AddClassHandler<Window>((_, _) => openedAfterClose++);
+            shell.BtnDeeperWelcomeDemo_Click();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, openedAfterClose);
         }
         finally
         {
+            if (library != null && originalFolder != null) folderField.SetValue(library, originalFolder);
             foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
             shell.Close();
             CoreSettings.Current.HasSeededDeeperDemos = seeded;

@@ -126,16 +126,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 string? key = string.IsNullOrEmpty(filePath) ? null : DeeperTabViewModel.FullPath(filePath);
                 if (key != null && _deeperOpenEditors.TryGetValue(key, out var existing))
                 {
-                    // WPF MainWindow.DeeperTab.cs:576-585: drop a stale or throwing handle and open a fresh editor.
+                    // WPF MainWindow.DeeperTab.cs:576-585: drop a closed (stale) handle and open a fresh editor.
                     if (existing is { IsVisible: true, PlatformImpl: not null })
                     {
-                        try
-                        {
-                            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
-                            existing.Activate();
-                            return;
-                        }
-                        catch (Exception ex) { Diag.Swallowed(ex, "stale editor handle"); }
+                        if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                        existing.Activate();
+                        return;
                     }
                     _deeperOpenEditors.Remove(key);
                 }
