@@ -205,6 +205,15 @@ namespace ConditioningControlPanel.Services
                 ? Descent.DescentCountdownService.ParseCeremonyAt(ceremonyAt) is { } at && at > DateTime.UtcNow
                 : MigrationHeld);
 
+        // The sync thread and the fuse release on the UI thread can both apply; ApplyChoice checks then writes.
+        private readonly object _migrationApply = new();
+        private bool ApplyRestore(AppSettings s, Descent.DescentMigrationOffer offer)
+        {
+            lock (_migrationApply)
+                return Descent.DescentAutoRestore.ApplyChoice(s, Descent.DescentMigrationChoices.Restore, offer,
+                    DescentReader?.Current?.Stage, UtcNow(), PersistMigration);
+        }
+
         private void ClearHeldMigrationOffer() { lock (_migrationGate) { _heldMigrationOffer = null; _heldMigrationAccount = null; } }
 
         private void OnMigrationPhase(object? sender, Descent.DescentFusePhaseChangedEventArgs e)
@@ -228,8 +237,7 @@ namespace ConditioningControlPanel.Services
                 || !string.Equals(s.UnifiedId, account, StringComparison.Ordinal)) return;
             try
             {
-                if (!Descent.DescentAutoRestore.ApplyChoice(s, Descent.DescentMigrationChoices.Restore, offer,
-                        DescentReader?.Current?.Stage, UtcNow(), PersistMigration))
+                if (!ApplyRestore(s, offer))
                 {
                     if (s.DescentMigrationCompleted || Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice)) ClearHeldMigrationOffer();
                     return;
@@ -695,9 +703,7 @@ namespace ConditioningControlPanel.Services
             }
             if (hold) { DescentReader?.NotifySurfaces("descent migration offered"); return false; }
             if (session != Volatile.Read(ref _sessionVersion)) return false;
-            if (!Descent.DescentAutoRestore.ApplyChoice(s, Descent.DescentMigrationChoices.Restore, offer,
-                    DescentReader?.Current?.Stage, UtcNow(), PersistMigration))
-                return false;
+            if (!ApplyRestore(s, offer)) return false;
             ClearHeldMigrationOffer();
             DescentReader?.NotifySurfaces("descent migration committed");
             return true;

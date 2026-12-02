@@ -298,10 +298,46 @@ public sealed class ProfileSpiralTests
         }, armInitial: false);
     }
 
+    [Fact]
+    public Task BackgroundSyncApplyAndHeldReleaseAtZeroRewriteTheLedgerOnce()
+    {
+        var futureIso = DateTime.UtcNow.AddHours(2).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        return RunWithOfferSync(futureIso, async (shell, service, settings, fuse, sync, handler) =>
+        {
+            CoreDispatch.PostProvider = a => Dispatcher.UIThread.Post(a);
+            Block(service, 12); sync.MarkLoaded(Array.Empty<string>());
+            Assert.True(await sync.PushAsync("pre-zero-offer")); PumpUi();
+            Assert.True(sync.HasLiveMigrationOffer(settings.Current));
+            // The next reply is past zero, so the sync thread applies it while the UI releases the held offer.
+            var pastIso = DateTime.UtcNow.AddSeconds(-1).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            handler.Body = handler.Body.Replace(futureIso, pastIso);
+            var s = settings.Current;
+            var inApply = new ManualResetEventSlim();
+            var uiThread = Environment.CurrentManagedThreadId;
+            CoreSettings.ServiceProvider = () =>
+            {
+                // Park the sync thread between the ledger rewrite and its pending choice.
+                if (Environment.CurrentManagedThreadId != uiThread && s.DescentEpoch == DescentEpochs.AccountDescent
+                    && s.PendingDescentMigrationChoice == null && !inApply.IsSet) { inApply.Set(); Thread.Sleep(500); }
+                return settings;
+            };
+            sync.UtcNow = () => DateTime.UtcNow.AddMinutes(5);
+            var inflight = Task.Run(() => sync.PushAsync("post-zero-offer"));
+            Assert.True(await Task.Run(() => inApply.Wait(TimeSpan.FromSeconds(10))));
+            s.DescentCeremonyAtUtc = pastIso;
+            fuse.OnTimerTick();
+            Assert.True(await inflight); PumpUi();
+            Assert.Equal(DescentMigrationChoices.Restore, s.PendingDescentMigrationChoice);
+            Assert.Equal(40, s.DescentPreMigrationLevel);
+            Assert.False(sync.HasLiveMigrationOffer(s));
+        });
+    }
+
     private sealed class StaticReplyHandler(string body) : HttpMessageHandler
     {
         internal TaskCompletionSource? Seen, Gate;
+        internal string Body = body;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        { Seen?.TrySetResult(); if (Gate != null) await Gate.Task; return new(HttpStatusCode.OK) { Content = new StringContent(body) }; }
+        { Seen?.TrySetResult(); if (Gate != null) await Gate.Task; return new(HttpStatusCode.OK) { Content = new StringContent(Body) }; }
     }
 }
