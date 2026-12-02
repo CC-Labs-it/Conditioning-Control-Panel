@@ -209,6 +209,30 @@ public sealed class ChasterMenuTests
     }));
 
     [Fact]
+    public Task PanicStopsKeyBurstRingsAndRowFlicker() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, _, tab, w) =>
+    {
+        var oldMotion = CoreSettings.Current.MotionLevel;
+        try
+        {
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            var sparks = tab.FindControl<AmbientFxCanvas>("BurstLayer")!;
+            var rings = tab.FindControl<Canvas>("ShockwaveCanvas")!;
+            Click(w, tab.FindControl<Control>("BtnPresetStrict")!);
+            Assert.True(sparks.BurstCount > 0);
+            Assert.Equal(2, rings.Children.Count);
+            Assert.Contains(BeatLoop.Running, beat => beat.Owner == rings);
+            Assert.Contains(BeatLoop.Running, beat => beat.Owner == tab);
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null);
+            Assert.Equal(0, sparks.BurstCount);
+            Assert.Empty(rings.Children);
+            Assert.DoesNotContain(BeatLoop.Running, beat => beat.Owner == rings || beat.Owner == tab);
+            Assert.All(tab.PriceRows.Values, r => Assert.True(r.RenderTransform is not ScaleTransform s || s.ScaleX == 1));
+        }
+        finally { CoreSettings.Current.MotionLevel = oldMotion; }
+        await Task.CompletedTask;
+    }));
+
+    [Fact]
     public Task HeroArtIsPresentAtWideAndNarrowWidths() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, _, tab, w) =>
     {
         var art = tab.FindControl<Image>("HeroArt")!;
