@@ -85,4 +85,37 @@ public class PossessionWhereSceneTests
         host.Frames.Frame(TimeSpan.FromSeconds(5));
         Assert.Same(original, card.RenderTransform);
     });
+
+    [Fact]
+    public void TheCountDriftsLabelsMisspellsTitleAndPanicRestores() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var host = new Host(); var attribution = new Attribution();
+        var label = new TextBlock { Text = "v5.2" };
+        var original = new RotateTransform(5); label.RenderTransform = original;
+        var heading = new TextBlock { Text = "Settings" };
+        var labels = new Queue<PossessionTarget>(new[] { new PossessionTarget { Visual = label, Role = PossessionRole.Label, Key = "version", DisplayName = "the version" } });
+        string? named = null;
+        var ctx = new PossessionContext { Host = host, Attribution = attribution, Rung = PossessionRung.Melt,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7), ElapsedFraction = 0,
+            Remaining = TimeSpan.Zero, Name = (id, _) => named = id };
+        var scene = Assert.Single(PossessionAvaloniaHead.CreateDirectorHead().Scenes().OfType<TheCountScene>());
+        _ = scene.RunAsync(ctx, host, role => role == PossessionRole.Label && labels.Count > 0 ? labels.Dequeue() : null, CancellationToken.None);
+        Assert.Equal("scene_the_count", named);
+        host.Frames.Frame(TimeSpan.Zero); host.Frames.Frame(TimeSpan.FromMilliseconds(900));
+        var translate = Assert.IsType<TransformGroup>(label.RenderTransform).Children.OfType<TranslateTransform>().Single();
+        Assert.Equal(7, Math.Abs(translate.X), 3);
+        Assert.Equal(3, Math.Abs(translate.Y), 3);
+        PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+        Assert.Same(original, label.RenderTransform);
+        Assert.False(attribution.AnyPossessed);
+        Assert.Equal(0, host.Frames.Count);
+
+        // Title-only run: the heading mis-spells itself at once and panic hands the exact text back.
+        var title = new PossessionTarget { Visual = heading, Role = PossessionRole.Title, Key = "title", DisplayName = "Settings" };
+        _ = new TheCountScene().RunAsync(ctx, host, role => role == PossessionRole.Title ? title : null, CancellationToken.None);
+        Assert.NotEqual("Settings", heading.Text);
+        PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+        Assert.Equal("Settings", heading.Text);
+        Assert.False(attribution.AnyPossessed);
+    });
 }
