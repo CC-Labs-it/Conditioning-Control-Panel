@@ -20,21 +20,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal string? ServerUpdateUrl { get; private set; }
 
         private bool _serverBannersArmed;
+        private IDisposable? _marqueeStartupTimer;
+        private IDisposable? _updateBannerStartupTimer;
         private DispatcherTimer? _marqueeRefreshTimer;
 
         private void InitializeServerBanners()
         {
             MigrateMarqueeMessage();
+            Closed += (_, _) =>
+            {
+                _marqueeStartupTimer?.Dispose();
+                _marqueeStartupTimer = null;
+                _updateBannerStartupTimer?.Dispose();
+                _updateBannerStartupTimer = null;
+                _marqueeRefreshTimer?.Stop();
+                _marqueeRefreshTimer = null;
+            };
             Opened += (_, _) =>
             {
-                if (_serverBannersArmed || AnnouncementClient == null) return;
+                if (_windowClosed || _serverBannersArmed || AnnouncementClient == null) return;
                 _serverBannersArmed = true;
-                DispatcherTimer.RunOnce(() => _ = RefreshMarqueeFromServerAsync(), TimeSpan.FromSeconds(3));
-                DispatcherTimer.RunOnce(() => _ = CheckServerUpdateBannerAsync(), TimeSpan.FromSeconds(5));
+                _marqueeStartupTimer = ScheduleOnce(() =>
+                {
+                    _marqueeStartupTimer = null;
+                    if (!_windowClosed) _ = RefreshMarqueeFromServerAsync();
+                }, TimeSpan.FromSeconds(3));
+                _updateBannerStartupTimer = ScheduleOnce(() =>
+                {
+                    _updateBannerStartupTimer = null;
+                    if (!_windowClosed) _ = CheckServerUpdateBannerAsync();
+                }, TimeSpan.FromSeconds(5));
                 var refresh = _marqueeRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
-                refresh.Tick += (_, _) => _ = RefreshMarqueeFromServerAsync();
+                refresh.Tick += (_, _) => { if (!_windowClosed) _ = RefreshMarqueeFromServerAsync(); };
                 refresh.Start();
-                Closed += (_, _) => refresh.Stop();
             };
         }
 
@@ -58,13 +76,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// matched a mixed-case message, so the strip restarted on every poll).</summary>
         internal async Task RefreshMarqueeFromServerAsync()
         {
+            if (_windowClosed) return;
             var make = AnnouncementClient;
             if (make == null) return;
             var message = await make().GetMarqueeMessageAsync();
-            if (message == null || message == CoreSettings.Current.MarqueeMessage) return;
-            Log.Information("Marquee message updated from server");
-            CoreSettings.Current.MarqueeMessage = message;
-            await Dispatcher.UIThread.InvokeAsync(() => Named<Tabs.SettingsTabView>("SettingsTab")?.StartMarqueeAnimation());
+            if (_windowClosed || message == null || message == CoreSettings.Current.MarqueeMessage) return;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_windowClosed || message == CoreSettings.Current.MarqueeMessage) return;
+                Log.Information("Marquee message updated from server");
+                CoreSettings.Current.MarqueeMessage = message;
+                Named<Tabs.SettingsTabView>("SettingsTab")?.StartMarqueeAnimation();
+            });
         }
 
         internal static Version CurrentAppVersion() =>
@@ -73,18 +96,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF CheckServerUpdateBanner: when the server names a newer build, the pill turns urgent.</summary>
         internal async Task CheckServerUpdateBannerAsync()
         {
+            if (_windowClosed) return;
             var make = AnnouncementClient;
             if (make == null) return;
             var banner = await make().GetUpdateBannerAsync(CurrentAppVersion());
-            if (banner == null) return;
-            Log.Information("Server update banner enabled: version={Version}", banner.Version);
-            await Dispatcher.UIThread.InvokeAsync(() => ApplyServerUpdateBanner(banner.Version!, banner.Url));
+            if (_windowClosed || banner == null) return;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_windowClosed) return;
+                Log.Information("Server update banner enabled: version={Version}", banner.Version);
+                ApplyServerUpdateBanner(banner.Version!, banner.Url);
+            });
         }
 
         /// <summary>WPF Marquee.cs:816-826: Tag "UrgentUpdate", "Update to v{0}", and the download tooltip when the
         /// banner carries a URL (the pill then opens it), else the install one.</summary>
         internal void ApplyServerUpdateBanner(string version, string? url)
         {
+            if (_windowClosed) return;
             ServerUpdateUrl = url;
             if (Named<Button>("BtnUpdateAvailable") is not { } b) return;
             b.Tag = "UrgentUpdate";
