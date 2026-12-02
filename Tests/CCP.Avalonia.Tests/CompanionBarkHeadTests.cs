@@ -222,6 +222,31 @@ public sealed class CompanionBarkHeadTests
         finally { BarkHead.Stop(); CoreEngine.BubbleCount = previous; game.Dispose(); }
     });
 
+    [Theory]   // WPF BarkService.cs:896-902; the relay is never started, so remote control stays off
+    [InlineData("CommandReceived", "RemoteCommandReceived")]
+    [InlineData("ControllerConnectedChanged", "ControllerConnectedChanged")]
+    public void RemoteEventsReachBarkAndStopDetaches(string source, string trigger) => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var old = Views.Tabs.RemoteControlTabView.Relay;
+        var relay = new ConditioningControlPanel.Services.RemoteRelay(() => null, () => null, "test", (_, _) => null, _ => { });
+        Views.Tabs.RemoteControlTabView.Relay = new(() => relay);
+        // The command rule only matches when the command text reaches the bark context.
+        var rule = Rule(trigger, "reacted", source == "CommandReceived" ? ("command", "pink_filter") : null); rule.ClassRaw = "safety";
+        var e = Seeded(rule, out var spoken);
+        try
+        {
+            BarkHead.WireSources(e);
+            var field = typeof(ConditioningControlPanel.Services.RemoteRelay).GetField(source, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            if (field.GetValue(relay) is EventHandler<string> cmd) cmd(relay, "pink_filter");
+            else ((EventHandler?)field.GetValue(relay))?.Invoke(relay, EventArgs.Empty);
+            Assert.Equal("reacted", spoken());
+            BarkHead.Stop();
+            Assert.Null(field.GetValue(relay));
+        }
+        finally { BarkHead.Stop(); Views.Tabs.RemoteControlTabView.Relay = old; }
+    });
+
     [Fact]
     public void BrainDrainTriggerReachesBarkAndStopDetaches() => WithSeamsRestored(_ =>
     {
