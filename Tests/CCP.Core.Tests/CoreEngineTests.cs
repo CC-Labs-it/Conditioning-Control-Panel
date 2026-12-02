@@ -98,6 +98,34 @@ public sealed class CoreEngineTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void Reconcile_preserves_shared_bubbles_only_during_chaos(bool chaosRunning, int expectedStops)
+    {
+        var s = CoreSettings.Current;
+        var oldEnabled = s.BubblesEnabled;
+        var oldProvider = CoreEngine.IsChaosRunningProvider;
+        var oldStop = CoreBubbles.StopAction;
+        int stops = 0;
+        try
+        {
+            s.BubblesEnabled = false;
+            CoreEngine.IsChaosRunningProvider = () => chaosRunning;
+            CoreBubbles.StopAction = () => stops++;
+            CoreEngine.Start(systemInitiated: true);
+            CoreEngine.Reconcile();
+            Assert.Equal(expectedStops, stops);
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            CoreBubbles.StopAction = oldStop;
+            CoreEngine.IsChaosRunningProvider = oldProvider;
+            s.BubblesEnabled = oldEnabled;
+        }
+    }
+
     // #872: a preset load stops what it switched off and never starts what it switched on.
     [Fact]
     public void Reconcile_stops_cleared_features_and_starts_nothing()
