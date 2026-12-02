@@ -61,7 +61,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal void Start(string url, bool primary, int masterVolume) {
         _url = url;
         _primary = primary;
-        _sinkLabel = BrowserSinkLabel.ForWindow(primary, BrowserSinkLabel.Resolve());
+        _sinkLabel = BrowserSinkLabel.Resolve();
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
