@@ -115,7 +115,6 @@ internal sealed partial class GameWindow
             if (hooked) Win32Properties.RemoveWndProcHookCallback(this, VetoOwnerCascade);
             shell.PropertyChanged -= OwnerChanged;
             shell.Closed -= OwnerClosed;
-            NativeWindowOwner.Set(this, null);
             JustDropOwnerLinked = false;
         }
         _glueRefresh = Refresh;

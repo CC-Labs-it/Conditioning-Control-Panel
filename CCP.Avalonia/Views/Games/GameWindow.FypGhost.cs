@@ -83,7 +83,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _fypRestore = (Position, Width, Height, WindowState, WindowDecorations, Topmost);
                 _fypGhosted = true;   // armed before the window moves: ExitFypGhost is the only way out (:493)
                 // WPF FypHostService.cs:833: sever main-window glue so minimizing main cannot cascade-hide the feed.
-                SuspendMainWindowGlue(true);
                 try
                 {
                     // Manual monitor-fill bounds, never a Maximized/FullScreen state change (FypGhostOverlay.cs:110).
