@@ -14,6 +14,39 @@ namespace CCP.Avalonia.Tests;
 public class VideoWedgeWatchdogTests
 {
     [Fact]
+    public void RetireCapKeepsTheSharedEngine()
+    {
+        var retired = (List<LibVLCSharp.Shared.LibVLC>)typeof(LibVlcAudio)
+            .GetField("_retired", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var gate = typeof(LibVlcAudio).GetField("_engineGate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        lock (gate)
+        {
+            var saved = retired.ToArray();
+            var old = LibVlcAudio.Shared;
+            var suspect = (LibVLCSharp.Shared.LibVLC)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC));
+            try
+            {
+                retired.Clear();
+                for (var i = 0; i < 3; i++) retired.Add((LibVLCSharp.Shared.LibVLC)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC)));
+                var fourth = (LibVLCSharp.Shared.LibVLC)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC));
+                Assert.True(LibVlcAudio.Retire(fourth));
+                Assert.True(LibVlcAudio.Retire(fourth));
+                Assert.Equal(4, retired.Count);
+                LibVlcAudio.Shared = suspect;
+                LibVlcAudio.Retire(suspect);
+                Assert.Same(suspect, LibVlcAudio.Shared);
+                Assert.False(LibVlcAudio.IsRetired(suspect));
+                var replacements = 0;
+                var overlay = new MandatoryVideoOverlay(null) { ReplaceEngineForTests = () => { replacements++; return true; } };
+                var replace = typeof(MandatoryVideoOverlay).GetMethod("ReplaceVideoEngine", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                Assert.False((bool)replace.Invoke(overlay, new object?[] { suspect })!);
+                Assert.Equal(0, replacements);
+            }
+            finally { retired.Clear(); retired.AddRange(saved); LibVlcAudio.Shared = old; }
+        }
+    }
+
+    [Fact]
     public void BlockedDispatcherReleasesEveryCachedWindowAndStrictVeto()
     {
         AvaloniaTestDispatcher.Run(() =>

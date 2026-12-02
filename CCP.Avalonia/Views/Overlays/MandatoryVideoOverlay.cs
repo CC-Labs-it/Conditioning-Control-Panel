@@ -286,7 +286,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool ReplaceVideoEngine(LibVLC? owner)
         {
             _engineUnusable = true;
-            LibVlcAudio.Retire(owner);
+            if (!LibVlcAudio.Retire(owner)) return false;
             if (ReplaceEngineForTests is { } replace)
             {
                 if (!replace()) return false;
