@@ -75,7 +75,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool? _randomizeAtStart;
         private static bool _repicked;
         private static DispatcherTimer? _reconcileTimer;
-        private static Window? _owner;
         private static (int Index, PixelRect Bounds, double Scale)[]? _layout;
         private static bool _dualMonitor;
         private static int _runId;
@@ -122,28 +121,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void StartReconciler(Visual host)
         {
             if (_reconcileTimer != null) return;
-            if (!ReferenceEquals(_owner, host))
-            {
-                while (Fading.Count > 0) Fading[0]();
-                UnbindOwner();
-                _owner = host as Window;
-                if (_owner != null) _owner.Closed += OwnerClosed;
-            }
             _reconcileTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _reconcileTimer.Tick += (_, _) => Reconcile(host);
             _reconcileTimer.Start();
-        }
-
-        private static void OwnerClosed(object? sender, EventArgs e)
-        {
-            VoiceOpacity = null;
-            CloseAll();
-        }
-
-        private static void UnbindOwner()
-        {
-            if (_owner != null) _owner.Closed -= OwnerClosed;
-            _owner = null;
         }
 
         internal static bool IsReconciling => _reconcileTimer is { IsEnabled: true };
@@ -465,7 +445,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _frames = new List<Bitmap>();
             _framesKey = "";
             _index = 0;
-            ResetRun(keepOwner: true);
+            ResetRun();
             App.Sessions?.RefreshCornerGifPolicy();
 
             var duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
@@ -486,7 +466,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     catch (Exception ex) { Log.Debug("Spiral: failed to close a window: {E}", ex.Message); }
                 }
                 foreach (var frame in frames) frame.Dispose();
-                if (Fading.Count == 0 && _reconcileTimer == null) UnbindOwner();
             }
             Fading.Add(Finish);
             timer = DispatcherTimer.RunOnce(Finish, duration);
@@ -501,7 +480,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             SyncSuper();
         }
 
-        private static void ResetRun(bool keepOwner = false)
+        private static void ResetRun()
         {
             _wantedPath = null;
             _pulseWeight = null;
@@ -511,7 +490,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             FailedSources.Clear();
             _reconcileTimer?.Stop();
             _reconcileTimer = null;
-            if (!keepOwner) UnbindOwner();
             _layout = null;
             _sourcePath = null;
             _configuredPath = null;
