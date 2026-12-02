@@ -24,6 +24,7 @@ public partial class EmiDeskWindow
         {
             EmiLineEngine.AskSituationProbe = () => IsVisible && !PresentationActive && !InputLocked && !Transiting &&
                 !RainAskLive && !CoreSession.IsSessionRunning && CoreEngine.Video?.IsPlaying != true &&
+                !MainShellWindow.LockdownActive && !IntakeHostWindow.IsAnyOpen() &&
                 !ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() &&
                 (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow?.WindowState != WindowState.Minimized;
             EmiLineEngine.EffectFeasibleProbe = effect => string.Equals(effect?.Trim(), "rain", StringComparison.OrdinalIgnoreCase) && hasImages;
@@ -68,7 +69,7 @@ public partial class EmiDeskWindow
     {
         var ask = _rainAsk; var engine = _rainAskEngine;
         if (ask == null || engine == null) return;
-        if (ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() || CoreSession.IsSessionRunning || CoreEngine.Video?.IsPlaying == true) { CancelRainOffer(); return; }
+        if (ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() || CoreSession.IsSessionRunning || CoreEngine.Video?.IsPlaying == true || MainShellWindow.LockdownActive || IntakeHostWindow.IsAnyOpen()) { CancelRainOffer(); return; }
         string? effect = index == 0 ? ask.Effect : ask.EffectNo;
         var reply = index == 0 ? ask.Yes : ask.No;
         ClearRainOffer(); engine.NoteAskAnswered(); engine.Ack(reply.Id);
