@@ -5,6 +5,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Services.Haptics.Core;
+using ConditioningControlPanel.Services.Video.Browser;
 using Xunit;
 using FakeClock = CCP.Core.Tests.PopQuizSchedulerTests.FakeClock;
 
@@ -91,6 +92,53 @@ public sealed class MandatoryVideoSchedulerTests
         }
         finally { video.Stop(); }
     });
+
+    [Fact]
+    public void BrowserEligibleFloatingCompletionUsesTheExistingOrdinaryTitle()
+    {
+        var priorSettings = CoreSettings.ServiceProvider;
+        var priorGate = BrowserVideoGate.EngineAccepts;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        BrowserVideoGate.EngineAccepts = (_, _) => true;
+        settings.Current.BrowserVideoEngineEnabled = true;
+        settings.Current.AudioOutputDeviceId = "";
+        try
+        {
+            With(20, false, () =>
+            {
+                var clock = new FakeClock();
+                var host = new Host { Floating = true };
+                using var video = new MandatoryVideoScheduler(host, clock, () => Clips);
+                var completionPaths = new List<string>();
+                video.VideoFinished += completionPaths.Add;
+
+                PlayToEnd("/v/floating.mp4");
+                Assert.Empty(completionPaths);
+
+                PlayToEnd("/v/native.mkv");
+                PlayToEnd("/v/another-floating.mp4");
+                Assert.Equal(new[] { "/v/native.mkv", "/v/native.mkv" }, completionPaths);
+
+                host.Floating = false;
+                PlayToEnd("/v/fullscreen.mp4");
+                Assert.Equal("/v/fullscreen.mp4", completionPaths[^1]);
+
+                void PlayToEnd(string path)
+                {
+                    Assert.True(video.Trigger(path: path));
+                    clock.Advance(MandatoryVideoScheduler.FreezeLead + MandatoryVideoScheduler.PreRoll);
+                    Assert.Equal(path, video.LastVideoPath);
+                    video.End();
+                }
+            });
+        }
+        finally
+        {
+            CoreSettings.ServiceProvider = priorSettings;
+            BrowserVideoGate.EngineAccepts = priorGate;
+        }
+    }
 
     [Fact]
     public void FailedCheckRaisesFinishedOnlyAfterMercyNotOnRetry() => With(20, false, () =>

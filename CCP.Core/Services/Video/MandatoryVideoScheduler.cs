@@ -8,6 +8,7 @@ using Serilog;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Fyp;
 using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.Video.Browser;
 
 namespace ConditioningControlPanel.Services
 {
@@ -117,9 +118,8 @@ namespace ConditioningControlPanel.Services
         /// <summary>A playing clip has closed, including attention retries and forced cleanup.
         /// WPF VideoService.Cleanup:7950; fires once after the host closes and IsPlaying clears.</summary>
         public event Action? VideoEnded;
-        // WPF Cleanup's VideoEnded (natural end, Esc, mercy), with the ending clip's source path.
+        // WPF Cleanup's VideoEnded (natural end, Esc, mercy), when a reaction title path is available.
         public event Action<string>? VideoFinished;
-        private string? _runPath;
         public event Action? VideoCancelled;
 
         /// <summary>A force stop, including an idle stop after a natural end.</summary>
@@ -127,6 +127,7 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The clip <see cref="VideoStarted"/> announced (WPF VideoService.LastVideoPath).</summary>
         public string? LastVideoPath { get; private set; }
+        private string? _completionTitlePath;
 
         /// <summary>Replays forced this run (WPF _penalties); reset by <see cref="End"/>.</summary>
         public int Penalties { get; private set; }
@@ -577,10 +578,11 @@ namespace ConditioningControlPanel.Services
                 return false;
             }
             // WPF PlayVideo :3044: try one fresh pick before ending a refused run.
-            if (PlaybackPath(path) == null)
+            var playablePath = PlaybackPath(path);
+            if (playablePath == null)
             {
                 path = PickNext();
-                if (path == null || PlaybackPath(path) == null) return false;
+                if (path == null || (playablePath = PlaybackPath(path)) == null) return false;
             }
             // WPF TriggerVideo :2479-2485 and PlaySpecificVideo :2587: every clip gets the Freeze, not only the
             // startup one, unless attention checks (or, for a picked clip, the bubble-count game) need alert
@@ -589,7 +591,9 @@ namespace ConditioningControlPanel.Services
                 (specific || !(CoreEngine.BubbleCount?.IsBusy ?? false));
             IsStrict = strictOverride ?? CoreSettings.Current.StrictLockEnabled;
             _playing = true;
-            _runPath = path; // WPF VideoService.cs:3090 records the selected clip before pre-roll.
+            // WPF VideoService.cs:3061,3090: browser-eligible floating runs leave the previous title alone.
+            if (!_host.IsFloating(IsStrict) || !BrowserVideoGate.ShouldUseBrowser(playablePath))
+                _completionTitlePath = path;
             _playingChaosToken = chaosToken; _retryChaosToken = 0;
             _retryGeneration++;   // WPF PlayVideo CancelPendingRetry: a new clip retires any pending verdict replay
             // Begin head preparation as soon as a clip is accepted, before the pre-roll.
@@ -699,7 +703,7 @@ namespace ConditioningControlPanel.Services
         /// engine runs, the next video is scheduled.</summary>
         public void End()
         {
-            var path = _runPath;
+            var path = _completionTitlePath;
             if (!Finish()) return;
             RaiseFinished(path);
             AfterEnd();
@@ -782,7 +786,7 @@ namespace ConditioningControlPanel.Services
             var strict = IsStrict; var retryToken = _playingChaosToken;
             var gen = ++_retryGeneration;
             if (!mercy && retryToken != 0) { _retryChaosToken = retryToken; _playingChaosToken = 0; } // The verdict close is not the end of this run.
-            var path = _runPath;
+            var path = _completionTitlePath;
             Finish();
             _host.ShowMessage(mercy ? AttentionVerdict.Mercy : verdict, mercy ? 2500 : 2000, () =>
             {
@@ -896,7 +900,6 @@ namespace ConditioningControlPanel.Services
             FinishedChaosToken = _playingChaosToken;
             _playingChaosToken = 0;
             IsStrict = false;
-            _runPath = null;
             ShowingPath = null;
             double watched = 0;
             try { watched = _host.CloseAll(); }
