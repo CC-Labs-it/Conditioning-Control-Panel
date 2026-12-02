@@ -9,11 +9,13 @@ using Avalonia.Controls;
 using IconGlyph = ConditioningControlPanel.Avalonia.Controls.IconGlyph;
 using IconKind = FluentIcons.Common.Symbol;
 using Avalonia.Headless;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls.Billboard;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
@@ -39,6 +41,7 @@ public sealed class DashboardFoldBillboardTests
                 .SetupWithoutStarting();
         var old = CoreSettings.ServiceProvider;
         var oldOpen = MainShellWindow.BillboardOpenUrl;
+        var oldAllowed = MainShellWindow.BillboardLinkAllowed;
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
@@ -47,7 +50,8 @@ public sealed class DashboardFoldBillboardTests
         s.PerformanceMode = false;
         s.OfflineMode = false;
         var opened = new List<string>();
-        MainShellWindow.BillboardOpenUrl = opened.Add;
+        MainShellWindow.BillboardLinkAllowed = _ => true;
+        MainShellWindow.BillboardOpenUrl = url => { opened.Add(url); return true; };
         var clock = new SteppedClock();
         BillboardCardHost.Time = clock;
         // The press delay (WPF PressActionDelayMs) is a dispatcher timer; headless never fires one.
@@ -113,6 +117,7 @@ public sealed class DashboardFoldBillboardTests
             Assert.Equal("house.discord", Board().CurrentCard!.Spec.Id);
             Click(Board().Cta);
             Assert.Equal(new[] { DiscordLinks.Invite }, opened);
+            Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
 
             // The snooze x: the card leaves for a week (saved), the toast names it.
             Click(Board().SnoozeButton);
@@ -152,6 +157,7 @@ public sealed class DashboardFoldBillboardTests
             shell.Close();
             Dispatcher.UIThread.RunJobs();
             MainShellWindow.BillboardOpenUrl = oldOpen;
+            MainShellWindow.BillboardLinkAllowed = oldAllowed;
             BillboardCardHost.Time = TimeProvider.System;
             BillboardCardHost.Schedule = oldSchedule;
             s.BillboardSnoozedUntil.Clear();
@@ -160,6 +166,156 @@ public sealed class DashboardFoldBillboardTests
             CoreSettings.ServiceProvider = old;
         }
         return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MainWindow.DashboardBillboard.cs:128-130 -> Helpers/BrowserLauncher.cs:62-82:
+    /// a billboard link whose browser open fails copies the URL and shows the WPF prompt after PressActionDelayMs.</summary>
+    [Fact]
+    public Task FailedBillboardLinkCopiesUrlAndShowsWpfPrompt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldOpen = MainShellWindow.BillboardOpenUrl;
+        var oldAllowed = MainShellWindow.BillboardLinkAllowed;
+        var oldSchedule = BillboardCardHost.Schedule;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = CoreSettings.Current;
+        s.DashboardBrowserCollapsed = true;
+        s.MotionLevel = MotionLevel.Off;
+        s.PerformanceMode = false;
+        s.OfflineMode = false;
+        s.BillboardSnoozedUntil.Clear();
+
+        TimeSpan scheduledDelay = TimeSpan.Zero;
+        Action? pendingAction = null;
+        BillboardCardHost.Schedule = (delay, run) => { scheduledDelay = delay; pendingAction = run; };
+        MainShellWindow.BillboardLinkAllowed = _ => true;
+        MainShellWindow.BillboardOpenUrl = _ => false;
+
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var clipboard = shell.Clipboard!;
+            await clipboard.SetTextAsync("before");
+            var board = shell.BillboardHost!;
+            Assert.Equal("house.discord", board.CurrentCard!.Spec.Id);
+
+            Click(board.Cta);
+            Assert.Equal(TimeSpan.FromMilliseconds(DashboardBillboard.PressActionDelayMs), scheduledDelay);
+            Assert.NotNull(pendingAction);
+            Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
+            Assert.Equal("before", await clipboard.TryGetTextAsync());
+
+            pendingAction!();
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
+            Assert.Equal(Loc.Get("title_open_link_in_browser"), dialog.Title);
+            Assert.Equal(
+                Loc.GetF("msg_browser_no_default_for", Loc.Get("billboard_discord_title"))
+                + Loc.GetF("msg_browser_link_copied", DiscordLinks.Invite),
+                dialog.FindControl<TextBlock>("TxtMessage")!.Text);
+            Assert.Equal(DiscordLinks.Invite, await clipboard.TryGetTextAsync());
+            dialog.Close();
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            MainShellWindow.BillboardOpenUrl = oldOpen;
+            MainShellWindow.BillboardLinkAllowed = oldAllowed;
+            BillboardCardHost.Schedule = oldSchedule;
+            s.BillboardSnoozedUntil.Clear();
+            CoreSettings.ServiceProvider = oldSettings;
+        }
+    });
+
+    [Fact]
+    public Task SandboxRefusedBillboardLinkNeverTouchesClipboardOrShowsPrompt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldOpen = MainShellWindow.BillboardOpenUrl;
+        var oldAllowed = MainShellWindow.BillboardLinkAllowed;
+        var oldSchedule = BillboardCardHost.Schedule;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = CoreSettings.Current;
+        s.DashboardBrowserCollapsed = true;
+        s.MotionLevel = MotionLevel.Off;
+        s.PerformanceMode = false;
+        s.OfflineMode = false;
+        s.BillboardSnoozedUntil.Clear();
+
+        bool opened = false;
+        BillboardCardHost.Schedule = (_, run) => run();
+        MainShellWindow.BillboardLinkAllowed = _ => false;
+        MainShellWindow.BillboardOpenUrl = _ => { opened = true; return false; };
+
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var clipboard = shell.Clipboard!;
+            await clipboard.SetTextAsync("untouched");
+            Click(shell.BillboardHost!.Cta);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(opened);
+            Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
+            Assert.Equal("untouched", await clipboard.TryGetTextAsync());
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            MainShellWindow.BillboardOpenUrl = oldOpen;
+            MainShellWindow.BillboardLinkAllowed = oldAllowed;
+            BillboardCardHost.Schedule = oldSchedule;
+            s.BillboardSnoozedUntil.Clear();
+            CoreSettings.ServiceProvider = oldSettings;
+        }
+    });
+
+    [Fact]
+    public Task EmptyPurposeLinkFallbackUsesNoDefaultCopy() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var show = MessageDialog.ShowLinkCopiedAsync(shell, DiscordLinks.Invite, "");
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
+            Assert.Equal(Loc.Get("title_open_link_in_browser"), dialog.Title);
+            Assert.Equal(
+                Loc.Get("msg_browser_no_default") + Loc.GetF("msg_browser_link_copied", DiscordLinks.Invite),
+                dialog.FindControl<TextBlock>("TxtMessage")!.Text);
+            Assert.Equal(DiscordLinks.Invite, await shell.Clipboard!.TryGetTextAsync());
+            dialog.Close();
+            await show;
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
     });
 
     /// <summary>A normal launch: folded at Full motion, the clock runs once the window is shown,
