@@ -25,12 +25,14 @@ internal sealed class WhereYouAreScene : IPossessionScene
     public string Id => "scene_where_you_are";
     public PossessionRung MinRung => PossessionRung.Melt;
     public int Beats => 2;
-    public bool IsRunning { get; private set; }
+    private bool _running;
+    // Still running while the card eases home, so the director cannot restart it over the returning lease.
+    public bool IsRunning => _running || _lease != null;
 
     public async Task RunAsync(PossessionContext ctx, IPossessionHost host, Func<PossessionRole, PossessionTarget?> pick, CancellationToken ct)
     {
         if (IsRunning || host is not IAvaloniaPossessionHost av) return;
-        IsRunning = true;
+        _running = true;
         int generation = ++_generation;
         Live.Add(this);
         try
@@ -62,7 +64,7 @@ internal sealed class WhereYouAreScene : IPossessionScene
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Serilog.Log.Warning("Possession scene {Id} failed: {Error}", Id, ex.Message); _ = UndoAsync(TimeSpan.Zero); }
-        finally { IsRunning = false; if (_lease == null) Live.Remove(this); }
+        finally { _running = false; if (_lease == null) Live.Remove(this); }
     }
 
     private void OnFrame(TimeSpan now)

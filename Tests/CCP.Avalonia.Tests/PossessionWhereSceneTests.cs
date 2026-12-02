@@ -142,4 +142,59 @@ public class PossessionWhereSceneTests
             Assert.False(attribution.AnyPossessed);
         });
     }
+
+    private sealed class CountingAttribution : IPossessionAttribution
+    {
+        public int Outlines;
+        public bool AnyPossessed => Outlines > 0;
+        public Task ChargeAsync(object target, CancellationToken ct, int durationMs = 400) => Task.CompletedTask;
+        public IDisposable Possess(object target) { Outlines++; return new Handle(() => Outlines--); }
+        public void EdgePulse(double strength) { }
+        public void ReleaseAll() => Outlines = 0;
+        private sealed class Handle(Action dispose) : IDisposable { public void Dispose() => dispose(); }
+    }
+
+    [Fact]
+    public async Task RestartDuringReturnIsSkippedAndTheOutlineIsDisposed()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            var host = new Host(); var attribution = new CountingAttribution();
+            var first = new Button(); var second = new Button();
+            PossessionTarget Target(Control c) => new() { Visual = c, Role = PossessionRole.Card, Key = "card" };
+            var ctx = new PossessionContext { Host = host, Attribution = attribution, Rung = PossessionRung.Melt,
+                Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7), ElapsedFraction = 0,
+                Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+            var scene = new WhereYouAreScene();
+            var run = scene.RunAsync(ctx, host, _ => Target(first), CancellationToken.None);
+            host.Frames.Frame(TimeSpan.Zero); host.Frames.Frame(TimeSpan.FromMilliseconds(2900));
+            await run;
+            var returning = scene.UndoAsync(TimeSpan.FromMilliseconds(600));
+            Assert.True(scene.IsRunning);
+            await scene.RunAsync(ctx, host, _ => Target(second), CancellationToken.None);
+            Assert.False(PossessionLease.IsLeased(second));
+            host.Frames.Frame(TimeSpan.FromMilliseconds(3000));
+            host.Frames.Frame(TimeSpan.FromMilliseconds(3700));
+            await returning;
+            Assert.Equal(0, attribution.Outlines);
+            Assert.False(scene.IsRunning);
+        });
+    }
+
+    [Fact]
+    public async Task ReturnEndsOnTheClockWhenFramesStop()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            var frames = new FakeFrames(); var card = new Button();
+            var original = new RotateTransform(12); card.RenderTransform = original;
+            var lease = PossessionLease.Take(card)!;
+            lease.Translate.Y = 7;
+            var returning = lease.ReleaseAsync(TimeSpan.FromMilliseconds(150), frames);
+            await Task.WhenAny(returning, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.True(returning.IsCompleted);
+            Assert.Same(original, card.RenderTransform);
+            Assert.Equal(0, frames.Count);
+        });
+    }
 }

@@ -151,6 +151,9 @@ namespace ConditioningControlPanel.Avalonia.Possession
                 if (f >= 1) ReleaseImmediate();
             };
             frames.Subscribe(_returnFrame);
+            // A minimized window can stop frames: bound the return as WPF TransformLease.ReleaseAsync:155.
+            global::Avalonia.Threading.DispatcherTimer.RunOnce(() => { if (ReferenceEquals(_returnDone, done)) ReleaseImmediate(); },
+                duration + TimeSpan.FromSeconds(1));
             return done.Task;
         }
 
