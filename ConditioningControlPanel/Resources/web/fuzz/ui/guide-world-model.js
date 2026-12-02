@@ -338,15 +338,31 @@ export function laneShut(run, lane) {
   return Boolean(f && run.picks?.[f] && run.picks[f] !== lane);
 }
 /** A fate card or ending this run can never have: another set was picked, or its theme was not (data/fate.js). The
- *  endings retired from the shop (sim/economy.js OFF_SHELF, Drop aside: it is the road's end) read as shut too. */
+ *  endings retired from the shop (sim/economy.js OFF_SHELF, Drop included) read as shut too. The road's end, drawn where
+ *  Drop used to be, has its own rule (ROAD_END below). */
 export function fateShut(run, it) {
-  if (it.id !== 'drop' && E.OFF_SHELF.has(it.id)) return true;
+  if (E.OFF_SHELF.has(it.id)) return true;
   if (!it.fate) return false;
   const picked = E.fateOf(run), theme = FATE_BY_ID[it.fate]?.theme;
   if (picked) return picked !== it.fate;
   if (!herdOpens(FATE_BY_ID[it.fate], run.herd)) return true;   // The Panel: shut without a full pen
   return Boolean(theme && run.picks?.f5 && run.picks.f5 !== theme);
 }
+/* THE ROAD'S END (T&C 1.0.1, owner 2026-12-02): the main road still ends on the spot Drop used to hold, but Drop left the
+ * shop on 2026-11-10 (sim/economy.js OFF_SHELF, ONE ENDING A RUN) and players hunted for it after the main road. The spot
+ * now stands for the ending this run holds (sim/economy.js heldEnding) once a set is picked, and for a plain "pick a set"
+ * mark before that. It never shows an ending the run cannot have. A run that already owns Drop (the Speedrun rule ends a
+ * run there, ui/unlocks/prestige/fine.js) shows Drop, owned. */
+export const ROAD_END = 'drop';
+/** The id the road's end stands for on this run, or null before a set is picked. */
+export const roadEndOf = (run) => E.heldEnding(run) || (E.has(run, ROAD_END) ? ROAD_END : null);
+/** Player-facing words for the road's end before a pick. DRAFT: the owner approves them before shipping. */
+export const ROAD_END_COPY = Object.freeze({
+  title: 'The end of the road',
+  line: 'Your ending waits here. The first set card you buy decides which one.',
+  aria: 'The end of the road, waiting for your first set card',
+});
+
 /** An island's look: pocket (every run), picked, open (fork still ahead) or shut. */
 export function islandState(run, isl) {
   if (isl.kind !== 'route') return 'pocket';
@@ -373,6 +389,7 @@ function lastPaid(run) {
 /**
  * Every node's state: own, offer (open in the shop now), skip (open, and cheaper than the last buy: walked past), later, off.
  * `canOffer(item)` (ui/platform.js) marks rows this device cannot use as off, and lists them in `device`; owned stays own.
+ * 'retired': an ending off the shop (sim/economy.js OFF_SHELF) this run does not own; not drawn and not counted.
  * Returns { states: {id: state}, here, next, counts, device: {id: true} }.
  */
 export function worldStates(run, world = layoutWorld(), { canOffer = null } = {}) {
@@ -395,18 +412,26 @@ export function worldStates(run, world = layoutWorld(), { canOffer = null } = {}
       continue;
     }
     if (n.fork) { states[n.id] = run.picks?.[n.id] ? 'own' : E.isOpen(run, BY_ID[n.id]) ? 'offer' : 'later'; continue; }
+    if (n.id === ROAD_END) continue;   // the road's end: filled in below, from the ending it stands for
+    /* A retired ending (sim/economy.js OFF_SHELF) is not drawn as a goal anywhere: gone from the map unless this run owns it. */
+    if (E.OFF_SHELF.has(n.id) && !E.has(run, n.id)) { states[n.id] = 'retired'; continue; }
     if (n.id === 'start' || E.has(run, n.id)) { states[n.id] = 'own'; continue; }
     if (canOffer && BY_ID[n.id] && !canOffer(BY_ID[n.id])) { states[n.id] = 'off'; device[n.id] = true; continue; }
     if (shutItem(run, n.id)) { states[n.id] = 'off'; continue; }
     if (E.isOpen(run, BY_ID[n.id])) { states[n.id] = paid && n.cost < paid ? 'skip' : 'offer'; continue; }
     states[n.id] = 'later';
   }
+  /* The road's end mirrors the ending it stands for (owned, on offer or later, as that ending is); before a pick, later. */
+  if (world.nodes.some((n) => n.id === ROAD_END) && !states[ROAD_END]) {
+    const held = roadEndOf(run);
+    states[ROAD_END] = held === ROAD_END || (held && E.has(run, held)) ? 'own' : (held && states[held]) || 'later';
+  }
   let here = null;
   for (let i = (run.order || []).length - 1; i >= 0 && !here; i--) if (states[run.order[i]] === 'own' && world.nodes.some((n) => n.id === run.order[i])) here = run.order[i];
   here ||= 'start';
-  const next = world.nodes.filter((n) => !n.shop && !n.fork && states[n.id] === 'offer').sort((a, b) => a.cost - b.cost)[0]?.id || null;
-  const counts = {};
-  for (const n of world.nodes) if (!n.fork && states[n.id] !== 'gone' && states[n.id] !== 'cut') counts[states[n.id]] = (counts[states[n.id]] || 0) + 1;
+  const next = world.nodes.filter((n) => !n.shop && !n.fork && n.id !== ROAD_END && states[n.id] === 'offer').sort((a, b) => a.cost - b.cost)[0]?.id || null;
+  const counts = {};   // the road's end points at another row and is never counted as one of its own
+  for (const n of world.nodes) if (!n.fork && n.id !== ROAD_END && states[n.id] !== 'gone' && states[n.id] !== 'cut' && states[n.id] !== 'retired') counts[states[n.id]] = (counts[states[n.id]] || 0) + 1;
   return { states, here, next, counts, device };
 }
 /** An island with nothing left on it here (small: every row of the lane is cut, and none of them shows locked): not drawn. */

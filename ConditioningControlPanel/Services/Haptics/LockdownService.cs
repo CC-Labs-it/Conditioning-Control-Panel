@@ -188,6 +188,7 @@ public class LockdownService : IDisposable
         _activatedAt = DateTime.UtcNow;
         _startedAt = _activatedAt;
         _isActive = true;
+        ConditioningControlPanel.Services.MotionFx.SetLockdownRunning(true);   // panel chrome stands down (#1808)
         _escapeRepeats.Clear();
         _escapeTotal = 0;
         // The syskey tripwire is throttled to one per 2 s. Without this reset, a lockdown started
@@ -243,6 +244,7 @@ public class LockdownService : IDisposable
         // Emergency Exit restarts could ever earn the long-lockdown achievement.
         LastActiveDuration = DateTime.UtcNow - _startedAt;
         _isActive = false;
+        ConditioningControlPanel.Services.MotionFx.SetLockdownRunning(false);
 
         App.Logger?.Information("Lockdown deactivated after {Minutes:F1} minutes", LastActiveDuration.TotalMinutes);
         RaiseEach(LockdownDeactivated, trace);

@@ -206,6 +206,40 @@ public class LookWardrobeTests
         Assert.True(pink.IndexOf("<ctl:FogTwoToneBlock", StringComparison.Ordinal) > pink.IndexOf("x:Name=\"BtnResetColor\"", StringComparison.Ordinal), "Two-tone sits beside the filter colour");
     }
 
+    /// <summary>The Year One band (a gift, never sold) on the Deck cards row of an account that owns it, next to
+    /// every sold look: one more chip, still two lines at most, named, and marked as worn. CCP_LOOK_DUMP writes
+    /// look-rows-gift-&lt;width&gt;.png.</summary>
+    [Fact]
+    public void The_gift_band_is_one_more_chip_on_its_owners_card_row()
+    {
+        Assert.True(PackUriBootstrap.Failure == null, PackUriBootstrap.Failure);
+        var dump = Environment.GetEnvironmentVariable("CCP_LOOK_DUMP");
+        WpfRenderHarness.OnStaThread(() =>
+        {
+            var all = new FakeStore();
+            foreach (var e in LookWardrobe.Catalogue) all.Owned.Add(e.Id);
+            int without = With(all, () => LookWardrobe.Choices("card").Count);
+            all.Owned.Add(SuperCore.DeckLooks.YearOneRow);
+            all.Worn["card"] = SuperCore.DeckLooks.YearOneRow;
+            foreach (var width in new[] { 460, 600 })
+                With(all, () =>
+                {
+                    var panel = Sheet(width, out var host);
+                    var row = new LookRow { Slot = "card" };
+                    panel.Children.Add(row);
+                    Layout(host);
+                    row.Rebuild();
+                    Layout(host);
+                    if (dump is { Length: > 0 }) Save(host, Path.Combine(dump, $"look-rows-gift-{width}.png"));
+                    var chips = Descendants(panel).OfType<Button>().ToList();
+                    Assert.Equal(without + 1, LookWardrobe.Choices("card").Count);
+                    Assert.Contains(chips, c => AutomationProperties.GetName(c).Contains("Year One", StringComparison.Ordinal));
+                    var wrap = (TwoLinePanel)row.Children[1];
+                    Assert.True(wrap.ActualHeight <= 2 * 36 + 1, $"{width}: {wrap.ActualHeight:0} px of chips");
+                });
+        });
+    }
+
     [Fact]
     public void Rows_show_locked_looks_open_the_shop_and_render_legibly()
     {

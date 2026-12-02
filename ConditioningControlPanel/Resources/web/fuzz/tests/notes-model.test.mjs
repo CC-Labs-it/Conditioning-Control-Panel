@@ -11,8 +11,8 @@ const LIST = [
   { v: '1.0', date: '2026-12-01', lines: ['a1', 'a2'] },
 ];
 
-test('one number: the game is 1.0 and the list is newest first with the current version on top', () => {
-  assert.equal(GAME_VERSION, '1.0');
+test('one number: the game is 1.0.1 and the list is newest first with the current version on top', () => {
+  assert.equal(GAME_VERSION, '1.0.1');
   assert.equal(CHANGELOG[0].v, GAME_VERSION);
   for (let i = 1; i < CHANGELOG.length; i++) assert.ok(cmpVersion(CHANGELOG[i - 1].v, CHANGELOG[i].v) > 0, 'newest first');
   for (const e of CHANGELOG) {

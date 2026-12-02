@@ -20,13 +20,27 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Current application version - UPDATE THIS WHEN BUMPING VERSION
         /// </summary>
-        public const string AppVersion = "7.4.3";
+        public const string AppVersion = "7.4.4";
 
         /// <summary>
         /// Patch notes for the current version - UPDATE THIS WHEN BUMPING VERSION
         /// These are shown in the update dialog and can be used when GitHub release notes are unavailable.
         /// </summary>
-        public const string CurrentPatchNotes = @"v7.4.3 - The Naughty List
+        public const string CurrentPatchNotes = @"v7.4.4 - The Naughty List
+
+a hotfix for 7.4.3. the new fixes come first, and everything 7.4.3 brought is recapped under them for anyone who skipped it.
+
+NEW IN 7.4.4
+- the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again, and the frame rate under a busy show went from about 22 to about 72 on our test PC.
+- the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine.
+- a freeze in the app no longer holds up your mouse everywhere else.
+- the Graded Intake no longer says the mic is busy when the wake word was just letting go of it.
+- everything that listens to your voice works straight after install: the speech model comes with the installer now, so there is nothing to download and unpack by hand.
+- floating videos cost less while they move.
+- a running Lockdown now shows how to leave it, and the Dares cards stop saying the panic key ends one early.
+- Terms & Conditioning 1.0.1: the map stopped pointing somewhere you can no longer go.
+
+FROM 7.4.3, IN CASE YOU MISSED IT
 
 EMI is keeping a list this year, and she checks it every day you open the panel. sit still, stare at the snow, pop what she hangs in front of you, and there is a present waiting each day until the year runs out.
 

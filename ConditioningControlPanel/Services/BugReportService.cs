@@ -157,7 +157,12 @@ namespace ConditioningControlPanel.Services
                 Os = SafeToString(() => Environment.OSVersion.ToString()),
                 Dotnet = SafeToString(() => Environment.Version.ToString()),
                 Language = App.Settings?.Current?.Language ?? "en",
-                ActiveModId = ResolveActiveModId(),
+                // The tracker prints this field as the "Active mod:" header line and keeps 80 characters
+                // (no server change needed): the render path and Auto performance ride along, so a report
+                // says which renderer it came from (ccp-bugs #1808).
+                ActiveModId = RenderLabels.ModHeader(ResolveActiveModId(),
+                    SafeBool(() => App.CompositorEnabled, false),
+                    SafeBool(() => App.Settings?.Current?.AutoPerformanceMode ?? true, true)),
             };
 
             bool isSuggestion = kind == ReportKind.Suggestion;
@@ -559,6 +564,12 @@ namespace ConditioningControlPanel.Services
             {
                 return "unknown";
             }
+        }
+
+        private static bool SafeBool(Func<bool> fn, bool fallback)
+        {
+            try { return fn(); }
+            catch { return fallback; }
         }
 
         private static string SafeToString(Func<string> fn)

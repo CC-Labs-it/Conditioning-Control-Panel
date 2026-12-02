@@ -264,6 +264,8 @@ namespace ConditioningControlPanel
             Services.Season.WinterLayer.Attach(this, RootGrid, Services.Season.WinterWindowKind.Panel);
             // The holiday card: once per winter, the first time the panel is really on screen (Services/Season/HolidayCard.cs).
             Services.Season.HolidayCard.Watch(this);
+            // The Year One card: when the anniversary gift's card is owed (Services/Season/YearOne.cs).
+            Services.Season.YearOneCard.Watch(this);
             // Nav rework: lane-owned pages register their ShowTab hosts (MainWindow.TabNavigation.cs).
             RegisterLaneNavTabs();
 
