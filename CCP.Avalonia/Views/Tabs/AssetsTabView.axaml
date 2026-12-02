@@ -505,7 +505,7 @@
                                                         <ColumnDefinition Width="*"/>
                                                     </Grid.ColumnDefinitions>
                                                     <!-- Install/Uninstall Button -->
-                                                    <Button Grid.Column="0" Tag="{Binding}"
+                                                    <Button Grid.Column="0" Tag="{Binding}" Click="BtnPackDownload_Click"
                                                             Theme="{StaticResource SmallPinkButton}"
                                                             Padding="4,4" IsEnabled="{Binding IsNotDownloading}">
                                                         <TextBlock Text="{Binding DownloadButtonText}"/>

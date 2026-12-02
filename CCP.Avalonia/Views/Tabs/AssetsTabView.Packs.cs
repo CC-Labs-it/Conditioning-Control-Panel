@@ -176,6 +176,52 @@ public partial class AssetsTabView
         ReloadAfterPackChange();
         await Inform(Loc.Get("btn_done"), Loc.Get("msg_all_downloaded_packs_have_been_deleted_nyour"));
     }
+    private async void BtnPackDownload_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: PackCardViewModel card }) return;
+        var pack = card.Pack;
+        if (pack.IsDownloaded)
+        {
+            var size = pack.SizeBytes > 0 ? $"{pack.SizeBytes / (1024.0 * 1024 * 1024):F1} GB" : "";
+            if (!await Confirm(Loc.Get("title_uninstall_content_pack"), Loc.GetF("msg_uninstall_content_pack", pack.Name, size))) return;
+            try
+            {
+                ContentPackStore.Current?.UninstallPack(pack.Id);
+                pack.IsDownloaded = false;
+                pack.IsActive = false;
+                ReloadAfterPackChange();
+                await Inform(Loc.Get("title_uninstalled"), Loc.GetF("msg_0_has_been_uninstalled", pack.Name));
+            }
+            catch (Exception ex) { Log.Error(ex, "Failed to uninstall pack: {Name}", pack.Name); await Inform(Loc.Get("title_error"), Loc.GetF("msg_failed_to_uninstall_pack_0", ex.Message)); }
+            return;
+        }
+        if (pack.IsExternal)
+        {
+            try
+            {
+                var url = pack.ExternalUrl ?? await PackService.Current!.GetExternalPackDownloadUrlAsync(pack.Id);
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                    await Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), url);
+            }
+            catch (Exception ex) { Log.Error(ex, "Failed to get external pack URL for {PackId}", pack.Id); await Inform(Loc.Get("title_error"), Loc.GetF("msg_failed_to_get_download_link_0", ex.Message)); }
+            return;
+        }
+        var installSize = pack.SizeBytes > 0 ? $" ({pack.SizeBytes / (1024.0 * 1024):F0} MB)" : "";
+        if (!await Confirm(Loc.Get("title_install_content_pack"), Loc.GetF("msg_install_content_pack", pack.Name, installSize))) return;
+        pack.IsDownloading = true;
+        try
+        {
+            await PackService.Current!.InstallPackAsync(pack, new Progress<int>(p => pack.DownloadProgress = p));
+            ContentPackStore.Current?.ActivatePack(pack.Id);
+            pack.IsActive = true;
+            ReloadAfterPackChange();
+            await Inform(Loc.Get("title_success"), Loc.GetF("msg_0_installed_successfully", pack.Name));
+        }
+        catch (UnauthorizedAccessException) { Log.Debug("Pack install cancelled, authentication required"); }
+        catch (PackRateLimitException) { Log.Debug("Pack install cancelled, rate limit exceeded"); }
+        catch (Exception ex) { Log.Error(ex, "Failed to install pack: {Name}", pack.Name); await Inform(Loc.Get("title_error"), Loc.GetF("msg_installation_failed_0", ex.Message)); }
+        finally { pack.IsDownloading = false; pack.DownloadProgress = 0; }
+    }
     private async void BtnPackActivate_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: PackCardViewModel card } || !card.Pack.IsDownloaded) return;
