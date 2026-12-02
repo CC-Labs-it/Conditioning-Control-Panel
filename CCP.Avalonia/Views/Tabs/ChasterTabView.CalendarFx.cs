@@ -179,7 +179,7 @@ public partial class ChasterTabView
         _calendarDrawBeat = null;
         foreach (var cross in _calendarCrosses)
         {
-            foreach (var line in cross.Children.OfType<Line>()) { line.StrokeDashArray = null; line.StrokeDashOffset = 0; }
+            foreach (var line in cross.Children.OfType<Line>()) line.StrokeDashOffset = 0;
             foreach (var splat in cross.Children.OfType<Ellipse>()) splat.Opacity = 0.9;
         }
         _calendarCrosses = Array.Empty<Canvas>();
