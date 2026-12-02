@@ -470,6 +470,12 @@
                                                 </StackPanel>
                                             </StackPanel>
 
+                                            <TextBlock x:Name="TxtLockdownExitHow"
+                                                       poss:PossessionTree.Exclude="True"
+                                                       Text="{loc:Str lockdown_exit_how}"
+                                                       FontSize="13" FontWeight="SemiBold" Foreground="#FFDCE2"
+                                                       TextWrapping="Wrap" Margin="0,6,0,0"/>
+
                                             <!-- ===== THE HUGE BUTTON ==========================
                                                  Comically large on purpose: while the room is
                                                  misbehaving, the way out must be the single

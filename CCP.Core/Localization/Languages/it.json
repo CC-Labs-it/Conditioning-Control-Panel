@@ -6858,6 +6858,7 @@
   "lockdown_badge_label": "LOCKDOWN",
   "lockdown_badge_end": "Termina",
   "lockdown_badge_tooltip": "Il Lockdown è in corso. Clicca per aprire la scheda Lockdown.",
+  "lockdown_exit_how": "Via d'uscita: clicca cinque volte di fila sul timer, scrivi \"let me out\" nella casella che si apre e premi Invio.",
   "lockdown_exit_gamble_warning": "L'uscita di emergenza è una scommessa: vinci il gioco e potrai uscire prima,\n  se perdi, il timer riparte dalla sua durata COMPLETA",
   "lockdown_dose_engine_warning": "Il lockdown avvia o riavvia il motore quando una funzione è attiva.",
   "lockdown_poss_safety_dose": "Niente in corso? Ci pensa il Lockdown",
