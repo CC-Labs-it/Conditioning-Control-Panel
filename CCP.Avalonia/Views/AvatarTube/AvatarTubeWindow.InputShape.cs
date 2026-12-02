@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
@@ -21,6 +22,17 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>Test seam: observes the region instead of sending it to an X server.</summary>
         internal Action<PixelRect[]>? InputShapeWriter { get; set; }
+
+        internal Action<Window, Window>? RestackAboveForTests { get; set; }
+        internal Action<Window, Window>? SinkToMainForTests { get; set; }
+
+        // WPF AvatarTubeWindow.Windowing.cs:227: an attached tube rides at main's Z-level while
+        // any host is active and stands down from self-raises; detached tubes stay exempt.
+        internal bool SuppressSelfRaiseForGameHost => !IsDetached && GameActivity.AnyHostActive;
+
+        // WPF AvatarTubeWindow.Windowing.cs:2207: native Win32 handle while attached, else zero.
+        internal IntPtr AttachedHandleOrZero => _isAttached
+            && NativeWindowOwner.HandleOf(this) is { HandleDescriptor: "HWND", Handle: var h } ? h : IntPtr.Zero;
 
         private PixelRect[]? _appliedShape;
         private bool _shapePending;
@@ -34,6 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             LayoutUpdated += (_, _) => RequestInputShape();
             Opened += (_, _) => { ApplyStacking(); RequestInputShape(); };
             if (_parentWindow != null) _parentWindow.Activated += OnParentActivated;
+            GameActivity.HostActiveChanged += OnHostActiveChanged;
             // Before the first map: Avalonia's X11 backend creates the XID in the constructor, and a
             // window manager reads WM_TRANSIENT_FOR when it decides how to manage the window.
             ApplyStacking();
@@ -41,7 +54,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void ReleaseInputShape()
         {
+            GameActivity.HostActiveChanged -= OnHostActiveChanged;
             if (_parentWindow != null) _parentWindow.Activated -= OnParentActivated;
+        }
+
+        private void OnHostActiveChanged()
+        {
+            if (SuppressSelfRaiseForGameHost) SinkToMainZOrder();
         }
 
         /// <summary>WPF ApplyNativeOwner (Windowing.cs:621): attached, the tube is OWNED by main,
@@ -49,18 +68,45 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// together; detached it is unowned and Topmost (Windowing.cs:2282-2286). X11's ownership
         /// is WM_TRANSIENT_FOR. It is persistent, unlike the one-shot _NET_RESTACK_WINDOW, which
         /// is kept for window managers that ignore transient stacking.</summary>
-        private void ApplyStacking()
+        internal void ApplyStacking()
         {
             var owner = _isAttached ? _parentWindow : null;
             X11Overlay.SetTransientFor(this, owner);
-            if (owner != null && IsVisible) X11Overlay.RestackAbove(this, owner);
+            if (owner == null || !IsVisible) return;
+            if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
+            RestackAboveOwner(owner);
         }
 
         /// <summary>Main came to the front: the attached tube comes with it (WPF's owned window is
         /// raised by Windows with its owner). Restacks the tube only; it never activates.</summary>
-        private void OnParentActivated(object? sender, EventArgs e)
+        internal void OnParentActivated(object? sender, EventArgs e)
         {
-            if (_isAttached && IsVisible && _parentWindow != null) X11Overlay.RestackAbove(this, _parentWindow);
+            if (!_isAttached || !IsVisible || _parentWindow == null) return;
+            if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
+            RestackAboveOwner(_parentWindow);
+        }
+
+        private void RestackAboveOwner(Window owner)
+        {
+            if (RestackAboveForTests is { } test) test(this, owner);
+            else X11Overlay.RestackAbove(this, owner);
+        }
+
+        /// <summary>WPF AvatarTubeWindow.Windowing.cs:260-287: drop an attached visible tube back
+        /// to main's Z-order (below any active host) and clear any stray Topmost.</summary>
+        internal void SinkToMainZOrder()
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) { RunOnAvatar(SinkToMainZOrder); return; }
+            try
+            {
+                if (!_isAttached || !IsVisible || _parentWindow is not { } main) return;
+                if (Topmost) Topmost = false;
+                if (SinkToMainForTests is { } test) { test(this, main); return; }
+                if (NativeWindowOwner.HandleOf(this) is { HandleDescriptor: "HWND", Handle: var tube } && tube != IntPtr.Zero &&
+                    NativeWindowOwner.HandleOf(main) is { HandleDescriptor: "HWND", Handle: var parent } && parent != IntPtr.Zero)
+                    Win32Overlay.RestackAbove(tube, parent);
+            }
+            catch (Exception ex) { Log.Debug(ex, "AvatarTube: sink to main z-order failed"); }
         }
 
         internal void RequestInputShape()
