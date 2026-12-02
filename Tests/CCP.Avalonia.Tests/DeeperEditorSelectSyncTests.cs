@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Deeper;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models.Deeper;
@@ -39,10 +40,20 @@ public sealed class DeeperEditorSelectSyncTests
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var path = System.IO.Path.Combine(TestUserDataProfile.Root, Guid.NewGuid().ToString("N"), "settings.json");
+        var service = new ConditioningControlPanel.Services.SettingsService(path);
+        CoreSettings.ServiceProvider = () => service;
         var model = new Enhancement();
-        var w = new DeeperEditorWindow(model, null);
-        try { w.Show(); Dispatcher.UIThread.RunJobs(); w.BtnPlayPause.Focus(); test(w, model); }
-        finally { w.ForceClose(); }
+        DeeperEditorWindow? w = null;
+        try { w = new DeeperEditorWindow(model, null); w.Show(); Dispatcher.UIThread.RunJobs(); w.BtnPlayPause.Focus(); test(w, model); }
+        finally
+        {
+            w?.ForceClose();
+            service.SealForReset(); CoreSettings.ServiceProvider = oldProvider;
+            var dir = System.IO.Path.GetDirectoryName(path)!;
+            if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, recursive: true);
+        }
         return Task.CompletedTask;
     });
 
