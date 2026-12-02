@@ -5,11 +5,11 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
-// WPF RemoteControlService.cs:964-969 -> App.xaml.cs:1849. Core stops its own effects.
+// WPF RemoteControlService.cs:964-969 -> App.xaml.cs:1849 (KillAllAudio, which also panics the radio via WinterSeason). Core stops its own effects.
 internal static class RemoteStopPass
 {
     internal static readonly HashSet<string> RemoteStopIds = new()
-        { "quiz", "mantra-chant", "audio-playlist", "companion-audio", "mantra", "tube-speech" };
+        { "quiz", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "tube-speech" };
 
     internal static void Post() => Dispatcher.UIThread.Post(() =>
     {

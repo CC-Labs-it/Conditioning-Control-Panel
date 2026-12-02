@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
 using CCP.Avalonia.Testing;
@@ -204,6 +205,25 @@ public sealed class PanicSurfacesTests
             shell.Close();
             (s.PanicKeyEnabled, s.PanicKey, s.BlinkRecalibrateShortcutEnabled, s.StrictLockEnabled) = old;
         }
+    });
+
+    /// <summary>WPF StopAllRemoteEffects (RemoteControlService.cs:969) calls App.KillAllAudio, which raises
+    /// WinterSeason panic and so RadioService.Panic: a remote stop silences the radio.</summary>
+    [Fact]
+    public Task RemoteStopPassStopsTheRadio() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var prev = PanicSurfaces.All;
+        var stopped = new List<string>();
+        PanicSurfaces.All = new PanicSurfaces.Surface[] { new("radio", _ => stopped.Add("radio")) };
+        try
+        {
+            var dispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ConditioningControlPanel.Avalonia.Platform.RemoteStopPass.Post();
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => dispatched.SetResult());
+            await dispatched.Task;
+            Assert.Equal(new[] { "radio" }, stopped);
+        }
+        finally { PanicSurfaces.All = prev; }
     });
 
     [Fact]
