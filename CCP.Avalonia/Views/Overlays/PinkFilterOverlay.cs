@@ -230,6 +230,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.PlaceOn(screens[i]);
                 Paint(w, r, g, b, opacity);
                 if (GentleWindows) w.Opacity = 0;
+                // A refusal is about the platform, not about this monitor, so drop the whole set
+                // rather than tinting some screens and not others.
+                // A refusal is not a stop: the payload timer still ends its hold.
+                // Click-through and override redirect before Show, as WPF OverlayService.cs:1629: never map a click-eating sheet.
                 if (!(ConfigureWindowForTests?.Invoke(w, screens[i].Bounds)
                     ?? (SkipPlatformChecksForTests || (X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOverrideRedirect(w, screens[i].Bounds)))))
                 {
@@ -238,9 +242,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     Close(w); CloseWindows(); return;
                 }
                 w.Show();
-                // A refusal is about the platform, not about this monitor, so drop the whole set
-                // rather than tinting some screens and not others.
-                // A refusal is not a stop: the payload timer still ends its hold.
                 if (!SkipPlatformChecksForTests && !Accept(w)) { CloseWindows(); return; }
                 Windows.Add(w);
                 if (GentleWindows)
