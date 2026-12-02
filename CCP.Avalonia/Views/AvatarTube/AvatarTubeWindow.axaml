@@ -631,9 +631,10 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <!-- the lamp's sheen across the plate's top half -->
-                    <Border Grid.ColumnSpan="3" Margin="-7,-5,-7,0" Height="18" VerticalAlignment="Top" CornerRadius="10,10,4,4"
+                    <Border Grid.ColumnSpan="4" Margin="-7,-5,-7,0" Height="18" VerticalAlignment="Top" CornerRadius="10,10,4,4"
                             Background="{StaticResource DepthRaisedSheen}" IsHitTestVisible="False"/>
 
                     <!-- Left Arrow (Previous Avatar): a raised coin with its drop disc -->
@@ -682,6 +683,25 @@
                                     <Path Data="M 0,0 L 4,4 L 0,8" Stroke="White" StrokeThickness="1.6" Width="5" Height="9"
                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1,0,0,0"/>
                                 </Border>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- V1 | V2 pill (WPF AvatarTubeWindow.xaml:832-853), painted by AvatarTubeWindow.GenerationPill.cs. -->
+                    <Border x:Name="BtnAvatarGeneration" Grid.Column="3"
+                            Width="46" Height="18" CornerRadius="9"
+                            Margin="10,0,0,0" VerticalAlignment="Center"
+                            Background="{DynamicResource DepthWellFloorBrush}"
+                            BorderBrush="{DynamicResource DepthPressedBevel}" BorderThickness="1"
+                            Cursor="Hand" IsVisible="False" Opacity="0" IsHitTestVisible="False">
+                        <Grid ColumnDefinitions="*,*">
+                            <Border x:Name="PillSegV1" Grid.Column="0" CornerRadius="8,0,0,8" Margin="1,1,0,1">
+                                <TextBlock x:Name="PillTxtV1" Text="V1" FontSize="9" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="PillSegV2" Grid.Column="1" CornerRadius="0,8,8,0" Margin="0,1,1,1">
+                                <TextBlock x:Name="PillTxtV2" Text="V2" FontSize="9" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                         </Grid>
                     </Border>
