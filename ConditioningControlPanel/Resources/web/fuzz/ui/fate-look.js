@@ -159,6 +159,10 @@ export const FATE_CSS = `
 .row.fate .fate-pick-tag { position: absolute; left: 10px; right: 10px; top: 8px; z-index: 2; color: ${FATE_CHALK}; font: 900 8px/1.05 system-ui, sans-serif;
   letter-spacing: .03em; text-transform: uppercase; text-align: center; font-style: normal; pointer-events: none; }
 .row.fate.fate-out .fate-pick-tag { opacity: .5; }
+/* Phone grids (ui/phone-shop.js, ui/phone-ups.js) paint a seed in the shop's own tile colours: the line sits in the flow,
+   first, in ink, so it never lands on the icon and reads on the light tile. */
+#ck-shopgrid > .row .fate-pick-tag, #ck-ups > .row .fate-pick-tag { position: static; order: -1; width: 100%; color: currentColor;
+  font: 900 8px/1.1 system-ui, sans-serif; letter-spacing: .02em; margin-bottom: 1px; }
 .row.tip .fate-pick { display: block; font-style: normal; font-weight: 700; margin-top: 4px; }
 .row.fate .fate-seen { position: absolute; left: 50%; translate: -50% 0; bottom: -10px; z-index: 3; rotate: -5deg; background: #fbf6ee; color: #2a2031;
   border: 1.5px solid #2a2031; border-radius: 3px; padding: 1px 5px; font: 800 10px/1.15 system-ui, sans-serif; white-space: nowrap;
