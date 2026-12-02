@@ -765,12 +765,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Helpers.BrowserLauncher.OpenUrlOrPrompt (BrowserLauncher.cs:62-82) and retires
                 // the One Account banner beat. MainShellWindow.OpenPlayWebApp owns that exact
                 // path here (OpenWebAppLink, MessageDialog.ShowLinkCopiedAsync fallback,
-                // RetireWebBannerBeat).
-                OnShellAction = shell =>
-                {
-                    if (shell != null) shell.OpenPlayWebApp();
-                    else _ = Platform.ExternalOpener.OpenAsync(null, "https://app.cclabs.app");
-                }
+                // RetireWebBannerBeat). Cards only open from shell doors, so a shell is always there.
+                OnShellAction = shell => shell?.OpenPlayWebApp()
             },
 
             [FeatureIntroPopup.CelebrationKey] = Celebration(FeatureIntroPopup.CelebrationKey, "Premium"),
