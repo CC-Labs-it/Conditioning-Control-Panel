@@ -9,7 +9,7 @@
 // copies land, loops lane, loops-dry back-off) and root-relative asset urls the page's WebGL layer may draw.
 // Slice C: heartbeat recovery (one relaunch per app session).
 // ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the meta bridge (DtrhMetaBridge:
-// meta snapshot, meta-command, the Warren shelves), the ccp.art / ccp.spirals / ccp.content / ccp.mod origins, bark routing, sfx,
+// meta snapshot, meta-command, the Warren shelves), the ccp.art / ccp.spirals / ccp.content origins, bark routing, sfx,
 // fire-payload, mute (native video), payload-state, vn-speaking, session stats,
 // achievements bubble credit, RevealService.Sync, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
 // Slice D: favorites + asset-stats (engagement history, #3727), the saved Loom spirals (loom-list and loom-*, #3949).
@@ -381,6 +381,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 DtrhRemoteMedia.AppendTo(m, CoreSettings.Current, copy => WebAssetServer.AssetPath(Path.GetRelativePath(root, copy)),
                     DtrhCopier);
             }
+            GameModDtrhContent.MergeMedia(m, CoreMods.ActiveModPackage?.InstalledPath, "/" + WebAssetServer.ModPrefix);
             Post(GameMediaManifest.Frame(m));
         }
 
@@ -402,11 +403,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // The player's Motion setting (full / reduced / off) for shared/motion.js.
             motionLevel = RaceSafe(DtrhMotionWire.Current, DtrhMotionWire.Full),
             modId = RaceSafe(() => CoreMods.ActiveModId, "builtin-sissyhypno"),
-            modContent = (object?)null,   // WPF DtrhModContent.BuildInitPayload: null = shipped assets
+            modContent = DtrhModContent(),   // null = shipped assets
             runSetup = DtrhRunWire.RunSetup(CoreSettings.Current),
             m2Test = false,
             plans = ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current),
         };
+
+        /// <summary>WPF DtrhModContent.BuildInitPayload (DtrhHostService.cs:292) with urls under the loopback mod prefix.</summary>
+        private static object? DtrhModContent()
+        {
+            var mod = CoreMods.ActiveModPackage;
+            return mod == null ? null : GameModDtrhContent.BuildInitPayload(mod.InstalledPath, mod.Id,
+                mod.Manifest.Identity?.CompanionName, mod.Name, "/" + WebAssetServer.ModPrefix);
+        }
 
         /// <summary>WPF OnRequestRun (:523): persist the hub's choices, deal the run, answer run-config.</summary>
         private void OnDtrhRequestRun(JObject o)
