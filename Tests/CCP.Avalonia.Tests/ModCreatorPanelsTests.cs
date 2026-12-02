@@ -47,6 +47,23 @@ public sealed class ModCreatorPanelsTests
         (StackPanel)w.GetLogicalDescendants().OfType<TextBlock>().First(t => t.Text == text).Parent!;
 
     [Fact]
+    public void InfoSectionGuideLinkOpensTheModdingGuideThroughTheSafeOpener()
+    {
+        Run(w =>
+        {
+            var link = w.GetLogicalDescendants().OfType<ConditioningControlPanel.Avalonia.Controls.SafeHyperlinkButton>()
+                .Single(b => b.Name == "ModdingGuideLink");
+            Assert.Same(Section(w, "Mod Info"), link.Parent);
+            string? opened = null;
+            link.LaunchLink = (_, url) => { opened = url; return System.Threading.Tasks.Task.FromResult(true); };
+            // A real press runs Button.OnClick; a raised ClickEvent would skip SafeHyperlinkButton's open.
+            typeof(Button).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(link, null);
+            Assert.Equal(ConditioningControlPanel.Services.HelpContentService.ModdingGuideUrl, opened);
+        });
+    }
+
+    [Fact]
     public void AdvancedPanelEditsLayoutLabelsAndTooltips()
     {
         Run(w =>
