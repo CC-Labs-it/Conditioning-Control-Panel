@@ -1803,6 +1803,8 @@ public sealed class ChaosRunHostTests
         Assert.All(children, child => { Assert.True(child.Spec!.IsLive); Assert.False(child.Spec.IsEcho); });
         Assert.Equal(0, fired);
         Assert.Equal(0, state.EffectsFired);
+        Assert.Equal(1, state.Detonated);
+        Assert.Contains(state.RecentEvents, e => e.Contains("it splits"));
     });
     [Fact]
     public Task Tease_spawn_respects_rank_and_scripted_run_and_replaces_a_slot() => TeaseRun((state, barks) =>
