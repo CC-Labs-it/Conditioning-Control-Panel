@@ -13,8 +13,6 @@
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
-using ConditioningControlPanel.Avalonia.Controls.Fx;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
@@ -37,9 +35,6 @@ namespace ConditioningControlPanel.Avalonia.Possession
         private readonly Transitions? _priorTransitions;
         private readonly bool _transitionsLocal, _transitionsSwapped;
         private int _refCount = 1;
-        private IFrameSource? _returnFrames;
-        private Action<TimeSpan>? _returnFrame;
-        private TaskCompletionSource? _returnDone;
 
         public TranslateTransform Translate { get; } = new();
         public RotateTransform Rotate { get; } = new();
@@ -82,12 +77,8 @@ namespace ConditioningControlPanel.Avalonia.Possession
             if (el == null) return null;
             if (Table.TryGetValue(el, out var existing) && !existing.IsReleased)
             {
-                if (existing._returnDone == null)
-                {
-                    existing._refCount++;
-                    return existing;
-                }
-                existing.ReleaseImmediate();
+                existing._refCount++;
+                return existing;
             }
             var lease = new PossessionLease(el);
             Table.AddOrUpdate(el, lease);
@@ -102,10 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Possession
         public void ReleaseImmediate()
         {
             if (IsReleased) return;
-            if (_returnDone == null && --_refCount > 0) return;
-            if (_returnFrame != null) _returnFrames?.Unsubscribe(_returnFrame);
-            _returnFrame = null; _returnFrames = null;
-            var done = _returnDone; _returnDone = null;
+            if (--_refCount > 0) return;
             IsReleased = true;
             Translate.X = Translate.Y = 0;
             Rotate.Angle = 0;
@@ -125,33 +113,6 @@ namespace ConditioningControlPanel.Avalonia.Possession
                 else _el.ClearValue(Animatable.TransitionsProperty);
             }
             if (Table.TryGetValue(_el, out var cur) && ReferenceEquals(cur, this)) Table.Remove(_el);
-            done?.TrySetResult();
-        }
-
-        public Task ReleaseAsync(TimeSpan duration, IFrameSource frames)
-        {
-            if (IsReleased) return Task.CompletedTask;
-            if (_returnDone != null) return _returnDone.Task;
-            if (_refCount > 1) { _refCount--; return Task.CompletedTask; }
-            if (duration <= TimeSpan.Zero) { ReleaseImmediate(); return Task.CompletedTask; }
-            var done = _returnDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _returnFrames = frames;
-            TimeSpan? start = null;
-            double tx = Translate.X, ty = Translate.Y, rot = Rotate.Angle;
-            double kx = Skew.AngleX, ky = Skew.AngleY, sx = Scale.ScaleX, sy = Scale.ScaleY;
-            _returnFrame = now =>
-            {
-                start ??= now;
-                double f = Math.Clamp((now - start.Value).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
-                double ease = f < 0.5 ? 4 * f * f * f : 1 - Math.Pow(-2 * f + 2, 3) / 2;
-                double k = 1 - ease;
-                Translate.X = tx * k; Translate.Y = ty * k; Rotate.Angle = rot * k;
-                Skew.AngleX = kx * k; Skew.AngleY = ky * k;
-                Scale.ScaleX = 1 + (sx - 1) * k; Scale.ScaleY = 1 + (sy - 1) * k;
-                if (f >= 1) ReleaseImmediate();
-            };
-            frames.Subscribe(_returnFrame);
-            return done.Task;
         }
 
         /// <summary>WPF ReadLocalValue != UnsetValue. IsSet is not it: it is also true for a style value,
