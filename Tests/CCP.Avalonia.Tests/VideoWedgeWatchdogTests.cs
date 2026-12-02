@@ -21,7 +21,7 @@ public class VideoWedgeWatchdogTests
         await rig.Open(strict: true);
         var overlay = MandatoryVideoOverlay.Instance;
         Assert.NotNull(overlay.Browser);
-        Assert.Null(overlay._wedge);
+        Assert.True(overlay._wedge is { Live: false });   // unarmed, escape hatch kept
         Assert.True(overlay.VetoStrictClose(true));
         rig.Video.Stop();
         Assert.Empty(overlay.Windows);

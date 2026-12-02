@@ -47,9 +47,6 @@ internal sealed partial class MandatoryVideoOverlay
             if (url != null) BrowserVideoSurface.StoodDown = true;   // no engine: LibVLC from now on
             return false;
         }
-        // WPF VideoService.Browser.cs:229-235: browser playback has no native player to rescue.
-        _wedge?.Dispose();
-        _wedge = null;
         _playback = _browser = new BrowserPlayback(this, views);
         PlayerVolume = EffectivePlayerVolume;
         for (var i = 0; i < views.Count; i++)

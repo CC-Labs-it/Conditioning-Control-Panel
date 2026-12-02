@@ -411,7 +411,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (s.AudioDuckingEnabled && !_didDuck) { CoreAudio.Duck(s.DuckingLevel); _didDuck = true; }
             BouncingTextOverlay.PauseForVideo(true);
             // WPF VideoService.cs:3542-3550: windows are up and the duck is done; the pre-roll stall does not count.
-            if (_surfaces.Count > 0) _wedge?.ArmPlayback();
+            // WPF VideoService.Browser.cs:229-235 disarms: no native player to rescue. Stay unarmed but keep the 28 s escape hatch.
+            if (_surfaces.Count > 0 && !browser) _wedge?.ArmPlayback();
             if (browser) { StartBrowserClocks(path); return true; }
             if (RoutedPlaybackForTests is { } routedPlayback)
             {
