@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Race;
 using Newtonsoft.Json.Linq;
@@ -77,6 +79,7 @@ internal sealed partial class GameWindow
                     if (live) { _raceCloudSwapping = true; RacePostTrack(new { type = "track-ended" }); }
                     StartRaceTrackClock();
                     PostRaceClock();
+                    RaceBeginCloudChart(src);
                     break;
                 case "cloud-clock":
                     if (!_raceCloudRefused && _raceCloudClock != null && ReferenceEquals(_raceClock, _raceCloudClock))
@@ -108,6 +111,64 @@ internal sealed partial class GameWindow
             }
         }
         catch (Exception ex) { Log.Warning("RaceHost.cloud message: {E}", ex.Message); }
+    }
+
+    /// <summary>Seam: the cloud fetcher (tests hand in an HTTP handler).</summary>
+    internal Func<RaceCloudFetch> RaceNewCloudFetch = () => new RaceCloudFetch(CorePaths.UserData);
+
+    /// <summary>WPF BeginCloudChart CaucusHostService.cs:1310: supersedes any analysis like a second pick.</summary>
+    private void RaceBeginCloudChart(string src)
+    {
+        var cts = new CancellationTokenSource();
+        _raceAnalysisCts = cts;
+        int gen = ++_raceAnalysisGen;
+        string name = _raceTrackName;
+        RacePostProgress("fetching", 0, name, force: true);
+        var fetch = RaceNewCloudFetch();
+        fetch.SweepCloudTemp();
+        RaceAnalysis = Task.Run(() => RaceChartCloudTrackAsync(fetch, src, name, gen, cts));
+    }
+
+    /// <summary>WPF ChartCloudTrackAsync :1322: cloudId and probed hash doors before any download;
+    /// the temp file is deleted whatever happens.</summary>
+    private async Task RaceChartCloudTrackAsync(RaceCloudFetch fetch, string src, string name, int gen, CancellationTokenSource cts)
+    {
+        RaceAnalysisMessageGeneration.Value = gen;
+        var ct = cts.Token;
+        string? temp = null;
+        bool handedOff = false;
+        try
+        {
+            string cloudId = AuthoredCharts.CloudIdFrom(src);
+            if (RaceTryChartWithoutAnalysis("", name, cloudId, name)) return;
+            string? hash = await fetch.ProbeHashAsync(src, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (hash != null && RaceTryChartWithoutAnalysis(hash, name, cloudId, name)) return;
+            temp = await fetch.DownloadAsync(src, new Progress<double>(v => RacePostProgress("fetching", v, name)), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            handedOff = true;   // RaceAnalyzeTrack owns cts from here and disposes it
+            RaceAnalyzeTrack(temp, name, gen, ct, cts, displayName: name, cloudId: cloudId);
+        }
+        catch (OperationCanceledException)
+        {
+            if (_raceAnalysisGen == gen) RacePostProgress("cancelled", 0, "", force: true);
+            Log.Information("RaceHost: cloud chart cancelled for {Name}", name);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("RaceHost: cloud chart failed for {Name}: {E}", name, ex.Message);
+            RacePostTrack(new { type = "track-error", message = Loc.Get("race_cloud_down") });
+        }
+        finally
+        {
+            RaceCloudFetch.DeleteCloudTemp(temp);
+            fetch.Dispose();
+            if (!handedOff)
+            {
+                if (ReferenceEquals(_raceAnalysisCts, cts)) _raceAnalysisCts = null;
+                try { cts.Dispose(); } catch { }
+            }
+        }
     }
 
     private void SetRaceCloudPaused(bool on) => _raceCloud?.PostToPage(new { type = "cloud-set-paused", on });
