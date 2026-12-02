@@ -109,4 +109,25 @@ public sealed class RadioPillTests : IDisposable
         }
         finally { LocalizationManager.Instance.SetLanguage(prevLang); host.Close(); svc.Shutdown(); }
     });
+    [Theory]
+    [InlineData("{\"winter\":{\"on\":false}}", false)]
+    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2000-01-01\",\"to\":\"2999-12-31\"}}", true)]
+    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2999-01-01\"}}", false)]
+    public void Winter_chip_leads_only_inside_the_manifest_season_and_right_press_and_deactivation_follow_wpf(string manifest, bool winterFirst) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true };
+        var svc = MakeService(new FakePlayer(), settings, manifest: manifest, tracks: ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => settings, () => { });
+        var host = new Window { Content = pill, Width = 600, Height = 500 }; var other = new Window { Width = 50, Height = 50 };
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            pill._now.RaiseEvent(new PointerPressedEventArgs(pill._now, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), host, default, 0, new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None));
+            Assert.False(pill._popup.IsOpen);
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs(); Assert.True(pill._popup.IsOpen);
+            Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
+            host.Activate(); other.Show(); other.Activate(); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
+        }
+        finally { other.Close(); host.Close(); svc.Shutdown(); }
+    });
 }
