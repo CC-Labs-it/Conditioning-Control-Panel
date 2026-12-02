@@ -182,8 +182,13 @@ namespace ConditioningControlPanel.Services.Audio
             if (AudioSyncUrlRules.IsLocalHostName(host))
                 throw new DownloadRefusedException("localname");
 
-            IPAddress[] addresses = IPAddress.TryParse(host.Trim('[', ']'), out var literal)
-                ? new[] { literal }
+            var isLiteral = IPAddress.TryParse(host.Trim('[', ']'), out var literal);
+            // No default proxy on this client, so the CCP_USERDATA_DIR sandbox is kept here, before any DNS lookup.
+            if (SandboxNet.Active && !(isLiteral && IPAddress.IsLoopback(literal!)))
+                throw new DownloadRefusedException("sandbox");
+
+            IPAddress[] addresses = isLiteral
+                ? new[] { literal! }
                 : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
 
             if (addresses.Length == 0)
@@ -192,9 +197,6 @@ namespace ConditioningControlPanel.Services.Audio
             {
                 if (AudioSyncUrlRules.IsBlockedAddress(address) && !(TrustLoopbackForTests && IPAddress.IsLoopback(address)))
                     throw new DownloadRefusedException("address");
-                // No default proxy here, so the CCP_USERDATA_DIR sandbox rule (nothing leaves the machine) is kept by hand.
-                if (SandboxNet.Active && !IPAddress.IsLoopback(address))
-                    throw new DownloadRefusedException("sandbox");
             }
 
             var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
@@ -210,7 +212,9 @@ namespace ConditioningControlPanel.Services.Audio
             }
         }
 
-        /// <summary>CCP.Core.Tests serve their videos from a loopback HttpListener over http; production never sets this.</summary>
+        /// <summary>CCP.Core.Tests serve their videos from a loopback HttpListener over http; production never sets this.
+        /// Static and never reset: once a test sets it, it stays on for the rest of that test run, so a test of the
+        /// loopback refusal itself must set it false first.</summary>
         internal static bool TrustLoopbackForTests;
 
         private static bool IsAllowedUrl(string url, out string reason)
