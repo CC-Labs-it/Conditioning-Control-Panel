@@ -73,7 +73,8 @@
                         <Button x:Name="BtnHelp"
                                 Background="Transparent" Foreground="{DynamicResource PinkBrush}" FontSize="16" FontWeight="Bold"
                                 BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30"
-                                ToolTip.Tip="{loc:Str tooltip_mod_creator_tutorial}">
+                                ToolTip.Tip="{loc:Str tooltip_mod_creator_tutorial}"
+                                AutomationProperties.Name="{loc:Str tooltip_mod_creator_tutorial}">
                             <TextBlock Text="?"/>
                         </Button>
                         <Button x:Name="BtnMinimize"

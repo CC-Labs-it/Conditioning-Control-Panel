@@ -23,13 +23,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
-        /// <summary>WPF MainWindow.xaml.cs:3508 (SyncRememberButton at startup), plus the language hook.</summary>
+        /// <summary>WPF MainWindow.xaml.cs:3508 (SyncRememberButton at startup).</summary>
         private void InitializeRememberButton()
         {
             SyncRememberButton();
-            EventHandler onLanguage = (_, _) => SyncRememberButton();
-            LocalizationManager.Instance.LanguageChanged += onLanguage;
-            Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= onLanguage;
         }
 
         internal void BtnRemember_Click(object? sender, RoutedEventArgs e)
@@ -109,7 +106,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var filled = !string.IsNullOrEmpty(CoreSettings.Current.RememberedConfigJson);
             if (Named<TextBlock>("TxtRememberIcon") is { } icon) icon.Text = filled ? "★" : "☆";
             if (Named<Button>("BtnRemember") is { } btn)
-                ToolTip.SetTip(btn, Loc.Get(filled ? "tooltip_remember_recall" : "tooltip_remember_save"));
+            {
+                var key = filled ? "tooltip_remember_recall" : "tooltip_remember_save";
+                btn.Bind(ToolTip.TipProperty, (global::Avalonia.Data.Binding)new Localization.StrExtension(key).ProvideValue(null!));
+                btn.Bind(global::Avalonia.Automation.AutomationProperties.NameProperty,
+                    (global::Avalonia.Data.Binding)new Localization.StrExtension(key).ProvideValue(null!));
+            }
         }
     }
 }

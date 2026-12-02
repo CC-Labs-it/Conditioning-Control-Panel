@@ -107,7 +107,7 @@
                         Width="24" Height="24" Margin="12,0,0,0" VerticalAlignment="Center"
                         Cursor="Help" Foreground="White" Background="Transparent"
                         BorderBrush="#FF69B4" BorderThickness="1" FontWeight="Bold" FontSize="12"
-                        ToolTip.Tip="Calibration help">
+                        ToolTip.Tip="Calibration help" AutomationProperties.Name="Calibration help">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="bd" Background="{TemplateBinding Background}"
