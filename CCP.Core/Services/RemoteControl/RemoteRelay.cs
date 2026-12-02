@@ -116,7 +116,6 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] CommandIssued subscriber threw"); }
         }
 
-
         /// <param name="execute">Runs one command on the UI thread; returns a refusal reason or null.</param>
         /// <param name="stopEffects">WPF StopAllRemoteEffects(force) / StopRemoteTriggeredEffects.</param>
         public RemoteRelay(Func<string?> token, Func<string?> unifiedId, string appVersion,

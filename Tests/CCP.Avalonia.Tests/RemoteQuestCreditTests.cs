@@ -67,13 +67,14 @@ public sealed class RemoteQuestCreditTests
         }
         finally { AvApp.Quests = previous; quests.Dispose(); Directory.Delete(dir, true); }
     });
+
     [Fact]
     public void IssuedCommandsCreditOnlyForeignTargets()
     {
         var previous = AvApp.Quests;
         var dir = Directory.CreateTempSubdirectory("ccp-remote-issued-").FullName;
         using var quests = new QuestService(null, dir);
-        using var relay = new RemoteRelay(() => "token", () => "subject", "test", (_, _) => null, _ => { });
+        using var relay = new RemoteRelay(() => "token", () => "subject", "test", (_, _) => null, _ => { }) { AutoPoll = false };
         try
         {
             AvApp.Quests = null;
@@ -94,5 +95,4 @@ public sealed class RemoteQuestCreditTests
         }
         finally { AvApp.Quests = previous; quests.Dispose(); Directory.Delete(dir, true); }
     }
-
 }
