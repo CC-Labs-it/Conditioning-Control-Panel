@@ -693,6 +693,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return new Surface(w, fill, scrim, video, layer, grace, countdown, buttons, picture, reveal) { Screen = screen, PanicTunnel = PanicTunnel, OnKey = OnKey };
         }
 
+        /// <summary>Schedules the delayed chaos restack kick; tests step it instead of sleeping on wall time.</summary>
+        internal static Action<Action, TimeSpan> ScheduleChaosRestack = (action, delay) => DispatcherTimer.RunOnce(action, delay);
+
         /// <summary>WPF ChaosModeService.cs:816-828 and VideoService.cs:5810-5822:
         /// lift the Pocket Watch after video activation settles, without taking keyboard focus.</summary>
         private static void WireChaosTimerStacking(Window video)
@@ -713,7 +716,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     });
                 }
                 Dispatcher.UIThread.Post(Kick);
-                DispatcherTimer.RunOnce(Kick, TimeSpan.FromMilliseconds(60));
+                ScheduleChaosRestack(Kick, TimeSpan.FromMilliseconds(60));
             }
             video.Opened += (_, _) => Raise();
             video.Activated += (_, _) => Raise();
@@ -1478,6 +1481,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             EndEnhancement();
             System.Threading.Interlocked.Increment(ref _escapeGeneration);
             _floatingOnScreen = false;
+            if (!retire) Floating = false;
             FirstFrameMs = -1; // a pending replay has not presented a frame
             SampleCutPlayback();
             var watched = _cutClock?.PlayedMs;
