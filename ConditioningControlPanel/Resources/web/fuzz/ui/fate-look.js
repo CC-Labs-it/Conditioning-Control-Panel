@@ -155,11 +155,12 @@ export const FATE_CSS = `
   border: 2px solid ${FATE_RED}; color: ${FATE_RED}; background: #fff; font-size: 9px; font-weight: 900; letter-spacing: .05em;
   line-height: 1.1; padding: 2px 4px; white-space: nowrap; font-style: normal; pointer-events: none; }
 #shop .row.fate.fate-out { pointer-events: none; }
-.row.fate .fate-pick-tag { position: absolute; left: 12px; right: 12px; top: 10px; z-index: 2; color: ${FATE_CHALK}; font: 900 8px/1.1 system-ui, sans-serif;
-  letter-spacing: .05em; text-transform: uppercase; text-align: center; font-style: normal; pointer-events: none; }
+.row.fate.fate-seed { padding-top: 24px; justify-content: flex-start; gap: 2px; }   /* room for the two chalk lines above the icon */
+.row.fate .fate-pick-tag { position: absolute; left: 10px; right: 10px; top: 8px; z-index: 2; color: ${FATE_CHALK}; font: 900 8px/1.05 system-ui, sans-serif;
+  letter-spacing: .03em; text-transform: uppercase; text-align: center; font-style: normal; pointer-events: none; }
 .row.fate.fate-out .fate-pick-tag { opacity: .5; }
 .row.tip .fate-pick { display: block; font-style: normal; font-weight: 700; margin-top: 4px; }
-.row.fate .fate-seen { position: absolute; left: -5px; bottom: 24px; z-index: 3; rotate: -7deg; background: #fbf6ee; color: #2a2031;
+.row.fate .fate-seen { position: absolute; left: 50%; translate: -50% 0; bottom: -10px; z-index: 3; rotate: -5deg; background: #fbf6ee; color: #2a2031;
   border: 1.5px solid #2a2031; border-radius: 3px; padding: 1px 5px; font: 800 10px/1.15 system-ui, sans-serif; white-space: nowrap;
   font-style: normal; box-shadow: 1px 2px 0 rgba(0, 0, 0, .4); pointer-events: none; }
 .row .fate-seen[hidden] { display: none !important; }
@@ -218,8 +219,8 @@ export const FATE_GUIDE_CSS = `
   padding: 2px 3px; white-space: nowrap; font-style: normal; pointer-events: none; }
 .gr .tk.fate.fate-stamp .fate-no { display: block; }
 .gr .tk .fate-pick-tag { display: none; }
-.gr .tk .fate-seen { position: absolute; left: -12px; bottom: -9px; z-index: 5; rotate: -7deg; background: #fbf6ee; color: #2a2031;
-  border: 2px solid #2a2031; border-radius: 3px; padding: 1px 5px; font: 800 11px/1.15 system-ui, sans-serif; white-space: nowrap;
+.gr .tk .fate-seen { position: absolute; left: 50%; translate: -50% 0; bottom: -11px; z-index: 5; rotate: -5deg; background: #fbf6ee; color: #2a2031;
+  border: 2px solid #2a2031; border-radius: 3px; padding: 0 4px; font: 800 9px/1.2 system-ui, sans-serif; white-space: nowrap;
   font-style: normal; box-shadow: 1px 2px 0 rgba(0, 0, 0, .4); pointer-events: none; }
 .gr .tk .fate-seen[hidden] { display: none; }
 .gr .tk.fate.fate-stamp { opacity: .7; }
