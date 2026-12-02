@@ -119,7 +119,19 @@ public sealed class FlashClipPlayerTests
         shared.SetValue(null, null);
         try
         {
-            FlashClipPlayer.Create = (path, width, speed, show) => new FlashClipPlayer.NativePlayer(engine, path, width, speed, show);
+            var decoded = new TaskCompletionSource<Bitmap>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tornDown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var started = false;
+            FlashClipPlayer.Create = (path, width, speed, show) =>
+            {
+                var native = new FlashClipPlayer.NativePlayer(engine, path, width, speed, frame =>
+                {
+                    show(frame);
+                    decoded.TrySetResult(frame);
+                });
+                started = true;
+                return new OnDispose(() => { try { native.Dispose(); } finally { tornDown.TrySetResult(); } });
+            };
             await AvaloniaTestDispatcher.RunAsync(async () =>
             {
                 var poster = Picture();
@@ -127,13 +139,17 @@ public sealed class FlashClipPlayerTests
                 try
                 {
                     FlashOverlay.StartClip(w, poster, clip, 64, 1);
-                    for (var i = 0; i < 500 && ReferenceEquals(w.Picture, poster); i++) await Task.Delay(10);
+                    Assert.Equal(1, FlashClipPlayer.Budget.Live);
+                    var frame = await decoded.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                    Assert.Same(frame, w.Picture);
                     Assert.IsType<WriteableBitmap>(w.Picture);
                 }
                 finally
                 {
                     w.Close();
+                    if (started) await tornDown.Task.WaitAsync(TimeSpan.FromSeconds(15));
                     for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+                    Dispatcher.UIThread.RunJobs();
                 }
                 Assert.Equal(0, FlashClipPlayer.Budget.Live);
                 Assert.Equal(0, FlashClipPlayer.TearingDown);
