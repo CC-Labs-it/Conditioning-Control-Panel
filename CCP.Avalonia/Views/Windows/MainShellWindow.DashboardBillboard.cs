@@ -68,13 +68,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private IBillboardProvider[] _billboardProviders = Array.Empty<IBillboardProvider>();
-        private bool _billboardReleased;
 
         /// <summary>A set per shell (WPF has one per process): a closed shell unhooks its providers from
         /// the long-lived services (P41/P68) and its art frees its player.</summary>
         private void ReleaseBillboard(object? sender, EventArgs e)
         {
-            _billboardReleased = true;
             foreach (var p in _billboardProviders) (p as BillboardProviderBase)?.Detach();
             _billboardHost?.ReleaseArt();
         }
@@ -195,12 +193,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 // A sandbox refuses the link; never fall through to the desktop clipboard or prompt.
-                if (_billboardReleased || string.IsNullOrWhiteSpace(url) || !BillboardLinkAllowed(url)) return;
-                bool opened;
-                try { opened = BillboardOpenUrl(url); }
-                catch { opened = false; }
-                if (!opened && !_billboardReleased)
-                    await Dialogs.MessageDialog.ShowLinkCopiedAsync(this, url, purpose);
+                if (!BillboardLinkAllowed(url)) return;
+                if (!BillboardOpenUrl(url)) await Dialogs.MessageDialog.ShowLinkCopiedAsync(this, url, purpose);
             }
             catch (Exception ex) { Log.Warning(ex, "Dashboard billboard: link fallback failed"); }
         }

@@ -181,7 +181,7 @@ public sealed class DashboardFoldBillboardTests
         var oldOpen = MainShellWindow.BillboardOpenUrl;
         var oldAllowed = MainShellWindow.BillboardLinkAllowed;
         var oldSchedule = BillboardCardHost.Schedule;
-        var service = new SettingsService();
+        var service = new SettingsService(Path.Combine(Path.GetTempPath(), $"ccp-billboard-{Guid.NewGuid():N}", "settings.json"));
         CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
         s.DashboardBrowserCollapsed = true;
@@ -247,7 +247,7 @@ public sealed class DashboardFoldBillboardTests
         var oldOpen = MainShellWindow.BillboardOpenUrl;
         var oldAllowed = MainShellWindow.BillboardLinkAllowed;
         var oldSchedule = BillboardCardHost.Schedule;
-        var service = new SettingsService();
+        var service = new SettingsService(Path.Combine(Path.GetTempPath(), $"ccp-billboard-{Guid.NewGuid():N}", "settings.json"));
         CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
         s.DashboardBrowserCollapsed = true;
