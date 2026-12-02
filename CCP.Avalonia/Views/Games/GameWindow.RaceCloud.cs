@@ -27,10 +27,18 @@ internal sealed partial class GameWindow
         if (!RacingAccess.CanOpenCloud(url)) { RefuseRaceCloud(); return; }
         RaceQueue(() =>
         {
-            var cloud = RaceGetCloud();
-            string? landing = RaceCloudSite.IsSiteUri(url) ? url : null;
-            if (background) { cloud.ShowInBackground(landing); Web.FocusPage(); }
-            else cloud.ShowOrFocus(landing);
+            try
+            {
+                var cloud = RaceGetCloud();
+                string? landing = RaceCloudSite.IsSiteUri(url) ? url : null;
+                if (background) { cloud.ShowInBackground(landing); Web.FocusPage(); }
+                else cloud.ShowOrFocus(landing);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("RaceHost.cloud-open: {E}", ex.Message);   // WPF CaucusHostService.cs:1142
+                RacePostTrack(new { type = "track-error", message = Loc.Get("race_cloud_down") });
+            }
         });
     }
 
@@ -60,6 +68,9 @@ internal sealed partial class GameWindow
                     _racePlayer?.Stop();
                     _raceCloudRefused = false;
                     _raceCloudRetry.Clear();
+                    var title = ((string?)o["title"] ?? "").Trim();
+                    _raceTrackName = string.IsNullOrWhiteSpace(title) ? "bambicloud" : title;
+                    _raceLastProgressUtc = DateTime.MinValue;
                     _raceCloudClock ??= new CloudTrackClock(SetRaceCloudPaused);
                     _raceCloudClock.Update(0, true, (double?)o["durationSec"] ?? 0);
                     _raceClock = _raceCloudClock;
