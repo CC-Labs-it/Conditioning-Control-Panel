@@ -70,7 +70,7 @@ namespace ConditioningControlPanel.Services.Super
         }
 
         /// <summary>Is the V2 stopped by another setting right now (<see cref="SuperBase.BlockerFor"/>).</summary>
-        public static bool IsBlocked(SuperEffect effect) => SuperBase.IsBlocked(effect, App.Settings?.Current);
+        public static bool IsBlocked(SuperEffect effect) => SuperBase.IsBlocked(effect, CoreSettings.Service?.Current);
 
         /// <summary>What a V2 switch shows: switched on and not blocked. A press flips this.</summary>
         public static bool IsShownOn(SuperEffect effect) => IsSwitchedOn(effect) && !IsBlocked(effect);
@@ -197,7 +197,7 @@ namespace ConditioningControlPanel.Services.Super
             if (SuperModeRule.RunsSuper(mode) && SuperBase.IsBlocked(effect, s))
             {
                 SuperBase.Unblock(effect, s);
-                App.Settings?.Save();
+                CoreSettings.Save();
             }
             var next = SuperModeRule.With(s.SuperModes, effect, mode);
             if (s.SuperModes.TryGetValue(effect.ToString(), out var old) && old == next[effect.ToString()]) return;

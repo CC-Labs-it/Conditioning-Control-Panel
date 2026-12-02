@@ -589,8 +589,7 @@ namespace ConditioningControlPanel
         }
 
         /// <summary>The written modding guide (checklist, formats, limits, worked example).</summary>
-        internal const string ModdingGuideUrl =
-            "https://github.com/CC-Labs-it/Conditioning-Control-Panel/blob/main/MODDING.md";
+        internal const string ModdingGuideUrl = HelpContentService.ModdingGuideUrl;
 
         private TextBlock CreateGuideLink()
         {

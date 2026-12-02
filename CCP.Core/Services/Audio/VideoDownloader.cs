@@ -36,7 +36,7 @@ namespace ConditioningControlPanel.Services.Audio
             // destination, not a proxy on this machine.
             var handler = new SocketsHttpHandler
             {
-                UseProxy = false,
+                UseProxy = false, // SandboxNet: ConnectToPublicAddressAsync refuses any off-machine address in a sandbox
                 AllowAutoRedirect = true,
                 MaxAutomaticRedirections = 5,
                 ConnectCallback = ConnectToPublicAddressAsync,
@@ -101,7 +101,7 @@ namespace ConditioningControlPanel.Services.Audio
 
         private async Task DownloadToFileAsync(string url, string filePath, CancellationToken ct)
         {
-            if (!AudioSyncUrlRules.IsAllowedDownloadUrl(url, out var urlReason))
+            if (!IsAllowedUrl(url, out var urlReason))
                 throw new DownloadRefusedException(urlReason);
 
             using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -109,7 +109,7 @@ namespace ConditioningControlPanel.Services.Audio
 
             // A redirect may have moved the request; the final URL obeys the same rules.
             var finalUri = response.RequestMessage?.RequestUri;
-            if (finalUri != null && !AudioSyncUrlRules.IsAllowedDownloadUrl(finalUri.AbsoluteUri, out var finalReason))
+            if (finalUri != null && !IsAllowedUrl(finalUri.AbsoluteUri, out var finalReason))
                 throw new DownloadRefusedException("redirect-" + finalReason);
 
             var totalBytes = response.Content.Headers.ContentLength;
@@ -190,8 +190,11 @@ namespace ConditioningControlPanel.Services.Audio
                 throw new DownloadRefusedException("noaddress");
             foreach (var address in addresses)
             {
-                if (AudioSyncUrlRules.IsBlockedAddress(address))
+                if (AudioSyncUrlRules.IsBlockedAddress(address) && !(TrustLoopbackForTests && IPAddress.IsLoopback(address)))
                     throw new DownloadRefusedException("address");
+                // No default proxy here, so the CCP_USERDATA_DIR sandbox rule (nothing leaves the machine) is kept by hand.
+                if (SandboxNet.Active && !IPAddress.IsLoopback(address))
+                    throw new DownloadRefusedException("sandbox");
             }
 
             var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
@@ -205,6 +208,16 @@ namespace ConditioningControlPanel.Services.Audio
                 socket.Dispose();
                 throw;
             }
+        }
+
+        /// <summary>CCP.Core.Tests serve their videos from a loopback HttpListener over http; production never sets this.</summary>
+        internal static bool TrustLoopbackForTests;
+
+        private static bool IsAllowedUrl(string url, out string reason)
+        {
+            reason = "ok";
+            if (TrustLoopbackForTests && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsLoopback) return true;
+            return AudioSyncUrlRules.IsAllowedDownloadUrl(url, out reason);
         }
 
         private static DownloadRefusedException? FindRefusal(Exception? ex)

@@ -155,11 +155,12 @@ public sealed class SandboxNetTests
     }
 
     /// <summary>The guard covers a client only while it leaves the proxy alone. A client that opts out
-    /// (UseProxy = false, its own Proxy) must be routed through SandboxNet first, so this names it.</summary>
+    /// (UseProxy = false, its own Proxy) must be routed through SandboxNet first, so this names it. A line
+    /// that says "// SandboxNet:" checks SandboxNet.Active itself (VideoDownloader's connect callback).</summary>
     [Fact]
     public void NoProductCodeOptsOutOfTheDefaultProxy()
     {
         var optOut = new Regex(@"\bUseProxy\b|\.Proxy\s*=|\bProxy\s*=\s*new\b|new\s+WebProxy\b");
-        Assert.Empty(Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut));
+        Assert.Empty(Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut, l => l.Contains("// SandboxNet:")));
     }
 }
