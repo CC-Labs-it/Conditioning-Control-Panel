@@ -58,6 +58,13 @@ public sealed class WinAvaloniaParityTests
     }
 
     [Fact]
+    public void BubbleCountToolWindowStylePreservesExistingFlags()
+    {
+        Assert.Equal(0x1080u, Win32Window.BubbleCountExtendedStyle(0x1000u));
+        Assert.Equal(0x80u, Win32Window.BubbleCountExtendedStyle(0x80u));
+    }
+
+    [Fact]
     public void TitleBarPaintsDarkModeCaptionBorderAndText()
     {
         var values = new System.Collections.Generic.List<(int, int)>();
