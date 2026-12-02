@@ -113,6 +113,8 @@ public sealed class LeashHolderCard : Border
         _root.Children.Add(_body);
         _root.Children.Add(_fx);
         LeashCardUi.Frame(this, _root, readOnly ? "leash-preview" : "leash-holder-card:" + held.Who.Id);
+        Background = LeashAskCard.Card; // WPF LeashLook.CardBrush, gold over violet
+        BorderBrush = LeashAskCard.GoldDeep;
         _resultTimer.Tick += (_, _) => { _resultTimer.Stop(); _result = null; Render(); };
         AttachedToVisualTree += (_, _) => { AmbientFxCanvas.Env.MotionGateChanged += OnAmbientChanged; StartSwing(); };
         DetachedFromVisualTree += (_, _) =>
@@ -187,8 +189,21 @@ public sealed class LeashHolderCard : Border
         StartSwing();
         var r = h.Report;
         _body.Children.Add(Figures());
-        if (h.Assignment is { } a) _body.Children.Add(LeashCardUi.Text(Loc.GetF(a.Status switch
-        { AssignStatus.Done => "leash_task_done", AssignStatus.Missed => "leash_task_missed", _ => "leash_task_open" }, LeashCardUi.TaskText(a)), "leash-holder-task"));
+        if (h.Assignment is { } a)
+        {
+            var (key, brush) = a.Status switch
+            {
+                AssignStatus.Done => ("leash_task_done", F.Mint),
+                AssignStatus.Missed => ("leash_task_missed", F.Red),
+                _ => ("leash_task_open", F.Gold),
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 10, 0, 0) };
+            row.Children.Add(new IconGlyph { Kind = IconKind.TaskList, Size = 13, Foreground = brush, Margin = new Thickness(0, 0, 6, 0) });
+            var label = F.Label(Loc.GetF(key, LeashCardUi.TaskText(a)), 11.5, brush, weight: FontWeight.SemiBold);
+            label.Tag = "leash-holder-task";
+            row.Children.Add(label);
+            _body.Children.Add(row);
+        }
         var week = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 7, Tag = "leash-week", Margin = new Thickness(0, 10, 0, 0) };
         foreach (var dayItem in h.Week.TakeLast(7)) week.Children.Add(WeekCell(dayItem));
         _body.Children.Add(week);
@@ -222,7 +237,7 @@ public sealed class LeashHolderCard : Border
             };
             button.Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops = { new GradientStop(top, 0), new GradientStop(bottom, 1) } };
-            button.BorderBrush = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)); button.Foreground = ink;
+            button.BorderBrush = _sheet == id ? F.Text : new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)); button.Foreground = ink;
             button.HorizontalAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Stretch;
             button.Padding = new Thickness(5, 8, 5, 7);
             if (button.Content is StackPanel content)
