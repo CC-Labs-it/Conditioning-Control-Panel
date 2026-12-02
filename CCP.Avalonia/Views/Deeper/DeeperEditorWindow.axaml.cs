@@ -293,6 +293,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
             BrowserPreview.EnvironmentRequested += ConfigurePreviewEnvironment;
+            BrowserPreview.SuppressNewWindows = true; // WPF DeeperEditorWindow.xaml.cs OnBrowserNewWindowRequested: every preview popup swallowed
 
             Opened += (_, _) => ApplyDarkTitleBar(TitleBarWindowsOverride ?? OperatingSystem.IsWindows(),
                 TitleBarHandleOverride?.Invoke(this) ?? TryGetPlatformHandle()?.Handle ?? IntPtr.Zero,
