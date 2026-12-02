@@ -125,8 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 // The canvas works in engine DIPs; a screen at another scaling than the primary
                 // gets them converted to its own DIPs so the text keeps its physical size.
-                var targetScale = screen.Scaling > 0 ? screen.Scaling : 1.0;
-                w.Canvas.RenderTransform = new ScaleTransform(k / targetScale, k / targetScale);
+                w.Canvas.RenderTransform = new ScaleTransform(k / w.DesktopScaling, k / w.DesktopScaling);
                 w.Show();
                 Windows.Add(w);
             }
