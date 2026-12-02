@@ -265,8 +265,10 @@ public sealed class TabTransitionsTests
     [Fact]
     public Task EntranceRunsOnTheCompositorAndLeavesTheUiThreadIdle() => Run(shell =>
     {
+        shell.TabClock = new SteppedTime();
         shell.ShowTab("settings");
         shell.CompleteTabTransition();
+        using var time = CompositorTime.Freeze(shell);
         shell.ShowTab("quests");
         var quests = shell.Named<Control>("QuestsTab")!;
         // A UI-thread clock committed a batch every frame; on a CPU renderer the next click waited behind it.
@@ -276,7 +278,6 @@ public sealed class TabTransitionsTests
         Assert.Equal((0, 0, 200), (fade.FromX, fade.DelayMs, fade.DurationMs));
 
         // Early settlement must stop the compositor animation, not just the client value.
-        using var time = CompositorTime.Freeze(shell);
         time.RenderAt(0);
         Assert.Equal(0, CompositorTime.Opacity(quests));
         shell.CompleteTabTransition();
