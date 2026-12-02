@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -24,7 +25,8 @@ public class PatreonLapseReconnectTests
         var oldSettings = CoreSettings.ServiceProvider;
         var oldPremium = CoreEntitlement.HasPremiumProvider;
         var oldLab = CoreAccount.HasLabAccessProvider;
-        var settings = new SettingsService();
+        var dir = Directory.CreateTempSubdirectory("ccp-lapse-arcademy-");
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         CoreEntitlement.HasPremiumProvider = () => true;
         CoreAccount.HasLabAccessProvider = () => lab;
@@ -42,6 +44,7 @@ public class PatreonLapseReconnectTests
             game.Close();
             shell.Close();
             (CoreSettings.ServiceProvider, CoreEntitlement.HasPremiumProvider, CoreAccount.HasLabAccessProvider) = (oldSettings, oldPremium, oldLab);
+            dir.Delete(true);
         }
     });
 
