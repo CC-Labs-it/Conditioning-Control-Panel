@@ -480,6 +480,27 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
         while (SpiralOverlay.Decoding is { IsCompleted: false } d) await d;
     }
 
+    [Fact]
+    public Task OwnerCloseStopsSpiralAndPanicKeepsItStopped()
+        => WithShell(async (shell, s, gif) =>
+        {
+            var owner = new Window();
+            owner.Show();
+            try
+            {
+                CoreSession.IsEngineRunningProvider = () => true;
+                SpiralOverlay.Refresh(owner);
+                await Settle();
+                Assert.True(SpiralOverlay.IsShowing, Why());
+                owner.Close();
+                Assert.False(SpiralOverlay.IsShowing || SpiralOverlay.IsAnimating || SpiralOverlay.IsReconciling);
+                PanicSurfaces.StopAll("test", shell);
+                await Settle();
+                Assert.False(SpiralOverlay.IsShowing || SpiralOverlay.IsAnimating || SpiralOverlay.IsReconciling);
+            }
+            finally { owner.Close(); }
+        });
+
     private static string Why()
     {
         var sessions = global::ConditioningControlPanel.Avalonia.App.Sessions;
