@@ -32,5 +32,6 @@ public class DeeperBrowserPopupTests
             Assert.True(editor.FindControl<WebHost>("BrowserPreview")!.SuppressNewWindows);
         }
         finally { player.Close(); editor.Close(); }
+        return Task.CompletedTask;
     });
 }
