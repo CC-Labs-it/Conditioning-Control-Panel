@@ -29,7 +29,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     ///   <item><c>WS_EX_TOPMOST</c> -> <c>Topmost</c>, which Avalonia maps to
     ///         <c>_NET_WM_STATE_ABOVE</c> (see X11Overlay's header for why that is not wrapped).</item>
     ///   <item><c>WS_EX_TRANSPARENT</c> -> <c>X11Overlay.SetClickThrough</c>, called by the host
-    ///         after <c>Show()</c> because the window has no XID before then.</item>
+    ///         before <c>Show()</c>.</item>
     ///   <item><c>SetWindowPos</c> with physical pixels -> <see cref="PlaceOn"/>.
     ///         <c>Window.Position</c> is ALREADY physical, so the DPI correction the WPF original
     ///         needs has nothing to correct here; only Width/Height are DIPs and get divided.</item>

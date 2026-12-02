@@ -92,6 +92,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static bool _refused;
         internal static bool SkipPlatformChecksForTests;
+        internal static Func<TintOverlayWindow, PixelRect, bool>? ConfigureWindowForTests;
         internal static IReadOnlyList<TintOverlayWindow> Shown => Windows;
         private static double? _pulseWeight;
         private static double _pulseBase, _pulsePeak;
@@ -229,8 +230,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.PlaceOn(screens[i]);
                 Paint(w, r, g, b, opacity);
                 if (GentleWindows) w.Opacity = 0;
-                w.Show();                       // Position -> Show -> click-through, the order
-                                                // BubbleCountWindow uses; there is no XID before Show
+                if (!(ConfigureWindowForTests?.Invoke(w, screens[i].Bounds)
+                    ?? (SkipPlatformChecksForTests || (X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOverrideRedirect(w, screens[i].Bounds)))))
+                {
+                    Log.Warning("Pink filter: cannot configure a click-through tint, so it is not shown");
+                    _refused = true;
+                    Close(w); CloseWindows(); return;
+                }
+                w.Show();
                 // A refusal is about the platform, not about this monitor, so drop the whole set
                 // rather than tinting some screens and not others.
                 // A refusal is not a stop: the payload timer still ends its hold.
@@ -361,17 +368,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         // Start (MainShellWindow.StartEngine) is what restores a tint left enabled - WPF OverlayService.Start().
 
-        /// <summary>The two safety refusals. False means the window has already been closed.</summary>
+        /// <summary>Refuses an opaque window. False means the window has already been closed.</summary>
         private static bool Accept(TintOverlayWindow w)
         {
-            if (!X11Overlay.SetClickThrough(w, true))
-            {
-                Log.Warning("Pink filter: this platform cannot make the tint click-through, so it is not shown - a full-screen topmost window that swallows clicks would lock the desktop");
-                _refused = true;
-                Close(w);
-                return false;
-            }
-
             if (w.ActualTransparencyLevel == WindowTransparencyLevel.None)
             {
                 Log.Warning("Pink filter: the window manager refused per-pixel transparency (no compositor), so the tint is not shown - it would paint an opaque block, not a wash");
