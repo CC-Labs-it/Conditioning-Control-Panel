@@ -13,7 +13,8 @@ public class InteractionQueueServiceTests
     private readonly List<string> _ran = new();
     private InteractionQueueCoordinator New() => new(_posted.Add);
 
-    private void RunPosted() { foreach (var a in _posted.ToArray()) a(); _posted.Clear(); }
+    // Runs one dispatcher turn: only what was posted before the call; posts made while running wait for the next turn.
+    private void RunPosted() { var turn = _posted.ToArray(); _posted.RemoveRange(0, turn.Length); foreach (var a in turn) a(); }
 
     [Fact]
     public void QueuedItemsStartInFifoOrderAfterComplete_AndNeverInline()
