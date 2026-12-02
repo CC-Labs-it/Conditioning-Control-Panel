@@ -80,6 +80,9 @@ public sealed class AssetsTabPacksCatalogTests
             cards[1].Pack.ExternalUrl = "http://example.org/pack";
             ButtonFor(cards[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(0, opens);
+            cards[1].Pack.ExternalUrl = "https://example.org/pack";
+            ButtonFor(cards[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => opens == 1);
             handler.Mode = 401; CoreAccount.UnifiedUserId = null;
             ButtonFor(cards[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitAsync(() => informs.Contains(Loc.Get("title_login_required")));
