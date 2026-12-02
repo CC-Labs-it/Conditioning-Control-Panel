@@ -77,6 +77,7 @@ public sealed class RadioPillTests : IDisposable
         {
             host.Show(); Dispatcher.UIThread.RunJobs();
             Assert.Equal("Drone One", pill._title.Text); Assert.Equal("Drone", pill._tag.Text); Assert.Equal(50, pill._volume.Value, 3);
+            Assert.True(global::Avalonia.Application.Current!.TryFindResource("PinkSlider", out var pinkSlider)); Assert.Same(pinkSlider, pill._volume.Theme);
             Assert.False(pill._popup.IsLightDismissEnabled); Assert.False(pill._popup.Topmost);
             Press(pill._play, host); Assert.True(svc.IsPlaying && pill._playGlyph.Kind.ToString() == "Pause" && pill._eq[1].Height == 12);
             Press(pill._next, host); Assert.Equal("Drone Two", pill._title.Text);

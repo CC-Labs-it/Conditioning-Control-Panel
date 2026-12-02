@@ -47,6 +47,8 @@ public sealed class RadioPill : Border
         _now = new Border { Background = Brushes.Transparent, Padding = new Thickness(4, 0, 0, 0), Cursor = HandCursor, Child = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { eq, _title, tagBox, Glyph(IconKind.ChevronDown, IconVariant.Regular, 9, Muted) } } };
         var volIcon = Glyph(IconKind.Speaker1, IconVariant.Regular, 12, Muted); volIcon.Margin = new Thickness(0, 0, 8, 0);
         _volume = new Slider { Minimum = 0, Maximum = 100, Width = 130, VerticalAlignment = VerticalAlignment.Center };
+        // WPF RadioPill.cs applies PinkSlider; resolve from the app because the popup lookup does not reach App.axaml.
+        if (Application.Current?.TryFindResource("PinkSlider", out var pinkSlider) == true && pinkSlider is global::Avalonia.Styling.ControlTheme pinkTheme) _volume.Theme = pinkTheme;
         _volume.ValueChanged += (_, e) => { if (_wired && !_syncingVol) Radio.SetVolume(e.NewValue / 100.0); };
         _volume.AddHandler(PointerReleasedEvent, (_, _) => Radio.SaveVolume(), handledEventsToo: true);
         _volume.LostFocus += (_, _) => Radio.SaveVolume();
