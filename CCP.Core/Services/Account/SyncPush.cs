@@ -501,11 +501,9 @@ namespace ConditioningControlPanel.Services
                     // WPF ProfileSyncService.cs:1915 -> DescentMigrationService.TickStageDrip (:390-412).
                     stageDue = Descent.DescentMigration.ReleaseStageCeremony(s, DateTime.Now);
                 }
-                catch (Exception ex)
-                {
-                    Log.Debug("V2 Sync: Could not parse server flags: {Error}", ex.Message);
-                    QueueStreakResolve(s, id, session);
-                }
+                catch (Exception ex) { Log.Debug("V2 Sync: Could not parse server flags: {Error}", ex.Message); }
+                // WPF ProfileSyncService.cs:2284,2621-2634: an accepted reply settles a deferred streak break, after the stats merge.
+                QueueStreakResolve(s, id, session);
                 // WPF ProfileSyncService.cs:2597: repaint even if later reply processing failed.
                 if (s.PlayerLevel != replyStartLevel || Math.Abs(s.PlayerXP - replyStartXp) >= 0.01)
                     CoreDispatch.Post(() =>

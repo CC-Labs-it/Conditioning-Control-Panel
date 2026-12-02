@@ -132,6 +132,7 @@ public sealed partial class AccountSeedTests
     [InlineData(500, "{}", false)]
     [InlineData(429, "{}", false)]
     [InlineData(200, "not json", true)]
+    [InlineData(200, "{}", true)]
     public void SyncSettlesDeferredStreakOnlyOnDefinitiveReplies(int status, string reply, bool settled) => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)
