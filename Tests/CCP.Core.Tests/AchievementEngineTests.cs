@@ -29,7 +29,7 @@ public sealed class AchievementEngineTests : IDisposable
     private static bool OnDisk(string path, string id) =>
         new AchievementStore(path).Load().IsUnlocked(id);
 
-    // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
+    // WPF GamificationBridge.cs:531-562.
     [Fact]
     public void RemoteAchievementsCountPerSessionAndRespectEntitlement()
     {
@@ -56,6 +56,7 @@ public sealed class AchievementEngineTests : IDisposable
         Assert.False(denied.Progress.IsUnlocked("puppet_strings"));
     }
 
+    // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
     [Fact]
     public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()
     {

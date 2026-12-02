@@ -53,7 +53,7 @@ internal sealed class AchievementEngine
     public void TrackRemoteCommand()
     {
         Progress.RemoteCommandsThisSession++;
-        if (Progress.RemoteCommandsThisSession >= 100) TryUnlockExclusive("puppet_strings");
+        if (Progress.RemoteCommandsThisSession >= AchievementRules.PuppetStringsRemoteCommands) TryUnlockExclusive("puppet_strings");
     }
 
     public AchievementProgress Progress { get; private set; }
