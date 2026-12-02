@@ -13,6 +13,48 @@ namespace CCP.Avalonia.Tests;
 
 public class VideoWedgeWatchdogTests
 {
+    // Uninitialized engines have no native handle; their finalizer must never run.
+    private static LibVLCSharp.Shared.LibVLC Fake()
+    {
+        var engine = (LibVLCSharp.Shared.LibVLC)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(LibVLCSharp.Shared.LibVLC));
+        GC.SuppressFinalize(engine);
+        return engine;
+    }
+
+    [Fact]
+    public void RetireCapKeepsTheSharedEngine()
+    {
+        var retired = (List<LibVLCSharp.Shared.LibVLC>)typeof(LibVlcAudio)
+            .GetField("_retired", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var gate = typeof(LibVlcAudio).GetField("_engineGate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        lock (gate)
+        {
+            using var isolated = LibVlcAudio.IsolateRetiredForTests();
+            var old = LibVlcAudio.Shared;
+            var suspect = Fake();
+            try
+            {
+                Assert.Empty(retired);
+                for (var i = 0; i < 3; i++) retired.Add(Fake());
+                var fourth = Fake();
+                Assert.True(LibVlcAudio.Retire(fourth));
+                Assert.True(LibVlcAudio.Retire(fourth));
+                Assert.Equal(4, retired.Count);
+                LibVlcAudio.Shared = suspect;
+                LibVlcAudio.Retire(suspect);
+                Assert.True(ReferenceEquals(suspect, LibVlcAudio.Shared));
+                Assert.False(LibVlcAudio.IsRetired(suspect));
+                var replacements = 0;
+                var overlay = new MandatoryVideoOverlay(null) { ReplaceEngineForTests = () => { replacements++; return true; } };
+                var replace = typeof(MandatoryVideoOverlay).GetMethod("ReplaceVideoEngine", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                Assert.True((bool)replace.Invoke(overlay, new object?[] { suspect })!);
+                Assert.Equal(0, replacements);
+                Assert.False((bool)typeof(MandatoryVideoOverlay).GetField("_engineUnusable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(overlay)!);
+            }
+            finally { LibVlcAudio.Shared = old; }
+        }
+    }
+
     [Fact]
     public void BlockedDispatcherReleasesEveryCachedWindowAndStrictVeto()
     {
