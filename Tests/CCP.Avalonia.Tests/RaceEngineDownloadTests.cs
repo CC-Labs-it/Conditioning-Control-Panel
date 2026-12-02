@@ -19,11 +19,12 @@ public sealed class RaceEngineDownloadTests
     [InlineData("timeout", RaceEngineFetchResult.Network)]
     [InlineData("checksum", RaceEngineFetchResult.Checksum)]
     [InlineData("storage", RaceEngineFetchResult.Storage)]
+    [InlineData("access", RaceEngineFetchResult.Storage)]
     [InlineData("cpu", RaceEngineFetchResult.Unsupported)]
     public async Task AdapterMapsFailures(string error, RaceEngineFetchResult expected)
     {
         Exception ex = error switch { "network" => new HttpRequestException(), "timeout" => new TimeoutException(),
-            "checksum" => new InvalidDataException(), "storage" => new IOException(), _ => new PlatformNotSupportedException() };
+            "checksum" => new InvalidDataException(), "storage" => new IOException(), "access" => new UnauthorizedAccessException(), _ => new PlatformNotSupportedException() };
         var adapter = new RaceEngineFetchAdapter((_, _) => Task.FromException<string>(ex), () => false);
         Assert.Equal(expected, await adapter.FetchAsync(new Capture(_ => { }), CancellationToken.None));
     }
