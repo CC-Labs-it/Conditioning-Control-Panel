@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Services.Race;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -47,6 +48,7 @@ public sealed partial class GameWindowTests
         race.HandleMessage("{\"type\":\"cloud-open\"}");
         Dispatcher.UIThread.RunJobs();
         var cloud = (RaceCloudWindow)typeof(GameWindow).GetField("_raceCloud", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(race)!;
+        race.RaceNewCloudFetch = () => new RaceCloudFetch(System.IO.Path.GetTempPath(), new RaceCloudDownHandler(new List<string>()));
         var scripts = new List<string>();
         cloud.Web.ScriptInvoker = script => { scripts.Add(script); return Task.FromResult<string?>("ok"); };
         cloud.Web.OnNavigationCompleted(new Uri("https://bambicloud.com/"));
@@ -62,4 +64,36 @@ public sealed partial class GameWindowTests
         GameWindow.CloseAllForPanic();
     });
 
+    private sealed class RaceCloudDownHandler(List<string> seen) : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct)
+        {
+            lock (seen) seen.Add(request.Method + " " + request.RequestUri);
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        }
+    }
+
+    /// <summary>WPF CaucusHostService.cs:1248,1310-1360: a cloud track is probed and fetched for charting;
+    /// a site that will not hand it over posts fetching progress then the cloud-down error.</summary>
+    [Fact]
+    public void RaceCloud_TrackIsProbedAndFetchedForChart() => RunRace("rt.original.03", (_, _, _) =>
+    {
+        var race = OpenRetiredRace();
+        var frames = new List<JObject>();
+        race.Posted += json => { lock (frames) frames.Add(JObject.Parse(json)); };
+        var seen = new List<string>();
+        race.RaceNewCloudFetch = () => new RaceCloudFetch(System.IO.Path.GetTempPath(), new RaceCloudDownHandler(seen));
+        race.HandleMessage("{\"type\":\"cloud-open\"}");
+        Dispatcher.UIThread.RunJobs();
+        var cloud = (RaceCloudWindow)typeof(GameWindow).GetField("_raceCloud", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(race)!;
+        cloud.Web.ScriptInvoker = _ => Task.FromResult<string?>("ok");
+        cloud.Web.OnNavigationCompleted(new Uri("https://bambicloud.com/"));
+        cloud.Web.OnWebMessage("{\"type\":\"cloud-track\",\"src\":\"https://bambicloud.com/no-such-track.mp3\",\"title\":\"T\",\"durationSec\":100}");
+        Settle(race);
+        Assert.Contains(frames, f => (string?)f["type"] == "track-progress" && (string?)f["stage"] == "fetching" && (string?)f["name"] == "T");
+        Assert.Contains(seen, r => r.StartsWith("HEAD https://bambicloud.com/no-such-track.mp3"));
+        Assert.Contains(seen, r => r.StartsWith("GET https://bambicloud.com/no-such-track.mp3"));
+        Assert.Contains(frames, f => (string?)f["type"] == "track-error" && (string?)f["message"] == ConditioningControlPanel.Localization.Loc.Get("race_cloud_down"));
+        GameWindow.CloseAllForPanic();
+    });
 }
