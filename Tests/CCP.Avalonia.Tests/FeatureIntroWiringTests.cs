@@ -192,4 +192,26 @@ public sealed class FeatureIntroWiringTests
         var at = dismiss.TranslatePoint(new Point(0, 0), scroll)!.Value;
         Assert.InRange(at.Y, 0, scroll.Bounds.Height - dismiss.Bounds.Height);
     }, "lockdown");
+
+    [Fact]
+    public Task BulletBodyTypographyMatchesWpfSpec() => Run((opened, shell) =>
+    {
+        // WPF ConditioningControlPanel/Windows/FeatureIntroPopup.xaml.cs:320-327 sets
+        // FontSize = 15 and LineHeight = 23 on each bullet body TextBlock.
+        ClickLockdown(shell);
+        var popup = opened.OfType<FeatureIntroPopup>().Single();
+        var host = popup.FindControl<StackPanel>("BulletsHost");
+        Assert.NotNull(host);
+        var expected = FeatureIntros.All["lockdown"].Bullets;
+        var bodies = host.Children
+            .OfType<Grid>()
+            .Select(row => row.Children.OfType<TextBlock>().Single(tb => Grid.GetColumn(tb) == 1))
+            .ToList();
+        Assert.Equal(expected.Length, bodies.Count);
+        Assert.All(bodies, body =>
+        {
+            Assert.Equal(15, body.FontSize);
+            Assert.Equal(23, body.LineHeight);
+        });
+    }, "lockdown");
 }
