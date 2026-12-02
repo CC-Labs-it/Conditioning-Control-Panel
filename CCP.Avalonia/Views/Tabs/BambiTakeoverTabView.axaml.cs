@@ -283,6 +283,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             finally { _isLoading = false; }
         }
 
+        internal void ClearAutonomyVoiceCheckbox()
+        {
+            var wasLoading = _isLoading;
+            _isLoading = true;
+            try { ChkAutonomyVoice.IsChecked = false; }
+            finally { _isLoading = wasLoading; }
+        }
+
         /// <summary>WPF MainWindow.Autonomy.cs:501 RefreshAutonomyVoiceHint: amber while the surprise
         /// mantras cannot run (no mic, model missing or broken) or are paused by wake word / PTT. The
         /// "Open models folder" button is up only while the model is the problem.</summary>

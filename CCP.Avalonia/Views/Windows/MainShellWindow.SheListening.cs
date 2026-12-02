@@ -106,6 +106,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             RefreshSheListeningDeviceChips();
             RefreshSheListeningStatus();
+            RefreshPremiumGate(tab, "SheListeningGate", "voice");
         }
 
         /// <summary>
@@ -275,6 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             s.MicConsentGiven = false;
             CoreSettings.Save();
             Log.Information("Microphone consent revoked");
+            Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.ClearAutonomyVoiceCheckbox();
             RefreshSheListeningTab();
         }
 

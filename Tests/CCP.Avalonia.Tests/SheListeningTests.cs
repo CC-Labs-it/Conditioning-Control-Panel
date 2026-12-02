@@ -109,6 +109,74 @@ public sealed class SheListeningTests
         });
     }
 
+    [Fact]
+    public void RevokeConsentClearsTakeoverVoiceCheckbox()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var s = CoreSettings.Current;
+            var saved = (s.MicConsentGiven, s.AutonomyCanTriggerVoiceCommand, s.SpokenMantrasEnabled,
+                s.LockCardVoiceMode, s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled);
+            var shell = new MainShellWindow();
+            shell.Show();
+            try
+            {
+                s.MicConsentGiven = true;
+                s.AutonomyCanTriggerVoiceCommand = true;
+                shell.ShowTab("bambitakeover");
+                var takeover = shell.FindControl<BambiTakeoverTabView>("BambiTakeoverTab")!;
+                var checkbox = takeover.FindControl<CheckBox>("ChkAutonomyVoice")!;
+                checkbox.IsChecked = true;
+                shell.RevokeMicConsent();
+                Assert.False(checkbox.IsChecked);
+                Assert.False(s.AutonomyCanTriggerVoiceCommand);
+                Assert.False(s.MicConsentGiven);
+            }
+            finally
+            {
+                shell.Close();
+                (s.MicConsentGiven, s.AutonomyCanTriggerVoiceCommand, s.SpokenMantrasEnabled,
+                    s.LockCardVoiceMode, s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled) = saved;
+            }
+        });
+    }
+
+    [Fact]
+    public void RefreshUpdatesVoicePremiumGate()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var saved = (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider);
+            var shell = new MainShellWindow();
+            shell.Show();
+            try
+            {
+                shell.ShowTab("shelistening");
+                var gate = shell.SheListeningPage!.FindControl<Border>("SheListeningGate")!;
+                CoreEntitlement.HasPremiumProvider = () => false;
+                CoreEntitlement.IsFreeTodayProvider = _ => false;
+                shell.RefreshSheListeningTab();
+                Assert.True(gate.IsVisible);
+                CoreEntitlement.IsFreeTodayProvider = key => key == "voice";
+                shell.RefreshSheListeningTab();
+                Assert.False(gate.IsVisible);
+            }
+            finally
+            {
+                shell.Close();
+                (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider) = saved;
+            }
+        });
+    }
+
     /// <summary>WPF SheListening.cs:445: the folder button is up exactly while the status line is
     /// about a model (mic present, model missing), never when the mic itself is missing.</summary>
     [Fact]
