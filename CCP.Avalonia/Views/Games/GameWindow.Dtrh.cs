@@ -11,7 +11,7 @@
 // ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the meta bridge (DtrhMetaBridge:
 // meta snapshot, meta-command, the Warren shelves), the ccp.art / ccp.spirals / ccp.content origins, bark routing, sfx,
 // fire-payload, mute (native video), payload-state, vn-speaking, session stats,
-// achievements bubble credit, RevealService.Sync, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
+// achievements bubble credit, RevealService.Sync. Browser failures and silent ready pages share recovery.
 // Slice D: favorites + asset-stats (engagement history, #3727), the saved Loom spirals (loom-list and loom-*, #3949).
 using System;
 using System.IO;
@@ -512,6 +512,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Warning("DtrhHost.OnRunEnded: {E}", ex.Message); }
         }
 
+        private Windows.MainShellWindow? _dtrhTuckedPanel;
+
         /// <summary>WPF DtrhHostService.cs:959-981 StartHeartbeatWatch: the page beats only after ready, every ~2 s.</summary>
         private void StartDtrh()
         {
@@ -529,6 +531,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _dtrhHeartbeatWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(DtrhHeartbeatRule.PollSeconds) };
             _dtrhHeartbeatWatch.Tick += (_, _) => CheckDtrhHeartbeat(DtrhUtcNow());
             _dtrhHeartbeatWatch.Start();
+            try
+            {
+                if (Windows.MainShellWindow.Current is { } panel)
+                {
+                    panel.MinimizeToTrayForChaos();
+                    _dtrhTuckedPanel = panel;
+                    Activate();
+                    Web.FocusPage();
+                }
+            }
+            catch (Exception ex) { Log.Debug("DtrhHost: minimize main window failed: {E}", ex.Message); }
         }
 
         // WPF OnVideoStarted / OnVideoEnded (:868-870, :907-909): the haptics half; payload-state stays slice D.
@@ -610,6 +623,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 int minutes = Math.Max(0, (int)(DtrhUtcNow() - opened).TotalMinutes);
                 try { Windows.EmiDesk.EmiTargets.Moment("dtrhClosed", new { minutes }); } catch (Exception ex) { Log.Debug("DtrhHost: emi: {E}", ex.Message); }
             }
+            var panel = _dtrhTuckedPanel;
+            _dtrhTuckedPanel = null;
+            try { panel?.ShowFromTray(); } catch (Exception ex) { Log.Debug("DtrhHost: restore main window failed: {E}", ex.Message); }
             Log.Information("DtrhHostService: closed");
         }
     }

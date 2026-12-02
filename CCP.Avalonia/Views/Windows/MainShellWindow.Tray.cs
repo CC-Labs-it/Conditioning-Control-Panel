@@ -230,6 +230,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ShowAvatarTube();
         }
 
+        // WPF MainWindow.RemoteControl.cs:1542: hide without closing the active run.
+        internal void MinimizeToTrayForChaos()
+        {
+            _hiddenToTray = true;
+            Hide();
+            HideAvatarTube();   // WPF hides an attached tube through the parent's IsVisibleChanged.
+        }
+
         /// <summary>WPF MainWindow.Launcher.cs:28 and Notifications/TrayIconService.cs:180: keep the engine alive, suppress the balloon only at boot.</summary>
         internal void HideForLauncher(bool quiet = false)
         {
