@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Services.Season
             if (ground != null && !ReferenceEquals(ground, l.GroundSrc)) l.SetGround(ground, elemH > 0 ? elemH : (float)b.Height);
             l.Found = true;
             l.LastSeen = now;
-            l.Clip = clip;
+            l.Clip = clip.IsEmpty ? SKRect.Empty : new SKRect((float)clip.Left, (float)clip.Top, (float)clip.Right, (float)clip.Bottom);
             l.Occluded = occluded;
             return l;
         }
@@ -110,7 +110,7 @@ namespace ConditioningControlPanel.Services.Season
         public void Move(SnowLedge l, Rect b)
         {
             if (!l.Found || b.IsEmpty) { l.Shown = false; return; }
-            l.Shown = b.Top >= l.Clip.Top - 2 && b.Top <= l.Clip.Bottom;
+            l.Shown = !l.Clip.IsEmpty && b.Top >= l.Clip.Top - 2 && b.Top <= l.Clip.Bottom;
             l.Place((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height);
         }
 
