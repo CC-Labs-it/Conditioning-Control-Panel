@@ -99,7 +99,9 @@ public sealed class DeeperEditorFileOpsTests
             Assert.True(File.Exists(saveAsPath));
             await (Task)Call(editor, "OpenProjectAsync", saveAsPath)!;
             Assert.Equal(saveAsPath, editor.LoadedFilePath);
+            Assert.Equal(dir, settings.DeeperLastDirectory);
             File.Delete(saveAsPath);
+            settings.DeeperLastDirectory = "";
 
             AppA.StartDeeperLibrary();
             var library = AppA.DeeperLibrary!;
