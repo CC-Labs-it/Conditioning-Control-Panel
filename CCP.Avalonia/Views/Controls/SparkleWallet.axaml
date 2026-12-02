@@ -39,7 +39,7 @@
                 <Viewbox Width="30" Height="28" IsHitTestVisible="False">
                     <!-- The croupier EMI (SparkleWallet.xaml:29 to 44): body + waving arm over 954x995,
                          the arm turns about its shoulder. -->
-                    <Grid Width="954" Height="995">
+                    <Grid x:Name="CroupierBody" Width="954" Height="995">
                         <Image Source="avares://CCP.Avalonia/Resources/emi/wallet_croupier_body.png" Stretch="Fill"
                                RenderOptions.BitmapInterpolationMode="HighQuality"/>
                         <Image x:Name="WaveArm" Source="avares://CCP.Avalonia/Resources/emi/wallet_croupier_arm.png"
