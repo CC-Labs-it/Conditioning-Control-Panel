@@ -92,4 +92,59 @@ public sealed class InputMenuItemThemeTests
         }
         return Task.CompletedTask;
     });
+
+    // WPF Inputs.xaml:501-529,615-673: nested header chevron, open highlight, flyout shell
+    // and offsets, muted gesture text and the checked row inside a menu-bar dropdown.
+    [Fact]
+    public Task MenuBarSubmenuHeaderUsesHouseChrome() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var header = new MenuItem { Header = "More", Items = { new MenuItem { Header = "Child" } } };
+        var gesture = new MenuItem { Header = "Save", InputGesture = global::Avalonia.Input.KeyGesture.Parse("Ctrl+S") };
+        var checkedRow = new MenuItem { Header = "On", ToggleType = MenuItemToggleType.CheckBox, IsChecked = true };
+        var top = new MenuItem { Header = "File", Items = { header, gesture, checkedRow } };
+        var window = new Window { Content = new Menu { Items = { top } }, Width = 400, Height = 400 };
+        try
+        {
+            window.Show();
+            top.IsSubMenuOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            header.IsSubMenuOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Color Brush(string key) => ((ISolidColorBrush)window.FindResource(key)!).Color;
+
+            var chevron = header.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>().Single(x => x.Name == "PART_ChevronPath");
+            Assert.Equal(Colors.Transparent, ((ISolidColorBrush)chevron.Fill!).Color);
+            Assert.Equal(Brush("TextSecondaryBrush"), ((ISolidColorBrush)chevron.Stroke!).Color);
+            Assert.Equal(1.5, chevron.StrokeThickness);
+            Assert.Equal(new Thickness(18, 0, 0, 0), chevron.Margin);
+
+            var root = header.GetVisualDescendants().OfType<Border>().First(x => x.Name == "PART_LayoutRoot");
+            Assert.Equal(Brush("TransparentPink20Brush"), ((ISolidColorBrush)root.Background!).Color);
+
+            var popup = header.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single(x => x.Name == "PART_Popup");
+            Assert.Equal(4, popup.HorizontalOffset);
+            Assert.Equal(-6, popup.VerticalOffset);
+            var shell = (Border)popup.Child!;
+            Assert.Equal(Brush("ElevatedSurfaceBrush"), ((ISolidColorBrush)shell.Background!).Color);
+            Assert.Equal(Brush("TransparentPink20Brush"), ((ISolidColorBrush)shell.BorderBrush!).Color);
+            Assert.Equal(new Thickness(1), shell.BorderThickness);
+            Assert.Equal(new Thickness(4), shell.Padding);
+
+            var text = gesture.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "PART_InputGestureText");
+            Assert.Equal(Brush("TextMutedBrush"), ((ISolidColorBrush)text.Foreground!).Color);
+            Assert.Equal(new Thickness(18, 0, 0, 0), text.Margin);
+
+            var check = checkedRow.GetVisualDescendants().OfType<IconGlyph>().Single();
+            Assert.Equal(IconKind.Checkmark, check.Kind);
+            Assert.Equal(Brush("PinkBrush"), ((ISolidColorBrush)check.Foreground!).Color);
+        }
+        finally
+        {
+            window.Close();
+        }
+        return Task.CompletedTask;
+    });
 }
