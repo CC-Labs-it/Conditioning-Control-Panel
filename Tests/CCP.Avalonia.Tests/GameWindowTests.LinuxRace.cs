@@ -181,7 +181,7 @@ public sealed partial class GameWindowTests
     public void LinuxShell_WaylandEscapePausesThenPanicsWithXWaylandListening()
     {
         MainShellWindow? main = null; var press = 0; var now = DateTime.Now;
-        RunShellRace((shell, w, host, _, o) =>
+        RunShellRace((shell, w, host, p, o) =>
         {
             main = shell;
             (CoreSettings.Current.PanicKey, CoreSettings.Current.PanicKeyEnabled) = ("Escape", true);
@@ -194,6 +194,16 @@ public sealed partial class GameWindowTests
             host.Receive(escape); host.Receive(escape);   // a repeat delivery keeps its sequence
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("kept-escape", Assert.Single(sent));
+            string? type;
+            do
+            {
+                var line = p.StandardOutput.ReadLineAsync();
+                Assert.True(line.Wait(5000));
+                type = (string?)JObject.Parse(line.Result!)["type"];
+            } while (type != "kept-escape");
+            var focus = p.StandardOutput.ReadLineAsync();
+            Assert.True(focus.Wait(5000));
+            Assert.Equal("focus", (string?)JObject.Parse(focus.Result!)["type"]);
             Assert.False(o.HasExited);
             escape["sequence"] = 2; host.Receive(escape);
             Dispatcher.UIThread.RunJobs();
