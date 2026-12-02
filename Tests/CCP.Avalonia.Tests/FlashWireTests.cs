@@ -83,6 +83,31 @@ public sealed class FlashWireTests
             return Task.CompletedTask;
         });
 
+    [Fact]
+    public Task Display_change_skips_one_shot_before_starting_a_burst() => OnUi((_, _, _, _) =>
+    {
+        var available = FlashOverlay.OverlaysAvailable;
+        var attempted = false;
+        var host = new Window();
+        try
+        {
+            FlashOverlay.OverlaysAvailable = () => { attempted = true; return true; };
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("test");
+            Assert.True(ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.SpawnsSuppressed);
+            FlashOverlay.TriggerOnce(host);
+            Assert.False(attempted);
+            Assert.False(FlashOverlay.IsBusy);
+            Assert.Empty(FlashOverlay.Active);
+            Assert.Empty(FlashOverlay.Hosted);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.ResetForTests();
+            FlashOverlay.OverlaysAvailable = available;
+            host.Close();
+        }
+    });
+
     private static Bitmap Picture() => new(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
 
     /// <summary>One flash through the real show path (lucky roll, glow, Spawn, pay), clickable.</summary>
