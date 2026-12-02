@@ -14,10 +14,13 @@ public sealed class WinterSeasonTests : IDisposable
     private readonly Func<DateTime> _oldClock = WinterSeason.Clock;
     private readonly Func<bool>? _oldAmbient = WinterSeason.AllowAmbientLoopsProvider;
     private readonly Action _oldSave = WinterAudio.SaveAction;
-    private readonly SettingsService _settings = new();
+    private readonly string _dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-winter-" + Guid.NewGuid().ToString("N"));
+    private readonly SettingsService _settings;
 
     public WinterSeasonTests()
     {
+        System.IO.Directory.CreateDirectory(_dir);
+        _settings = new SettingsService(System.IO.Path.Combine(_dir, "settings.json"));
         CoreSettings.ServiceProvider = () => _settings;
         var s = _settings.Current;
         (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.WinterSoundsMuted, s.GentleVisuals) = (true, true, false, false, false);
@@ -32,6 +35,7 @@ public sealed class WinterSeasonTests : IDisposable
         WinterSeason.SetServer(true, null, null);
         WinterAudio.SaveAction = _oldSave;
         CoreSettings.ServiceProvider = _oldProvider;
+        try { System.IO.Directory.Delete(_dir, true); } catch { }
     }
 
     [Theory]

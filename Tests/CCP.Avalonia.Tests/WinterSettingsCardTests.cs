@@ -12,6 +12,7 @@ using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Season;
 using Xunit;
 
@@ -24,7 +25,8 @@ public sealed class WinterSettingsCardTests
         private readonly Func<DateTime> _clock = WinterSeason.Clock;
         private readonly Func<bool>? _ambient = WinterSeason.AllowAmbientLoopsProvider;
         private readonly Func<bool>? _engine = CoreSession.IsEngineRunningProvider;
-        private readonly (bool Look, bool Snow, bool Heavy, bool Muted, bool Gentle, bool AutoPerf) _saved;
+        private readonly Func<SettingsService?>? _provider = CoreSettings.ServiceProvider;
+        private readonly string _dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-winter-card-" + Guid.NewGuid().ToString("N"));
         public Window? Host;
 
         public WinterScope(DateTime? now = null, bool ensureApp = true)
@@ -33,8 +35,9 @@ public sealed class WinterSettingsCardTests
                 Program.BuildAvaloniaApp().UseSkia()
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                     .SetupWithoutStarting();
-            var s = CoreSettings.Current;
-            _saved = (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.WinterSoundsMuted, s.GentleVisuals, s.AutoPerformanceMode);
+            System.IO.Directory.CreateDirectory(_dir);
+            var settings = new SettingsService(System.IO.Path.Combine(_dir, "settings.json"));
+            CoreSettings.ServiceProvider = () => settings;
             if (now.HasValue) WinterSeason.Clock = () => now.Value;
             WinterSeason.SetServer(true, null, null);
         }
@@ -54,8 +57,8 @@ public sealed class WinterSettingsCardTests
             WinterSeason.AllowAmbientLoopsProvider = _ambient;
             CoreSession.IsEngineRunningProvider = _engine;
             WinterSeason.SetServer(true, null, null);
-            var s = CoreSettings.Current;
-            (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.WinterSoundsMuted, s.GentleVisuals, s.AutoPerformanceMode) = _saved;
+            CoreSettings.ServiceProvider = _provider;
+            try { System.IO.Directory.Delete(_dir, true); } catch { }
         }
     }
 
@@ -171,6 +174,10 @@ public sealed class WinterSettingsCardTests
             s.AutoPerformanceMode = false; // opts out of panel stand-down (WPF MotionFx.QuietRule)
             Assert.Equal(AmbientFxCanvas.Env.AllowAmbientLoops, WinterSeason.SnowfallOn);
         }
-        finally { WinterSeason.Changed -= onChanged; }
+        finally
+        {
+            WinterSeason.Changed -= onChanged;
+            AmbientFxCanvas.Env.MotionGateChanged -= WinterSeason.RaiseChanged;
+        }
     }
 }
