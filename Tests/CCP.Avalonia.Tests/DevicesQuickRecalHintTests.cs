@@ -1,7 +1,11 @@
+using System;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel;
@@ -53,4 +57,61 @@ public class DevicesQuickRecalHintTests
             Dispatcher.UIThread.RunJobs();
         }
     });
+
+    [Theory]
+    [InlineData("BtnPanicKey", Key.F8)]
+    [InlineData("BtnPauseKey", Key.Escape)]
+    public void KeyCaptureUpdatesQuickRecalBeforePolling(string buttonName, Key releaseKey) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = CoreSettings.Current;
+        var old = (settings.WebcamQuickRecalHotkeyEnabled, settings.PanicKeyEnabled, settings.PanicKey, settings.PauseKey);
+        var shell = new MainShellWindow { QuickRecalWayland = false, RegisterChatHotkey = (_, _, _, _) => null };
+        Registration? registration = null;
+        shell.RegisterQuickRecal = (_, _) => registration = new Registration();
+        try
+        {
+            (settings.WebcamQuickRecalHotkeyEnabled, settings.PanicKeyEnabled, settings.PanicKey, settings.PauseKey) = (true, true, "F8", "");
+            shell.Show();
+            shell.OpenDeviceSettings();
+            Dispatcher.UIThread.RunJobs();
+            var page = shell.Named<AppSettingsTabView>("AppSettingsTab")!;
+            var section = page.FindControl<DevicesSettingsSection>("SectionDevices")!;
+            var button = section.FindControl<Button>(buttonName)!;
+            Assert.Same(shell, TopLevel.GetTopLevel(button));
+
+            // Arm the registration without starting the polling timer.
+            shell.ApplyQuickRecalHotkey();
+            var initial = Assert.IsType<Registration>(registration);
+            Assert.True(shell.QuickRecalHotkeyArmed);
+
+            Capture(Key.G);
+            Assert.True(initial.Disposed);
+            Assert.False(shell.QuickRecalHotkeyArmed);
+
+            Capture(releaseKey);
+            Assert.True(shell.QuickRecalHotkeyArmed);
+            Assert.NotSame(initial, registration);
+
+            void Capture(Key key)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var press = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                button.RaiseEvent(press);
+                Assert.True(press.Handled);
+            }
+        }
+        finally
+        {
+            shell.StopQuickRecalHotkey();
+            shell.Close();
+            (settings.WebcamQuickRecalHotkeyEnabled, settings.PanicKeyEnabled, settings.PanicKey, settings.PauseKey) = old;
+        }
+    });
+
+    private sealed class Registration : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose() => Disposed = true;
+    }
 }

@@ -859,6 +859,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 CoreSettings.Save();
                 SetButtonLabel(BtnPanicKey, IconKind.Key, CoreSettings.Current.PanicKey);
                 Log.Information("Panic key changed to: {Key}", k.Key);
+                Shell?.ApplyQuickRecalHotkey();
                 DispatcherTimer.RunOnce(() => MainShellWindow.CapturingPanicKey = false, TimeSpan.FromMilliseconds(300));
             }
         }
@@ -879,7 +880,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// OnGlobalKeyPressed (MainWindow.xaml.cs:914): "Press any key...", the next key becomes the
         /// Pause key and Escape CLEARS it. Taken in-window like the panic capture; losing the window
         /// cancels. As WPF, the panic handler refuses while
-        /// capturing (MainShellWindow.HandlePanicKeyPress), so the unbinding Escape never panics. ponytail: WPF also re-evaluates the Quick Recal chord clash.
+        /// capturing (MainShellWindow.HandlePanicKeyPress), so the unbinding Escape never panics.
         /// </summary>
         private void BtnPauseKey_Click(object? sender, RoutedEventArgs e)
         {
@@ -914,6 +915,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 PaintPauseKey();
                 Log.Information("Pause key changed to: {Key}",
                     string.IsNullOrEmpty(CoreSettings.Current.PauseKey) ? "(unbound)" : CoreSettings.Current.PauseKey);
+                Shell?.ApplyQuickRecalHotkey();
                 // The hook's copy of this same press must not pause a video: clear a beat later.
                 DispatcherTimer.RunOnce(() => CapturingPauseKey = false, TimeSpan.FromMilliseconds(300));
             }
