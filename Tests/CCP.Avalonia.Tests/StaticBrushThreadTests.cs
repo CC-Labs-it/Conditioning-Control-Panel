@@ -21,8 +21,13 @@ using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime;
 using ConditioningControlPanel.Avalonia.Views.Controls.Invites;
 using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
+using ConditioningControlPanel.Avalonia.Views.Windows.WelcomeShow;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaster;
@@ -258,6 +263,33 @@ public sealed class StaticBrushThreadTests
                 HeadlessRendering.RenderLiveTree(cursor);
             }
             finally { cursor.Close(); }
+        });
+    }
+
+    [Fact]
+    public void PartE_DialogsTabsAndWindows_StaticBrushesReadOffDispatcherThenRenderedOnDispatcher()
+    {
+        AvaloniaTestDispatcher.Run(ShellTestPlatform.Ensure);
+        var collected = CollectStaticResourcesOffDispatcher(
+            typeof(VaultGateDialog), typeof(LobbyCardView), typeof(AwarenessTabView),
+            typeof(BlinkTrainerTabView), typeof(ChasterTabView), typeof(QuestsTabView),
+            typeof(RemoteControlTabView), typeof(StudioTabView), typeof(EmiCodexWindow),
+            typeof(BrowsingPainter), typeof(LauncherMediaDialog), typeof(MainShellWindow),
+            typeof(FirstShowEffects));
+        Assert.Equal(83, collected.Brushes.Count);
+        Assert.Empty(collected.Pens);
+        Assert.Empty(collected.Drawings);
+        RenderCollectedOnDispatcher(collected, () =>
+        {
+            var browsingHost = new Canvas { Width = 152, Height = 100 };
+            var painter = new BrowsingPainter(152, 100);
+            painter.Attach(browsingHost);
+            painter.Tick(0);
+            return new Control[]
+            {
+                browsingHost,
+                new FirstShowEffects { Width = 160, Height = 120 },
+            };
         });
     }
 }

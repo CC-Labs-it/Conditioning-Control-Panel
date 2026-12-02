@@ -10,6 +10,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Controls;
@@ -28,8 +29,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// </summary>
     public partial class QuestsTabView
     {
-        private static readonly IBrush Gold = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
-        private static readonly IBrush Grey = new SolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
+        private static readonly IBrush Gold = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
+        private static readonly IBrush Grey = new ImmutableSolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
 
         private Windows.QuestCompletePopup? _questCompletePopup;
         private double _weeklyFraction;

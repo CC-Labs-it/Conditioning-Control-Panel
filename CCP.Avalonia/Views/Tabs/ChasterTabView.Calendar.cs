@@ -11,6 +11,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
@@ -22,9 +23,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     {
         internal const double CellSize = 44;
         private const double CrossInset = 10;
-        private static readonly IBrush CalInk = new SolidColorBrush(Color.FromRgb(0x24, 0x1A, 0x2E));
-        private static readonly IBrush CalMarker = new SolidColorBrush(Color.FromRgb(0xC8, 0x24, 0x4A));
-        private static readonly IBrush CalRule = new SolidColorBrush(Color.FromArgb(0x38, 0x24, 0x1A, 0x2E));
+        private static readonly IBrush CalInk = new ImmutableSolidColorBrush(Color.FromRgb(0x24, 0x1A, 0x2E));
+        private static readonly IBrush CalMarker = new ImmutableSolidColorBrush(Color.FromRgb(0xC8, 0x24, 0x4A));
+        private static readonly IBrush CalRule = new ImmutableSolidColorBrush(Color.FromArgb(0x38, 0x24, 0x1A, 0x2E));
         private static readonly FontFamily CalMono = new("Consolas, Courier New, monospace");
         private Border? _tonightCell;
         private (DateTime Start, DateTime End, DateTime Today)? _calendarKey;
