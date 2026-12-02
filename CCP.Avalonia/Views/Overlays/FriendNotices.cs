@@ -28,6 +28,7 @@ internal sealed class NoticeLook
 internal sealed class FriendNotices : Window
 {
     internal static FriendNotices? Current { get; private set; }
+    private static bool _closing;
     internal readonly FriendNoticeStack Stack = new();
     private readonly Dictionary<FriendNotice, NoticeLook> _looks = new();
     private readonly Dictionary<FriendNotice, (ScaleTransform Bar, TextBlock Ago)> _drawn = new();
@@ -80,6 +81,7 @@ internal sealed class FriendNotices : Window
         Closed += (_, _) => { _beat.Stop(); if (ReferenceEquals(Current, this)) Current = null; };
     }
     internal static void Present(Window? anchor, FriendNotice notice, NoticeLook look) {
+        if (_closing) return;
         try {
             var w = Current ??= new FriendNotices();
             w._anchor = anchor ?? w._anchor;
@@ -93,11 +95,17 @@ internal sealed class FriendNotices : Window
         catch (Exception ex) { Serilog.Log.Debug(ex, "Friend notice presentation failed"); }
     }
     internal static void CloseAll(bool fold = false) {
+        if (_closing) return;
         var w = Current;
+        Current = null;
         if (w == null) return;
-        if (fold) foreach (var n in new List<FriendNotice>(w.Stack.All)) w.Leave(n, false, true);
-        w.Stack.Clear();
-        w.Close();
+        _closing = true;
+        try {
+            if (fold) foreach (var n in new List<FriendNotice>(w.Stack.All)) w.Leave(n, false, true);
+            w.Stack.Clear();
+            w.Close();
+        }
+        finally { _closing = false; }
     }
     internal void Advance(double ms) { StepEnter(ms); StepFades(ms); Tick(ms); }
     private void Tick(double ms) {
