@@ -136,7 +136,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookPress(PanelCta);
             HookPress(SpChip);
             HookLinks();
-            PaintSoundButton();
+            SetUpSoundButton();
         }
 
         /// <summary>WPF OnShown; its FX half is FxOnShown (LauncherWindow.Fx.cs).</summary>
