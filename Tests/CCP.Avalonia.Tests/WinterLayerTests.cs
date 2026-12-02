@@ -28,7 +28,7 @@ public sealed class WinterLayerTests
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 6, 1));
         var (win, layer) = ShowLayer(scope);
         Assert.False(layer.IsHitTestVisible || layer.Focusable || layer.IsVisible || layer.TimerRunning);
-        Assert.Equal(90, layer.ZIndex); Assert.True(Grid.GetRowSpan(layer) >= 99 && Grid.GetColumnSpan(layer) >= 99);
+        Assert.Equal(9990, layer.ZIndex); Assert.True(Grid.GetRowSpan(layer) >= 99 && Grid.GetColumnSpan(layer) >= 99);
         int gusts = 0; Action<double> onGust = _ => gusts++; SeasonCues.Gust += onGust;
         try { Assert.InRange(layer.Clock(), 0, 2); WinterSeason.Clock = () => new DateTime(2026, 12, 20); WinterSeason.RaiseChanged(); layer.Tick(0.033f); Assert.Equal(0, gusts); }
         finally { SeasonCues.Gust -= onGust; }
@@ -60,6 +60,20 @@ public sealed class WinterLayerTests
         Dispatcher.UIThread.RunJobs(); Assert.False(layer.IsVisible || layer.TimerRunning || layer.FlakeCount > 0);
         now += 5; layer.Wake(show: true); Assert.False(layer.IsVisible || layer.TimerRunning);
         now += 20; layer.Wake(show: true); Assert.True(layer.IsVisible && layer.TimerRunning);
+    });
+
+    [Fact]
+    public void OffThreadPanic_AndClose_StopAndDetachTheLayer() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var (win, layer) = ShowLayer(scope); layer.Clock = () => now;
+        layer.Tick(0.033f); Assert.True(layer.TimerRunning);
+        System.Threading.Tasks.Task.Run(WinterSeason.RaisePanic).Wait(); Dispatcher.UIThread.RunJobs();
+        Assert.False(layer.IsVisible || layer.TimerRunning || layer.FlakeCount > 0);
+        now += 25; layer.Wake(show: true); Assert.True(layer.TimerRunning);
+        win.Close(); Dispatcher.UIThread.RunJobs();
+        Assert.False(layer.TimerRunning || layer.IsVisible); Assert.Null(layer.Parent);
+        WinterSeason.RaiseChanged(); Assert.False(layer.TimerRunning);
     });
 
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }

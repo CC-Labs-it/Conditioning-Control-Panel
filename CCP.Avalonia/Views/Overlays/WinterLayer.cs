@@ -36,7 +36,7 @@ public sealed class WinterLayer : Control
     private WinterLayer(Window win, Panel root, WinterWindowKind kind)
     {
         _win = win; _root = root; _kind = kind; Clock = () => _sw.Elapsed.TotalSeconds;
-        IsHitTestVisible = false; Focusable = false; ZIndex = 90; IsVisible = false;
+        IsHitTestVisible = false; Focusable = false; ZIndex = 9990; // WPF WinterLayer.cs:186 IsVisible = false;
         Grid.SetRowSpan(this, 99); Grid.SetColumnSpan(this, 99);
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Tick());
     }
