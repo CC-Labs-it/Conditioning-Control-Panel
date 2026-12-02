@@ -166,6 +166,34 @@ public sealed class JustDropOwnerTests
         });
 
     [Fact]
+    public Task AttachRaisesWindowAfterOwnerIsSet() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var old = (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests, NativeWindowOwner.RaiseForTests);
+            var calls = new System.Collections.Generic.List<string>();
+            NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+            NativeWindowOwner.SetForTests = (_, target) => { calls.Add(target is null ? "unset" : "set"); return true; };
+            NativeWindowOwner.RaiseForTests = _ => calls.Add("raise");
+            var owner = new Window();
+            var player = new GameWindow(GameWindow.Games[GameWindow.PrizeCounterId]);
+            try
+            {
+                owner.Show(); player.Show();
+                player.AttachMainWindowOwner(owner);
+                Assert.Equal(new[] { "set", "raise" }, calls);
+            }
+            finally
+            {
+                player.Close(); owner.Close(); Dispatcher.UIThread.RunJobs();
+                (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests, NativeWindowOwner.RaiseForTests) = old;
+            }
+            return Task.CompletedTask;
+        });
+
+    [Fact]
     public Task OwnedGamesLaunchWithMainWindowOwnerAndLoomDoesNot() =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {

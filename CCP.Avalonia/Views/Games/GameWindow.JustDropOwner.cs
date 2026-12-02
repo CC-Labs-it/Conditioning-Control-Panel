@@ -124,5 +124,7 @@ internal sealed partial class GameWindow
         Closing += (_, _) => Detach();
         Closed += (_, _) => Detach();
         Refresh();
+        // WPF ChaosWebViewHost.cs:305-311: BringToFront right after AttachMainWindowGlue.
+        if (JustDropOwnerLinked) NativeWindowOwner.Raise(this);
     }
 }
