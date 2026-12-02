@@ -52,6 +52,7 @@ public sealed class LeashSnapCard : Border
         var row = new Grid { Height = 84, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         row.Children.Add(F.Avatar(holder.Name, 68, null, holder.Look));
         var chain = Chain();
+        chain.Tag = "leash-snap-chain";
         chain.RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative);
         chain.RenderTransform = _chainScale;
         var chainHost = new Border { ClipToBounds = true, Height = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0), Child = chain };
@@ -148,17 +149,17 @@ public sealed class LeashSnapCard : Border
         }
     }
     /// <summary>WPF LeashLook.Chain (190 x 14): alternating face and edge links.</summary>
-    private static Canvas Chain()
+    internal static Canvas Chain(double length = 190, double height = 14)
     {
-        var canvas = new Canvas { Width = 190, Height = 14, Tag = "leash-snap-chain" };
+        var canvas = new Canvas { Width = length, Height = height, Tag = "leash-chain" };
         var light = new SolidColorBrush(Color.FromRgb(0xD9, 0xC6, 0xFF));
         var dark = new SolidColorBrush(Color.FromRgb(0x9F, 0x86, 0xD0));
-        for (int i = 0; i < 18; i++)
+        for (int i = 0; i < Math.Max(1, (int)Math.Ceiling(length / 11)); i++)
         {
             bool face = i % 2 == 0;
-            var link = new Rectangle { Width = 15, Height = face ? 14 : 5.88, RadiusX = face ? 7 : 2, RadiusY = face ? 7 : 2,
+            var link = new Rectangle { Width = 15, Height = face ? height : height * 0.42, RadiusX = face ? height / 2 : 2, RadiusY = face ? height / 2 : 2,
                 Stroke = face ? light : null, StrokeThickness = face ? 2.2 : 0, Fill = face ? Brushes.Transparent : dark };
-            Canvas.SetLeft(link, i * 11 - 2); Canvas.SetTop(link, face ? 0 : 4.06);
+            Canvas.SetLeft(link, i * 11 - 2); Canvas.SetTop(link, face ? 0 : height * 0.29);
             canvas.Children.Add(link);
         }
         return canvas;
