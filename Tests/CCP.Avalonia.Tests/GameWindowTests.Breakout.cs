@@ -87,4 +87,33 @@ public sealed partial class GameWindowTests
         window.PushBreakoutAccess();
         Assert.Equal(2, sent.Count);
     });
+    [Theory]
+    [InlineData("breakout")]
+    [InlineData("breakoutdemo")]
+    public void Breakout_BalanceFollowsSettingsAndReplacement(string id) => Run((_, launcher) =>
+    {
+        launcher.Hide();
+        CoreEntitlement.HasLabProvider = () => true;
+        var service = CoreSettings.Service!;
+        var old = service.Current;
+        var window = GameWindow.Launch(id)!;
+        var sent = new List<JObject>();
+        window.Posted += json => sent.Add(JObject.Parse(json));
+        window.HandleMessage("{\"type\":\"ready\"}");
+        sent.Clear();
+        old.SkillPoints = 123;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(sent, x => (string?)x["type"] == "balance" && (int?)x["sp"] == 123 && (string?)x["why"] == "earn");
+        sent.Clear();
+        service.RestoreFrom(new ConditioningControlPanel.Models.AppSettings { SkillPoints = 456 });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(sent, x => (string?)x["type"] == "balance" && (int?)x["sp"] == 456 && (string?)x["why"] == "sync");
+        sent.Clear();
+        old.SkillPoints = 124;
+        window.Close();
+        service.Current.SkillPoints = 457;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(sent);
+    });
+
 }
