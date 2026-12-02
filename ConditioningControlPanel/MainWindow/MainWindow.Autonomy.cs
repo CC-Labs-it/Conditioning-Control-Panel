@@ -126,6 +126,28 @@ namespace ConditioningControlPanel
             Dispatcher.BeginInvoke(() => _avatarTubeWindow?.UpdateQuickMenuState());
         }
 
+        /// <summary>
+        /// The panic key ends Takeover the way its Stop button does (owner call 2026-12-02): the
+        /// service stops and the setting goes off, so neither the next interval nor a restart with
+        /// "Resume Takeover on startup" brings it back. Never priced, never asks; a no-op when off.
+        /// </summary>
+        internal void EndTakeoverForPanic()
+        {
+            var settings = App.Settings?.Current;
+            var wasOn = App.Autonomy?.IsEnabled == true || settings?.AutonomyModeEnabled == true;
+            if (!wasOn) return;
+
+            App.Autonomy?.Stop();
+            if (settings != null && settings.AutonomyModeEnabled)
+            {
+                settings.AutonomyModeEnabled = false;
+                App.Settings?.Save();
+            }
+            UpdateAutonomyButtonState(false);
+            App.Logger?.Information("Panic key: Takeover ended");
+            Dispatcher.BeginInvoke(() => _avatarTubeWindow?.UpdateQuickMenuState());
+        }
+
         internal void BtnAutonomyStartStop_Click(object sender, RoutedEventArgs e)
         {
             if (_isLoading) return;
