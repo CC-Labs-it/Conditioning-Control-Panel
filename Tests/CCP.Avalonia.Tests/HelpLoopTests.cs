@@ -11,6 +11,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls.HelpLoops;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -98,13 +99,20 @@ public sealed class HelpLoopTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public Task ReducedPlaysAtHalfSpeedThroughTheFrameSourceAndOneChainSurvivesAReopen() => AvaloniaTestDispatcher.RunAsync(() =>
+    [Theory]
+    [InlineData(MotionLevel.Reduced, false, true)]
+    [InlineData(MotionLevel.Full, true, true)]
+    [InlineData(MotionLevel.Full, false, false)]
+    public Task ReducedPlaysAtHalfSpeedThroughTheFrameSourceAndOneChainSurvivesAReopen(
+        MotionLevel setting, bool gentleVisuals, bool osAnimationsEnabled) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureAvalonia();
         var oldSettings = CoreSettings.ServiceProvider;
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
+        var oldOsProbe = UiMotionPreference.OsProbe;
+        UiMotionPreference.OsProbe = () => osAnimationsEnabled;
+        UiMotionPreference.CacheStamp = long.MinValue;
         var clock = new SteppedClock();
         HelpLoopView.Time = clock;
         var frames = new System.Collections.Generic.List<Action<TimeSpan>>();
@@ -112,7 +120,8 @@ public sealed class HelpLoopTests
         var (host, button) = Host("PinkFilter");
         try
         {
-            CoreSettings.Current.MotionLevel = MotionLevel.Reduced;
+            CoreSettings.Current.MotionLevel = setting;
+            CoreSettings.Current.GentleVisuals = gentleVisuals;
             Click(host, button);
             var view = Find<HelpLoopView>(button);
             Assert.Single(frames);
@@ -135,6 +144,8 @@ public sealed class HelpLoopTests
             host.Close();
             HelpLoopView.Time = TimeProvider.System;
             HelpLoopView.RequestAnimationFrame = (top, cb) => top.RequestAnimationFrame(cb);
+            UiMotionPreference.OsProbe = oldOsProbe;
+            UiMotionPreference.CacheStamp = long.MinValue;
             CoreSettings.ServiceProvider = oldSettings;
         }
         return Task.CompletedTask;
