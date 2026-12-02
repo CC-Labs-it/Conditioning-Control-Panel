@@ -107,15 +107,25 @@ public sealed class TutorialStageTests
             TextPosition = current.TextPosition, Advance = current.Advance, AllowManualSkip = true,
             BlockBackgroundClicks = current.BlockBackgroundClicks
         };
-        typeof(TutorialOverlay).GetMethod("UpdateStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(overlay, new object[] { waiting });
-        var controls = host.GetVisualDescendants().OfType<Control>().ToArray();
-        Assert.False(controls.Single(c => c.Name == "BtnNext").IsVisible);
-        Assert.False(controls.Single(c => c.Name == "BtnPrevious").IsVisible);
-        Assert.False(controls.Single(c => c.Name == "BtnSkipStep").IsVisible);
-        target.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-        Assert.Equal(index, CoreTutorial.CurrentStepIndex);
+        var provider = CoreTutorial.CurrentStepProvider;
+        try
+        {
+            // The live tour's current step is the object UpdateStep received, so a stale click handler could advance it.
+            CoreTutorial.CurrentStepProvider = () => waiting;
+            typeof(TutorialOverlay).GetMethod("UpdateStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(overlay, new object[] { waiting });
+            var controls = host.GetVisualDescendants().OfType<Control>().ToArray();
+            Assert.False(controls.Single(c => c.Name == "BtnNext").IsVisible);
+            Assert.False(controls.Single(c => c.Name == "BtnPrevious").IsVisible);
+            Assert.False(controls.Single(c => c.Name == "BtnSkipStep").IsVisible);
+            target.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(index, CoreTutorial.CurrentStepIndex);
+        }
+        finally
+        {
+            CoreTutorial.CurrentStepProvider = provider;
+        }
     });
 
     [Fact]
