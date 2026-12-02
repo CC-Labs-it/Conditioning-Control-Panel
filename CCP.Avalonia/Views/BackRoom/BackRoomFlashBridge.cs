@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Avalonia;
 using ConditioningControlPanel.Services.BackRoom;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 
 namespace ConditioningControlPanel.Avalonia.Views.BackRoom;
@@ -15,6 +18,7 @@ internal sealed class BackRoomFlashBridge
     private readonly Action _close;
     private readonly Func<bool> _chaosRunning;
     private readonly Func<long> _now;
+    private readonly Func<IReadOnlyList<string>> _library;
     private readonly string _assetsRoot, _webRoot;
     private long _washAt = long.MinValue / 2;
 
@@ -22,11 +26,13 @@ internal sealed class BackRoomFlashBridge
         : this((ms, alpha) => ChaosFlashOverlay.Show(host, ms, alpha),
             (path, ms, alpha, still, shown) => ChaosFlashOverlay.ShowHero(host, path, ms, alpha, still, shown),
             ChaosFlashOverlay.StopHero, ChaosFlashOverlay.CloseActive, chaosRunning,
-            () => Environment.TickCount64, assetsRoot, webRoot) { }
+            () => Environment.TickCount64, assetsRoot, webRoot, ChaosImagePool.GetFiles) { }
 
     internal BackRoomFlashBridge(Action<int, double> wash, Action<string, int, double, bool, Action> hero,
-        Action stopHero, Action close, Func<bool> chaosRunning, Func<long> now, string assetsRoot, string webRoot)
+        Action stopHero, Action close, Func<bool> chaosRunning, Func<long> now, string assetsRoot, string webRoot,
+        Func<IReadOnlyList<string>>? library = null)
     {
+        _library = library ?? (() => Array.Empty<string>());
         _wash = wash; _hero = hero; _stopHero = stopHero; _close = close;
         _chaosRunning = chaosRunning; _now = now; _assetsRoot = assetsRoot; _webRoot = webRoot;
     }
@@ -39,7 +45,8 @@ internal sealed class BackRoomFlashBridge
 
     internal void GifFull(BackRoomGif gif, int durationMs, double opacity, Action shown)
     {
-        var path = LocalFile(gif.Url);
+        // WPF BackRoomFxServices.cs:196-209: a dealt clip cannot be drawn, so the hero takes a stand-in.
+        var path = IsDrawablePicture(gif.Url) ? LocalFile(gif.Url) : StandInFor(gif.Key, _library(), _webRoot);
         if (path != null) _hero(path, durationMs, opacity, false, shown);
     }
 
@@ -58,6 +65,57 @@ internal sealed class BackRoomFlashBridge
                 && File.Exists(path) ? path : null;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static readonly string[] DrawableExtensions =
+        { ".gif", ".webp", ".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".tif", ".tiff" };
+
+    // WPF BackRoomFxServices.cs:183-191.
+    internal static bool IsDrawablePicture(string? url) =>
+        DrawableExtensions.Contains(Path.GetExtension(url ?? string.Empty), StringComparer.OrdinalIgnoreCase);
+
+    private const int StandInProbes = 8;
+    private const int FallbackLoops = 4; // WPF BackRoomMedia.Slots
+
+    // WPF BackRoomFxServices.cs:222-260: one of the player's own animated files (seeded by the key's digits,
+    // at most 8 header reads), else the bundled loop. Null when there is nothing.
+    internal static string? StandInFor(string? key, IReadOnlyList<string>? library, string? webRoot)
+    {
+        int n = 0;
+        foreach (var ch in key ?? string.Empty)
+            if (char.IsDigit(ch)) n = n * 10 + (ch - '0');
+
+        var own = (library ?? Array.Empty<string>())
+            .Where(p => !string.IsNullOrWhiteSpace(p)
+                && (Path.GetExtension(p).Equals(".gif", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetExtension(p).Equals(".webp", StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var rng = new Random(unchecked(n * 31 + 7));
+        for (int i = 0; i < own.Count && i < StandInProbes; i++)
+        {
+            int j = rng.Next(i, own.Count);
+            (own[i], own[j]) = (own[j], own[i]);
+            if (Animates(own[i])) return own[i];
+        }
+
+        if (string.IsNullOrEmpty(webRoot)) return null;
+        var loop = Path.Combine(webRoot, "backroom", "stations", "slot", "fallback", $"gif{n % FallbackLoops}.webp");
+        return File.Exists(loop) ? loop : null;
+    }
+
+    // WPF BackRoomMedia.ProbeAnimated: a gif by its magic, a webp by its animation flag.
+    private static bool Animates(string file)
+    {
+        if (file.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) return ChaosGifCascadeOverlay.IsAnimatedWebp(file);
+        try
+        {
+            using var fs = File.OpenRead(file);
+            Span<byte> h = stackalloc byte[4];
+            return fs.Read(h) == 4 && h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8';
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     internal void StopAll()

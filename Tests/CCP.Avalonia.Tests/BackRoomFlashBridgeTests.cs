@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using ConditioningControlPanel.Avalonia.Views.BackRoom;
 using ConditioningControlPanel.Services.BackRoom;
@@ -11,7 +12,9 @@ public class BackRoomFlashBridgeTests
     [Fact]
     public void PulseHeroAndTeardownUseTheSuppliedSurfaces()
     {
-        var file = Path.GetTempFileName();
+        // A drawable extension: the bridge only opens pictures (WPF BackRoomFxServices.cs:183).
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".gif");
+        File.WriteAllBytes(file, []);
         try
         {
             int duration = 0, stopped = 0, closed = 0, shown = 0;
@@ -45,5 +48,40 @@ public class BackRoomFlashBridgeTests
             bridge.GifFull(new BackRoomGif("k", url, 0, 0, ""), 100, .2, () => { });
         bridge.GlitchWash(100, .2); bridge.StopAll();
         Assert.Equal(0, heroes); Assert.Equal(0, closed);
+    }
+
+    [Fact]
+    public void DealtClipTakesAnOwnAnimatedFileElseTheBundledLoop()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var clip = Path.Combine(dir, "clip.mp4");
+            File.WriteAllBytes(clip, new byte[64]);
+            var still = Path.Combine(dir, "still.gif");
+            File.WriteAllBytes(still, new byte[16]);
+            var own = Path.Combine(dir, "own.gif");
+            File.WriteAllBytes(own, "GIF89a\u0001\0\u0001\0"u8.ToArray());
+            var loop = Path.Combine(dir, "backroom", "stations", "slot", "fallback", "gif3.webp");
+            Directory.CreateDirectory(Path.GetDirectoryName(loop)!);
+            File.WriteAllBytes(loop, new byte[16]);
+            var gif = new BackRoomGif("g7", "https://ccp.assets/clip.mp4", 0, 0, "remote");
+
+            string? shown = null;
+            IReadOnlyList<string> library = new[] { still, own };
+            var bridge = new BackRoomFlashBridge((_, _) => { }, (path, _, _, _, _) => shown = path, () => { }, () => { },
+                () => false, () => 0, dir, dir, () => library);
+            bridge.GifFull(gif, 100, .5, () => { });
+            Assert.Equal(own, shown);
+
+            library = new[] { still };
+            bridge.GifFull(gif, 100, .5, () => { });
+            Assert.Equal(loop, shown);
+
+            Assert.True(BackRoomFlashBridge.IsDrawablePicture("https://ccp.assets/a.WEBP"));
+            Assert.False(BackRoomFlashBridge.IsDrawablePicture("https://ccp.assets/a.webm"));
+            Assert.Null(BackRoomFlashBridge.StandInFor("g1", new[] { still }, dir));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }
