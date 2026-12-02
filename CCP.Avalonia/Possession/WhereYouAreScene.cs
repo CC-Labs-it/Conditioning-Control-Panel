@@ -57,6 +57,8 @@ internal sealed class WhereYouAreScene : IPossessionScene
                 if (Dispatcher.UIThread.CheckAccess()) Stop(); else Dispatcher.UIThread.Post(Stop);
             });
             await done.Task.ConfigureAwait(true);
+            // The beats are over: a later cancel (the director's Release) must leave the pose for its eased undo, as WPF PossessionSceneBase.UndoAsync.
+            if (generation == _generation) { _cancellation.Dispose(); _cancellation = default; }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Serilog.Log.Warning("Possession scene {Id} failed: {Error}", Id, ex.Message); _ = UndoAsync(TimeSpan.Zero); }

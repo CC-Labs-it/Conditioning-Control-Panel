@@ -11,6 +11,7 @@ using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Possession;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.Possession;
+using ConditioningControlPanel.Services.Possession.Scenes;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -111,4 +112,34 @@ public class PossessionWhereSceneTests
         Assert.Same(original, card.RenderTransform);
     });
 
+    [Fact]
+    public async Task DirectorCancelThenUndoStillEasesHome()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            var host = new Host(); var attribution = new Attribution(); var card = new Button();
+            var original = new RotateTransform(12); card.RenderTransform = original;
+            var target = new PossessionTarget { Visual = card, Role = PossessionRole.Card, Key = "card" };
+            var ctx = new PossessionContext { Host = host, Attribution = attribution, Rung = PossessionRung.Melt,
+                Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7), ElapsedFraction = 0,
+                Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+            // The director's adapter and order: ApplyAsync with the ghost token, then Release cancels it, then UndoAsync(600) (PossessionDirector.UndoGhostAsync).
+            var ghost = new PossessionSceneEffect(new WhereYouAreScene(), _ => target);
+            using var cts = new CancellationTokenSource();
+            var run = ghost.ApplyAsync(ctx, null, cts.Token);
+            host.Frames.Frame(TimeSpan.Zero); host.Frames.Frame(TimeSpan.FromMilliseconds(2900));
+            await run;
+            cts.Cancel();
+            var returning = ghost.UndoAsync(TimeSpan.FromMilliseconds(600));
+            Assert.False(returning.IsCompleted);
+            host.Frames.Frame(TimeSpan.FromMilliseconds(3000));
+            host.Frames.Frame(TimeSpan.FromMilliseconds(3300));
+            var group = Assert.IsType<TransformGroup>(card.RenderTransform);
+            Assert.InRange(group.Children.OfType<TranslateTransform>().Single().Y, 0.01, 6.99);
+            host.Frames.Frame(TimeSpan.FromMilliseconds(3700));
+            await returning;
+            Assert.Same(original, card.RenderTransform);
+            Assert.False(attribution.AnyPossessed);
+        });
+    }
 }
