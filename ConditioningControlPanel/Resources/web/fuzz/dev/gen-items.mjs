@@ -223,7 +223,12 @@ const BUTTON_NAMES = {
 };
 /* Owner 2026-11-09: the goon ending is the EMI Takeover. The id go_end stays (prestige, PINNED_ENDS). */
 const NAME_OVERRIDE = { go_end: 'Ending: EMI Takeover', o_out: 'Ending: Living Button' };
+/* T&C 1.0.1 (owner 2026-12-02, approved words): only three themes still open an ending of their own (sim/economy.js
+ * OFF_SHELF retired the other five), so Pick a Theme no longer promises every theme an ending. */
+const F5_WHAT = 'Which of eight themes sets your pictures, button, podcast and game mechanic? Bambi, Drone and Goon also open an ending of their own.';
+const ASK_OVERRIDE = { f5: 'Pick a theme. It sets your pictures, button and podcast, and Bambi, Drone and Goon each open an ending of their own.' };
 const WHAT_OVERRIDE = {
+  f5: F5_WHAT,
   o_out: 'Walk through what you bought. There is a pink light at the far end.',
   go_end: 'Keep clicking after Hive Mind. When the swarm fills your screen, the page will pretend to crash. Wake Up stays yours.',
   bi_end: 'The bubble swallows the page. When it pops, float inside beneath a sky of moving pictures.',
@@ -361,7 +366,7 @@ export function buildItems() {
   });
   if (!outLanes.some((l) => l.id === FATE_LANE.id)) outLanes.push({ ...FATE_LANE });
   const forks = {};
-  for (const [id, f] of Object.entries(copy.forks)) forks[id] = { name: cur(f.name), ask: cur(f.ask), opts: Object.fromEntries(Object.entries(f.opts).map(([k, v]) => [k, { name: themeCopy(v.name), what: themeCopy(v.what) }])) };
+  for (const [id, f] of Object.entries(copy.forks)) forks[id] = { name: cur(f.name), ask: cur(ASK_OVERRIDE[id] || f.ask), opts: Object.fromEntries(Object.entries(f.opts).map(([k, v]) => [k, { name: themeCopy(v.name), what: themeCopy(v.what) }])) };
   return { items, lanes: outLanes, forks };
 }
 

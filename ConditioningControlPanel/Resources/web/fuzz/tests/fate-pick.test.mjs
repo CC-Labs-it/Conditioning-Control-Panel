@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SEEDS, FATE_BY_ID, ALL_SETS } from '../data/fate.js';
 import { BY_ID } from '../data/items.js';
-import { FATE_AGAIN, FATE_PICK_TAG, FATE_SEEN_TAG, asksAgain, endingOfCard, fateMarks, fatePickLine, seedOrder, seenEnding } from '../ui/fate-look.js';
+import { FATE_AGAIN, FATE_PICK_TAG, FATE_SEEN_TAG, asksAgain, endingOfCard, fateMarks, fatePickLine, mapSeen, seedOrder, seenEnding } from '../ui/fate-look.js';
 import { createLife, recordEnding } from '../sim/save.js';
 import * as E from '../sim/economy.js';
 
@@ -64,11 +64,24 @@ test('Already seen: every card of a set and its ending know their ending, and we
   assert.match(shop, /if \(endingOfCard\(item\)\) \{ seen = doc\.createElement\('i'\); seen\.className = 'fate-seen'; seen\.textContent = FATE_SEEN_TAG;/);
   assert.match(shop, /seenEnding\(engine\.life, it\)/);
   assert.match(src('ui/shop-tip.js'), /'\.fate-seen'/);
-  /* the Guide map's fate cards and its road end wear it too, from the same rule */
+  /* the Guide map shows it ONCE per set (owner 2026-12-02): on the set's ending card only, never its other cards or the road end */
+  for (const set of ALL_SETS) {
+    const seen = createLife();
+    recordEnding(seen, E.createRun(), set.end);
+    assert.equal(mapSeen(seen, BY_ID[set.end]), true, `${set.id}: the ending card wears it`);
+    for (const id of set.cards) {
+      if (id === set.end) continue;
+      assert.equal(mapSeen(seen, BY_ID[id]), false, `${set.id}: ${id} on the map stays clean`);
+      assert.equal(seenEnding(seen, BY_ID[id]), true, `${set.id}: ${id} in the shop keeps it`);
+    }
+    assert.equal(set.cards.filter((id) => mapSeen(seen, BY_ID[id])).length + (set.cards.includes(set.end) ? 0 : 1), 1, `${set.id}: one sticker on the map`);
+  }
+  assert.equal(mapSeen(createLife(), BY_ID.o_out), false, 'nothing before the ending is in the life');
+  assert.equal(mapSeen(life, null), false);
   const map = src('ui/guide-map.js');
-  assert.match(map, /function paintSeen\(b, item\) \{\s*const s = seenEnding\(ctx\.life, item\);/);
+  assert.match(map, /function paintSeen\(b, item\) \{\s*const s = mapSeen\(ctx\.life, item\);/);
   assert.match(map, /paintSeen\(b, BY_ID\[id\]\);/);
-  assert.match(map, /paintSeen\(b, BY_ID\[roadEndOf\(ctx\.state\)\]\)/);
+  assert.match(map, /if \(id === ROAD_END\) \{ paintRoadEnd\(b, st\); continue; \}/, 'the road end stays clean: its set ending card carries the sticker');
   assert.match(src('ui/fate-look.js'), /\.gr \.tk \.fate-seen \{[^}]*background: #fbf6ee;/);
   /* the sticker is drawn in the paper look and kept readable on a phone tile */
   assert.match(src('ui/fate-look.js'), /\.row\.fate \.fate-seen \{[^}]*background: #fbf6ee;[^}]*font: 800 10px/);

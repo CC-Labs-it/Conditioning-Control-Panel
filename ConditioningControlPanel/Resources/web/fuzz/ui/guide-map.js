@@ -21,7 +21,7 @@ import { TIP_REPLAY } from '../data/content/tips.js';
 import { shopDoor } from './shop.js';
 import { devicePlatform } from './platform.js';
 import { whole } from '../sim/format.js';
-import { FATE_GUIDE_CSS, FATE_SEEN_TAG, fateClasses, fateMarks, LOCK_SVG, seenEnding } from './fate-look.js';
+import { FATE_GUIDE_CSS, FATE_SEEN_TAG, fateClasses, fateMarks, LOCK_SVG, mapSeen } from './fate-look.js';
 import { PHONE_SHELL } from './perf.js';
 import { MAP_PINCH_ATTR, fingers, guideZoomRange, pinchScroll, pinchZoom } from './map-zoom.js';
 
@@ -428,9 +428,10 @@ export function createGuide(ctx) {
     b.append(...fateMarks(doc, held ? BY_ID[held] : { fate: 'road', kind: 'end' }));
   }
 
-  /** T&C 1.0.1 (owner 2026-12-02): a fate card or ending whose ending is already in the life wears the shop's sticker. */
+  /** T&C 1.0.1 (owner 2026-12-02): once per set, the set's ending card wears the shop's sticker when that ending is already in
+   *  the life. The set's other cards and the road end stay clean (ui/fate-look.js mapSeen). */
   function paintSeen(b, item) {
-    const s = seenEnding(ctx.life, item);
+    const s = mapSeen(ctx.life, item);
     let tag = b.querySelector('.fate-seen');
     if (s && !tag) { tag = mk('i', 'fate-seen', b); tag.textContent = FATE_SEEN_TAG; tag.setAttribute('aria-hidden', 'true'); }
     if (tag) tag.hidden = !s;
@@ -451,7 +452,7 @@ export function createGuide(ctx) {
         b.setAttribute('aria-label', LOCKED_ROW_COPY.line);
         continue;
       }
-      if (id === ROAD_END) { paintRoadEnd(b, st); paintSeen(b, BY_ID[roadEndOf(ctx.state)]); continue; }
+      if (id === ROAD_END) { paintRoadEnd(b, st); continue; }
       b.setAttribute('aria-label', `${nameOf(id)}, ${statusOf(id, st)}`);
       if (BY_ID[id]) paintBadges(b, standingBadges(BY_ID[id], ctx.state));   // level and copies, ui/repeat-badge.js
       if (BY_ID[id]?.fate) {   // the picked set lit; a seed this run can never take wears the stamp (ui/fate-look.js)

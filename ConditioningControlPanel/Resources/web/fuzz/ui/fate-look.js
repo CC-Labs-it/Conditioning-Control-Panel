@@ -33,6 +33,8 @@ export const FATE_SEEN_TAG = 'Already seen';
 export const endingOfCard = (item) => (item?.fate ? FATE_BY_ID[item.fate]?.end || null : null);
 /** True when this card's ending is already in life.endings (sim/save.js recordEnding). */
 export const seenEnding = (life, item) => { const end = endingOfCard(item); return Boolean(end && life?.endings?.[end] > 0); };
+/** The Guide map shows the sticker once per set (owner 2026-12-02): on the set's ending card only, never its other cards. The shop keeps it on every card. */
+export const mapSeen = (life, item) => Boolean(item && item.id === endingOfCard(item) && seenEnding(life, item));
 /** The card a buy into an already-seen set asks first (ui/app.js). It never names the ending. */
 export const FATE_AGAIN = Object.freeze({
   title: 'You have seen this ending',
