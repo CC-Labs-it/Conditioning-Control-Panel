@@ -120,6 +120,9 @@ public sealed class InputMenuItemThemeTests
             Assert.Equal(Brush("TextSecondaryBrush"), ((ISolidColorBrush)chevron.Stroke!).Color);
             Assert.Equal(1.5, chevron.StrokeThickness);
             Assert.Equal(new Thickness(18, 0, 0, 0), chevron.Margin);
+            Assert.Equal(Stretch.None, chevron.Stretch);
+            Assert.True(double.IsNaN(chevron.Width) && double.IsNaN(chevron.Height));
+            Assert.Equal(new Rect(0, 0, 4, 8), chevron.Data!.Bounds);
 
             var root = header.GetVisualDescendants().OfType<Border>().First(x => x.Name == "PART_LayoutRoot");
             Assert.Equal(Brush("TransparentPink20Brush"), ((ISolidColorBrush)root.Background!).Color);
