@@ -3,6 +3,7 @@
 // The session itself is Core BrowserMediaSession. The reporter is injected after each completed Home navigation
 // (WebHost has no general document-created script); its bound flag keeps a second injection harmless.
 
+using System;
 using System.Text.Json;
 using ConditioningControlPanel.Services.Browser;
 using Serilog;

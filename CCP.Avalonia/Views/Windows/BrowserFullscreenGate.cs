@@ -1,4 +1,4 @@
-namespace ConditioningControlPanel.Services.Browser
+namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     /// <summary>
     /// WPF Services/Browser/BrowserFullscreenGate.cs:43-131 (ccp-bugs #1649), the takeover exit hold only.
