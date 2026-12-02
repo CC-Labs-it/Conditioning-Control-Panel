@@ -58,16 +58,27 @@ public sealed class OverlayDpiDriftTests
         if (Application.Current == null)
             ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var saved = ScreenList.QueryOverride;
         var w = new TintOverlayWindow();
         try
         {
-            w.PlaceOn(Screen(800, 1, false));
+            var screens = new[] { Screen(800, 1, false) };
+            ScreenList.QueryOverride = _ => screens;
+            w.PlaceOn(screens[0]);
+            w.Show();
             w.Width = 37; w.Height = 21; w.Position = new PixelPoint(5, 5);
             TintOverlayWindow.RestoreBoundsAfterScaling(w, new PixelRect(800, 0, 800, 600));
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             Assert.Equal((800d, 600d, new PixelPoint(800, 0)), (w.Width, w.Height, w.Position));
+
+            // The monitor changed resolution with the scale: its old rect is gone, so nothing is stamped.
+            screens = new[] { Screen(0, 1, true) };
+            w.Width = 37; w.Height = 21; w.Position = new PixelPoint(5, 5);
+            TintOverlayWindow.RestoreBoundsAfterScaling(w, new PixelRect(800, 0, 800, 600));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal((37d, 21d, new PixelPoint(5, 5)), (w.Width, w.Height, w.Position));
         }
-        finally { w.Close(); }
+        finally { w.Close(); ScreenList.QueryOverride = saved; }
         return Task.CompletedTask;
     });
 
