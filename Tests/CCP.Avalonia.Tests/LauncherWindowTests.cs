@@ -118,10 +118,8 @@ public sealed class LauncherWindowTests
         }
         finally
         {
-            reply = OpenTablesReply.Empty;
-            clock = clock.AddMinutes(1);
-            GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
             (GoonOpenTables.Fetch, GoonOpenTables.UtcNow) = (oldFetch, oldNow);
+            GoonOpenTables.ResetForTests();
             games.Remove("goon");
             if (had) games["goon"] = old!;
         }
