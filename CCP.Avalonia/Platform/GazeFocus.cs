@@ -247,7 +247,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // WPF GazeFocusService.cs:531-592: lock every live target, in tracker-local DIPs.
         private static Rect? TargetBounds(object target)
         {
-            if (target is AmbientBubble b) return new Rect(b.X, b.Y, b.Size, b.Size);
+            if (target is AmbientBubble b) return new Rect(b.X + (b.Size - b.HitSize) / 2, b.Y + (b.Size - b.HitSize) / 2, b.HitSize, b.HitSize);
             if (target is MandatoryVideoOverlay.Target v) return v.GazeBounds;
             foreach (var (w, r) in FlashOverlay.Active)
                 if (ReferenceEquals(w, target))
@@ -304,7 +304,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 for (int i = BubbleOverlay.Field.Bubbles.Count - 1; i >= 0; i--)
                 {
                     var b = BubbleOverlay.Field.Bubbles[i];
-                    if (b.Clickable && !b.Popping) Consider(b, new Rect(b.X, b.Y, b.Size, b.Size), false, ReferenceEquals(_currentBubble, b));
+                    if (CanGazePop(b)) Consider(b, TargetBounds(b)!.Value, false, ReferenceEquals(_currentBubble, b));
                 }
             if (s.VideoGazeClickEnabled)
                 foreach (var t in MandatoryVideoOverlay.Instance.GazeTargets)
@@ -408,9 +408,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex) { Log.Debug("Gaze refine open failed: {Error}", ex.Message); CloseRefine(true); return false; }
         }
 
+        private static bool CanGazePop(AmbientBubble b) => b.Clickable && !b.Popping
+            && (b.Spec == null || (!b.Spec.IsLive && !b.Spec.IsTease && !b.Spec.IsBrittle));
+
         private bool Alive(object target)
         {
-            if (target is AmbientBubble b) return BubblesGazeEnabled && b.Clickable && !b.Popping && BubbleOverlay.Field.Bubbles.Contains(b);
+            if (target is AmbientBubble b) return BubblesGazeEnabled && CanGazePop(b) && BubbleOverlay.Field.Bubbles.Contains(b);
             if (target is FlashOverlayWindow f) return CoreSettings.Current.FlashGazePopEnabled && !f.IsFadingOut && f.Exit == null && FlashOverlay.Active.Exists(x => ReferenceEquals(x.Window, f));
             if (target is MandatoryVideoOverlay.Target v) return CoreSettings.Current.VideoGazeClickEnabled && MandatoryVideoOverlay.Instance.GazeTargets.Contains(v) && v.GazeBounds is { Width: > 0, Height: > 0 };
             return false;
