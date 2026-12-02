@@ -139,10 +139,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 live.HandoffRaceRoom(room);
                 // #4286: a feed the WM hid (ghost restored on hide) comes back with its door.
                 if (live.Spec.Id == FypId && !live.IsVisible) live.Show();
-                // WPF JustDropHostService.cs:101: a live shop is refocused through FocusWeb.
+                // WPF ChaosWebViewHost.cs:837-868,890-898: restore from minimized, activate, and focus the web surface.
                 if (live.RaceShell != null) live.RaceShell.Focus();
                 else if (live.Spec.Id == JustDropId) live.FocusJustDropPage();
-                else live.Activate();   // the shell's window is never shown
+                else RestoreAndFocus(live, live.Web);   // the shell's window is never shown
                 if (live.IsRace) live.QueueRaceFocus();
                 // WPF PieceByPieceHostService.cs:165: reopening a live board returns its keyboard too.
                 if (live.Spec.Id == PbpId)
@@ -189,13 +189,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
-        // WPF ChaosWebViewHost.cs:380-397: a windowed game starts on its launching screen.
-        internal void CenterDefaultFrame(bool onMain = false)
+        // WPF ChaosWebViewHost.cs:837-868,890-898: restore a minimized host window, activate it,
+        // and return keyboard focus to the web surface.
+        internal static void RestoreAndFocus(Window window, WebHost web)
+        {
+            if (!window.IsVisible) return;
+            if (window.WindowState == WindowState.Minimized)
+                window.WindowState = WindowState.Normal;
+            window.Activate();
+            try { web.FocusPage(); }
+            catch (Exception ex) { Log.Debug("WebHost: focus on refocus failed: {E}", ex.Message); }
+        }
+
+        // WPF ChaosWebViewHost.cs:286-287,397-411: a windowed host starts at 85% of its launching screen, centered.
+        internal void CenterDefaultFrame(bool onMain = false) => CenterDefaultFrame(this, onMain);
+
+        internal static void CenterDefaultFrame(Window target, bool onMain = false)
         {
             var main = Windows.MainShellWindow.Current;
             var launcher = Windows.LauncherWindow.Instance;
             Window source = launcher is { IsVisible: true } ? launcher
-                : main is { IsVisible: true } ? main : this;
+                : main is { IsVisible: true } ? main : target;
             var screens = ScreenList.Enumerate(source);
             if (screens.Count == 0) return;
             var size = source.FrameSize ?? source.ClientSize;
@@ -217,24 +231,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }).ThenByDescending(s => s.IsPrimary).First();
             var scale = screen.Scaling > 0 ? screen.Scaling : 1;
             var bounds = screen.Bounds;
-            Width = bounds.Width * .85 / scale;
-            Height = bounds.Height * .85 / scale;
-            double left = bounds.X + (bounds.Width - Width * scale) / 2;
-            double top = bounds.Y + (bounds.Height - Height * scale) / 2;
+            target.Width = bounds.Width * .85 / scale;
+            target.Height = bounds.Height * .85 / scale;
+            double left = bounds.X + (bounds.Width - target.Width * scale) / 2;
+            double top = bounds.Y + (bounds.Height - target.Height * scale) / 2;
             if (onMain && main is { IsVisible: true, WindowState: not WindowState.Minimized })
             {
                 var mainSize = main.FrameSize ?? main.ClientSize;
                 if (mainSize.Width > 0 && mainSize.Height > 0)
                 {
-                    left = main.Position.X + (mainSize.Width * main.RenderScaling - Width * scale) / 2;
-                    top = main.Position.Y + (mainSize.Height * main.RenderScaling - Height * scale) / 2;
+                    left = main.Position.X + (mainSize.Width * main.RenderScaling - target.Width * scale) / 2;
+                    top = main.Position.Y + (mainSize.Height * main.RenderScaling - target.Height * scale) / 2;
                     var virtualBounds = screens.Select(s => s.Bounds).Aggregate((a, b) => a.Union(b));
-                    left = Math.Clamp(left, virtualBounds.X, Math.Max(virtualBounds.X, virtualBounds.Right - Width * scale));
-                    top = Math.Clamp(top, virtualBounds.Y, Math.Max(virtualBounds.Y, virtualBounds.Bottom - Height * scale));
+                    left = Math.Clamp(left, virtualBounds.X, Math.Max(virtualBounds.X, virtualBounds.Right - target.Width * scale));
+                    top = Math.Clamp(top, virtualBounds.Y, Math.Max(virtualBounds.Y, virtualBounds.Bottom - target.Height * scale));
                 }
             }
-            Position = new PixelPoint((int)Math.Round(left), (int)Math.Round(top));
-            WindowStartupLocation = WindowStartupLocation.Manual;
+            target.Position = new PixelPoint((int)Math.Round(left), (int)Math.Round(top));
+            target.WindowStartupLocation = WindowStartupLocation.Manual;
         }
 
         /// <summary>--render-all's sample: the Breakout demo's frame with no page loaded.</summary>
