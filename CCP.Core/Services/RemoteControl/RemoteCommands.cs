@@ -304,6 +304,8 @@ namespace ConditioningControlPanel.Services
                 // WPF ReleaseRemoteHoldings (RemoteControlService.cs:964, :1125, :1154): the wearer's run keeps its
                 // services, autonomy and cards; only what the controller holds goes back.
                 RemoteHaptics.Stop();
+                // WPF ReleaseRemoteHoldings stops the controller's browser video before handing back settings.
+                try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
                 var handedBack = Remote.RemoteWearer.HandBackAllButStrict();
                 Remote.RemoteWearer.ReleaseSafetyState();
                 // WPF ReleaseRemoteHoldings ends with App.Overlay.RefreshOverlays(): the wearer's own pink/spiral repaint.

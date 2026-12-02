@@ -155,6 +155,54 @@ public sealed class RemoteRelayTests
     // hand a stale snapshot to the next one.
     public RemoteRelayTests() => ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
 
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(false, false, 0)]
+    public async Task Remote_browser_video_stops_on_session_end_or_opted_in_disconnect_during_local_run(
+        bool endSession, bool stopOnDisconnect, int expectedStops)
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldStop = RemoteCommands.StopBrowserVideo;
+        var settings = new SettingsService();
+        settings.Current.AudioOnlySession = true;
+        settings.Current.StopEffectsOnRemoteDisconnect = stopOnDisconnect;
+        CoreSettings.ServiceProvider = () => settings;
+        var stops = 0;
+        RemoteCommands.StopBrowserVideo = () => stops++;
+        try
+        {
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9",
+                RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            CoreEngine.Start(systemInitiated: true);
+            Assert.NotNull(await r.StartAsync("full"));
+            Poll(f, """{"controller_connected":true}""");
+            await r.PollOnceAsync();
+            Assert.True(r.ControllerConnected);
+
+            if (endSession) await r.StopAsync();
+            else
+            {
+                Poll(f, """{"controller_connected":false}""");
+                await r.PollOnceAsync();
+            }
+
+            Assert.False(r.ControllerConnected);
+            Assert.Equal(!endSession, r.IsActive);
+            Assert.True(CoreEngine.IsRunning);
+            Assert.Equal(expectedStops, stops);
+        }
+        finally
+        {
+            RemoteCommands.StopBrowserVideo = oldStop;
+            CoreEngine.Stop();
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            CoreSettings.ServiceProvider = oldSettings;
+        }
+    }
+
     // WPF RemoteEndRule.cs:26-27, EndSessionNow :344: a leash cut over the wearer's own run still cancels the
     // pulses, closes every card (:1020) and stops autonomy, re-armed on the saved switch (:980-985).
     [Fact]
