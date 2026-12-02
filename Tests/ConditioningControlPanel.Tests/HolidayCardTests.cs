@@ -348,10 +348,13 @@ public class HolidayCardShotTests
                 Relayout(rig);
                 var texts = Texts(rig);
                 Assert.Contains(PromoCardWindow.YearOneCopy.Tag, texts);
+                Assert.Contains(PromoCardWindow.YearOneCopy.Dates, texts);
+                Assert.Contains(PromoCardWindow.YearOneCopy.Wrapped, texts);
                 Assert.Contains(PromoCardWindow.YearOneCopy.Set, texts);
                 Assert.Equal(c.Present.PrimeUntil != null, texts.Contains(PromoCardWindow.YearOneCopy.Pass));
                 Assert.Equal(c.Wear, Buttons(rig).Contains(PromoCardWindow.YearOneCopy.Wear));
-                Assert.True(rig.Host.ActualHeight <= 900, $"{c.Name}: the card is {rig.Host.ActualHeight:0} px tall");
+                // the holiday card's own bound (Both_cards_fit_and_no_line_is_cut): it has to fit a small laptop screen
+                Assert.True(rig.Host.ActualHeight <= 826, $"{c.Name}: the card is {rig.Host.ActualHeight:0} px tall");
                 if (!string.IsNullOrEmpty(dump)) Save(rig.Host, Path.Combine(dump, $"card-{c.Name}.png"));
             }
         });

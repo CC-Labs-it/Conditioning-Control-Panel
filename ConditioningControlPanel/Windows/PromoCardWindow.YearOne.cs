@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -20,8 +21,9 @@ namespace ConditioningControlPanel;
 /// paper card the gift was opened from. A row per thing: the Sparkles, the Prime pass, and the Year One set (the
 /// profile frame alive round the player's own avatar, a corner of a Deck card wearing the band). A paying account
 /// owns the set and may wear it at once; a free account sees it dimmed with the date it can still be earned by.
-/// The card stays until the player closes it. DRAFT COPY: <see cref="YearOneCopy"/> is English only and waits for
-/// the owner's words; it moves to the ten language files when he has approved them.
+/// The card stays until the player closes it. COPY: the top of the card is the owner's own words (2026-12-02);
+/// the rows, the set's lines and the buttons are still draft. All of <see cref="YearOneCopy"/> is English only
+/// and moves to the ten language files once the rest is approved.
 /// </summary>
 public partial class PromoCardWindow
 {
@@ -29,9 +31,13 @@ public partial class PromoCardWindow
     internal static class YearOneCopy
     {
         public const string Tag = "YEAR ONE";
-        public const string Title = "We turned one";
-        public const string BodyFree = "A whole year of this, and you showed up for the birthday. Today's gift is a bigger one.";
-        public const string BodyPaying = "A whole year of this, and you paid for some of it. Today's gift is a bigger one.";
+        // The owner's own words (2026-12-02), the same for every account: the year, two lines, the signature in
+        // italics, then the line that hands over the gift (a heart and a spiral follow it, drawn, not typed).
+        public const string Dates = "22 Dec 2025 - 22 Dec 2026";
+        public const string Line1 = "A year of clicks, pops and questionable choices";
+        public const string Line2 = "Thanks for being here :3";
+        public const string Signed = "the CC Labs team";
+        public const string Wrapped = "We wrapped a little gift for you";
         public const string Sparkles = "+{0} Sparkles";
         public const string InWallet = "in your wallet";
         public const string Pass = "Prime for 14 days";
@@ -43,7 +49,7 @@ public partial class PromoCardWindow
         public const string Wear = "Wear them";
     }
 
-    private const double FrameBox = 112, AvatarShare = 0.78, DeckW = 96, DeckH = 126;
+    private const double FrameBox = 98, AvatarShare = 0.78, DeckW = 84, DeckH = 110;
     private const int DeckScale = 3;
     private ProfileFrameArt.Live? _yearOneFrame;
     private DeckLookDraw? _yearOneDeck;
@@ -62,13 +68,27 @@ public partial class PromoCardWindow
     private void DrawYearOne(YearOnePresent p)
     {
         TagText.Text = YearOneCopy.Tag;
-        HookText.Text = YearOneCopy.Title;
-        MessageText.Text = p.Set ? YearOneCopy.BodyPaying : YearOneCopy.BodyFree;
+        // the stamp moves to the top left on this face: the bottom row belongs to the two buttons
+        TagStamp.VerticalAlignment = VerticalAlignment.Top;
+        TagStamp.Margin = new Thickness(16, 22, 0, 0);
+        // the year on one line, then the note with its signature in italics
+        HookText.Text = YearOneCopy.Dates;
+        HookText.FontSize = 25;
+        HookText.LineHeight = 30;
+        HookText.Margin = new Thickness(8, 4, 8, 0);
+        MessageText.Text = string.Empty;
+        MessageText.Inlines.Clear();
+        MessageText.Inlines.Add(new Run(YearOneCopy.Line1));
+        MessageText.Inlines.Add(new LineBreak());
+        MessageText.Inlines.Add(new Run(YearOneCopy.Line2));
+        MessageText.Inlines.Add(new LineBreak());
+        MessageText.Inlines.Add(new Run(YearOneCopy.Signed) { FontStyle = FontStyles.Italic });
         // EMI steps back a little: the rows are the point of this face
-        HeroBox.LayoutTransform = new ScaleTransform(0.7, 0.7);
+        HeroBox.LayoutTransform = new ScaleTransform(0.58, 0.58);
         HeroRow.Margin = new Thickness(0, 2, 0, 0);
 
         MenuStack.Children.Clear();
+        MenuStack.Children.Add(WrappedLine());
         var amount = p.Sparkles.ToString("N0", Loc.Culture);
         MenuStack.Children.Add(Tilted(Reward(StarIcon(26), string.Format(CultureInfo.CurrentCulture, YearOneCopy.Sparkles, amount), YearOneCopy.InWallet, Gold, Ink), -1.2, -10, 0));
         if (p.PrimeUntil is { } until)
@@ -78,14 +98,49 @@ public partial class PromoCardWindow
 
         if (p.Set && _holiday!.Wear != null)
         {
-            MenuStack.Children.Add(Clickable(Pill(YearOneCopy.Wear, null, Pink, Plum, 48, 20, 11.5, new Thickness(26, 0, 26, 0)).Visual, 1.2, 0, OnYearOneWear, YearOneCopy.Wear, 16));
-            MenuStack.Children.Add(Clickable(NotNowPill(), -0.6, 0, OnNotNow, Loc.Get("promo_not_now"), 12));
+            // the two buttons share a row: the card has to fit a small laptop screen
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
+            var wear = Clickable(Pill(YearOneCopy.Wear, null, Pink, Plum, 46, 20, 11.5, new Thickness(24, 0, 24, 0)).Visual, 1.2, 0, OnYearOneWear, YearOneCopy.Wear, 0);
+            var later = Clickable(NotNowPill(), -0.6, 0, OnNotNow, Loc.Get("promo_not_now"), 0);
+            later.Margin = new Thickness(14, 0, 0, 0);
+            later.VerticalAlignment = VerticalAlignment.Center;
+            buttons.Children.Add(wear);
+            buttons.Children.Add(later);
+            MenuStack.Children.Add(buttons);
         }
         else
         {
             var label = Loc.Get("holiday_card_close");
             MenuStack.Children.Add(Clickable(Pill(label, null, Pink, Plum, 46, 20, 11.5, new Thickness(26, 0, 26, 0)).Visual, 1.0, 0, OnNotNow, label, 16));
         }
+    }
+
+    /// <summary>"We wrapped a little gift for you", a red heart and a spiral after it (WPF text has no colour
+    /// emoji, so the two are drawn at the text's size).</summary>
+    private FrameworkElement WrappedLine()
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 14) };
+        line.Children.Add(Text(YearOneCopy.Wrapped, Round, 18, FontWeights.SemiBold, Ink, new Thickness(0, 0, 7, 1)));
+        line.Children.Add(new Path
+        {
+            Data = Geometry.Parse("M 10,18 C 4,13 0,9.5 0,5.5 C 0,2.3 2.4,0 5.3,0 C 7.3,0 9,1.1 10,2.8 C 11,1.1 12.7,0 14.7,0 C 17.6,0 20,2.3 20,5.5 C 20,9.5 16,13 10,18 Z"),
+            Fill = Frozen(new SolidColorBrush(Rgb(0xE8, 0x34, 0x4E))), Width = 20, Height = 18, Stretch = Stretch.Fill,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 5, 0),
+        });
+        // the spiral: two and a half turns, opening outward
+        var points = new PointCollection();
+        for (var i = 0; i <= 60; i++)
+        {
+            double a = i / 60.0 * 2.5 * 2 * Math.PI, r = 1.2 + 8.3 * i / 60.0;
+            points.Add(new Point(10.5 + r * Math.Cos(a), 10.5 + r * Math.Sin(a)));
+        }
+        line.Children.Add(new Polyline
+        {
+            Points = points, Stroke = Frozen(new SolidColorBrush(Violet)), StrokeThickness = 2.6, Width = 21, Height = 21,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        return line;
     }
 
     private void OnYearOneWear(object sender, RoutedEventArgs e)
