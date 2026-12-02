@@ -16,6 +16,7 @@ import { buttonImpulse, contactSparks } from './tap-feel.js';
 import { setIconSet } from '../../icons.js';
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one ad strip drawn
 import { mediaSlot, themeLists, themeNiche } from '../../screens.js';
+import { mountPictureWall } from '../routes/slides.js';   // Wallpaper wears the Wall of Frames (T&C 1.0.1)
 import { createTunnelGL, cssRgb, mixRgb } from './warp-tunnel.js';
 import { HEAT, canvasDpr, fixOn } from '../../perf.js';
 import { BURST_HOLD_MS, burstTiers, createTapWindow } from '../../../sim/tap-rate.js';
@@ -40,6 +41,14 @@ const stampFork = {
 };
 
 const stageOf = (s) => (s.clock > 18 * 60000 ? 'late' : s.clock > 8 * 60000 ? 'mid' : 'early');
+
+/** Pure (T&C 1.0.1): what the fake desktop (Wallpaper) wears. The run's own Wall of Frames when it has one (the desktop
+ * never covers it), else its own picture wall whenever there are pictures to show, else the old spiral, which still steps
+ * aside for a page-wide spiral elsewhere. */
+export function deskWear({ runWall = false, source = 'none', spiralElsewhere = false } = {}) {
+  const ownWall = !runWall && source !== 'none';
+  return { ownWall, spiral: !ownWall && !runWall && !spiralElsewhere };
+}
 
 export default {
   f1: stampFork, f2: stampFork, f3: stampFork, f4: stampFork, f5: stampFork,
@@ -387,25 +396,46 @@ export default {
     },
   },
 
-  /* Wallpaper: a picture of a desktop behind the page, and a card that says plainly it is one. The real wallpaper is in the app. */
+  /* Wallpaper: a picture of a desktop behind the page, and a card that says plainly it is one. The real wallpaper is in the app.
+   * T&C 1.0.1 (#tnc-feedback, owner 2026-12-02): the desktop was an opaque sheet laid over the back layer, so it hid the
+   * Wall of Frames and the theme's backdrops and the upgrade took something away. Now it is the BOTTOM of the back layer and
+   * wears the player's picture wall as its wallpaper: the Wall of Frames itself when the run has it (it stays where it is),
+   * else the same wall built inside the desktop (slides.js mountPictureWall), whenever there are pictures to wear. With
+   * empty frames it is the old spiral desktop. The icons and the taskbar sit just above the wall, under anything later. */
   wallpaper: {
     mount(ctx) {
       const desk = ctx.el('div', 'position:absolute;inset:0;overflow:hidden;background:var(--page);', null, 'back');
+      const back = desk.parentNode;
+      back.insertBefore(desk, back.firstChild);
       const wall = spiralCanvas(ctx, 'position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;opacity:.24;', desk, { px: 512, turnMs: 30000 });
       /* One page-wide spiral at a time: a second one under the first costs as much as anything on the page and shows as stripes. */
-      const stepAside = () => { if (ctx.has('e_spiral') || ctx.has('a_spiral') || ctx.pick('f5') === 'trance') wall.el.style.display = 'none'; };
-      stepAside();
-      ctx.on('buy', stepAside);
-      const icons = ctx.el('div', 'position:absolute;left:10px;bottom:34px;display:flex;flex-direction:column;gap:12px;', null, desk);
+      const spiralElsewhere = () => ctx.has('e_spiral') || ctx.has('a_spiral') || ctx.pick('f5') === 'trance';
+      const chrome = ctx.el('div', 'position:absolute;inset:0;overflow:hidden;pointer-events:none;', null, 'back');
+      const icons = ctx.el('div', 'position:absolute;left:10px;bottom:34px;display:flex;flex-direction:column;gap:12px;', null, chrome);
       icons.className = 'wp-icons';   // the phone cockpit hides them (ui/cockpit.js): the left edge there is the toy tags' column
       for (const name of FAKE_DESKTOP.icons) {
-        const i = ctx.el('div', 'width:62px;text-align:center;font-size:11px;color:var(--ink);', null, icons);
+        const i = ctx.el('div', 'width:62px;text-align:center;font-size:11px;color:var(--ink);text-shadow:0 0 3px var(--page),0 0 2px var(--page);', null, icons);
         ctx.el('div', 'width:30px;height:24px;margin:0 auto 2px;background:#fff;border:1px solid #333;border-radius:3px;', null, i);
         i.append(name);
       }
-      ctx.el('div', 'position:absolute;left:0;right:0;bottom:0;height:22px;background:#1b2230;', null, desk);
+      ctx.el('div', 'position:absolute;left:0;right:0;bottom:0;height:22px;background:#1b2230;', null, chrome);
+      let pics = null;
+      const wear = () => {
+        const runWall = ctx.has('v_wall');
+        const look = deskWear({ runWall, source: ctx.pictures.source, spiralElsewhere: spiralElsewhere() });
+        if (look.ownWall && !pics) pics = mountPictureWall(ctx, desk);
+        else if (!look.ownWall && pics) { pics.off(); pics = null; }
+        wall.el.style.display = look.spiral ? '' : 'none';
+        /* The desktop's icons and taskbar ride just above the Wall of Frames when the run has one, else above the desk. */
+        const wallHost = runWall ? [...back.children].filter((e) => e.dataset.fzOwner === 'v_wall').pop() : null;
+        const after = wallHost || desk;
+        if (after.nextSibling !== chrome) after.after(chrome);
+      };
+      wear();
+      ctx.on('buy', wear);
+      ctx.on('pictures', wear);
       if (fresh(ctx)) {
-        ctx.anim(desk, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 900, easing: 'ease-in-out' });
+        for (const el of [desk, chrome]) ctx.anim(el, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 900, easing: 'ease-in-out' });
         ctx.after(1100, () => ctx.modal({
           title: FAKE_DESKTOP.title,
           body: FAKE_DESKTOP.body,
@@ -415,7 +445,7 @@ export default {
           ],
         }));
       }
-      return { off: wall.off };
+      return { off() { wall.off?.(); pics?.off(); } };
     },
   },
 
