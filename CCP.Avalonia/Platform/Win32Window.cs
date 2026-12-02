@@ -59,14 +59,12 @@ internal static class Win32Window
         SetWindowLong(hwnd, -20, Win32Overlay.GetWindowLong(hwnd, -20) | Win32Overlay.WsExNoActivate);
     }
 
-    internal static uint BubbleCountExtendedStyle(uint ex) => ex | 0x80; // WS_EX_TOOLWINDOW
-
     internal static void HideBubbleCountFromAltTab(TopLevel window)
     {
         var hwnd = Hwnd(window);
         if (hwnd == IntPtr.Zero) return;
-        Win32Properties.AddWindowStylesCallback(window, (style, ex) => (style, BubbleCountExtendedStyle(ex)));
-        SetWindowLong(hwnd, -20, BubbleCountExtendedStyle(Win32Overlay.GetWindowLong(hwnd, -20)));
+        Win32Properties.AddWindowStylesCallback(window, (style, ex) => (style, ex | 0x80)); // WS_EX_TOOLWINDOW
+        SetWindowLong(hwnd, -20, Win32Overlay.GetWindowLong(hwnd, -20) | 0x80);
     }
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
