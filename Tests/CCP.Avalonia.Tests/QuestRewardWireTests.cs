@@ -160,4 +160,45 @@ public sealed class QuestRewardWireTests
             Directory.Delete(dir, true);
         }
     }
+
+    // WPF SessionEngine.cs:190-192 and 461-466: only a completed run, with the panic key read at start.
+    [Fact]
+    public void CompletedSessionTracksAchievementsWithStartPanicKey()
+    {
+        var (oldSettings, oldAchievements) = (CoreSettings.ServiceProvider, AvApp.Achievements);
+        var dir = Directory.CreateTempSubdirectory("ccp-session-achievements-").FullName;
+        var settings = new SettingsService(Path.Combine(dir, "settings.json"));
+        var engine = new AchievementEngine(new AchievementStore(Path.Combine(dir, "achievements.json")));
+        var runner = new SessionRunner(new SessionLogService());
+        try
+        {
+            CoreSettings.ServiceProvider = () => settings;
+            AvApp.Achievements = engine;
+            AvApp.WireQuestRewards(runner);
+            var session = new Session { Id = "achievement-credit", Name = "Achievement credit", DurationMinutes = 1 };
+            settings.Current.PanicKeyEnabled = false;
+            runner.Start(session);
+            runner.Stop();
+            Assert.Empty(engine.Progress.CompletedSessions);
+            Assert.False(engine.Progress.IsUnlocked("what_panic_button"));
+
+            settings.Current.PanicKeyEnabled = true;
+            runner.Start(session);
+            settings.Current.PanicKeyEnabled = false;
+            runner.Stop(completed: true);
+            Assert.Contains("Achievement credit", engine.Progress.CompletedSessions);
+            Assert.False(engine.Progress.IsUnlocked("what_panic_button"));
+
+            runner.Start(session);
+            runner.Stop(completed: true);
+            Assert.True(engine.Progress.IsUnlocked("what_panic_button"));
+        }
+        finally
+        {
+            runner.Stop();
+            CoreSettings.ServiceProvider = oldSettings;
+            AvApp.Achievements = oldAchievements;
+            Directory.Delete(dir, true);
+        }
+    }
 }

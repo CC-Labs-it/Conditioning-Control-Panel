@@ -102,6 +102,12 @@ namespace ConditioningControlPanel.Services
         /// <summary>A session ended; the bool is completed. Raised after the runner is idle again.</summary>
         public event Action<Session, bool>? Stopped;
 
+        /// <summary>WPF SessionEngine.cs:190-192: achievement inputs captured at start, before the session's overrides.</summary>
+        public bool StartStrictLock { get; private set; }
+        public bool StartPanicKey { get; private set; }
+        /// <summary>The finished run's elapsed time, valid inside Stopped (WPF finalElapsedTime).</summary>
+        public TimeSpan StoppedElapsed { get; private set; }
+
         /// <summary>WPF SessionEngine.SessionStarted, PhaseChanged (index), ProgressUpdated (timer ticks only),
         /// SessionPaused (pause count) and SessionResumed (time paused): the head's companion barks.</summary>
         public event Action? Started;
@@ -175,6 +181,8 @@ namespace ConditioningControlPanel.Services
             try { SettleBeforeSnapshot?.Invoke(); }
             catch (Exception ex) { Log.Debug(ex, "[Session] Takeover pulse settle failed"); }
             _snapshot = SessionSettingsSnapshot.Capture(s);
+            StartStrictLock = s.StrictLockEnabled;
+            StartPanicKey = s.PanicKeyEnabled;
             _custody = PhrasePoolCustody.Begin(s, session.Settings, CoreMods.ActiveModId, session);
             // Main 8a89eaeb0: on disk too, so a crash or kill mid-session cannot leave the session's
             // values in settings.json for good (healed at the next launch).
@@ -743,6 +751,7 @@ namespace ConditioningControlPanel.Services
             Step("discord-idle", () => CoreDiscord.Service?.SetIdleActivity());
             if (_stepFailures.Any) Log.Warning("Session steps failed: {Counts}", _stepFailures.Summary());
             CurrentSession = null;
+            StoppedElapsed = elapsed;
             // WPF SessionEngine.SessionStopped + SessionCompleted, as one call (ProgramEngineBridge).
             try { Stopped?.Invoke(session, completed); }
             catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }
