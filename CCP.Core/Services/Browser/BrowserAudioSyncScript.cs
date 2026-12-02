@@ -9,8 +9,11 @@ namespace ConditioningControlPanel.Services.Browser
 
         public const string Source = """
 (function() {
-    if (window.__hapticSyncInjected) return;
-    const send = m => window.invokeCSharpAction(JSON.stringify(Object.assign({ k: '__CCP_AS_KEY__' }, m)));
+    // A page that survives a navigation (failed load, back/forward cache) takes the new key.
+    if (window.__hapticSyncInjected) { window.__hapticSetKey?.('__CCP_AS_KEY__'); return; }
+    let key = '__CCP_AS_KEY__';
+    const send = m => window.invokeCSharpAction(JSON.stringify(Object.assign({ k: key }, m)));
+    window.__hapticSetKey = k => { key = k; };
     window.__hapticSyncInjected = true;
     window.__hapticReady = false;
     window.__hapticCancelled = false;

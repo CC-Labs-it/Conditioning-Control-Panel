@@ -159,8 +159,15 @@ public sealed class BrowserAudioSyncTransportTests
         host.OnWebMessage("{\"type\":\"audioSyncEnded\"}");
         host.OnWebMessage("{\"k\":\"0000\",\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
         Assert.Equal(0, calls);
+        scripts.Clear();
         host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
         Assert.NotEqual(key, shell.AudioSyncKey);
+        // A surviving page re-keys its closure instead of exiting on __hapticSyncInjected.
+        Assert.Contains("window.__hapticSetKey?.('" + shell.AudioSyncKey + "')", scripts.Last(s => s.Contains("__hapticSyncInjected")));
+        // That re-armed old page now reports with the new key and is released.
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
+        Assert.Equal(1, calls);
+        calls = 0;
         host.OnWebMessage("{\"k\":\"" + key + "\",\"type\":\"audioSyncEnded\"}");
         Assert.Equal(0, calls);
         host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncEnded\"}");
