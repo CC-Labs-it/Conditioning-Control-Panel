@@ -20,17 +20,20 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Current application version - UPDATE THIS WHEN BUMPING VERSION
         /// </summary>
-        public const string AppVersion = "7.4.4";
+        public const string AppVersion = "7.4.5";
 
         /// <summary>
         /// Patch notes for the current version - UPDATE THIS WHEN BUMPING VERSION
         /// These are shown in the update dialog and can be used when GitHub release notes are unavailable.
         /// </summary>
-        public const string CurrentPatchNotes = @"v7.4.4 - The Naughty List
+        public const string CurrentPatchNotes = @"v7.4.5 - The Naughty List
 
-a hotfix for 7.4.3. the new fixes come first, and everything 7.4.3 brought is recapped under them for anyone who skipped it.
+a small hotfix for 7.4.4. the new fix comes first, and everything 7.4.4 and 7.4.3 brought is recapped under it for anyone who skipped them.
 
-NEW IN 7.4.4
+NEW IN 7.4.5
+- opening EMI's present no longer makes a stuttering noise: the wrapping is silent now, and the Sparkles still ring on their way to your wallet.
+
+FROM 7.4.4
 - the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again, and the frame rate under a busy show went from about 22 to about 72 on our test PC.
 - the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine.
 - a freeze in the app no longer holds up your mouse everywhere else.
@@ -70,9 +73,7 @@ FIXES
 - toy audio sync listens only to Hypnotube and BambiCloud, over public https, up to 1.5 GB.
 - EMI's desk bubble no longer buzzes under her greeting.
 - the app is about 300 MB smaller, and an update clears about 240 MB of old files earlier installs left behind.
-- the Mod Creator links to the full modding guide.
-
-this is a pre-release for testers, so break it and tell us, because EMI is taking names.";
+- the Mod Creator links to the full modding guide.";
 
         private const string GitHubOwner = "CC-Labs-it";
         private const string GitHubRepo = "Conditioning-Control-Panel";
