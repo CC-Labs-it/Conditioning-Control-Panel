@@ -43,6 +43,7 @@ public partial class EmiDeskWindow
     private void RainTick(object? sender, EventArgs e)
     {
         if (RainAskLive && (PresentationActive || CoreSession.IsSessionRunning || CoreEngine.Video?.IsPlaying == true ||
+            MainShellWindow.LockdownActive || IntakeHostWindow.IsAnyOpen() ||
             ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())) CancelRainOffer();
         if (!IsVisible) return;
         if (_rainGlass)
