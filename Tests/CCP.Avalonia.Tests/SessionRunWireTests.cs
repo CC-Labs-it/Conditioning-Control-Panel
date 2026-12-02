@@ -28,6 +28,62 @@ namespace CCP.Avalonia.Tests;
 /// and opens the Ended Early recap by itself.</summary>
 public sealed class SessionRunWireTests
 {
+    [Fact]
+    public async Task NaturalCompletionNudgesCloudSync()
+    {
+        var oldSync = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync;
+        var oldLoggedIn = CoreAccount.IsLoggedInProvider;
+        var oldRunning = CoreSession.IsSessionRunningProvider;
+        var oldPaused = CoreSession.IsSessionPausedProvider;
+        var settings = CoreSettings.Current;
+        var oldId = settings.UnifiedId;
+        var oldToken = settings.AuthToken;
+        var oldOffline = settings.OfflineMode;
+        var wire = new SessionSyncWire();
+        var sync = new SyncPush(() => Array.Empty<string>(), () => false, wire);
+        var runner = new SessionRunner(new SessionLogService());
+        try
+        {
+            CoreAccount.IsLoggedInProvider = () => true;
+            settings.UnifiedId = "session-sync-test";
+            settings.AuthToken = "test-token";
+            settings.OfflineMode = false;
+            sync.MarkLoaded(null);
+            ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync = sync;
+            AvApp.WireIntakeSessionCredit(runner);
+            runner.Start(new Session { Id = "sync-early", Name = "Early", DurationMinutes = 60 });
+            runner.Stop(completed: false);
+            Assert.False(await Task.WhenAny(wire.Seen.Task, Task.Delay(4000)) == wire.Seen.Task);
+            runner.Start(new Session { Id = "sync-complete", Name = "Complete", DurationMinutes = 60 });
+            runner.Stop(completed: true);
+            Assert.Same(wire.Seen.Task, await Task.WhenAny(wire.Seen.Task, Task.Delay(6000)));
+        }
+        finally
+        {
+            runner.Stop();
+            CoreEngine.Stop();
+            sync.Reset();
+            ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync = oldSync;
+            CoreAccount.IsLoggedInProvider = oldLoggedIn;
+            CoreSession.IsSessionRunningProvider = oldRunning;
+            CoreSession.IsSessionPausedProvider = oldPaused;
+            settings.UnifiedId = oldId;
+            settings.AuthToken = oldToken;
+            settings.OfflineMode = oldOffline;
+        }
+    }
+
+    private sealed class SessionSyncWire : System.Net.Http.HttpMessageHandler
+    {
+        public readonly TaskCompletionSource Seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/v2/user/sync") Seen.TrySetResult();
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new System.Net.Http.StringContent("{\"success\":true}") });
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
