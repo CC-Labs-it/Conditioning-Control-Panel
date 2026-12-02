@@ -118,7 +118,7 @@ public sealed class RadioPillTests : IDisposable
         var settings = new AppSettings { OfflineMode = true };
         var svc = MakeService(new FakePlayer(), settings, manifest: manifest, tracks: ("b1", "Bambi One", "bimbo"));
         var pill = new RadioPill(svc, () => settings, () => { });
-        var host = new Window { Content = pill, Width = 600, Height = 500 }; var other = new Window { Width = 50, Height = 50 };
+        var host = new Window { Content = pill, Width = 600, Height = 500 };
         try
         {
             host.Show(); Dispatcher.UIThread.RunJobs();
@@ -126,8 +126,8 @@ public sealed class RadioPillTests : IDisposable
             Assert.False(pill._popup.IsOpen);
             Press(pill._now, host); Dispatcher.UIThread.RunJobs(); Assert.True(pill._popup.IsOpen);
             Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
-            host.Activate(); other.Show(); other.Activate(); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
+            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
         }
-        finally { other.Close(); host.Close(); svc.Shutdown(); }
+        finally { host.Close(); svc.Shutdown(); }
     });
 }
