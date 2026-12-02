@@ -139,6 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Web.NavigationCompleted += url => FallBackOnRefusedHandoff(url, nextPath);
             Web.WindowsBrowserArguments = JustDropBrowserArguments;
             Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, "browser_data_avalonia_justdrop");
+            Web.PersistentUserDataFolder = Web.WindowsUserDataFolder;
             Web.AllowNavigation = JustDropHandoff.IsSite;
             Web.RequestHeader = uri => JustDropHeaderFor(uri, JustDropHandoff.AuthToken());
             Web.InjectCarrier = true;   // the remote page speaks chrome.webview; WebKitGTK needs the shim
