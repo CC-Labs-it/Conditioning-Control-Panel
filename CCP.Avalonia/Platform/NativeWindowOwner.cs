@@ -92,14 +92,28 @@ internal static class NativeWindowOwner
     {
         if (!OperatingSystem.IsWindows() || !window.IsVisible || window.WindowState == WindowState.Minimized ||
             window.TryGetPlatformHandle() is not { } hwnd || !IsWindowVisible(hwnd.Handle) ||
-            webHandle is not IWindowsWebView2PlatformHandle web || web.CoreWebView2Controller == IntPtr.Zero) return;
-        try
+            X11Overlay.BackendOf(webHandle) != OverlayBackend.Win32) return;
+        ResyncWebView((webHandle as IWindowsWebView2PlatformHandle)?.CoreWebView2Controller ?? IntPtr.Zero, webHandle!.Handle, controller =>
         {
-            var controller = web.CoreWebView2Controller;
             var slot = Marshal.ReadIntPtr(Marshal.ReadIntPtr(controller), 4 * IntPtr.Size);
             Marshal.ThrowExceptionForHR(Marshal.GetDelegateForFunctionPointer<SetControllerVisible>(slot)(controller, 1));
+        }, (child, command) => ShowWindow(child, command));
+    }
+
+    internal static void ResyncWebView(IntPtr controller, IntPtr child, Action<IntPtr> setVisible, Action<IntPtr, int> show)
+    {
+        if (controller != IntPtr.Zero)
+        {
+            try { setVisible(controller); return; }
+            catch (Exception ex) { Log.Debug("WebView visibility resync unavailable: {Kind}", ex.GetType().Name); }
         }
-        catch (Exception ex) { Log.Debug("WebView visibility resync unavailable: {Kind}", ex.GetType().Name); }
+        if (child == IntPtr.Zero) return;
+        try
+        {
+            show(child, 0); // SW_HIDE
+            show(child, 8); // SW_SHOWNA
+        }
+        catch (Exception ex) { Log.Debug("WebView visibility bounce unavailable: {Kind}", ex.GetType().Name); }
     }
 
     internal static bool RepairVisibility(Window window)
