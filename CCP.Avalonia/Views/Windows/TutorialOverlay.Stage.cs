@@ -208,7 +208,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (first) root.Opacity = 1;     // WPF fades the card in over 300 ms on Loaded
             _layerBoundsSub = layer.GetObservable(BoundsProperty).Subscribe(new BoundsObserver(this));
 
-            window.AddHandler(KeyDownEvent, OnStageKeyDown, RoutingStrategies.Tunnel);
+            window.AddHandler(KeyDownEvent, OnStageKeyDown, RoutingStrategies.Bubble);
             window.Closed += OnStageWindowClosed;
             return true;
         }
@@ -292,9 +292,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }, DispatcherPriority.Background);
         }
 
-        // WPF TutorialOverlay.OnKeyDown: Escape abandons the tour. Tunnelled on the HOST window, since
-        // the card never takes keyboard focus. WPF only saw Escape while its overlay had focus, so an
-        // Escape typed into one of the host's text boxes stays with that box.
+        // WPF routes Escape to the focused window. Let the host and its controls handle it first,
+        // for example to clear a selection in the Deeper editor. The in-window card can still
+        // abandon the tour on unhandled Escape, while host text boxes keep their keystrokes.
         private void OnStageKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape || _closed || e.Source is TextBox) return;

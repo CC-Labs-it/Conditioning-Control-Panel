@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
@@ -73,6 +74,43 @@ public sealed class DeeperEditorTutorialTests
             Assert.False(overlay.IsVisible);
         }
         finally { editor.ForceClose(); TutorialHead.ResetForTests(); CoreSettings.Current.HasSeenDeeperEditorIntro = seen; }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task EscapeClearsEditorSelectionWithoutAbandoningTheTour() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var seen = CoreSettings.Current.HasSeenDeeperEditorIntro;
+        CoreSettings.Current.HasSeenDeeperEditorIntro = true;
+        var model = new Enhancement();
+        var rule = new EnhancementRule { Trigger = new TimeReachedTrigger { Time = 3 } };
+        model.Rules.Add(rule);
+        var editor = new DeeperEditorWindow(model, null);
+        try
+        {
+            editor.Show();
+            Dispatcher.UIThread.RunJobs();
+            Invoke(editor, "SelectRule", rule);
+            editor.BtnEditorHelp.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(Overlay(editor)?.IsOnStage);
+            Assert.True(editor.BtnPlayPause.Focus());
+            var selectedRule = typeof(DeeperEditorWindow).GetField("_selectedRule", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.Same(rule, selectedRule.GetValue(editor));
+
+            editor.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Null(selectedRule.GetValue(editor));
+            Assert.True(CoreTutorial.IsActive);
+            Assert.Equal("de_intro", CoreTutorial.CurrentStep!.Id);
+        }
+        finally
+        {
+            editor.ForceClose();
+            TutorialHead.ResetForTests();
+            CoreSettings.Current.HasSeenDeeperEditorIntro = seen;
+        }
         return Task.CompletedTask;
     });
 
