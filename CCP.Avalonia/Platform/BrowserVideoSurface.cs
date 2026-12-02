@@ -24,7 +24,14 @@ internal sealed class BrowserVideoSurface : IDisposable
         !StoodDown && WebHost.IsAvailable && !BrowserUnsafeVideoCache.Contains(path, key) && Map(path) != null;
     internal static string? Map(string path) {
         try {
+            if (Uri.TryCreate(path, UriKind.Absolute, out var remote)
+                && (remote.Scheme == Uri.UriSchemeHttp || remote.Scheme == Uri.UriSchemeHttps))
+                return remote.AbsoluteUri;
             var server = WebAssetServer.Shared;
+            var full = Path.GetFullPath(path);
+            var packRelative = Path.GetRelativePath(CorePaths.MediaTemp(), full);
+            var packPath = "/ccp.packs/" + Uri.EscapeDataString(packRelative);
+            if (server.ResolveFile(packPath) == full) return server.Url(packPath);
             var root = server.AssetsRoot?.Invoke();
             if (string.IsNullOrEmpty(root)) return null;
             var relative = Path.GetRelativePath(root, Path.GetFullPath(path));
