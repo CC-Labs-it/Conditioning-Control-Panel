@@ -27,10 +27,12 @@ public sealed class WinterLayer : Control
     private readonly SpriteBatch _batch = new(); private readonly SnowSplat _splat = new();
     private readonly DispatcherTimer _timer; private DispatcherTimer? _panicTimer;
     private double _last, _panicUntil; private int _stopGen;
-    private float _fallA, _mx = -999, _my = -999; private bool _seeded, _snapIn, _detached, _mouseIn;
+    private SKSurface? _off; private int _offW, _offH; // CPU surface for the fine-snow splat when the lease surface is GPU-backed, rebuilt only on size change
+    private float _w, _h, _fallA, _mx = -999, _my = -999; private bool _seeded, _snapIn, _detached, _mouseIn;
     internal Func<double> Clock { get; set; }
     internal bool TimerRunning => _timer.IsEnabled;
     internal int FlakeCount { get { lock (_gate) return _fall.Count; } }
+    internal int SplatDots { get { lock (_gate) return _splat.Drawn; } }
     internal float Density { get { lock (_gate) return _fall.Density; } }
 
     private WinterLayer(Window win, Panel root, WinterWindowKind kind)
@@ -80,21 +82,35 @@ public sealed class WinterLayer : Control
         _win.PropertyChanged -= OnWinProp; _win.Opened -= OnOpened; _win.Closed -= OnClosed;
         _win.PointerMoved -= OnPtrMove; _win.PointerExited -= OnPtrExit;
         StopPanicTimer(); StopAndClear(); IsVisible = false; _root.Children.Remove(this);
+        lock (_gate) { _off?.Dispose(); _off = null; }
     }
     internal void Tick(float? fixedDt = null)
     {
         if (_detached) { StopAndClear(); return; }
         double now = Clock(); float dt = fixedDt ?? (float)Math.Clamp(now - _last, 0, 0.1); _last = now;
-        bool active = Showing && WinterSeason.IsOn && now >= _panicUntil;
+        bool visible = Showing && now >= _panicUntil, active = visible && WinterSeason.IsOn;
         bool falling = active && WinterSeason.SnowfallOn && _kind != WinterWindowKind.Card;
-        if (!active) { IsVisible = false; StopAndClear(); InvalidateVisual(); return; }
-        IsVisible = true;
-        if (!falling) { StopAndClear(); InvalidateVisual(); return; }
         float w = (float)(Bounds.Width > 0 ? Bounds.Width : _win.Bounds.Width), h = (float)(Bounds.Height > 0 ? Bounds.Height : _win.Bounds.Height);
+        if (!falling)
+        {
+            // WPF SnowScene.cs:193-201: the snowfall fades out over 1.4 s without spawning, then the air is emptied; panic and a hidden window clear at once
+            _snapIn = false; bool fading = false;
+            lock (_gate)
+            {
+                if (visible && _fallA > 0 && _fall.Count > 0 && w > 0 && h > 0)
+                {
+                    _fallA = Math.Max(0f, _fallA - dt / 1.4f);
+                    if (fading = _fallA > 0) { _w = w; _h = h; _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now); _fall.Step(now, dt, w, h, spawn: false, start: false, _mouseIn, _mx, _my, null); }
+                }
+            }
+            if (fading) { IsVisible = true; if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual(); return; }
+            IsVisible = active; StopAndClear(); InvalidateVisual(); return;
+        }
+        IsVisible = true;
         if (w <= 0 || h <= 0) { if (!_timer.IsEnabled) _timer.Start(); return; }
         lock (_gate)
         {
-            _fall.Density = CoreSettings.Current.WinterHeavySnow ? SnowFall.Heavy : 1f;
+            _w = w; _h = h; _fall.Density = CoreSettings.Current.WinterHeavySnow ? SnowFall.Heavy : 1f;
             _fallA = _snapIn ? 1f : Math.Min(1f, _fallA + dt / 1.6f); _snapIn = false;
             _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now);
             _fall.Step(now, dt, w, h, spawn: true, start: !_seeded, _mouseIn, _mx, _my, null); _seeded = true;
@@ -108,8 +124,23 @@ public sealed class WinterLayer : Control
         lock (_gate)
         {
             if (_detached || _fallA <= 0 || _fall.Count == 0) return;
-            var fl = _fall.Flakes; int n = _fall.Count; var m = cv.TotalMatrix;
-            bool splat = surface != null && m.TransX == 0 && m.TransY == 0 && _splat.Begin(surface, cv);
+            var m = cv.TotalMatrix;
+            // PeekPixels only works on a raster surface; a GPU lease (ANGLE) gets the fine snow through the reusable CPU surface
+            if (surface != null && surface.Context == null && m.TransX == 0 && m.TransY == 0 && _splat.Begin(surface, cv)) { DrawFlakes(cv, splat: true); return; }
+            float s = m.ScaleX > 0 ? m.ScaleX : 1f;
+            int pw = (int)MathF.Ceiling(_w * s), ph = (int)MathF.Ceiling(_h * s);
+            if (pw <= 0 || ph <= 0) { DrawFlakes(cv, splat: false); return; }
+            if (_off == null || pw != _offW || ph != _offH) { _off?.Dispose(); _off = SKSurface.Create(new SKImageInfo(pw, ph, SKColorType.Bgra8888, SKAlphaType.Premul)); (_offW, _offH) = (pw, ph); }
+            if (_off == null) { DrawFlakes(cv, splat: false); return; }
+            var oc = _off.Canvas; oc.ResetMatrix(); oc.Clear(SKColors.Transparent); oc.Scale(s);
+            DrawFlakes(oc, _splat.Begin(_off, oc));
+            cv.Save(); cv.Scale(1f / s); cv.DrawSurface(_off, 0, 0); cv.Restore();
+        }
+    }
+    private void DrawFlakes(SKCanvas cv, bool splat)
+    {
+        {
+            var fl = _fall.Flakes; int n = _fall.Count;
             if (splat)
             {
                 for (int i = 0; i < n; i++) { ref var f = ref fl[i]; if (f.Band == 0) _splat.Dot(f.X, f.Y, f.Size, f.A * _fallA, DustTint.Red, DustTint.Green, DustTint.Blue); else if (f.Band == 1 && f.Sprite == SnowSprites.Flake) _splat.Dot(f.X, f.Y, f.Size, f.A * (0.85f + 0.15f * MathF.Abs(MathF.Cos(f.Rot * 0.5f))) * _fallA, PlaneTint.Red, PlaneTint.Green, PlaneTint.Blue); }

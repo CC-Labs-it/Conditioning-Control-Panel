@@ -42,11 +42,13 @@ public sealed class WinterLayerTests
             surf.Canvas.Clear(SKColors.Transparent); layer.Draw(null, surf.Canvas); Assert.True(AlphaSum(surf) > 0);
         }
         CoreSettings.Current.WinterHeavySnow = true; WinterSeason.RaiseChanged(); layer.Tick(0.033f); Assert.Equal(SnowFall.Heavy, layer.Density);
-        CoreSettings.Current.GentleVisuals = true; WinterSeason.RaiseChanged(); Assert.True(layer.IsVisible && !layer.TimerRunning && layer.FlakeCount == 0);
+        CoreSettings.Current.GentleVisuals = true; WinterSeason.RaiseChanged(); Assert.True(layer.IsVisible && layer.TimerRunning && layer.FlakeCount > 0);
+        for (int i = 0; i < 50; i++) layer.Tick(0.033f); Assert.True(layer.IsVisible && !layer.TimerRunning && layer.FlakeCount == 0);
         CoreSettings.Current.GentleVisuals = false; WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged(); Assert.True(!layer.TimerRunning && layer.FlakeCount == 0);
         WinterSeason.AllowAmbientLoopsProvider = () => true; WinterSeason.RaiseChanged(); Assert.True(layer.TimerRunning);
         win.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs(); Assert.False(layer.IsVisible || layer.TimerRunning);
-        win.WindowState = WindowState.Normal; CoreSettings.Current.WinterLook = false; WinterSeason.RaiseChanged(); Assert.False(layer.IsVisible || layer.TimerRunning);
+        win.WindowState = WindowState.Normal; CoreSettings.Current.WinterLook = false; WinterSeason.RaiseChanged(); Assert.True(layer.IsVisible && layer.TimerRunning);
+        for (int i = 0; i < 50; i++) layer.Tick(0.033f); Assert.False(layer.IsVisible || layer.TimerRunning);
     });
 
     [Fact]
@@ -74,6 +76,31 @@ public sealed class WinterLayerTests
         win.Close(); Dispatcher.UIThread.RunJobs();
         Assert.False(layer.TimerRunning || layer.IsVisible); Assert.Null(layer.Parent);
         WinterSeason.RaiseChanged(); Assert.False(layer.TimerRunning);
+    });
+
+    [Fact]
+    public void NonReadableSurface_SplatsFineSnowThroughReusableCpuSurface() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var (_, layer) = ShowLayer(scope); layer.Tick(0.033f); Assert.True(layer.FlakeCount > 0);
+        using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
+        int before = layer.SplatDots; surf.Canvas.Clear(SKColors.Transparent);
+        layer.Draw(null, surf.Canvas); // no readable lease surface, as on the GPU renderer
+        Assert.True(layer.SplatDots > before); Assert.True(AlphaSum(surf) > 0);
+    });
+
+    [Fact]
+    public void SnowfallOff_FadesOutOver1400ms_ThenClears() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var (_, layer) = ShowLayer(scope);
+        for (int i = 0; i < 60; i++) layer.Tick(0.033f);
+        CoreSettings.Current.GentleVisuals = true; WinterSeason.RaiseChanged();
+        Assert.True(layer.IsVisible && layer.TimerRunning && layer.FlakeCount > 0);
+        for (int i = 0; i < 40; i++) layer.Tick(0.033f); // 1.32 s: still fading
+        Assert.True(layer.TimerRunning && layer.FlakeCount > 0);
+        for (int i = 0; i < 6; i++) layer.Tick(0.033f); // past 1.4 s
+        Assert.True(!layer.TimerRunning && layer.FlakeCount == 0);
     });
 
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }
