@@ -50,6 +50,8 @@ export function createCards(doc, host) {
       card.appendChild(row);
     }
     back.appendChild(card);
+    /* dismiss: a tap or click on the backdrop outside the card closes it like its last button, with onDismiss. */
+    if (spec.dismiss) back.addEventListener('click', (ev) => { if (ev.target === back) { spec.handle.close(); spec.onDismiss?.(ev); } });
     if (spec.guard !== false) { card.classList.add('guard'); setTimeout(() => card.classList.remove('guard'), GUARD_MS); }
     return back;
   }

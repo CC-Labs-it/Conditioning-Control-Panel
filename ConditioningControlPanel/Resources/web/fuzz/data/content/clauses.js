@@ -73,7 +73,7 @@ export const CLAUSES = Object.freeze({
   "Nobody is tilting my device. Straightening my head will not help. My head is getting heavy anyway."
  ],
  "wallpaper": [
-  "I accept that the CCP app changes my real desktop wallpaper. The web only pretends.",
+  "I accept a desktop that is only a picture, wearing my pictures. My real one is left alone.",
   "I will minimise everything to check, then keep it minimised, and keep looking."
  ],
  "tunnel": [

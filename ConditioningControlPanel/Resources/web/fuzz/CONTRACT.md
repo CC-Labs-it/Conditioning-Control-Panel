@@ -134,6 +134,12 @@ row; the unframed page uses the browser's own full screen instead.
   a pick: only that one switches the source to the player's files. A pick the player closed answers `rows:[]`,
   `reason:'cancelled'`. The page asks `own-media-list` once at start for the remembered folder. Nothing is uploaded:
   the files never leave the device.
+- **Keep them on this device (T&C 1.0.1, 2026-12-02).** With no folder and no library cap (the website and the phone),
+  the pictures card offers an opt-in tick under Use local files (`ui/keep-files.js`). Ticked, the player's own picks are
+  kept as blobs in IndexedDB on the page's own origin (`tc.cclabs.app`, framed by app.cclabs.app/tc or not) up to
+  300 MB and the browser's free room, and Use local files offers them again after a reload. A new pick replaces them,
+  Forget or unticking wipes them, and the card says how many did not fit. Only File and Blob objects go in, so a host's
+  rows and Scrolller rows never can; nothing is uploaded. The tick itself is `fuzz.keep-files.on` in localStorage.
 - **The library (CCP desktop, 2026-11-24).** A host with `caps.ownMedia.library` (and no `folder`) answers "Use local
   files" with the pictures the app itself uses: the CCP app sends the ticked images of its asset library (the disk half of
   the Flash Images pool, deselected files left out) and the ticked videos, each with `kind`, from `caps.ownMedia.mediaOrigin`
