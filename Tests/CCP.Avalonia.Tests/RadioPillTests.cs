@@ -1,0 +1,112 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Radio;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+public sealed class RadioPillTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ccp-radio-pill-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { } }
+
+    private sealed class FakePlayer : RadioService.IRadioPlayer
+    {
+        public float LastGain { get; private set; } = -1f; public bool IsPlaying { get; private set; } public bool IsPaused { get; private set; }
+        public float Gain { set => LastGain = value; } public event Action? Ended { add { } remove { } } public event Action? Failed { add { } remove { } }
+        public bool Open(string path, float gain) { LastGain = gain; IsPlaying = true; IsPaused = false; return true; }
+        public void Pause() { if (IsPlaying) { IsPlaying = false; IsPaused = true; } } public void Resume() { if (IsPaused) { IsPaused = false; IsPlaying = true; } }
+        public void Mute() => LastGain = 0f; public void Stop(bool releaseNow = false) { IsPlaying = IsPaused = false; } public void Dispose() => Stop(true);
+    }
+    private RadioService MakeService(FakePlayer player, AppSettings settings, Action? save = null, Func<bool>? session = null, string? manifest = null, params (string Id, string Title, string Station)[] tracks)
+    {
+        var baseDir = Path.Combine(_root, "app"); var userData = Path.Combine(_root, "user");
+        var lofi = Path.Combine(baseDir, "Resources", "web", "fuzz", "assets", "lofi"); var audio = Path.Combine(lofi, "audio");
+        Directory.CreateDirectory(audio); Directory.CreateDirectory(Path.Combine(userData, "radio"));
+        File.WriteAllText(Path.Combine(lofi, "tracks.js"), "window.FUZZ_TRACKS=[" + string.Join(",", tracks.Select(t => $"{{\"id\":\"{t.Id}\",\"title\":\"{t.Title}\",\"station\":\"{t.Station}\",\"duration\":125}}")) + "];");
+        foreach (var t in tracks) File.WriteAllBytes(Path.Combine(audio, t.Id + ".mp3"), Encoding.UTF8.GetBytes("mp3-" + t.Id));
+        if (manifest != null) File.WriteAllText(Path.Combine(userData, "radio", "radio.json"), manifest);
+        return new RadioService(player, () => settings, save ?? (() => { }), session ?? (() => false), () => userData, baseDir,
+            _ => Task.FromResult<string?>(null), (_, _) => Task.FromResult(false), postUi: a => a(), randomNext: _ => 0, useTimer: false);
+    }
+    private static void Press(Control c, Window w) => c.RaiseEvent(new PointerPressedEventArgs(c, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), w, default, 0, new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
+
+    [Fact]
+    public void MainShellWindow_hosts_RadioPill_and_WinterTopBarSlot_left_of_OnlineMeterPill() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var svc = MakeService(new FakePlayer(), new AppSettings { OfflineMode = true }, tracks: ("b1", "Bambi One", "bimbo"));
+        using var _ = RadioService.UseInstanceForTests(svc);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show(); Dispatcher.UIThread.RunJobs();
+            var pill = shell.Named<RadioPill>("RadioPill"); var slot = shell.Named<StackPanel>("WinterTopBarSlot"); var online = shell.Named<Border>("OnlineMeterPill");
+            Assert.NotNull(pill); Assert.NotNull(slot); Assert.NotNull(online);
+            var bar = Assert.IsType<StackPanel>(online!.Parent);
+            Assert.True(bar.Children.IndexOf(pill!) < bar.Children.IndexOf(slot!) && bar.Children.IndexOf(slot!) < bar.Children.IndexOf(online));
+            Assert.Equal("Bambi One", pill!._title.Text);
+        }
+        finally { shell.Close(); svc.Shutdown(); }
+    });
+
+    [Fact]
+    public void Play_pause_next_mute_popup_winter_language_and_detach_match_wpf_spec() => AvaloniaTestDispatcher.Run(() =>
+    {
+        bool session = false; int saves = 0; var player = new FakePlayer();
+        var settings = new AppSettings { ActiveModId = BuiltInMods.DronificationId, OfflineMode = true, RadioVolume = 0.5 };
+        var manifest = "{\"tracks\":[{\"id\":\"remote-1\",\"title\":\"Remote Track\",\"playlist\":\"drone\",\"duration\":90,\"url\":\"" + ConditioningControlPanel.Services.Content.MediaHost.RadioSongs + "remote-1.mp3\"}]}";
+        var svc = MakeService(player, settings, () => saves++, () => session, manifest, ("d1", "Drone One", "drone"), ("d2", "Drone Two", "drone"), ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => settings, () => saves++, () => true);
+        var outside = new Border { Width = 80, Height = 80 };
+        var host = new Window { Content = new StackPanel { Children = { pill, outside } }, Width = 600, Height = 500 };
+        var prevLang = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Drone One", pill._title.Text); Assert.Equal("Drone", pill._tag.Text); Assert.Equal(50, pill._volume.Value, 3);
+            Assert.False(pill._popup.IsLightDismissEnabled); Assert.False(pill._popup.Topmost);
+            Press(pill._play, host); Assert.True(svc.IsPlaying && pill._playGlyph.Kind.ToString() == "Pause" && pill._eq[1].Height == 12);
+            Press(pill._next, host); Assert.Equal("Drone Two", pill._title.Text);
+            Press(pill._mute, host); Assert.True(settings.WinterSoundsMuted && saves >= 1 && player.LastGain == 0f && pill._muteGlyph.Kind.ToString() == "SpeakerMute");
+            Press(pill._mute, host); Assert.False(settings.WinterSoundsMuted); Assert.Equal(0.25f, player.LastGain, 3); Assert.Equal("Speaker2", pill._muteGlyph.Kind.ToString());
+            session = true; svc.CheckSession(); Assert.Equal(Loc.Get("radio_paused_session"), ToolTip.GetTip(pill._play));
+            session = false; svc.CheckSession(); Press(pill._play, host); Assert.False(svc.IsPlaying); Assert.Equal("Play", pill._playGlyph.Kind.ToString());
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs(); Assert.True(pill._popup.IsOpen);
+            Assert.Equal(Loc.Get("radio_auto_note"), pill._autoNote.Text);
+            Assert.Equal(RadioCatalog.Winter, pill._chips.Children.OfType<Border>().First().Tag);
+            Assert.Contains(Loc.Get("radio_your_mod"), string.Concat(((TextBlock)pill._chips.Children.OfType<Border>().Single(c => (string?)c.Tag == "drone").Child!).Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Select(r => r.Text)));
+            Assert.Equal(Loc.Get("radio_unavailable"), ToolTip.GetTip(pill._tracks.Children.OfType<Border>().Single(r => (string?)r.Tag == "remote-1")));
+            Press(pill._tracks.Children.OfType<Border>().Single(r => (string?)r.Tag == "d1"), host); Assert.True(svc.IsPlaying && pill._popup.IsOpen);
+            Press(pill._chips.Children.OfType<Border>().Single(c => (string?)c.Tag == RadioCatalog.Winter), host);
+            Assert.Equal(Loc.Get("radio_winter_empty"), Assert.IsType<TextBlock>(Assert.Single(pill._tracks.Children)).Text);
+            int beforeSaves = saves; pill._volume.Value = 80; Assert.Equal(0.8, settings.RadioVolume, 3);
+            pill._volume.RaiseEvent(new PointerReleasedEventArgs(pill._volume, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), host, default, 0, default, KeyModifiers.None, MouseButton.Left)); Assert.True(saves > beforeSaves);
+            LocalizationManager.Instance.SetLanguage("de"); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Loc.Get("radio_next_tip"), ToolTip.GetTip(pill._next));
+            Assert.Equal(Loc.Get("radio_volume"), global::Avalonia.Automation.AutomationProperties.GetName(pill._volume));
+            Assert.Equal(Loc.Get("radio_winter_empty"), Assert.IsType<TextBlock>(Assert.Single(pill._tracks.Children)).Text);
+            Press(pill._now, host); Assert.False(pill._popup.IsOpen);
+            Press(pill._now, host); Assert.True(pill._popup.IsOpen);
+            Press(outside, host); Assert.False(pill._popup.IsOpen);
+            Press(pill._now, host); Assert.True(pill._popup.IsOpen);
+            ((StackPanel)host.Content!).Children.Remove(pill); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
+            var tipAtDetach = ToolTip.GetTip(pill._next);
+            LocalizationManager.Instance.SetLanguage("en"); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(tipAtDetach, ToolTip.GetTip(pill._next));
+        }
+        finally { LocalizationManager.Instance.SetLanguage(prevLang); host.Close(); svc.Shutdown(); }
+    });
+}
