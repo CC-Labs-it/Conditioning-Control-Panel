@@ -45,8 +45,12 @@ public sealed class LauncherFxTests
             s.PerformanceMode = false;
             s.MasterVolume = 50;
             s.LauncherSoundEnabled = true;
+            s.WinterSoundsMuted = false;
             var cues = new List<string>();
             var (oldIn, oldLab, oldAudio) = (CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider, CoreAudio.PlayOneShotProvider);
+            var (oldWinterClock, oldWinterSave) = (ConditioningControlPanel.Services.Season.WinterSeason.Clock, ConditioningControlPanel.Services.Season.WinterAudio.SaveAction);
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = () => new DateTime(2026, 6, 1);
+            ConditioningControlPanel.Services.Season.WinterAudio.SaveAction = () => { };
             CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => cues.Add(tag);
             var oldStoppable = CoreAudio.PlayStoppableProvider;
             CoreAudio.PlayStoppableProvider = (_, _, tag, _, done) => { cues.Add(tag); done?.Invoke(); return () => { }; };
@@ -71,6 +75,7 @@ public sealed class LauncherFxTests
                 LauncherWindow.Instance?.Close();
                 LockdownService.Current = null;
                 (CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider, CoreAudio.PlayOneShotProvider) = (oldIn, oldLab, oldAudio);
+                (ConditioningControlPanel.Services.Season.WinterSeason.Clock, ConditioningControlPanel.Services.Season.WinterAudio.SaveAction) = (oldWinterClock, oldWinterSave);
                 shell.Close();
                 CoreAudio.PlayStoppableProvider = oldStoppable;
                 CoreSettings.ServiceProvider = null;

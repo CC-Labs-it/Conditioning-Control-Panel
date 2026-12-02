@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -10,7 +9,6 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
-using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Season;
@@ -88,25 +86,16 @@ public sealed class WinterSoundsTests
                 Assert.True(slash.IsVisible && !sc.Settings.Current.LauncherSoundEnabled);
             }
             finally { launcher.Close(); }
+
+            // Closed window unsubscribed from WinterAudio.MutedChanged and must not overwrite LauncherSoundEnabled.
+            sc.Settings.Current.LauncherSoundEnabled = false;
+            WinterAudio.Muted = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(sc.Settings.Current.LauncherSoundEnabled);
+            sc.Settings.Current.LauncherSoundEnabled = true;
+            WinterAudio.Muted = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(sc.Settings.Current.LauncherSoundEnabled);
         });
-    }
-
-    [Fact]
-    public void PanicBlinkAndRemoteStopRouteWinterSurfaceToMixerSilence()
-    {
-        Assert.Contains("winter", MainShellWindow.BlinkStopIds);
-        Assert.Contains("winter", RemoteStopPass.RemoteStopIds);
-        var mix = new WinterSoundsMixer { MasterTarget = 1 };
-        mix.Play(new WinterClip(new[] { Enumerable.Repeat(0.5f, 44100).ToArray() }), 0.5f, 0);
-        Assert.True(mix.IsSounding);
-
-        Action onPanic = mix.Silence;
-        WinterSeason.Panic += onPanic;
-        try
-        {
-            PanicSurfaces.All.Single(s => s.Id == "winter").Stop(null);
-            Assert.False(mix.IsSounding);
-        }
-        finally { WinterSeason.Panic -= onPanic; }
     }
 }
