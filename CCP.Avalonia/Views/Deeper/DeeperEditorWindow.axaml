@@ -32,7 +32,6 @@
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:controls="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
-        xmlns:conv="using:Avalonia.Controls.Converters"
         xmlns:deeper="clr-namespace:ConditioningControlPanel.Avalonia.Views.Deeper"
         x:Class="ConditioningControlPanel.Avalonia.Views.Deeper.DeeperEditorWindow"
         Title="Deeper"
@@ -44,8 +43,6 @@
         DragDrop.AllowDrop="True">
 
     <Window.Resources>
-        <conv:PlatformKeyGestureConverter x:Key="DeeperKeyGestureConverter"/>
-
         <!-- WPF DeeperEditorWindow.xaml:112-149: top-level File menu entry and dark popup surface. -->
         <ControlTheme x:Key="EditorMenuItem" TargetType="MenuItem">
             <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
@@ -102,7 +99,6 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" SharedSizeGroup="Icon"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto" SharedSizeGroup="Arrow"/>
                                 </Grid.ColumnDefinitions>
                                 <ContentControl Name="PART_IconPresenter" Grid.Column="0" Content="{TemplateBinding Icon}"
@@ -111,11 +107,7 @@
                                 <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" Content="{TemplateBinding Header}"
                                                   ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}"
                                                   RecognizesAccessKey="True" VerticalAlignment="Center"/>
-                                <TextBlock Name="PART_InputGestureText" Grid.Column="2"
-                                           Text="{TemplateBinding InputGesture, Converter={StaticResource DeeperKeyGestureConverter}}"
-                                           IsVisible="{TemplateBinding InputGesture, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                           Foreground="{TemplateBinding Foreground}" Opacity="0.7" Margin="16,0,0,0" VerticalAlignment="Center"/>
-                                <Path Name="PART_ChevronPath" Grid.Column="3" Data="M0,0 L4,4 L0,8"
+                                <Path Name="PART_ChevronPath" Grid.Column="2" Data="M0,0 L4,4 L0,8"
                                       Fill="{TemplateBinding Foreground}" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
                             </Grid>
                         </Border>
@@ -232,9 +224,6 @@
             <Setter Property="Opacity" Value="1"/>
         </Style>
         <Style Selector="Menu MenuItem MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter, ContextMenu MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter">
-            <Setter Property="Foreground" Value="#666666"/>
-        </Style>
-        <Style Selector="Menu MenuItem MenuItem:disabled /template/ TextBlock#PART_InputGestureText, ContextMenu MenuItem:disabled /template/ TextBlock#PART_InputGestureText">
             <Setter Property="Foreground" Value="#666666"/>
         </Style>
         <!-- Fluent icons L6: the items list's Overlay square keeps WPF's violet (🟪). -->

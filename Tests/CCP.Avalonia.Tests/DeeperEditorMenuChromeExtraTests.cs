@@ -96,6 +96,9 @@ public sealed class DeeperEditorMenuChromeExtraTests
         var items = itemMenu.Items.OfType<MenuItem>().ToDictionary(m => m.Name ?? "");
         Assert.Equal(Colors.White, BrushColor(items["CtxItemDuplicate"].Foreground));
         AssertTimelineRow(editor, items["CtxItemDuplicate"]);
+        // WPF TimelineCtxMenuItem (DeeperEditorWindow.xaml:155-208) has no gesture text presenter.
+        Assert.NotNull(items["CtxItemDuplicate"].InputGesture);
+        Assert.DoesNotContain(items["CtxItemDuplicate"].GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Ctrl+D");
 
         var copy = items["CtxItemCopy"];
         Assert.False(copy.IsEnabled);
