@@ -29,7 +29,7 @@ const context = { window, document, console: { log() {} }, requestAnimationFrame
 vm.runInNewContext(source, context);
 const intercepted = video.play;
 window.__hapticReady = true;
-vm.runInNewContext(source, context); // Injection is idempotent.
+vm.runInNewContext(source.replaceAll('__CCP_AS_KEY__', 'B'), context); // Injection is idempotent but refreshes the key.
 assert.equal(video.play, intercepted);
 assert.equal(window.__hapticReady, true);
 window.__hapticReady = false;
@@ -39,7 +39,7 @@ assert.equal(overlay.style.display, 'flex');
 window.__hapticUpdateProgress(37, 'Working');
 assert.equal(progress.style.width, '37%');
 assert.equal(status.textContent, 'Working');
-assert.deepEqual(messages.shift(), { type: 'audioSyncVideoDetected', url: video.currentSrc, duration: 90 });
+assert.deepEqual(messages.shift(), { k: 'B', type: 'audioSyncVideoDetected', url: video.currentSrc, duration: 90 });
 window.__hapticSignalReady();
 assert.equal(plays, 1);
 assert.equal(overlay.style.display, 'none');
@@ -49,15 +49,15 @@ assert.equal(status.textContent, 'Loading');
 window.__hapticHideOverlay();
 assert.equal(overlay.style.display, 'none');
 frames.shift()(100);
-assert.deepEqual(messages.shift(), { type: 'audioSyncState', currentTime: 12.5, paused: false, duration: 90 });
+assert.deepEqual(messages.shift(), { k: 'B', type: 'audioSyncState', currentTime: 12.5, paused: false, duration: 90 });
 listeners.pause();
-assert.deepEqual(messages.shift(), { type: 'audioSyncState', currentTime: 12.5, paused: true });
+assert.deepEqual(messages.shift(), { k: 'B', type: 'audioSyncState', currentTime: 12.5, paused: true });
 listeners.seeked();
-assert.deepEqual(messages.shift(), { type: 'audioSyncSeek', currentTime: 12.5 });
+assert.deepEqual(messages.shift(), { k: 'B', type: 'audioSyncSeek', currentTime: 12.5 });
 listeners.ended();
-assert.deepEqual(messages.shift(), { type: 'audioSyncEnded' });
+assert.deepEqual(messages.shift(), { k: 'B', type: 'audioSyncEnded' });
 window.__hapticRearm();
-assert.deepEqual(messages.shift(), { type: 'audioSyncVideoDetected', url: video.currentSrc, duration: 90 });
+assert.deepEqual(messages.shift(), { k: 'B', type: 'audioSyncVideoDetected', url: video.currentSrc, duration: 90 });
 window.__hapticCancel();
 assert.equal(overlay.style.display, 'none');
 const count = messages.length;
