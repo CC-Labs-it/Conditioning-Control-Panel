@@ -163,7 +163,7 @@ internal sealed class BrowserVideoSurface : IDisposable
           seek:ms=>{v.currentTime=Math.max(0,ms)/1000;},
           volume:value=>{v.volume=c.primary?Math.max(0,Math.min(1,value)):0; v.muted=v.volume===0;}
         };
-        const meta=()=>send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0});
+        const meta=()=>send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0,width:v.videoWidth,height:v.videoHeight});
         v.onloadedmetadata=meta; v.ondurationchange=meta;
         v.onplaying=()=>{started=true; lastAdvance=performance.now(); send({type:'playing'});};
         // WPF player.js:445: played ranges exclude seeks and pauses from watch credit.
