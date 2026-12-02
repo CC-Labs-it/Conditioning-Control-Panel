@@ -176,7 +176,8 @@ public partial class EnhancementPlayerWindow {
     internal Func<IEnumerable<Window>> EffectWindows = () => (global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Windows ?? Array.Empty<Window>();
     internal Action<Window> RaiseEffect = w => X11Overlay.Raise(w);
     private void ReassertEffects() {
-        if (CoreEngine.Video?.IsPlaying == true) return; // WPF OverlayService:3050-3120: keep the mandatory video anchor above ambient effects.
+        // WPF OverlayService:3050-3120, 3282: keep the mandatory video anchor above ambient effects unless a Deeper band is live.
+        if (CoreEngine.Video?.IsPlaying == true && !Overlays.SharedOverlayHost.DeeperOverlayBandActive) return;
         foreach (var w in EffectWindows().Where(w => w.IsVisible && Array.IndexOf(ReassertedEffects, w.GetType()) >= 0).OrderBy(w => Array.IndexOf(ReassertedEffects, w.GetType())).ToArray())
             try { RaiseEffect(w); } catch (Exception ex) { Serilog.Log.Debug(ex, "Effect raise failed"); }
     }
