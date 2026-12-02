@@ -378,6 +378,28 @@ public sealed class CompanionBarkHeadTests
         }
     });
 
+    [Fact]
+    public void EscapingAmbientBubbleRaisesMissedBark() => WithSeamsRestored(_ =>
+    {
+        var field = BubbleOverlay.Field;
+        BarkHead.Stop();
+        field.Bubbles.Clear();
+        try
+        {
+            var e = Seeded(Rule("BubbleMissed", "missed"), out var spoken);
+            BarkHead.WireSources(e);
+            field.Bubbles.Add(new ConditioningControlPanel.Services.AmbientBubble { Y = -1000, Size = 100 });
+            BubbleOverlay.StepChaosField();
+            Assert.Empty(field.Bubbles);
+            Assert.Equal("missed", spoken());
+        }
+        finally
+        {
+            field.Bubbles.Clear();
+            BarkHead.Stop();
+        }
+    });
+
     [Theory]
     [InlineData("QuestsRefreshed", "QuestsRefreshed")]
     [InlineData("QuestCompleted", "QuestCompleted")]

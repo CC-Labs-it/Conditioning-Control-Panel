@@ -233,6 +233,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF BubbleService.OnBubblePopped (the leash bubble task counts these).</summary>
         internal static event Action? Popped;
+        internal static event Action? Missed;
 
         // CCP_FRAME_STATS=1: one stdout line per 10 s - step+region cost per frame with N bubbles.
         private static readonly bool Stats = Environment.GetEnvironmentVariable("CCP_FRAME_STATS") == "1";
@@ -1138,7 +1139,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void StepChaosField()
         {
-            Field.Step();
+            var missed = Field.Step();
+            for (var i = 0; i < missed; i++)
+                try { Missed?.Invoke(); } catch (Exception ex) { Log.Debug("bubble missed handler: {E}", ex.Message); }
             TickBoundPairs();
             if (Field.HoldChaos) return;
             StepRabbitTrails();
