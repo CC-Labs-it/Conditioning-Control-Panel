@@ -56,7 +56,9 @@ public sealed class QuestSfxTests
         var (audio, art, suppressed, session, video, volume) = (
             CoreAudio.PlayOneShotProvider, CoreModArt.AudioOverridePathProvider,
             CoreAudio.IsOutputSuppressedProvider, CoreSession.IsSessionRunningProvider,
-            CoreEngine.Video, CoreSettings.Current.MasterVolume);
+            CoreEngine.Video, CoreSettings.ServiceProvider);
+        var settingsDir = Directory.CreateTempSubdirectory("ccp-quest-sfx-gate-").FullName;
+        var settings = new SettingsService(Path.Combine(settingsDir, "settings.json"));
         var engine = EmiLineEngine.Instance;
         var heldBy = typeof(EmiLineEngine).GetField("_heldBy", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var holdUntil = typeof(EmiLineEngine).GetField("_holdUntilUtc", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -71,7 +73,7 @@ public sealed class QuestSfxTests
 
         void ApplyState()
         {
-            CoreSettings.Current.MasterVolume = blocked && condition == "muted" ? 0 : 50;
+            settings.Current.MasterVolume = blocked && condition == "muted" ? 0 : 50;
             playing.SetValue(scheduler, blocked && condition == "video");
             heldBy.SetValue(engine, blocked && condition == "hold" ? "quest-sfx-test" : null);
             holdUntil.SetValue(engine, DateTime.MinValue);
@@ -84,6 +86,7 @@ public sealed class QuestSfxTests
             CoreAudio.IsOutputSuppressedProvider = () => blocked && condition == "suppressed";
             CoreSession.IsSessionRunningProvider = () => running;
             CoreEngine.Video = scheduler;
+            CoreSettings.ServiceProvider = () => settings;
 
             ApplyState();
             QuestSfx.Open();
@@ -108,10 +111,11 @@ public sealed class QuestSfxTests
         {
             (CoreAudio.PlayOneShotProvider, CoreModArt.AudioOverridePathProvider,
                 CoreAudio.IsOutputSuppressedProvider, CoreSession.IsSessionRunningProvider,
-                CoreEngine.Video, CoreSettings.Current.MasterVolume) = (audio, art, suppressed, session, video, volume);
+                CoreEngine.Video, CoreSettings.ServiceProvider) = (audio, art, suppressed, session, video, volume);
             heldBy.SetValue(engine, oldHeldBy);
             holdUntil.SetValue(engine, oldHoldUntil);
             File.Delete(path);
+            try { Directory.Delete(settingsDir, true); } catch { }
         }
     }
 
@@ -126,12 +130,12 @@ public sealed class QuestSfxTests
             CoreSettings.ServiceProvider, AvApp.Quests, CoreAudio.PlayOneShotProvider,
             CoreModArt.AudioOverridePathProvider, CoreAudio.IsOutputSuppressedProvider,
             CoreSession.IsSessionRunningProvider, CoreEngine.Video);
-        var settings = new SettingsService();
+        var dir = Directory.CreateTempSubdirectory("ccp-quest-sfx-").FullName;
+        var settings = new SettingsService(Path.Combine(dir, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         (settings.Current.Welcomed, settings.Current.HasAcceptedAgeVerification, settings.Current.WhatMovedCardShown,
             settings.Current.AvatarEnabled, settings.Current.MasterVolume) = (true, true, 1, false, 80);
 
-        var dir = Directory.CreateTempSubdirectory("ccp-quest-sfx-").FullName;
         var soundFile = Path.Combine(dir, "click.mp3");
         File.WriteAllBytes(soundFile, new byte[] { 0x00 });
         using var quests = new QuestService(null, dir);
