@@ -33,6 +33,31 @@ public sealed class PossessionGhostTests
     });
 
     [Fact]
+    public void ExplodeIntoTilesReplacesGhostAndPanicClearsTiles() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var target = new Border { Width = 60, Height = 30 };
+        var layer = new Canvas();
+        var window = new Window { Width = 200, Height = 100, Content = new Grid { Children = { target, layer } } };
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var ghost = Assert.IsType<PossessionGhost>(PossessionGhost.Capture(target, layer));
+            var x = Canvas.GetLeft(ghost.Image); var y = Canvas.GetTop(ghost.Image);
+            var tiles = ghost.ExplodeIntoTiles(3, 2);
+            Assert.Equal(6, tiles.Count);
+            Assert.DoesNotContain(ghost.Image, layer.Children);
+            Assert.Equal(6, layer.Children.Count);
+            Assert.Equal(20, tiles[5].Width, 3);
+            Assert.Equal(15, tiles[5].Height, 3);
+            Assert.Equal(x + 40, Canvas.GetLeft(tiles[5]), 3);
+            Assert.Equal(y + 15, Canvas.GetTop(tiles[5]), 3);
+            PossessionRuntime.UndoAllLive();
+            Assert.Empty(layer.Children);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void CaptureHideRestorePreservesControlState() => AvaloniaTestDispatcher.Run(() =>
     {
         var target = new Border { Width = 50, Height = 30, Opacity = 0.4, IsHitTestVisible = true };
