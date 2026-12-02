@@ -140,19 +140,20 @@ public sealed class DashboardDecorationTests
         {
             CoreEntitlement.DailyFreeKeyProvider = () => key;
             CoreMods.ActiveModIdProvider = () => mod;
-            CoreModArt.OverridePathProvider = path => { requests.Add(path); return null; };
+            // The provider is process-wide; background art loaders call it too, so guard the list.
+            CoreModArt.OverridePathProvider = path => { lock (requests) requests.Add(path); return null; };
             tab.ApplyDashboardDecoration(false, false);
             var art = tab.FindControl<Border>("MysteryRevealFace")!.GetLogicalDescendants()
                 .OfType<Border>().Select(b => b.Background).OfType<ImageBrush>().First();
             var previousArt = art.Source;
             Assert.NotNull(previousArt);
-            requests.Clear();
+            lock (requests) requests.Clear();
             key = "dtrh"; mod = "second";
             CoreMods.RaiseModChanged(null, new ConditioningControlPanel.Models.ModPackage(
                 ConditioningControlPanel.Models.BuiltInMods.CCPDefault, null, isBuiltIn: true));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Down the Rabbit Hole", tab.FindControl<TextBlock>("MysteryRevealName")!.Text);
-            Assert.Contains("features/dtrh.png", requests);
+            lock (requests) Assert.Contains("features/dtrh.png", requests);
             Assert.NotSame(previousArt, art.Source);
         }
         finally
