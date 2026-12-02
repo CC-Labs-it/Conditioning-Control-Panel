@@ -235,6 +235,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _hiddenToTray = true;
             Hide();
+            HideAvatarTube();   // WPF hides an attached tube through the parent's IsVisibleChanged.
         }
 
         /// <summary>WPF MainWindow.Launcher.cs:28 and Notifications/TrayIconService.cs:180: keep the engine alive, suppress the balloon only at boot.</summary>

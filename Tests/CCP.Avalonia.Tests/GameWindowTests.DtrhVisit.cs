@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
@@ -22,17 +23,29 @@ public sealed partial class GameWindowTests
         var previousLifetime = lifetimeField.GetValue(app);
         lifetimeField.SetValue(app, new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
             { MainWindow = shell, ShutdownMode = global::Avalonia.Controls.ShutdownMode.OnExplicitShutdown });
+        var (oldAvatar, oldDetached) = (CoreSettings.Current.AvatarEnabled, CoreSettings.Current.AvatarTubeDetached);
+        CoreSettings.Current.AvatarEnabled = true;
+        CoreSettings.Current.AvatarTubeDetached = false;
         try
         {
             shell.ShowFromTray();
             Assert.True(shell.IsVisible);
+            var tube = shell.Tube!;
+            Assert.True(tube.IsVisible);
             var w = GameWindow.Launch("dtrh")!;
             Assert.False(shell.IsVisible);
+            Assert.False(tube.IsVisible);
             if (panic) GameWindow.CloseAllForPanic();
             else w.Close();
             Assert.True(shell.IsVisible);
+            Assert.True(tube.IsVisible);
         }
-        finally { lifetimeField.SetValue(app, previousLifetime); }
+        finally
+        {
+            shell.Tube?.Close();
+            (CoreSettings.Current.AvatarEnabled, CoreSettings.Current.AvatarTubeDetached) = (oldAvatar, oldDetached);
+            lifetimeField.SetValue(app, previousLifetime);
+        }
     });
 
     [Fact]
