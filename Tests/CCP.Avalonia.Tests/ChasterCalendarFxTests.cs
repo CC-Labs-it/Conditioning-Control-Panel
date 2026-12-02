@@ -69,6 +69,7 @@ public class ChasterCalendarFxTests
             Assert.NotEmpty(lines);
             PanicSurfaces.All.Single(s => s.Id == "chaster-trailer").Stop(null);
             Assert.All(lines, l => Assert.Null(l.StrokeDashArray));
+            Assert.True(tab.CalendarCometRunning); // WPF panic never parks the calendar loops (Fx.cs:252-263)
             tab.AdvanceCalendarDraw(100);
             Assert.All(lines, l => Assert.Equal(0, l.StrokeDashOffset));
         }
