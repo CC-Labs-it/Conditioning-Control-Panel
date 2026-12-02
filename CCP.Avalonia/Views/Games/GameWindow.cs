@@ -621,6 +621,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             frame["intensityChoice"] = ConditioningControlPanel.Services.BackRoom.BackRoomWire.IntensityChoiceWire(settings);
             frame["gates"] = JToken.FromObject(ConditioningControlPanel.Services.BackRoom.BackRoomWire.GatesWire(settings));
             frame["media"] = JToken.FromObject(ConditioningControlPanel.Services.BackRoom.BackRoomWire.MediaWire(settings));
+            frame["bubbleSkin"] = ConditioningControlPanel.BubbleCore.BubbleSkinChoice.Current();
             frame["sp"] = settings.SkillPoints;
             frame["invertLook"] = settings.BackRoomInvertLook;
             frame["audio"] = JObject.FromObject(BreakoutAudio());   // WPF BackRoomHostService.cs:589-607 (#3921)
