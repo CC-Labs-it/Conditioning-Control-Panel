@@ -77,6 +77,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF KillAllAudio (App.xaml.cs:1853) stops the audio player with a playlist first, and the panic tail
             // repeats it on its own (MainWindow.xaml.cs:2121). The list stays.
             new("audio-playlist", _ => App.StopAudioPlaylist()),
+            // WPF RadioService: WinterSeason.Panic -> Stop(); WinterSeason is not on this head yet, so PanicSurfaces stops it directly.
+            new("radio", _ => Platform.RadioService.StopForPanic()),
             new("companion-audio", _ => CompanionEffects.StopAudio()),     // WPF b1a39bc77 KillAllAudio -> Audio.StopSound
             new("mantra", _ => MantraWindow.StopForPanic()),                // WPF KillAllAudio -> Mantra?.Dispose()
             new("chaos", _ => Chaos.ChaosRunHost.ForceShutdown(), () => Chaos.ChaosRunHost.IsDescending),
@@ -146,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("scheduler", sh => sh?.Scheduler.NoteManualStop(CoreSettings.Current, sh.SchedulerNow())),
             new("event-fx", sh => sh?.StopEventFx()), // release transient celebration surfaces
             new("engine", _ => MainShellWindow.StopEngine(),
-                After: ["lights-down", "companion-audio", "audio-playlist", "ai-followups", "blink-trainer", "gaze-minigame", "chaos", "mantra", "haptics", "remote-haptics", "takeover", "leash-task", "browser-media", "deeper-player", "scheduler"]),
+                After: ["lights-down", "companion-audio", "audio-playlist", "radio", "ai-followups", "blink-trainer", "gaze-minigame", "chaos", "mantra", "haptics", "remote-haptics", "takeover", "leash-task", "browser-media", "deeper-player", "scheduler"]),
             new("super-stage", _ => global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop(), After: ["engine"]),
             new("undertow", _ => Overlays.UndertowOverlay.Stop()), // WPF BrainDrainLayer.ReleaseCaptures -> StopUndertow
             new("brain-drain", _ => Overlays.BrainDrainOverlay.CloseAll()), // WPF StartStop.cs:531

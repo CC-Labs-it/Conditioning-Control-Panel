@@ -236,6 +236,7 @@ public sealed class PanicSurfacesTests
         "emergency-exit",
         "companion-audio",
         "audio-playlist",
+        "radio",
         "emi-ring",
         "launcher-notes",
         "launcher-friends",
