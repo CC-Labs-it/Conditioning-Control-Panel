@@ -176,12 +176,10 @@ internal sealed partial class MandatoryVideoOverlay
             }
             Log.Warning("VideoService: browser playback failed - replaying {File} via LibVLC", System.IO.Path.GetFileName(_path));
             var muted = _userMuted;
-            var spent = _capSpent + playback.PlayedMs / 1000.0;
             var watched = ClosePrimary(retire: true);
             if (watched >= 1) CoreProgression.TrackVideoWatched(watched);
             _userMuted = muted;
-            Play(_path, _strict);
-            _capSpent = spent;
+            Play(_path, _strict);   // a fresh max-length cap, as WPF FallbackToLibVlc (VideoService.Browser.cs:383-463)
         });
     }
 

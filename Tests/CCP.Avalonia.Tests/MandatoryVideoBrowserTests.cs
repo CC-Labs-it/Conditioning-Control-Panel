@@ -233,6 +233,9 @@ public sealed class MandatoryVideoBrowserTests
         BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
         rig.Settings.Current.VideoMaxDurationSeconds = 10;
         rig.Settings.Current.VideoCutRandomStart = true;
+        o.CutRandom = new Random(1);   // Random.Shared can pick offset 0 and skip the seek
+        try
+        {
         await rig.Open(strict: false);
         var page = o.Browser!.Views[0];
         page.View.OnNavigationCompleted(new Uri("about:blank"));
@@ -248,10 +251,12 @@ public sealed class MandatoryVideoBrowserTests
         o.GuardTick();
         Dispatcher.UIThread.RunJobs();
         Assert.False(rig.Video.IsPlaying);
+        }
+        finally { o.CutRandom = Random.Shared; }
     });
 
     [Fact]
-    public Task BrowserFallbackCarriesTheCap() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task BrowserFallbackStartsAFreshCap() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var rig = new Rig();
         var o = MandatoryVideoOverlay.Instance;
@@ -272,6 +277,10 @@ public sealed class MandatoryVideoBrowserTests
             o.FirstFrameMs = 0;
             o.FrameTs = System.Diagnostics.Stopwatch.GetTimestamp();
             o.PlayedSkew = 2;
+            o.GuardTick();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(rig.Video.IsPlaying);
+            o.PlayedSkew = 11;
             o.GuardTick();
             Dispatcher.UIThread.RunJobs();
             Assert.False(rig.Video.IsPlaying);
