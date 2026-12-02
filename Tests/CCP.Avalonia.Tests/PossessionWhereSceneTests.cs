@@ -85,4 +85,30 @@ public class PossessionWhereSceneTests
         host.Frames.Frame(TimeSpan.FromSeconds(5));
         Assert.Same(original, card.RenderTransform);
     });
+    [Fact]
+    public void AnimatedReturnCanBeInterruptedByPanic() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var host = new Host(); var attribution = new Attribution(); var card = new Button();
+        var original = new RotateTransform(12); card.RenderTransform = original;
+        var target = new PossessionTarget { Visual = card, Role = PossessionRole.Card, Key = "card" };
+        var ctx = new PossessionContext { Host = host, Attribution = attribution, Rung = PossessionRung.Melt,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7), ElapsedFraction = 0,
+            Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var scene = new WhereYouAreScene();
+        _ = scene.RunAsync(ctx, host, _ => target, CancellationToken.None);
+        host.Frames.Frame(TimeSpan.Zero); host.Frames.Frame(TimeSpan.FromMilliseconds(2600));
+        var returning = scene.UndoAsync(TimeSpan.FromMilliseconds(600));
+        Assert.False(returning.IsCompleted);
+        host.Frames.Frame(TimeSpan.FromMilliseconds(2600));
+        host.Frames.Frame(TimeSpan.FromMilliseconds(2900));
+        var group = Assert.IsType<TransformGroup>(card.RenderTransform);
+        Assert.InRange(group.Children.OfType<TranslateTransform>().Single().Y, 0.01, 6.99);
+        PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+        Assert.Same(original, card.RenderTransform);
+        Assert.False(attribution.AnyPossessed);
+        Assert.Equal(0, host.Frames.Count);
+        host.Frames.Frame(TimeSpan.FromSeconds(5));
+        Assert.Same(original, card.RenderTransform);
+    });
+
 }
