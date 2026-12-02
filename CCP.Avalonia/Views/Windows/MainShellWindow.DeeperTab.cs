@@ -2,10 +2,9 @@
 // Sorted member by member against the fifteen Core seams; the blanket "wired when the services
 // move to Core" claim was wrong for the tab's own entry path, which is restored below.
 //
-// WHAT IS REAL HERE: opening the Deeper tab. ShowTab("deeper") in MainShellWindow.TabNavigation.cs
-// retires HasSeenDeeperTab (CCP.Core/Models/AppSettings.cs:10247), stops the "deeper" nav-door
-// pulse, and calls UpdateDeeperWelcomeCardVisibility() from HasSeenDeeperWelcome (:10253).
-// DismissDeeperWelcomeCard writes HasSeenDeeperWelcome and folds the card; the card's tour, demo,
+// WHAT IS REAL HERE: the welcome card. WPF BtnDeeper_Click (MainWindow.DeeperTab.cs:39) has no
+// caller since the Play card left, so HasSeenDeeperTab is never set there and the bounded "deeper"
+// pulse re-arms each launch; it is not ported. DismissDeeperWelcomeCard writes HasSeenDeeperWelcome and folds the card; the card's tour, demo,
 // and dismiss buttons relay to it from DeeperTabView.axaml.cs through MainShellWindow.DeeperHub.cs.
 //
 // THE x:NAME HAZARD APPLIES TWICE HERE, and both hops go through FindControl for that reason.
