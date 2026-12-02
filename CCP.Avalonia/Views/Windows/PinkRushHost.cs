@@ -127,9 +127,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 foreach (var screen in ScreenList.Enumerate(host))
                 {
                     var w = new TintOverlayWindow { Opacity = 0.6 };
-                    w.PlaceOn(screen);
                     w.SetTint(0xFF, 0x14, 0x93, 100 / 255.0);
                     if (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOverrideRedirect(w, screen.Bounds)) { w.Close(); return; }
+                    w.PlaceOn(screen);   // geometry only after override-redirect, as X11Overlay.SetOverrideRedirect requires
                     w.Show();
                     w.Transitions = new Transitions
                     {

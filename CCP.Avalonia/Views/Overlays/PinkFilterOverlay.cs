@@ -227,7 +227,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var i in want)
             {
                 var w = new TintOverlayWindow();
-                w.PlaceOn(screens[i]);
                 Paint(w, r, g, b, opacity);
                 if (GentleWindows) w.Opacity = 0;
                 // A refusal is about the platform, not about this monitor, so drop the whole set
@@ -241,6 +240,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     _refused = true;
                     Close(w); CloseWindows(); return;
                 }
+                w.PlaceOn(screens[i]);   // after override-redirect: geometry set while managed is replayed stale by KWin (X11Overlay.SetOverrideRedirect)
                 w.Show();
                 if (!SkipPlatformChecksForTests && !Accept(w)) { CloseWindows(); return; }
                 Windows.Add(w);

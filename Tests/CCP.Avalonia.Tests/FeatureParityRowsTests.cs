@@ -155,12 +155,14 @@ public sealed class FeatureParityRowsTests
             {
                 calls++;
                 Assert.False(window.IsVisible);
+                Assert.Equal(640, window.Width);   // still the ctor default: no geometry before override-redirect
+                Assert.Equal(new PixelRect(0, 0, 1920, 1080), bounds);
                 return true;
             };
             settings.PinkFilterEnabled = true;
             PinkFilterOverlay.Refresh(host);
             Assert.Equal(1, calls);
-            Assert.Single(PinkFilterOverlay.Shown);
+            Assert.Equal(1920, Assert.Single(PinkFilterOverlay.Shown).Width);
         }
         finally
         {
