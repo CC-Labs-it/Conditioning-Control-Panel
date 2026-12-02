@@ -20,45 +20,20 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Current application version - UPDATE THIS WHEN BUMPING VERSION
         /// </summary>
-        public const string AppVersion = "7.4.3";
+        public const string AppVersion = "7.4.4";
 
         /// <summary>
         /// Patch notes for the current version - UPDATE THIS WHEN BUMPING VERSION
         /// These are shown in the update dialog and can be used when GitHub release notes are unavailable.
         /// </summary>
-        public const string CurrentPatchNotes = @"v7.4.3 - The Naughty List
+        public const string CurrentPatchNotes = @"v7.4.4 - The Naughty List
 
-EMI is keeping a list this year, and she checks it every day you open the panel. sit still, stare at the snow, pop what she hangs in front of you, and there is a present waiting each day until the year runs out.
-
-TERMS & CONDITIONING
-- the game is 1.0 now, and the notepad on its main menu confesses what changed.
-
-BEING GOOD FOR EMI
-- EMI, in a hat like the logo, wraps a gift every day of the season and leaves it in the title bar with Sparkles inside, one a day while signed in. some days she is more generous than others.
-- a holiday card arrives once, carrying her thank-you for a year of doing as you were told.
-
-SNOW ON EVERYTHING
-- winter runs until 6 January, then packs itself up. snow settles on the buttons and tiles of the panel and launcher while you stare, frost creeps in from the corners and lights hang along the top.
-- a click knocks the snow off and frost wipes away where your pointer goes, so fidgeting shows.
-- a Baubles bubble skin is free for everyone: pick it on the Bubbles page beside Soap.
-- the Winter card in Settings switches the whole look, falling snow, heavier snow and winter sounds. falling snow holds still during a session or with Gentle visuals on.
-
-A RADIO TO KEEP YOU UNDER
-- a radio lives in the title bar all year: the game's lo-fi stations, a Mix of them all and, for now, Winter Holidays with new Christmas songs.
-- it starts on the station that fits your mod until you pick one, then remembers yours. it never starts itself, and pauses for a session and returns after.
-- songs outside the installer download on first play and stay on your PC, and Offline Mode keeps to the ones you have.
-- one mute button covers the radio and every winter sound, the launcher's speaker included.
-
-FIXES
-- fullscreen web videos show on every content screen you picked again.
-- Wallpaper Save goes to the wallpapers folder in your CCP assets, and Dynamic says why it has nothing to save.
-- the in-app browser takes fullscreen, takeover and audio sync requests from the page itself only, never an ad or frame.
-- toy audio sync listens only to Hypnotube and BambiCloud, over public https, up to 1.5 GB.
-- EMI's desk bubble no longer buzzes under her greeting.
-- the app is about 300 MB smaller, and an update clears about 240 MB of old files earlier installs left behind.
-- the Mod Creator links to the full modding guide.
-
-this is a pre-release for testers, so break it and tell us, because EMI is taking names.";
+- the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again and the frame rate under a busy show went from about 22 to about 72 on our test PC
+- the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine
+- a freeze in the app no longer holds up your mouse everywhere else
+- the Graded Intake no longer says the mic is busy when the wake word was just letting go of it
+- floating videos cost less while they move
+- Terms & Conditioning 1.0.1: the map stopped pointing somewhere you can no longer go";
 
         private const string GitHubOwner = "CC-Labs-it";
         private const string GitHubRepo = "Conditioning-Control-Panel";
