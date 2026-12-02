@@ -27,7 +27,7 @@ public class EmiGlassOfferLandingTests
         var bedtime = EmiState.Current.BedtimeUntil;
         var settings = new SettingsService();
         CoreSettings.ServiceProvider = () => settings;
-        var desk = new EmiDeskWindow { GlassChannelOverride = channel };
+        var desk = new EmiDeskWindow { GlassChannelOverride = channel, AlivePointer = () => null };
         string? offered = null;
         int count = 0;
         desk.GlassOfferForTest = id => { offered = id; count++; desk.NoteGlassActivity(); };
