@@ -9,6 +9,8 @@ using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Audio;
 using ConditioningControlPanel.Services.Browser;
+using ConditioningControlPanel.Services.Haptics;
+using ConditioningControlPanel.Services.Logging;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
@@ -125,6 +127,15 @@ public partial class MainShellWindow
     {
         var host = _audioSyncHost;
         if (!_audioSyncArmed || host == null || host.ActiveNavigation != null || !IsAudioSyncPage(host.CurrentUrl)) return;
+        // WPF MainWindow.Browser.cs:1202-1211 (43285ea8ff): only https pages of the sync sites may send.
+        // shortcut: the WebView carrier gives no frame identity, so the top page stands in for WPF's e.Source.
+        if (body.Contains("\"type\":\"audioSync") && !AudioSyncUrlRules.IsAllowedSender(host.CurrentUrl?.AbsoluteUri))
+        {
+            Serilog.Log.Warning("AudioSync: Ignored message from {Host}", UrlLog.Host(host.CurrentUrl?.AbsoluteUri));
+            if (body.Contains("\"type\":\"audioSyncVideoDetected\""))
+                _ = host.InvokeScriptAsync("if (!window.__hapticCancelled) window.__hapticSignalReady?.();");
+            return;
+        }
         try
         {
             using var json = JsonDocument.Parse(body);

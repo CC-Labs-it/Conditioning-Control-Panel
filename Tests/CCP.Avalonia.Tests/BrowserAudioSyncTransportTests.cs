@@ -119,6 +119,23 @@ public sealed class BrowserAudioSyncTransportTests
         await Task.CompletedTask;
     });
 
+    // WPF MainWindow.Browser.cs:1202-1211: a plain http page is not an allowed sender; detection only releases the page.
+    [Fact]
+    public Task UntrustedSenderIsIgnoredAndReleasesThePage() => WithShell(async (shell, host, scripts) =>
+    {
+        var calls = 0;
+        shell.AudioSyncDetectOverride = (_, _) => { calls++; return Task.CompletedTask; };
+        shell.AudioSyncEndedOverride = () => calls++;
+        host.OnNavigationCompleted(new Uri("http://hypnotube.com/watch"));
+        scripts.Clear();
+        host.OnWebMessage("{\"type\":\"audioSyncEnded\"}");
+        Assert.Empty(scripts);
+        host.OnWebMessage("{\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
+        Assert.Equal(0, calls);
+        Assert.Contains(scripts, s => s.Contains("__hapticSignalReady?."));
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task DisablingSyncCancelsInterception() => WithShell(async (shell, host, scripts) =>
     {
