@@ -157,6 +157,56 @@ public sealed class PossessionWardenTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task ReturnWaitsForAnInFlightLeave(bool panic) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var previousSettings = CoreSettings.ServiceProvider;
+        var previousTube = AvatarTubeWindow.TestLive;
+        var previousWarden = PossessionAvaloniaHead.Warden;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true;
+        CoreSettings.Current.AvatarTubeDetached = true;
+        using var lockdown = new LockdownService();
+        using var warden = new Warden(lockdown);
+        var tube = new AvatarTubeWindow(null) { PossessionMoveSupportedOverride = true };
+        try
+        {
+            tube.Show();
+            AvatarTubeWindow.TestLive = tube;
+            PossessionAvaloniaHead.Warden = warden;
+            var home = new PixelPoint(200, 50);
+            tube.Position = home;
+            var leaving = warden.LeaveAsync(CancellationToken.None);
+            while (!leaving.IsCompleted && tube.Position.Y - home.Y < 50)
+                await Task.WhenAny(leaving, Task.Delay(10));
+            Assert.False(leaving.IsCompleted);
+            var beforeReturn = tube.Position;
+            Assert.True(beforeReturn.Y - home.Y >= 50);
+
+            var returning = warden.ReturnAsync(CancellationToken.None);
+            Assert.Equal(beforeReturn, tube.Position);
+            if (panic)
+            {
+                PanicSurfaces.All.Single(surface => surface.Id == "possession").Stop(null);
+                Assert.Equal(home, tube.Position);
+            }
+            await Task.WhenAll(leaving, returning);
+            Assert.Equal(home, tube.Position);
+            Assert.False(tube.FindControl<Border>("PossessionNoteCard")!.IsVisible);
+        }
+        finally
+        {
+            warden.Stop();
+            PossessionAvaloniaHead.Warden = previousWarden;
+            AvatarTubeWindow.TestLive = previousTube;
+            tube.Close();
+            CoreSettings.ServiceProvider = previousSettings;
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task PanicRestoresDuringLeaveOrReturn(bool returning) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var settings = new SettingsService();
