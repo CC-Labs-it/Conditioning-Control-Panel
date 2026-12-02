@@ -255,7 +255,7 @@ public sealed class FlashClipPlayerTests
     });
 
     [Fact]
-    public void NonFlashClipsShareFiveSlotsAndLeaveTheRestForFlashes()
+    public async Task NonFlashClipsShareFiveSlotsAndLeaveTheRestForFlashes()
     {
         var old = FlashClipPlayer.Create;
         var file = Path.GetTempFileName();
@@ -275,6 +275,7 @@ public sealed class FlashClipPlayerTests
             foreach (var player in players) player?.Dispose();
             FlashClipPlayer.Create = old;
             File.Delete(file);
+            for (var i = 0; i < 200 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
         }
         Assert.Equal(0, FlashClipPlayer.Budget.Live);
     }
