@@ -1,4 +1,10 @@
 {
+  "chaos_teach_hold": "활성 대상을 길게 눌러 잡으세요",
+  "chaos_teach_hold_event": "길게 눌러 잡기. 놓으면 발동합니다.",
+  "chaos_teach_focus": "집중력이 낮습니다. 간식으로 채우고 잡을 때 소모합니다.",
+  "chaos_teach_focus_event": "집중력 부족. 활성 대상을 잡기 전에 간식을 터뜨리세요.",
+  "chaos_teach_heat": "플레이 중 욕정이 올라갑니다. 보상은 최대 2배",
+  "chaos_teach_heat_event": "주황색 막대는 욕정입니다. 발동하면 0으로 내려갑니다.",
   "chaos_no_focus_announce": "해제할 집중력이 부족합니다",
   "chaos_unleashed_announce": "해방",
   "mod_art_frame_surface_railChip": "레일 칩", "mod_art_frame_surface_railCard": "레일 실행 버튼", "mod_art_frame_surface_playCard": "플레이 카드 머리글", "mod_art_frame_surface_playCardTall": "플레이 카드 머리글 (높음)", "mod_art_frame_surface_loomStrip": "Loom 띠", "mod_art_frame_surface_playHero": "플레이 메인 배너", "mod_art_frame_surface_pageHeader": "페이지 머리글", "mod_art_frame_surface_intakeStrip": "입장 띠",

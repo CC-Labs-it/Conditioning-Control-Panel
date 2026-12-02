@@ -1,4 +1,10 @@
 {
+  "chaos_teach_hold": "press and HOLD a live one to snap it",
+  "chaos_teach_hold_event": "hold to snap. let go and it triggers.",
+  "chaos_teach_focus": "focus runs low. treats refill it. snaps spend it.",
+  "chaos_teach_focus_event": "low focus. pop treats before you grab a live one.",
+  "chaos_teach_heat": "lust climbs while you perform. it pays up to x2",
+  "chaos_teach_heat_event": "the orange bar is lust. a trigger cools it to zero.",
   "chaos_no_focus_announce": "NO FOCUS TO DEFUSE",
   "chaos_unleashed_announce": "UNLEASHED",
   "mod_art_frame_surface_railChip": "Rail chip", "mod_art_frame_surface_railCard": "Rail launcher", "mod_art_frame_surface_playCard": "Play card header", "mod_art_frame_surface_playCardTall": "Play card header (tall)", "mod_art_frame_surface_loomStrip": "Loom strip", "mod_art_frame_surface_playHero": "Play hero banner", "mod_art_frame_surface_pageHeader": "Page header", "mod_art_frame_surface_intakeStrip": "Intake strip",

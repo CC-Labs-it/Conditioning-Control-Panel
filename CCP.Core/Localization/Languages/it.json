@@ -1,4 +1,10 @@
 {
+  "chaos_teach_hold": "tieni premuto un bersaglio attivo per afferrarlo",
+  "chaos_teach_hold_event": "tieni premuto per afferrare. rilasciando si attiva.",
+  "chaos_teach_focus": "la concentrazione cala. i premi la ripristinano, le prese la consumano.",
+  "chaos_teach_focus_event": "poca concentrazione. fai scoppiare premi prima di afferrare un bersaglio attivo.",
+  "chaos_teach_heat": "la lussuria sale mentre giochi. paga fino a x2",
+  "chaos_teach_heat_event": "la barra arancione è la lussuria. un trigger la riporta a zero.",
   "chaos_no_focus_announce": "FOCUS INSUFFICIENTE PER DISINNESCARE",
   "chaos_unleashed_announce": "SCATENATA",
   "mod_art_frame_surface_railChip": "Riquadro laterale", "mod_art_frame_surface_railCard": "Avvio laterale", "mod_art_frame_surface_playCard": "Intestazione scheda", "mod_art_frame_surface_playCardTall": "Intestazione scheda (alta)", "mod_art_frame_surface_loomStrip": "Striscia Loom", "mod_art_frame_surface_playHero": "Banner principale di gioco", "mod_art_frame_surface_pageHeader": "Intestazione pagina", "mod_art_frame_surface_intakeStrip": "Striscia di ingresso",

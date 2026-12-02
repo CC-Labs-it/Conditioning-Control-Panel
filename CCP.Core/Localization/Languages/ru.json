@@ -1,4 +1,10 @@
 {
+  "chaos_teach_hold": "нажми и удерживай активную цель, чтобы поймать её",
+  "chaos_teach_hold_event": "удерживай для захвата. отпускание запускает цель.",
+  "chaos_teach_focus": "концентрация падает. угощения восстанавливают её, захваты расходуют.",
+  "chaos_teach_focus_event": "мало концентрации. лопни угощения перед захватом активной цели.",
+  "chaos_teach_heat": "желание растёт во время игры. награда до x2",
+  "chaos_teach_heat_event": "оранжевая полоска показывает желание. срабатывание сбрасывает его до нуля.",
   "chaos_no_focus_announce": "НЕДОСТАТОЧНО КОНЦЕНТРАЦИИ ДЛЯ ОБЕЗВРЕЖИВАНИЯ",
   "chaos_unleashed_announce": "НА СВОБОДЕ",
   "mod_art_frame_surface_railChip": "Плитка панели", "mod_art_frame_surface_railCard": "Кнопка панели", "mod_art_frame_surface_playCard": "Заголовок карточки", "mod_art_frame_surface_playCardTall": "Заголовок карточки (высокий)", "mod_art_frame_surface_loomStrip": "Полоса Loom", "mod_art_frame_surface_playHero": "Главный игровой баннер", "mod_art_frame_surface_pageHeader": "Заголовок страницы", "mod_art_frame_surface_intakeStrip": "Полоса приёма",
