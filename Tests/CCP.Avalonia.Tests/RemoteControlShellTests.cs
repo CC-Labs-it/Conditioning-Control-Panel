@@ -581,6 +581,12 @@ public sealed class RemoteControlShellTests
 
             await Press("more", Loc.GetF("remote_hud_sent", Loc.Get("remote_hud_more")));
             Assert.Equal(1.0, RemoteCommands.EasyFactor);
+            RemoteCommands.ApplyEasy();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Loc.Get("remote_hud_half"), hud.StrengthTag);
+            RemoteCommands.ResetEasy();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(hud.StrengthTag);
             await Press("easy", Loc.GetF("remote_hud_sent", Loc.Get("remote_hud_easy")));
             Assert.Equal(0.5, RemoteCommands.EasyFactor);
             Assert.Equal(Loc.Get("remote_hud_half"), hud.StrengthTag);

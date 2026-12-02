@@ -22,7 +22,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// PORTED from ConditioningControlPanel/Windows/RemoteHud/RemoteHudWindow.cs: the subject's own pill, top
     /// centre of the monitor the main window is on, up while a controller holds the remote. Who has it, for how
     /// long, what they did last, the Easy strength tag and three buttons back: More, Easy, Stop. Unowned,
-    /// topmost, never activated (WPF WS_EX_NOACTIVATE is ShowActivated=false + ShowInTaskbar=false).
+    /// topmost, never activated.
     /// </summary>
     internal sealed class RemoteHudWindow : Window
     {
@@ -117,7 +117,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _tick.Tick += (_, _) => Refresh();
             _motionTick = new BeatLoop(_pill, _ => StepMotion());
             // WPF Closed += Teardown (:224): a window manager close ends the tick, so a late Refresh never shows it again.
-            Closed += (_, _) => { _disposed = true; _tick.Stop(); _motionTick.Stop(); };
+            Opened += (_, _) => Platform.Win32Window.MakeNonActivating(this);
+            RemoteCommands.EasyChanged += OnEasyChanged;
+            Closed += (_, _) => { _disposed = true; RemoteCommands.EasyChanged -= OnEasyChanged; _tick.Stop(); _motionTick.Stop(); };
         }
 
         internal double PillScale => _pillScale.ScaleX;
@@ -154,8 +156,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             _tick.Start();
             // WPF KeepOnTop (RemoteHudWindow.cs:368), each 1 s refresh: video and lock cards re-assert their own topmost.
-            Topmost = false; Topmost = true;   // re-issues HWND_TOPMOST / _NET_WM_STATE_ABOVE, no activation (ChaosHudWindow)
+            if (!Platform.Win32Window.RaiseNonActivating(this)) { Topmost = false; Topmost = true; }
         }
+
+        private void OnEasyChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Refresh);
 
         /// <summary>WPF LastActionChanged: a command landed (RemoteRelay.CommandReceived).</summary>
         public void NoteAction(string action)
@@ -169,6 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_disposed) return;
             _disposed = true;
+            RemoteCommands.EasyChanged -= OnEasyChanged;
             _tick.Stop();
             StopMotion();
             try { Close(); } catch (Exception ex) { Serilog.Log.Debug("RemoteHud close failed: {E}", ex.Message); }
