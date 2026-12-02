@@ -99,6 +99,9 @@ namespace ConditioningControlPanel.Services
                 return null;
             }
             _temps.Track(temp);
+            // WPF VideoService.cs:8182: each play is a fresh temp path, so the unsafe cache keys on the pack entry.
+            if (_type == ContentPackStore.VideoType)
+                Video.Browser.BrowserUnsafeVideoCache.RegisterStableKey(temp, $"pack:{entry.PackId}|{entry.File.OriginalName}");
             return temp;
         }
 

@@ -30,7 +30,7 @@ namespace CCP.Avalonia.Tests;
 public sealed class MandatoryVideoBrowserTests
 {
     [Fact]
-    public async Task DecryptedPackClipIsServedWithRanges()
+    public Task DecryptedPackClipIsServedWithRanges() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var rig = new Rig();
         var path = Path.Combine(CorePaths.MediaTemp(), "ccp_temp_0123456789abcdef0123456789abcdef.mp4");
@@ -50,7 +50,7 @@ public sealed class MandatoryVideoBrowserTests
             Assert.Equal(new byte[] { 2, 3 }, await response.Content.ReadAsByteArrayAsync());
         }
         finally { File.Delete(path); }
-    }
+    });
 
     [Theory]
     [InlineData("https://example.com/a%20clip.mp4?x=1")]
