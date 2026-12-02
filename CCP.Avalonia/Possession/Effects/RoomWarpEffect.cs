@@ -1,4 +1,4 @@
-// WPF: Services/Possession/Effects/RoomWarpEffect.cs:29-115, 154-223.
+// WPF: Services/Possession/Effects/RoomWarpEffect.cs:29-115, 154-223, 263-365.
 using System;
 using System.Linq;
 using System.Collections.Generic;
@@ -14,7 +14,7 @@ using ConditioningControlPanel.Services.Possession;
 
 namespace ConditioningControlPanel.Avalonia.Possession;
 
-/// <summary>The reversible room lean and initial wash. The window toll is a later slice.</summary>
+/// <summary>The reversible room lean, initial wash and escape toll (rung wash updates are a later slice).</summary>
 internal sealed class RoomWarpEffect : PossessionEffectBase
 {
     private static readonly HashSet<RoomWarpEffect> Live = new();
