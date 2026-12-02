@@ -55,7 +55,7 @@ namespace ConditioningControlPanel
             Closed += (_, _) => { if (ReferenceEquals(_openWindow, this)) _openWindow = null; };
             try
             {
-                _draftStore = ModCreatorDraftStore.ForApp();
+                _draftStore = new ModCreatorDraftStore(Path.Combine(App.UserDataPath, "mod-creator"));
                 _draftStore.PruneIfNoDraft();
                 _pendingDraft = _draftStore.Offer();
             }
