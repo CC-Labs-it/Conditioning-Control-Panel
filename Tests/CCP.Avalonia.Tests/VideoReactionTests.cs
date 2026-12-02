@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 using ConditioningControlPanel.Services.AIService;
 using ConditioningControlPanel.Services.Moderation;
 using ConditioningControlPanel.Services.Safety;
@@ -29,9 +30,6 @@ public sealed class VideoReactionTests
         var oldVideo = CoreEngine.Video;
         var video = ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance.Scheduler;
         CoreEngine.Video = video;
-        var pathField = typeof(ConditioningControlPanel.Services.MandatoryVideoScheduler).GetField("<LastVideoPath>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var oldPath = pathField.GetValue(video);
-        pathField.SetValue(video, "/tmp/spiral.mp4");
         var oldEnabled = s.AiChatEnabled;
         var oldAvatar = s.AvatarEnabled;
         var ai = new VideoAi();
@@ -48,7 +46,7 @@ public sealed class VideoReactionTests
             var tube = shell.Tube!;
             var finished = typeof(ConditioningControlPanel.Services.MandatoryVideoScheduler).GetField("VideoFinished", BindingFlags.NonPublic | BindingFlags.Instance)!;
             ai.Reply = Task.FromResult<string?>("Finished");
-            ((Action)finished.GetValue(video)!).Invoke();
+            ((Action<string>)finished.GetValue(video)!).Invoke("/tmp/spiral.mp4");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("spiral", ai.Title);
             Assert.True(tube.HasBubbleUp);
@@ -67,7 +65,28 @@ public sealed class VideoReactionTests
             video.Stop(); pending.SetResult("late stop"); await work;
             Assert.False(tube.HasBubbleUp);
         }
-        finally { shell.Close(); pathField.SetValue(video, oldPath); CoreEngine.Video = oldVideo; HeadApp.Ai = oldAi; s.AiChatEnabled = oldEnabled; s.AvatarEnabled = oldAvatar; quiet.SetValue(null, oldQuiet); held.SetValue(null, oldHeld); }
+        finally
+        {
+            try
+            {
+                shell.Tube?.Close();
+                shell.Close();
+            }
+            finally
+            {
+                EmiDeskService.Instance.CheckAvatarVoiceHold();
+                CoreEngine.Video = oldVideo;
+                HeadApp.Ai = oldAi;
+                s.AiChatEnabled = oldEnabled;
+                s.AvatarEnabled = oldAvatar;
+                quiet.SetValue(null, oldQuiet);
+                held.SetValue(null, oldHeld);
+            }
+        }
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var desk = EmiDeskService.Instance;
+        Assert.Null(typeof(EmiDeskService).GetField("_avatarHoldTimer", flags)!.GetValue(desk));
+        Assert.Empty((HashSet<string>)typeof(EmiDeskService).GetField("_voiceHolds", flags)!.GetValue(desk)!);
     });
 
     private sealed class VideoAi : IAiService

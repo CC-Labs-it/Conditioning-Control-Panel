@@ -54,7 +54,7 @@ public sealed class MandatoryVideoSchedulerTests
     {
         var video = new MandatoryVideoScheduler(new Host(), new FakeClock(), () => Clips);
         int finished = 0, cancelled = 0;
-        video.VideoFinished += () => finished++;
+        video.VideoFinished += _ => finished++;
         video.VideoCancelled += () => cancelled++;
         Assert.True(video.Trigger());
         video.End();
@@ -67,6 +67,32 @@ public sealed class MandatoryVideoSchedulerTests
     });
 
     [Fact]
+    public void FailedStartCompletesWithItsOwnPath() => With(20, false, () =>
+    {
+        const string first = "/v/first.mp4", second = "/v/second.mp4";
+        var clock = new FakeClock();
+        var host = new Host();
+        var video = new MandatoryVideoScheduler(host, clock, () => Clips);
+        var finished = new List<string>();
+        video.VideoFinished += finished.Add;
+        try
+        {
+            Assert.True(video.Trigger(path: first));
+            clock.Advance(MandatoryVideoScheduler.FreezeLead + MandatoryVideoScheduler.PreRoll);
+            Assert.Equal(first, video.LastVideoPath);
+            video.End();
+
+            host.OnShow = _ => throw new InvalidOperationException("Playback setup failed");
+            Assert.True(video.Trigger(path: second));
+            clock.Advance(MandatoryVideoScheduler.FreezeLead + MandatoryVideoScheduler.PreRoll);
+            Assert.False(video.IsPlaying);
+            Assert.Equal(first, video.LastVideoPath);
+            Assert.Equal(new[] { first, second }, finished);
+        }
+        finally { video.Stop(); }
+    });
+
+    [Fact]
     public void FailedCheckRaisesFinishedOnlyAfterMercyNotOnRetry() => With(20, false, () =>
     {
         var s = CoreSettings.Current;
@@ -76,7 +102,7 @@ public sealed class MandatoryVideoSchedulerTests
         var clock = new FakeClock(); var host = new Host();
         var v = new MandatoryVideoScheduler(host, clock, () => Clips);
         int finished = 0;
-        v.VideoFinished += () => finished++;
+        v.VideoFinished += _ => finished++;
         try
         {
             (s.AttentionChecksEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.MercySystemEnabled, s.MercyAfterFails) = (true, true, true, 2);

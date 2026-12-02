@@ -52,9 +52,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void CancelVideoReaction() => Interlocked.Increment(ref _videoReactionGeneration);
 
         // WPF AvatarTubeWindow.Reactions.cs:362-382 and VideoService.cs:724-725.
-        private void OnVideoFinished()
+        private void OnVideoFinished(string path)
         {
-            var title = Path.GetFileNameWithoutExtension(_completionReactionVideo?.LastVideoPath);
+            var title = Path.GetFileNameWithoutExtension(path);
             var generation = Volatile.Read(ref _videoReactionGeneration);
             Dispatcher.UIThread.Post(async () => await ReactToVideoAsync(title, generation));
         }

@@ -117,8 +117,9 @@ namespace ConditioningControlPanel.Services
         /// <summary>A playing clip has closed, including attention retries and forced cleanup.
         /// WPF VideoService.Cleanup:7950; fires once after the host closes and IsPlaying clears.</summary>
         public event Action? VideoEnded;
-        // WPF Cleanup's VideoEnded (natural end, Esc, mercy); a forced stop raises VideoCancelled instead.
-        public event Action? VideoFinished;
+        // WPF Cleanup's VideoEnded (natural end, Esc, mercy), with the ending clip's source path.
+        public event Action<string>? VideoFinished;
+        private string? _runPath;
         public event Action? VideoCancelled;
 
         /// <summary>A force stop, including an idle stop after a natural end.</summary>
@@ -588,6 +589,7 @@ namespace ConditioningControlPanel.Services
                 (specific || !(CoreEngine.BubbleCount?.IsBusy ?? false));
             IsStrict = strictOverride ?? CoreSettings.Current.StrictLockEnabled;
             _playing = true;
+            _runPath = path; // WPF VideoService.cs:3090 records the selected clip before pre-roll.
             _playingChaosToken = chaosToken; _retryChaosToken = 0;
             _retryGeneration++;   // WPF PlayVideo CancelPendingRetry: a new clip retires any pending verdict replay
             // Begin head preparation as soon as a clip is accepted, before the pre-roll.
@@ -697,15 +699,17 @@ namespace ConditioningControlPanel.Services
         /// engine runs, the next video is scheduled.</summary>
         public void End()
         {
+            var path = _runPath;
             if (!Finish()) return;
-            RaiseFinished();
+            RaiseFinished(path);
             AfterEnd();
         }
 
         // WPF raises VideoEnded from Cleanup only (VideoService.cs:7954): not on a verdict retry, and after the mercy message.
-        private void RaiseFinished()
+        private void RaiseFinished(string? path)
         {
-            try { VideoFinished?.Invoke(); }
+            if (path == null) return;
+            try { VideoFinished?.Invoke(path); }
             catch (Exception ex) { Log.Debug("VideoFinished handler failed: {Error}", ex.Message); }
         }
 
@@ -778,11 +782,12 @@ namespace ConditioningControlPanel.Services
             var strict = IsStrict; var retryToken = _playingChaosToken;
             var gen = ++_retryGeneration;
             if (!mercy && retryToken != 0) { _retryChaosToken = retryToken; _playingChaosToken = 0; } // The verdict close is not the end of this run.
+            var path = _runPath;
             Finish();
             _host.ShowMessage(mercy ? AttentionVerdict.Mercy : verdict, mercy ? 2500 : 2000, () =>
             {
                 if (gen != _retryGeneration || (retryToken != 0 && retryToken != _chaosToken)) return;   // stopped or replaced while the message was up
-                if (mercy) { RaiseFinished(); AfterEnd(); return; }
+                if (mercy) { RaiseFinished(path); AfterEnd(); return; }
                 // WPF VideoService.cs:5964-5965: retry directly, retaining strictness and the prior clip fallback.
                 // An attention retry is part of the current run, so it must not enter the feed hold.
                 var retryPath = PickNext() ?? LastVideoPath;
@@ -891,6 +896,7 @@ namespace ConditioningControlPanel.Services
             FinishedChaosToken = _playingChaosToken;
             _playingChaosToken = 0;
             IsStrict = false;
+            _runPath = null;
             ShowingPath = null;
             double watched = 0;
             try { watched = _host.CloseAll(); }
