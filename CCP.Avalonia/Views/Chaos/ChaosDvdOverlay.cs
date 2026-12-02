@@ -33,8 +33,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF needs no check; Linux refuses without a compositor (no per-pixel alpha, the
         /// logo would draw on a black slab). Tests swap both seams: headless has no X server.</summary>
         internal static Func<bool> CanOverlay = () => X11Overlay.IsAvailable && X11Overlay.IsCompositing;
+        internal static Func<TopLevel, bool, bool> SetClickThrough = X11Overlay.SetClickThrough;
+        internal static Func<Window, PixelRect, bool, bool, bool> SetOverrideRedirect = X11Overlay.SetOverrideRedirect;
         internal static Func<Window, PixelRect, bool> PrepareWindow = (w, bounds) =>
-            X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOverrideRedirect(w, bounds);
+            SetClickThrough(w, true) && SetOverrideRedirect(w, bounds, false, w.Topmost);
         /// <summary>Tests swap in a stepped source; live: the host window's own frame source.</summary>
         internal static Func<TopLevel, IFrameSource> FrameSourceFor = top => TopLevelFrameSource.For(top);
         internal static Action<string, float> PlaySfx = (k, v) => ChaosOverlayWindow.ChaosSfx.Play(k, v);
@@ -44,7 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             && s.MaxedBoons.Contains("the_spanker");
         /// <summary>A Spanker logo's window takes clicks but never focus (passive, WPF ChaosWindowZ.cs:35,50).</summary>
         internal static Func<Window, PixelRect, bool> PrepareClickableWindow = (w, bounds) =>
-            X11Overlay.SetClickThrough(w, false) && X11Overlay.SetOverrideRedirect(w, bounds, passive: true, topmost: w.Topmost);
+            SetClickThrough(w, false) && SetOverrideRedirect(w, bounds, true, w.Topmost);
 
         private static bool _initialized, _sharedHost;
         private static PixelRect _stage;
