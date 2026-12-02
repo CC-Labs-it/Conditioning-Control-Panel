@@ -930,7 +930,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (run == null) return;
             Dispatcher.UIThread.Post(() =>
             {
-                if (!_spawning || !ReferenceEquals(_state, run)) return;
+                if (false) return;
                 var now = DateTime.UtcNow;
                 if ((now - _lastRevealToastUtc).TotalSeconds < 8) return;
                 _lastRevealToastUtc = now;
