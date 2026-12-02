@@ -32,6 +32,7 @@ public sealed partial class AccountSeedTests
         public string? Profile;
         public HttpStatusCode SyncStatus = HttpStatusCode.OK;
         public string SyncReply = "{\"success\":true}";
+        public bool ThrowSync;
         public TaskCompletionSource? HeartbeatHold;
         public TaskCompletionSource? HeartbeatStarted;
         public TaskCompletionSource? ReadHold;
@@ -63,6 +64,7 @@ public sealed partial class AccountSeedTests
             if (path == "POST /v2/user/sync")
             {
                 SyncSeen.TrySetResult();
+                if (ThrowSync) throw new HttpRequestException("sync failed");
                 var (status, reply) = Next.Count > 0 ? Next.Dequeue() : (SyncStatus, SyncReply);
                 if (Hold is { } hold) await hold.Task;
                 return new(status) { Content = new StringContent(reply) };
@@ -129,6 +131,8 @@ public sealed partial class AccountSeedTests
 
     [Theory]
     [InlineData(400, "{}", true)]
+    [InlineData(409, "{}", true)]
+    [InlineData(0, "{}", true)]
     [InlineData(500, "{}", false)]
     [InlineData(429, "{}", false)]
     [InlineData(200, "not json", true)]
@@ -153,6 +157,7 @@ public sealed partial class AccountSeedTests
                 engine.Progress.LastLaunchDate = DateTime.Today.AddDays(-3);
                 engine.Progress.PendingStreakBreak = true;
                 wire.SyncStatus = (HttpStatusCode)status;
+                wire.ThrowSync = status == 0;
                 wire.SyncReply = reply;
                 await sync.PushAsync("streak test");
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
