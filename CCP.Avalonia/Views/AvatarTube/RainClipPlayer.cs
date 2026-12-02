@@ -29,6 +29,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         }
         public bool IsReady { get; private set; }
         public bool IsComplete { get; private set; }
+        public bool Loop { get; set; }
         public int FrameCount => _durations.Length;
         public int FrameIndex => _index;
         public event Action<RainClipPlayer>? Completed;
@@ -60,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             _durations = new int[frames]; Array.Fill(_durations, Math.Max(MinFrameMs, (int)Math.Round(1000.0 / fps)));
             _index = 0; _frameStartMs = Now(); if (_pausedAtMs != null) _pausedAtMs = _frameStartMs; EnsureBitmap(); CopyStripFrame(0); Show();
             IsReady = true; IsComplete = false;
-            if (!ManualClock && _pausedAtMs == null) _timer.Start();
+            if (!ManualClock && _pausedAtMs == null && (!Loop || _durations.Length > 1)) _timer.Start();
         }
         internal static SKBitmap? DecodeStrip(string path, int frames, int fps) {
             if (frames <= 0 || fps <= 0) return null;
@@ -101,13 +102,21 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
                 pm.ReadPixels(_info, fb.Address, fb.RowBytes);
             d.Canvas.Dispose(); Show();
             IsReady = true; IsComplete = false;
-            if (!ManualClock && _pausedAtMs == null) _timer.Start();
+            if (!ManualClock && _pausedAtMs == null && (!Loop || _durations.Length > 1)) _timer.Start();
         }
         public void Tick(long nowMs) {
             if (!IsReady || IsComplete || _pausedAtMs != null || (_codec == null && _strip == null)) return;
             bool moved = false;
             while (nowMs - _frameStartMs >= _durations[_index]) {
-                if (_index >= _durations.Length - 1) { Finish(moved); return; }
+                if (_index >= _durations.Length - 1) {
+                    if (!Loop) { Finish(moved); return; }
+                    _frameStartMs += _durations[_index];
+                    if (_durations.Length <= 1) return;
+                    _index = 0;
+                    if (!DecodeInto(0)) { Finish(moved); return; }
+                    moved = true;
+                    continue;
+                }
                 _frameStartMs += _durations[_index++];
                 if (!DecodeInto(_index)) { Finish(moved); return; }
                 moved = true;
@@ -140,7 +149,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             return _bitmap;
         }
         private void Show() { if (_bitmap != null) _target.Source = _bitmap; _target.InvalidateVisual(); }
-        public void Pause() { if (_pausedAtMs != null) return; _pausedAtMs = Now(); _timer.Stop(); } public void Resume() { if (_pausedAtMs is not long paused) return; _frameStartMs += Now() - paused; _pausedAtMs = null; if (IsReady && !IsComplete && !ManualClock) _timer.Start(); }
+        public void Pause() { if (_pausedAtMs != null) return; _pausedAtMs = Now(); _timer.Stop(); } public void Resume() { if (_pausedAtMs is not long paused) return; _frameStartMs += Now() - paused; _pausedAtMs = null; if (IsReady && !IsComplete && !ManualClock && (!Loop || _durations.Length > 1)) _timer.Start(); }
         public void Stop() {
             _generation++; _timer.Stop(); _pausedAtMs = null; IsReady = false; IsComplete = false; ReleaseCodec();
             if (_bitmap != null && ReferenceEquals(_target.Source, _bitmap)) _target.Source = null;

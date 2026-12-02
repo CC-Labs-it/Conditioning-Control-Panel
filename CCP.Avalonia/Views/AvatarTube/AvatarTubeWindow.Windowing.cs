@@ -188,6 +188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             ApplyStacking();                   // owned by main when attached, free and Topmost when not
             ApplyBubbleStacking();             // the bubble rides in the tube's band (WPF DemoteSpeechBubble / ReassertTopmost)
             SyncSpeechPopupOpen();             // attached, it also goes with main
+            SyncLegacyGifPause();              // detached keeps animating when parent minimizes (#744)
             RequestInputShape();
             Log.Information("Avatar tube {Mode}", attached ? "attached" : "detached");
             if (_restoringPlacement) return;
