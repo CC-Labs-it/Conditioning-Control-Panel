@@ -203,4 +203,23 @@ public sealed class DeeperEditorForceCloseTests
             s.LockdownDisablePanicKey = disablePanic;
         }
     });
+
+    [Theory]
+    [InlineData(WindowCloseReason.ApplicationShutdown)]
+    [InlineData(WindowCloseReason.OSShutdown)]
+    public Task AppShutdownClosesUnownedDirtyEditorWithoutPrompting(WindowCloseReason reason) => WithShell(withTray: false, (_, editors) =>
+    {
+        var editor = OpenDirty(); editors.Add(editor);
+        var closed = false;
+        editor.Closed += (_, _) => closed = true;
+
+        // The lifetime's shutdown path: Avalonia closes each window with this reason, no ForceClose.
+        typeof(Window).GetMethod("CloseCore", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(editor, new object[] { reason, true });
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(closed);
+        Assert.Empty(editor.OwnedWindows);
+        Assert.True(PlaybackDisposed(editor));
+    });
 }
