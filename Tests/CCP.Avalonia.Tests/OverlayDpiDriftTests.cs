@@ -52,6 +52,25 @@ public sealed class OverlayDpiDriftTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task Scaling_change_restores_the_physical_monitor_bounds() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current == null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var w = new TintOverlayWindow();
+        try
+        {
+            w.PlaceOn(Screen(800, 1, false));
+            w.Width = 37; w.Height = 21; w.Position = new PixelPoint(5, 5);
+            TintOverlayWindow.RestoreBoundsAfterScaling(w, new PixelRect(800, 0, 800, 600));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal((800d, 600d, new PixelPoint(800, 0)), (w.Width, w.Height, w.Position));
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    });
+
     private static global::Avalonia.Platform.Screen Screen(int x, double scale, bool primary)
     {
         var s = (global::Avalonia.Platform.Screen)Activator.CreateInstance(typeof(global::Avalonia.Platform.PlatformScreen),
