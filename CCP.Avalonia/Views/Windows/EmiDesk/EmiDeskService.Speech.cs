@@ -4,11 +4,33 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Localization;
 using Serilog;
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 internal sealed partial class EmiDeskService
 {
     private DispatcherTimer? _greetingTimer;
+    private DispatcherTimer? _farewellTimer;
+    private DateTime _farewellUntilUtc = DateTime.MinValue;
+    private const string ArcademyByeMoment = "arcademyBye";
+
+    internal void FarewellForArcademy()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(FarewellForArcademy); return; }
+        if (!IsOut || UtcNow() < _farewellUntilUtc || _window is not { IsVisible: true, PresentationActive: false } win) return;
+        _farewellUntilUtc = UtcNow().AddMilliseconds(3210);
+        LineDraw? line = null;
+        try { line = LineEngine.Draw(ArcademyByeMoment); }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] arcademy farewell draw failed"); }
+        if (line == null || line.Hold || string.IsNullOrWhiteSpace(line.Text))
+            line = new LineDraw("arcademyBye.fallback", ArcademyByeMoment, Loc.Get("emi_arcademy_bye_fallback"), "^_~", null, 3, false, 0);
+        win.SpeakLine(line, LineEngine);
+        _farewellTimer?.Stop();
+        _farewellTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2960) };
+        _farewellTimer.Tick += (_, _) => { _farewellTimer?.Stop(); _farewellTimer = null; Dismiss(); };
+        _farewellTimer.Start();
+    }
+
     internal Action<string, object?>? SummonMoment;
     private void FireSummonMoment(string id, object? context = null)
     {
@@ -52,6 +74,7 @@ internal sealed partial class EmiDeskService
                 if (engine.IsHoldMoment(moment)) engine.Draw(moment, EmiLineEngine.ToCtx(context));
                 return;
             }
+            if (UtcNow() < _farewellUntilUtc && moment is not ("dismissed" or "appClosing")) return;
             // WPF :677-689: safety holds arm even while the widget is away.
             if (_window?.PresentationActive == true && !engine.IsHoldMoment(moment)) return;
             if (_window?.AskLive == true)
