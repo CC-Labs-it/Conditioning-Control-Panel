@@ -45,4 +45,21 @@ public sealed class SharedOverlayHostTests
             SharedOverlayHost.Raise = raise;
         }
     });
+
+    [Fact]
+    public void FreeDesktopStagePlacesWithoutOverrideRedirect() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (OperatingSystem.IsWindows()) return; // X11 path only; Windows demotes via SetOverrideRedirect
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var w = new Window { Topmost = false };
+        try
+        {
+            // Headless has no XID, so an override-redirect request would fail: true proves it was skipped.
+            Assert.True(SharedOverlayHost.Place(w, new PixelRect(40, 30, 300, 200)));
+            Assert.Equal(new PixelPoint(40, 30), w.Position);
+            w.Topmost = true;
+            Assert.False(SharedOverlayHost.Place(w, new PixelRect(40, 30, 300, 200)));
+        }
+        finally { w.Close(); }
+    });
 }
