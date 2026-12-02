@@ -33,4 +33,13 @@ public sealed class FontLettersTests
     [InlineData("Fredoka (bundled)")]
     [InlineData("No Such Family 09198da63a")]
     public void UnknownOrBundledNamesKeepTheirFace(string? name) => Assert.True(FontLetters.HasLetters(name));
+
+    [Fact]
+    public void ProbingAFamilyLeavesItsSharedFaceAlive()
+    {
+        var held = SKTypeface.FromFamilyName(SKTypeface.Default.FamilyName);
+        FontLetters.HasLetters(held.FamilyName);
+        Assert.NotEqual(IntPtr.Zero, held.Handle);
+        Assert.True(held.ContainsGlyph('A'));
+    }
 }

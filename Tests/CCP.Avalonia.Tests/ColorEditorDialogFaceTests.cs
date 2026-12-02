@@ -20,4 +20,15 @@ public class ColorEditorDialogFaceTests
         var dialog = new ColorEditorDialog();
         Assert.Equal(new FontFamily(expected), dialog.FindControl<TextBlock>("PreviewText")!.FontFamily);
     });
+
+    [Fact]
+    public void LetterlessFacePreviewsInArial() => AvaloniaTestDispatcher.Run(() =>
+    {
+        // Needs an installed letterless family (Noto Color Emoji on the Linux runners); none = nothing to prove.
+        var letterless = System.Linq.Enumerable.FirstOrDefault(SkiaSharp.SKFontManager.Default.FontFamilies, f => !FontLetters.HasLetters(f));
+        if (letterless == null) return;
+        CoreSettings.Current.SubliminalFont = letterless;
+        var dialog = new ColorEditorDialog();
+        Assert.Equal(new FontFamily("Arial"), dialog.FindControl<TextBlock>("PreviewText")!.FontFamily);
+    });
 }

@@ -20,7 +20,7 @@ internal static class FontLetters
             bool ok;
             try
             {
-                using var face = SKTypeface.FromFamilyName(name);
+                var face = SKTypeface.FromFamilyName(name); // shared wrapper: never dispose (GlyphFallback.cs:48)
                 // A missing family comes back as the default face: judge only the real one, as WPF does.
                 ok = face == null || !string.Equals(face.FamilyName, name, StringComparison.OrdinalIgnoreCase) || HasLetters(face);
             }
