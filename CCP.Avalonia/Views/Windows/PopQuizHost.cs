@@ -32,6 +32,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         public void Open(bool isTest) => Dispatcher.UIThread.Invoke(() =>
         {
+            // Another request may have opened a quiz since the scheduler checked.
+            if (PopQuizWindow.IsAnyOpen()) return;
+
             try
             {
                 var mods = App.Mods;
