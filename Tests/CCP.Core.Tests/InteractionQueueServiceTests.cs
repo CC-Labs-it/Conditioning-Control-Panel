@@ -70,4 +70,31 @@ public class InteractionQueueServiceTests
         Assert.True(q.CanStart);
         Assert.Equal(0, q.QueuedCount);
     }
+    [Fact]
+    public void PanicDuringRecoveryDropsQueuedInteraction()
+    {
+        var q = New();
+        q.TryStart(T.Video, () => { });
+        q.TryStart(T.LockCard, () => _ran.Add("card"));
+        q.RecoverStuck(_ => { q.ForceReset(); q.TryStart(T.Video, () => _ran.Add("new")); }, _ => false);
+        RunPosted();
+        Assert.Equal(new[] { "new" }, _ran);
+        Assert.Equal(T.Video, q.CurrentInteraction);
+        Assert.Equal(0, q.QueuedCount);
+    }
+
+    [Fact]
+    public void RecoveryWaitsForCleanupAndRetainsVisibleSlot()
+    {
+        var q = New();
+        q.TryStart(T.Video, () => { });
+        q.TryStart(T.LockCard, () => _ran.Add("card"));
+        q.RecoverStuck(_ => { q.Complete(T.Video); Assert.Empty(_posted); }, _ => true);
+        Assert.Equal(T.Video, q.CurrentInteraction);
+        Assert.Empty(_posted);
+        q.RecoverStuck(_ => Assert.Empty(_posted), _ => false);
+        RunPosted();
+        Assert.Equal(new[] { "card" }, _ran);
+    }
+
 }

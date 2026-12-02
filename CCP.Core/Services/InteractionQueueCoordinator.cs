@@ -18,6 +18,7 @@ namespace ConditioningControlPanel.Services
         private readonly Action<Action> _schedule;
         // Bumped on every claim and on ForceReset, so a dequeued trigger scheduled before a panic can tell it is stale.
         private long _claimId;
+        private long? _recoveringClaim;
 
         /// <param name="schedule">How a dequeued trigger runs; defaults to a post to the head's UI thread.</param>
         public InteractionQueueCoordinator(Action<Action>? schedule = null) => _schedule = schedule ?? CoreDispatch.Post;
@@ -59,11 +60,13 @@ namespace ConditioningControlPanel.Services
         /// <summary>Releases only when <paramref name="type"/> holds the slot; safe from teardown paths.</summary>
         public bool CompleteIfCurrent(InteractionType type) => Release(type, onlyIfCurrent: true);
 
-        private bool Release(InteractionType type, bool onlyIfCurrent)
+        private bool Release(InteractionType type, bool onlyIfCurrent, long? expectedClaim = null)
         {
             Action? run;
             lock (_lock)
             {
+                if (expectedClaim.HasValue && _claimId != expectedClaim.Value) return false;
+                if (_recoveringClaim == _claimId) return false;
                 if (CurrentInteraction != type && (onlyIfCurrent || !CurrentInteraction.HasValue)) return false;
                 Log.Information("InteractionQueue: Completed {Type}", type);
                 CurrentInteraction = null;
@@ -89,8 +92,36 @@ namespace ConditioningControlPanel.Services
             lock (_lock)
             {
                 CurrentInteraction = null;
+                _recoveringClaim = null;
                 _queue.Clear();
                 _claimId++;
+            }
+        }
+
+        /// <summary>Runs a stuck claim's cleanup before releasing it. A visible UI retains its slot.</summary>
+        public void RecoverStuck(Action<InteractionType> cleanup, Func<InteractionType, bool> uiStillVisible)
+        {
+            InteractionType type;
+            long claim;
+            lock (_lock)
+            {
+                if (!CurrentInteraction.HasValue || _recoveringClaim.HasValue) return;
+                type = CurrentInteraction.Value;
+                claim = _claimId;
+                _recoveringClaim = claim;
+            }
+            var visible = true;
+            try { cleanup(type); }
+            catch (Exception ex) { Log.Debug("InteractionQueue: cleanup failed: {Error}", ex.Message); }
+            finally
+            {
+                try { visible = uiStillVisible(type); }
+                catch (Exception ex) { Log.Debug("InteractionQueue: visibility probe failed: {Error}", ex.Message); }
+                lock (_lock)
+                {
+                    if (_recoveringClaim == claim) _recoveringClaim = null;
+                }
+                if (!visible) Release(type, onlyIfCurrent: true, expectedClaim: claim);
             }
         }
 
