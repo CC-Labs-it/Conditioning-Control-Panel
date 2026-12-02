@@ -156,6 +156,7 @@ internal static class BarkHead
     /// <summary>Drops the engine and detaches sources (tests; the seams are the caller's to restore).</summary>
     internal static void Stop()
     {
+        AvatarAwarenessSpeaker.ForegroundTitle = null;
         EmiBarkBridge.DeskFire = null;
         EmiBarkBridge.VideoTitleProbe = null;
         WindowAwarenessService.V2OwnsReactionsProvider = null;
@@ -225,10 +226,11 @@ internal static class BarkHead
     }
 
     /// <summary>WPF App.xaml.cs:3086 and the App.* reads of the moved AwarenessRouting.cs. The observer lane
-    /// attaches the arbiter; until then IsActive is false and nothing here speaks. The speaker's foreground
-    /// title stays unseeded: the observer hands it currentAppId, as WPF App.xaml.cs:3124.</summary>
+    /// attaches the arbiter; until then IsActive is false and nothing here speaks.</summary>
     internal static void SeedAwarenessMouth(BarkEngine e)
     {
+        AvatarAwarenessSpeaker.ForegroundTitle = () => OperatingSystem.IsWindows()
+            ? Win32Windows.ReadAwarenessForeground().Title : X11ActiveWindow.ReadForeground().Title;
         WindowAwarenessService.V2OwnsReactionsProvider = () => AwarenessV2Routing.IsActive;
         AvatarAwarenessSpeaker.RaiseBark = e.RaiseAwarenessBark;
         AvatarAwarenessSpeaker.DeliverLine = (line, doubleBounce) =>
