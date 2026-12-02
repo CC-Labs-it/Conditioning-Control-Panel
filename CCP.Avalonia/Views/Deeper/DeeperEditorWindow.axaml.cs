@@ -3458,6 +3458,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// first so BrowserPreview is back in PreviewHost (WPF DeeperEditorWindow.xaml.cs:5194).</summary>
         private void TeardownPreview()
         {
+            // Local media first: a throw later in this block must not leave it playing.
+            DisposeLocalAudio();
             try
             {
                 if (_isPreviewFullscreen || _previewFullscreenWindow != null) ExitPreviewFullscreen();
@@ -3465,7 +3467,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _panicStoppedVideoTime = 0;
                 ++_previewGeneration;
                 StopBrowserPreview();
-                DisposeLocalAudio();
                 _isPlaying = false;
                 PlayPauseGlyph.Kind = IconKind.Play;
                 _waveformPeaks = null;
