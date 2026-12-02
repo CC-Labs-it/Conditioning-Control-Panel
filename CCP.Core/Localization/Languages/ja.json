@@ -398,6 +398,7 @@
   "friends_trail_tip_invite": "送信、到着、既読、返事。招待は5分で期限切れになります。",
   "race_access_locked": "Back RoomのデモまたはレーシングパックでRacing Thoughtsをアンロックできます。",
   "race_access_ready": "購入したRacing Thoughtsをプレイできます。",
+  "race_cloud_down": "BambiCloudが応答しません。代わりにファイルを読み込んでください。",
   "race_track_locked": "このトラックには対応するRacing Thoughtsパックが必要です。",
   "app_title": "コンディショニングコントロールパネル",
   "awareness_consent_accept": "目を開けさせる",
