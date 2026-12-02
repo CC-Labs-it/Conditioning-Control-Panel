@@ -35,6 +35,7 @@ NEW IN 7.4.4
 - the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine.
 - a freeze in the app no longer holds up your mouse everywhere else.
 - the Graded Intake no longer says the mic is busy when the wake word was just letting go of it.
+- everything that listens to your voice works straight after install: the speech model comes with the installer now, so there is nothing to download and unpack by hand.
 - floating videos cost less while they move.
 - a running Lockdown now shows how to leave it, and the Dares cards stop saying the panic key ends one early.
 - Terms & Conditioning 1.0.1: the map stopped pointing somewhere you can no longer go.
