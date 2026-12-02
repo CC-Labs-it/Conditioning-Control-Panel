@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Avalonia;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.BackRoom;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -26,7 +28,12 @@ internal sealed class BackRoomFlashBridge
         : this((ms, alpha) => ChaosFlashOverlay.Show(host, ms, alpha),
             (path, ms, alpha, still, shown) => ChaosFlashOverlay.ShowHero(host, path, ms, alpha, still, shown),
             ChaosFlashOverlay.StopHero, ChaosFlashOverlay.CloseActive, chaosRunning,
-            () => Environment.TickCount64, assetsRoot, webRoot, ChaosImagePool.GetFiles) { }
+            () => Environment.TickCount64, assetsRoot, webRoot,
+            () => OwnImages(ChaosImagePool.GetFiles(), CorePaths.EffectiveAssets, CoreSettings.Current)) { }
+
+    // WPF SnapshotLocalImagePaths is pruned by PruneDeselectedFromPools (FlashService.cs:4385): unticked files never stand in.
+    internal static IReadOnlyList<string> OwnImages(List<string> files, string assetsRoot, AppSettings? settings) =>
+        AssetFolderExclusion.Enabled(files, assetsRoot, settings);
 
     internal BackRoomFlashBridge(Action<int, double> wash, Action<string, int, double, bool, Action> hero,
         Action stopHero, Action close, Func<bool> chaosRunning, Func<long> now, string assetsRoot, string webRoot,
