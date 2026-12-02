@@ -101,6 +101,8 @@ internal static class SharedOverlayHost
         {
             if (_stage == null) return;
             if (!Pinned) { _stage.Window.Topmost = false; Demote(_stage.Window); return; }
+            // A stage born in Free Desktop is WM-managed: re-pin it (WPF ChaosWindowZ.RaiseTopmost HWND_TOPMOST).
+            _stage.Window.Topmost = true;
             Seat(_stage.Window, raise: true);
         }
         public void Dispose()

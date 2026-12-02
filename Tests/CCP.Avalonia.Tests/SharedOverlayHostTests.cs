@@ -36,6 +36,10 @@ public sealed class SharedOverlayHostTests
             lease.Raise();
             Assert.Equal(2, demotions);
             Assert.Equal(0, raises);
+            active.SetValue(null, false);   // run over: the next raise must put the stage back on top
+            lease.Raise();
+            Assert.True(stage!.Topmost);
+            Assert.Equal(1, raises);
         }
         finally
         {
