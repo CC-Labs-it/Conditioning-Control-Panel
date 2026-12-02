@@ -122,11 +122,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void StartReconciler(Visual host)
         {
             if (_reconcileTimer != null) return;
-            if (!ReferenceEquals(_owner, host))
+            // WPF disposes overlays only when the main window exits, so a secondary host never owns them.
+            var owner = (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow
+                        ?? host as Window;
+            if (!ReferenceEquals(_owner, owner))
             {
-                while (Fading.Count > 0) Fading[0]();
                 UnbindOwner();
-                _owner = host as Window;
+                _owner = owner;
                 if (_owner != null) _owner.Closed += OwnerClosed;
             }
             _reconcileTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
