@@ -3,9 +3,14 @@ namespace ConditioningControlPanel.Services.Browser
     // WPF Services/Browser/BrowserService.cs:765-1033. The host supplies the message carrier.
     public static class BrowserAudioSyncScript
     {
+        // The host replaces this with a per-navigation key and accepts only messages carrying it;
+        // the key stays in this closure, so a cross-origin iframe sharing the carrier cannot send.
+        public const string KeyPlaceholder = "__CCP_AS_KEY__";
+
         public const string Source = """
 (function() {
     if (window.__hapticSyncInjected) return;
+    const send = m => window.invokeCSharpAction(JSON.stringify(Object.assign({ k: '__CCP_AS_KEY__' }, m)));
     window.__hapticSyncInjected = true;
     window.__hapticReady = false;
     window.__hapticCancelled = false;
@@ -113,12 +118,12 @@ namespace ConditioningControlPanel.Services.Browser
             lastSyncTime = timestamp;
             const video = findVideo();
             if (video && window.__hapticReady && !video.paused) {
-                window.invokeCSharpAction(JSON.stringify({
+                send({
                     type: 'audioSyncState',
                     currentTime: video.currentTime,
                     paused: video.paused,
                     duration: video.duration || 0
-                }));
+                });
             }
         }
 
@@ -170,11 +175,11 @@ namespace ConditioningControlPanel.Services.Browser
                     showOverlay();
 
                     // Report video URL to C#
-                    window.invokeCSharpAction(JSON.stringify({
+                    send({
                         type: 'audioSyncVideoDetected',
                         url: url,
                         duration: video.duration || 0
-                    }));
+                    });
                 } else {
                     window.__hapticProcessing = false;
                     window.__hapticVideoReported = false;
@@ -190,30 +195,30 @@ namespace ConditioningControlPanel.Services.Browser
         video.addEventListener('pause', () => {
             console.log('[HapticSync] Video pause event');
             if (window.__hapticReady && !window.__hapticCancelled) {
-                window.invokeCSharpAction(JSON.stringify({
+                send({
                     type: 'audioSyncState',
                     currentTime: video.currentTime,
                     paused: true
-                }));
+                });
             }
         });
 
         video.addEventListener('seeked', () => {
             console.log('[HapticSync] Video seeked to ' + video.currentTime);
             if (window.__hapticReady && !window.__hapticCancelled) {
-                window.invokeCSharpAction(JSON.stringify({
+                send({
                     type: 'audioSyncSeek',
                     currentTime: video.currentTime
-                }));
+                });
             }
         });
 
         video.addEventListener('ended', () => {
             console.log('[HapticSync] Video ended');
             stopSync();
-            if (!window.__hapticCancelled) window.invokeCSharpAction(JSON.stringify({
+            if (!window.__hapticCancelled) send({
                 type: 'audioSyncEnded'
-            }));
+            });
         });
     };
 
@@ -259,11 +264,11 @@ namespace ConditioningControlPanel.Services.Browser
         if (url) {
             console.log('[HapticSync] Re-arm: reporting current video ' + url);
             showOverlay();
-            window.invokeCSharpAction(JSON.stringify({
+            send({
                 type: 'audioSyncVideoDetected',
                 url: url,
                 duration: v.duration || 0
-            }));
+            });
         } else {
             window.__hapticProcessing = false;
             window.__hapticVideoReported = false;

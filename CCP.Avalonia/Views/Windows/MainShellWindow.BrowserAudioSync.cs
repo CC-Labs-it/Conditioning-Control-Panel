@@ -24,6 +24,9 @@ public partial class MainShellWindow
     private readonly object _audioSyncGate = new();
     private int _audioSyncGeneration;
     private bool _audioSyncArmed;
+    // Per-navigation secret the injected script attaches to every message (see BrowserAudioSyncScript.KeyPlaceholder).
+    internal string AudioSyncKey { get; private set; } = NewAudioSyncKey();
+    private static string NewAudioSyncKey() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
 
     // The tests drive the same transport without a physical device or decoder.
     internal Func<bool>? AudioSyncConnectedOverride;
@@ -65,6 +68,7 @@ public partial class MainShellWindow
     private void AudioSyncNavigationBeginning() => StopBrowserAudioSync();
     private void AudioSyncNavigationFinished(Uri url, bool success)
     {
+        AudioSyncKey = NewAudioSyncKey();
         if (success && IsAudioSyncPage(url) && AudioSyncEligible) _ = ArmBrowserAudioSyncAsync(false);
     }
     internal void AudioSyncConnectionChanged(object? sender, bool connected) => Dispatcher.UIThread.Post(() =>
@@ -102,7 +106,7 @@ public partial class MainShellWindow
         lock (_audioSyncGate) { generation = ++_audioSyncGeneration; _audioSyncArmed = true; }
         // Avalonia's native adapter supplies invokeCSharpAction, which Core's script uses.
         // Guard at execution time as a navigation may have overtaken this call.
-        await host.InvokeScriptAsync("if (location.hostname === 'hypnotube.com' || location.hostname.endsWith('.hypnotube.com')) {" + BrowserAudioSyncScript.Source + "}");
+        await host.InvokeScriptAsync("if (location.hostname === 'hypnotube.com' || location.hostname.endsWith('.hypnotube.com')) {" + BrowserAudioSyncScript.Source.Replace(BrowserAudioSyncScript.KeyPlaceholder, AudioSyncKey) + "}");
         if (generation != _audioSyncGeneration || !_audioSyncArmed)
         {
             if (!_audioSyncArmed) await host.InvokeScriptAsync("window.__hapticCancel?.();");
@@ -127,21 +131,25 @@ public partial class MainShellWindow
     {
         var host = _audioSyncHost;
         if (!_audioSyncArmed || host == null || host.ActiveNavigation != null || !IsAudioSyncPage(host.CurrentUrl)) return;
-        // WPF MainWindow.Browser.cs:1202-1211 (43285ea8ff): only https pages of the sync sites may send.
-        // shortcut: the WebView carrier gives no frame identity, so the top page stands in for WPF's e.Source.
-        if (body.Contains("\"type\":\"audioSync") && !AudioSyncUrlRules.IsAllowedSender(host.CurrentUrl?.AbsoluteUri))
-        {
-            Serilog.Log.Warning("AudioSync: Ignored message from {Host}", UrlLog.Host(host.CurrentUrl?.AbsoluteUri));
-            if (body.Contains("\"type\":\"audioSyncVideoDetected\""))
-                _ = host.InvokeScriptAsync("if (!window.__hapticCancelled) window.__hapticSignalReady?.();");
-            return;
-        }
         try
         {
             using var json = JsonDocument.Parse(body);
             var root = json.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return;
-            switch (type.GetString())
+            var kind = type.GetString()!;
+            if (!kind.StartsWith("audioSync", StringComparison.Ordinal)) return;
+            // WebKit gives every frame the carrier; only the script we injected into the main frame holds the key.
+            if (!root.TryGetProperty("k", out var key) || key.ValueKind != JsonValueKind.String || key.GetString() != AudioSyncKey) return;
+            // WPF MainWindow.Browser.cs:1202-1211 (43285ea8ff): only https pages of the sync sites may send.
+            // shortcut: the WebView carrier gives no frame identity, so the top page stands in for WPF's e.Source.
+            if (!AudioSyncUrlRules.IsAllowedSender(host.CurrentUrl?.AbsoluteUri))
+            {
+                Serilog.Log.Warning("AudioSync: Ignored message from {Host}", UrlLog.Host(host.CurrentUrl?.AbsoluteUri));
+                if (kind == "audioSyncVideoDetected")
+                    _ = host.InvokeScriptAsync("if (!window.__hapticCancelled) window.__hapticSignalReady?.();");
+                return;
+            }
+            switch (kind)
             {
                 case "audioSyncVideoDetected":
                     if (!AudioSyncEligible) { StopBrowserAudioSync(); return; }
