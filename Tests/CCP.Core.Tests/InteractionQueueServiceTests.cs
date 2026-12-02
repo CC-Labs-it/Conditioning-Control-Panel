@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ConditioningControlPanel.Services;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 using T = ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType;
 
@@ -71,12 +72,60 @@ public class InteractionQueueServiceTests
         Assert.Equal(0, q.QueuedCount);
     }
     [Fact]
-    public void PanicDuringRecoveryDropsQueuedInteraction()
+    public void StuckVideoIsCleanedUpBeforeTheNextQueuedItemStarts()
     {
-        var q = New();
+        var clock = new FakeTimeProvider();
+        var q = new InteractionQueueCoordinator(_posted.Add, clock);
+        q.ForceCleanup = t => { _ran.Add("cleanup " + t); Assert.Empty(_posted); };
         q.TryStart(T.Video, () => { });
         q.TryStart(T.LockCard, () => _ran.Add("card"));
-        q.RecoverStuck(_ => { q.ForceReset(); q.TryStart(T.Video, () => _ran.Add("new")); }, _ => false);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        RunPosted();   // stuck tick
+        Assert.Equal(T.LockCard, q.CurrentInteraction);
+        RunPosted();   // queued trigger
+        Assert.Equal(new[] { "cleanup Video", "card" }, _ran);
+    }
+
+    [Fact]
+    public void ExtendTimeoutForAnotherTypeIsIgnored_AndOwnTypeDelaysRecovery()
+    {
+        var clock = new FakeTimeProvider();
+        var q = new InteractionQueueCoordinator(_posted.Add, clock);
+        q.ForceCleanup = t => _ran.Add("cleanup");
+        q.TryStart(T.Video, () => { });
+        q.ExtendTimeout(3600, T.BubbleCount);
+        q.ExtendTimeout(600, T.Video);   // 630 s
+        clock.Advance(TimeSpan.FromMinutes(10)); RunPosted();
+        Assert.Empty(_ran);
+        clock.Advance(TimeSpan.FromSeconds(30)); RunPosted();
+        Assert.Equal(new[] { "cleanup" }, _ran);
+        Assert.True(q.CanStart);
+    }
+
+    [Fact]
+    public void LockCardOnScreenRenewsUntil30Minutes_ThenHoldsSlotWhileUiStaysUp()
+    {
+        var clock = new FakeTimeProvider();
+        var q = new InteractionQueueCoordinator(_posted.Add, clock);
+        q.UiStillOnScreen = _ => true;
+        q.ForceCleanup = _ => _ran.Add("cleanup");
+        q.TryStart(T.LockCard, () => { });
+        for (var i = 0; i < 5; i++) { clock.Advance(TimeSpan.FromMinutes(5)); RunPosted(); }
+        Assert.Empty(_ran);
+        clock.Advance(TimeSpan.FromMinutes(5)); RunPosted();   // 30 min ceiling
+        Assert.Equal(new[] { "cleanup" }, _ran);
+        Assert.Equal(T.LockCard, q.CurrentInteraction);   // card refused to close: slot held
+    }
+
+    [Fact]
+    public void PanicDuringStuckCleanup_BackstopNeverReleasesTheNewClaim()
+    {
+        var clock = new FakeTimeProvider();
+        var q = new InteractionQueueCoordinator(_posted.Add, clock);
+        q.ForceCleanup = _ => { q.ForceReset(); q.TryStart(T.Video, () => _ran.Add("new")); };
+        q.TryStart(T.Video, () => { });
+        q.TryStart(T.LockCard, () => _ran.Add("card"));
+        clock.Advance(TimeSpan.FromMinutes(5)); RunPosted();
         RunPosted();
         Assert.Equal(new[] { "new" }, _ran);
         Assert.Equal(T.Video, q.CurrentInteraction);
@@ -84,17 +133,16 @@ public class InteractionQueueServiceTests
     }
 
     [Fact]
-    public void RecoveryWaitsForCleanupAndRetainsVisibleSlot()
+    public void PanicDisarmsTheStuckTimer()
     {
-        var q = New();
+        var clock = new FakeTimeProvider();
+        var q = new InteractionQueueCoordinator(_posted.Add, clock);
+        q.ForceCleanup = _ => _ran.Add("cleanup");
         q.TryStart(T.Video, () => { });
-        q.TryStart(T.LockCard, () => _ran.Add("card"));
-        q.RecoverStuck(_ => { q.Complete(T.Video); Assert.Empty(_posted); }, _ => true);
-        Assert.Equal(T.Video, q.CurrentInteraction);
-        Assert.Empty(_posted);
-        q.RecoverStuck(_ => Assert.Empty(_posted), _ => false);
-        RunPosted();
-        Assert.Equal(new[] { "card" }, _ran);
+        clock.Advance(TimeSpan.FromMinutes(4));
+        q.ForceReset();
+        q.TryStart(T.Video, () => { });
+        clock.Advance(TimeSpan.FromMinutes(1)); RunPosted();
+        Assert.Empty(_ran);   // the pre-panic timer must not recover the fresh claim
     }
-
 }
