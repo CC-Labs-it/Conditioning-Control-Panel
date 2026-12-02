@@ -95,7 +95,36 @@ public sealed partial class FriendsDrawer
 
     private bool IsNew(FeedEntry l) => !l.Read || _feedFresh.Contains(l.Key);
 
-    /// <summary>Draws the section from the feed as it is now, and reads what it shows (WPF FillFeed).</summary>
+    /// <summary>"What happened" folded or open (WPF FeedOpen). Internal for the suite.</summary>
+    internal bool FeedOpen => FriendsFold.State.FeedOpen;
+
+    /// <summary>Opens or folds the section (the header, and "N more" under a folded preview).</summary>
+    internal void ToggleFeed()
+    {
+        FriendsFold.Update(s => s.FeedOpen = !s.FeedOpen);
+        _feedExtra = 0;
+        SafeFillFeed();
+    }
+
+    /// <summary>The header's x: the preview empties now (the open list still has every line).</summary>
+    internal void ClearFeedPreview()
+    {
+        var lines = CurrentFeed()?.Lines ?? Array.Empty<FeedEntry>();
+        if (lines.Count == 0) return;
+        var newest = lines.Max(l => l.Event.AtUtc);
+        FadeAway(FeedRows(), () =>
+        {
+            FriendsFold.Update(s => s.FeedClearedUtc = newest);
+            SafeFillFeed();
+        });
+    }
+
+    private List<Control> FeedRows() => _feedBox.Children.OfType<Control>()
+        .Where(c => c.Tag is string t && t.StartsWith("friends-feed-line:", StringComparison.Ordinal)).ToList();
+
+    /// <summary>Draws the section from the feed as it is now (WPF FillFeed). Folded: a header and at most
+    /// <see cref="FriendsFold.FeedPreview"/> recent lines; open: every line, newest first, in pages.
+    /// An open drawer reads every line at once, and the new ones keep their dot until the drawer folds.</summary>
     private void FillFeed()
     {
         _feedBox.Children.Clear();
@@ -105,38 +134,51 @@ public sealed partial class FriendsDrawer
         _feedBox.IsVisible = lines.Count > 0;
         if (lines.Count == 0) return;
 
-        var fresh = lines.Count(IsNew);
-        var show = Math.Min(lines.Count, FriendsFeedRules.FoldCount(lines.Count, fresh) + _feedExtra);
-        _feedBox.Children.Add(FeedHead(fresh));
-
+        var fold = FriendsFold.State;
+        bool open = fold.FeedOpen;
         var now = DateTime.UtcNow;
-        var friends = _svc?.Snapshot?.Friends ?? (IReadOnlyList<Friend>)Array.Empty<Friend>();
-        var shownUnread = new List<string>();
-        for (var i = 0; i < show; i++)
+        var fresh = lines.Count(IsNew);
+        IReadOnlyList<FeedEntry> shown = open
+            ? lines.Take(Math.Min(lines.Count, FriendsFeedRules.MoreStep + _feedExtra)).ToList()
+            : FriendsFold.FeedPreviewLines(lines, IsNew, now, fold.FeedClearedUtc);
+
+        Button? clear = null;
+        if (!open && shown.Count > 0)
         {
-            var l = lines[i];
+            clear = XButton("friends-feed-clear", Loc.Get("friends_feed_clear"));
+            clear.Click += (_, _) => { Platform.FriendsSfx.Click(); ClearFeedPreview(); };
+        }
+        var count = fresh > 0
+            ? Tagged(Label(Loc.GetF("friends_feed_new", fresh), 10, Pink, Mono), "friends-feed-count")
+            : Tagged(Label(lines.Count.ToString(), 10, Dim, Mono), "friends-feed-total");
+        _feedBox.Children.Add(FoldHead("feed", Loc.Get("friends_feed_title"), "friends-feed-title", open, ToggleFeed, count, clear));
+
+        var friends = _svc?.Snapshot?.Friends ?? (IReadOnlyList<Friend>)Array.Empty<Friend>();
+        for (var i = 0; i < shown.Count; i++)
+        {
+            var l = shown[i];
             var row = FeedRow(l.Event, IsNew(l), friends, now);
             if (friends.Any(f => f.Id == l.Event.FriendId)) MakeOpener(row, l.Event.FriendId);
             _feedBox.Children.Add(row);
-            if (!l.Read) shownUnread.Add(l.Key);
             // WPF FriendsDrawer.Feed.cs:164: only a changed top while open lands.
-            if (i == 0 && _isOpen && _feedTop != null && _feedTop != l.Key) LandLine(row);
+            if (i == 0 && l.Key == lines[0].Key && _isOpen && _feedTop != null && _feedTop != l.Key) LandLine(row);
         }
-
         _feedTop = lines[0].Key;
 
-        var hidden = lines.Count - show;
-        if (hidden > 0 || _feedExtra > 0)
+        var rest = lines.Count - shown.Count;
+        if (rest > 0 || (open && _feedExtra > 0))
         {
             var foot = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 0, 8, 2) };
-            if (hidden > 0)
+            if (rest > 0)
             {
-                var hiddenNew = lines.Skip(show).Count(IsNew);
-                var more = FeedLink(hiddenNew > 0 ? Loc.GetF("friends_feed_more_new", hidden, hiddenNew) : Loc.GetF("friends_feed_more", hidden), "friends-feed-more");
-                more.Click += (_, _) => { Platform.FriendsSfx.Click(); ShowMoreFeed(); };   // WPF FriendsDrawer.Feed.cs:178
+                var shownKeys = new HashSet<string>(shown.Select(l => l.Key), StringComparer.Ordinal);
+                var restNew = lines.Count(l => !shownKeys.Contains(l.Key) && IsNew(l));
+                var more = FeedLink(restNew > 0 ? Loc.GetF("friends_feed_more_new", rest, restNew) : Loc.GetF("friends_feed_more", rest), "friends-feed-more");
+                // Folded, "more" opens the whole list; open, it pages further down it (WPF FriendsDrawer.Feed.cs:178).
+                more.Click += (_, _) => { Platform.FriendsSfx.Click(); if (open) ShowMoreFeed(); else ToggleFeed(); };
                 foot.Children.Add(more);
             }
-            if (_feedExtra > 0)
+            if (open && _feedExtra > 0)
             {
                 var less = FeedLink(Loc.Get("friends_feed_less"), "friends-feed-less");
                 less.Click += (_, _) => { Platform.FriendsSfx.Click(); ShowLessFeed(); };   // WPF FriendsDrawer.Feed.cs:184
@@ -145,27 +187,15 @@ public sealed partial class FriendsDrawer
             _feedBox.Children.Add(foot);
         }
 
-        // Shown in an open drawer = read. A drawer built but never opened reads nothing.
-        if (_isOpen && feed != null && shownUnread.Count > 0)
+        // An open drawer = read, shown or not. A drawer built but never opened reads nothing.
+        var unread = lines.Where(l => !l.Read).Select(l => l.Key).ToList();
+        if (_isOpen && feed != null && unread.Count > 0)
         {
-            foreach (var k in shownUnread) _feedFresh.Add(k);
+            foreach (var k in unread) _feedFresh.Add(k);
             _feedMarking = true;
-            try { feed.MarkRead(shownUnread); }
+            try { feed.MarkRead(unread); }
             finally { _feedMarking = false; }
         }
-    }
-
-    private static Control FeedHead(int fresh)
-    {
-        var g = new Grid { Margin = new Thickness(8, 10, 8, 4), Tag = "friends-feed-head" };
-        g.Children.Add(Tagged(Label(Loc.Get("friends_feed_title"), 10, Dim, Mono), "friends-feed-title"));
-        if (fresh > 0)
-        {
-            var n = Tagged(Label(Loc.GetF("friends_feed_new", fresh), 10, Pink, Mono), "friends-feed-count");
-            n.HorizontalAlignment = HorizontalAlignment.Right;
-            g.Children.Add(n);
-        }
-        return g;
     }
 
     private static Border FeedRow(FriendEvent e, bool isNew, IReadOnlyList<Friend> friends, DateTime nowUtc)
@@ -295,9 +325,7 @@ public sealed partial class FriendsDrawer
         var b = Pill(text, Brushes.Transparent, Lilac, tag);
         b.Padding = new Thickness(6, 2, 6, 2);
         if (b.Content is TextBlock t) t.FontSize = 11.5;
-        // WPF FeedLink hover: FriendsLook.HoverBrush, ink unchanged (Fluent reads these per button on :pointerover / :pressed).
-        foreach (var state in new[] { "PointerOver", "Pressed" })
-            (b.Resources["ButtonBackground" + state], b.Resources["ButtonForeground" + state], b.Resources["ButtonBorderBrush" + state]) = (Hover, Lilac, Brushes.Transparent);
+        HoverInk(b, Lilac);   // WPF FeedLink hover
         return b;
     }
 
