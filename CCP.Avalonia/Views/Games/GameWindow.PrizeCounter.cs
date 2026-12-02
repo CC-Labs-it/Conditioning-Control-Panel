@@ -180,8 +180,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                             }
                             if (Windows.MainShellWindow.Current is { } panel)
                             {
-                                if (!panel.IsVisible && Windows.LauncherWindow.Instance is { } launcher) launcher.OpenPanel(Open);
-                                else { if (!panel.IsVisible) panel.ShowFromTray(); Open(panel); }
+                                // WPF PrizeCounterHostService.GoTo: straight there only when the panel is up and the launcher is not.
+                                var launcher = Windows.LauncherWindow.Instance;
+                                if (panel.IsVisible && launcher is not { IsVisible: true }) Open(panel);
+                                else if (launcher != null) launcher.OpenPanel(Open);
+                                else { panel.ShowFromTray(); Open(panel); }
                             }
                         }
                         catch (Exception ex) { Log.Warning(ex, "PrizeCounter: go {Place} failed", place); }
