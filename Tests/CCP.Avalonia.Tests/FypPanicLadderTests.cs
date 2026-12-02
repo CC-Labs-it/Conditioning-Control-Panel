@@ -555,6 +555,140 @@ public sealed class FypPanicLadderTests
         }
     });
 
+    private static void WithWindowsGhostTest(Action<MainShellWindow, GameWindow, List<string>, Func<int>, DateTime> body) =>
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().WithInterFont()
+                    .With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                    .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register)
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var oldProvider = CoreSettings.ServiceProvider;
+            var old = (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror,
+                GameWindow.FypGhostNow, GameWindow.FypGhostStartTick, GameWindow.FypGhostMirrorRefresh);
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            (service.Current.PanicKeyEnabled, service.Current.PanicKey, service.Current.PanicOverridesAll) = (true, "F8", false);
+            int mirrorClosed = 0;
+            var events = new List<string>();
+            var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            GameWindow.FypGhostNow = () => now;
+            GameWindow.FypGhostSupport = () => GameWindow.FypGhostRefusal(true, false, false);
+            GameWindow.FypGhostButtonConfigure = (_, _, passive) => passive;
+            GameWindow.FypGhostMirror = (_, _, _) => (new Disposer(() => mirrorClosed++), null);
+            GameWindow.FypGhostStartTick = _ => new Disposer(() => { });
+            GameWindow.FypGhostMirrorRefresh = _ => events.Add("refresh");
+            var shell = new MainShellWindow();
+            var feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
+            feed.RenderVisibilityResyncForTests = () => events.Add("resync");
+            try { body(shell, feed, events, () => mirrorClosed, now); }
+            finally
+            {
+                feed.Close();
+                shell.Close();
+                (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror,
+                    GameWindow.FypGhostNow, GameWindow.FypGhostStartTick, GameWindow.FypGhostMirrorRefresh) = old;
+                CoreSettings.ServiceProvider = oldProvider;
+            }
+        });
+
+    /// <summary>WPF FypHostService.cs:963-969,978-979: un-minimize before restoring bounds so the rect does not
+    /// land on a minimized window, then kick WebView2 render visibility once on exit.</summary>
+    [Theory]
+    [InlineData(WindowState.Normal)]
+    [InlineData(WindowState.Maximized)]
+    public void WindowsGhostUnminimizesBeforeRestoreAndKicksRenderOnExit(WindowState initialState) =>
+        WithWindowsGhostTest((shell, feed, events, _, now) =>
+        {
+            feed.WindowState = initialState;
+            feed.Show();
+            var homePos = feed.Position;
+            feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+            Assert.True(feed.IsFypGhosted);
+            Assert.Empty(events);
+
+            // Simulate a minimize slipping through right before exit (WPF FypHostService.cs:959-963).
+            feed.WindowState = WindowState.Minimized;
+            WindowState? stateAtBoundsRestore = null;
+            feed.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Window.WindowDecorationsProperty && feed.WindowDecorations != WindowDecorations.None)
+                    stateAtBoundsRestore = feed.WindowState;
+            };
+
+            shell.HandlePanicKeyPress(now.ToLocalTime());
+            Assert.False(feed.IsFypGhosted);
+            Assert.Equal(WindowState.Normal, stateAtBoundsRestore);
+            Assert.Equal(homePos, feed.Position);
+            Assert.Equal(initialState, feed.WindowState);
+            Assert.Equal(new[] { "resync" }, events);
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "resync" }, events);
+            Assert.Equal(homePos, feed.Position);
+            Assert.Equal(initialState, feed.WindowState);
+        });
+
+    /// <summary>WPF FypHostService.cs:1029-1038: healing a hidden or minimized parked ghost source kicks render
+    /// visibility before refreshing the DWM thumbnail.</summary>
+    [Fact]
+    public void WindowsGhostHealKicksRenderBeforeThumbnailRefresh() =>
+        WithWindowsGhostTest((_, feed, events, _, _) =>
+        {
+            feed.Show();
+            feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+            Assert.True(feed.IsFypGhosted);
+            var park = feed.Position;
+
+            bool handled = false;
+            feed.FypGhostWndProc(IntPtr.Zero, 0x0018, IntPtr.Zero, new IntPtr(1), ref handled);
+            Assert.True(handled);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "resync", "refresh" }, events);
+
+            events.Clear();
+            feed.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(feed.IsFypGhosted);
+            Assert.Equal(WindowState.Normal, feed.WindowState);
+            Assert.Equal(park, feed.Position);
+            Assert.Equal(new[] { "resync", "refresh" }, events);
+        });
+
+    /// <summary>Safety path: panic close must win over queued heals and closing WM_SHOWWINDOW without kicking
+    /// render visibility or resurrecting the closed feed.</summary>
+    [Fact]
+    public void PanicCloseWinsOverQueuedGhostHealAndSkipsRenderKick() =>
+        WithWindowsGhostTest((_, feed, events, mirrorClosed, _) =>
+        {
+            bool vetoedDuringClose = false;
+            feed.Closing += (_, _) =>
+            {
+                bool h = false;
+                feed.FypGhostWndProc(IntPtr.Zero, 0x0018, IntPtr.Zero, new IntPtr(1), ref h);
+                vetoedDuringClose = h;
+            };
+            feed.Show();
+            feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+            Assert.True(feed.IsFypGhosted);
+            var buttons = feed.FypGhostButtons.ToArray();
+
+            // Queue both hide-heal and minimize-heal, then panic-close before the dispatcher drains them.
+            bool handled = false;
+            feed.FypGhostWndProc(IntPtr.Zero, 0x0018, IntPtr.Zero, new IntPtr(1), ref handled);
+            Assert.True(handled);
+            feed.WindowState = WindowState.Minimized;
+            GameWindow.CloseAllForPanic();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(vetoedDuringClose);
+            Assert.False(feed.IsVisible);
+            Assert.False(feed.IsFypGhosted);
+            Assert.Equal(1, mirrorClosed());
+            Assert.All(buttons, b => Assert.False(b.IsVisible));
+            Assert.Empty(events);
+        });
+
     private sealed class TickDisposal(Action stop) : IDisposable
     {
         public void Dispose() => stop();
