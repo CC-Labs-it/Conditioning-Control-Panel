@@ -6,7 +6,10 @@ using System.IO;
 using System.Linq;
 using ConditioningControlPanel.Services;
 using System.Threading.Tasks;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -47,7 +50,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             this.FindControl<Button>("Cancel")!.Click += (_, _) => Close();
             _timer.Tick += (_, _) => Step();
             _failsafe.Tick += (_, _) => Close();
-            Opened += (_, _) => { _timer.Start(); _failsafe.Start(); };
+            // WPF DeleteDialogEffect.cs:122-125: the ember bar eases (cubic in-out) toward the next name over each step.
+            var progress = this.FindControl<ProgressBar>("Progress")!;
+            progress.Transitions = new Transitions { new DoubleTransition { Property = RangeBase.ValueProperty, Duration = _timer.Interval, Easing = new CubicEaseInOut() } };
+            Opened += (_, _) => { progress.Value = 100.0 / _rows.Length; _timer.Start(); _failsafe.Start(); };
             Closed += (_, _) => { _timer.Stop(); _failsafe.Stop(); _walk.TrySetResult(); };
         }
 
@@ -59,7 +65,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _rows[_index].TextDecorations = TextDecorations.Strikethrough;
             _rows[_index].Opacity = 0.35;
             _index++;
-            this.FindControl<ProgressBar>("Progress")!.Value = 100.0 * _index / _rows.Length;
+            this.FindControl<ProgressBar>("Progress")!.Value = 100.0 * Math.Min(_index + 1, _rows.Length) / _rows.Length;
             this.FindControl<TextBlock>("Status")!.Text = _index == _rows.Length
                 ? Loc.Get("possession_delete_closing")
                 : Loc.GetF("possession_delete_removing", _names[_index]);
