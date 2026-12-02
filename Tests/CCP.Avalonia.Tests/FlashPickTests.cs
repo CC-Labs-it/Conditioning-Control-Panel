@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -8,11 +11,15 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using Newtonsoft.Json;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF 7.0.3 flash picks on this head: #627 shuffle bag, #658 images-per-flash range.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class FlashPickTests
 {
     /// <summary>#627: the folder is re-listed per burst, and still every file comes up once
@@ -75,5 +82,74 @@ public sealed class FlashPickTests
             }
             return Task.CompletedTask;
         });
+    }
+
+    /// <summary>WPF FlashService.LoadAssets (FlashService.cs:884-896): ReloadAssets drops the
+    /// queued voices, resets both image shuffle bags, and sweeps decrypted pack temps.</summary>
+    [Fact]
+    public void ReloadAssets_clears_voice_queue_and_resets_shuffle_bags()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "flash-reload-" + Guid.NewGuid().ToString("N"));
+        var voices = Path.Combine(root, "resources", "sounds", "flashes_audio");
+        Directory.CreateDirectory(voices);
+        var oldMod = CoreMods.ActiveModPackageProvider;
+        var oldId = CoreMods.ActiveModIdProvider;
+        var oldStore = ContentPackStore.Current;
+        var oldRng = FlashOverlay.Rng;
+        try
+        {
+            FlashOverlay.Rng = new Random(1);
+            CoreMods.ActiveModIdProvider = () => "custom";
+            CoreMods.ActiveModPackageProvider = () => new ModPackage(new ModManifest(), root, false);
+            var settings = new AppSettings();
+
+            for (int i = 0; i < 4; i++) File.WriteAllText(Path.Combine(voices, $"old{i}.mp3"), "v");
+            // First draw drops any stale paths from earlier tests, refills with the 4 old files,
+            // and leaves 3 old files queued before the new files exist on disk.
+            Assert.NotNull(FlashOverlay.NextVoice(settings));
+            for (int i = 0; i < 12; i++) File.WriteAllText(Path.Combine(voices, $"new{i:00}.mp3"), "v");
+
+            // Prime DiskBag with 3 paths -> 2 remaining in this cycle.
+            FlashOverlay.DiskBag.Reset();
+            Assert.NotNull(FlashOverlay.NextPath(new[] { "/img/a.png", "/img/b.png", "/img/c.png" }));
+            Assert.Equal(2, FlashOverlay.DiskBag.Remaining);
+
+            // Prime PackImages with 3 encrypted pack images -> 1 temp on record, 2 remaining in bag.
+            var guid = Guid.NewGuid().ToString("N");
+            var packDir = Path.Combine(root, ".packs", guid);
+            Directory.CreateDirectory(Path.Combine(packDir, "content"));
+            var manifest = new InstalledPackManifest { PackId = "p1", PackGuid = guid, PackName = "One", InstalledDate = DateTime.UtcNow };
+            foreach (var name in new[] { "a.png", "b.png", "c.png" })
+            {
+                var obf = PackEncryptionService.GenerateObfuscatedFilename() + ".enc";
+                File.WriteAllBytes(Path.Combine(packDir, "content", obf), PackEncryptionService.Encrypt(Encoding.UTF8.GetBytes("p1/" + name)));
+                manifest.Files.Add(new PackFileEntry { OriginalName = name, ObfuscatedName = obf, FileType = ContentPackStore.ImageType, Extension = ".png" });
+            }
+            PackEncryptionService.SaveEncryptedManifest(JsonConvert.SerializeObject(manifest), Path.Combine(packDir, ".manifest.enc"));
+            ContentPackStore.Current = new ContentPackStore(() => root, () => settings, () => { }, tempDir: () => Path.Combine(root, ".temp"));
+            FlashOverlay.PackImages.ResetShuffle();
+            Assert.NotNull(FlashOverlay.NextFlashPath(Array.Empty<string>()));
+            Assert.Equal(1, FlashOverlay.PackImages.TempCount);
+            Assert.Equal(2, FlashOverlay.PackImages.Remaining);
+
+            FlashOverlay.ReloadAssets();
+
+            var drawn = Enumerable.Range(0, 3).Select(_ => Path.GetFileName(FlashOverlay.NextVoice(settings)!)).ToList();
+            Assert.Equal(
+                (0, 0, 0, true),
+                (FlashOverlay.DiskBag.Remaining, FlashOverlay.PackImages.Remaining, FlashOverlay.PackImages.TempCount,
+                    drawn.Any(name => name.StartsWith("new", StringComparison.Ordinal))));
+        }
+        finally
+        {
+            FlashOverlay.PackImages.CleanupTemps();
+            FlashOverlay.PackImages.ResetShuffle();
+            FlashOverlay.DiskBag.Reset();
+            FlashOverlay.Rng = oldRng;
+            ContentPackStore.Current = oldStore;
+            CoreMods.ActiveModPackageProvider = oldMod;
+            CoreMods.ActiveModIdProvider = oldId;
+            try { Directory.Delete(root, true); } catch { }
+        }
     }
 }

@@ -226,10 +226,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var enabled = VoicePool(s);
             var allowed = new HashSet<string>(enabled, StringComparer.OrdinalIgnoreCase);
-            while (VoiceQueue.Count > 0 && !allowed.Contains(VoiceQueue.Peek())) VoiceQueue.Dequeue();
-            if (VoiceQueue.Count == 0)
-                foreach (var file in enabled.OrderBy(_ => Rng.Next())) VoiceQueue.Enqueue(file);
-            return VoiceQueue.Count == 0 ? null : VoiceQueue.Dequeue();
+            lock (VoiceQueue)
+            {
+                while (VoiceQueue.Count > 0 && !allowed.Contains(VoiceQueue.Peek())) VoiceQueue.Dequeue();
+                if (VoiceQueue.Count == 0)
+                    foreach (var file in enabled.OrderBy(_ => Rng.Next())) VoiceQueue.Enqueue(file);
+                return VoiceQueue.Count == 0 ? null : VoiceQueue.Dequeue();
+            }
         }
         internal static async Task<double?> VoiceAfterLead(AppSettings s, int generation, string? path = null, Action<double>? durationChanged = null, CancellationTokenSource? owner = null)
         {
@@ -816,8 +819,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (final) RemoteFlashSource.CleanupCache();
         }
 
-        // WPF FlashService.LoadAssets / RefreshImagesPath: retain refused deletes for the next sweep.
-        internal static void ReloadAssets() => PackImages.CleanupTemps();
+        // WPF FlashService.LoadAssets (FlashService.cs:884-896): drop the voice queue, reset both
+        // shuffle bags, and sweep decrypted pack temps (retaining refused deletes for the next sweep).
+        internal static void ReloadAssets()
+        {
+            lock (VoiceQueue) VoiceQueue.Clear();
+            lock (DiskBag) DiskBag.Reset();
+            PackImages.ResetShuffle();
+            PackImages.CleanupTemps();
+        }
 
         /// <summary>The burst a Core provider fires (tests swap it).</summary>
         internal static Action<Visual, bool> Fire = (host, ambient) => TriggerOnce(host, ambient: ambient);
