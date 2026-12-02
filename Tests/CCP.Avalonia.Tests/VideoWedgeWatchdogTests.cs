@@ -14,6 +14,21 @@ namespace CCP.Avalonia.Tests;
 public class VideoWedgeWatchdogTests
 {
     [Fact]
+    public Task BrowserPlaybackDisarmsWatchdogAndCloseRemainsSafe() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new MandatoryVideoBrowserTests.Rig();
+        await rig.Open(strict: true);
+        var overlay = MandatoryVideoOverlay.Instance;
+        Assert.NotNull(overlay.Browser);
+        Assert.Null(overlay._wedge);
+        Assert.True(overlay.VetoStrictClose(true));
+        rig.Video.Stop();
+        Assert.Empty(overlay.Windows);
+        Assert.Null(overlay.Browser);
+        Assert.Null(overlay._wedge);
+    });
+
+    [Fact]
     public void BlockedDispatcherReleasesEveryCachedWindowAndStrictVeto()
     {
         AvaloniaTestDispatcher.Run(() =>
