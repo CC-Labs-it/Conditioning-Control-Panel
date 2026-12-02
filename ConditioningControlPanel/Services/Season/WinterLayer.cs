@@ -158,12 +158,14 @@ namespace ConditioningControlPanel.Services.Season
         internal const double QuietWalkEvery = 4.0;
         private bool _stoodDown;
 
-        /// <summary>Pure: does this window's dressing stand down? Panel chrome (and a card over it) asks the panel
-        /// gate; the launcher keeps its own rule (it is not on screen with the panel).</summary>
-        internal static bool StandsDown(WinterWindowKind kind, bool allowAmbientLoops)
-            => kind != WinterWindowKind.Launcher && !allowAmbientLoops;
+        /// <summary>Pure: does this window's dressing stand down? Panel chrome (and a card over it) stands down
+        /// when the panel gate is closed AND whenever the show is on screen (engine, session or Lockdown), even
+        /// with "Auto performance" off, which keeps the panel gate open; the launcher keeps its own rule (it is
+        /// not on screen with the panel).</summary>
+        internal static bool StandsDown(WinterWindowKind kind, bool allowAmbientLoops, bool showOnScreen)
+            => kind != WinterWindowKind.Launcher && (!allowAmbientLoops || showOnScreen);
 
-        private bool StoodDown => StandsDown(_kind, MotionFx.AllowAmbientLoops);
+        private bool StoodDown => StandsDown(_kind, MotionFx.AllowAmbientLoops, MotionFx.ShowOnScreen);
 
         /// <summary>Re-read the gates: build the surface when the season is on, run the right clock.</summary>
         private void Wake(bool show = false)
@@ -257,11 +259,11 @@ namespace ConditioningControlPanel.Services.Season
 
             bool showing = WindowShowing;
             bool active = showing && WinterSeason.IsOn && now >= _panicUntil;
-            _falling = active && WinterSeason.SnowfallOn && _kind != WinterWindowKind.Card;
+            bool quiet = StoodDown;
+            _falling = active && !quiet && WinterSeason.SnowfallOn && _kind != WinterWindowKind.Card;
             _calm = !_falling;
             _w = (float)surface.ActualWidth; _h = (float)surface.ActualHeight;
             if (!showing) { StopClocks(); return; }
-            bool quiet = StoodDown;
             if (quiet != _stoodDown)
             {
                 _stoodDown = quiet;

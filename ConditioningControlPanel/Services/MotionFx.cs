@@ -87,6 +87,27 @@ namespace ConditioningControlPanel.Services
         /// <summary>The engine or a session is running: overlays are on screen.</summary>
         public static bool ShowRunning => _showRunning;
 
+        private static bool _lockdownRunning;
+
+        /// <summary>A Lockdown is running (LockdownService sets it with its own active flag).</summary>
+        public static bool LockdownRunning => _lockdownRunning;
+
+        /// <summary>
+        /// The show is on screen: engine, session or Lockdown, WHATEVER "Auto performance" says. For panel
+        /// chrome that must stand down even when the user turned Auto off (the winter dressing, ccp-bugs
+        /// #1808: a frame-rate loop on the UI dispatcher during a session). <see cref="PanelQuiet"/> keeps its
+        /// meaning for the rest of the panel. Re-read on <see cref="AmbientChanged"/>.
+        /// </summary>
+        public static bool ShowOnScreen => _showRunning || _lockdownRunning;
+
+        /// <summary>Called by LockdownService when a Lockdown starts and ends.</summary>
+        public static void SetLockdownRunning(bool running)
+        {
+            if (_lockdownRunning == running) return;
+            _lockdownRunning = running;
+            RaiseAmbientChanged();
+        }
+
         /// <summary>
         /// The overlay compositor records its frames on the UI dispatcher, the same thread that lays
         /// out and renders the panel, so every ambient loop in the panel is paid out of overlay frame

@@ -70,12 +70,27 @@ public class PanelQuietTests
     }
 
     [Theory]
-    [InlineData(Services.Season.WinterWindowKind.Panel, false, true)]
-    [InlineData(Services.Season.WinterWindowKind.Card, false, true)]
-    [InlineData(Services.Season.WinterWindowKind.Launcher, false, false)]   // the launcher keeps its own rule
-    [InlineData(Services.Season.WinterWindowKind.Panel, true, false)]
-    public void The_winter_dressing_stands_down_with_the_panel(Services.Season.WinterWindowKind kind, bool allowLoops, bool expected)
-        => Assert.Equal(expected, Services.Season.WinterLayer.StandsDown(kind, allowLoops));
+    [InlineData(Services.Season.WinterWindowKind.Panel, false, false, true)]
+    [InlineData(Services.Season.WinterWindowKind.Card, false, false, true)]
+    [InlineData(Services.Season.WinterWindowKind.Launcher, false, true, false)]   // the launcher keeps its own rule
+    [InlineData(Services.Season.WinterWindowKind.Panel, true, false, false)]
+    // "Auto performance" off keeps the panel gate open while the show runs: the dressing still stands down
+    [InlineData(Services.Season.WinterWindowKind.Panel, true, true, true)]
+    [InlineData(Services.Season.WinterWindowKind.Card, true, true, true)]
+    public void The_winter_dressing_stands_down_with_the_panel(Services.Season.WinterWindowKind kind, bool allowLoops, bool showOnScreen, bool expected)
+        => Assert.Equal(expected, Services.Season.WinterLayer.StandsDown(kind, allowLoops, showOnScreen));
+
+    [Fact]
+    public void The_show_on_screen_gate_counts_lockdown_and_ignores_auto_performance()
+    {
+        var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "MotionFx.cs"));
+        Assert.Contains("public static bool ShowOnScreen => _showRunning || _lockdownRunning;", src);
+        var lockdown = File.ReadAllText(Path.Combine(AppDir(), "Services", "Haptics", "LockdownService.cs"));
+        Assert.Contains("MotionFx.SetLockdownRunning(true)", lockdown);
+        Assert.Contains("MotionFx.SetLockdownRunning(false)", lockdown);
+        var winter = File.ReadAllText(Path.Combine(AppDir(), "Services", "Season", "WinterLayer.cs"));
+        Assert.Contains("MotionFx.ShowOnScreen", winter);
+    }
 
     [Fact]
     public void Stood_down_the_winter_layer_ticks_slower_and_walks_less()
