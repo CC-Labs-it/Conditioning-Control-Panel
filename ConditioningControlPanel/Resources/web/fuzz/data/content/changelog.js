@@ -9,20 +9,26 @@
  * the full edition holds). The 1.0 lines are the owner's approved words (2026-12-01); the date stays a placeholder
  * (the card hides a date that is not real) until the deploy sets it. */
 
-export const GAME_VERSION = '1.0';
+export const GAME_VERSION = '1.0.1';
 
 /** True while the owner has not approved the words below. */
 export const CHANGELOG_DRAFT = false;
 
+/* 1.0.1 (owner 2026-12-02): 1.0 was out only a few hours, so 1.0.1 is ONE entry that recaps 1.0 too (its approved lines,
+ * Mystery Boxes cut by the owner) under the five new 1.0.1 lines; the separate 1.0 entry is folded in here. */
 export const CHANGELOG = Object.freeze([
   Object.freeze({
-    v: '1.0',
+    v: '1.0.1',
     date: '2026-12-..',
     lines: Object.freeze([
+      { t: "Cards that decide how a run ends now say so, and the ones you have already seen wear a sticker, so autopilot has to try a little harder.", ed: 'all' },
+      { t: "The map stopped pointing somewhere you can no longer go.", ed: 'all' },
+      { t: "Your own pictures can stay on this device between visits if you tick the box, and they never leave it.", ed: 'all' },
+      { t: "Wallpaper keeps your picture wall behind it instead of taking it away.", ed: 'all' },
+      { t: "Pick a Theme now says which themes change how a run ends.", ed: 'full' },
       { t: "Plays on a phone now, all of it: the button fits a thumb, the shop slides up from the bottom, and toys open where you can reach them.", ed: 'all' },
       { t: "Every podcast gets three new episodes, and the radio gets fourteen new tracks, including the first ones for a station that had none.", ed: 'all' },
       { t: "Toys, quizzes and ad cards come round less often and pay more when they do.", ed: 'all' },
-      { t: "Mystery Boxes drop onto the page and wait on top for you.", ed: 'all' },
       { t: "Things arrive with a little bounce and leave with one, and the main button presses on a spring.", ed: 'all' },
       { t: "A notice that lands under a busy thumb waits a moment before it takes a tap.", ed: 'all' },
       { t: "This notepad, which remembers what changed so you don't have to.", ed: 'all' },
