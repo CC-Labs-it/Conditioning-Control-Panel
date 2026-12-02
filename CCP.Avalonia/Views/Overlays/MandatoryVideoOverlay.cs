@@ -108,7 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void SampleCutPlayback()
         {
             if (_cutClock == null || _playback == null || _gracePaused) return;
-            if (!_cutStartChosen && _playback.IsPlaying && _playback.IsSeekable && _playback.Length > 0)
+            if (!_cutStartChosen && (_playback.IsPlaying || _browser != null) && _playback.IsSeekable && _playback.Length > 0)
             {
                 _cutStartChosen = true;
                 var segment = Scheduler.RandomSegmentSeconds;
@@ -122,6 +122,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     return; // wait for the native seek before taking a baseline
                 }
             }
+            if (_browser != null) return;
             _cutClock.Observe(_playback.Time, (long)Time.GetElapsedTime(0).TotalMilliseconds);
         }
 
@@ -984,7 +985,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var why = MandatoryVideoScheduler.Guard(Elapsed, played, framed,
                 _playback.HasVideo, enhanced ? double.PositiveInfinity : _playback.Length / 1000.0,
                 Stopwatch.GetElapsedTime(FrameTs).TotalSeconds, CoreSettings.Current.VideoMaxDurationSeconds, _capSpent,
-                _cutClock == null ? null : _cutClock.PlayedMs / 1000.0 + PlayedSkew, remote);
+                _browser != null ? _browser.PlayedMs / 1000.0 + PlayedSkew : _cutClock == null ? null : _cutClock.PlayedMs / 1000.0 + PlayedSkew, remote);
             if (why == null) return;
             if (MandatoryVideoScheduler.GuardHeals(why, _healUsed, remote))
             {
@@ -1480,7 +1481,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _floatingOnScreen = false;
             FirstFrameMs = -1; // a pending replay has not presented a frame
             SampleCutPlayback();
-            var watched = _cutClock?.PlayedMs;
+            var watched = _browser?.PlayedMs ?? _cutClock?.PlayedMs;
             _closing = true;
             DropEntrance();
             if (!Scheduler.SoftExit) DropExitCurtains();
