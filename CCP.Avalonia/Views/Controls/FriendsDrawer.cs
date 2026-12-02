@@ -23,6 +23,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Shapes;
 using Avalonia.Data;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -171,14 +172,15 @@ public sealed partial class FriendsDrawer : Border
             Children = { Label(Loc.Get("friends_invite_line") + " ", 11.5, Muted, Display), inviteLink } };
         _addBox.Child = new StackPanel { Children = { addRow, _addResult, _inviteLine, NewLinkLine() } };
         // Esc closes the add box, then the drawer (WPF OnKey). A page never claims it.
-        KeyDown += (_, e) =>
+        AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Escape || AsPage) return;
+            EscapeClaim.Taken();
             if (_addBox.IsVisible && _codeBox.IsFocused) _addBox.IsVisible = false;
             else if (_picker != null) { _picker = null; Render(); }
             else CloseRequested?.Invoke();
             e.Handled = true;
-        };
+        }, RoutingStrategies.Tunnel);
         Render();
     }
     internal IFriendsService? Service => _svc;
