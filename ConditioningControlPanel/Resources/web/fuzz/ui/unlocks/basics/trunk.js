@@ -429,9 +429,9 @@ export default {
       icons.className = 'wp-icons';   // the phone cockpit hides them (ui/cockpit.js): the left edge there is the toy tags' column
       /* Each label on a small plate in the taskbar's colour, so it reads over any picture. Plain, nothing moves. */
       for (const name of FAKE_DESKTOP.icons) {
-        const i = ctx.el('div', 'width:70px;text-align:center;', null, icons);
+        const i = ctx.el('div', 'width:76px;text-align:center;', null, icons);
         ctx.el('div', 'width:30px;height:24px;margin:0 auto 3px;background:#fff;border:1px solid #333;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,.45);', null, i);
-        ctx.el('span', 'display:inline-block;max-width:70px;padding:1px 6px;border-radius:8px;background:rgba(27,34,48,.86);color:#fff;font:600 11px/1.3 Arial,Helvetica,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', name, i);
+        ctx.el('span', 'display:inline-block;max-width:76px;padding:1px 6px;border-radius:8px;background:rgba(27,34,48,.86);color:#fff;font:600 11px/1.3 Arial,Helvetica,sans-serif;', name, i);
       }
       ctx.el('div', 'position:absolute;left:-12vmax;right:-12vmax;bottom:-12vmax;height:calc(22px + 12vmax);background:#1b2230;', null, chrome);
       const placeIcons = () => {
