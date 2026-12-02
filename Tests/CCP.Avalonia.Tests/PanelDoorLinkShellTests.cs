@@ -124,6 +124,43 @@ public sealed class PanelDoorLinkShellTests
     });
 
     [Fact]
+    public Task BackToCcLabsOpensHomeAfterLockdownCancelsAGamesHandoff() => Shell(shell =>
+    {
+        var settings = global::ConditioningControlPanel.CoreSettings.Current;
+        var previousMotion = settings.MotionLevel;
+        settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+        var previousLockdown = LockdownService.Current;
+        using var lockdown = new LockdownService();
+        try
+        {
+            LockdownService.Current = lockdown;
+            Assert.True(LauncherWindow.ShowDoor(shell, LauncherDoor.Games));
+            Assert.True(shell.IsVisible);
+
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            shell.StepLauncherFade(1);
+            Assert.True(shell.IsVisible);
+            Assert.Null(LauncherWindow.Instance);
+
+            settings.MotionLevel = previousMotion;
+            lockdown.Deactivate();
+            MainShellWindow.PressBackToCcLabs(shell);
+            shell.StepLauncherFade(1);
+            var launcher = Assert.IsType<LauncherWindow>(LauncherWindow.Instance);
+            Assert.True(launcher.IsVisible);
+            Assert.False(shell.IsVisible);
+            Assert.Null(launcher.OpenDoor);
+        }
+        finally
+        {
+            settings.MotionLevel = previousMotion;
+            lockdown.Deactivate();
+            LockdownService.Current = previousLockdown;
+            LauncherWindow.Instance?.Close();
+        }
+    });
+
+    [Fact]
     public Task DuringLockdownTheShellGamesPillSkipsConfirmationAndExplainsEveryClick() => Shell(shell =>
     {
         var opened = new List<string>();
