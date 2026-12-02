@@ -72,24 +72,24 @@ public sealed class AssetsTabPacksCatalogTests
         var cards = ((IEnumerable<PackCardViewModel>)tab.PackCardsItemsControl.ItemsSource!).ToArray();
         Button ButtonFor(PackCardViewModel card) => tab.PackCardsItemsControl.GetVisualDescendants().OfType<Border>()
             .First(b => b.Classes.Contains("packCard") && b.DataContext == card).GetVisualDescendants().OfType<Button>().First();
-        var opens = 0;
-        var oldShell = ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell;
-        ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell = _ => { opens++; return true; };
+        // The test sandbox refuses every open and logs the host, so a logged host proves the click reached the opener.
+        var sink = new HostSink(); var oldLog = Serilog.Log.Logger;
+        Serilog.Log.Logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
         try
         {
-            cards[1].Pack.ExternalUrl = "http://example.org/pack";
+            cards[1].Pack.ExternalUrl = "http://plain.example.org/pack";
             ButtonFor(cards[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(0, opens);
-            cards[1].Pack.ExternalUrl = "https://example.org/pack";
+            cards[1].Pack.ExternalUrl = "https://secure.example.org/pack";
             ButtonFor(cards[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitAsync(() => opens == 1);
+            await WaitAsync(() => sink.Hosts.Contains("secure.example.org"));
+            Assert.DoesNotContain("plain.example.org", sink.Hosts);
             handler.Mode = 401; CoreAccount.UnifiedUserId = null;
             ButtonFor(cards[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitAsync(() => informs.Contains(Loc.Get("title_login_required")));
             Assert.False(cards[0].Pack.IsDownloading);
             Assert.DoesNotContain(Loc.Get("title_error"), informs);
         }
-        finally { ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell = oldShell; }
+        finally { Serilog.Log.Logger = oldLog; }
     });
 
     [Fact]
