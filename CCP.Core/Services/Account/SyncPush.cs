@@ -206,12 +206,18 @@ namespace ConditioningControlPanel.Services
                 : MigrationHeld);
 
         // The sync thread and the fuse release on the UI thread can both apply; ApplyChoice checks then writes.
+        // The UI never waits: the save inside can hop to the UI thread, so a busy gate means the sync thread is applying.
         private readonly object _migrationApply = new();
-        private bool ApplyRestore(AppSettings s, Descent.DescentMigrationOffer offer)
+        private bool ApplyRestore(AppSettings s, Descent.DescentMigrationOffer offer, bool wait)
         {
-            lock (_migrationApply)
+            if (!wait && !Monitor.TryEnter(_migrationApply)) return false;
+            if (wait) Monitor.Enter(_migrationApply);
+            try
+            {
                 return Descent.DescentAutoRestore.ApplyChoice(s, Descent.DescentMigrationChoices.Restore, offer,
                     DescentReader?.Current?.Stage, UtcNow(), PersistMigration);
+            }
+            finally { Monitor.Exit(_migrationApply); }
         }
 
         private void ClearHeldMigrationOffer() { lock (_migrationGate) { _heldMigrationOffer = null; _heldMigrationAccount = null; } }
@@ -237,7 +243,7 @@ namespace ConditioningControlPanel.Services
                 || !string.Equals(s.UnifiedId, account, StringComparison.Ordinal)) return;
             try
             {
-                if (!ApplyRestore(s, offer))
+                if (!ApplyRestore(s, offer, wait: false))
                 {
                     if (s.DescentMigrationCompleted || Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice)) ClearHeldMigrationOffer();
                     return;
@@ -703,7 +709,7 @@ namespace ConditioningControlPanel.Services
             }
             if (hold) { DescentReader?.NotifySurfaces("descent migration offered"); return false; }
             if (session != Volatile.Read(ref _sessionVersion)) return false;
-            if (!ApplyRestore(s, offer)) return false;
+            if (!ApplyRestore(s, offer, wait: true)) return false;
             ClearHeldMigrationOffer();
             DescentReader?.NotifySurfaces("descent migration committed");
             return true;
