@@ -73,9 +73,16 @@ public sealed class AssetsTabPacksCatalogTests
         await Assert.ThrowsAsync<PackRateLimitException>(() => ContentPackService.Current!.InstallPackAsync(rl, ct: ct));
         await WaitAsync(() => !rl.IsDownloading && informs.Any(i => i.Title == Loc.Get("title_download_limit_reached")));
         informs.Clear(); handler.ManifestGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var svc = ContentPackService.Current!;
+        Assert.Equal(4, PackHandlersOn(svc, tab));
         var inflight = tab.RefreshPacksAsync();
         win.Close(); Dispatcher.UIThread.RunJobs();
         handler.ManifestGate.TrySetResult(); await inflight; Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, PackHandlersOn(svc, tab));
+        win.Content = null; var win2 = new Window { Content = tab }; win2.Show(); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(4, PackHandlersOn(svc, tab));
+        win2.Close(); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, PackHandlersOn(svc, tab));
         _ = new AssetsTabView { Inform = (t, m) => { informs.Add((t, m)); return Task.CompletedTask; } };
         handler.Mode = 401;
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ContentPackService.Current!.InstallPackAsync(new ContentPack { Id = "alpha-pack", Name = "Alpha Pack" }, ct: ct));
@@ -83,6 +90,9 @@ public sealed class AssetsTabPacksCatalogTests
         Assert.Empty(informs);
     });
 
+    // Counts the tab's handlers on the static service's four strip events (field-like event backing fields).
+    private static int PackHandlersOn(ContentPackService svc, AssetsTabView tab) => new[] { "PackDownloadProgress", "PackDownloadCompleted", "AuthenticationRequired", "RateLimitExceeded" }
+        .Sum(n => (typeof(ContentPackService).GetField(n, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(svc) as Delegate)?.GetInvocationList().Count(d => d.Target == tab) ?? 0);
     private static async Task WaitAsync(Func<bool> ok) { for (var i = 0; i < 120 && !ok(); i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(10); } Assert.True(ok()); }
     private static Task RunAsync(Func<Window, AssetsTabView, ContentPackStore, FakePackHandler, Action<string>, Task> body) => CCP.Avalonia.Testing.AvaloniaTestDispatcher.RunAsync(async () =>
     {
