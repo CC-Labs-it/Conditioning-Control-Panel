@@ -89,7 +89,8 @@ public sealed class SantaHat : Control
     private bool _pixel, _listening; private Action? _attachExtra, _detachExtra; private BeatLoop? _fade; private double _from, _to, _dur;
     public bool Pixel { get => _pixel; init { _pixel = value; if (value) RenderOptions.SetEdgeMode(this, EdgeMode.Aliased); } }
 
-    private static readonly Geometry Crown = Geometry.Parse("M -15,0 Q -7,-27 10,-31 Q 24,-33 26,-19 Q 15,-22 15,0 Z");
+    // Per hat: a Geometry is an AvaloniaObject owned by the thread that made it.
+    private readonly Geometry Crown = Geometry.Parse("M -15,0 Q -7,-27 10,-31 Q 24,-33 26,-19 Q 15,-22 15,0 Z");
     private static readonly IBrush CrownFill = new ImmutableLinearGradientBrush(
         new[] { new ImmutableGradientStop(0, Color.FromRgb(0xFF, 0x4A, 0x64)), new ImmutableGradientStop(1, Color.FromRgb(0xB3, 0x12, 0x2F)) },
         startPoint: new RelativePoint(0, 0, RelativeUnit.Relative), endPoint: new RelativePoint(1, 1, RelativeUnit.Relative));
