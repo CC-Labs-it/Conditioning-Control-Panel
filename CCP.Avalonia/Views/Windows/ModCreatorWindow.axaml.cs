@@ -624,6 +624,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         // ─── Info Section ────────────────────────────────────────
+        // WPF ModCreatorWindow.xaml.cs CreateGuideLink (6dd5997dc9); opens through ExternalOpener like every link.
+        private static SafeHyperlinkButton CreateGuideLink() => new()
+        {
+            Name = "ModdingGuideLink",
+            Content = new TextBlock { Text = "Open the full modding guide (checklist, file formats, sizes, a worked example)", TextWrapping = TextWrapping.Wrap },
+            NavigateUri = new Uri(HelpContentService.ModdingGuideUrl),
+            Foreground = new SolidColorBrush(Color.Parse("#FF69B4")),
+            FontSize = 12,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, -6, 0, 14),
+        };
+
         private void BuildInfoSection()
         {
             var panel = CreateSectionPanel("info");
@@ -632,6 +644,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             stack.Children.Add(CreateSectionHeader("Mod Info"));
             stack.Children.Add(CreateSectionDescription("Basic metadata for your mod package. Name and author are required. The preview image appears as your mod's thumbnail in the mod browser."));
+            stack.Children.Add(CreateGuideLink());
 
             stack.Children.Add(CreateFieldLabel("Mod Name *"));
             _txtModName = CreateDarkTextBox();
