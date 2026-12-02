@@ -7,7 +7,7 @@
     <!-- Inputs.xaml:640-644: the submenu shell. Fluent binds these in its template; only
          submenus read them because ContextMenu and MenuFlyout use house themes. -->
     <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="{StaticResource ElevatedSurface}"/>
-    <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="{StaticResource TransparentPink20}"/>
+    <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="{DynamicResource TransparentPink20}"/>
     <Thickness x:Key="MenuFlyoutPresenterBorderThemeThickness">1</Thickness>
     <Thickness x:Key="MenuFlyoutPresenterThemePadding">4</Thickness>
   </Styles.Resources>
