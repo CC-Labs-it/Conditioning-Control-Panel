@@ -306,7 +306,59 @@ public class HolidayCardShotTests
 
     // ---- rig ----
 
-    private static Rig Realize(DateTime day, WinterGiftStatus? status, Action<Rig>? onClaim = null)
+    /// <summary>CCP_YEARONE_DUMP=&lt;dir&gt;: the Year One face of the card as a free player, a Basic and a Prime
+    /// subscriber see it after opening the anniversary gift. CCP_YEARONE_PICS names a folder whose first tall picture
+    /// goes on the Deck card (a reviewed Scrolller still, so the Deck's mark is on).</summary>
+    [Fact]
+    public void The_year_one_face_shows_what_the_gift_held()
+    {
+        Assert.True(PackUriBootstrap.Failure == null, PackUriBootstrap.Failure);
+        var dump = Environment.GetEnvironmentVariable("CCP_YEARONE_DUMP");
+        var pics = Environment.GetEnvironmentVariable("CCP_YEARONE_PICS");
+        string? face = null;
+        if (!string.IsNullOrEmpty(pics) && Directory.Exists(pics))
+            face = Directory.GetFiles(pics).OrderBy(p => p, StringComparer.Ordinal).Skip(3).FirstOrDefault(p =>
+            {
+                using var b = SkiaSharp.SKBitmap.Decode(p);
+                return b != null && b.Height > b.Width * 1.15 && b.Width >= 600;
+            });
+        string? avatar = null;
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null && avatar == null; dir = dir.Parent)
+        {
+            var p = Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources", "web", "prizecounter", "assets", "preview", "profile", "profile.avatar.rain-portrait.png");
+            if (File.Exists(p) && new FileInfo(p).Length > 2048) avatar = p;
+        }
+        var day = new DateTime(2026, 12, 22, 21, 0, 0);
+        var open = new WinterGiftStatus(true, true, false, 500, "2026-12-22", "2026-12-31", 3_600_000);
+        var setBy = new DateTime(2027, 1, 14, 12, 0, 0);
+        var cases = new (string Name, YearOnePresent Present, bool Wear)[]
+        {
+            ("free", new YearOnePresent(500, new DateTime(2027, 1, 5, 12, 0, 0), false, setBy), false),
+            ("basic", new YearOnePresent(1000, new DateTime(2027, 1, 5, 12, 0, 0), true, setBy), true),   // Basic is lifted to Prime for the 14 days (owner 2026-12-02)
+            ("prime", new YearOnePresent(1500, null, true, setBy), true),
+        };
+        WpfRenderHarness.OnStaThread(() =>
+        {
+            foreach (var c in cases)
+            {
+                var rig = Realize(day, open, r => r.Status = open with { Open = false, Claimed = true }, c.Present, avatar, face, c.Wear ? () => { } : null);
+                var gift = Button(rig, Loc.Get("holiday_card_open_gift"));
+                gift.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.Equal(PromoCardWindow.HolidayFace.YearOne, rig.Window.HolidayState);
+                Relayout(rig);
+                var texts = Texts(rig);
+                Assert.Contains(PromoCardWindow.YearOneCopy.Tag, texts);
+                Assert.Contains(PromoCardWindow.YearOneCopy.Set, texts);
+                Assert.Equal(c.Present.PrimeUntil != null, texts.Contains(PromoCardWindow.YearOneCopy.Pass));
+                Assert.Equal(c.Wear, Buttons(rig).Contains(PromoCardWindow.YearOneCopy.Wear));
+                Assert.True(rig.Host.ActualHeight <= 900, $"{c.Name}: the card is {rig.Host.ActualHeight:0} px tall");
+                if (!string.IsNullOrEmpty(dump)) Save(rig.Host, Path.Combine(dump, $"card-{c.Name}.png"));
+            }
+        });
+    }
+
+    private static Rig Realize(DateTime day, WinterGiftStatus? status, Action<Rig>? onClaim = null,
+        YearOnePresent? present = null, string? avatar = null, string? deckFace = null, Action? wear = null)
     {
         var rig = new Rig { Status = status, OnClaim = onClaim };
         var model = new HolidayCardModel
@@ -316,6 +368,11 @@ public class HolidayCardShotTests
             Claim = () => { rig.Claims++; rig.OnClaim?.Invoke(rig); },
             Body = EmiBody,
             Snow = false,
+            Present = () => present,
+            Avatar = () => avatar,
+            DeckFace = () => deckFace,
+            DeckFaceCredit = deckFace != null,
+            Wear = wear,
         };
         rig.Window = PromoCardWindow.NewHoliday(model);
         var root = (FrameworkElement)rig.Window.Content;

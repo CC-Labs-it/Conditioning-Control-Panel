@@ -38,9 +38,24 @@ namespace ConditioningControlPanel.Services.Season
             forced || (seasonOn && ConversionRules.Owed(stamps, StampKey, SeasonKey(local)));
     }
 
+    /// <summary>What the anniversary gift held (owner 2026-12-02), for the card's Year One face: the Sparkles booked
+    /// in all, the day a gifted Prime pass runs to (null: none, the account already pays for Prime), whether the account owns
+    /// the Year One set, and the last day a free account can still earn it by subscribing.</summary>
+    internal sealed record YearOnePresent(int Sparkles, DateTime? PrimeUntil, bool Set, DateTime SetBy);
+
     /// <summary>What the card window needs from the outside; the defaults are the live app, a test swaps them.</summary>
     internal sealed class HolidayCardModel
     {
+        /// <summary>The anniversary gift just opened, or null on every ordinary day (the card then shows its plain
+        /// "opened" line). The live source is the claim's own answer; nothing sends one yet.</summary>
+        public Func<YearOnePresent?> Present { get; init; } = () => null;
+        /// <summary>The player's avatar picture for the frame preview (null: a plain disc).</summary>
+        public Func<string?> Avatar { get; init; } = () => null;
+        /// <summary>A picture for the Deck card preview (null: the plain pink card), and whether it is Scrolller's.</summary>
+        public Func<string?> DeckFace { get; init; } = () => null;
+        public bool DeckFaceCredit { get; init; }
+        /// <summary>Puts the set on (null: the card offers no Wear button).</summary>
+        public Action? Wear { get; init; }
         public Func<DateTime> Today { get; init; } = () => DateTime.Now;
         public Func<WinterGiftStatus?> Status { get; init; } = () => WinterGiftService.Status;
         public Action Claim { get; init; } = WinterGiftService.Claim;

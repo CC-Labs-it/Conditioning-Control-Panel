@@ -26,7 +26,7 @@ public partial class PromoCardWindow
     private const double HolidayCardWidth = 420, EmiWidth = 176;
 
     /// <summary>What the card shows right now.</summary>
-    internal enum HolidayFace { Gift, Opened, Thanks }
+    internal enum HolidayFace { Gift, Opened, Thanks, YearOne }
 
     private readonly HolidayCardModel? _holiday;
     private HolidayFace _holidayFace = HolidayFace.Thanks;
@@ -161,6 +161,7 @@ public partial class PromoCardWindow
     /// <summary>Draws the plate and the menu for the current state.</summary>
     private void DrawHoliday()
     {
+        if (_holidayFace == HolidayFace.YearOne && SafePresent() is { } present) { DrawYearOne(present); return; }
         MessageText.Text = Loc.Get(_holidayFace == HolidayFace.Thanks ? "holiday_card_thanks_body" : "holiday_card_gift_body");
         FitHolidayLines();
         MenuStack.Children.Clear();
@@ -220,7 +221,8 @@ public partial class PromoCardWindow
     {
         if (_holiday == null || _leaving) return;
         var s = SafeStatus();
-        var next = _holidayClaimed && s is { Claimed: true } ? HolidayFace.Opened
+        var next = _holidayFace == HolidayFace.YearOne ? HolidayFace.YearOne
+            : _holidayClaimed && s is { Claimed: true } ? (SafePresent() != null ? HolidayFace.YearOne : HolidayFace.Opened)
             : !_holidayFailed && HolidayCardRules.Kind(_holiday.Today(), s) == HolidayCardKind.Gift ? HolidayFace.Gift
             : _holidayFace == HolidayFace.Opened ? HolidayFace.Opened
             : HolidayFace.Thanks;
@@ -229,6 +231,12 @@ public partial class PromoCardWindow
         DrawHoliday();
         if (IsLoaded && Moves)
             foreach (var row in MenuStack.Children.OfType<FrameworkElement>()) PopIn(row, 0, 0.8);
+        if (next == HolidayFace.YearOne)
+        {
+            // the anniversary gift: she keeps her usual face (owner 2026-12-02), and the card stays until the player closes it
+            try { _emiFace?.Draw(Services.EmiDesk.EmiChains.SettleFace); } catch { }
+            return;
+        }
         if (next != HolidayFace.Opened) return;
 
         // opened: she is pleased, the stars are on their way to the wallet, and the card lets itself out
@@ -285,6 +293,7 @@ public partial class PromoCardWindow
     private void StopHoliday()
     {
         _holidayLeave?.Stop();
+        StopYearOne();
         if (!_holidayWired) return;
         _holidayWired = false;
         WinterGiftService.Changed -= OnGiftChanged;
@@ -311,7 +320,8 @@ public partial class PromoCardWindow
     /// <summary>Idle, on the card's ambient clock (so it holds still whenever ambient loops are off): she blinks.</summary>
     private void StepHoliday(double seconds)
     {
-        if (_emiFace == null || _holidayFace == HolidayFace.Opened || seconds - _lastBlink < 4.2) return;
+        StepYearOne(seconds);
+        if (_emiFace == null || _holidayFace is HolidayFace.Opened or HolidayFace.YearOne || seconds - _lastBlink < 4.2) return;
         _lastBlink = seconds;
         try { _emiFace.Blink(); } catch { }
     }
