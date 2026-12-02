@@ -1728,6 +1728,11 @@ namespace ConditioningControlPanel.Avalonia
                 }
                 QueuePendingDeeperFileOpen(shell, desktop.Args);
                 RouteHandoffsOnceOpened(shell);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try { Views.Games.GameWindow.LaunchDtrhFromArgs(desktop.Args); }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "--dtrh launch failed"); }
+                }, DispatcherPriority.ApplicationIdle);
                 var boot = Views.Windows.LauncherWindow.Boot;
                 bool panelHidden = Services.Launcher.LauncherBoot.PanelStartsHidden(boot, Views.Windows.MainShellWindow.LockdownActive);
                 Serilog.Log.Information("[Launcher] boot surface {Surface} game {GameId}, panel shown: {Shown}", boot.Surface, boot.GameId, !panelHidden);
@@ -2183,6 +2188,7 @@ namespace ConditioningControlPanel.Avalonia
             try { Views.Overlays.KeywordHighlightOverlay.CloseAll(); } catch { }
             try { Views.Overlays.BlinkTrainerSession.Stop(); } catch { /* WPF Application.Exit += Stop */ }
             try { Views.Chaos.ChaosRunHost.ForceShutdown(); } catch { /* WPF App.OnExit:6241 Chaos.ForceShutdown */ }
+            try { Views.Games.GameWindow.CloseDtrhForExit(); } catch { /* WPF App.OnExit:5948 DtrhHostService.CloseActive */ }
             try { Views.Games.GameWindow.CloseCounterForExit(); } catch { /* WPF App.OnExit:6433 CloseFor(CloseAppExit) */ }
             try { Views.Games.GameWindow.DrainGoonInboxForExit(TimeSpan.FromSeconds(3)); } catch { /* partner media never outlives the app */ }
             try { global::ConditioningControlPanel.Avalonia.Possession.PossessionAvaloniaHead.Warden?.Dispose(); } catch { }
