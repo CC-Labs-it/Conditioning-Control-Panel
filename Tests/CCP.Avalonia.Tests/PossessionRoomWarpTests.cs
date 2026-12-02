@@ -217,5 +217,50 @@ public class PossessionRoomWarpTests
     });
 
     [Fact]
+    public Task EscapeTollIsRefundedOnPanicAndStopsListening() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { Width = 800, Height = 600, Content = new Viewbox { Child = canvas } };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            Assert.Equal(800, window.Width);
+            Assert.Equal(600, window.Height);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(800, window.Width);
+            Assert.Empty(layer.Children);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void CatalogOffersRoomWarp() => Assert.Contains(PossessionAvaloniaHead.CreateEffects(), e => e.Id == "roomwarp");
 }
