@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -566,7 +567,8 @@ public sealed class FypPanicLadderTests
             var oldProvider = CoreSettings.ServiceProvider;
             var old = (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror,
                 GameWindow.FypGhostNow, GameWindow.FypGhostStartTick, GameWindow.FypGhostMirrorRefresh);
-            var service = new SettingsService();
+            var settingsDir = Directory.CreateTempSubdirectory("ccp-fyp-ghost-").FullName;
+            var service = new SettingsService(Path.Combine(settingsDir, "settings.json"));
             CoreSettings.ServiceProvider = () => service;
             (service.Current.PanicKeyEnabled, service.Current.PanicKey, service.Current.PanicOverridesAll) = (true, "F8", false);
             int mirrorClosed = 0;
@@ -589,6 +591,7 @@ public sealed class FypPanicLadderTests
                 (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror,
                     GameWindow.FypGhostNow, GameWindow.FypGhostStartTick, GameWindow.FypGhostMirrorRefresh) = old;
                 CoreSettings.ServiceProvider = oldProvider;
+                Directory.Delete(settingsDir, true);
             }
         });
 
