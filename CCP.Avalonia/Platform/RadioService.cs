@@ -201,7 +201,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             if (!RadioCatalog.IsKnownPlaylist(playlist)) return;
             if (Settings is { } s && s.RadioPlaylist != playlist) { s.RadioPlaylist = playlist; _saveSettings(); }
-            var list = PlayableList(playlist);
+            var list = TracksOf(playlist);
             if (Current != null && list.Any(t => t.Id == Current.Id)) { Changed?.Invoke(); return; }
             var first = list.Count > 0 ? list[_randomNext(list.Count)] : null;
             if (IsPlaying || IsLoading) { if (first != null) Play(first); else Changed?.Invoke(); }
@@ -214,16 +214,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
             else PickStartTrack();
         });
 
-        private IReadOnlyList<RadioTrack> PlayableList(string playlist)
-        {
-            var list = TracksOf(playlist);
-            return IsOffline ? list.Where(IsLocallyPlayable).ToList() : list;
-        }
-
         private void PickStartTrack()
         {
-            var list = PlayableList(Playlist);
-            if (list.Count == 0) list = PlayableList(RadioCatalog.Mix);
+            var list = TracksOf(Playlist);
+            if (list.Count == 0) list = TracksOf(RadioCatalog.Mix);
             Current = list.Count > 0 ? list[_randomNext(list.Count)] : null;
             Changed?.Invoke();
         }
@@ -234,8 +228,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _pausedForSession = false;
             if (_player.IsPaused) { _player.Resume(); Changed?.Invoke(); return; }
             if (_player.IsPlaying) return;
-            var t = Current;
-            if (t == null || (IsOffline && !IsLocallyPlayable(t))) t = RadioCatalog.NextIn(PlayableList(Playlist), null);
+            var t = Current ?? RadioCatalog.NextIn(TracksOf(Playlist), null);
             if (t != null) Play(t);
         }
 
@@ -244,8 +237,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         public void Next()
         {
-            var list = PlayableList(Playlist);
-            if (list.Count == 0) list = PlayableList(RadioCatalog.Mix);
+            var list = TracksOf(Playlist);
+            if (list.Count == 0) list = TracksOf(RadioCatalog.Mix);
             if (RadioCatalog.NextIn(list, Current?.Id) is { } t) Play(t);
         }
 
@@ -359,8 +352,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
             t.LocalPath != null
                 ? (File.Exists(t.LocalPath) ? t.LocalPath : null)
                 : (CachedPath(t) is { } cp && File.Exists(cp) && CacheOk(t, cp) ? cp : null);
-
-        private bool IsLocallyPlayable(RadioTrack t) => TryGetLocalPlayablePath(t) != null;
 
         private bool CacheOk(RadioTrack t, string path)
         {

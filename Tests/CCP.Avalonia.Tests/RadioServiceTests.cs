@@ -190,7 +190,7 @@ public sealed class RadioServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Offline_mode_plays_shipped_or_cached_and_skips_uncached_without_network()
+    public async Task Offline_mode_plays_shipped_or_cached_and_stops_silently_at_uncached_like_wpf()
     {
         WriteShipped(("shipped-1", "Shipped One", "trance"));
         var cachedBytes = Encoding.UTF8.GetBytes("already-cached-mp3");
@@ -222,8 +222,13 @@ public sealed class RadioServiceTests : IDisposable
         Assert.Equal(shipped.LocalPath, player.OpenedPath);
 
         player.RaiseEnded();
+        Assert.False(svc.IsPlaying);
+        Assert.False(svc.IsLoading);
+        Assert.Equal("uncached-1", svc.Current?.Id);
+        Assert.Equal(0, net);
+
+        svc.Play(svc.All.Single(t => t.Id == "cached-1"));
         Assert.True(svc.IsPlaying);
-        Assert.Equal("cached-1", svc.Current?.Id);
         Assert.Equal(cachedFile, player.OpenedPath);
         Assert.Equal(0, net);
     }
