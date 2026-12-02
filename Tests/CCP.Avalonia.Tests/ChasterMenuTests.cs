@@ -87,6 +87,7 @@ public sealed class ChasterMenuTests
             await chaster.RefreshLockAsync();
             tab.OnTabShown();
             Dispatcher.UIThread.RunJobs();
+            tab.FinishArrival();   // the arrival rise slides cards 10 px, so a click aimed at a stamp would land beside it
             await body(chaster, fake, tab, w);
         }
         finally

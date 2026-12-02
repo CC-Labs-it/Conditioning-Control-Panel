@@ -95,7 +95,7 @@ public partial class ChasterTabView
         if (ms >= 240 + _arrivalSlideMs) FinishArrival();
     }
 
-    private void FinishArrival()
+    internal void FinishArrival()
     {
         _arrivalGeneration++;
         _arrivalBeat?.Stop();
