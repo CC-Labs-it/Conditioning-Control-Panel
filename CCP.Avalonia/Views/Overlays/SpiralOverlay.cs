@@ -244,8 +244,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool HasTimedPayload => PayloadHold.IsActive;
         internal static void ShowTimed(Visual host, int ms, double opacity)
         {
-            try { EmiMoment("overlaySpiralUp", new { channel = "spiral", n = Math.Max(50, ms) / 1000 }); }
-            catch { }
             var release = PayloadHold.Acquire(opacity);
             Refresh(host);
             global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
