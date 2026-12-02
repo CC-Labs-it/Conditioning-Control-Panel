@@ -186,7 +186,7 @@ namespace ConditioningControlPanel.Avalonia.Possession
 
         internal static PossessionDirectorHead CreateDirectorHead() => new()
         {
-            Scenes = () => new global::ConditioningControlPanel.Services.Possession.Scenes.IPossessionScene[] { new RailSweepScene(), new WhereYouAreScene() },
+            Scenes = () => new global::ConditioningControlPanel.Services.Possession.Scenes.IPossessionScene[] { new RailSweepScene(), new WhereYouAreScene(), new TheCountScene() },
             OnUi = OnUi,
             UiAlive = () => Application.Current != null && !_shutdownStarted,
             Settings = () => CoreSettings.Service?.Current,
