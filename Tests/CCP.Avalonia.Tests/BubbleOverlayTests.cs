@@ -21,6 +21,24 @@ namespace CCP.Avalonia.Tests;
 public sealed class BubbleOverlayTests
 {
     [Fact]
+    public void Chaos_hub_does_not_offer_an_unavailable_per_bubble_window_mode() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var oldCompanion = ChaosHubWindow.SetCompanionActive;
+        ChaosHubWindow? hub = null;
+        try
+        {
+            ChaosHubWindow.SetCompanionActive = _ => { };
+            hub = new ChaosHubWindow();
+            Assert.Null(hub.FindControl<CheckBox>("ChkSharedHost"));
+        }
+        finally
+        {
+            hub?.Close();
+            ChaosHubWindow.SetCompanionActive = oldCompanion;
+        }
+    });
+
+    [Fact]
     public void Variant_art_and_fallback_label_follow_wpf()
     {
         var pink = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec { VariantId = "pink", Label = "PINK" };

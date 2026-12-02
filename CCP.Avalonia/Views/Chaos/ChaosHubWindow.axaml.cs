@@ -127,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private readonly TextBlock _stSparks, _stRuns, _stTimeUnder, _stBestScore, _stBestCombo, _stDefused, _stTimeHeld;
         private readonly TextBlock _howToStep, _howToTitle, _hdrDiary;
         private readonly Button _howToBack, _howToNext, _btnMenuStory;
-        private readonly CheckBox _chkShake, _chkFlashes, _chkSkiaFx, _chkPinTop, _chkSharedHost, _chkAnnouncer;
+        private readonly CheckBox _chkShake, _chkFlashes, _chkSkiaFx, _chkPinTop, _chkAnnouncer;
         private readonly CheckBox _chkNarrative, _chkBackdrop, _chkTunnel, _chkBoonDraft, _chkCurses, _chkDarters;
         private readonly CheckBox _optFullscreen;
         private readonly Slider _sldShake, _sldEffect, _sldBackdropOpacity;
@@ -248,7 +248,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _chkFlashes = Part<CheckBox>("ChkFlashes");
             _chkSkiaFx = Part<CheckBox>("ChkSkiaFx");
             _chkPinTop = Part<CheckBox>("ChkPinTop");
-            _chkSharedHost = Part<CheckBox>("ChkSharedHost");
             _chkAnnouncer = Part<CheckBox>("ChkAnnouncer");
             _chkNarrative = Part<CheckBox>("ChkNarrative");
             _chkBackdrop = Part<CheckBox>("ChkBackdrop");
@@ -1908,7 +1907,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _chkFlashes.IsChecked = s.ChaosColorFlashesEnabled;
             _chkSkiaFx.IsChecked = s.ChaosSkiaFxEnabled;
             _chkPinTop.IsChecked = s.ChaosPinOnTop;
-            _chkSharedHost.IsChecked = s.ChaosBubbleSharedHost;
             _sldEffect.Value = s.ChaosEffectIntensity;
             _chkBoonDraft.IsChecked = s.ChaosBoonDraftEnabled;
             _chkCurses.IsChecked = s.ChaosAllowCurses;
@@ -2023,7 +2021,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             s.ChaosColorFlashesEnabled = _chkFlashes.IsChecked == true;
             s.ChaosSkiaFxEnabled = _chkSkiaFx.IsChecked == true;
             s.ChaosPinOnTop = _chkPinTop.IsChecked == true;
-            s.ChaosBubbleSharedHost = _chkSharedHost.IsChecked == true;
             s.ChaosEffectIntensity = _sldEffect.Value;
             s.ChaosBoonDraftEnabled = _chkBoonDraft.IsChecked == true;
             s.ChaosAllowCurses = _chkCurses.IsChecked == true;
