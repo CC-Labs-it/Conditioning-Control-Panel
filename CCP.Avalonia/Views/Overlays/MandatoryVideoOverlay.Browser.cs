@@ -155,7 +155,24 @@ internal sealed partial class MandatoryVideoOverlay
         if (!ReferenceEquals(playback.Views[0], view))
         {
             Log.Warning("VideoService: a browser mirror failed - dropping it");
-            playback.Drop(view);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(_browser, playback) || _closing || !playback.Views.Contains(view)) return;
+                var surface = _surfaces.FirstOrDefault(x => x.Picture.Children.Contains(view.View));
+                // WPF closes a startup failure outside strict playback and keeps a late page error covered.
+                var uncover = !view.Playing && VideoSurfaceHealth.ShouldUncoverDeadSurface(_strict);
+                playback.Drop(view);
+                if (!uncover || surface == null || !_surfaces.Remove(surface)) return;
+                var controls = _controlHosts.FirstOrDefault(w => ReferenceEquals(w.Content, surface.Buttons.Row));
+                if (controls != null)
+                {
+                    _controlHosts.Remove(controls);
+                    controls.Content = null;
+                    controls.Close();
+                }
+                surface.Window.Hide();
+                surface.Window.Close();
+            });
             return;
         }
         if (mediaFailure) BrowserUnsafeVideoCache.Add(_path, "mandatory video media error");
