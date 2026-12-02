@@ -868,7 +868,6 @@ public partial class BubbleService : IDisposable
         if (App.Settings?.Current?.BubbleSharedHost != true && !Bubble.UseCompositor) return;
         _ambientHost = true;
         Bubble.AmbientHostActive = true;
-        BubblePressCatcher.EnsureCreated();   // ccp-bugs #1406: takes a red bubble's let-through press
         ChaosBubbleHostOverlay.EnsureCreated();
         try
         {
@@ -877,8 +876,14 @@ public partial class BubbleService : IDisposable
             // pops twice; during a chaos run the ambient field is paused + cleared anyway.
             // Right-click pops too (suggestion): the ambient field owns no right-button verb, so the
             // right message routes into the very same hit-test/pop path (miss still passes through).
-            _ambientHook = new Services.GlobalMouseHook
+            // ccp-bugs #1808: the hook runs on its own thread, so a UI stall never holds every click on
+            // the PC (each mouse event used to wait on the UI thread). Its callbacks read only snapshots and
+            // post the pop to the UI. The red bubble press catcher (ccp-bugs #1406) lives on that
+            // thread too: the callback moves it under the pointer without waiting on the UI thread.
+            _ambientHook = new Services.GlobalMouseHook(ownThread: true)
             {
+                HookThreadStarted = BubblePressCatcher.EnsureCreated,
+                HookThreadExiting = BubblePressCatcher.Destroy,
                 LeftDown = px => !_chaosActive && OnSharedHostLeftDown(px),
                 RightDown = px => !_chaosActive && OnSharedHostLeftDown(px),
                 // A held red bubble learns it was let go from these (see PointerUpSeq).
@@ -899,7 +904,6 @@ public partial class BubbleService : IDisposable
         Bubble.AmbientHostActive = false;
         try { _ambientHook?.Dispose(); } catch (Exception ex) { Diag.Swallowed(ex); }
         _ambientHook = null;
-        BubblePressCatcher.Destroy();
         ChaosBubbleHostOverlay.CloseActive();
         if (ChaosClickDiscsSnapshot.Length > 0) ChaosClickDiscsSnapshot = Array.Empty<(double, double, double, bool)>();
     }
