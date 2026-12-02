@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using ConditioningControlPanel.Models;
@@ -286,6 +287,32 @@ public sealed class LeashAskTests
             Assert.DoesNotContain(wire.Calls, c => c.Op == "answer");
             Tagged<Border>(page, "leash-offer-row:u_juno");
         });
+    [Fact]
+    public void AskDismissesOnEscapeBeforeTheFocusedControlCanHandleIt() =>
+        Run((_, page, wire, _) =>
+        {
+            LeashGateCardTests.Click(Tagged<Button>(page, "leash-offer-look"));
+            var ask = Assert.IsType<LeashAskWindow>(LeashAskWindow.Current);
+            var later = Tagged<Button>(ask.Card, "leash-ask-no");
+            var childKeys = new List<Key>();
+            later.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                childKeys.Add(e.Key);
+                if (e.Key == Key.Escape) e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+
+            later.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9 });
+            Assert.Same(ask, LeashAskWindow.Current);
+
+            var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+            later.RaiseEvent(escape);
+            Assert.Null(LeashAskWindow.Current);
+            Assert.True(escape.Handled);
+            Assert.Equal(new[] { Key.F9 }, childKeys);
+            Assert.DoesNotContain(wire.Calls, c => c.Op == "answer");
+            Tagged<Border>(page, "leash-offer-row:u_juno");
+        });
+
     // WPF consumes a shown offer: a rebind while it is open must not queue it again (Escape: #5368's
     // ManualLookBeforeServiceRebindDoesNotReopenTheOffer).
     [Fact]
