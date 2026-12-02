@@ -378,6 +378,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ClearDeck();
             DeckShatter = state;
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
+            StopFadeClock();
+            SyncLiveSettings();
             IsHitTestVisible = false;
             X11Overlay.SetClickThrough(this, true);
             Position = bounds.Position;
