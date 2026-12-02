@@ -417,6 +417,35 @@ public class StudioRackRenderTests
         });
     }
 
+    /// <summary>ccp-bugs #1775: in Dynamic, Save is greyed and the reason shows on screen, not only on
+    /// hover. Static and Own image hide the line. The hover tooltip stays.</summary>
+    [Fact]
+    public void DynamicSaysOnScreenWhySaveIsGreyed()
+    {
+        OnStaThread(() =>
+        {
+            var panel = new WallpaperFeatureControl();
+            Realize(panel, 488, 640);
+            var mode = typeof(WallpaperFeatureControl).GetField("_mode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var update = typeof(WallpaperFeatureControl).GetMethod("UpdateVisibility", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            foreach (var m in new[] { Models.WallpaperMode.Static, Models.WallpaperMode.Dynamic, Models.WallpaperMode.OwnImage })
+            {
+                mode.SetValue(panel, m);
+                update.Invoke(panel, null);
+                var expected = m == Models.WallpaperMode.Dynamic ? Visibility.Visible : Visibility.Collapsed;
+                Assert.True(panel.TxtWpSaveDynamic.Visibility == expected, m + " save line");
+            }
+            Assert.NotNull(panel.BtnWpSave.ToolTip);
+            Assert.True(ToolTipService.GetShowOnDisabled(panel.BtnWpSave));
+        });
+
+        var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", "en.json"))).RootElement;
+        Assert.Equal("Dynamic is drawn live, so there is no file to save. Switch to Static to save a picture.",
+            en.GetProperty("hint_wallpaper_save_dynamic").GetString());
+        Assert.StartsWith("Static and Own image:", en.GetProperty("hint_wallpaper_save").GetString());
+    }
+
     /// <summary>A quick toggle never switches ON something that starts by itself (Run with CCP).</summary>
     [Fact]
     public void TheWallpaperRightClickIsOffOnly()

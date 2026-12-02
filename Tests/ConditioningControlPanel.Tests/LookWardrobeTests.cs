@@ -62,7 +62,7 @@ public class LookWardrobeTests
                 Assert.NotEmpty(c);
                 Assert.Equal(WornLooks.DefaultOf(slot), c[0].Id);
                 Assert.True(c[0].Owned && c[0].Worn);
-                Assert.All(c.Skip(1), x => Assert.False(x.Owned || x.Worn));
+                Assert.All(c.Skip(1).Where(x => x.Id != LookWardrobe.FreeBaubles), x => Assert.False(x.Owned || x.Worn));
                 Assert.False(LookWardrobe.Wear(slot, c[^1].Id));
                 Assert.True(LookWardrobe.Wear(slot, c[0].Id));
             }
@@ -86,7 +86,7 @@ public class LookWardrobeTests
         {
             var c = LookWardrobe.Choices("bubble");
             Assert.DoesNotContain(c, x => x.Id is "fx.bubble.gum" or "fx.bubble.latex" or "fx.bubble.oil");   // not out yet
-            Assert.Equal(new[] { "fx.bubble.soap", "fx.bubble.marble", "fx.bubble.heart", "fx.bubble.champagne", "fx.bubble.spiral", "fx.bubble.disco", "fx.bubble.frost" }, c.Select(x => x.Id));
+            Assert.Equal(new[] { "fx.bubble.soap", LookWardrobe.FreeBaubles, "fx.bubble.marble", "fx.bubble.heart", "fx.bubble.champagne", "fx.bubble.spiral", "fx.bubble.disco", "fx.bubble.frost" }, c.Select(x => x.Id));
             Assert.True(LookWardrobe.Wear("bubble", "fx.bubble.heart"));
             Assert.Equal("fx.bubble.heart", LookWardrobe.Worn("bubble"));
             Assert.False(LookWardrobe.Wear("bubble", "fx.bubble.disco"));     // not owned
@@ -108,6 +108,48 @@ public class LookWardrobeTests
             LookWardrobe.SecondFogColour = "fx.fog.teal";
             Assert.Equal(SuperCore.FogLooks.Peach, LookWardrobe.SecondFogColour);
         });
+    }
+
+    [Fact]
+    public void Baubles_is_a_free_bubble_skin_for_everyone_kept_on_this_pc_and_a_bought_skin_takes_it_off()
+    {
+        bool picked = false;
+        var keepSrc = LookWardrobe.BaublesSource; var keepSink = LookWardrobe.BaublesSink;
+        LookWardrobe.BaublesSource = () => picked;
+        LookWardrobe.BaublesSink = on => picked = on;
+        try
+        {
+            var s = new FakeStore();
+            s.Owned.Add("fx.bubble.heart");
+            With(s, () =>
+            {
+                var c = LookWardrobe.Choices("bubble");
+                Assert.Equal(LookWardrobe.FreeBaubles, c[1].Id);
+                Assert.True(c[1].Owned);
+                Assert.False(c[1].Worn);
+                Assert.Equal(0, c[1].Price);
+                Assert.False(LookWardrobe.Wear("card", LookWardrobe.FreeBaubles));
+
+                Assert.True(LookWardrobe.Wear("bubble", "fx.bubble.heart"));
+                Assert.True(LookWardrobe.Wear("bubble", LookWardrobe.FreeBaubles));
+                Assert.True(picked);
+                Assert.Equal(("bubble", (string?)null), s.Equips[^1]);       // the bought skin came off; nothing named baubles goes up
+                Assert.DoesNotContain(s.Equips, e => e.Item2 == LookWardrobe.FreeBaubles);
+                Assert.Equal(LookWardrobe.FreeBaubles, LookWardrobe.Worn("bubble"));
+                Assert.Equal(BubbleCore.BubbleSkinIds.Baubles, WornLooks.SkinOf(LookWardrobe.Worn("bubble")));
+                Assert.True(LookWardrobe.Choices("bubble").Single(x => x.Id == LookWardrobe.FreeBaubles).Worn);
+
+                Assert.True(LookWardrobe.Wear("bubble", "fx.bubble.heart"));   // a bought skin takes it off
+                Assert.False(picked);
+                Assert.Equal("fx.bubble.heart", LookWardrobe.Worn("bubble"));
+
+                Assert.True(LookWardrobe.Wear("bubble", LookWardrobe.FreeBaubles));
+                Assert.True(LookWardrobe.Wear("bubble", "fx.bubble.soap"));    // and so does soap
+                Assert.False(picked);
+                Assert.Equal("fx.bubble.soap", LookWardrobe.Worn("bubble"));
+            });
+        }
+        finally { LookWardrobe.BaublesSource = keepSrc; LookWardrobe.BaublesSink = keepSink; }
     }
 
 #if DEBUG

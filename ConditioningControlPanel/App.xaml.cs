@@ -1939,6 +1939,8 @@ namespace ConditioningControlPanel
             try { Audio?.StopSound(); } catch { }
             // Super Lights Down: no fade after a panic exit, in any mode.
             try { Services.Super.LightsDownService.Panic(); } catch { }
+            // Winter dressing + radio: snow layers clear, radio and winter sounds stop (handoff-1201/WINTER-BRIEF.md).
+            try { Services.Season.WinterSeason.RaisePanic(); } catch { }
             trace.Mark("toys + clip + lights down");
 
             try
@@ -2968,6 +2970,11 @@ namespace ConditioningControlPanel
             Services.PrizeCounter.PrizeCounterHostService.WireRainWardrobe();
             // Worn looks: new bubbles (and later fog, words, the Deck card) ask it what is on.
             Services.Prizes.WornLooks.Wire();
+            // Winter (lane DRESS): Santa hats over EMI and the two logos while the season is on.
+            Services.Season.WinterHats.Wire();
+            // Winter (lane SOUNDS, second design handoff-1201/WINTER-SFX-DESIGN.md): clicks on snow, bauble pops,
+            // the gift and the unmute tink, played from SeasonCues under the one mute. No beds, nothing on hover.
+            Services.Season.WinterSounds.Start();
             // Outside the preview the looks come from the account (owned = grants, worn = /v2/equip family looks).
             Services.Prizes.AccountLookStore.Wire();
             // Core relay (port): the counter relay reaches the look store through this seam.
