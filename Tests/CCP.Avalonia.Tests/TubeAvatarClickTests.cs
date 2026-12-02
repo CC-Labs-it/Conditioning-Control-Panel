@@ -151,32 +151,40 @@ public sealed class TubeAvatarClickTests
         return Task.CompletedTask;
     });
 
+    // WPF AvatarTubeWindow.ChatInput.cs:104-111, 189-213: AI off, a double-click says a trigger or a preset.
     [Fact]
-    public Task DoubleClickUsesTriggerAndPanicStopsSpeech() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task DoubleClickSaysTriggerOrPresetAndPanicQuietSilencesIt() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var settings = CoreSettings.Current;
         var old = (settings.AiChatEnabled, settings.AvatarMuted, settings.TriggerModeEnabled, settings.CustomTriggers);
+        var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = property.GetValue(null);
         var tube = new AvatarTubeWindow(null);
         try
         {
-            tube.Show();
+            property.SetValue(null, null);
             settings.AiChatEnabled = false; settings.AvatarMuted = false;
             settings.TriggerModeEnabled = true;
             settings.CustomTriggers = new System.Collections.Generic.List<string> { "test trigger" };
             var clock = new Clock(); tube.SpeechClock = clock;
-            tube.HandleAvatarClick(); clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick();
-            Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+            void DoubleClick() { clock.Now += TimeSpan.FromSeconds(2); tube.HandleAvatarClick(); clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick(); }
+            DoubleClick();
+            Assert.Equal("test trigger", Assert.Single(tube.ChatHistory).Text);
             tube.PanicSilence();
-            Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+            var count = tube.ChatHistory.Count;
             ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
-            clock.Now += TimeSpan.FromSeconds(2); tube.HandleAvatarClick();
-            clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick();
-            Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+            DoubleClick();
+            Assert.Equal(count, tube.ChatHistory.Count);
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            settings.TriggerModeEnabled = false;
+            DoubleClick();
+            Assert.Equal(count + 1, tube.ChatHistory.Count);
+            Assert.NotEqual("test trigger", tube.ChatHistory[^1].Text);
         }
         finally
         {
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
-            tube.Close();
+            tube.Close(); property.SetValue(null, previous);
             (settings.AiChatEnabled, settings.AvatarMuted, settings.TriggerModeEnabled, settings.CustomTriggers) = old;
         }
         return Task.CompletedTask;
