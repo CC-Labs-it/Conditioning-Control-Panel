@@ -361,4 +361,67 @@ public sealed class PossessionWardenTests
         }
     });
 
+    [Fact]
+    public Task PanicCancelsStealLeaseAndRejectsQueuedMove() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true; CoreSettings.Current.AvatarTubeDetached = true;
+        CoreSettings.Current.LockdownWardenEnabled = true;
+        using var lockdown = new LockdownService();
+        using var warden = new Warden(lockdown);
+        var previous = PossessionAvaloniaHead.Warden;
+        var tube = new AvatarTubeWindow(null) { PossessionMoveSupportedOverride = true };
+        try
+        {
+            tube.Show(); AvatarTubeWindow.TestLive = tube; PossessionAvaloniaHead.Warden = warden;
+            var home = new PixelPoint(50, 50); tube.Position = home;
+            var lease = warden.BeginSteal(CancellationToken.None, out var owned);
+            Assert.NotNull(lease); Assert.Same(tube, owned);
+            var move = tube.GlideToScreenPointAsync(new PixelPoint(500, 300), lease.Token);
+            await Task.Delay(100);
+            Assert.NotEqual(home, tube.Position);
+            await warden.LeaveAsync(CancellationToken.None);
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            Assert.True(lease.IsCancellationRequested);
+            Assert.Null(warden.BeginSteal(CancellationToken.None, out _));
+            try { await move; } catch (OperationCanceledException) { }
+            await warden.EndStealAsync(lease, tube);
+            await Task.Delay(100);
+            Assert.Equal(home, tube.Position);
+            Assert.False(warden.IsAvailable);
+        }
+        finally
+        {
+            warden.Stop(); PossessionAvaloniaHead.Warden = previous;
+            AvatarTubeWindow.TestLive = null; tube.Close(); CoreSettings.ServiceProvider = null;
+        }
+    });
+
+    [Fact]
+    public Task StealRetainsTubeUntilReturnFinishes() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true; CoreSettings.Current.AvatarTubeDetached = true;
+        CoreSettings.Current.LockdownWardenEnabled = true;
+        using var lockdown = new LockdownService();
+        using var warden = new Warden(lockdown);
+        var tube = new AvatarTubeWindow(null) { PossessionMoveSupportedOverride = true };
+        try
+        {
+            tube.Show(); AvatarTubeWindow.TestLive = tube;
+            var home = new PixelPoint(50, 50); tube.Position = home;
+            var lease = warden.BeginSteal(CancellationToken.None, out _);
+            Assert.NotNull(lease);
+            await tube.GlideToScreenPointAsync(new PixelPoint(500, 300), lease.Token);
+            var returning = warden.EndStealAsync(lease, tube);
+            Assert.Null(warden.BeginSteal(CancellationToken.None, out _));
+            await warden.ReturnAsync(CancellationToken.None);
+            Assert.False(warden.IsAvailable);
+            await returning;
+            Assert.Equal(home, tube.Position);
+            Assert.True(warden.IsAvailable);
+        }
+        finally { warden.Stop(); AvatarTubeWindow.TestLive = null; tube.Close(); CoreSettings.ServiceProvider = null; }
+    });
+
 }
