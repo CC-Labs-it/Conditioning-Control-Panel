@@ -135,6 +135,7 @@ public sealed class InputMenuItemThemeTests
             Assert.Equal(Brush("TransparentPink20Brush"), ((ISolidColorBrush)shell.BorderBrush!).Color);
             Assert.Equal(new Thickness(1), shell.BorderThickness);
             Assert.Equal(new Thickness(4), shell.Padding);
+            Assert.Equal(new CornerRadius(10), shell.CornerRadius);
 
             var text = gesture.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "PART_InputGestureText");
             Assert.Equal(Brush("TextMutedBrush"), ((ISolidColorBrush)text.Foreground!).Color);

@@ -1802,11 +1802,6 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Each effect lane adds its effect to <code>HostedOnThisHead</code> when it lands; the box then behaves exactly like WPF. The <code>super-box</code> ledger row stays stub until then.</li>
 </ul>
 <p>2026-11-24: Page boot retains early ready until a matching navigation succeeds; the carrier guard records remaining gaps. No parity decision was needed.</p>
-<h2 id="2026-12-02-submenu-shell-corner">2026-12-02: Nested submenu shell keeps Fluent's 8px corner, not WPF's 10px (theme-inputs; worker)</h2>
-<ul>
-<li>WPF Inputs.xaml:640 draws the SubmenuHeader popup shell with CornerRadius 10. Fluent's MenuItem template binds that border's corner to the app-wide OverlayCornerRadius resource, which every Fluent popup shares, and a style cannot override a template-set value. Background, border, thickness, padding and the 4px offset are ported through Fluent's menu-only resource keys (Theme/InputMenus.axaml); only the corner stays at 8px.</li>
-<li>Upgrade path: replace the nested MenuItem template with a house ControlTheme when the row needs exact corners.</li>
-</ul>
 <h2 id="2026-11-24-bubble-brain-drain-veil">2026-11-24: Brain Drain bubble pop shows a milky veil, not a blurred desktop (feat-bubble-pop; worker)</h2>
 <ul>
 <li>Decision: popping the Brain Drain bubble shows a flat milky veil for 10 s (alpha <code>OverlayOpacity(dial) * 0.4</code>) on the &quot;Show content on&quot; screens, with WPF's gates: one drain at a time, the user's own drain wins, a dial at 0 pays XP only (WPF <code>Services/Chaos/EffectPayloadFiring.cs:71-102</code>).</li>

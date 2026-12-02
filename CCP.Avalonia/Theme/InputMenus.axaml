@@ -88,6 +88,10 @@
     <Setter Property="Fill" Value="Transparent"/>
     <Setter Property="Margin" Value="18,0,0,0"/>
   </Style>
+  <!-- Inputs.xaml:640: r10 shell; Fluent binds OverlayCornerRadius in its template, so trigger priority. -->
+  <Style Selector="ContextMenu MenuItem:not(:pressed) /template/ Popup#PART_Popup > Border, ContextMenu MenuItem:pressed /template/ Popup#PART_Popup > Border, MenuFlyoutPresenter MenuItem:not(:pressed) /template/ Popup#PART_Popup > Border, MenuFlyoutPresenter MenuItem:pressed /template/ Popup#PART_Popup > Border, MenuItem MenuItem:not(:pressed) /template/ Popup#PART_Popup > Border, MenuItem MenuItem:pressed /template/ Popup#PART_Popup > Border">
+    <Setter Property="CornerRadius" Value="10"/>
+  </Style>
   <Style Selector="ContextMenu MenuItem /template/ Popup#PART_Popup, MenuFlyoutPresenter MenuItem /template/ Popup#PART_Popup, MenuItem MenuItem /template/ Popup#PART_Popup">
     <Setter Property="VerticalOffset" Value="-6"/>
   </Style>
