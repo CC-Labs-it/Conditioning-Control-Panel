@@ -181,6 +181,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return d;
         }
 
+        internal static double? CachedLengthOf(string path) => _lengths?.TryGetDuration(path);
+
         /// <summary>The global panic listener can stop a video right now (LockCardWindow #875's
         /// PanicHookIsInstalled). Tests swap it.</summary>
         internal static Func<bool> PanicListenerLive = () => PanicListeners.Live;
