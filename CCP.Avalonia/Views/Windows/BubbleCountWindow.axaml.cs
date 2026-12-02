@@ -1049,15 +1049,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 });
         }
 
-        /// <summary>WPF: Esc skips a non-strict game. Strict swallows the panic key and Alt+F4 while
-        /// the global panic listener can stop the game, and falls open without one (panic key or Esc
-        /// force-stops, LockCardWindow #875) - the rules MandatoryVideoScheduler.KeyAction owns.</summary>
+        /// <summary>Esc skips a non-strict game in WPF. During Lockdown, strict swallows Esc and the
+        /// panic key. Outside Lockdown, those keys force-stop a strict game if the panic listener is down (#875).</summary>
         private void OnKeyDown(object? sender, KeyEventArgs e)
         {
             if (_gameCompleted || _isCleaningUp) return;
             var s = CoreSettings.Current;
             switch (MandatoryVideoScheduler.KeyAction(_strictMode, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt),
-                s.PanicKeyEnabled, HotkeyNames.Canonical(s.PanicKey), s.PanicKeyEnabled && PanicListenerLive()))
+                s.PanicKeyEnabled, HotkeyNames.Canonical(s.PanicKey), s.PanicKeyEnabled && PanicListenerLive(),
+                lockdownActive: LockdownService.Current?.IsActive == true))
             {
                 case VideoKeyAction.Dismiss:
                     e.Handled = true;

@@ -256,10 +256,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void OnKeyDown(object? sender, KeyEventArgs e)
         {
             if (_isCompleted) return;
-            // Same key rules as the game window: strict falls open without a global panic listener.
+            // Use the same Lockdown and panic key rules as the game window.
             var s = CoreSettings.Current;
             switch (Services.MandatoryVideoScheduler.KeyAction(_strictMode, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt),
-                s.PanicKeyEnabled, Platform.HotkeyNames.Canonical(s.PanicKey), s.PanicKeyEnabled && BubbleCountWindow.PanicListenerLive()))
+                s.PanicKeyEnabled, Platform.HotkeyNames.Canonical(s.PanicKey), s.PanicKeyEnabled && BubbleCountWindow.PanicListenerLive(),
+                lockdownActive: Services.LockdownService.Current?.IsActive == true))
             {
                 case Services.VideoKeyAction.Dismiss: e.Handled = true; CompleteAll(false); break;
                 case Services.VideoKeyAction.ForceStop:
