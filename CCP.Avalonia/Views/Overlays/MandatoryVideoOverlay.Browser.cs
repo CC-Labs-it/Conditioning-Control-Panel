@@ -56,7 +56,8 @@ internal sealed partial class MandatoryVideoOverlay
             x.Picture.Children.Add(view.View);
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
-            view.Start(url!, i == 0, PlayerVolume);
+            // WPF BrowserVideoEngine.cs:554-557 and VideoService.Browser.cs:179: every surface carries strict.
+            view.Start(url!, i == 0, PlayerVolume, _strict);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;
@@ -234,7 +235,7 @@ internal sealed partial class MandatoryVideoOverlay
             (view.View.Parent as Panel)?.Children.Remove(view.View);
             view.Dispose();
         }
-        public void Stop() { foreach (var v in views) v.Pause(); }
+        public void Stop() { foreach (var v in views) v.Stop(); }
         public void Dispose()
         {
             foreach (var v in views.ToList()) Drop(v);

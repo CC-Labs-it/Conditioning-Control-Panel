@@ -49,7 +49,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     private readonly Func<string, Task<string?>> _execute;
     private readonly string _id = Guid.NewGuid().ToString("N");
     private DispatcherTimer? _startup;
-    private bool _closed, _loaded, _primary, _paused, _failed;
+    private bool _closed, _loaded, _primary, _paused, _strict, _failed;
     private string _url = "";
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
@@ -57,9 +57,10 @@ internal sealed class BrowserVideoSurface : IDisposable
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
     }
-    internal void Start(string url, bool primary, int masterVolume) {
+    internal void Start(string url, bool primary, int masterVolume, bool strict = false) {
         _url = url;
         _primary = primary;
+        _strict = strict;
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
@@ -70,7 +71,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         if (_closed || _loaded || uri.ToString() != "about:blank") return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _strict));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
         }
@@ -132,10 +133,15 @@ internal sealed class BrowserVideoSurface : IDisposable
         try { await _execute(script); }
         catch { /* A dead script channel must not prevent teardown. */ }
     }
+    internal void Stop()
+    {
+        Pause();
+        Control("window.ccpVideo?.stop();");
+    }
     public void Dispose()
     {
         if (_closed) return;
-        Pause();
+        Stop();
         _closed = true;
         _startup?.Stop();
         _startup = null;
@@ -145,7 +151,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, bool strict = false) =>
         "(function(c){" + """
         const send=m=>{m.session=c.id; const s=JSON.stringify(m);
           if(typeof window.invokeCSharpAction==='function') window.invokeCSharpAction(s);
@@ -253,9 +259,22 @@ internal sealed class BrowserVideoSurface : IDisposable
           attnPaused=p; document.body.classList.toggle('attn-paused',p);
           if(p){if(raf){window.cancelAnimationFrame(raf); raf=0;} lastTs=0;} else pump();
         };
+        // WPF player.js:153-194,246,416: strict locks claim Media Session actions with a no-op so OS or
+        // Bluetooth media keys cannot pause the clip behind the host's back; host stop releases them.
+        const mediaActions=['play','pause','stop','seekbackward','seekforward','seekto','previoustrack','nexttrack'];
+        let mediaGuarded=false;
+        const setMediaGuard=on=>{
+          const want=!!on;
+          if(mediaGuarded===want) return;
+          const ms=window.navigator?.mediaSession;
+          if(!ms||typeof ms.setActionHandler!=='function') return;
+          mediaActions.forEach(a=>{try{ms.setActionHandler(a,want?()=>{}:null);}catch{}});
+          mediaGuarded=want;
+        };
         const {pause,resume}=window.ccpVideo;
         Object.assign(window.ccpVideo,{attentionShow:show,attentionHide:hide,
-          pause:()=>{freeze(true); pause();}, resume:()=>{freeze(false); resume();}});
+          pause:()=>{freeze(true); pause();}, resume:()=>{freeze(false); resume();},
+          stop:()=>{setMediaGuard(false); clearInterval(watchdog); freeze(true); pause();}});
         if(hostPaused) freeze(true);
         // WPF player.js:1034-1041: a press on a target is that target's alone; a hit reports once.
         window.addEventListener('pointerdown',e=>{
@@ -264,6 +283,7 @@ internal sealed class BrowserVideoSurface : IDisposable
           if(t.hit) return;
           t.hit=true; t.el.classList.add('attn-hit'); send({type:'attentionClick',id:t.id});
         },true);
+        setMediaGuard(c.strict);
         v.src=c.url; play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused }) + ");";
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, strict }) + ");";
 }
