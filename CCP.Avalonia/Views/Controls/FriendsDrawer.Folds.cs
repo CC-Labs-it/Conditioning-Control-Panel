@@ -9,7 +9,6 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -30,12 +29,10 @@ public sealed partial class FriendsDrawer
         var g = new Grid { Margin = new Thickness(2, 6, 2, 2), Tag = "friends-fold:" + name, ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var inner = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var turn = new RotateTransform(open ? 90 : 0);
-        var chevron = new Path
+        var chevron = new IconGlyph
         {
-            Data = Geometry.Parse("M0,0 L4,4 L0,8"), Stroke = Dim, StrokeThickness = 1.6, StrokeLineCap = PenLineCap.Round,
-            StrokeJoin = PenLineJoin.Round, Width = 6, Height = 9, Margin = new Thickness(2, 0, 8, 0),
-            VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new RelativePoint(0.35, 0.5, RelativeUnit.Relative),
-            RenderTransform = turn, Tag = "friends-fold-chevron",
+            Kind = IconKind.ChevronRight, Size = 10, Foreground = Dim, Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center, RenderTransform = turn, Tag = "friends-fold-chevron",
         };
         inner.Children.Add(chevron);
         var t = Tagged(Label(title, 10, Dim, Mono), titleTag);
@@ -84,11 +81,7 @@ public sealed partial class FriendsDrawer
     /// <summary>A small round x: hide the feed preview (WPF XButton).</summary>
     private static Button XButton(string tag, string tip)
     {
-        var x = new Path
-        {
-            Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), Stroke = Muted, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round,
-            Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
+        var x = new IconGlyph { Kind = IconKind.Dismiss, Size = 9, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var b = Pill(x, Brushes.Transparent, Muted, tag);
         (b.Width, b.Height, b.Padding, b.CornerRadius) = (22, 22, new Thickness(6), new CornerRadius(999));
         HoverInk(b, Muted);
