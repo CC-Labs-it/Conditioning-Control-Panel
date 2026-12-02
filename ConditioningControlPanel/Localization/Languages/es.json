@@ -6413,6 +6413,8 @@
   "label_braindrain": "Drenaje Cerebral",
   "tube_midnight_setting": "Midnight Glass",
   "tube_midnight_setting_hint": "A darker pane on her tube. The Prize Counter sells this one.",
+  "tube_neon_setting": "Neon Tube",
+  "tube_neon_setting_hint": "The original tube: neon pipes and a pink-lit rim. Free for everyone. Turns Midnight Glass off.",
   "_comment_arcademy_door": "The Arcademy (Play wall card, Ctrl+K row, failure dialogs)",
   "play_arcademy_title": "The Arcademy",
   "play_arcademy_new": "NUEVO",
