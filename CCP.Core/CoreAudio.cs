@@ -25,6 +25,7 @@ namespace ConditioningControlPanel
         public static volatile Action<string, float, string, Action<TimeSpan>?, Action?>? PlayOneShotProvider;
         public static volatile Action<int>? DuckProvider;
         public static volatile Action<long>? UnduckProvider;
+        public static volatile Action? ForceUnduckProvider;
         public static volatile Func<long>? DuckGenerationProvider;
 
         public static void PlayOneShot(string path, float volume, string tag = "audio",
@@ -64,6 +65,7 @@ namespace ConditioningControlPanel
 
         public static void Duck(int strength = 80) { try { DuckProvider?.Invoke(strength); } catch { } }
         public static void Unduck(long generation = -1) { try { UnduckProvider?.Invoke(generation); } catch { } }
+        public static void ForceUnduck() { try { ForceUnduckProvider?.Invoke(); } catch { } }
         public static long DuckGeneration { get { try { return DuckGenerationProvider?.Invoke() ?? 0; } catch { return 0; } } }
 
         /// <summary>Optional: the head's "endpoint down, stay quiet" probe (WPF AudioService.IsOutputSuppressed).

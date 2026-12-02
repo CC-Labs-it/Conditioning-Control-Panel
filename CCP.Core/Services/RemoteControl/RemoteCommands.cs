@@ -274,7 +274,7 @@ namespace ConditioningControlPanel.Services
                     return null;
                 case "haptic_stop": RemoteHaptics.Stop(); return null;
                 case "duck_audio": CoreAudio.Duck(80); return null;
-                case "unduck_audio": CoreAudio.Unduck(); return null;
+                case "unduck_audio": CoreAudio.ForceUnduck(); return null;
                 // Noted before it lands: every end path hands the wearer's own value back (RemoteWearer).
                 case "enable_strict_lock": Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.StrictLock, 1); s.StrictLockEnabled = true; CoreSettings.Save(); return null;
                 case "disable_strict_lock": Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.StrictLock, 0); s.StrictLockEnabled = false; CoreSettings.Save(); return null;
@@ -323,7 +323,7 @@ namespace ConditioningControlPanel.Services
             if (force) Safety.PanicAftermath.ArmQuiet();
             if (force) StopHaptics(); else RemoteHaptics.Stop();
             try { CoreHaptics.Service?.PanicStop(); } catch { }
-            CoreAudio.Unduck();
+            CoreAudio.ForceUnduck();
             // WPF StopAllRemoteEffects (:1001, :1164): the controller's browser video stops too; a no-op unless one plays.
             try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
             // Keep the base's wearer restoration; never clear the subject's saved switches.
