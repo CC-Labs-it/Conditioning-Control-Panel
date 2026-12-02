@@ -114,6 +114,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private bool _isShowingChatHistory;
         private bool _isShowingAiBubble;
         private bool _isPlayingUninterruptibleClip;
+        private const string NoteClipCaption = "\u2661";
 
         // Pose cycling (static avatars only). Four PNGs per set; a set with fewer than two that
         // actually loaded never starts the timer, which is the WPF rule verbatim.
@@ -341,6 +342,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (OpenChatSink == (Action)OpenChatInput) OpenChatSink = null;
             StopAvatarGlow();
             _avatarSetsClosed = true;
+            System.Threading.Interlocked.Increment(ref _noteClipGeneration);
+            _isPlayingUninterruptibleClip = false;
             LockReactionGeneration++;
             if (_rainSettings != null) _rainSettings.PropertyChanged -= RainSettingsChanged;
             StopRainPlayback();
@@ -1228,6 +1231,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var who = ConditioningControlPanel.Services.Audio.RecentSounds.DuckCaller(callerFile, callerMember);
             RunOnAvatar(() =>
             {
+                if (_isPlayingUninterruptibleClip) { onSpoken?.Invoke(); return; }
                 Log.Debug("Priority speech, queue cleared ({Chars} chars, from {Caller}, unprompted={Unprompted})", (text ?? "").Length, who, unprompted);
                 ClearSpeechQueue();   // WPF Speech.cs:345-350: the priority line drops the queue
                 _isGiggling = false;
@@ -1327,7 +1331,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (_isPlayingUninterruptibleClip || _isWaitingForAi || _isShowingAiBubble) return;
             RunOnAvatar(() =>
             {
-                if (_isWaitingForAi || _isShowingAiBubble) return;   // re-checked on the UI thread, as WPF
+                if (_isPlayingUninterruptibleClip || _isWaitingForAi || _isShowingAiBubble) return;   // re-checked on the UI thread, as WPF
                 var source = videoAnnouncement ? SpeechSource.VideoAnnouncement : SpeechSource.Preset;
                 if (_isGiggling) { _speechQueue.Enqueue((text, unprompted, source, phraseAudioPath == null ? null : System.IO.Path.GetFileNameWithoutExtension(phraseAudioPath), mood)); return; }
                 if (!IsSpeechReady())
@@ -1344,9 +1348,77 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>WPF: "1 in 5 for presets".</summary>
         internal bool NextPresetGiggleSound() => ++_presetGiggleCounter % 5 == 0;
 
-        private void ShowSpeech(string text, bool playSound, bool aiGenerated, string? phraseAudioPath,
-                                bool barkVoice, bool preset, Action? onSpoken = null, bool unprompted = false, bool trigger = false, string? soundCaller = null, string? mood = null, string? emotionLineId = null, bool videoAnnouncement = false)
+        /// <summary>
+        /// WPF AvatarTubeWindow.Speech.cs:2487-2524: play a recorded note clip uninterruptibly
+        /// (no giggle sound, no dom voice) with a silent priority caption. Returns false if the
+        /// clip file is missing or the tube is closed.
+        /// </summary>
+        public bool PlayNoteClip(string clipPath)
         {
+            try
+            {
+                if (_avatarSetsClosed || string.IsNullOrWhiteSpace(clipPath) || !File.Exists(clipPath))
+                {
+                    Log.Information("PlayNoteClip: no clip at {Path} - skipping gracefully", clipPath);
+                    return false;
+                }
+
+                var masterVolume = CoreSettings.Current.MasterVolume / 100f;
+                var volume = masterVolume <= 0f ? 0f
+                    : ConditioningControlPanel.Services.CompanionVoiceGain.Current(
+                        ConditioningControlPanel.Services.CompanionVoiceGain.NoteTrim);
+                var generation = System.Threading.Interlocked.Increment(ref _noteClipGeneration);
+                var started = true;
+
+                RunOnAvatar(() =>
+                {
+                    if (_avatarSetsClosed || generation != System.Threading.Volatile.Read(ref _noteClipGeneration))
+                        return;
+                    try
+                    {
+                        _isPlayingUninterruptibleClip = true;
+                        ClearSpeechQueue();
+                        ShowSpeech(NoteClipCaption, playSound: false, aiGenerated: false,
+                            phraseAudioPath: null, barkVoice: false, preset: false, bypassClipLock: true);
+                        try { _stopSpoken(); } catch { }
+                        _stopSpoken = static () => { };
+                        var finished = false;
+                        var stop = CoreAudio.PlayStoppable(clipPath, volume, "note-clip", onFinished: () =>
+                        {
+                            finished = true;
+                            RunOnAvatar(() =>
+                            {
+                                if (generation == System.Threading.Volatile.Read(ref _noteClipGeneration))
+                                    _isPlayingUninterruptibleClip = false;
+                            });
+                        });
+                        if (!finished && !_avatarSetsClosed && generation == System.Threading.Volatile.Read(ref _noteClipGeneration))
+                            _stopSpoken = stop;
+                        else if (!finished)
+                            try { stop(); } catch { }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warning(ex, "PlayNoteClip failed");
+                        if (generation == System.Threading.Volatile.Read(ref _noteClipGeneration))
+                            _isPlayingUninterruptibleClip = false;
+                        started = false;
+                    }
+                });
+                return started;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "PlayNoteClip failed");
+                _isPlayingUninterruptibleClip = false;
+                return false;
+            }
+        }
+
+        private void ShowSpeech(string text, bool playSound, bool aiGenerated, string? phraseAudioPath,
+                                bool barkVoice, bool preset, Action? onSpoken = null, bool unprompted = false, bool trigger = false, string? soundCaller = null, string? mood = null, string? emotionLineId = null, bool videoAnnouncement = false, bool bypassClipLock = false)
+        {
+            if (_isPlayingUninterruptibleClip && !bypassClipLock) { onSpoken?.Invoke(); return; }
             _videoAnnouncementShowing = videoAnnouncement;
             if (videoAnnouncement) _videoAnnouncementLength = text.Length;
             ResetIdleTimer();
@@ -1362,7 +1434,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
                     StopThinkingAnimation();   // the reply pre-empts the thinking bubble (WPF Speech.cs:335)
                     _speechTimer?.Stop();
-                    if (!preset) AddToChatHistory(text, isUser: false);   // WPF Giggle logs nothing
+                    if (!preset && !bypassClipLock) AddToChatHistory(text, isUser: false);   // WPF Giggle and ShowGiggle log nothing
                     if (aiGenerated) App.Brain?.NoteTubeLine(text);
 
                     var source = trigger ? SpeechSource.Trigger : preset ? SpeechSource.Preset : SpeechSource.AI;

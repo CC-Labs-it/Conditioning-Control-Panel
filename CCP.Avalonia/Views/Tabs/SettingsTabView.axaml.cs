@@ -357,18 +357,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _logoPulse.Start();
         }
 
-        /// <summary>WPF ShowEasterEgg (MainWindow.UiUpdates.cs:1919): the server counts this reader
-        /// (-1 on any failure, which hides the reader line) and the note opens over a VISIBLE shell
-        /// (a tray-minimised shell is loaded but not visible, and Avalonia throws on that owner).
-        /// ponytail: the once-ever companion voice (App.AvatarWindow.PlayNoteClip + the
-        /// NewYearNoteReactionSeen latch) - Resources/sounds/note_newyear.wav ships on no head yet, so
-        /// WPF no-ops it too; latching without the clip playing would burn the moment on silence.</summary>
+        /// <summary>WPF ShowEasterEgg (MainWindow.UiUpdates.cs:1951-1983): counts this reader
+        /// (-1 on any failure, which hides the reader line), plays the once-ever companion note
+        /// clip before opening the modal note, and latches NewYearNoteReactionSeen only when
+        /// PlayNoteClip actually starts playback.</summary>
         internal async System.Threading.Tasks.Task ShowEasterEgg()
         {
             try
             {
                 int readers = await EasterEggReaders();
                 if (TopLevel.GetTopLevel(this) is not Window owner || !owner.IsVisible) return;
+                TryPlayNewYearNoteClip();
                 await new Views.Windows.EasterEggWindow(readers).ShowDialogSafe(owner);
             }
             catch (Exception ex)
@@ -377,8 +376,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
         }
 
+        // WPF MainWindow.UiUpdates.cs:1972-1978: latch only when PlayNoteClip starts a real clip.
+        internal void TryPlayNewYearNoteClip()
+        {
+            if (CoreSettings.Current.NewYearNoteReactionSeen) return;
+            var tube = Shell?.Tube ?? Views.AvatarTube.AvatarTubeWindow.Live;
+            if (tube?.PlayNoteClip(NoteClipPath()) == true)
+                CoreSettings.Current.NewYearNoteReactionSeen = true;
+        }
+
         /// <summary>Test seam for the reader count (WPF App.ProfileSync.RecordEasterEggReadAsync).</summary>
         internal static Func<System.Threading.Tasks.Task<int>> EasterEggReaders = () => new global::ConditioningControlPanel.Services.V2AuthService().RecordEasterEggReadAsync();
+
+        /// <summary>Test seam for the New Year note clip path (WPF MainWindow.UiUpdates.cs:1974-1975).</summary>
+        internal static Func<string> NoteClipPath = () => System.IO.Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", "note_newyear.wav");
 
         private int _easterEggClickCount;
         private DateTime _easterEggFirstClick = DateTime.MinValue;

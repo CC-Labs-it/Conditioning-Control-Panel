@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -13,6 +14,8 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.AvatarTube;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -410,6 +413,154 @@ public sealed class AvatarTubeWindowingTests
         tube.SetChaosRunActive(false);
         Assert.True(tube.IsDetached);
         Assert.Equal(original, tube.Position);
+    });
+
+    private static Task RunNoteClip(Action<Window, AvatarTubeWindow, string, Func<(int Started, int Stopped, string? Path, string? Tag, float Vol, Action? Finish)>> body) =>
+        Run(detached: false, (main, tube) =>
+        {
+            var (oldStop, oldOne) = (CoreAudio.PlayStoppableProvider, CoreAudio.PlayOneShotProvider);
+            var s = CoreSettings.Current;
+            var saved = (s.MasterVolume, s.CompanionVoiceLevel, s.AvatarEnabled, s.NewYearNoteReactionSeen);
+            var clip = Path.GetTempFileName();
+            int started = 0, stopped = 0;
+            string? path = null, tag = null;
+            float vol = -1f;
+            Action? finish = null;
+            CoreAudio.PlayStoppableProvider = (p, v, t, _, d) => { started++; path = p; vol = v; tag = t; finish = d; return () => stopped++; };
+            CoreAudio.PlayOneShotProvider = (p, v, t, _, d) => { started++; path = p; vol = v; tag = t; finish = d; };
+            s.AvatarEnabled = true; s.MasterVolume = 80; s.CompanionVoiceLevel = CompanionVoiceGain.DefaultLevel; s.NewYearNoteReactionSeen = false;
+            try { body(main, tube, clip, () => (started, stopped, path, tag, vol, finish)); }
+            finally
+            {
+                (CoreAudio.PlayStoppableProvider, CoreAudio.PlayOneShotProvider) = (oldStop, oldOne);
+                (s.MasterVolume, s.CompanionVoiceLevel, s.AvatarEnabled, s.NewYearNoteReactionSeen) = saved;
+                File.Delete(clip);
+            }
+        });
+
+    [Fact]
+    public Task PlayNoteClip_MissingFileNoOpsAndDoesNotShowBubble() => RunNoteClip((_, tube, _, state) =>
+    {
+        Assert.False(tube.PlayNoteClip(""));
+        Assert.False(tube.PlayNoteClip(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wav")));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, state().Started);
+        Assert.False(tube.HasBubbleUp);
+        Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+    });
+
+    [Fact]
+    public Task PlayNoteClip_PlaysUninterruptiblyWithNoteGainAndCleansUpOnFinish() => RunNoteClip((_, tube, clip, state) =>
+    {
+        Assert.True(tube.PlayNoteClip(clip));
+        Dispatcher.UIThread.RunJobs();
+        var st = state();
+        Assert.Equal(clip, st.Path);
+        Assert.Equal("note-clip", st.Tag);
+        Assert.Equal(CompanionVoiceGain.Current(CompanionVoiceGain.NoteTrim), st.Vol, 4);
+        Assert.True(tube.HasBubbleUp);
+        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.False(tube.FindControl<Border>("AiBadge")!.IsVisible);
+        Assert.Empty(tube.ChatHistory);
+
+        int spokenCallbacks = 0;
+        tube.Giggle("blocked preset");
+        tube.GigglePriority("blocked priority", playSound: false, aiGenerated: false, onSpoken: () => spokenCallbacks++);
+        tube.ShowListeningBubble("blocked listening");
+        tube.ShowFlashVoice("blocked flash");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, spokenCallbacks);
+        Assert.Equal(0, tube.QueuedSpeechCount);
+        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+
+        Assert.NotNull(st.Finish);
+        st.Finish!();
+        Dispatcher.UIThread.RunJobs();
+        tube.GigglePriority("after note", playSound: false, aiGenerated: false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("after note", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+    });
+
+    [Fact]
+    public Task ShowEasterEgg_PlaysNoteClipOnceAndLatchesOnlyWhenPlayed() => RunNoteClip((main, tube, clip, state) =>
+    {
+        var (oldReaders, oldPath, oldLive) = (SettingsTabView.EasterEggReaders, SettingsTabView.NoteClipPath, AvatarTubeWindow.TestLive);
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wav");
+        SettingsTabView.EasterEggReaders = () => Task.FromResult(7);
+        AvatarTubeWindow.TestLive = tube;
+        var settings = new SettingsTabView();
+        main.Content = settings;
+        Dispatcher.UIThread.RunJobs();
+        void OpenAndCloseNote()
+        {
+            _ = settings.ShowEasterEgg();
+            Dispatcher.UIThread.RunJobs();
+            foreach (var owned in main.OwnedWindows.OfType<EasterEggWindow>().ToArray()) owned.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            SettingsTabView.NoteClipPath = () => missing;
+            OpenAndCloseNote();
+            Assert.Equal(0, state().Started);
+            Assert.False(CoreSettings.Current.NewYearNoteReactionSeen);
+
+            SettingsTabView.NoteClipPath = () => clip;
+            OpenAndCloseNote();
+            Assert.Equal(1, state().Started);
+            Assert.True(CoreSettings.Current.NewYearNoteReactionSeen);
+
+            state().Finish?.Invoke();
+            Dispatcher.UIThread.RunJobs();
+            OpenAndCloseNote();
+            Assert.Equal(1, state().Started);
+        }
+        finally
+        {
+            foreach (var owned in main.OwnedWindows.OfType<EasterEggWindow>().ToArray()) owned.Close();
+            main.Content = null;
+            (SettingsTabView.EasterEggReaders, SettingsTabView.NoteClipPath, AvatarTubeWindow.TestLive) = (oldReaders, oldPath, oldLive);
+        }
+    });
+
+    [Fact]
+    public Task PlayNoteClip_PanicStopsInProgressAndQueuedNoteClip() => RunNoteClip((_, tube, clip, state) =>
+    {
+        Assert.True(tube.PlayNoteClip(clip));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, state().Started);
+        Assert.True(tube.HasBubbleUp);
+        var firstFinish = state().Finish;
+
+        tube.PanicSilence();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, state().Stopped);
+        Assert.False(tube.HasBubbleUp);
+        Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+
+        tube.GigglePriority("post panic", playSound: false, aiGenerated: false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("post panic", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+
+        // Stale onFinished from the panicked clip must not unlock a newer clip.
+        Assert.True(tube.PlayNoteClip(clip));
+        Dispatcher.UIThread.RunJobs();
+        var secondFinish = state().Finish;
+        firstFinish!();
+        Dispatcher.UIThread.RunJobs();
+        tube.GigglePriority("blocked by second clip", playSound: false, aiGenerated: false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        secondFinish!();
+        Dispatcher.UIThread.RunJobs();
+
+        // Queued off-thread start: panic posted before the UI dispatcher drains must win.
+        Assert.True(Task.Run(() => tube.PlayNoteClip(clip)).GetAwaiter().GetResult());
+        tube.PanicSilence();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, state().Started);
+        Assert.False(tube.HasBubbleUp);
+        Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
     });
 
     private static Task Run(bool detached, Action<Window, AvatarTubeWindow> body, double scale = 1.0) => AvaloniaTestDispatcher.RunAsync(() =>
