@@ -222,10 +222,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ClearTrayHide();
             Platform.OsNotifications.DismissWindowsBalloon();
             RestoreLauncherPanelOpacity();
+            // Opened fits the panel to the current work area. Keep the saved position for the tray check.
+            PixelPoint? hiddenPosition = IsVisible || WindowState != WindowState.Normal ? null : Position;
             Show();
             // WPF LauncherHost.ShowPanel (:265): the panel on screen releases the boot launcher hold, whichever door showed it.
             Platform.StartupLadder.Release();
             WindowState = WindowState.Normal;
+            try
+            {
+                if (Screens is { } screens && screens.All.Count > 0)
+                {
+                    var bounds = new PixelRect(hiddenPosition ?? Position, PixelSize.FromSize(Bounds.Size, DesktopScaling));
+                    var reachable = screens.All.Any(screen =>
+                    {
+                        var overlap = screen.WorkingArea.Intersect(bounds);
+                        return overlap.Width >= 60 && overlap.Height >= 30;
+                    });
+                    if (!reachable)
+                    {
+                        var primary = screens.Primary ?? screens.All[0];
+                        var workArea = primary.WorkingArea;
+                        if (workArea.Width > 0 && workArea.Height > 0)
+                            Position = Platform.StartupPlacement.CenterIn(workArea, Bounds.Width, Bounds.Height, primary.Scaling);
+                    }
+                }
+            }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Tray restore placement failed"); }
             Activate();
             ShowAvatarTube();
         }
