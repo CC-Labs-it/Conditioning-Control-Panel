@@ -107,8 +107,8 @@
                                 <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" Content="{TemplateBinding Header}"
                                                   ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}"
                                                   RecognizesAccessKey="True" VerticalAlignment="Center"/>
-                                <Path Name="PART_ChevronPath" Grid.Column="2" Data="M0,0 L4,4 L0,8"
-                                      Fill="{TemplateBinding Foreground}" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
+                                <fx:IconGlyph Name="PART_ChevronPath" Grid.Column="2" Kind="ChevronRight" Variant="Filled" Size="10"
+                                      Foreground="{TemplateBinding Foreground}" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
                             </Grid>
                         </Border>
                         <Popup Name="PART_Popup" WindowManagerAddShadowHint="False" IsLightDismissEnabled="False"
@@ -125,11 +125,11 @@
                     </Grid>
                 </ControlTemplate>
             </Setter>
-            <Style Selector="^:not(:empty) /template/ Path#PART_ChevronPath">
+            <Style Selector="^:not(:empty) /template/ fx|IconGlyph#PART_ChevronPath">
                 <Setter Property="IsVisible" Value="True"/>
             </Style>
-            <Style Selector="^:disabled /template/ Path#PART_ChevronPath">
-                <Setter Property="Fill" Value="#666666"/>
+            <Style Selector="^:disabled /template/ fx|IconGlyph#PART_ChevronPath">
+                <Setter Property="Foreground" Value="#666666"/>
             </Style>
         </ControlTheme>
 

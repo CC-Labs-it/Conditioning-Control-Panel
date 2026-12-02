@@ -57,9 +57,9 @@ public sealed class DeeperEditorMenuChromeExtraTests
         var (addEffect, addRule) = (topItems[0], topItems[1]);
         Assert.Equal(ColorOf(editor, "DeeperAccentBrush"), BrushColor(addEffect.Foreground));
         AssertTimelineRow(editor, addEffect);
-        var chevron = Part<Path>(addEffect, "PART_ChevronPath");
+        var chevron = Part<IconGlyph>(addEffect, "PART_ChevronPath");
         Assert.True(chevron.IsVisible);
-        Assert.Equal(ColorOf(editor, "DeeperAccentBrush"), BrushColor(chevron.Fill));
+        Assert.Equal(ColorOf(editor, "DeeperAccentBrush"), BrushColor(chevron.Foreground));
 
         addEffect.IsSubMenuOpen = true; Dispatcher.UIThread.RunJobs();
         var effectPopup = Part<Popup>(addEffect, "PART_Popup");
@@ -70,7 +70,7 @@ public sealed class DeeperEditorMenuChromeExtraTests
         var haptic = editor.FindControl<MenuItem>("CtxEffectHaptic")!;
         Assert.Equal(Colors.White, BrushColor(haptic.Foreground));
         AssertTimelineRow(editor, haptic, checkDisabled: true);
-        Assert.False(Part<Path>(haptic, "PART_ChevronPath").IsVisible);
+        Assert.False(Part<IconGlyph>(haptic, "PART_ChevronPath").IsVisible);
 
         addEffect.IsSubMenuOpen = false; addRule.IsSubMenuOpen = true; Dispatcher.UIThread.RunJobs();
         var rulePopup = Part<Popup>(addRule, "PART_Popup");
