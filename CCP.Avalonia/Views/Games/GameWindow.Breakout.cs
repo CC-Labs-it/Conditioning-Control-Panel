@@ -263,7 +263,7 @@ internal sealed partial class GameWindow
             reduced = motion != MotionLevel.Full, breakout = BreakoutEntitlementFor(Spec.Id), breakoutStandalone = true,
             intensity = BackRoomWire.IntensityWire(s, motion), intensityChoice = BackRoomWire.IntensityChoiceWire(s),
             gates = BackRoomWire.GatesWire(s), media = BackRoomWire.MediaWire(s), invertLook = s.BackRoomInvertLook,
-            audio = BreakoutAudio() });
+            audio = BreakoutAudio(), bubbleSkin = ConditioningControlPanel.BubbleCore.BubbleSkinChoice.Current() });
     }
 
     // WPF BackRoomHostService.cs:179-190 AudioWire(breakout: true): the standalone page's own 0..100 levels as 0..1,
@@ -304,6 +304,7 @@ internal sealed partial class GameWindow
     private void StartBreakoutAccessWatch()
     {
         if (!IsBreakout) return;
+        ConditioningControlPanel.Services.Prizes.WornLooks.Changed += OnBreakoutWornLooksChanged;
         _breakoutSettingsService = CoreSettings.Service;
         if (_breakoutSettingsService != null) _breakoutSettingsService.CurrentReplaced += OnBreakoutSettingsReplaced;
         HookBreakoutSettings();
@@ -317,6 +318,12 @@ internal sealed partial class GameWindow
         _breakoutAccessWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _breakoutAccessWatch.Tick += OnBreakoutAccessTick;
         _breakoutAccessWatch.Start();
+    }
+
+    private void OnBreakoutWornLooksChanged(string slot)
+    {
+        if (slot == ConditioningControlPanel.Services.Prizes.WornLooks.Bubble)
+            Dispatcher.UIThread.Post(PushBreakoutSettings);
     }
 
     private void OnBreakoutTierChanged(object? sender, PatreonTier tier) => Dispatcher.UIThread.Post(PushBreakoutAccess);
@@ -334,6 +341,7 @@ internal sealed partial class GameWindow
 
     private void StopBreakoutAccessWatch()
     {
+        ConditioningControlPanel.Services.Prizes.WornLooks.Changed -= OnBreakoutWornLooksChanged;
         if (_breakoutSettings != null) _breakoutSettings.PropertyChanged -= OnBreakoutSettingChanged;
         if (_breakoutSettingsService != null) _breakoutSettingsService.CurrentReplaced -= OnBreakoutSettingsReplaced;
         _breakoutSettings = null;

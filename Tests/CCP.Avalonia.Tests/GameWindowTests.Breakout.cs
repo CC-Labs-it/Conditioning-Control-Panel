@@ -87,4 +87,38 @@ public sealed partial class GameWindowTests
         window.PushBreakoutAccess();
         Assert.Equal(2, sent.Count);
     });
+    [Theory]
+    [InlineData("breakout")]
+    [InlineData("breakoutdemo")]
+    public void Breakout_BubbleSkinFollowsWornLooks(string id) => Run((_, launcher) =>
+    {
+        launcher.Hide();
+        CoreEntitlement.HasLabProvider = () => true;
+        var previous = ConditioningControlPanel.BubbleCore.BubbleSkinChoice.Worn;
+        string skin = "heart";
+        ConditioningControlPanel.BubbleCore.BubbleSkinChoice.Worn = () => skin;
+        try
+        {
+            var window = GameWindow.Launch(id)!;
+            var sent = new List<JObject>();
+            window.Posted += json => sent.Add(JObject.Parse(json));
+            window.HandleMessage("{\"type\":\"ready\"}");
+            Assert.Equal("heart", (string?)sent[0]["bubbleSkin"]);
+            sent.Clear();
+            skin = "unknown";
+            ConditioningControlPanel.Services.Prizes.WornLooks.Raise(ConditioningControlPanel.Services.Prizes.WornLooks.Bubble);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("soap", (string?)Assert.Single(sent)["bubbleSkin"]);
+            sent.Clear();
+            ConditioningControlPanel.Services.Prizes.WornLooks.Raise(ConditioningControlPanel.Services.Prizes.WornLooks.Card);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(sent);
+            window.Close();
+            ConditioningControlPanel.Services.Prizes.WornLooks.Raise(ConditioningControlPanel.Services.Prizes.WornLooks.Bubble);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(sent);
+        }
+        finally { ConditioningControlPanel.BubbleCore.BubbleSkinChoice.Worn = previous; }
+    });
+
 }
