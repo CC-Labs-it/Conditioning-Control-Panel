@@ -124,8 +124,10 @@ public sealed class DuckRecoveryTests : IDisposable
         Assert.False(audio.RetryArmed);
     }
 
-    [Fact]
-    public void ADuckOfAParkedStreamKeepsItsTrueOriginal()
+    [Theory]
+    [InlineData(80, 13107)]
+    [InlineData(50, 32768)]
+    public void ADuckOfAParkedStreamKeepsItsTrueOriginal(int strength, int expectedVolume)
     {
         var failOnce = false;
         var listing = "[" + Stream(7, SpotifyPid, "spotify") + "]";
@@ -143,9 +145,10 @@ public sealed class DuckRecoveryTests : IDisposable
         audio.Unduck(-1);
         audio.Drain();
         listing = "[" + Stream(7, SpotifyPid, "spotify", 13107) + "]";   // still at the ducked level
-        ConditioningControlPanel.CoreSettings.Current.MasterVolume = 100; // recovery requires audible playback
-        audio.Duck(80);
+        sets.Clear();
+        audio.Duck(strength);
         audio.Drain();
+        Assert.Equal($"set-sink-input-volume 7 {expectedVolume} {expectedVolume}", Assert.Single(sets));
         Assert.Equal(new[] { "65536", "65536" }, DuckRecovery.LoadPulse(Journal)[7].Volumes);
         sets.Clear();
         audio.Unduck(-1);

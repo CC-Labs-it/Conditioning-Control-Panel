@@ -685,18 +685,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     // PulseAudio volume units: 65536 is unity. WPF skips <=0.001 on rescans so an
                     // already-silent/recycled session is not captured as its original volume.
                     if (rescan && si.Volumes.All(v => CoreAudio.IsSilentForDuckRescan(v / 65536f))) continue;
+                    DuckRecovery.PulseStream original;
                     lock (_duckLock)
                     {
                         if (!_isDucked || epoch != _duckEpoch) return;
                         if (_originalVolumes.ContainsKey(index)) continue;
                         // A parked restore still owes this stream its TRUE original: keep that, never the live
                         // (still ducked) level, or the journal and the next unduck leave the app quieter.
-                        _originalVolumes[index] = _parked.Remove(index, out var owed)
+                        original = _originalVolumes[index] = _parked.Remove(index, out var owed)
                             ? owed : new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
                     }
                     // Journal BEFORE lowering: a crash between the two must still find the original.
                     Journal();
-                    try { _pactl($"set-sink-input-volume {index} {string.Join(' ', si.Volumes.Select(v => (int)(v * keep)))}"); }
+                    try
+                    {
+                        var ducked = original.Volumes.Select(v => ((int)(int.Parse(v) * keep)).ToString()).ToArray();
+                        _pactl($"set-sink-input-volume {index} {DuckRecovery.VolumeArgs(ducked, si.Volumes.Length)}");
+                    }
                     catch { lock (_duckLock) _originalVolumes.Remove(index); } // the stream ended mid-sweep
                 }
             }
