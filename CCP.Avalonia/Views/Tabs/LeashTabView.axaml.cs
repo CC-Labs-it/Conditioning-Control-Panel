@@ -84,6 +84,14 @@ public partial class LeashTabView : UserControl
     }
     private void OnSnapshot(LeashSnapshot _) => Render();
 
+    // WPF LeashDrawerSection.cs:41 NoteOnScreen: offers and today's task are seen once on screen; punishments on the gate.
+    internal void NoteOnScreen()
+    {
+        if (!IsEffectivelyVisible) return;
+        foreach (var offer in Current.Offers) _service?.NoteShown(offer.Id);
+        if (Current.Me?.Assignment is { } a) _service?.NoteShown(a.Aid);
+    }
+
     private void Render()
     {
         MyLeash? me = null;
@@ -95,15 +103,12 @@ public partial class LeashTabView : UserControl
         foreach (var offer in snap.Offers)
         {
             cards.Add(OfferRow(offer));
-            if (IsEffectivelyVisible) _service?.NoteShown(offer.Id);
         }
         if (me != null)
         {
             if (_self == null) _self = new LeashSelfCard(me, () => _service);
             else _self.Update(me);
             cards.Add(_self);
-            // WPF NoteOnScreen: assignments are seen here; punishments are seen on the gate.
-            if (IsEffectivelyVisible && me.Assignment is { } a) _service?.NoteShown(a.Aid);
         }
         else _self = null;
         // WPF LeashDrawerSection.cs:113-150: keep each held card and its open sheet across polls.
@@ -123,6 +128,7 @@ public partial class LeashTabView : UserControl
                 SectionHost.Children.Insert(i, cards[i]);
             }
         EmptyPanel.IsVisible = cards.Count == 0;
+        NoteOnScreen();
         Changed?.Invoke();
     }
 

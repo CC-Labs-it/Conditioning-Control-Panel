@@ -196,6 +196,7 @@ public sealed partial class FriendsDrawer
         var summary = string.Join("  ·  ", FriendsFold.LeashSummary(snap).Select(p => Loc.GetF(p.Key, p.Arg)));
         _leashFold.Children.Insert(0, FoldHead("leash", Loc.Get("friends_leash_section"), "friends-section", open, ToggleLeash, summary: open ? null : summary, badge: LeashBadge));
         _leashBody.IsVisible = open;
+        if (open && _isOpen) LeashSection.NoteOnScreen();
     }
 
     /// <summary>WPF ToggleLeash (Folds.cs:291-301): folding an open a live offer did folds over that
