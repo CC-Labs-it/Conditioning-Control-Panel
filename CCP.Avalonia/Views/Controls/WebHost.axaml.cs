@@ -592,7 +592,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             if (PopupRequested is { } popup) { popup(target); return true; }
             if (!RouteBrowserPopups) return false;
-            if (target is not { IsAbsoluteUri: true }) return true;
+            if (target is not { IsAbsoluteUri: true } || !ConditioningControlPanel.Services.Browser.BrowserFrameRules.IsNavigablePopupUri(target.AbsoluteUri)) return true;
             if (ConditioningControlPanel.Services.Browser.BrowserPopupRule.ShouldBlock(
                     (DocumentUrlReader ?? (() => Platform.ScrolllerWebHostGate.CurrentDocumentUrl(_web?.TryGetPlatformHandle())))(), target.AbsoluteUri)) return true;
             Navigate(target);
