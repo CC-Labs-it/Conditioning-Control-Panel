@@ -94,7 +94,7 @@ namespace ConditioningControlPanel.Services.Radio
                     result.Add(new RadioTrack(id, Str(row, "title") ?? id, station, Num(row, "duration"), path, null, null));
                 }
             }
-            catch (Exception ex) { App.Logger?.Debug("RadioCatalog.ParseTracksJs: {E}", ex.Message); }
+            catch (Exception ex) { Serilog.Log.Debug("RadioCatalog.ParseTracksJs: {E}", ex.Message); }
             return result;
         }
 
@@ -127,7 +127,7 @@ namespace ConditioningControlPanel.Services.Radio
                     }
                 }
             }
-            catch (Exception ex) { App.Logger?.Debug("RadioCatalog.ParseManifest: {E}", ex.Message); }
+            catch (Exception ex) { Serilog.Log.Debug("RadioCatalog.ParseManifest: {E}", ex.Message); }
             return (tracks, winter);
         }
 
