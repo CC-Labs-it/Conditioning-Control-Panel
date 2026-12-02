@@ -115,10 +115,14 @@ public sealed partial class AccountSeedTests
             Assert.True(AccountSeed.Seed(Make, p => new DiscordAccount(() => p, () => new AppSettings())));
             ProgressionClear.Apply(s, clearMigration: true);
             s.DescentMigrationCompleted = false;
+            // A 401 runs auth recovery; empty settings make it fail offline instead of calling the live server.
+            AuthRecovery.ResetForTest();
+            AuthRecovery.SettingsForTest = () => new AppSettings();
             await body();
         }
         finally
         {
+            AuthRecovery.ResetForTest();
             AccountSeed.Sync?.Reset();
             AccountSeed.Sync = null;
             foreach (var n in Touched) Set(s, n, saved[n]);
@@ -157,7 +161,9 @@ public sealed partial class AccountSeedTests
         wire.HeartbeatStatus = HttpStatusCode.Unauthorized;
         try
         {
+            // The timer's immediate tick is the 401 under test; wait for it so no tick outlives the test's recovery stubs.
             sync.StartHeartbeat();
+            for (var i = 0; i < 500 && sync.HeartbeatRunning; i++) await Task.Delay(10);
             Assert.False(await sync.HeartbeatAsync());
             Assert.False(sync.HeartbeatRunning);
         }
