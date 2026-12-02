@@ -25,13 +25,16 @@ internal sealed class WhereYouAreScene : IPossessionScene
     public string Id => "scene_where_you_are";
     public PossessionRung MinRung => PossessionRung.Melt;
     public int Beats => 2;
-    public bool IsRunning { get; private set; }
+    private bool _running;
+    // Still running while the card eases home, so the director cannot restart it over the returning lease.
+    public bool IsRunning => _running || _lease != null;
 
     public async Task RunAsync(PossessionContext ctx, IPossessionHost host, Func<PossessionRole, PossessionTarget?> pick, CancellationToken ct)
     {
         if (IsRunning || host is not IAvaloniaPossessionHost av) return;
-        IsRunning = true;
+        _running = true;
         int generation = ++_generation;
+        Live.Add(this);
         try
         {
             var target = pick(PossessionRole.Card) ?? pick(PossessionRole.Button);
@@ -48,7 +51,6 @@ internal sealed class WhereYouAreScene : IPossessionScene
             _lean = 1.8 * _amp * (ctx.Rng.Next(2) == 0 ? -1 : 1);
             _frames = av.PossessionFrames;
             _done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Live.Add(this);
             _frames.Subscribe(OnFrame);
             var done = _done;
             _cancellation = ct.Register(() =>
@@ -57,10 +59,12 @@ internal sealed class WhereYouAreScene : IPossessionScene
                 if (Dispatcher.UIThread.CheckAccess()) Stop(); else Dispatcher.UIThread.Post(Stop);
             });
             await done.Task.ConfigureAwait(true);
+            // The beats are over: a later cancel (the director's Release) must leave the pose for its eased undo, as WPF PossessionSceneBase.UndoAsync.
+            if (generation == _generation) { _cancellation.Dispose(); _cancellation = default; }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Serilog.Log.Warning("Possession scene {Id} failed: {Error}", Id, ex.Message); _ = UndoAsync(TimeSpan.Zero); }
-        finally { IsRunning = false; }
+        finally { _running = false; if (_lease == null) Live.Remove(this); }
     }
 
     private void OnFrame(TimeSpan now)
@@ -76,19 +80,26 @@ internal sealed class WhereYouAreScene : IPossessionScene
         _lease.Scale.ScaleY = 1 + 0.035 * _amp * breath - 0.03 * _amp * sag;
         _lease.Skew.AngleX = _lean * sag;
         _lease.Translate.Y = 7 * _amp * sag;
-        if (ms >= 2860) { _frames?.Unsubscribe(OnFrame); _frames = null; _done?.TrySetResult(); }
+        if (ms >= 2860) { _frames?.Unsubscribe(OnFrame); _done?.TrySetResult(); }
     }
 
-    public Task UndoAsync(TimeSpan duration)
+    public async Task UndoAsync(TimeSpan duration)
     {
         ++_generation;
         _cancellation.Dispose(); _cancellation = default;
+        var frames = _frames;
         _frames?.Unsubscribe(OnFrame); _frames = null; _start = null;
-        _lease?.ReleaseImmediate(); _lease = null;
+        _done?.TrySetResult(); _done = null;
+        var lease = _lease;
+        if (lease != null)
+        {
+            if (duration <= TimeSpan.Zero || frames == null) lease.ReleaseImmediate();
+            else await lease.ReleaseAsync(TimeSpan.FromMilliseconds(Math.Clamp(duration.TotalMilliseconds, 150, 600)), frames).ConfigureAwait(true);
+        }
+        if (!ReferenceEquals(_lease, lease)) return;
+        _lease = null;
         _outline?.Dispose(); _outline = null;
         Live.Remove(this);
-        _done?.TrySetResult(); _done = null;
-        return Task.CompletedTask;
     }
 
     internal static void UndoAllLive()
