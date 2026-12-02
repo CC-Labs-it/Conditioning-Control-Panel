@@ -84,7 +84,7 @@ public class WinterSoundsTests
     [Fact]
     public void TheSetIsTwelveFilesAndNoBeds()
     {
-        var dir = Path.Combine(FindRepo(), "ConditioningControlPanel", "Resources", "sounds", "winter");
+        var dir = Path.Combine(FindRepo(), "Assets", "sounds", "winter");
         var wavs = Directory.GetFiles(dir, "*.wav").Select(Path.GetFileName).OrderBy(n => n).ToArray();
         var want = new[]
         {

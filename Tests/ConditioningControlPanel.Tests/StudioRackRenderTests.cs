@@ -440,7 +440,7 @@ public class StudioRackRenderTests
             Assert.True(ToolTipService.GetShowOnDisabled(panel.BtnWpSave));
         });
 
-        var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", "en.json"))).RootElement;
+        var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(SourceRoots.LanguagesDirectory, "en.json"))).RootElement;
         Assert.Equal("Dynamic is drawn live, so there is no file to save. Switch to Static to save a picture.",
             en.GetProperty("hint_wallpaper_save_dynamic").GetString());
         Assert.StartsWith("Static and Own image:", en.GetProperty("hint_wallpaper_save").GetString());

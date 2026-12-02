@@ -339,7 +339,7 @@ public class HolidayCardShotTests
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
         {
-            var path = Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources", "web", "arcademy", "art", "emi", "body-idle.png");
+            var path = Path.Combine(dir.FullName, "Assets", "web", "arcademy", "art", "emi", "body-idle.png");
             // an LFS pointer is a small text file, not a picture
             if (File.Exists(path) && new FileInfo(path).Length > 2048) return path;
         }

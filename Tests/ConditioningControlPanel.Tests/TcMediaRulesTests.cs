@@ -184,8 +184,8 @@ public class TcMediaRulesTests
     public void The_offline_refusal_names_offline_mode_and_where_to_switch_it()
     {
         var root = FindRoot();
-        var terms = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "Resources", "web", "fuzz", "data", "content", "terms.js"));
-        var lang = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "Localization", "Languages", "en.json")));
+        var terms = File.ReadAllText(Path.Combine(root, "Assets", "web", "fuzz", "data", "content", "terms.js"));
+        var lang = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(SourceRoots.LanguagesDirectory, "en.json")));
         var line = System.Text.RegularExpressions.Regex.Match(terms, @"'offline': '([^']*)'").Groups[1].Value;
         Assert.Contains((string)lang["setting_offline_mode"]!, line);
         Assert.Contains("Settings > " + (string)lang["set2_section_data"]! + " > " + (string)lang["setting_offline_mode"]!, line);
