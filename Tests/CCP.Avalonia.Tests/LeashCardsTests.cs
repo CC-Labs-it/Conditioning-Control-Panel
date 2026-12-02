@@ -312,14 +312,17 @@ public sealed class LeashCardsTests
             Assert.Equal(1, drawer.LeashBadge);
             Assert.NotNull(Find<Border>(drawer.LeashFold, "friends-fold-badge"));
             Assert.NotNull(Find<Button>(drawer.LeashFold, "friends-fold-toggle:leash")); // a press also plays FriendsSfx
+            Assert.DoesNotContain("a1", svc.Seen);
             drawer.ToggleLeash();
             Assert.True(Body().IsVisible);
+            Assert.Contains("a1", svc.Seen); // WPF LeashDrawerSection.cs:41: opening the fold notes today's task
             Assert.Equal(0, drawer.LeashBadge);
             Assert.DoesNotContain(drawer.LeashFold.GetLogicalDescendants().OfType<TextBlock>(), t => t.Tag as string == "friends-fold-summary");
             drawer.ToggleLeash(); Assert.False(Body().IsVisible);
             // A live offer opens the fold without touching the stored switch; folding over it keeps it folded.
             svc.PushOffer(new LeashOffer(Person, Now, DateTimeOffset.UtcNow.AddMinutes(5)) { Id = "o1" });
             Assert.True(Body().IsVisible);
+            Assert.Contains("o1", svc.Seen);
             Assert.False(ConditioningControlPanel.Services.Friends.FriendsFold.State.LeashOpen);
             drawer.ToggleLeash(); svc.Push(Me(TaskVideo), Held()); svc.PushOffer(new LeashOffer(Person, Now, DateTimeOffset.UtcNow.AddMinutes(5)) { Id = "o1" });
             Assert.False(Body().IsVisible);
