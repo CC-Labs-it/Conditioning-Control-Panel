@@ -1,0 +1,36 @@
+using System;
+using System.Threading.Tasks;
+using Avalonia.Platform;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel.Avalonia.Platform;
+using SkiaSharp;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>WPF FontPickerHelper.HasLetters (09198da63a): a letterless face is left out of the pickers.</summary>
+public sealed class FontLettersTests
+{
+    private static SKTypeface Load(string uri)
+    {
+        using var stream = AssetLoader.Open(new Uri(uri));
+        return SKTypeface.FromStream(stream);
+    }
+
+    [Fact]
+    public Task EmojiFaceHasNoLettersAndFredokaHas() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        using var emoji = Load("avares://CCP.Avalonia/Resources/fonts/NotoEmoji-wght.ttf");
+        using var fredoka = Load("avares://CCP.Avalonia/Resources/fonts/fredoka/Fredoka-Bold.ttf");
+        Assert.False(FontLetters.HasLetters(emoji));
+        Assert.True(FontLetters.HasLetters(fredoka));
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Fredoka (bundled)")]
+    [InlineData("No Such Family 09198da63a")]
+    public void UnknownOrBundledNamesKeepTheirFace(string? name) => Assert.True(FontLetters.HasLetters(name));
+}

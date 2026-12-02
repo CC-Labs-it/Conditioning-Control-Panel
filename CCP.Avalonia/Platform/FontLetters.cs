@@ -1,0 +1,34 @@
+using System;
+using System.Collections.Generic;
+using SkiaSharp;
+
+namespace ConditioningControlPanel.Avalonia.Platform;
+
+/// <summary>WPF FontPickerHelper.HasLetters (7.4.3): icon and symbol families (Segoe MDL2 Assets,
+/// Wingdings, Marlett) map no Latin letters, so a word set in one shows as boxes. The pickers leave
+/// them out and a stored one resolves to the fallback face. Unknown or unreadable = true.</summary>
+internal static class FontLetters
+{
+    private static readonly Dictionary<string, bool> Known = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static bool HasLetters(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name == "Fredoka (bundled)") return true;
+        lock (Known)
+        {
+            if (Known.TryGetValue(name, out var known)) return known;
+            bool ok;
+            try
+            {
+                using var face = SKTypeface.FromFamilyName(name);
+                // A missing family comes back as the default face: judge only the real one, as WPF does.
+                ok = face == null || !string.Equals(face.FamilyName, name, StringComparison.OrdinalIgnoreCase) || HasLetters(face);
+            }
+            catch { ok = true; }
+            return Known[name] = ok;
+        }
+    }
+
+    internal static bool HasLetters(SKTypeface face) =>
+        face.ContainsGlyph('A') && face.ContainsGlyph('a') && face.ContainsGlyph('e');
+}

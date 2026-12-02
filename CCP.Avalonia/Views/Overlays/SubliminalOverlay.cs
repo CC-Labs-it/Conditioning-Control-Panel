@@ -310,7 +310,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 grid.Children.Add(new Rectangle { Fill = new SolidColorBrush(Parse(s.SubBackgroundColor, Colors.Black)) });
 
             var family = new FontFamily(s.SubliminalFont == "Fredoka (bundled)" ? Platform.AppFonts.Fredoka :
-                string.IsNullOrWhiteSpace(s.SubliminalFont) ? "Arial" : s.SubliminalFont + ", Arial");
+                string.IsNullOrWhiteSpace(s.SubliminalFont) || !Platform.FontLetters.HasLetters(s.SubliminalFont) ? "Arial" : s.SubliminalFont + ", Arial");
             TextBlock Text(Color c, double x, double y) => new()
             {
                 Text = text,
