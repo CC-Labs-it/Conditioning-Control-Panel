@@ -1676,6 +1676,8 @@ public sealed class ChaosRunHostTests
                 var state = ChaosRunHost.State!;
                 int gold0 = ChaosMeta.State.Gold;
                 state.Shields = 2;   // one absorbs the detonation, one is left at the end
+                // Park an inert bubble so the empty-field rescue never spawns and the tip rolls own Rng.
+                BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "pink", SizePx = 200, Payload = new FlashPayload() });
                 if (detonate) Detonate();
                 int loop1 = state.WaveIndex;
                 while (state.WaveIndex == loop1) ChaosRunHost.Tick();
