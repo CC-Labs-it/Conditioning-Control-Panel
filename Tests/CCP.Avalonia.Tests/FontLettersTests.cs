@@ -27,6 +27,17 @@ public sealed class FontLettersTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public void SymbolCmapIsFoundOnlyForPlatform3Encoding0()
+    {
+        // cmap header (version 0, 2 tables) then records {platform, encoding, offset}.
+        byte[] symbol = { 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0 };
+        byte[] unicode = { 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 1, 0, 0, 0, 0 };
+        Assert.True(FontLetters.IsSymbolCmap(symbol));
+        Assert.False(FontLetters.IsSymbolCmap(unicode));
+        Assert.False(FontLetters.IsSymbolCmap(new byte[2]));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

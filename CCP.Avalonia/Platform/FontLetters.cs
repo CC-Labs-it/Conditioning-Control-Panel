@@ -29,6 +29,18 @@ internal static class FontLetters
         }
     }
 
+    // WPF FontPickerHelper.cs:118 `!gt.Symbol`: a symbol cmap (Wingdings) may still report A/a/e.
     internal static bool HasLetters(SKTypeface face) =>
-        face.ContainsGlyph('A') && face.ContainsGlyph('a') && face.ContainsGlyph('e');
+        !(face.TryGetTableData(0x636D6170, out var cmap) && IsSymbolCmap(cmap)) // 'cmap'
+        && face.ContainsGlyph('A') && face.ContainsGlyph('a') && face.ContainsGlyph('e');
+
+    /// <summary>True when the cmap table has a Windows Symbol subtable (platform 3, encoding 0).</summary>
+    internal static bool IsSymbolCmap(byte[] cmap)
+    {
+        if (cmap.Length < 4) return false;
+        int count = (cmap[2] << 8) | cmap[3];
+        for (int i = 0, at = 4; i < count && at + 4 <= cmap.Length; i++, at += 8)
+            if (cmap[at] == 0 && cmap[at + 1] == 3 && cmap[at + 2] == 0 && cmap[at + 3] == 0) return true;
+        return false;
+    }
 }
