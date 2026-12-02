@@ -1068,6 +1068,8 @@ namespace ConditioningControlPanel.Avalonia
             Services.Chaos.ChaosMeta.Init();
         }
 
+        private Platform.WinterSounds? _winterSounds;
+
         /// <summary>Seeds Core <see cref="Services.Season.WinterSeason"/> with this head's ambient-motion gate
         /// (including the WPF MotionFx.PanelQuiet stand-down while the engine or a session runs).</summary>
         internal static void SeedWinter()
@@ -1128,7 +1130,6 @@ namespace ConditioningControlPanel.Avalonia
                 Settings = new SettingsService();
                 CoreSettings.ServiceProvider = () => Settings;
                 // Winter core gate (s22-winter-core): seed ambient gate + motion-gate signal.
-                // Winter sounds remain off here (5c5b420dbc); the sound player lands in s22-winter-sounds.
                 SeedWinter();
                 InitializeChaos();
                 Platform.WallpaperHead.Initialize();
@@ -1477,6 +1478,7 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine($"[Audio] LibVLC unavailable, audio disabled: {ex.Message}");
                     Serilog.Log.Warning(ex, "[Audio] LibVLC unavailable; audio disabled on this head");
                 }
+                _winterSounds ??= new Platform.WinterSounds();
                 // WPF App.xaml.cs:3469: the audio player with a playlist, its own player, list and level from the
                 // settings. Cheap; nothing opens until the first Play (no libvlc = no track opens).
                 try { AudioPlaylist = new Platform.AudioPlaylistService(); }
@@ -2122,6 +2124,7 @@ namespace ConditioningControlPanel.Avalonia
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
             Services.Haptics.Core.MockProviderV2.Toast = null;
             StopHapticsForExit();
+            _winterSounds?.Dispose();
             try { Views.Overlays.HapticMockToast.Close(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Mock haptics feedback close failed"); }
 
             // #1704: save now, so a teardown step that hangs below cannot lose the session; the saves further
