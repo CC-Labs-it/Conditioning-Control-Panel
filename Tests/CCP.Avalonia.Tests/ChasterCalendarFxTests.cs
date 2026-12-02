@@ -8,6 +8,7 @@ using ConditioningControlPanel.Avalonia.Controls;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using Xunit;
 
@@ -44,12 +45,36 @@ public class ChasterCalendarFxTests
                 Assert.True(lines[0].StrokeDashOffset / lines[0].StrokeDashArray![0] < lines[2].StrokeDashOffset / lines[2].StrokeDashArray![0]);
                 tab.AdvanceCalendarDraw(10000);
                 Assert.All(lines, l => Assert.Equal(0, l.StrokeDashOffset));
+                Assert.All(lines, l => Assert.Null(l.StrokeDashArray));
                 Assert.All(splats, e => Assert.Equal(0.9, e.Opacity));
             }
             else Assert.Empty(lines);
         }
         finally { window.Close(); CoreSettings.Current.MotionLevel = old; }
     });
+    [Fact]
+    public void PanicStopsCalendarDrawAndClearsItsDashes() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var old = CoreSettings.Current.MotionLevel;
+        CoreSettings.Current.MotionLevel = MotionLevel.Full;
+        var tab = new ChasterTabView();
+        var window = new Window { Content = tab, Width = 1000, Height = 800 };
+        try
+        {
+            window.Show();
+            var today = new DateTime(2026, 5, 5);
+            tab.BuildCalendar((today.AddDays(-2), today.AddDays(3)), today);
+            var lines = tab.GetVisualDescendants().OfType<Canvas>().SelectMany(c => c.Children.OfType<Line>())
+                .Where(l => l.StrokeDashArray != null).ToArray();
+            Assert.NotEmpty(lines);
+            PanicSurfaces.All.Single(s => s.Id == "chaster-trailer").Stop(null);
+            Assert.All(lines, l => Assert.Null(l.StrokeDashArray));
+            tab.AdvanceCalendarDraw(100);
+            Assert.All(lines, l => Assert.Equal(0, l.StrokeDashOffset));
+        }
+        finally { window.Close(); CoreSettings.Current.MotionLevel = old; }
+    });
+
     [Fact]
     public void CometParksOnHideAndNeedsBothCells() => AvaloniaTestDispatcher.Run(() =>
     {
