@@ -24,6 +24,7 @@ import { bindPalette } from './ui/palette.js';
 import { REGISTRY } from './ui/unlocks/index.js';
 import { openIntro } from './ui/intro.js';
 import { openPictureCard } from './ui/picture-card.js';
+import { createKeep } from './ui/keep-files.js';   // T&C 1.0.1: Keep them on this device, the plain web and phone page only
 import { readPreviewPreferences, writePreviewPreferences, PREVIEW_PREFS_KEY } from './ui/preferences.js';
 import { createTips, TIPS_KEY, PREVIEW_TIPS_KEY } from './ui/tips.js';
 import { loadPrestige, prestigeNow, openRenewal, openSky, SKY_CURRENCY } from './ui/prestige-sky.js';
@@ -237,7 +238,22 @@ function start(init) {
   audio.mixer?.subscribe(() => { extras.audioMix = audio.mixer.snapshot(); persist(); });
 
   /* ---- the pictures card ---- */
-  let pictureCard = null;
+  let pictureCard = null, keepStore;
+  /* Keep them on this device (ui/keep-files.js): only where the host keeps no folder and hands over no library, so the
+     standalone and the CCP app are exactly as they were. Made on first use. */
+  const keepFiles = () => {
+    if (ui.options?.canPickFolder || ui.options?.canUseLibrary) return null;
+    if (keepStore === undefined) { try { keepStore = createKeep(); } catch { keepStore = null; } }
+    return keepStore?.available ? keepStore : null;
+  };
+  /* A screen's own Add button (ui/screens.js) adds files: with Keep ticked they join what is kept. */
+  const addOwn = engine.pictures.addOwn;
+  engine.pictures.addOwn = (files) => {
+    const n = addOwn.call(engine.pictures, files);
+    const keep = n ? keepFiles() : null;
+    if (keep?.on) keep.add(files).then((got) => { if (got.kept && engine.pictures.source === 'own') engine.pictures.markOwnKept(true); });
+    return n;
+  };
   function askPictures({ above = false, onClose = () => {} } = {}) {
     if (pictureCard?.open) return;
     pictureCard = openPictureCard({
@@ -248,6 +264,7 @@ function start(init) {
       onClose,
       pickFolder: ui.options?.canPickFolder ? ui.options.pickFolder : null,   // a host that keeps the folder (ui/options.js)
       useLibrary: ui.options?.canUseLibrary ? ui.options.useLibrary : null,   // a host that hands over the app's own pictures
+      keep: keepFiles(),   // the plain web and phone page: Keep them on this device
     });
   }
   engine.subscribe('choose-pictures', () => {
