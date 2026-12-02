@@ -123,6 +123,7 @@ public class PanelDoorLinkTests
         Assert.Equal((NavSections.Play, "playeyes"), NavSections.Redirects["play"]);
         Assert.Equal(NavSections.Play, NavSections.SectionForTab("play"));
         Assert.Equal("playeyes", NavStripTable.ActivePill("lab"));
+        Assert.Equal("nav_tab_eyes", NavStripTable.PageLabelKey("lab"));
         // 7.3.1: "play" is the Games window pill now (it opens the launcher, never a page of its own).
         Assert.Equal(NavTabKind.Window, NavStripTable.Pills(NavSections.Play).Single(t => t.Key == "play").Kind);
         // A remembered old Games pill falls back to Play's landing, never a dead page.
