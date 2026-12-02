@@ -35,7 +35,6 @@ internal sealed class PossessionGhost : IDisposable
     internal static PossessionGhost? Capture(Control target, Canvas layer)
     {
         if (!target.IsEffectivelyVisible || target.Bounds.Width <= 0 || target.Bounds.Height <= 0) return null;
-        using var neutral = target.SetValue(global::Avalonia.Visual.RenderTransformProperty, null, BindingPriority.Animation);
         if (target.TransformToVisual(layer) is not { } transform) return null;
         var bounds = new Rect(target.Bounds.Size).TransformToAABB(transform);
         var scale = TopLevel.GetTopLevel(target)?.RenderScaling ?? 1;
@@ -109,7 +108,6 @@ internal sealed class PossessionGhost : IDisposable
         _opacity?.Dispose();
         foreach (var extra in _extras) _layer.Children.Remove(extra);
         _extras.Clear();
-        foreach (var tile in _tiles) _layer.Children.Remove(tile);
         _tiles.Clear();
         _layer.Children.Remove(Image);
         _bitmap.Dispose();
