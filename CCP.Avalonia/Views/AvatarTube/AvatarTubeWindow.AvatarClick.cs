@@ -22,7 +22,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (IsMuted) ShowAvatarMutedIndicator();
                 else if (CoreSettings.Current.AiChatEnabled && CoreAi.IsAvailable) OpenChatInput();
-                else TryAvatarActivityComment(now);
             }
             _avatarLastClick = now;
         }
