@@ -1755,6 +1755,35 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_end_banks_an_active_channel(bool fullCourse)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosRunHost.State!.Focus = 100;
+                var now = DateTime.UnixEpoch;
+                BubbleOverlay.Field.Clock = () => now;
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { VariantId = "pink", IsLive = true, FuseMs = 5000, SizePx = 200, Payload = new FlashPayload() });
+                BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+                now = now.AddMilliseconds(700);
+                if (fullCourse) ChaosRunHost.State.ElapsedSec = ChaosRunHost.State.RunDurationSec;
+                ChaosRunHost.RequestStop();
+                Assert.Equal(0.7, ChaosMeta.State.TotalChannelSeconds, 6);
+            }
+            finally { ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow; FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
     private sealed class ChaperoneMissDice : Random
     {
         private bool _rolled;
