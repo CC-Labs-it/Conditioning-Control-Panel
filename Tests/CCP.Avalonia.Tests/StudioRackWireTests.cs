@@ -65,6 +65,47 @@ public sealed class StudioRackWireTests
         }
     });
 
+    /// <summary>WPF StudioTabView.xaml.cs:1405 Announce on the popup's keys (Haptics none), :292 Preselect
+    /// and :321 mod repaint (on a mod switch) silent, :304 OnTabShown re-announces; TabNavigation.cs:713/:723 reroute haptics and ramp.</summary>
+    [Fact]
+    public Task RackBarksOnThePopupKeysAndNavKeysFocusTheirModule() => Run((shell, rack) =>
+    {
+        var heard = new System.Collections.Generic.List<string?>();
+        var old = CoreBark.FeatureOpened;
+        CoreBark.FeatureOpened = heard.Add;
+        try
+        {
+            rack.FocusRackEntry("bubbles");
+            rack.FocusRackEntry("ramp");
+            rack.FocusRackEntry("haptics");
+            Assert.Equal(new[] { "BubblePop", "SchedulerRamp" }, heard);
+
+            heard.Clear();
+            rack.PreselectRackEntry("flash");
+            var door = rack.FindControl<Image>("ImgStudioDoorArt")!;
+            var art = door.Source;
+            CoreMods.RaiseModChanged(null, null!);   // WPF UiUpdates.cs:294 mod-switch sweep
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotSame(art, door.Source);
+            Assert.Empty(heard);
+            Assert.Equal("flash", rack.SelectedRackKey);
+
+            shell.ShowTab("settings");
+            shell.ShowTab("studio");
+            Assert.Equal(new[] { "Flash" }, heard);
+
+            shell.ShowTab("haptics");
+            Assert.Equal("haptics", rack.SelectedRackKey);
+            shell.ShowTab("ramp");
+            Assert.Equal("scheduler", rack.SelectedRackKey);
+        }
+        finally
+        {
+            CoreBark.FeatureOpened = old;
+            foreach (var w in shell.OwnedWindows.ToList()) w.Close();
+        }
+    });
+
     [Theory]
     [InlineData(PrizeOwnership.BubbleRain, false, true)]
     [InlineData(PrizeOwnership.JackpotRemix, true, false)]
