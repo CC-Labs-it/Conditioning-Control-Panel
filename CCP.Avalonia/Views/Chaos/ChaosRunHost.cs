@@ -207,6 +207,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         public static void StartRun(ChaosRunConfig? config = null, bool isRestart = false)
         {
             if (_active) return;
+            // WPF ChaosModeService.cs:305-306: the run takes over from a session or engine.
+            // StopEngine also invalidates a start waiting on the portal.
+            App.Sessions?.Stop();
+            Views.Windows.MainShellWindow.StopEngine(onlyIfRunning: true);
             CloseLoadoutSidebar();
             if (!isRestart) SeasonFeatureTracking.Track(CoreSettings.Current, ConditioningControlPanel.Models.SeasonFeatureKeys.ChaosMode, ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow);
             try
