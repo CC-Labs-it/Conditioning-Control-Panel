@@ -47,8 +47,9 @@ public class ChaosRabbitSpawnOrderTests
             var state = ChaosRunHost.State!;
             state.RabbitRateMult = 1000; // the smallest WPF chance becomes greater than one
             state.PrismChance = 0;
+            state.GoldenChance = 0;
             state.HeavyDropEvery = 0;
-            meta.RunsCompleted = slot == "ordinary" ? 0 : 100;
+            meta.RunsCompleted = slot == "ordinary" ? 0 : ChaosRanks.Thresholds[(int)ChaosRank.Slipping];
             meta.SeenChaperone = meta.SeenTease = true;
             ChaosRunHost.Rng = new BehavioralDice(slot == "tease");
             BubbleOverlay.Field.Bubbles.Clear();

@@ -123,11 +123,24 @@ namespace ConditioningControlPanel.Services
         public double TelegraphFraction => DarterTelegraphing ? Math.Clamp(_darterTelegraphMs / Math.Max(1, Spec?.TelegraphMs ?? 1), 0, 1) : 0;
         public void Spank(Random random, double growth, double? flingDx = null, double flingDy = 0)
         {
-            if (Popping || Spec?.IsDarter != true || (flingDx == null && _spankCooldown > 0)) return; _spankCooldown = 250;
-            double speed = Math.Sqrt(_vx * _vx + _vy * _vy); if (speed < 0.01) speed = Spec.DarterSpeed; speed = flingDx != null ? Spec.DarterSpeed * Chaos.ChaosTuning.RIPPLE_FLING_SPEED_MULT : Math.Min(speed * 1.18, Spec.DarterSpeed * 2.2);
-            double angle = flingDx is double dx && dx * dx + flingDy * flingDy >= 1 ? Math.Atan2(flingDy, dx) : random.NextDouble() * Math.PI * 2;
-            _vx = Math.Cos(angle) * speed; _vy = Math.Sin(angle) * speed; _darterEscaping = false;
-            _darterBounces = 0; _darterPunch = flingDx != null ? 0.45 : 0.35; if (!Spanked) { Spanked = true; SpankGrowth = flingDx != null ? 1 : Math.Max(1, growth); }
+            if (Popping || Spec?.IsDarter != true || (flingDx == null && _spankCooldown > 0)) return;
+            _spankCooldown = 250;
+            bool flung = flingDx.HasValue;
+            double speed = Math.Sqrt(_vx * _vx + _vy * _vy);
+            if (speed < 0.01) speed = Spec.DarterSpeed;
+            speed = flung ? Spec.DarterSpeed * Chaos.ChaosTuning.RIPPLE_FLING_SPEED_MULT : Math.Min(speed * 1.18, Spec.DarterSpeed * 2.2);
+            double angle = flingDx is double dx && dx * dx + flingDy * flingDy >= 1
+                ? Math.Atan2(flingDy, dx) : random.NextDouble() * Math.PI * 2;
+            _vx = Math.Cos(angle) * speed;
+            _vy = Math.Sin(angle) * speed;
+            _darterEscaping = false;
+            _darterBounces = 0;
+            _darterPunch = flung ? 0.45 : 0.35;
+            if (!Spanked)
+            {
+                Spanked = true;
+                SpankGrowth = flung ? 1 : Math.Max(1, growth);
+            }
         }
         public bool DarterTelegraphing => _darterTelegraphMs > 0;
         /// <summary>WPF BubbleService.cs:3877-3893 (The Pull): turn toward a point, at most 0.065 rad per frame.</summary>
@@ -321,6 +334,21 @@ namespace ConditioningControlPanel.Services
                 b.X = b._startX = px / scaling - b.Size / 2;
                 b.Y = py / scaling - b.Size / 2;
             }
+            if (spec.IsDarter)
+            {
+                b.Spanked = spec.IsSweeper;
+                b._darterTelegraphMs = Math.Max(0, spec.TelegraphMs);
+                b._darterLifeMs = Math.Max(1, spec.LifetimeMs);
+                if (motion != Chaos.ChaosMotion.RoamBounce)
+                {
+                    double a = r.NextDouble() * Math.PI * 2;
+                    b._vx = Math.Cos(a); b._vy = Math.Sin(a);
+                }
+                double magnitude = Math.Sqrt(b._vx * b._vx + b._vy * b._vy);
+                if (magnitude < 0.001) { b._vx = 1; b._vy = 0; magnitude = 1; }
+                b._vx = b._vx / magnitude * spec.DarterSpeed;
+                b._vy = b._vy / magnitude * spec.DarterSpeed;
+            }
             if (spec.IsTease)
             {
                 b.Y = (areaY + r.Next(50, (int)Math.Max(100, areaH - b.Size - 50))) / scaling;
@@ -339,16 +367,6 @@ namespace ConditioningControlPanel.Services
                 b._vx = Math.Cos(a) * b._speed * 1.4;
                 b._vy = Math.Sin(a) * b._speed * 1.4;
             }
-            if (spec.IsDarter && motion == Chaos.ChaosMotion.RoamBounce)
-            {
-                b.Spanked = spec.IsSweeper;
-                b._darterTelegraphMs = Math.Max(0, spec.TelegraphMs);
-                b._darterLifeMs = Math.Max(1, spec.LifetimeMs);
-                double mag = Math.Sqrt(b._vx * b._vx + b._vy * b._vy);
-                if (mag < 0.001) { double a = r.NextDouble() * Math.PI * 2; b._vx = Math.Cos(a); b._vy = Math.Sin(a); mag = 1; }
-                b._vx = b._vx / mag * spec.DarterSpeed;
-                b._vy = b._vy / mag * spec.DarterSpeed;
-            }
             return b;
         }
 
@@ -358,7 +376,18 @@ namespace ConditioningControlPanel.Services
             if (Popping || Spec is not { IsLive: true }) return;
             FuseRemainingMs = Math.Max(600, FuseRemainingMs / 2);
             _speed *= Chaos.ChaosTuning.BOUND_ENRAGE_SPEED_MULT;
+            _vx *= Chaos.ChaosTuning.BOUND_ENRAGE_SPEED_MULT;   // WPF BubbleService.cs:2751-2752: roaming halves move by velocity
+            _vy *= Chaos.ChaosTuning.BOUND_ENRAGE_SPEED_MULT;
+            Enraged = true;
         }
+
+        /// <summary>WPF Bubble.Enrage red flare (BubbleService.cs:2756): the renderer draws it.</summary>
+        public bool Enraged { get; private set; }
+
+        /// <summary>WPF MirrorVelocityFrom (BubbleService.cs:2738): the second Bound half pulls against the first.</summary>
+        public void MirrorVelocityFrom(AmbientBubble other) { _vx = -other._vx; _vy = -other._vy; }
+
+        internal (double X, double Y) Velocity => (_vx, _vy);
 
         /// <summary>WPF DANGER_TELEGRAPH_MS: the last stretch of a live fuse breathes faster and deeper.</summary>
         public const double DangerTelegraphMs = 1200;
@@ -475,38 +504,6 @@ namespace ConditioningControlPanel.Services
                 if (!_dissolving) Angle += 2;
                 return Fade <= 0 ? Result.Done : Result.Alive;
             }
-            // WPF BubbleService.cs:3842-3918, 3957-3961: a rabbit holds for its
-            // telegraph, reflects three times, then escapes or expires harmlessly.
-            if (Spec is { IsDarter: true } && TriggerMotion == Chaos.ChaosMotion.RoamBounce)
-            {
-                _darterPhase += 0.5 * Math.Max(ts, 0.4);
-                _darterPunch = Math.Max(0, _darterPunch - 0.05);
-                Scale = SpankGrowth + 0.10 * Math.Sin(_darterPhase) + _darterPunch;
-                _spankCooldown = Math.Max(0, _spankCooldown - FuseStepMs);
-                if (_darterTelegraphMs > 0) _darterTelegraphMs -= FuseStepMs;
-                else
-                {
-                    _darterActiveMs += FuseStepMs * Math.Max(ts, 0.15);
-                    X += _vx * ts; Y += _vy * ts;
-                    double top = _top + Size + 50, bottom = _bottom - Size - 50;
-                    if (!_darterEscaping)
-                    {
-                        bool hit = false;
-                        if (X < _left) { X = _left; _vx = Math.Abs(_vx); hit = true; }
-                        else if (X > _right) { X = _right; _vx = -Math.Abs(_vx); hit = true; }
-                        if (Y < top) { Y = top; _vy = Math.Abs(_vy); hit = true; }
-                        else if (Y > bottom) { Y = bottom; _vy = -Math.Abs(_vy); hit = true; }
-                        if (hit) { _darterPunch = 0.22; if (++_darterBounces >= Chaos.ChaosBubbleVariants.DARTER_MAX_BOUNCES) _darterEscaping = true; }
-                    }
-                    else
-                    {
-                        double pad = Size + 80;
-                        if (X < _left - pad || X > _right + pad || Y < top - pad || Y > bottom + pad) return Result.Done;
-                    }
-                }
-                _darterLifeMs -= FuseStepMs * Math.Max(ts, 0.15);
-                return _darterLifeMs <= 0 ? Result.Done : Result.Alive;
-            }
             if (Spec is { IsEscort: true })
             {
                 _timeAlive += 0.02;   // WPF BubbleService.cs:3957: breathe while orbiting
@@ -563,6 +560,42 @@ namespace ConditioningControlPanel.Services
                 _teaseLifeMs -= FuseStepMs * Chaos.ChaosTuning.FIELD_PACE * ts;
                 if (_teaseLifeMs <= 0) { Popping = Deflating = true; return Result.TeaseDenied; }
                 return Result.Alive;
+            }
+            if (Spec is { IsDarter: true })
+            {
+                // WPF BubbleService.cs:3842-3918, 3956-3960.
+                _darterPhase += 0.5 * Math.Max(ts, 0.4);
+                _darterPunch = Math.Max(0, _darterPunch - 0.05);
+                Scale = SpankGrowth + 0.10 * Math.Sin(_darterPhase) + _darterPunch;
+                _spankCooldown = Math.Max(0, _spankCooldown - FuseStepMs);
+                if (_darterTelegraphMs > 0) _darterTelegraphMs -= FuseStepMs;
+                else
+                {
+                    _darterActiveMs += FuseStepMs * Math.Max(ts, 0.15);
+                    X += _vx * ts; Y += _vy * ts;
+                    double top = _top + Size + 50, bottom = _bottom - Size - 50;
+                    if (!_darterEscaping)
+                    {
+                        bool hit = false;
+                        if (X < _left) { X = _left; _vx = Math.Abs(_vx); hit = true; }
+                        else if (X > _right) { X = _right; _vx = -Math.Abs(_vx); hit = true; }
+                        if (Y < top) { Y = top; _vy = Math.Abs(_vy); hit = true; }
+                        else if (Y > bottom) { Y = bottom; _vy = -Math.Abs(_vy); hit = true; }
+                        if (hit)
+                        {
+                            _darterPunch = 0.22;
+                            _darterEscaping = ++_darterBounces >= Chaos.ChaosBubbleVariants.DARTER_MAX_BOUNCES;
+                        }
+                    }
+                    else
+                    {
+                        double pad = Size + 80;
+                        if (X < _left - pad || X > _right + pad || Y < top - pad || Y > bottom + pad)
+                            return Result.Done;
+                    }
+                }
+                _darterLifeMs -= FuseStepMs * Math.Max(ts, 0.15);
+                return _darterLifeMs <= 0 ? Result.Done : Result.Alive;
             }
             double offset = 0;
             switch (_animType)
@@ -777,6 +810,9 @@ namespace ConditioningControlPanel.Services
         public static volatile Action? StartAction;
         public static volatile Action? StopAction;
         public static volatile Action? RefreshFrequencyAction;
+        /// <summary>The head's bubble field runs (WPF App.Bubbles.IsRunning, for the remote status).</summary>
+        public static volatile Func<bool>? IsRunningProvider;
+        public static bool IsRunning { get { try { return IsRunningProvider?.Invoke() ?? false; } catch { return false; } } }
 
         public static void Start() { try { StartAction?.Invoke(); } catch { } }
         public static void Stop() { try { StopAction?.Invoke(); } catch { } }

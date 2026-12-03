@@ -34,19 +34,19 @@ public class ChaosRabbitTrailFeedTests
             ChaosRunHost.PopText = (_, _, label, _) => labels.Add(label); rabbit.X = rabbit.Y = 500; var origin = BubbleOverlay.CenterPx(rabbit); BubbleOverlay.TriggerPlayerRipple(new Point(origin.X - 40, origin.Y), 100, 128); BubbleOverlay.StepPlayerRipples(); Assert.False(rabbit.Spanked); BubbleOverlay.StepPlayerRipples(); Assert.True(rabbit.Spanked); Assert.False(rabbit.Popping); Assert.Equal(1, rabbit.SpankGrowth); Assert.Single(labels, "GESCHLEUDERT");
             var victim = new AmbientBubble { X = rabbit.X, Y = rabbit.Y, Size = 10, Spec = new EffectBubbleSpec() }; BubbleOverlay.Field.Bubbles.Add(victim); BubbleOverlay.TickDarterSweeps(); Assert.True(victim.Popping); Assert.Equal(1, treats); BubbleOverlay.Field.Bubbles.Remove(victim); treats = 0;
             BubbleOverlay.TriggerPlayerRipple(new Point(origin.X + 40, origin.Y), 100, 128); BubbleOverlay.StepPlayerRipples(); BubbleOverlay.StepPlayerRipples(); double oldX = rabbit.X; rabbit.Step(); Assert.Equal(oldX - 9 * ChaosTuning.RIPPLE_FLING_SPEED_MULT, rabbit.X, 6); Assert.Single(labels, "GESCHLEUDERT");
-            ChaosFieldFxOverlay.CloseActive(); rabbit.X = 30; rabbit.Y = -10; BubbleOverlay.TickChaosTrails();
+            ChaosFieldFxOverlay.CloseActive(); rabbit.X = 30; rabbit.Y = -10; BubbleOverlay.StepRabbitTrails();
             var dots = new List<FieldFxPrim>(); var fx = Assert.IsType<ChaosFieldFxOverlay>(ChaosFieldFxOverlay.Active);
             fx.Model.Frame(0, dots); Assert.Single(dots, p => p.Kind == FieldFxKind.TrailDot && !p.Warm);
-            rabbit.X = 69; BubbleOverlay.TickChaosTrails(); fx.Model.Frame(0, dots); Assert.Single(dots);
-            rabbit.X = 70; BubbleOverlay.TickChaosTrails(); fx.Model.Frame(0, dots); Assert.Equal(2, dots.Count);
+            rabbit.X = 69; BubbleOverlay.StepRabbitTrails(); fx.Model.Frame(0, dots); Assert.Single(dots);
+            rabbit.X = 70; BubbleOverlay.StepRabbitTrails(); fx.Model.Frame(0, dots); Assert.Equal(2, dots.Count);
             AmbientBubble Add(double x, EffectBubbleSpec spec) {
                 var b = new AmbientBubble { X = x - 10, Y = -10, Size = 20, Spec = spec, FuseRemainingMs = 5000, FuseTotalMs = 5000 };
                 BubbleOverlay.Field.Bubbles.Add(b); return b;
             }
             var treat = Add(126, new EffectBubbleSpec()); var live = Add(125, new EffectBubbleSpec { IsLive = true }); var far = Add(127, new EffectBubbleSpec());
             var otherRabbit = Add(80, new EffectBubbleSpec { IsDarter = true }); var freeze = Add(80, new EffectBubbleSpec { IsFreeze = true });
-            BubbleOverlay.Field.FreezeChaos = true; BubbleOverlay.TickChaosTrails(); Assert.False(treat.Popping);
-            BubbleOverlay.Field.FreezeChaos = false; BubbleOverlay.TickChaosTrails();
+            BubbleOverlay.Field.FreezeChaos = true; BubbleOverlay.StepRabbitTrails(); Assert.False(treat.Popping);
+            BubbleOverlay.Field.FreezeChaos = false; BubbleOverlay.StepRabbitTrails();
             Assert.True(treat.Popping); Assert.True(live.Popping); Assert.False(far.Popping);
             Assert.False(otherRabbit.Popping); Assert.False(freeze.Popping);
             Assert.Equal(1, treats); Assert.Equal(1, snaps);
@@ -57,23 +57,23 @@ public class ChaosRabbitTrailFeedTests
                 flags[0].SetValue(null, true); flags[1].SetValue(null, false); flags[2].SetValue(null, false);
                 settings.AmbientBubbleXpPaidToday = 0; ConditioningControlPanel.CoreSubliminal.BambiFreezeProvider = () => payloads++;
                 var ambient = Add(80, new EffectBubbleSpec { Payload = new BambiFreezePayload() }); ambient.AmbientTrigger = true;
-                BubbleOverlay.TickChaosTrails(); Assert.True(ambient.Popping); Assert.Equal(1, payloads); Assert.True(settings.AmbientBubbleXpPaidToday > 0);
+                BubbleOverlay.StepRabbitTrails(); Assert.True(ambient.Popping); Assert.Equal(1, payloads); Assert.True(settings.AmbientBubbleXpPaidToday > 0);
             } finally {
                 ConditioningControlPanel.CoreSubliminal.BambiFreezeProvider = oldFreeze; (settings.AmbientBubbleXpDayKey, settings.AmbientBubbleXpPaidToday) = xp;
                 for (int i = 0; i < flags.Length; i++) flags[i].SetValue(null, flagValues[i]);
             }
-            t = t.AddSeconds(2.01); BubbleOverlay.TickChaosTrails(); Assert.Empty(BubbleOverlay.ChaosTrails[rabbit].Points);
+            t = t.AddSeconds(2.01); BubbleOverlay.StepRabbitTrails(); Assert.Empty(BubbleOverlay.RabbitTrails[rabbit].Points);
             state.RabbitTrailSec = 0;
             var sweeper = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsDarter = true, IsSweeper = true, SizePx = 20, LifetimeMs = 8000, DarterSpeed = 9 }, new Random(7));
             sweeper.X = 190; sweeper.Y = -10;
             var boonOffTreat = Add(200, new EffectBubbleSpec());
-            BubbleOverlay.TickChaosTrails(); Assert.False(boonOffTreat.Popping);
+            BubbleOverlay.StepRabbitTrails(); Assert.False(boonOffTreat.Popping);
             fx.Model.Frame(2010, dots); Assert.Contains(dots, p => p.Kind == FieldFxKind.TrailDot && p.Warm);
-            t = t.AddMilliseconds(501); BubbleOverlay.TickChaosTrails(); Assert.Empty(BubbleOverlay.ChaosTrails[sweeper].Points);
+            t = t.AddMilliseconds(501); BubbleOverlay.StepRabbitTrails(); Assert.Empty(BubbleOverlay.RabbitTrails[sweeper].Points);
             settings.ChaosSkiaFxEnabled = true; ChaosSkiaFxOverlay.Composited = () => false; // WPF :3943-3949: Skia trail, 22 DIP gap
-            sweeper.X += 22; BubbleOverlay.TickChaosTrails(); fx.Model.Frame(2511, dots);
-            Assert.Single(BubbleOverlay.ChaosTrails[sweeper].Points); Assert.Empty(dots);
-            BubbleOverlay.EndChaos(); Assert.Empty(BubbleOverlay.ChaosTrails);
+            sweeper.X += 22; BubbleOverlay.StepRabbitTrails(); fx.Model.Frame(2511, dots);
+            Assert.Single(BubbleOverlay.RabbitTrails[sweeper].Points); Assert.Empty(dots);
+            BubbleOverlay.EndChaos(); Assert.Empty(BubbleOverlay.RabbitTrails);
         }
         finally
         {
@@ -89,7 +89,7 @@ public class ChaosRabbitTrailFeedTests
         var (cue, popText, cursor) = (ChaosRunHost.RippleCue, ChaosRunHost.PopText, BubbleOverlay.ReadCursorPx); var settings = ConditioningControlPanel.CoreSettings.Current; var (fxEnabled, fxComposited, fxSkip) = (settings.ChaosSkiaFxEnabled, ChaosSkiaFxOverlay.Composited, ChaosSkiaFxOverlay.SkipPlatformChecksForTests);
         try
         {
-            ChaosRunHost.RippleCue = (key, _) => cues.Add(key); ChaosRunHost.PopText = (_, _, word, _) => { cues.Add(word); if (word == ConditioningControlPanel.Localization.Loc.Get("chaos_rabbit_banner")) burstAtCatch = ChaosSkiaFxOverlay.Active?.Fx.ParticleCount ?? 0; };
+            ChaosRunHost.RippleCue = (key, _) => cues.Add(key); ChaosRunHost.PopText = (_, _, word, _) => { cues.Add(word); if (word == ConditioningControlPanel.Localization.Loc.Get("chaos_slowmo_banner").ToUpperInvariant()) burstAtCatch = ChaosSkiaFxOverlay.Active?.Fx.ParticleCount ?? 0; };
             var cfg = new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false, DartersEnabled = false };
             ChaosRunHost.StartRun(cfg); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
             var state = ChaosRunHost.State!; state.GgRabbitChance = 1;
@@ -126,16 +126,16 @@ public class ChaosRabbitTrailFeedTests
             var rabbit = Assert.Single(BubbleOverlay.Field.Bubbles.Where(b => b.Spec?.IsDarter == true));
             Assert.Equal(ChaosMotion.RoamBounce, rabbit.TriggerMotion); rabbit.X = 500; rabbit.Y = 500;
             for (int i = 0; i < 25; i++) BubbleOverlay.StepChaosField();
-            Assert.True(BubbleOverlay.ChaosTrails[rabbit].Points.Count >= 2);
+            Assert.True(BubbleOverlay.RabbitTrails[rabbit].Points.Count >= 2);
             state.Focus = 0; state.SlowMoBonusSec = 2; ChaosSkiaFxOverlay.CloseActive(); double score = state.Score, multiplier = state.TotalMult, heat = state.Heat; int combo = state.Combo;
             BubbleOverlay.Press(rabbit, rabbit.CenterX, rabbit.CenterY); Assert.True(rabbit.Popping); Assert.InRange(burstAtCatch, 20, 24);
             Assert.Equal(score + 210 * multiplier, state.Score, 6); var center = BubbleOverlay.CenterPx(rabbit); using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(100, 100)); surface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
             Assert.Equal(15, state.Focus); Assert.Equal(combo + 1, state.Combo); Assert.Equal(Math.Min(1, heat + 0.05), state.Heat, 6); ChaosSkiaFxOverlay.RenderMonitor(surface.Canvas, ChaosSkiaFxOverlay.Active!.Fx, new PixelRect((int)center.X - 50, (int)center.Y - 50, 100, 100), new Size(100, 100));
-            Assert.Contains(ConditioningControlPanel.Localization.Loc.Get("chaos_rabbit_quick"), state.RecentEvents); using var snapshot = surface.Snapshot(); using var burst = SkiaSharp.SKBitmap.FromImage(snapshot); Assert.True(burst.GetPixel(50, 50).Alpha > 0); Assert.True(burst.GetPixel(70, 50).Red > burst.GetPixel(70, 50).Green);
+            Assert.Contains(ConditioningControlPanel.Localization.Loc.Get("chaos_darter_event_quick"), state.RecentEvents); using var snapshot = surface.Snapshot(); using var burst = SkiaSharp.SKBitmap.FromImage(snapshot); Assert.True(burst.GetPixel(50, 50).Alpha > 0); Assert.True(burst.GetPixel(70, 50).Red > burst.GetPixel(70, 50).Green);
             Assert.Equal(6 + state.SlowMoBonusSec, ChaosRunHost.SlowMoRemainingSec, 6); Assert.Equal(ChaosRunHost.SlowMoFactor, BubbleOverlay.Field.ChaosTimeScale); Assert.Contains("rabbit_catch", cues);
-            var recorded = BubbleOverlay.ChaosTrails[rabbit].Points.ToArray(); var point = recorded[0]; double scale = BubbleOverlay.ScaleFor(rabbit); var trailTreat = new AmbientBubble { Screen = rabbit.Screen, X = point.X / scale - 10, Y = point.Y / scale - 10, Size = 20, Spec = new EffectBubbleSpec() }; var trailLive = new AmbientBubble { Screen = rabbit.Screen, X = trailTreat.X, Y = trailTreat.Y, Size = 20, Spec = new EffectBubbleSpec { IsLive = true }, FuseTotalMs = 5000, FuseRemainingMs = 5000 }; BubbleOverlay.Field.Bubbles.AddRange(new[] { trailTreat, trailLive });
-            int defused = state.Defused; var trailClock = BubbleOverlay.Field.Clock; try { BubbleOverlay.Field.Clock = () => recorded[^1].Time.AddSeconds(3); rabbit.X += 500; EffectPayload.Firer = null; BubbleOverlay.TickChaosTrails(); } finally { BubbleOverlay.Field.Clock = trailClock; EffectPayload.Firer = firer; }
-            Assert.True(trailTreat.Popping); Assert.True(trailLive.Popping); Assert.Equal(defused + 1, state.Defused); Assert.True(recorded.SequenceEqual(BubbleOverlay.ChaosTrails[rabbit].Points)); BubbleOverlay.Field.Bubbles.Remove(rabbit); BubbleOverlay.TickChaosTrails(); Assert.False(BubbleOverlay.ChaosTrails.ContainsKey(rabbit)); BubbleOverlay.Field.Bubbles.Remove(trailTreat); BubbleOverlay.Field.Bubbles.Remove(trailLive);
+            var recorded = BubbleOverlay.RabbitTrails[rabbit].Points.ToArray(); var point = recorded[0]; double scale = BubbleOverlay.ScaleFor(rabbit); var trailTreat = new AmbientBubble { Screen = rabbit.Screen, X = point.X / scale - 10, Y = point.Y / scale - 10, Size = 20, Spec = new EffectBubbleSpec() }; var trailLive = new AmbientBubble { Screen = rabbit.Screen, X = trailTreat.X, Y = trailTreat.Y, Size = 20, Spec = new EffectBubbleSpec { IsLive = true }, FuseTotalMs = 5000, FuseRemainingMs = 5000 }; BubbleOverlay.Field.Bubbles.AddRange(new[] { trailTreat, trailLive });
+            int defused = state.Defused; var trailClock = BubbleOverlay.Field.Clock; try { BubbleOverlay.Field.Clock = () => recorded[^1].Time.AddSeconds(3); rabbit.X += 500; EffectPayload.Firer = null; BubbleOverlay.StepRabbitTrails(); } finally { BubbleOverlay.Field.Clock = trailClock; EffectPayload.Firer = firer; }
+            Assert.True(trailTreat.Popping); Assert.True(trailLive.Popping); Assert.Equal(defused + 1, state.Defused); Assert.True(recorded.SequenceEqual(BubbleOverlay.RabbitTrails[rabbit].Points)); BubbleOverlay.Field.Bubbles.Remove(rabbit); BubbleOverlay.StepRabbitTrails(); Assert.False(BubbleOverlay.RabbitTrails.ContainsKey(rabbit)); BubbleOverlay.Field.Bubbles.Remove(trailTreat); BubbleOverlay.Field.Bubbles.Remove(trailLive);
             ChaosSkiaFxOverlay.CloseActive(); settings.ChaosSkiaFxEnabled = false; var another = BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildDarter(0), new Random(9));
             BubbleOverlay.HoldChaos(true); BubbleOverlay.Press(another, another.CenterX, another.CenterY);
             Assert.False(another.Popping); BubbleOverlay.HoldChaos(false);
@@ -143,7 +143,7 @@ public class ChaosRabbitTrailFeedTests
             BubbleOverlay.Press(another, another.CenterX, another.CenterY); BubbleOverlay.Field.FreezeChaos = false;
             Assert.Equal(score + 120 * multiplier, state.Score, 6); Assert.Equal(0, burstAtCatch); Assert.Null(ChaosSkiaFxOverlay.Active); // telegraph catches are not quick; no Skia burst when disabled
             Assert.Equal(6.8 + state.SlowMoBonusSec, ChaosRunHost.SlowMoRemainingSec, 6);
-            Assert.Contains(ConditioningControlPanel.Localization.Loc.Get("chaos_rabbit_extend"), state.RecentEvents);
+            Assert.Contains(ConditioningControlPanel.Localization.Loc.Get("chaos_darter_event_extended"), state.RecentEvents);
             var indirect = BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildDarter(0), new Random(4)); BubbleOverlay.PopChaos(indirect);
             Assert.True(indirect.Popping); Assert.Equal(7.6 + state.SlowMoBonusSec, ChaosRunHost.SlowMoRemainingSec, 6);
             state.SpankerActive = true; state.SpankGrowFactor = 1.5;
@@ -162,7 +162,7 @@ public class ChaosRabbitTrailFeedTests
     [Fact]
     public void Telegraph_ring_is_rendered_then_disappears() => AvaloniaTestDispatcher.Run(() =>
     {
-        var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 240, 240), 1) { Width = 240, Height = 240 }; var oldImage = BubbleOverlay.Image; var oldRabbitImages = (BubbleOverlay.DarterImage, BubbleOverlay.SweeperImage); BubbleOverlay.Image = BubbleOverlay.DarterImage = BubbleOverlay.SweeperImage = null;
+        var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 240, 240), 1) { Width = 240, Height = 240 }; var oldImage = BubbleOverlay.Image; var oldRoots = ChaosArt.RootsOverride; ChaosArt.ResetForTest(); ChaosArt.RootsOverride = () => Array.Empty<string>(); BubbleOverlay.Image = null;
         try
         {
             var spec = new EffectBubbleSpec { IsDarter = true, SizePx = 100, TelegraphMs = 64, LifetimeMs = 8000, DarterSpeed = 9, Tint = 0xFFFF4DC4 };
@@ -179,7 +179,7 @@ public class ChaosRabbitTrailFeedTests
             Assert.False(flare.SequenceEqual(plain)); b.Spec = new EffectBubbleSpec { IsDarter = true, IsSweeper = true, Tint = spec.Tint }; using var sweeper = SkiaSharp.SKBitmap.Decode(Frame()); Assert.True(sweeper.GetPixel(70, 120).Green > sweeper.GetPixel(70, 120).Blue); b.Spec = spec;
             b.Spank(new Random(1), 1); b.Scale = 1; var allyFrame = Frame(); Assert.False(plain.SequenceEqual(allyFrame)); using var ally = SkiaSharp.SKBitmap.Decode(allyFrame); Assert.True(ally.GetPixel(70, 120).Blue > ally.GetPixel(70, 120).Green); // WPF :4759 ally glow
         }
-        finally { BubbleOverlay.Image = oldImage; (BubbleOverlay.DarterImage, BubbleOverlay.SweeperImage) = oldRabbitImages; BubbleOverlay.Field.Bubbles.Clear(); w.Close(); }
+        finally { BubbleOverlay.Image = oldImage; ChaosArt.ResetForTest(); ChaosArt.RootsOverride = oldRoots; BubbleOverlay.Field.Bubbles.Clear(); w.Close(); }
     });
 
     [Fact]
@@ -192,7 +192,7 @@ public class ChaosRabbitTrailFeedTests
         foreach (var f in files)
         {
             var json = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(f));
-            foreach (var key in new[] { "chaos_gg_rabbits", "chaos_rabbit_caught", "chaos_rabbit_quick", "chaos_rabbit_extend", "chaos_rabbit_banner" })
+            foreach (var key in new[] { "chaos_gg_rabbits", "chaos_darter_event", "chaos_darter_event_quick", "chaos_darter_event_extended", "chaos_slowmo_banner", "chaos_label_flung", "chaos_label_spanked" })
                 Assert.False(string.IsNullOrWhiteSpace((string?)json[key]), $"{f}: {key}");
         }
     }

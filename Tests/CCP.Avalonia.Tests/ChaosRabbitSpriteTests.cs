@@ -50,7 +50,7 @@ public class ChaosRabbitSpriteTests
         if (darter) WriteSprite(Path.Combine(bubbles.FullName, "darter.png"), SKColors.Red);
         if (sweeper) WriteSprite(Path.Combine(bubbles.FullName, "sweeper.png"), SKColors.Lime);
         var oldRoots = ChaosArt.RootsOverride;
-        var oldImages = (BubbleOverlay.Image, BubbleOverlay.TeaseImage, BubbleOverlay.BrainDrainImage, BubbleOverlay.DarterImage, BubbleOverlay.SweeperImage);
+        var oldImages = (BubbleOverlay.Image, BubbleOverlay.TeaseImage, BubbleOverlay.BrainDrainImage);
         bool oldChecks = BubbleOverlay.SkipPlatformChecksForTests, oldSkia = CoreSettings.Current.ChaosSkiaFxEnabled;
         var host = new Window();
         var renderWindow = new BubbleOverlayWindow(0, new PixelRect(0, 0, 240, 240), 1) { Width = 240, Height = 240 };
@@ -82,7 +82,7 @@ public class ChaosRabbitSpriteTests
             renderWindow.Close(); host.Close();
             BubbleOverlay.SkipPlatformChecksForTests = oldChecks;
             CoreSettings.Current.ChaosSkiaFxEnabled = oldSkia;
-            (BubbleOverlay.Image, BubbleOverlay.TeaseImage, BubbleOverlay.BrainDrainImage, BubbleOverlay.DarterImage, BubbleOverlay.SweeperImage) = oldImages;
+            (BubbleOverlay.Image, BubbleOverlay.TeaseImage, BubbleOverlay.BrainDrainImage) = oldImages;
             ChaosArt.ResetForTest(); ChaosArt.RootsOverride = oldRoots;
             root.Delete(true);
         }
