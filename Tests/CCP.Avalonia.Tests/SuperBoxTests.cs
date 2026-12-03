@@ -73,12 +73,13 @@ public sealed class SuperBoxTests
     private static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     [Fact]
-    public void TheEffectsThatDrawHereAreHosted()
+    public void TheEffectsThatDrawHereAreHosted() => AvaloniaTestDispatcher.Run(() =>
     {
+        // first touch of SuperBox builds its static brushes, so it must happen on the UI thread
         Assert.Contains(SuperEffect.Creep, SuperBox.HostedOnThisHead);       // Steam on the tint windows
         Assert.Contains(SuperEffect.Afterglow, SuperBox.HostedOnThisHead);   // the Afterglow line
         Assert.Contains(SuperEffect.FlickerDeck, SuperBox.HostedOnThisHead); // the cards on the flash windows
-    }
+    });
 
     [Fact]
     public void AHostedStarStaysLockedForAFreeAccount() => WithBox(SuperEffect.Afterglow, premium: false, (box, _, _) =>
