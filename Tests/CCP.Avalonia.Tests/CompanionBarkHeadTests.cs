@@ -198,6 +198,49 @@ public sealed class CompanionBarkHeadTests
         }
     });
 
+    [Theory]
+    [InlineData("GameCompleted", "BubbleCountCompleted")]
+    [InlineData("GameFailed", "BubbleCountFailed")]
+    public void BubbleCountResultsReachBarkAndDetach(string source, string trigger) => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var previous = CoreEngine.BubbleCount;
+        var game = new ConditioningControlPanel.Services.BubbleCountScheduler(new PanicSurfacesTests.CountHost());
+        CoreEngine.BubbleCount = game;
+        var rule = Rule(trigger, "reacted"); rule.ClassRaw = "safety";
+        var engine = Seeded(rule, out var spoken); int count = 0;
+        engine.BarkSpoken += (_, _) => count++;
+        try
+        {
+            BarkHead.WireSources(engine);
+            var field = game.GetType().GetField(source, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            ((System.Action?)field.GetValue(game))?.Invoke();
+            Assert.Equal("reacted", spoken()); Assert.Equal(1, count);
+            BarkHead.Stop();
+            Assert.Null(field.GetValue(game));
+        }
+        finally { BarkHead.Stop(); CoreEngine.BubbleCount = previous; game.Dispose(); }
+    });
+
+    [Fact]   // WPF BarkService.cs:757-761
+    public void KeywordTriggerFiredReachesBarkWithKeywordAndEffect() => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var rule = Rule("KeywordTriggerFired", "heard", ("keyword", "good girl"));
+        rule.Conditions!["kw_effect"] = "ImageFlash";
+        var e = Seeded(rule, out var spoken);
+        var field = typeof(KeywordAudioRuntime).GetField("TriggerFired", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        try
+        {
+            BarkHead.WireSources(e);
+            ((System.Action<ConditioningControlPanel.Models.KeywordTrigger>?)field.GetValue(KeywordTriggerHead.Engine))?.Invoke(
+                new ConditioningControlPanel.Models.KeywordTrigger { Keyword = "good girl", VisualEffect = ConditioningControlPanel.Models.KeywordVisualEffect.ImageFlash });
+            Assert.Equal("heard", spoken());
+        }
+        finally { BarkHead.Stop(); }
+        Assert.Null(field.GetValue(KeywordTriggerHead.Engine));
+    });
+
     [Fact]
     public void BrainDrainTriggerReachesBarkAndStopDetaches() => WithSeamsRestored(_ =>
     {
