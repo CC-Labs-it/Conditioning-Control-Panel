@@ -272,6 +272,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void UpdateStep(TutorialStep step)
         {
             if (_closed) return;
+            UnsubscribeAdvanceTrigger();
             _step = step;
             if (RetargetIfNeeded(step)) return;
             _advanceFiredThisStep = false;
@@ -284,6 +285,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _btnSupport.IsVisible = step.Id == "support";
             _btnSkip.IsVisible = !step.IsFollowUpCard;
             _btnSkipStep.IsVisible = step.AllowManualSkip && !step.IsFollowUpCard;
+
+            if (IsWaitingForWindow(step))
+            {
+                _btnSupport.IsVisible = false;
+                _btnSkipStep.IsVisible = false;
+                _btnNext.IsVisible = false;
+                _btnPrevious.IsVisible = false;
+                _followUpPanel.IsVisible = false;
+                UpdateSpotlight(step);
+                _subscribedStep = HeadStepFor(step);
+                return;
+            }
 
             // Manual advance trigger -> show Next; otherwise auto-advance handles it.
             bool isManual = step.Advance == TutorialAdvanceTrigger.Manual;
@@ -350,6 +363,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _spotlightDelayTimer = null;
 
             _spotlightCanvas.Children.Clear();
+
+            if (IsWaitingForWindow(step))
+            {
+                DrawFullOverlay(step.BlockBackgroundClicks);
+                CenterTextPanel();
+                return;
+            }
 
             // The sidebar keeps a door's entries collapsed until the door is open, so any step that
             // needs a tab must open that door FIRST — a collapsed entry has no measurable bounds.
