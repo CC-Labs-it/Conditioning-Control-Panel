@@ -82,10 +82,13 @@ public sealed class LeashAskCard : Border
         _body.Children.Add(_allowed);
         PaintLevel();
         var acts = new Grid { Margin = new Thickness(0, 16, 0, 0), ColumnDefinitions = new ColumnDefinitions("*,1.3*") };
-        var no = Chunky(new TextBlock { Text = Loc.Get("leash_ask_no"), FontFamily = F.Display, FontSize = 15 }, Chip, F.Text, "leash-ask-no");
+        var no = ActionChunky(new TextBlock { Text = Loc.Get("leash_ask_no"), FontFamily = F.Display, FontSize = 15, FontWeight = FontWeight.SemiBold }, Gradient(0x2E2046, 0x261A3C), F.Muted, "leash-ask-no");
         no.Margin = new Thickness(0, 0, 5, 0);
         no.Click += async (_, _) => await AnswerAsync(false);
-        PutItOnButton = Chunky(F.GlyphContent(IconKind.Link, Loc.Get("leash_ask_yes"), center: true), F.Gold, Ink, "leash-ask-yes");
+        PutItOnButton = ActionChunky(F.GlyphContent(IconKind.Link, Loc.Get("leash_ask_yes"), center: true), Gradient(0xFFE3A0, 0xFFCF6B), Ink, "leash-ask-yes");
+        var yesContent = (StackPanel)PutItOnButton.Content!;
+        ((TextBlock)yesContent.Children[1]).FontSize = 15;
+        ((TextBlock)yesContent.Children[1]).FontWeight = FontWeight.SemiBold;
         PutItOnButton.Margin = new Thickness(5, 0, 0, 0);
         PutItOnButton.Click += async (_, _) => await AnswerAsync(true);
         Grid.SetColumn(PutItOnButton, 1);
@@ -271,6 +274,15 @@ public sealed class LeashAskCard : Border
         c.Margin = new Thickness(2, 14, 0, 5);
         return c;
     }
+    internal static Button ActionChunky(Control content, IBrush bg, IBrush fg, string tag)
+    {
+        var b = F.Pill(content, bg, fg, tag, new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)));
+        b.HorizontalAlignment = HorizontalAlignment.Stretch;
+        b.HorizontalContentAlignment = HorizontalAlignment.Center;
+        b.Padding = new Thickness(8, 7);
+        b.CornerRadius = new CornerRadius(11);
+        return b;
+    }
     private static Button Chunky(Control content, IBrush bg, IBrush fg, string tag)
     {
         var b = F.Pill(content, bg, fg, tag, bg);
@@ -281,7 +293,7 @@ public sealed class LeashAskCard : Border
         return b;
     }
     private static IBrush Rgb(byte r, byte g, byte b) => new SolidColorBrush(Color.FromRgb(r, g, b));
-    private static IBrush Gradient(uint top, uint bottom) => new LinearGradientBrush
+    internal static IBrush Gradient(uint top, uint bottom) => new LinearGradientBrush
     {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
         GradientStops = { new GradientStop(Color.FromUInt32(0xFF000000 | top), 0), new GradientStop(Color.FromUInt32(0xFF000000 | bottom), 1) },
