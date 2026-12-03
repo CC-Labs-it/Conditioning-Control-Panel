@@ -9,6 +9,8 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -18,6 +20,63 @@ namespace CCP.Avalonia.Tests;
 /// from the daily bucket; a press beside it pops nothing.</summary>
 public sealed class BubbleOverlayTests
 {
+    [Fact]
+    public void Variant_art_and_fallback_label_follow_wpf()
+    {
+        var pink = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec { VariantId = "pink", Label = "PINK" };
+        var missing = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec { VariantId = "no-such-variant", Label = "MISSING" };
+        var image = BubbleOverlay.VariantImage(pink);
+        Assert.NotNull(image);
+        Assert.False(BubbleOverlay.ShowVariantLabel(pink, image));
+        Assert.Null(BubbleOverlay.VariantImage(missing));
+        Assert.True(BubbleOverlay.ShowVariantLabel(missing, null));
+        Assert.Same(BubbleOverlay.Image, BubbleOverlay.VariantImage(new() { VariantId = "flash" }));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Chaos_window_birth_respects_pin_and_existing_ambient(bool pin, bool ambient, bool oneShot) => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var host = new Window();
+        var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
+        var oldPin = CoreSettings.Current.ChaosPinOnTop;
+        try
+        {
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            CoreSettings.Current.ChaosPinOnTop = pin;
+            host.Show();
+            if (ambient) BubbleOverlay.Start(host);
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            Assert.True(ChaosRunHost.IsActive);
+            if (oneShot) BubbleOverlay.SpawnOnce(host);
+            else BubbleOverlay.BeginChaos(host, _ => { });
+            Assert.NotEmpty(BubbleOverlay.OpenWindows);
+            Assert.All(BubbleOverlay.OpenWindows, w => Assert.Equal(pin || ambient, w.Topmost));
+            ChaosRunHost.ForceShutdown();
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            BubbleOverlay.Start(host);
+            Assert.NotEmpty(BubbleOverlay.OpenWindows);
+            Assert.All(BubbleOverlay.OpenWindows, w => Assert.True(w.Topmost));
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            BubbleOverlay.SkipPlatformChecksForTests = oldChecks;
+            CoreSettings.Current.ChaosPinOnTop = oldPin;
+            host.Close();
+        }
+    });
+
     [Theory]
     [InlineData(1.0, 0, false)]
     [InlineData(1.5, -1920, false)]
@@ -220,6 +279,196 @@ public sealed class BubbleOverlayTests
             ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.ResetForTests();
             BubbleOverlay.SkipPlatformChecksForTests = oldChecks;
             CoreSettings.Current.BubbleSharedHost = oldShared;
+            host.Close();
+        }
+    });
+
+    [Fact]
+    public void Chaos_disables_froth_in_the_running_host() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var host = new Window();
+        var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
+        var oldEffect = BubbleOverlay.FrothEffectOn;
+        try
+        {
+            BubbleOverlay.SkipPlatformChecksForTests = true; BubbleOverlay.FrothEffectOn = _ => true;
+            host.Show(); BubbleOverlay.Start(host);
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { new AmbientBubble { X = 300, Y = 300, Size = 150 }, new AmbientBubble { X = 300, Y = 300, Size = 150 } });
+            BubbleOverlay.BeginChaos(host, _ => { });
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(1));
+            Assert.Equal(2, BubbleOverlay.Field.Bubbles.Count);
+        }
+        finally
+        {
+            BubbleOverlay.EndChaos(); BubbleOverlay.Stop(); BubbleOverlay.FrothEffectOn = oldEffect;
+            BubbleOverlay.SkipPlatformChecksForTests = oldChecks; host.Close();
+        }
+    });
+
+    [Fact]
+    public void Ripe_froth_draws_a_gold_rim() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var oldImage = BubbleOverlay.Image;
+        var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 600, 600), 1);
+        try
+        {
+            BubbleOverlay.Image = null;
+            var field = BubbleOverlay.Field;
+            field.Bubbles.Clear();
+            for (int i = 0; i < 6; i++) field.Bubbles.Add(new AmbientBubble { X = 250, Y = 250, Size = 100 });
+            for (int i = 0; i < 60; i++) field.StepFroth(true, .03, 45, 4.5, _ => { });
+            Assert.True(Assert.Single(field.Bubbles).FrothRim > .99);
+            var layer = (Control)w.Content!;
+            layer.Measure(new Size(600, 600)); layer.Arrange(new Rect(0, 0, 600, 600));
+            using var image = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(600, 600));
+            image.Render(layer);
+            var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(30 * 30 * 4);
+            try
+            {
+                image.CopyPixels(new PixelRect(395, 285, 30, 30), buffer, 30 * 30 * 4, 30 * 4);
+                bool gold = false;
+                for (int i = 0; i < 30 * 30; i++)
+                {
+                    uint pixel = unchecked((uint)System.Runtime.InteropServices.Marshal.ReadInt32(buffer, i * 4));
+                    if (((pixel >> 16) & 255) > 180 && ((pixel >> 8) & 255) > 120 && (pixel & 255) < 80) { gold = true; break; }
+                }
+                Assert.True(gold);
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+        }
+        finally
+        {
+            BubbleOverlay.Field.StepFroth(false, 0, 45, 4.5, _ => { });
+            BubbleOverlay.Field.Bubbles.Clear(); BubbleOverlay.Image = oldImage; w.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(100, true)]
+    public void Froth_pop_reach_controls_chain(int reach, bool expected) => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var host = new Window();
+        var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
+        var oldEffect = BubbleOverlay.FrothEffectOn;
+        var settings = CoreSettings.Current;
+        var oldReach = settings.FrothPopReach;
+        try
+        {
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            BubbleOverlay.FrothEffectOn = _ => true;
+            settings.FrothPopReach = reach;
+            host.Show(); BubbleOverlay.Start(host);
+            BubbleOverlay.Field.Bubbles.Clear();
+            var source = new AmbientBubble { X = 300, Y = 300, Size = 500 };
+            var neighbour = new AmbientBubble { X = 950, Y = 500, Size = 150 };
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { source, neighbour });
+            BubbleOverlay.Pop(source);
+            for (int i = 0; i < 30; i++) BubbleOverlay.Field.StepFroth(true, .03, 90, 4.5, BubbleOverlay.Pop);
+            Assert.Equal(expected, neighbour.Popping);
+        }
+        finally
+        {
+            BubbleOverlay.Stop(); settings.FrothPopReach = oldReach;
+            BubbleOverlay.FrothEffectOn = oldEffect;
+            BubbleOverlay.SkipPlatformChecksForTests = oldChecks; host.Close();
+        }
+    });
+
+    [Fact]
+    public void Froth_switch_merges_pays_each_part_and_chaos_ends_it() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var host = new Window();
+        var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
+        var oldEffect = BubbleOverlay.FrothEffectOn;
+        bool on = true;
+        int pops = 0;
+        Action counted = () => pops++;
+        try
+        {
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            BubbleOverlay.FrothEffectOn = _ => on;
+            BubbleOverlay.Popped += counted;
+            host.Show();
+            BubbleOverlay.Start(host);
+            Assert.True(BubbleOverlay.IsRunning);
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { new AmbientBubble { X = 300, Y = 300, Size = 150 }, new AmbientBubble { X = 300, Y = 300, Size = 150 } });
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(1));
+            var merged = Assert.Single(BubbleOverlay.Field.Bubbles);
+            Assert.Equal(2, merged.FrothPartCount);
+            BubbleOverlay.Pop(merged);
+            BubbleOverlay.Pop(merged);
+            Assert.Equal(2, pops);
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { new AmbientBubble { X = 300, Y = 300, Size = 150 }, new AmbientBubble { X = 300, Y = 300, Size = 150 } });
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(2));
+            Assert.Equal(2, Assert.Single(BubbleOverlay.Field.Bubbles).FrothPartCount);
+            on = false;
+            ConditioningControlPanel.Services.Super.SuperAccess.RaiseChanged(ConditioningControlPanel.Services.Super.SuperEffect.InnerBloom);
+            Assert.Empty(BubbleOverlay.Field.Bubbles);
+            on = true;
+            ConditioningControlPanel.Services.Super.SuperAccess.RaiseChanged(ConditioningControlPanel.Services.Super.SuperEffect.InnerBloom);
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { new AmbientBubble { X = 300, Y = 300, Size = 150 }, new AmbientBubble { X = 300, Y = 300, Size = 150 } });
+            BubbleOverlay.BeginChaos(host, _ => { });
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(3));
+            Assert.Equal(2, BubbleOverlay.Field.Bubbles.Count);
+        }
+        finally
+        {
+            BubbleOverlay.EndChaos(); BubbleOverlay.Stop();
+            BubbleOverlay.Popped -= counted;
+            BubbleOverlay.FrothEffectOn = oldEffect;
+            BubbleOverlay.SkipPlatformChecksForTests = oldChecks;
+            host.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Panic_bubble_surface_closes_windows_even_during_chaos(bool ambient) => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var host = new Window();
+        var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
+        try
+        {
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            host.Show();
+            if (ambient) BubbleOverlay.Start(host);
+            BubbleOverlay.BeginChaos(host, _ => { });
+            Assert.True(BubbleOverlay.WindowCount > 0);
+            global::ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(s => s.Id == "bubble-host").Stop(null);
+            Assert.Equal(0, BubbleOverlay.WindowCount);
+            Assert.Empty(BubbleOverlay.Field.Bubbles);
+            Assert.False(BubbleOverlay.IsRunning);
+        }
+        finally
+        {
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            BubbleOverlay.SkipPlatformChecksForTests = oldChecks;
             host.Close();
         }
     });
@@ -458,6 +707,8 @@ public sealed class BubbleOverlayTests
             if (Application.Current is null)
                 AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            ConditioningControlPanel.Avalonia.Views.Chaos.ChaosArt.ResetForTest();
+            ConditioningControlPanel.Avalonia.Views.Chaos.ChaosArt.RootsOverride = () => Array.Empty<string>();
             var saved = BubbleOverlay.Field.Bubbles.ToArray();
             var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 1280, 720), 1) { Width = 1280, Height = 720 };
             ConditioningControlPanel.Services.Chaos.EffectBubbleSpec Spec(string label) => new()
@@ -494,6 +745,72 @@ public sealed class BubbleOverlayTests
             }
             finally
             {
+                ConditioningControlPanel.Avalonia.Views.Chaos.ChaosArt.ResetForTest();
+                w.Close();
+                BubbleOverlay.Field.Bubbles.Clear();
+                BubbleOverlay.Field.Bubbles.AddRange(saved);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF BubbleService.cs:4967-4975: with tease art missing, the fallback label is drawn
+    /// above the tease face, so the face does not hide it.</summary>
+    [Fact]
+    public async Task Tease_fallback_label_draws_above_the_face()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            ConditioningControlPanel.Avalonia.Views.Chaos.ChaosArt.ResetForTest();
+            ConditioningControlPanel.Avalonia.Views.Chaos.ChaosArt.RootsOverride = () => Array.Empty<string>();
+            var saved = BubbleOverlay.Field.Bubbles.ToArray();
+            var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 1280, 720), 1) { Width = 1280, Height = 720 };
+            ConditioningControlPanel.Services.Chaos.EffectBubbleSpec Spec(string label) => new()
+                { VariantId = "tease", IsTease = true, SizePx = 200, Label = label };
+            var b = new AmbientBubble { Screen = 0, X = 400, Y = 200, Size = 200, Clickable = true, Spec = Spec("\u2716") };
+            using var black = new SkiaSharp.SKBitmap(2, 2);
+            black.Erase(SkiaSharp.SKColors.Black);
+            using var png = black.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            var face = new global::Avalonia.Media.Imaging.Bitmap(png.AsStream());
+            int stride = 0;
+            byte[] Frame()
+            {
+                (w.Content as Control)!.InvalidateVisual();
+                using var bmp = w.CaptureRenderedFrame()!;
+                using var fb = bmp.Lock();
+                stride = fb.RowBytes;
+                var px = new byte[fb.RowBytes * fb.Size.Height];
+                System.Runtime.InteropServices.Marshal.Copy(fb.Address, px, 0, px.Length);
+                return px;
+            }
+            try
+            {
+                Assert.Null(BubbleOverlay.VariantImage(b.Spec));
+                BubbleOverlay.Field.Bubbles.Clear();
+                BubbleOverlay.Field.Bubbles.Add(b);
+                BubbleOverlay.TeaseFaces[b] = (new() { face }, 100, Environment.TickCount64, false);
+                w.Show();
+                var labelled = Frame();
+                b.Spec = Spec("");
+                var plain = Frame();
+                int shown = 0;
+                for (int i = 0; i < labelled.Length; i += 4)
+                {
+                    int x = i % stride / 4, y = i / stride;
+                    if (Math.Abs(x - 500) >= 50 || Math.Abs(y - 300) >= 50) continue;
+                    // Under the 0.92 face the label shifts a pixel by at most ~20; above it, far more.
+                    if (Math.Abs(labelled[i] - plain[i]) + Math.Abs(labelled[i + 1] - plain[i + 1]) + Math.Abs(labelled[i + 2] - plain[i + 2]) > 150) shown++;
+                }
+                Assert.True(shown > 50, $"label pixels over the face {shown}");
+            }
+            finally
+            {
+                BubbleOverlay.TeaseFaces.Remove(b);
+                face.Dispose();
+                ConditioningControlPanel.Avalonia.Views.Chaos.ChaosArt.ResetForTest();
                 w.Close();
                 BubbleOverlay.Field.Bubbles.Clear();
                 BubbleOverlay.Field.Bubbles.AddRange(saved);
@@ -514,4 +831,75 @@ public sealed class BubbleOverlayTests
         Assert.False(Win32Overlay.Hits(rects, 2, 300, 300));   // the third rect is past count
         Assert.False(Win32Overlay.Hits(rects, 0, 120, 120));   // empty field: fully click-through
     }
+
+    [Fact]
+    public void Froth_rechecks_the_switch_after_one_second_without_an_event() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var host = new Window();
+        var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
+        var oldEffect = BubbleOverlay.FrothEffectOn;
+        bool on = true;
+        try
+        {
+            BubbleOverlay.SkipPlatformChecksForTests = true; BubbleOverlay.FrothEffectOn = _ => on;
+            host.Show(); BubbleOverlay.Start(host);
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { new AmbientBubble { X = 300, Y = 300, Size = 150 }, new AmbientBubble { X = 300, Y = 300, Size = 150 } });
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(1));
+            Assert.Equal(2, Assert.Single(BubbleOverlay.Field.Bubbles).FrothPartCount);
+            on = false;
+            System.Threading.Thread.Sleep(1100);
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(2));
+            Assert.Empty(BubbleOverlay.Field.Bubbles);
+        }
+        finally
+        {
+            BubbleOverlay.Stop(); BubbleOverlay.FrothEffectOn = oldEffect;
+            BubbleOverlay.SkipPlatformChecksForTests = oldChecks; host.Close();
+        }
+    });
+
+    [Fact]
+    public void Panic_during_froth_payout_stops_the_remaining_parts() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var host = new Window();
+        var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
+        var oldEffect = BubbleOverlay.FrothEffectOn;
+        var settings = CoreSettings.Current;
+        var oldBudget = (settings.AmbientBubbleXpDayKey, settings.AmbientBubbleXpPaidToday);
+        int pops = 0;
+        Action panic = () =>
+        {
+            pops++;
+            global::ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(s => s.Id == "bubble-host").Stop(null);
+        };
+        try
+        {
+            BubbleOverlay.SkipPlatformChecksForTests = true; BubbleOverlay.FrothEffectOn = _ => true;
+            host.Show(); BubbleOverlay.Start(host);
+            BubbleOverlay.Field.Bubbles.Clear();
+            for (int i = 0; i < 3; i++) BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { X = 300, Y = 300, Size = 150 });
+            BubbleOverlay.Field.StepFroth(true, .03, 67.5, 4.5, _ => { });
+            var carrier = Assert.Single(BubbleOverlay.Field.Bubbles);
+            BubbleOverlay.Popped += panic;
+            BubbleOverlay.Pop(carrier);
+            Assert.Equal(1, pops);
+            Assert.Equal(0, BubbleOverlay.WindowCount);
+            Assert.Empty(BubbleOverlay.Field.Bubbles);
+        }
+        finally
+        {
+            BubbleOverlay.Popped -= panic; BubbleOverlay.EndChaos(); BubbleOverlay.Stop();
+            (settings.AmbientBubbleXpDayKey, settings.AmbientBubbleXpPaidToday) = oldBudget;
+            BubbleOverlay.FrothEffectOn = oldEffect; BubbleOverlay.SkipPlatformChecksForTests = oldChecks; host.Close();
+        }
+    });
 }

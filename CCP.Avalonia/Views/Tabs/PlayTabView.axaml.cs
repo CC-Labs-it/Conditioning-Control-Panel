@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Gaze.ActiveChanged += OnGazeActiveChanged;
             SyncFocusGazeToggle(CoreSettings.Current.FocusGazeEnabled);
             CoreMods.ModChanged += OnModChangedRepaintArt;
-            RefreshHeroArt();
+            if (_heroArtRevision != CoreMods.ModRevision) RefreshHeroArt();   // only a mod change missed while detached
             App.IntakePass.PassStateChanged += OnIntakePassStateChanged;
             LocalizationManager.Instance.LanguageChanged += OnIntakePassStateChanged;
             RefreshPlayCards();
@@ -138,8 +138,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// Paints each hero plate, mod override first (<see cref="ModArt.TryLoad"/>), this head's
         /// shipped avares:// copy second. A null resolve LEAVES the plate as it is.
         /// </summary>
+        private long _heroArtRevision = -1;
         private void RefreshHeroArt()
         {
+            _heroArtRevision = CoreMods.ModRevision;
             foreach (var (plateName, art, fit, decodeWidth) in HeroPlates)
             {
                 try
@@ -190,6 +192,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             "eyes" => ZoneEyes,
             _ => null,
         };
+
+        /// <summary>Declutter wave 2 (WPF MainWindow.PlayTab.cs ScrollPlayZone "top"): the page from
+        /// its subtitle, no glow. A rail door or the default landing on Eyes arrives here.</summary>
+        internal void ScrollToTop()
+        {
+            try { WallScroll.Offset = new Vector(WallScroll.Offset.X, 0); }
+            catch (Exception ex) { Log.Debug("Play ScrollToTop: {E}", ex.Message); }
+        }
 
         /// <summary>WPF PlayTabView.ScrollToZone (:51), after layout: Games goes to the top so the
         /// intro line shows too; any other zone's header lands ZoneTopGap under the strip, then the
