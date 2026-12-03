@@ -496,6 +496,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (bubbles > 0) DtrhCreditBubbles(this, bubbles);
                 }
                 catch (Exception ex) { Log.Debug("DtrhHost bubble credit: {E}", ex.Message); }
+                // WPF DtrhHostService.cs:776-792: session telemetry is local and best effort.
+                try
+                {
+                    var stats = o["sessionStats"] is JObject snapshot ? (JObject)snapshot.DeepClone() : new JObject();
+                    // Native measurements are not wired yet; do not trust page-supplied values.
+                    foreach (var key in new[] { "videoWatchSec", "videosShown", "videosSkipped", "voicelinesHeard", "voiceoverSec", "subliminalsHeard" })
+                        stats.Remove(key);
+                    stats["sparksEarned"] = sparksEarned;
+                    stats["xpEarned"] = finalXp;
+                    DtrhSessionStatsStore.Record(stats, booking.Difficulty);
+                }
+                catch (Exception ex) { Log.Debug("DtrhHost session metrics: {E}", ex.Message); }
                 ChaosRank? rankUp = null;
                 var nowRank = ChaosRanks.For(ChaosMeta.State.RunsCompleted);
                 if ((int)nowRank > ChaosMeta.State.LastRankSeen) rankUp = nowRank;
