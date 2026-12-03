@@ -178,8 +178,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 else window.CenterDefaultFrame();
                 window.Show();
                 // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
-                if (spec.Id == JustDropId && (panel ?? Windows.MainShellWindow.Current) is { } shell)
-                    window.AttachJustDropOwner(shell);
+                if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
+                    window.AttachEligibleGameOwner(shell);
                 return window;
             }
             catch
@@ -495,7 +495,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (Spec.Id == PrizeCounterId) { HandleCounter(o); return; }   // the counter speaks only its own seam (CONTRACT.md)
             if (Spec.Id == PbpId && HandlePbp(o)) return;
             if (IsRace && HandleRace(o)) return;
-            if (IsDtrh && HandleDtrh(o)) return;
+            if (IsDtrh && (ObserveDtrhVoice(o) || HandleDtrh(o))) return;
             if (IsGlassroad && HandleGlassroad(o)) return;
             switch ((string?)o["type"])
             {
