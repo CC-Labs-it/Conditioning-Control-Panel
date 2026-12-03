@@ -22,7 +22,7 @@ public sealed class PrizeWalletReadTests
     public void Due(string account, string last, int minutes, bool expected)
     {
         var now = DateTime.UtcNow;
-        Assert.Equal(expected, PrizeWalletRead.WalletReadDue(account, last, now.AddMinutes(-minutes), now));
+        Assert.Equal(expected, SparkleWalletBootRead.WalletReadDue(account, last, now.AddMinutes(-minutes), now));
     }
 
     private sealed class Wire : HttpMessageHandler
@@ -31,7 +31,7 @@ public sealed class PrizeWalletReadTests
         internal string Reply = "{\"ok\":false}";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Count++;
+            Interlocked.Increment(ref Count);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Reply) });
         }
     }
@@ -44,24 +44,25 @@ public sealed class PrizeWalletReadTests
         var wire = new Wire();
         try
         {
-            s.UnifiedId = "wallet-test"; s.OfflineMode = false; s.SkillPoints = 100;
-            CoreAccount.UnifiedUserId = "wallet-test";
+            s.UnifiedId = Guid.NewGuid().ToString(); s.OfflineMode = false; s.SkillPoints = 100;
+            CoreAccount.UnifiedUserId = s.UnifiedId;
             CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "token" : null;
             GameWindow.CounterHttp = () => new HttpClient(wire, false);
             GameWindow.CounterServerBase = () => "http://shop.test";
             PrizeOwnership.ResetHeld();
-            var read = new PrizeWalletRead();
-            read.Refresh().GetAwaiter().GetResult();
+            SparkleWalletBootRead.RefreshAsync().GetAwaiter().GetResult();
             wire.Reply = "{\"ok\":true,\"sp\":90,\"prizes\":{\"revision\":1,\"grants\":[\"test.prize\"]}}";
-            read.Refresh().GetAwaiter().GetResult();
+            SparkleWalletBootRead.RefreshAsync().GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(2, wire.Count);
             Assert.Equal(100, s.SkillPoints);
             Assert.Contains("test.prize", PrizeOwnership.Grants);
-            read.Refresh().GetAwaiter().GetResult();
+            SparkleWalletBootRead.RefreshAsync().GetAwaiter().GetResult();
             Assert.Equal(2, wire.Count);
             wire.Reply = "{\"ok\":true,\"sp\":150}";
-            new PrizeWalletRead().Refresh().GetAwaiter().GetResult();
+            s.UnifiedId = Guid.NewGuid().ToString();
+            CoreAccount.UnifiedUserId = s.UnifiedId;
+            SparkleWalletBootRead.RefreshAsync().GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(150, s.SkillPoints);
         }
@@ -87,13 +88,14 @@ public sealed class PrizeWalletReadTests
             GameWindow.CounterServerBase = () => "http://shop.test";
             shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
             shell.Show();
-            Assert.Equal(1, wire.Count);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref wire.Count) == 1, 5000));
             var field = typeof(AccountSeed).GetField("ProfileLoaded", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-            var handler = Assert.Single(((Delegate)field.GetValue(null)!).GetInvocationList(), d => ReferenceEquals(d.Target, shell) && d.Method.Name == "ReadPrizeWallet");
+            var handler = Assert.Single(((Delegate)field.GetValue(null)!).GetInvocationList(), d => ReferenceEquals(d.Target, shell) && d.Method.Name == "OnSparkleWalletProfileLoaded");
+            s.UnifiedId = "wallet-shell-profile";
             handler.DynamicInvoke();
-            Assert.Equal(2, wire.Count);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref wire.Count) == 2, 5000));
             shell.Close();
-            Assert.DoesNotContain(((Delegate?)field.GetValue(null))?.GetInvocationList() ?? Array.Empty<Delegate>(), d => ReferenceEquals(d.Target, shell) && d.Method.Name == "ReadPrizeWallet");
+            Assert.DoesNotContain(((Delegate?)field.GetValue(null))?.GetInvocationList() ?? Array.Empty<Delegate>(), d => ReferenceEquals(d.Target, shell) && d.Method.Name == "OnSparkleWalletProfileLoaded");
             shell = null;
         }
         finally
@@ -115,10 +117,9 @@ public sealed class PrizeWalletReadTests
             GameWindow.CounterServerBase = () => "http://shop.test";
             CoreSecrets.RetrieveProvider = _ => "token";
             s.UnifiedId = "wallet-test"; s.OfflineMode = true;
-            var read = new PrizeWalletRead();
-            read.Refresh().GetAwaiter().GetResult();
+            SparkleWalletBootRead.RefreshAsync().GetAwaiter().GetResult();
             s.OfflineMode = false; s.UnifiedId = null;
-            read.Refresh().GetAwaiter().GetResult();
+            SparkleWalletBootRead.RefreshAsync().GetAwaiter().GetResult();
             Assert.Equal(0, wire.Count);
         }
         finally { (s.UnifiedId, s.OfflineMode, CoreSecrets.RetrieveProvider, GameWindow.CounterHttp, GameWindow.CounterServerBase) = old; }

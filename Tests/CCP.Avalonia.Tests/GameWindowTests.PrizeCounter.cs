@@ -154,19 +154,17 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
-    public void PrizeCounter_HeaderWalletOpensIt() => Run((shell, launcher) =>
+    public void PrizeCounter_ShellWalletOpensAndPanicClosesIt() => RunCounter((shell, _, sent) =>
     {
-        launcher.Hide();
-        var wallet = shell.Named<ConditioningControlPanel.Avalonia.Views.Controls.SparkleWallet>("HeaderSparkleWallet")!;
+        var wallet = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Controls.SparkleWallet>("HeaderSparkleWallet")!;
         wallet.FindControl<Button>("WalletButton")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.False(wallet.InviteOpen);
-        var w = GameWindow.OpenForTests(GameWindow.PrizeCounterId);
-        Assert.NotNull(w);
-        var sent = new List<JObject>();
+        var w = Assert.Single(GameWindow.OpenWindowsForTests());
         w.Posted += json => sent.Add(JObject.Parse(json));
         w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
         Assert.Equal("wallet", (string?)sent.Single(o => (string?)o["type"] == "init")["from"]);
         GameWindow.CloseAllForPanic();
+        Assert.False(w.IsVisible);
     });
 
     /// <summary>WPF BuildInit / OnPageMessage: init never carries the token; a state read goes out with the door and
