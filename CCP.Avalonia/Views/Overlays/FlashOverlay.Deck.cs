@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Flash;
 using ConditioningControlPanel.Services.Super;
 using Serilog;
@@ -31,11 +33,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Func<FlashOverlayWindow, bool, Task<(Bitmap Picture, string Path)?>> DeckPicture = LoadDeckPicture;
 
         /// <summary>Decodes a face kept by its path alone (an animated one) on the click (tests swap it).</summary>
-        internal static Func<string, PixelRect, Task<Bitmap?>> DeckDecode = (path, rect) => Task.Run(() => DeckDecodeNow(path, rect));
-
-        internal static Bitmap? DeckDecodeNow(string path, PixelRect rect)
+        internal static Func<string, PixelRect, Task<Bitmap?>> DeckDecode = (path, rect) =>
         {
-            try { return DecodeDeckFace(path, rect); }
+            var decodeMax = ComputeDecodeMaxDim(CoreSettings.Current);
+            var genToken = CurrentGenerationToken();
+            return Task.Run(() => DeckDecodeWithCap(path, rect, decodeMax, genToken));
+        };
+
+        internal static Bitmap? DeckDecodeNow(string path, PixelRect rect) =>
+            DeckDecodeWithCap(path, rect, ComputeDecodeMaxDim(CoreSettings.Current), CurrentGenerationToken());
+
+        private static Bitmap? DeckDecodeWithCap(string path, PixelRect rect, int decodeMax, CancellationToken cancellationToken)
+        {
+            try { return DecodeDeckFace(path, rect, decodeMax, cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return null; }
             catch (Exception ex) { Log.Debug("Flicker Deck: could not decode {Path}: {E}", path, ex.Message); return null; }
         }
 
@@ -254,8 +265,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var own = SourceIdentity(w.SourcePath);
             var rect = w.DeckRect;
             var s = CoreSettings.Current;
+            var decodeMax = ComputeDecodeMaxDim(s);
+            var genToken = CurrentGenerationToken();
             return Task.Run<(Bitmap Picture, string Path)?>(() =>
             {
+                if (genToken.IsCancellationRequested) return null;
                 var files = FlashFiles(s);
                 var draws = new List<(string File, string Source, string Key)>();
                 for (var i = 0; i < 4; i++)
@@ -270,20 +284,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     .Concat(draws.Where(d => up.Contains(d.Key) && !string.Equals(d.Key, own, StringComparison.OrdinalIgnoreCase)));
                 foreach (var d in order)
                 {
-                    try { if (DecodeDeckFace(d.File, rect) is { } face) return (face, d.Source); }
+                    if (genToken.IsCancellationRequested) return null;
+                    try { if (DecodeDeckFace(d.File, rect, decodeMax, genToken) is { } face) return (face, d.Source); }
+                    catch (OperationCanceledException) when (genToken.IsCancellationRequested) { return null; }
                     catch (Exception ex) { Log.Debug("Flicker Deck: could not decode {Path}: {E}", d.File, ex.Message); }
                 }
                 return null;
             });
         }
 
-        /// <summary>WPF LoadImageAsync: a GIF or WebP keeps its frames (decoded as a flash is), a still decodes at the card's width.</summary>
-        private static Bitmap? DecodeDeckFace(string file, PixelRect rect)
+        /// <summary>WPF LoadImageAsync: a GIF or WebP keeps its frames (decoded as a flash is), a still decodes under the same gate and cap.</summary>
+        private static Bitmap? DecodeDeckFace(string file, PixelRect rect, int decodeMax, CancellationToken cancellationToken)
         {
+            SkiaSharp.SKImageInfo info;
+            int frameCount;
             using (var codec = SkiaSharp.SKCodec.Create(file))
-                if (codec is { FrameCount: > 1 } && DecodeAnimated(file, rect) is { } first) return first;
-            using var stream = File.OpenRead(file);
-            return Bitmap.DecodeToWidth(stream, Math.Max(1, rect.Width));
+            {
+                if (codec == null) return null;
+                info = codec.Info;
+                frameCount = codec.FrameCount;
+            }
+            if (info.Width <= 0 || info.Height <= 0) return null;
+            if (frameCount > 1 && FlashFrames.IsSourceWithinGuard(info.Width, info.Height)
+                && DecodeAnimated(file, rect, decodeMax, cancellationToken) is { } first)
+                return first;
+            return DecodeStill(file, info.Width, info.Height, rect, decodeMax, cancellationToken);
         }
 
         /// <summary>WPF OnSuperChanged (:2948): the switch went off, every card is a plain flash again.</summary>
