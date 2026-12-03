@@ -117,6 +117,7 @@ public class EmiDeskAliveTests
                 .SetupWithoutStarting();
         var desk = new EmiDeskWindow { AlivePointer = () => null };
         desk.Show(); Dispatcher.UIThread.RunJobs();
+        desk.FidgetDue = desk.StretchDue = DateTime.MaxValue;
         body = desk.BodyScreenRect;
         return desk;
     }
@@ -144,6 +145,7 @@ public class EmiDeskAliveTests
             // Inside 30 s cooldown stays quiet, even across hide/show (WPF Alive.cs:155-184).
             Step(far, 5000);
             desk.Hide(); desk.Show(); Dispatcher.UIThread.RunJobs();
+            desk.FidgetDue = desk.StretchDue = DateTime.MaxValue;
             Step(near, 10000);
             Assert.False(desk.ChainLive);
 

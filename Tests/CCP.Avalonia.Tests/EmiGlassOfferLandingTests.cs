@@ -21,11 +21,13 @@ public class EmiGlassOfferLandingTests
     public Task LandingOffersItsChannel(string channel) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         AmbientBeatLoopsTests.Setup();
+        // A line or offer left on the shared engine by an earlier test paints a bubble, and a visible bubble gates the flip.
+        using var scope = new EmiTestScope();
         var old = CoreSettings.ServiceProvider;
         var bedtime = EmiState.Current.BedtimeUntil;
         var settings = new SettingsService();
         CoreSettings.ServiceProvider = () => settings;
-        var desk = new EmiDeskWindow { GlassChannelOverride = channel };
+        var desk = new EmiDeskWindow { GlassChannelOverride = channel, AlivePointer = () => null };
         string? offered = null;
         int count = 0;
         desk.GlassOfferForTest = id => { offered = id; count++; desk.NoteGlassActivity(); };

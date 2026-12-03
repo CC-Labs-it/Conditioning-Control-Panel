@@ -1017,6 +1017,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         internal void StopChainForPanic()
         {
             CloseGlassForPanic();
+            StopFidgets();
             if (_dismissPending)
             {
                 // Panic must not strand her mid-goodbye: the wink is cut, the dismiss still lands.
@@ -2024,6 +2025,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 // back as the local value the ticks below will drive.
                 _wobbleAngle = _wobbleRotate.Angle;
                 CancelWobbleSettle();
+                CancelWeightShift();
                 _wobbleRotate.Angle = _wobbleAngle;
 
                 _wobbleLastX = Position.X / SafeScale();
@@ -2202,6 +2204,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 _wobbleLive = false;
                 StopWobbleTimer();
                 CancelWobbleSettle();
+                CancelWeightShift();
 
                 try { _squashAnim?.Cancel(); _squashAnim?.Dispose(); }
                 catch (Exception ex) { Log.Debug(ex, "[EmiDesk] squash cancel failed"); }
