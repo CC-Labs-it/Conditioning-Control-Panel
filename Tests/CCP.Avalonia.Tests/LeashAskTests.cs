@@ -91,6 +91,59 @@ public sealed class LeashAskTests
     private static T Tagged<T>(Control root, string tag) where T : Control =>
         root.GetLogicalDescendants().OfType<T>().Single(c => c.Tag as string == tag);
 
+    [Fact] // WPF LeashDrawerSection.cs:175,183 and LeashLook.cs:55,64-100.
+    public void OfferRowShowsTheSendersLookAndGoldButton() =>
+        Run((_, page, _, _) =>
+        {
+            var avatarId = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Avatars.First().Id;
+            var frameId = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Frames.First().Id;
+            Assert.NotNull(ModArt.AvatarPreset(avatarId));
+            Assert.NotNull(ModArt.ShopFrame(frameId));
+            var at = DateTimeOffset.UtcNow;
+            var svc = Assert.IsType<LeashService>(LeashHead.Service);
+            var payload = new JObject
+            {
+                ["me"] = null, ["holding"] = new JArray(), ["events"] = new JArray(),
+                ["offers"] = new JArray { new JObject
+                {
+                    ["id"] = OfferId, ["from"] = new JObject { ["id"] = "u_juno", ["name"] = "Juno", ["avatar"] = null,
+                        ["cosmetics"] = new JObject { ["avatar_id"] = avatarId, ["frame_id"] = frameId } },
+                    ["at"] = at.ToString("o"), ["expires_at"] = at.AddDays(7).ToString("o"),
+                } },
+            };
+            svc.ApplyBlock(payload);
+            var row = Tagged<Border>(page, "leash-offer-row:u_juno");
+            Assert.Contains(row.GetLogicalDescendants().OfType<Image>(), image => image.Tag as string == "friends-frame");
+            Assert.Contains(row.GetLogicalDescendants().OfType<Border>(), disc => disc.Background is ImageBrush);
+            var button = Tagged<Button>(row, "leash-offer-look");
+            var brush = Assert.IsType<LinearGradientBrush>(button.Background);
+            Assert.Equal(Color.Parse("#FFE3A0"), brush.GradientStops[0].Color);
+            Assert.Equal(Color.Parse("#FFCF6B"), brush.GradientStops[1].Color);
+            Assert.Equal(Color.Parse("#33FFFFFF"), Assert.IsAssignableFrom<ISolidColorBrush>(button.BorderBrush).Color);
+            var glow = Tagged<Border>(row, "leash-offer-look-glow");
+            Assert.Same(button.Parent, glow.Parent);
+            Assert.False(glow.IsHitTestVisible);
+            Assert.Null(button.Effect);
+            Assert.Equal(1, glow.BoxShadow.Count);
+            Assert.Equal(Color.FromArgb(89, 0xFF, 0xCF, 0x6B), glow.BoxShadow[0].Color);
+            Assert.Equal(12, glow.BoxShadow[0].Blur);
+            Assert.Equal(0, glow.BoxShadow[0].OffsetX);
+            Assert.Equal(0, glow.BoxShadow[0].OffsetY);
+            // WPF reserves the disc for a supplied photo, even if it has not loaded.
+            var oldFetch = ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture;
+            ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture =
+                _ => Task.FromException<byte[]>(new InvalidOperationException("offline"));
+            try
+            {
+                payload["offers"]![0]!["from"]!["avatar"] = "/picture.png";
+                svc.ApplyBlock(payload);
+                row = Tagged<Border>(page, "leash-offer-row:u_juno");
+                Assert.Contains(row.GetLogicalDescendants().OfType<Image>(), image => image.Tag as string == "friends-frame");
+                Assert.DoesNotContain(row.GetLogicalDescendants().OfType<Border>(), disc => disc.Background is ImageBrush);
+            }
+            finally { ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture = oldFetch; }
+        });
+
     [Fact]
     public void OfferRowLookOpensTheAskWhichWaitsForTheReadClockThenPutsItOn() =>
         Run((shell, page, wire, seen) =>
@@ -257,7 +310,7 @@ public sealed class LeashAskTests
         });
 
     [Fact]
-    public void ManualLookBeforeServiceRebindDoesNotQueueTheSameOfferAgain() =>
+    public void ManualLookBeforeServiceRebindDoesNotQueueTheSameOfferAfterDismissal() =>
         Run((shell, page, _, _) =>
         {
             var service = LeashHead.Service;
@@ -266,6 +319,25 @@ public sealed class LeashAskTests
             LeashHead.Service = service;
             LeashGateCardTests.Click(Tagged<Button>(page, "leash-offer-look"));
             var ask = LeashAskWindow.Current!;
+            shell.RebindLeashAsks();
+            ask.Card.Dismiss();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(LeashAskWindow.Current);
+        });
+
+    [Fact]
+    public void ManualLookBeforeServiceRebindDoesNotQueueTheSameOfferAgain() =>
+        Run((shell, page, _, _) =>
+        {
+            var service = LeashHead.Service;
+            LeashHead.Service = null;
+            shell.RebindLeashAsks();
+            LeashAskWindow.CloseCurrent();
+            Dispatcher.UIThread.RunJobs();
+            LeashHead.Service = service;
+
+            LeashGateCardTests.Click(Tagged<Button>(page, "leash-offer-look"));
+            var ask = Assert.IsType<LeashAskWindow>(LeashAskWindow.Current);
             shell.RebindLeashAsks();
             ask.Card.Dismiss();
             Dispatcher.UIThread.RunJobs();
@@ -374,6 +446,21 @@ public sealed class LeashAskTests
             Assert.Null(LeashAskWindow.Current);
             Assert.DoesNotContain(wire.Calls, c => c.Op == "answer");
             Tagged<Border>(page, "leash-offer-row:u_juno");
+        });
+
+    [Fact]
+    public void ManualLookBeforeServiceRebindThenDeclineDoesNotQueueTheSameOffer() =>
+        Run((shell, page, wire, _) =>
+        {
+            wire.Reply = new JObject { ["ok"] = true, ["status"] = "declined" };
+            var service = LeashHead.Service;
+            LeashHead.Service = null;
+            shell.RebindLeashAsks();
+            LeashHead.Service = service;
+            LeashGateCardTests.Click(Tagged<Button>(page, "leash-offer-look"));
+            shell.RebindLeashAsks();
+            LeashGateCardTests.Click(Tagged<Button>(LeashAskWindow.Current!.Card, "leash-ask-no"));
+            Assert.Null(LeashAskWindow.Current);
         });
 
     [Fact]

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -23,44 +25,28 @@ public sealed class RemoteMoreSignalTests
 {
     private sealed class FakeRelay : HttpMessageHandler
     {
-        private readonly object _sync = new();
-        private readonly List<JObject> _signals = new();
-        private TaskCompletionSource<bool> _signalAdded = NewSignal();
-        public IReadOnlyList<JObject> Signals { get { lock (_sync) return _signals.ToArray(); } }
-        public TaskCompletionSource<bool>? NextSignalGate;
-        public TimeSpan SignalDelay;
+        private readonly SemaphoreSlim _signalAdded = new(0);
+        public readonly ConcurrentQueue<JObject> Signals = new();
 
-        private static TaskCompletionSource<bool> NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task WaitForSignals(int count)
         {
-            while (true)
-            {
-                Task wait;
-                lock (_sync)
-                {
-                    if (_signals.Count >= count) return;
-                    wait = _signalAdded.Task;
-                }
-                await wait.WaitAsync(TimeSpan.FromSeconds(10));
-            }
+            while (Signals.Count < count)
+                Assert.True(await _signalAdded.WaitAsync(TimeSpan.FromSeconds(10)));
         }
+
+        public TaskCompletionSource<bool>? NextSignalGate;
+        public TaskCompletionSource<bool>? NextArrivalGate;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/v2/remote/emote")
             {
-                if (SignalDelay > TimeSpan.Zero) await Task.Delay(SignalDelay, ct);
-                var signal = JObject.Parse(await request.Content!.ReadAsStringAsync(ct));
+                var arrival = Interlocked.Exchange(ref NextArrivalGate, null);
+                if (arrival != null) await arrival.Task.WaitAsync(ct);
+                Signals.Enqueue(JObject.Parse(await request.Content!.ReadAsStringAsync(ct)));
                 var gate = Interlocked.Exchange(ref NextSignalGate, null);
-                TaskCompletionSource<bool> added;
-                lock (_sync)
-                {
-                    _signals.Add(signal);
-                    added = _signalAdded;
-                    _signalAdded = NewSignal();
-                }
-                added.TrySetResult(true);
-                if (gate != null) await gate.Task;
+                _signalAdded.Release();
+                if (gate != null) await gate.Task.WaitAsync(ct);
             }
             var body = path == "/v2/remote/start" ? "{\"code\":\"ABC123\"}"
                 : path == "/v2/remote/poll" ? "{\"controller_connected\":true}" : "{}";
@@ -68,12 +54,15 @@ public sealed class RemoteMoreSignalTests
         }
     }
 
-    // The relay answers on the thread pool; a fixed count of yields ran out on a loaded CI runner.
-    private static async Task Until(Func<bool> done)
+    private static async Task WaitUntil(Func<bool> done)
     {
-        var deadline = Environment.TickCount64 + 10_000;
-        while (!done() && Environment.TickCount64 < deadline) { Dispatcher.UIThread.RunJobs(); await Task.Delay(1); }
-        Dispatcher.UIThread.RunJobs();
+        var clock = Stopwatch.StartNew();
+        while (!done() && clock.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+        Assert.True(done(), "Timed out waiting for the asynchronous UI action");
     }
 
     [Fact]
@@ -129,30 +118,28 @@ public sealed class RemoteMoreSignalTests
             async Task Click(Button button, int count)
             {
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Until(() => pending.Count >= count);
-                Assert.Equal(count, pending.Count);
+                await WaitForConfirmation(count);
                 Assert.Equal(TimeSpan.FromMilliseconds(1600), pending[count - 1].Duration);
             }
             async Task Clear(TextBlock status, int index)
             {
                 pending[index].Completion.TrySetResult(true);
-                await Until(() => status.Text == "");
+                await WaitUntil(() => status.Text == "");
                 Assert.Equal("", status.Text);
             }
 
             await Click(tabButton, 1);
             Assert.Equal(expected, tabStatus.Text);
             var gate = heldSignal = fake.NextSignalGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            fake.SignalDelay = TimeSpan.FromMilliseconds(300); // The request may arrive after many dispatcher turns.
+            var arrival = fake.NextArrivalGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = Task.Run(async () => { await Task.Delay(250); arrival.TrySetResult(true); });
             tabButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(() => fake.Signals.Count >= 2);
+            await fake.WaitForSignals(2);
             Assert.Equal(2, fake.Signals.Count);
-            fake.SignalDelay = TimeSpan.Zero;
             Assert.Equal(expected, tabStatus.Text); // the first confirmation stays until the next response
             Assert.False(pending[0].Token.IsCancellationRequested);
             gate.SetResult(true);
-            await Until(() => pending.Count >= 2);
-            Assert.Equal(2, pending.Count);
+            await WaitForConfirmation(2);
             Assert.Equal(TimeSpan.FromMilliseconds(1600), pending[1].Duration);
             Assert.True(pending[0].Token.IsCancellationRequested);
             Assert.Equal(expected, tabStatus.Text);
@@ -208,10 +195,11 @@ public sealed class RemoteMoreSignalTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(button.IsVisible);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(() => fake.Signals.Count > 0);
+            await fake.WaitForSignals(1);
             Assert.Single(fake.Signals);
-            Assert.Equal("more", (string?)fake.Signals[0]["text"]);
-            Assert.Equal("signal", (string?)fake.Signals[0]["kind"]);
+            Assert.True(fake.Signals.TryPeek(out var signal));
+            Assert.Equal("more", (string?)signal!["text"]);
+            Assert.Equal("signal", (string?)signal["kind"]);
             await relay.StopAsync();
             Dispatcher.UIThread.RunJobs();
             Assert.False(button.IsVisible);
