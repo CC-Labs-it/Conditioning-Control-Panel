@@ -455,6 +455,11 @@ namespace ConditioningControlPanel.Services
                 silentIfEmpty: true, freezeBeforePreroll: !s.AttentionChecksEnabled);
         }
 
+        /// <summary>WPF VideoService.TryAddFloatingTestVideo (:882): while floating plays, Test adds/replaces without prompting.</summary>
+        public bool TryFloatingTestTrigger() =>
+            _playing && _host.IsFloating(IsStrict) && _host.IsFloating(CoreSettings.Current.StrictLockEnabled)
+            && _host.TryFloatingTrigger(userInitiated: true);
+
         /// <summary>WPF TriggerVideo -> PlayVideo for every other caller: pick a clip, stop the flash, and show it
         /// after the pre-roll. True also means accepted/held behind a cascade, the feed or a bubble-count round;
         /// false means refused (no clip, or one is already playing).
