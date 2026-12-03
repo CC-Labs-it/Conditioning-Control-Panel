@@ -260,6 +260,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Circe's bill holds the exit for a few seconds, then calls back in here (Launcher.cs:188).
             if (TryShowExitBill(RequestExit)) return;
             _exitRequested = true;
+            // WPF WindowChrome.cs:297-301: Avalonia runs owned windows' Closing before the owner's
+            // OnClosing, so force-close open Deeper editors before Close/Shutdown starts.
+            try { Views.Deeper.DeeperEditorWindow.ForceCloseAll(); } catch { }
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 App.RequestDesktopShutdown(desktop);
             else
@@ -308,6 +311,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { CommitPendingDeeperDeletesOnExit(); } catch { }
             // WPF WindowChrome.cs:176: the Companion drawers' state, when quitting from that tab.
             try { PersistCompanionDrawerStatesOnExit(); } catch { }
+            // WPF WindowChrome.cs:297-301: force-close open Deeper editors so dirty prompts or webviews cannot block exit.
+            try { Views.Deeper.DeeperEditorWindow.ForceCloseAll(); } catch { }
             base.OnClosing(e);
         }
 

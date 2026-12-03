@@ -1081,6 +1081,8 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     if (_shutdownAfterGazeReady) return;
                     StopHapticsBeforeGazeWait();
+                    // WPF MainWindow.WindowChrome.cs:297-301: close dirty editors before Avalonia walks OwnedWindows.
+                    try { Views.Deeper.DeeperEditorWindow.ForceCloseAll(); } catch { }
                     var cleanup = Views.Lab.GazeMinigame.GazeMinigameWindow.PrepareForShutdownAsync();
                     if (!cleanup.IsCompleted)
                     {
