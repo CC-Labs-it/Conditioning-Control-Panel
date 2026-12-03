@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -43,6 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         public string? ActionLabel { get; init; }
         public Action? OnAction { get; init; }
+        internal Action<MainShellWindow?>? OnShellAction { get; init; }
     }
 
     /// <summary>
@@ -58,9 +58,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///    hold it, as in WPF (only RunModal sets it); upgrade startup owns the flag around What's New.
     ///  - Shown through <c>ShowDialogSafe</c>, so a tray-hidden shell does not throw and
     ///    <c>_opening</c> clears when the card closes.
-    ///  - The One Account card's CTA is live: <c>Launcher.LaunchUriAsync</c> stands in for
-    ///    <c>Helpers.BrowserLauncher</c> and <c>MainShellWindow.RetireWebBannerBeat</c> is the
-    ///    ported twin, so acting on the card still retires the banner beat.
+    ///  - The One Account card's CTA routes through <see cref="MainShellWindow.OpenPlayWebApp"/>
+    ///    (which runs <c>OpenWebAppLink</c>, falls back to <c>MessageDialog.ShowLinkCopiedAsync</c>
+    ///    on no-default-browser machines like WPF <c>Helpers.BrowserLauncher.OpenUrlOrPrompt</c>,
+    ///    and retires the web banner beat).
     ///  - <c>CardShadow</c> loses its x:Name: an Effect is not in the XAML name scope, so the
     ///    accent recolour reaches it through <c>CardBorder.Effect</c>.
     ///  - <c>Dispatcher.BeginInvoke</c> -&gt; <c>Dispatcher.UIThread.Post</c>;
@@ -70,7 +71,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// </summary>
     public partial class FeatureIntroPopup : Window, Services.Startup.IPassiveStartupSurface
     {
-        private Action? _onAction;
+        private Action<MainShellWindow?>? _onAction;
 
         /// <summary>Render constructor: the one card that exercises the CTA, the ghost dismiss and a
         /// non-pink accent, so --render-all draws the busiest version of this window.</summary>
@@ -303,10 +304,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // Optional CTA: only when both halves are provided. The CTA takes the accent fill
             // below; the dismiss button steps back so the card has one obvious action.
-            var hasAction = !string.IsNullOrWhiteSpace(content.ActionLabel) && content.OnAction != null;
+            var action = content.OnShellAction ?? (content.OnAction is { } plain ? _ => plain() : null);
+            var hasAction = !string.IsNullOrWhiteSpace(content.ActionLabel) && action != null;
             if (hasAction)
             {
-                _onAction = content.OnAction;
+                _onAction = action;
                 btnAction.Content = content.ActionLabel;
                 btnAction.IsVisible = true;
             }
@@ -435,6 +437,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         private void RunAction()
         {
+            var shell = Owner as MainShellWindow ?? MainShellWindow.Current;
             TryClose();
 
             var action = _onAction;
@@ -443,7 +446,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Dispatcher.UIThread.Post(() =>
             {
                 if (generation != Platform.StartupLadder.PresentationGeneration) return;
-                try { action(); }
+                try { action(shell); }
                 catch (Exception ex) { Log.Warning(ex, "Feature intro CTA threw"); }
             }, DispatcherPriority.Normal);
         }
@@ -758,28 +761,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Footer = "The new Web door above Settings takes you there any time.",
                 ActionLabel = "Open the web app",
                 DismissLabel = "Later",
-                // WPF opens MainWindow.WebAppUrl through Helpers.BrowserLauncher - not
-                // Process.Start, because the no-default-browser machines are exactly who must not
-                // see this fail - and acting on the card also retires the One Account banner beat.
-                //
-                // Both halves are on this head. Launcher.LaunchUriAsync is what every other opener
-                // here uses (MainShellWindow.Presets.cs, ModManagerDialog, LoginDialog) and is the
-                // BrowserLauncher equivalent; MainShellWindow.RetireWebBannerBeat is internal and
-                // already ported. The URL is the same literal the rest of this head writes inline -
-                // the constant it mirrors is MainWindow.TabNavigation.cs:640 on the WPF side, which
-                // a WebNudgeTests assertion pins there and which this head cannot reference.
-                OnAction = () =>
-                {
-                    var shell = global::Avalonia.Application.Current?.ApplicationLifetime
-                        is IClassicDesktopStyleApplicationLifetime desktop
-                        ? desktop.MainWindow as MainShellWindow
-                        : null;
-
-                    try { _ = Platform.ExternalOpener.OpenAsync(shell, "https://app.cclabs.app"); }
-                    catch (Exception ex) { Log.Warning(ex, "Feature intro: web app link failed to open"); }
-
-                    shell?.RetireWebBannerBeat();
-                }
+                // WPF FeatureIntroPopup.xaml.cs:723-730 opens MainWindow.WebAppUrl through
+                // Helpers.BrowserLauncher.OpenUrlOrPrompt (BrowserLauncher.cs:62-82) and retires
+                // the One Account banner beat. MainShellWindow.OpenPlayWebApp owns that exact
+                // path here (OpenWebAppLink, MessageDialog.ShowLinkCopiedAsync fallback,
+                // RetireWebBannerBeat). Cards only open from shell doors, so a shell is always there.
+                OnShellAction = shell => shell?.OpenPlayWebApp()
             },
 
             [FeatureIntroPopup.CelebrationKey] = Celebration(FeatureIntroPopup.CelebrationKey, "Premium"),
