@@ -30,6 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         public const string LapseKey = "conv.lapse";                  // WPF MainWindow.Inbox.cs lapse "⏳" rows, rendered as HourglassHalf.
         public const string LapseReconnectKey = "conv.lapse-reconnect"; // WPF MainWindow.Inbox.cs reconnect "🔑" row, rendered as Key.
 
+        public const string StartHere = "🧭"; // WPF MainWindow.StartHere.cs:34: the first-run offer Inbox row, rendered as CompassNorthwest.
         public const string PossessionRules = "🕶"; // WPF MainWindow.Lab.cs:1122: the warden's rules Inbox row, rendered as Glasses.
         private const IconVariant R = IconVariant.Regular, F = IconVariant.Filled;
         private static readonly Dictionary<string, IconEntry> ByGlyph = new();
