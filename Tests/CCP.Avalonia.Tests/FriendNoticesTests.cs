@@ -291,6 +291,22 @@ public sealed class FriendNoticesTests
         return Task.CompletedTask;
     });
     [Fact]
+    public Task PanicCloseAllClosesNoticesCreatedDuringFold() => AvaloniaTestDispatcher.RunAsync(() => {
+        Platform();
+        try {
+            var at = DateTimeOffset.UtcNow;
+            FriendNotices.Present(null, new FriendNotice(NoticeKind.Poke, "a", "A", at, 6000),
+                new NoticeLook { Left = _ => {
+                    FriendNotices.CloseAll();
+                    FriendNotices.Present(null, new FriendNotice(NoticeKind.Poke, "b", "B", at, 6000), new NoticeLook());
+                } });
+            PanicSurfaces.All.Single(s => s.Id == "friend-notices").Stop(null);
+            Assert.Null(FriendNotices.Current);
+        }
+        finally { FriendNotices.CloseAll(); }
+        return Task.CompletedTask;
+    });
+    [Fact]
     public Task CloseAndBodyClickAreSeenDepartures() => AvaloniaTestDispatcher.RunAsync(() => {
         Platform();
         int opened = 0, missed = 0;
