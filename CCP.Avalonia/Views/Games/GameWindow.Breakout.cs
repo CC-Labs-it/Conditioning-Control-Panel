@@ -194,6 +194,9 @@ internal sealed partial class GameWindow
     }
 
     private bool IsBreakout => Spec.Id is "breakout" or "breakoutdemo";
+    private static readonly System.Text.RegularExpressions.Regex BreakoutStationId = new("^[a-z0-9_]{1,24}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    // WPF BackRoomHostService.cs:435: a station opening is a feature-day event.
+    internal static Action<string> BreakoutNoteEvent { get; set; } = key => App.FeatureDayLog?.Note(key);
     private bool _breakoutSwitchPending;
 
     // WPF BackRoomHostService.cs:295-325: focus, ask with No as default, then replace.
@@ -235,10 +238,14 @@ internal sealed partial class GameWindow
         DisposeBreakoutMedia();
         HookBreakoutSettings();
         PushBreakoutSettings();
+        PushBreakoutBalance("sync");
     });
 
     private void OnBreakoutSettingChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(AppSettings.UnifiedId)) Dispatcher.UIThread.Post(PushBreakoutAccess);
+        if (e.PropertyName == nameof(AppSettings.SkillPoints))
+            Dispatcher.UIThread.Post(() => PushBreakoutBalance("earn"));
         if (e.PropertyName is nameof(AppSettings.BackRoomMediaSource) or nameof(AppSettings.MediaSource)
             or nameof(AppSettings.BackRoomMediaSubs) or nameof(AppSettings.BackRoomMediaSubsOff)
             or nameof(AppSettings.RemoteMediaConsented) or nameof(AppSettings.FypOnlineConsented))
@@ -251,6 +258,11 @@ internal sealed partial class GameWindow
             or nameof(AppSettings.RemoteMediaConsented) or nameof(AppSettings.FypOnlineConsented)
             or nameof(AppSettings.BreakoutSubVolume) or nameof(AppSettings.BreakoutSfxVolume)
             or nameof(AppSettings.BreakoutMusicVolume)) Dispatcher.UIThread.Post(PushBreakoutSettings);
+    }
+
+    private void PushBreakoutBalance(string why)
+    {
+        if (!_closing) Post(new { type = "balance", sp = CoreSettings.Current.SkillPoints, why });
     }
 
     private void PushBreakoutSettings()

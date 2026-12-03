@@ -87,4 +87,75 @@ public sealed partial class GameWindowTests
         window.PushBreakoutAccess();
         Assert.Equal(2, sent.Count);
     });
+    [Theory]
+    [InlineData("breakout")]
+    [InlineData("breakoutdemo")]
+    public void Breakout_BalanceFollowsSettingsAndReplacement(string id) => Run((_, launcher) =>
+    {
+        launcher.Hide();
+        CoreEntitlement.HasLabProvider = () => true;
+        var service = CoreSettings.Service!;
+        var old = service.Current;
+        var window = GameWindow.Launch(id)!;
+        var sent = new List<JObject>();
+        window.Posted += json => sent.Add(JObject.Parse(json));
+        window.HandleMessage("{\"type\":\"ready\"}");
+        sent.Clear();
+        old.SkillPoints = 123;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(sent, x => (string?)x["type"] == "balance" && (int?)x["sp"] == 123 && (string?)x["why"] == "earn");
+        sent.Clear();
+        service.RestoreFrom(new ConditioningControlPanel.Models.AppSettings { SkillPoints = 456 });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(sent, x => (string?)x["type"] == "balance" && (int?)x["sp"] == 456 && (string?)x["why"] == "sync");
+        sent.Clear();
+        old.SkillPoints = 124;
+        window.Close();
+        service.Current.SkillPoints = 457;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(sent);
+    });
+
+    // WPF BackRoomHostService.cs:435,799; BackRoomBridge.cs:186-192; BackRoomFxServices.cs:33,39-43.
+    [Fact]
+    public void Breakout_StationOpenNotesUnifiedIdPushesAccessPicturesPayFlashXp() => Run((_, launcher) =>
+    {
+        launcher.Hide();
+        bool lab = true;
+        CoreEntitlement.HasLabProvider = () => lab;
+        var notes = new List<string>();
+        var prevNote = GameWindow.BreakoutNoteEvent;
+        var prevXp = CoreProgression.AddXPProvider;
+        var xp = new List<(double, string)>();
+        var prevId = CoreSettings.Current.UnifiedId;
+        try
+        {
+            GameWindow.BreakoutNoteEvent = notes.Add;
+            CoreProgression.AddXPProvider = (a, src) => xp.Add((a, src));
+            var window = GameWindow.Launch("breakout")!;
+            var sent = new List<JObject>();
+            window.Posted += json => sent.Add(JObject.Parse(json));
+            window.HandleMessage("{\"type\":\"station-open\",\"station\":\"breakout\"}");
+            window.HandleMessage("{\"type\":\"station-open\",\"station\":\"Bad Id\"}");
+            Assert.Equal(new[] { "e_backroom_breakout" }, notes);
+
+            lab = false;
+            CoreSettings.Current.UnifiedId = "u-" + Guid.NewGuid().ToString("N");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(sent, x => (string?)x["type"] == "settings" && (bool?)x["breakout"]!["demo"] == true);
+
+            var fx = window.RoomEffects;
+            var pay = (Action<int>)fx.GetType().GetField("_xp",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(fx)!;
+            pay(4);
+            Assert.Equal(new[] { (4.0, "Flash") }, xp);
+            window.Close();
+        }
+        finally
+        {
+            GameWindow.BreakoutNoteEvent = prevNote;
+            CoreProgression.AddXPProvider = prevXp;
+            CoreSettings.Current.UnifiedId = prevId;
+        }
+    });
 }
