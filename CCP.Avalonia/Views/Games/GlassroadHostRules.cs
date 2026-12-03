@@ -86,8 +86,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             || g.StartsWith("cos.prime.paint.", StringComparison.Ordinal)
             || g.StartsWith("cos.prime.trail.", StringComparison.Ordinal);
 
-        public static JObject OwnedFrame(IEnumerable<string>? grants)
-            => new JObject { ["type"] = "owned", ["grants"] = KartGrants(grants) };
+        /// <summary>WPF GlassroadRules.CounterReturn (:120): panic and app exit resend nothing; a kart Wear returns focus.</summary>
+        public static (bool Resend, bool Focus) CounterReturn(string? reason, bool kartWorn = false)
+        {
+            bool calm = reason != ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.ClosePanic
+                && reason != ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.CloseAppExit;
+            return (calm, calm && (reason != ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.CloseWear || kartWorn));
+        }
+
+        public static JObject OwnedFrame(IEnumerable<string>? grants, string? wear = null)
+        {
+            var o = new JObject { ["type"] = "owned", ["grants"] = KartGrants(grants) };
+            if (!string.IsNullOrEmpty(wear)) o["wear"] = wear;
+            return o;
+        }
 
         /// <summary>The <c>gentle</c> block: the player's fade (off = the page's own 600 ms), the 300 ms rise
         /// floor, the playback speed.</summary>

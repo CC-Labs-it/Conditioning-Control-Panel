@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Services.PrizeCounter;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
@@ -18,22 +19,24 @@ internal static class SparkleWalletBootRead
     internal static bool WalletReadDue(string? account, string? last, DateTime at, DateTime now) =>
         !string.IsNullOrEmpty(account) && (account != last || now - at >= TimeSpan.FromMinutes(10));
 
-    internal static void Refresh()
+    internal static void Refresh() => _ = RefreshAsync();
+
+    internal static Task RefreshAsync()
     {
         try
         {
             var identity = FriendsHead.Identity();
             var url = GameWindow.CounterServerBase();
-            if (identity == null || CoreSettings.Current.OfflineMode || url == null) return;
+            if (identity == null || CoreSettings.Current.OfflineMode || url == null) return Task.CompletedTask;
             var account = identity.Value.UnifiedId;
             long generation;
             lock (Gate)
             {
                 var now = DateTime.UtcNow;
-                if (!WalletReadDue(account, _account, _at, now)) return;
+                if (!WalletReadDue(account, _account, _at, now)) return Task.CompletedTask;
                 _account = account; _at = now; generation = ++_generation;
             }
-            _ = Task.Run(async () =>
+            return Task.Run(async () =>
             {
                 try
                 {
@@ -43,12 +46,16 @@ internal static class SparkleWalletBootRead
                         (acc, _, sp) => Dispatcher.UIThread.Post(() => V2PurchaseHead.AdoptSp(acc, false, sp)),
                         PrizeOwnership.ApplySnapshot, url);
                     var reply = await relay.RelayAsync(PrizeCounterRelay.OpState, null, null).ConfigureAwait(false);
-                    if (reply.Value<bool?>("ok") == true) return;
+                    if (reply["ok"] is JValue { Type: JTokenType.Boolean } ok && ok.Value<bool>()) return;
                 }
-                catch { }
+                catch (Exception ex) { Log.Debug("PrizeCounter wallet read failed: {E}", ex.Message); }
                 lock (Gate) { if (_generation == generation) _account = null; }
             });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Debug("PrizeCounter wallet read failed: {E}", ex.Message);
+            return Task.CompletedTask;
+        }
     }
 }
