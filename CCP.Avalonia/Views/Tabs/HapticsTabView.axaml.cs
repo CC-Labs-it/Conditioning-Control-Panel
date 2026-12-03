@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Localization;
 
 namespace ConditioningControlPanel.Avalonia.Views.Tabs
 {
@@ -53,6 +54,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // WPF IsVisible is ancestor-aware (StudioTabView.Haptics.cs:40-47): leaving Studio must stop the poll and the preview.
             _visibilityWatch?.Dispose();
             _visibilityWatch = ConditioningControlPanel.Avalonia.Controls.EffectiveVisibility.Watch(this, SyncLiveStatusTimer);
+            LocalizationManager.Instance.LanguageChanged += OnHapticLanguageChanged;
             HookHapticService(true);
             RefreshHapticToys();
             SyncLiveStatusTimer();
@@ -64,6 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _attached = false;
             _visibilityWatch?.Dispose();
             _visibilityWatch = null;
+            LocalizationManager.Instance.LanguageChanged -= OnHapticLanguageChanged;
             HookHapticService(false);
             SyncLiveStatusTimer();
             base.OnDetachedFromVisualTree(e);
