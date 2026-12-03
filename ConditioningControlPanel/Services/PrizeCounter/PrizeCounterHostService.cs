@@ -57,7 +57,7 @@ internal static partial class PrizeCounterHostService
     internal static readonly string[] Tabs = PrizeCounterRules.Tabs;
 
     /// <summary>The game pages that may ask for the counter (contract 1, <c>open-prize-counter</c>).</summary>
-    internal static readonly string[] GameDoors = { "glassroad", "piecebypiece", "backroom", "rain-wardrobe" };
+    internal static readonly string[] GameDoors = PrizeCounterRules.GameDoors;
 
     /// <summary>A door's tab as the page knows it: contract 1's <c>rain</c> is the clothes tab, any
     /// other unknown name is null (the page opens on its first tab).</summary>

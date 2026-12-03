@@ -48,7 +48,7 @@ internal sealed class CounterSheetView : Grid
         "--disable-direct-composition-video-overlays --disable-features=CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required";
 
     /// <summary>The reason a sheet gives when its page died (the counter closes as failed).</summary>
-    public const string WhyFailed = "failed";
+    public const string WhyFailed = CounterSheetRules.WhyFailed;
 
     private static readonly TimeSpan WarmDelay = TimeSpan.FromMilliseconds(CounterSheetRules.WarmDelayMs);
 
@@ -750,8 +750,9 @@ internal sealed class CounterSheetView : Grid
             if (!_bar.IsVisible || PresentationSource.FromVisual(_bar) == null || PresentationSource.FromVisual(this) == null) return false;
             var tl = _bar.TranslatePoint(new Point(0, 0), this);
             var br = _bar.TranslatePoint(new Point(_bar.ActualWidth, _bar.ActualHeight), this);
-            if (CounterSheetRules.Frame(new Size(ActualWidth, ActualHeight), new Rect(tl, br), CounterSheetRules.SideInsetDip,
-                    CounterSheetRules.BottomInsetDip, CounterSheetRules.MinWidthDip, CounterSheetRules.MinHeightDip) is not { } f) return false;
+            var bar = new Rect(tl, br);
+            if (CounterSheetRules.Frame(new SheetSize(ActualWidth, ActualHeight), new SheetRect(bar.Left, bar.Top, bar.Width, bar.Height),
+                    CounterSheetRules.SideInsetDip, CounterSheetRules.BottomInsetDip, CounterSheetRules.MinWidthDip, CounterSheetRules.MinHeightDip) is not { } f) return false;
             var slot = new Thickness(f.Left, f.Top, ActualWidth - f.Right, ActualHeight - f.Bottom);
             if (_slot.Margin != slot) _slot.Margin = slot;
             // The scrim covers the window's whole content from the bar's top (the panel's rail and header too),
