@@ -1,21 +1,42 @@
 using System;
+using ConditioningControlPanel.Models;
 
 namespace ConditioningControlPanel.Services
 {
     /// <summary>
     /// The portable half of an animated flash decode: WPF FlashService.LoadGifFrames ->
-    /// AnimatedWebp.DecodeFrames (maxFrames 60, 30 MB) under ComputeDecodeMaxDim's 2048 px cap.
+    /// AnimatedWebp.DecodeFrames (maxFrames 60, 30 MB) under ComputeDecodeMaxDim (tier/ImageScale,
+    /// clamped 256..2048 px) and the 4096x4096 source pixel guard.
     /// The spiral keeps its own <see cref="SpiralFrames"/> rules; this is the flash's.
     /// </summary>
     public static class FlashFrames
     {
-        /// <summary>WPF FlashService.cs:1494 ComputeDecodeMaxDim: never decoded above 2048 px.</summary>
+        /// <summary>WPF FlashService.cs:1499 ComputeDecodeMaxDim: never decoded below 256 px or above 2048 px.</summary>
+        public const int MinDecodeDimension = 256;
         public const int MaxDecodeDimension = 2048;
+        /// <summary>WPF AnimatedWebp.cs:175 &amp; FlashService.cs:4615: refuse canvases above 4096x4096 before allocation.</summary>
+        public const long MaxSourcePixels = 4096L * 4096L;
         /// <summary>WPF FlashService.cs:1404,1432 (maxFrames: 60, maxMemoryMb: 30.0).</summary>
         public const int MaxFrames = 60;
         public const double MaxMemoryMb = 30.0;
         /// <summary>WPF AnimatedWebp.cs:89 DECODE_CEILING: frames past this are never composed.</summary>
         public const int DecodeCeiling = 600;
+
+        /// <summary>WPF PerformanceProfile.MaxDecodeDimension (:47-52): base flash decode cap per performance tier.</summary>
+        public static int TierDecodeDimension(PerformanceTier tier) => tier switch
+        {
+            PerformanceTier.Performance => 512,
+            PerformanceTier.Balanced => 768,
+            _ => 1024,
+        };
+
+        /// <summary>WPF FlashService.ComputeDecodeMaxDim (:1494-1500): active tier cap scaled by ImageScale, clamped 256..2048.</summary>
+        public static int ComputeDecodeMaxDim(PerformanceTier tier, int imageScale) =>
+            Math.Clamp((int)(TierDecodeDimension(tier) * (imageScale / 100.0)), MinDecodeDimension, MaxDecodeDimension);
+
+        /// <summary>WPF AnimatedWebp.cs:175 &amp; FlashService.cs:4615: reject empty or &gt;4096x4096 source canvases.</summary>
+        public static bool IsSourceWithinGuard(int width, int height) =>
+            width > 0 && height > 0 && (long)width * height <= MaxSourcePixels;
 
         /// <summary>
         /// The decode size (long side at most the display long side and 2048, never upscaled) and
