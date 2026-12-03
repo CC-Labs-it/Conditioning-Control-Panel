@@ -78,16 +78,17 @@ public sealed class LeashIncomingAskTests
         LeashGateCardTests.Run(false, (shell, launcher, _) =>
         {
             var seen = new List<string>();
-            var stale = new MainShellWindow(); // Still bound to the gate's service until its two-second tick.
+            var stale = new MainShellWindow();
             var svc = new LeashService(new LeashHeadTests.NoLeashWire(), () => "u_me", reportSeen: seen.Add);
             LeashHead.Service = svc;
             shell.RebindLeashAsks();
             var other = new MainShellWindow();
             bool otherClosed = false;
             other.Closed += (_, _) => otherClosed = true;
-            other.RebindLeashAsks();
             try
             {
+                other.Show();
+                other.Hide();
                 launcher.Show();
                 svc.ApplyBlock(Block((First, "juno"), (Second, "vex")));
                 var first = Assert.IsType<LeashAskWindow>(LeashAskWindow.Current);
@@ -99,7 +100,8 @@ public sealed class LeashIncomingAskTests
                 second.Card.Dismiss();
                 Dispatcher.UIThread.RunJobs();
                 Assert.Null(LeashAskWindow.Current);
-                stale.RebindLeashAsks(); // A later-binding shell must not ask the same offers again.
+                stale.Show(); // A newly active shell must not ask the same offers again.
+                stale.RebindLeashAsks();
                 Dispatcher.UIThread.RunJobs();
                 Assert.Null(LeashAskWindow.Current);
                 Assert.Equal(new[] { First, Second }, seen);
@@ -114,6 +116,78 @@ public sealed class LeashIncomingAskTests
                 Dispatcher.UIThread.RunJobs();
             }
             Assert.True(otherClosed);
+        });
+
+    [Fact]
+    public void ReentrantRetryDuringOpeningKeepsOffersInOrder() =>
+        LeashGateCardTests.Run(false, (shell, launcher, service) =>
+        {
+            var opened = new List<string>();
+            bool retried = false;
+            using var hook = Window.WindowOpenedEvent.AddClassHandler<LeashAskWindow>((w, _) =>
+            {
+                opened.Add((string)w.Card.Tag!);
+                if (retried) return;
+                retried = true;
+                shell.RebindLeashAsks(); // A gate timer or snapshot can arrive while Show is opening.
+            });
+            try
+            {
+                service.ApplyBlock(Block((First, "juno"), (Second, "vex")));
+                launcher.Show();
+                shell.RebindLeashAsks();
+                Assert.True(retried);
+                Assert.Equal(new[] { "leash-ask:juno" }, opened);
+                Assert.Equal("leash-ask:juno", LeashAskWindow.Current!.Card.Tag);
+                LeashAskWindow.Current.Card.Dismiss();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "leash-ask:juno", "leash-ask:vex" }, opened);
+                Assert.Equal("leash-ask:vex", LeashAskWindow.Current!.Card.Tag);
+                LeashAskWindow.Current.Card.Dismiss();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(LeashAskWindow.Current);
+            }
+            finally
+            {
+                LeashHead.Service = null;
+                shell.RebindLeashAsks();
+                LeashAskWindow.CloseCurrent();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void NeverShownShellCannotReplayOffersFromTheActiveLauncher() =>
+        LeashGateCardTests.Run(false, (shell, launcher, _) =>
+        {
+            var dormant = new MainShellWindow(); // A render-only shell was constructed, but never opened.
+            var service = new LeashService(new LeashHeadTests.NoLeashWire(), () => "u_me");
+            try
+            {
+                LeashHead.Service = service;
+                shell.RebindLeashAsks();
+                service.ApplyBlock(Block((First, "juno"), (Second, "vex")));
+                launcher.Show();
+                shell.RebindLeashAsks();
+                Assert.Equal("leash-ask:juno", LeashAskWindow.Current!.Card.Tag);
+                dormant.RebindLeashAsks(); // Simulate the dormant shell's two-second timer.
+                LeashAskWindow.Current.Card.Dismiss();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("leash-ask:vex", LeashAskWindow.Current!.Card.Tag);
+                LeashAskWindow.Current.Card.Dismiss();
+                Dispatcher.UIThread.RunJobs();
+                shell.RebindLeashAsks();
+                Assert.Null(LeashAskWindow.Current);
+            }
+            finally
+            {
+                LeashHead.Service = null;
+                shell.RebindLeashAsks();
+                LeashAskWindow.CloseCurrent();
+                dormant.Show(); // Ensure even the pre-fix window runs its Closed cleanup.
+                dormant.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
         });
 
     [Fact]
@@ -194,6 +268,43 @@ public sealed class LeashIncomingAskTests
             }
         });
 
+    [Fact]
+    public void QueuedOffersAreDiscardedWhenServiceIsRemoved() =>
+        LeashGateCardTests.Run(false, (shell, _, service) =>
+        {
+            service.ApplyBlock(Block((First, "juno")));
+            LeashHead.Service = null;
+            shell.RebindLeashAsks();
+            shell.Show();
+            shell.RebindLeashAsks();
+            Assert.Null(LeashAskWindow.Current);
+        });
+
+    [Fact]
+    public void ManualLookBeforeServiceRebindDoesNotReopenTheSameOffer() =>
+        LeashGateCardTests.Run(false, (shell, _, _) =>
+        {
+            var replacement = new LeashService(new LeashHeadTests.NoLeashWire(), () => "u_me");
+            replacement.ApplyBlock(Block((First, "juno")));
+            LeashHead.Service = replacement;
+            shell.Show();
+            try
+            {
+                var ask = LeashAskWindow.Open(replacement.Snapshot.Offers.Single(), () => replacement, shell)!;
+                shell.RebindLeashAsks();
+                ask.Card.Dismiss();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(LeashAskWindow.Current);
+            }
+            finally
+            {
+                LeashHead.Service = null;
+                shell.RebindLeashAsks();
+                LeashAskWindow.CloseCurrent();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -202,9 +313,11 @@ public sealed class LeashIncomingAskTests
         {
             var replacement = new LeashService(new LeashHeadTests.NoLeashWire(), () => "u_me");
             replacement.ApplyBlock(Block((First, "juno")));
-            LeashHead.Service = replacement;
             var hidden = new MainShellWindow();
-            hidden.RebindLeashAsks(); // Another shell sees the offer while no owner is visible.
+            hidden.Show();
+            hidden.Hide();
+            LeashHead.Service = replacement;
+            hidden.RebindLeashAsks(); // An active, hidden shell queues the offer with no visible owner.
             if (closeHidden) hidden.Close();
             LeashHead.Service = null;
             shell.Show();

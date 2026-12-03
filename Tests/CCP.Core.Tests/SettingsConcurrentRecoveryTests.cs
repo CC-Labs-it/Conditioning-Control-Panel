@@ -23,7 +23,7 @@ public sealed class SettingsConcurrentRecoveryTests
             writer.Current.DeeperEditorTimelineHeight = 160;
             Assert.True(writer.TrySaveImmediate(suppressCloudBackup: true));
             writer.Current.DeeperEditorTimelineHeight = 225;
-            writer.BeforePublishForTest = () =>
+            writer.BeforeAtomicPublishForTests = _ =>
             {
                 reader = Task.Factory.StartNew(() =>
                 {
@@ -42,7 +42,7 @@ public sealed class SettingsConcurrentRecoveryTests
         }
         finally
         {
-            writer.BeforePublishForTest = null;
+            writer.BeforeAtomicPublishForTests = null;
             writer.SealForReset();
             if (reader != null) await reader.WaitAsync(TimeSpan.FromSeconds(10));
             Directory.Delete(dir, recursive: true);

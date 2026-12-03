@@ -24,13 +24,23 @@ public partial class SettingsTabView
     private WebHostVideoTimeSource? _browserDiscoverySource;
     private CancellationTokenSource? _browserDiscoveryCancellation;
     private bool _browserDiscoveryPanicStopped;
+    // WPF MainWindow.DeeperTab.cs:218: dedupe per-page so reload/re-bind does not badger the user repeatedly.
+    private string? _browserWebcamPromptShownForUrl;
+    private Dialogs.MessageDialog? _browserWebcamPromptDialog;
     internal EnhancementHostService BrowserDiscoveryHost => _browserDiscoveryHost;
 
     internal void StopBrowserDiscoveryForPanic()
     {
         _browserDiscoveryPanicStopped = true;
+        _browserWebcamPromptShownForUrl = null;
         StopBrowserDiscovery();
         StopBrowserEnhancement();
+    }
+
+    internal void ResetBrowserDiscoveryOnDetach()
+    {
+        _browserWebcamPromptShownForUrl = null;
+        StopBrowserDiscovery();
     }
 
     /// <summary>Navigation start, panic, detach and engine stop: cancel and unbind the discovered enhancement.</summary>
@@ -54,6 +64,11 @@ public partial class SettingsTabView
         _browserDiscoveryCancellation?.Cancel();
         _browserDiscoveryCancellation?.Dispose();
         _browserDiscoveryCancellation = null;
+        if (_browserWebcamPromptDialog is { } prompt)
+        {
+            _browserWebcamPromptDialog = null;
+            prompt.Close(false);
+        }
         DeeperBrowserBadge.IsVisible = false;
         DeeperBrowserBadge.Tag = null;
     }
@@ -85,6 +100,9 @@ public partial class SettingsTabView
     internal async Task DiscoverBrowserEnhancementAsync(Uri page)
     {
         if (_browserDiscoveryPanicStopped) return;
+        var pageUrl = page.ToString();
+        if (!string.Equals(_browserWebcamPromptShownForUrl, pageUrl, StringComparison.OrdinalIgnoreCase))
+            _browserWebcamPromptShownForUrl = null;
         StopBrowserDiscovery();
         var cancellation = _browserDiscoveryCancellation = new CancellationTokenSource();
         var ct = cancellation.Token;
@@ -116,13 +134,39 @@ public partial class SettingsTabView
             TxtDeeperBrowserBadge.Text = name;
             DeeperBrowserBadge.Tag = $"{name}\n{page}";
             DeeperBrowserBadge.IsVisible = true;
-            if (EnhancementCapabilities.NeedsWebcam(enhancement) && !WebcamTracker.Instance.IsRunning &&
-                !WebcamTracker.Instance.IsStarting && TopLevel.GetTopLevel(this) is Window owner &&
-                await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("browser_webcam_prompt_title"), Loc.Get("browser_webcam_prompt_body")) &&
-                !ct.IsCancellationRequested)
-                BtnWebcamTracking_Click(this, new RoutedEventArgs());
+            await MaybePromptBrowserWebcamAsync(pageUrl, enhancement, ct);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Log.Debug("Browser discovery failed: {Error}", ex.Message); }
+    }
+
+    // WPF MainWindow.DeeperTab.cs:325-355: prompt once per page URL when a bound enhancement needs webcam.
+    private async Task MaybePromptBrowserWebcamAsync(string pageUrl, Enhancement enhancement, CancellationToken ct)
+    {
+        if (!EnhancementCapabilities.NeedsWebcam(enhancement)) return;
+        if (WebcamTracker.Instance.IsRunning || WebcamTracker.Instance.IsStarting) return;
+        if (!string.IsNullOrEmpty(_browserWebcamPromptShownForUrl) &&
+            string.Equals(_browserWebcamPromptShownForUrl, pageUrl, StringComparison.OrdinalIgnoreCase))
+            return;
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        _browserWebcamPromptShownForUrl = pageUrl;
+
+        var dialog = new Dialogs.MessageDialog(
+            Loc.Get("browser_webcam_prompt_title"),
+            Loc.Get("browser_webcam_prompt_body"),
+            showCancel: true,
+            okText: Loc.Get("btn_yes"),
+            cancelText: Loc.Get("btn_no"));
+        _browserWebcamPromptDialog = dialog;
+        try
+        {
+            var accepted = await dialog.ShowDialogSafe<bool?>(owner) == true;
+            if (!accepted || _browserDiscoveryPanicStopped || ct.IsCancellationRequested) return;
+            BtnWebcamTracking_Click(this, new RoutedEventArgs());
+        }
+        finally
+        {
+            if (ReferenceEquals(_browserWebcamPromptDialog, dialog)) _browserWebcamPromptDialog = null;
+        }
     }
 }

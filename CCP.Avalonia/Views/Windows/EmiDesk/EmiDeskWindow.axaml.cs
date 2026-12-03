@@ -2798,6 +2798,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 DisarmPet();
                 StopChromeGrace();
                 TearDownReactions();
+                CancelAsk(visual: false);
                 TearDownVox();
                 CancelChain();
                 CancelHold();
@@ -2828,7 +2829,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 DisarmPet();
                 StopChromeGrace();
                 TearDownReactions();
-                CancelAsk();
                 TearDownVox();
                 CancelChain(); CancelHold();
                 CancelFxTimers();

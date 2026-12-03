@@ -23,6 +23,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 public partial class MainShellWindow
 {
     private ILeashService? _askService;
+    private bool _leashAsksActive;
     // WPF LeashSurfaces.cs:26 keeps one process-wide SeenOffers per bound service; every shell shares it so a
     // shell that rebinds later (its two-second tick) never re-queues an offer another shell already asked.
     private static readonly ConditionalWeakTable<ILeashService, HashSet<string>> SeenLeashOffers = new();
@@ -33,15 +34,18 @@ public partial class MainShellWindow
 
     private void InitializeLeashAsks()
     {
+        _leashAsksActive = true;
         LeashAskWindow.CurrentClosed += OnLeashAskClosed;
         LeashAskWindow.OfferShown += OnLeashOfferShown;
         Closed += (_, _) =>
         {
+            _leashAsksActive = false;
             LeashAskWindow.CurrentClosed -= OnLeashAskClosed;
             LeashAskWindow.OfferShown -= OnLeashOfferShown;
-            ReleaseWaitingLeashAsks();
             if (_askService != null) { _askService.SnapshotChanged -= OnLeashAskSnapshot; _askService.EventArrived -= OnLeashEvent; }
             _askService = null;
+            _seenLeashOffers = new();
+            _waitingLeashAsks = new();
             _heldLeashNotices.Clear();
             StopLeashTug();
         };
@@ -51,12 +55,12 @@ public partial class MainShellWindow
     // WPF rebinds every two seconds and retries asks when a panel or launcher returns.
     internal void RebindLeashAsks()
     {
+        if (!_leashAsksActive) return;
         var next = LeashHead.Service;
         if (!ReferenceEquals(next, _askService))
         {
             if (_askService != null) { _askService.SnapshotChanged -= OnLeashAskSnapshot; _askService.EventArrived -= OnLeashEvent; }
             _askService = next;
-            ReleaseWaitingLeashAsks();
             _seenLeashOffers = next == null ? new() : SeenLeashOffers.GetValue(next, _ => new());
             _waitingLeashAsks = next == null ? new() : WaitingLeashAsks.GetValue(next, _ => new());
             _heldLeashNotices.Clear();
@@ -91,6 +95,7 @@ public partial class MainShellWindow
 
     // WPF LeashSurfaces.cs:117-125, :230-255 drains waiting asks when an overlay closes.
     // A manual Look has already shown this offer, but other queued offers still wait.
+    // Bind before consuming the offer so a late snapshot cannot reopen it.
     private void OnLeashOfferShown(LeashOffer offer)
     {
         if (!ReferenceEquals(_askService, LeashHead.Service)) RebindLeashAsks();
@@ -98,9 +103,6 @@ public partial class MainShellWindow
         _seenLeashOffers.Add(OfferKey(offer));
         _waitingLeashAsks.RemoveAll(w => w.From.Id == offer.From.Id && w.At.ToUnixTimeSeconds() == offer.At.ToUnixTimeSeconds());
     }
-
-    // Drop this shell's reference; other shells can still present the service's pending offers.
-    private void ReleaseWaitingLeashAsks() => _waitingLeashAsks = new();
 
     private static string OfferKey(LeashOffer offer) => offer.From.Id + "@" + offer.At.ToUnixTimeSeconds();
 
@@ -111,7 +113,7 @@ public partial class MainShellWindow
     // The ask and the snap share one overlay slot: a waiting ask holds while either is up.
     private void TryShowLeashAsk()
     {
-        if (_waitingLeashAsks.Count == 0 || LeashAskWindow.Current != null) return;
+        if (!_leashAsksActive || _waitingLeashAsks.Count == 0 || LeashAskWindow.Current != null) return;
         var owner = LeashOwner();
         if (owner is not { IsVisible: true } || owner.WindowState == WindowState.Minimized) return;
         var offer = _waitingLeashAsks[0];
