@@ -25,6 +25,7 @@ using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Launcher;
 using ConditioningControlPanel.Services.UI;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -99,16 +100,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Serilog.Log.Debug("Games moved note failed: {E}", ex.Message); }
         }
 
-        /// <summary>The head's half of Core <see cref="PanelDoorLink"/>: the Lockdown check and the
-        /// fallback, which is exactly the title bar's "Back to CC Labs" button (BtnBackToLauncher:
-        /// same handler, same Lockdown refusal, a disabled button stays a no-op). The launcher's own
-        /// door API is wired into <see cref="PanelDoorLink.OpenLauncherDoor"/> by the merge, not here.</summary>
+        /// <summary>Wire the launcher door, Lockdown check and title-bar fallback.
+        /// WPF MainWindow.xaml.cs:225.</summary>
         private void WirePanelDoorLink()
         {
             PanelDoorLink.IsLockedDown = () => LockdownActive;
             // Static on purpose: a lambda that captured this shell rooted every closed shell in Core
             // (ShellMemoryTests). The live shell is the one the button belongs to.
             PanelDoorLink.Fallback = static () => { if (Current is { } shell) PressBackToCcLabs(shell); };
+            PanelDoorLink.OpenLauncherDoor = static key =>
+            {
+                if (Current is { } shell && LauncherDoorRules.TryParse(key, out var door))
+                    LauncherWindow.ShowDoor(shell, door);
+            };
         }
 
         internal static void PressBackToCcLabs(MainShellWindow shell)
@@ -398,13 +402,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
         }
 
-        /// <summary>Pills with a real route on this head, including the existing Just Drop window
-        /// and Play's Games pill ("play" opens the launcher's Games door, WPF NavSections.cs:96).
+        /// <summary>Pills with a real route on this head, including the existing Just Drop window.
         /// Unknown page keys remain hidden.</summary>
         private static bool CanOpenNavTab(NavTab tab) => tab.Kind == NavTabKind.Launcher
             ? tab.Key is "mods" or "catalogue" or "phrases" or "medialog"
             : tab.Kind == NavTabKind.Window
-                ? tab.Key == "play" || (tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable)
+                ? NavSections.LauncherDoorFor(tab.Key) != null
+                    || (tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable)
                 : TabPanels.ContainsKey(tab.Key);
 
         /// <summary>WPF OnSectionPillChosen (:246): launchers through their old handlers, pages and

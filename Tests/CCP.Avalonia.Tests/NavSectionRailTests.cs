@@ -151,7 +151,7 @@ public sealed class NavSectionRailTests
     });
 
     [Fact]
-    public void PlayZonePillsScrollToTheirZone_GamesPillIsAWindowPill() => Run(w =>
+    public void PlayZonePillsScrollToTheirZone_WithGamesDoor() => Run(w =>
     {
         // The Full-motion section entrance rises sections 10 px through RenderTransform, which
         // TranslatePoint reads; this test measures scroll targets, so it runs without motion.
@@ -181,7 +181,6 @@ public sealed class NavSectionRailTests
                 $"{pill}: header at {headerY}, offset {scroll.Offset.Y}");
         }
 
-        // ccp-bugs #1633: the Games pill is back as a window pill that never lights (WPF NavSections.cs:96).
         Assert.NotNull(w.PageStrip!.PillFor("play"));
         Assert.NotEqual("play", w.PageStrip!.ActivePillKey);
     }

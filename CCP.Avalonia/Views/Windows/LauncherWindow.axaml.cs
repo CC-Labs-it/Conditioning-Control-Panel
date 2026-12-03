@@ -175,7 +175,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF LauncherHost.BackToLauncher: the panel's door; refused under Lockdown.</summary>
-        internal static bool BackToLauncher(MainShellWindow panel)
+        internal static bool BackToLauncher(MainShellWindow panel) => ReturnToLauncher(panel, null);
+
+        private static bool ReturnToLauncher(MainShellWindow panel, LauncherDoor? door)
         {
             if (MainShellWindow.LockdownActive)
             {
@@ -187,7 +189,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Lockdown can begin during the fade: keep the panel as the live surface.
                 if (MainShellWindow.LockdownActive) return;
                 panel.HideForLauncher();
-                OpenFor(panel);
+                _pendingDoor = door;
+                try { OpenFor(panel); }
+                finally { _pendingDoor = null; }
             });
             return true;
         }

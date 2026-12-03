@@ -33,10 +33,10 @@ namespace CCP.Avalonia.Tests;
 /// </summary>
 public sealed class OpenPageRelabelTests
 {
-    private static int LanguageHandlerCount(LocalizationManager loc) =>
+    private static int LanguageHandlerCount(LocalizationManager loc, GeneralSettingsSection section) =>
         (typeof(LocalizationManager)
             .GetField("LanguageChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(loc) as Delegate)?.GetInvocationList().Length ?? 0;
+            .GetValue(loc) as Delegate)?.GetInvocationList().Count(handler => ReferenceEquals(handler.Target, section)) ?? 0;
 
     private static Task WithShell(Action<MainShellWindow> body) => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -167,8 +167,7 @@ public sealed class OpenPageRelabelTests
             Assert.Equal("play", standalone.ConfirmingKey);
             Assert.Equal(1, requests);
 
-            // Shell: Play strip stays relabeled without adding a Games pill, and ShowTab("play") under
-            // Lockdown shows the lockdown note in the new language.
+            // In the shell, a refused Games door shows the Lockdown note in the new language.
             PanelDoorLink.IsLockedDown = () => true;
             shell.ShowTab("playeyes");
             Dispatcher.UIThread.RunJobs();
@@ -214,9 +213,9 @@ public sealed class OpenPageRelabelTests
         st.StartupVideoPath = null;
         loc.SetLanguage("en");
 
-        var handlersBefore = LanguageHandlerCount(loc);
         var tempVideo = Path.GetTempFileName();
         MainShellWindow? shell = null;
+        GeneralSettingsSection? general = null;
         try
         {
             shell = new MainShellWindow();
@@ -225,7 +224,8 @@ public sealed class OpenPageRelabelTests
             shell.AppSettingsPage!.FocusSection("general");
             Dispatcher.UIThread.RunJobs();
 
-            var general = shell.AppSettingsPage.FindControl<GeneralSettingsSection>("SectionGeneral")!;
+            general = Assert.IsType<GeneralSettingsSection>(shell.AppSettingsPage.FindControl<GeneralSettingsSection>("SectionGeneral"));
+            Assert.Equal(1, LanguageHandlerCount(loc, general));
             var txt = general.FindControl<TextBlock>("TxtStartupVideo")!;
             var englishRandom = Loc.Get("label_random");
             Assert.Equal(englishRandom, txt.Text);
@@ -259,7 +259,8 @@ public sealed class OpenPageRelabelTests
             if (File.Exists(tempVideo)) File.Delete(tempVideo);
         }
 
-        Assert.Equal(handlersBefore, LanguageHandlerCount(loc));
+        // The online meter has its own process-wide listener. Check this section instance.
+        Assert.Equal(0, LanguageHandlerCount(loc, general!));
         return Task.CompletedTask;
     });
 

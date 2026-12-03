@@ -96,6 +96,9 @@ internal static class BarkHead
         if (BrainDrainPlayer.Instance is { } brainDrain)
             Wire<EventHandler>(h => brainDrain.Triggered += h, h => brainDrain.Triggered -= h,
                 (_, _) => e.Raise("BrainDrainTriggered")); // WPF BarkService.cs:749-751
+        var keywords = KeywordTriggerHead.Engine;   // WPF BarkService.cs:757-761
+        Wire<Action<KeywordTrigger>>(h => keywords.TriggerFired += h, h => keywords.TriggerFired -= h,
+            kt => e.Raise("KeywordTriggerFired", c => c.Set("keyword", kt?.Keyword ?? "").Set("kw_effect", kt?.VisualEffect.ToString() ?? "")));
         Wire<Action<string, int, int>>(h => Views.Windows.LockCardWindow.ReactionCompleted += h,
             h => Views.Windows.LockCardWindow.ReactionCompleted -= h,
             (phrase, mistakes, repeats) => _ = LockCardReactionAsync(e, phrase, mistakes, repeats, Random.Shared.Next(2) == 0));
