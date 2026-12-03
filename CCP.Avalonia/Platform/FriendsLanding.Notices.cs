@@ -87,7 +87,8 @@ internal static partial class FriendsLanding
         SfxRequest();
         FriendNotices.Present(anchor, Notice(NoticeKind.Request, key, waiting.Count == 1 ? newest.Name : "", newest, newest.At), new NoticeLook
         {
-            Line = waiting.Count == 1 ? summary : title, ActionLabel = Str("friends_land_waiting_open", "Open"),
+            Line = waiting.Count == 1 ? summary : title, AvatarUrl = waiting.Count == 1 ? newest.AvatarUrl : null,
+            ActionLabel = Str("friends_land_waiting_open", "Open"),
             Act = _ => OpenDrawer(null), Open = _ => OpenDrawer(null),
         });
         if (waiting.Count == 1) FriendsSeen.Shared.RequestSeen(Service(), newest);

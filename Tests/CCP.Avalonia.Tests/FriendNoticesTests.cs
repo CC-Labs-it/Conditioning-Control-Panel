@@ -493,6 +493,59 @@ public sealed class FriendNoticesTests
         finally { FriendNotices.CloseAll(); }
         return Task.CompletedTask;
     });
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 0)]
+    public Task WaitingNoticeUsesAvatarOnlyForOneRequest(int count, int expectedFetches) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Platform();
+        var panel = new Window();
+        var previousFetch = KnockCard.FetchPicture;
+        var previousAnchor = FriendsLanding.Anchor;
+        var bell = CoreSettings.Current.FriendNotificationsEnabled;
+        var fetches = 0;
+        try
+        {
+            KnockCard.FetchPicture = _ => { fetches++; return Task.FromException<byte[]>(new IOException()); };
+            panel.Show();
+            FriendsLanding.Anchor = () => panel;
+            CoreSettings.Current.FriendNotificationsEnabled = true;
+            var request = new FriendRequest("waiting", "Friend", "/friends/avatar/waiting.png", null, DateTimeOffset.UtcNow);
+            FriendsLanding.Waiting(Enumerable.Repeat(request, count).ToArray(), true, false);
+            Assert.NotNull(FriendNotices.Current);
+            Assert.Equal(expectedFetches, fetches);
+        }
+        finally
+        {
+            KnockCard.FetchPicture = previousFetch;
+            FriendsLanding.Anchor = previousAnchor;
+            CoreSettings.Current.FriendNotificationsEnabled = bell;
+            StartupLadder.Inbox.Remove("friends-requests-waiting");
+            FriendNotices.CloseAll();
+            panel.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ScaleChangeRepositionsNoticeAfterPlatformMove() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Platform();
+        try
+        {
+            FriendNotices.Present(null, new FriendNotice(NoticeKind.Request, "scale", "Friend", DateTimeOffset.UtcNow, 8000), new NoticeLook());
+            var notice = FriendNotices.Current!;
+            Dispatcher.UIThread.RunJobs();
+            var expected = notice.Position;
+            typeof(TopLevel).GetMethod("HandleScalingChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(notice, new object[] { 2.0 });
+            notice.Position = new PixelPoint(0, 0);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(expected, notice.Position);
+        }
+        finally { FriendNotices.CloseAll(); }
+        return Task.CompletedTask;
+    });
+
     private static Point Centre(Control c, Window w) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), w)!.Value;
     private static Control Tagged(Window w, string tag) => w.GetVisualDescendants().OfType<Control>().First(c => Equals(c.Tag, tag));
     private static string PillText(Control pill) => ((TextBlock)((Button)pill).Content!).Text!;

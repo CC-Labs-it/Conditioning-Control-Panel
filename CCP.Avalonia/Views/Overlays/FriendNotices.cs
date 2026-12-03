@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -62,6 +63,7 @@ internal sealed class FriendNotices : Window
         PointerEntered += (_, _) => Stack.Paused = true;
         PointerExited += (_, _) => Stack.Paused = false;
         SizeChanged += (_, _) => Place();
+        ScalingChanged += (_, _) => Dispatcher.UIThread.Post(Place, DispatcherPriority.Normal);
         Opened += (_, _) => {
             if (TryGetPlatformHandle() is { } handle)
                 Win32Overlay.SetOverrideRedirect(this, handle.Handle, passive: true);
