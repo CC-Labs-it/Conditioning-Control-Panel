@@ -43,6 +43,96 @@
         DragDrop.AllowDrop="True">
 
     <Window.Resources>
+        <!-- WPF DeeperEditorWindow.xaml:112-149: top-level File menu entry and dark popup surface. -->
+        <ControlTheme x:Key="EditorMenuItem" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid>
+                        <Border Name="PART_LayoutRoot" Background="{TemplateBinding Background}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter Name="PART_HeaderPresenter" Content="{TemplateBinding Header}"
+                                              ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}"
+                                              RecognizesAccessKey="True" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Border>
+                        <Popup Name="PART_Popup" WindowManagerAddShadowHint="False" IsLightDismissEnabled="False"
+                               IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}" Placement="BottomEdgeAlignedLeft" VerticalOffset="2">
+                            <Border Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource DeeperAccentBrush}"
+                                    BorderThickness="2" CornerRadius="8" Padding="4">
+                                <ScrollViewer Theme="{StaticResource FluentMenuScrollViewer}"
+                                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                    KeyboardNavigation.TabNavigation="Continue" Grid.IsSharedSizeScope="True"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#PART_LayoutRoot, ^:selected /template/ Border#PART_LayoutRoot, ^:open /template/ Border#PART_LayoutRoot">
+                <Setter Property="Background" Value="{DynamicResource DeeperMenuItemHoverBgBrush}"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- WPF DeeperEditorWindow.xaml:155-208: dark menu row and submenu popup surface. -->
+        <ControlTheme x:Key="TimelineCtxMenuItem" TargetType="MenuItem">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid>
+                        <Border Name="PART_LayoutRoot" Background="{TemplateBinding Background}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Icon"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Arrow"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentControl Name="PART_IconPresenter" Grid.Column="0" Content="{TemplateBinding Icon}"
+                                                IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" Content="{TemplateBinding Header}"
+                                                  ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}"
+                                                  RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                                <fx:IconGlyph Name="PART_ChevronPath" Grid.Column="2" Kind="ChevronRight" Variant="Filled" Size="10"
+                                      Foreground="{TemplateBinding Foreground}" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
+                            </Grid>
+                        </Border>
+                        <Popup Name="PART_Popup" WindowManagerAddShadowHint="False" IsLightDismissEnabled="False"
+                               IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}" Placement="RightEdgeAlignedTop" HorizontalOffset="-2">
+                            <Border Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource DeeperAccentBrush}"
+                                    BorderThickness="2" CornerRadius="8" Padding="4">
+                                <ScrollViewer Theme="{StaticResource FluentMenuScrollViewer}"
+                                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                    KeyboardNavigation.TabNavigation="Continue" Grid.IsSharedSizeScope="True"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:not(:empty) /template/ fx|IconGlyph#PART_ChevronPath">
+                <Setter Property="IsVisible" Value="True"/>
+            </Style>
+            <Style Selector="^:disabled /template/ fx|IconGlyph#PART_ChevronPath">
+                <Setter Property="Foreground" Value="#666666"/>
+            </Style>
+        </ControlTheme>
+
         <!-- Local Deeper input themes, WPF DeeperEditorWindow.xaml. TextBox and ComboBox
              retain Fluent templates; EditorComboBoxItem replaces the row template as WPF does. -->
         <ControlTheme x:Key="EditorTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -115,27 +205,25 @@
         <Style Selector="Menu Separator">
             <Setter Property="Background" Value="{DynamicResource GlassBorderBrush}"/>
         </Style>
-        <!-- EditorMenuItem + TimelineCtxMenuItem collapse to this: Fluent's MenuItem popup is
-             already dark, so only the foreground carries over. -->
-        <Style Selector="MenuItem">
-            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
-        </Style>
-        <!-- WPF DeeperEditorWindow.xaml:155-206 (TimelineCtxMenuItem on File rows, :476-486) replaces
-             the shared Inputs.xaml:476 row: square, no row margin, Deeper hover, grey disabled text. -->
-        <Style Selector="Menu MenuItem MenuItem">
+        <!-- WPF DeeperEditorWindow.xaml:155-208,225-260,307-316,477-486: File rows, timeline
+             add/submenu rows and timeline item rows use TimelineCtxMenuItem over InputMenus.axaml. -->
+        <Style Selector="Menu MenuItem MenuItem, ContextMenu MenuItem">
+            <Setter Property="Theme" Value="{StaticResource TimelineCtxMenuItem}"/>
             <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="10,6"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Margin" Value="0"/>
             <Setter Property="CornerRadius" Value="0"/>
             <Setter Property="Cursor" Value="Arrow"/>
         </Style>
-        <Style Selector="Menu MenuItem MenuItem:selected /template/ Border#PART_LayoutRoot">
+        <Style Selector="Menu MenuItem MenuItem:selected /template/ Border#PART_LayoutRoot, ContextMenu MenuItem:selected /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource DeeperMenuItemHoverBgBrush}"/>
         </Style>
-        <Style Selector="Menu MenuItem MenuItem:disabled">
+        <Style Selector="Menu MenuItem MenuItem:disabled, ContextMenu MenuItem:disabled">
             <Setter Property="Opacity" Value="1"/>
         </Style>
-        <Style Selector="Menu MenuItem MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter">
+        <Style Selector="Menu MenuItem MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter, ContextMenu MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter">
             <Setter Property="Foreground" Value="#666666"/>
         </Style>
         <!-- Fluent icons L6: the items list's Overlay square keeps WPF's violet (🟪). -->
@@ -153,7 +241,7 @@
                 Padding="10,4">
             <DockPanel LastChildFill="True">
                 <Menu DockPanel.Dock="Left" Background="Transparent" Foreground="{DynamicResource TextLightBrush}">
-                    <MenuItem Header="{loc:Str menu_file}">
+                    <MenuItem Header="{loc:Str menu_file}" Theme="{StaticResource EditorMenuItem}">
                         <MenuItem x:Name="MenuSave" Header="{loc:Str menu_file_save}" InputGesture="Ctrl+S"/>
                         <MenuItem x:Name="MenuSaveAs" Header="{loc:Str menu_file_save_as}" InputGesture="Ctrl+Shift+S"/>
                         <Separator/>
