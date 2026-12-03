@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.JustDrop;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Haptics
 {
@@ -23,12 +24,16 @@ namespace ConditioningControlPanel.Services.Haptics
         private static readonly object Gate = new();
         private static readonly BackRoomHapticDirector.Limiter Limit = new();
         private static CancellationTokenSource? _playing;
+        private static int _stopCount;
+
+        internal static int StopCountForTests => Volatile.Read(ref _stopCount);
+        internal static Action<JustDropBridge.HapticRequest>? OnHapticOverrideForTests;
 
         /// <summary>A toy can be driven right now (what <c>caps.haptics</c> reports, plus the master switch).</summary>
         internal static bool Ready
             => HapticsAccess.IsOpen
-            && App.Settings?.Current?.Haptics is { Enabled: true }
-            && App.Haptics is { IsConnected: true };
+            && CoreSettings.Service?.Current?.Haptics is { Enabled: true }
+            && CoreHaptics.Service is { IsConnected: true };
 
         public static VibrationMode ModeFor(JustDropBridge.HapticKind kind)
             => kind == JustDropBridge.HapticKind.Wave ? VibrationMode.Wave : VibrationMode.Constant;
@@ -40,8 +45,9 @@ namespace ConditioningControlPanel.Services.Haptics
 
         public static void OnHaptic(JustDropBridge.HapticRequest h)
         {
+            if (OnHapticOverrideForTests is { } hook) { hook(h); return; }
             if (h.Kind == JustDropBridge.HapticKind.Stop) { Stop(); return; }
-            var haptics = App.Haptics;
+            var haptics = CoreHaptics.Service;
             if (haptics == null || !Ready || h.Intensity <= 0) return;
 
             CancellationTokenSource cts;
@@ -52,7 +58,7 @@ namespace ConditioningControlPanel.Services.Haptics
                 cts = _playing = new CancellationTokenSource();
             }
             var ms = DurationFor(h.DurationMs, haptics.IsButtplugProvider);
-            App.Logger?.Debug("JustDropHaptics: {Item} {Kind} {Pct}% {Ms}ms", h.Item, h.Kind, (int)(h.Intensity * 100), ms);
+            Log.Debug("JustDropHaptics: {Item} {Kind} {Pct}% {Ms}ms", h.Item, h.Kind, (int)(h.Intensity * 100), ms);
             _ = PlayAsync(haptics, h.Intensity, ms, ModeFor(h.Kind), cts);
         }
 
@@ -71,6 +77,7 @@ namespace ConditioningControlPanel.Services.Haptics
         /// <summary>Stop OUR pulse only. Whatever else drives the toy keeps going.</summary>
         public static void Stop()
         {
+            Interlocked.Increment(ref _stopCount);
             CancellationTokenSource? cts;
             lock (Gate) { cts = _playing; _playing = null; }
             try { cts?.Cancel(); } catch { }
