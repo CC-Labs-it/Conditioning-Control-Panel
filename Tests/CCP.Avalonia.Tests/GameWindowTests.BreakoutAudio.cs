@@ -28,6 +28,7 @@ public sealed partial class GameWindowTests
         settings.BreakoutMusicVolume = 56;
         settings.BackRoomMusicVolume = 7;
         settings.BackRoomTunnel = false;
+        settings.BackRoomMelt = false;
         var window = GameWindow.Launch(id)!;
         var frames = new List<JObject>();
         window.Posted += json => frames.Add(JObject.Parse(json));
@@ -50,11 +51,18 @@ public sealed partial class GameWindowTests
         window.HandleMessage("{\"type\":\"room-option\",\"key\":\"musicVolume\",\"value\":1.5}");
         window.HandleMessage("{\"type\":\"room-option\",\"key\":\"tunnel\",\"value\":true}");
         Assert.Equal(23, settings.BreakoutMusicVolume);
-        Assert.False(settings.BackRoomTunnel);
+        // WPF BackRoomHostService.cs:74-87,440-445: the page's other room options and niches are written too.
+        Assert.True(settings.BackRoomTunnel);
+        settings.BackRoomMediaSubs = new() { "keep" };
+        window.HandleMessage("{\"type\":\"room-option\",\"key\":\"mediaSubAdd\",\"value\":\"hypno\"}");
+        Assert.Equal(new[] { "keep", "hypno" }, settings.BackRoomMediaSubs);
+        Assert.Equal(7, settings.BackRoomMusicVolume);
         // WPF BackRoomBridge.cs:175-181,240-243: options after exit begins are dropped.
         window.HandleMessage("{\"type\":\"exit\"}");
         window.HandleMessage("{\"type\":\"room-option\",\"key\":\"musicVolume\",\"value\":99}");
+        window.HandleMessage("{\"type\":\"room-option\",\"key\":\"melt\",\"value\":true}");
         Assert.Equal(23, settings.BreakoutMusicVolume);
+        Assert.False(settings.BackRoomMelt);
         window.Close();
     });
 
