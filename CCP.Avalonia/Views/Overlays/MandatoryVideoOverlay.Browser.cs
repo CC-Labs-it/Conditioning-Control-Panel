@@ -195,10 +195,15 @@ internal sealed partial class MandatoryVideoOverlay
             WindowStartupLocation = WindowStartupLocation.Manual, Content = x.Buttons.Row,
         };
         if (x.PanicTunnel != null) host.AddHandler(InputElement.KeyDownEvent, x.PanicTunnel, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        // A click on Mute or Close activates this window: Esc and the other video keys still reach the clip.
+        // Forward video keys if this window receives them.
         if (x.OnKey != null) host.KeyDown += (_, e) => x.OnKey(e);
-        host.Opened += (_, _) => host.Position = new PixelPoint(
-            x.Window.Position.X + (int)((x.Window.Bounds.Width - host.Bounds.Width) * x.Window.RenderScaling), x.Window.Position.Y);
+        host.Opened += (_, _) =>
+        {
+            DenyVideoMouseActivate(host);
+            MakeVideoNonActivating(host, true);
+            host.Position = new PixelPoint(
+                x.Window.Position.X + (int)((x.Window.Bounds.Width - host.Bounds.Width) * x.Window.RenderScaling), x.Window.Position.Y);
+        };
         _controlHosts.Add(host);
         host.Show();
     }

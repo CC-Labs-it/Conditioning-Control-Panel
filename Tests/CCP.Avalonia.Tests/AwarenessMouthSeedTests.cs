@@ -23,6 +23,33 @@ namespace CCP.Avalonia.Tests;
 public sealed class AwarenessMouthSeedTests
 {
     [Fact]
+    public void SeedReadsTheLiveForegroundAndStopClearsIt()
+    {
+        var seams = (AvatarAwarenessSpeaker.ForegroundTitle, AvatarAwarenessSpeaker.RaiseBark,
+            AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy, AvatarAwarenessSpeaker.LineSpoken,
+            AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider, BrainAwarenessLineSource.AiProvider,
+            WindowAwarenessService.V2OwnsReactionsProvider);
+        try
+        {
+            BarkHead.SeedAwarenessMouth(new BarkEngine(() => BarkRuleSet.Empty));
+            Assert.NotNull(AvatarAwarenessSpeaker.ForegroundTitle);
+            var expected = OperatingSystem.IsWindows()
+                ? Win32Windows.ReadAwarenessForeground().Title : X11ActiveWindow.ReadForeground().Title;
+            Assert.Equal(expected, AvatarAwarenessSpeaker.ForegroundTitle!());
+            BarkHead.Stop();
+            Assert.Null(AvatarAwarenessSpeaker.ForegroundTitle);
+        }
+        finally
+        {
+            BarkHead.Stop();
+            (AvatarAwarenessSpeaker.ForegroundTitle, AvatarAwarenessSpeaker.RaiseBark,
+                AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy, AvatarAwarenessSpeaker.LineSpoken,
+                AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider, BrainAwarenessLineSource.AiProvider,
+                WindowAwarenessService.V2OwnsReactionsProvider) = seams;
+        }
+    }
+
+    [Fact]
     public Task SeededMouthSpeaksThroughTheTubeAndTheBarkEngine() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
@@ -33,7 +60,7 @@ public sealed class AwarenessMouthSeedTests
         CoreSettings.ServiceProvider = () => service;
         var s = service.Current;
         var seams = (AvatarAwarenessSpeaker.RaiseBark, AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy,
-            AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider,
+            AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, AvatarAwarenessSpeaker.ForegroundTitle, BrainAwarenessLineSource.BrainProvider,
             BrainAwarenessLineSource.AiProvider, WindowAwarenessService.V2OwnsReactionsProvider);
         var (oldEntitlement, oldTube, oldEcho) = (AwarenessObserver.EntitlementProvider, BarkHead.TubeProvider, BarkHead.EchoTarget);
         var (wasRunning, oldArbiter) = (AvApp.WindowAwareness.IsRunning, AwarenessV2Routing.Arbiter);
@@ -82,7 +109,7 @@ public sealed class AwarenessMouthSeedTests
             tube.Close();
             CoreSettings.ServiceProvider = oldSettings;
             (AvatarAwarenessSpeaker.RaiseBark, AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy,
-                AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider,
+                AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, AvatarAwarenessSpeaker.ForegroundTitle, BrainAwarenessLineSource.BrainProvider,
                 BrainAwarenessLineSource.AiProvider, WindowAwarenessService.V2OwnsReactionsProvider) = seams;
             (AwarenessObserver.EntitlementProvider, BarkHead.TubeProvider, BarkHead.EchoTarget) = (oldEntitlement, oldTube, oldEcho);
             AwarenessV2Routing.Attach(oldArbiter);
