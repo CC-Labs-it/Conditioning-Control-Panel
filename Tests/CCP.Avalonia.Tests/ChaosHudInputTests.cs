@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
@@ -79,6 +81,23 @@ public sealed class ChaosHudInputTests
         target.RaiseEvent(args);
         return args.Handled;
     }
+
+    [Fact]
+    public Task PocketTileIgnoresChordedNonLeftPresses() => ChaosLoadoutSidebarTests.InPreview((_, hud, id) =>
+    {
+        hud.UpdateLayout();
+        var tile = hud.GetVisualDescendants().OfType<Grid>().First(g =>
+            g.DataContext is ChaosSidebarBoon && Equals(g.Tag, id) && g.Width == 57);
+
+        Assert.False(ChordedNonLeftPress(hud, tile,
+            RawInputModifiers.LeftMouseButton | RawInputModifiers.RightMouseButton,
+            PointerUpdateKind.RightButtonPressed));
+        Assert.True(ChaosMeta.IsBoonActive(id));
+        Assert.False(ChordedNonLeftPress(hud, tile,
+            RawInputModifiers.LeftMouseButton | RawInputModifiers.MiddleMouseButton,
+            PointerUpdateKind.MiddleButtonPressed));
+        Assert.True(ChaosMeta.IsBoonActive(id));
+    });
 
     [Fact]
     public Task StripExpandsOnlyOnLeftMouseButtonAndLeavesEventUnhandled() => AvaloniaTestDispatcher.RunAsync(() =>
