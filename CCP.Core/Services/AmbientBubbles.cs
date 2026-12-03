@@ -119,6 +119,19 @@ namespace ConditioningControlPanel.Services
         private double _darterTelegraphMs, _darterLifeMs, _darterPhase, _darterPunch;
         private int _darterBounces;
         private bool _darterEscaping;
+        /// <summary>WPF BubbleService.cs:2780, 3896-3899: a spanked or GG-sweeper rabbit mows plain bubbles on contact.</summary>
+        public bool IsSpanked;
+        public double SpankGrowth = 1.0;
+        public bool IsRabbitSweeper => Spec is { IsDarter: true } && (IsSpanked || Spec.IsSweeper);
+        /// <summary>WPF BubbleService.cs:3356-3366: a spanked rabbit's pop swath, its (grown) body box in DIPs.</summary>
+        public (double X, double Y, double Size) SpankReachBounds
+        {
+            get
+            {
+                double grow = Size * (Math.Max(1.0, SpankGrowth) - 1.0);
+                return (X - grow / 2, Y - grow / 2, Size + grow);
+            }
+        }
 
         public enum Result { Alive, Missed, Done, Detonated, Defused, Shattered, TeaseDenied, TreatExpired }
 
@@ -311,6 +324,7 @@ namespace ConditioningControlPanel.Services
                 if (magnitude < 0.001) { b._vx = 1; b._vy = 0; magnitude = 1; }
                 b._vx = b._vx / magnitude * spec.DarterSpeed;
                 b._vy = b._vy / magnitude * spec.DarterSpeed;
+                if (spec.IsSweeper) b.IsSpanked = true;   // WPF BubbleService.cs:3896-3899
             }
             if (spec.IsTease)
             {
