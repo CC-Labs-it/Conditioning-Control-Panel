@@ -240,11 +240,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>--render-all's sample: the Breakout demo's frame with no page loaded.</summary>
         internal GameWindow() : this(Games[BreakoutDemoId]) { }
 
+        // WPF ChaosWebViewHost.cs:1503-1509, ChaosTunnelService.cs:221-229: keep the swapchain composited by DWM
+        // (anti-MPO) and stop Chromium's occlusion tracker throttling a page native windows stack over.
+        internal const string ChromiumCompositionArguments =
+            "--disable-direct-composition-video-overlays --disable-features=CalculateNativeWinOcclusion";
+
         internal static void ConfigureHostedPageMotion(WebViewEnvironmentRequestedEventArgs args)
         {
+            args.EnableDevTools = false;   // WPF ChaosWebViewHost.cs:1527, every engine
             if (args is not global::Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs windows) return;
             var level = CoreSettings.Current.MotionLevel;
-            windows.AdditionalBrowserArguments = HostedPageMotion.Merge(windows.AdditionalBrowserArguments, level);
+            windows.AdditionalBrowserArguments = HostedPageMotion.Merge(ChromiumCompositionArguments + " " + windows.AdditionalBrowserArguments, level);
             // WebView2 refuses a user-data folder reopened with other arguments (Platform/WebViewProfile), so
             // the motion switch never rides the shared profile; one folder per switch (WPF ChaosWebViewHost.cs:1475-1484).
             if (windows.UserDataFolder == WebViewProfile.Folder)

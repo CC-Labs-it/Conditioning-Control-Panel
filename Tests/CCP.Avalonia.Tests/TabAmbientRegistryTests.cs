@@ -146,6 +146,70 @@ public sealed class TabAmbientRegistryTests
         return Task.CompletedTask;
     });
 
+    // WPF registers settings (DashboardFx.cs:142,145), enhancements (EnhancementsFx.cs:98) and
+    // availablesubjects (SubjectsFx.cs:71); SwitchTabFx (AmbientFx.cs:38) parks every other key.
+    [Fact]
+    public Task DashboardSkillTreeAndRosterCanvasesRegisterAndParkByTab() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var settings = CoreSettings.Current;
+        var old = (settings.MotionLevel, settings.PerformanceMode);
+        MainShellWindow? shell = null;
+        try
+        {
+            (settings.MotionLevel, settings.PerformanceMode) = (MotionLevel.Full, false);
+            shell = new MainShellWindow { Width = 1400, Height = 900 };
+            shell.Show(); shell.Activate(); Settle();
+            var registry = (Dictionary<string, List<AmbientFxCanvas>>)typeof(MainShellWindow)
+                .GetField("_tabFxCanvases", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(shell)!;
+            var paused = typeof(AmbientFxCanvas).GetField("_paused", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var home = shell.Named<SettingsTabView>("SettingsTab")!;
+            var dash = new[] { home.FindControl<AmbientFxCanvas>("MosaicFx")!, home.FindControl<AmbientFxCanvas>("FavoritesDrawerFx")! };
+            Assert.Equal(dash, registry["settings"]);
+
+            shell.ShowTab("enhancements"); Settle();
+            var tree = shell.Named<EnhancementsTabView>("EnhancementsTab")!.FindControl<AmbientFxCanvas>("SkillTreeFx")!;
+            Assert.Same(tree, Assert.Single(registry["enhancements"]));
+            Assert.Equal(AmbientFxLayers.DustField, tree.Layers);
+            Assert.True(tree.IsTicking);
+            Assert.All(dash, c => Assert.True((bool)paused.GetValue(c)!));
+
+            shell.ShowTab("availablesubjects"); Settle();
+            var roster = shell.Named<AvailableSubjectsTabView>("AvailableSubjectsTab")!.FindControl<AmbientFxCanvas>("SubjectsAmbientFx")!;
+            Assert.Same(roster, Assert.Single(registry["availablesubjects"]));
+            Assert.False((bool)paused.GetValue(roster)!);
+            Assert.True((bool)paused.GetValue(tree)!);
+            Assert.False(tree.IsTicking);
+
+            // WPF registers the Account & Plans copy under "appsettings" (Exclusives.cs:349); here it
+            // parks by visibility and the lit pill (ExclusivesTabView.PlansActive) instead.
+            shell.ShowTab("appsettings"); Settle();
+            var page = shell.Named<AppSettingsTabView>("AppSettingsTab")!;
+            page.FocusSection("account"); Settle();
+            var plans = page.FindControl<global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AccountSettingsSection>("SectionAccount")!
+                .FindControl<ExclusivesTabView>("PlansView")!.FindControl<AmbientFxCanvas>("ExclusivesAmbientFx")!;
+            Assert.True(plans.IsTicking);
+            Assert.False(registry.ContainsKey("appsettings"));
+
+            shell.ShowTab("settings"); Settle();
+            Assert.False(plans.IsTicking);
+            Assert.All(dash, c => Assert.False((bool)paused.GetValue(c)!));
+            Assert.True((bool)paused.GetValue(roster)!);
+            shell.ShowTab("enhancements"); Settle();
+            Assert.Single(registry["enhancements"]); // composed once, never re-registered
+            Assert.True(tree.IsTicking);
+        }
+        finally
+        {
+            shell?.Close(); Settle();
+            (settings.MotionLevel, settings.PerformanceMode) = old;
+        }
+        return Task.CompletedTask;
+    });
+
     private static void Settle()
     {
         Dispatcher.UIThread.RunJobs();
