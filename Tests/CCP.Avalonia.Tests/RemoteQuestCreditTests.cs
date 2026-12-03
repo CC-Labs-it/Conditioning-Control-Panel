@@ -67,4 +67,32 @@ public sealed class RemoteQuestCreditTests
         }
         finally { AvApp.Quests = previous; quests.Dispose(); Directory.Delete(dir, true); }
     });
+
+    [Fact]
+    public void IssuedCommandsCreditOnlyForeignTargets()
+    {
+        var previous = AvApp.Quests;
+        var dir = Directory.CreateTempSubdirectory("ccp-remote-issued-").FullName;
+        using var quests = new QuestService(null, dir);
+        using var relay = new RemoteRelay(() => "token", () => "subject", "test", (_, _) => null, _ => { }) { AutoPoll = false };
+        try
+        {
+            AvApp.Quests = null;
+            AvApp.WireRemoteQuestProgress(relay);
+            AvApp.Quests = quests;
+            quests.Progress.DailyQuests = new List<ActiveQuest> { new("take_the_reins_d") };
+            var events = new List<(string, string)>();
+            relay.CommandIssued += (_, e) => events.Add((e.TargetUnifiedId, e.Action));
+            relay.ReportCommandIssued(null, "flash");
+            relay.ReportCommandIssued("  ", "flash");
+            relay.ReportCommandIssued(" SUBJECT ", "flash");
+            Assert.Empty(events);
+            Assert.Equal(0, quests.Progress.DailyQuests[0].CurrentProgress);
+            relay.ReportCommandIssued(" other ", null);
+            relay.ReportCommandIssued("other", "flash");
+            Assert.Equal(new[] { ("other", ""), ("other", "flash") }, events);
+            Assert.Equal(2, quests.Progress.DailyQuests[0].CurrentProgress);
+        }
+        finally { AvApp.Quests = previous; quests.Dispose(); Directory.Delete(dir, true); }
+    }
 }
