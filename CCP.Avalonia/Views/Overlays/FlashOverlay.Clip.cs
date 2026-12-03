@@ -70,7 +70,7 @@ internal static partial class FlashOverlay
             if (FlashClipUpgrade.ShouldTryStart(true, true, showing, state.Player != null,
                     state.Attempted, state.Refused, FlashClipPlayer.CanStartFlash))
             {
-                state.Player = FlashClipPlayer.TryStart(state.Path, state.Width, state.Speed, state.Window.SetPicture, () => state.Window.SetPicture(state.Poster), out var atCap);
+                state.Player = FlashClipPlayer.TryStart(state.Path, state.Width, state.Speed, state.Window.SetPicture, () => state.Window.SetPicture(state.Poster), out var atCap, flash: true);
                 (state.Attempted, state.Refused) = FlashClipUpgrade.AfterTry(state.Player != null, atCap);
             }
         }
