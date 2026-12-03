@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Headless;
 using ConditioningControlPanel.Avalonia.Platform;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -401,6 +402,59 @@ public sealed class ChaosFlashOverlayTests
                 ChaosFlashOverlay.CloseActive();
                 ChaosFlashOverlay.SkipPlatformChecksForTests = false;
                 ChaosFlashOverlay.Schedule = schedule;
+                CorePaths.EffectiveAssetsProvider = oldAssets;
+                ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = oldQuery;
+                Directory.Delete(dir, true);
+            }
+        });
+    }
+
+    // WPF EffectPayloadFiring.cs:58-59: a popped braindrain bubble (Chaos, or the dashboard glitch trigger)
+    // opens the wash through the shared payload host; panic takes it down.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.3)]
+    public async Task BraindrainPayloadOpensTheWashAndPanicClosesIt(double? opacity)
+    {
+        var gif = WriteGif(out var dir);
+        Directory.CreateDirectory(Path.Combine(dir, "images"));
+        File.Move(gif, Path.Combine(dir, "images", "tiny.gif"));
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            Setup();
+            var oldAssets = CorePaths.EffectiveAssetsProvider;
+            var oldQuery = ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride;
+            var schedule = ChaosFlashOverlay.Schedule;
+            var dual = CoreSettings.Current.DualMonitorEnabled;
+            var lifetimeField = typeof(Application).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Single(f => typeof(IApplicationLifetime).IsAssignableFrom(f.FieldType));
+            var oldLifetime = Application.Current!.ApplicationLifetime;
+            var main = new Window();
+            try
+            {
+                CorePaths.EffectiveAssetsProvider = () => dir;
+                ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ =>
+                    TwoScreens.Select((b, i) => MultiMonitorResultTests.MakeScreen(1, b, b, i == 0)).ToArray();
+                ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+                ChaosFlashOverlay.Schedule = (_, _) => { };
+                CoreSettings.Current.DualMonitorEnabled = false;
+                lifetimeField.SetValue(Application.Current, new ClassicDesktopStyleApplicationLifetime { MainWindow = main });
+                var before = ChaosFlashOverlay.LastShow;
+                BubblePayloadHost.Fire(new ConditioningControlPanel.Services.Chaos.OverlayPayload("braindrain", opacity));
+                Assert.NotSame(before, ChaosFlashOverlay.LastShow);
+                await ChaosFlashOverlay.LastShow!;
+                Assert.NotNull(Assert.Single(ChaosFlashOverlay.Shown).Spiral.Source);
+                PanicSurfaces.StopAll("braindrain payload test");
+                Assert.Empty(ChaosFlashOverlay.Shown);
+            }
+            finally
+            {
+                lifetimeField.SetValue(Application.Current, oldLifetime);
+                main.Close();
+                ChaosFlashOverlay.CloseActive();
+                ChaosFlashOverlay.SkipPlatformChecksForTests = false;
+                ChaosFlashOverlay.Schedule = schedule;
+                CoreSettings.Current.DualMonitorEnabled = dual;
                 CorePaths.EffectiveAssetsProvider = oldAssets;
                 ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = oldQuery;
                 Directory.Delete(dir, true);
