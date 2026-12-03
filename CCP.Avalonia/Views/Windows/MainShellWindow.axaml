@@ -305,6 +305,9 @@
                      directory-listing status + camera-active indicator. -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <!-- CC Labs Radio (WPF MainWindow.xaml:228-233): pill + WinterTopBarSlot for the gift lane. -->
+                    <cmp:RadioPill x:Name="RadioPill"/>
+                    <StackPanel x:Name="WinterTopBarSlot" Orientation="Horizontal" VerticalAlignment="Center"/>
                     <!-- Online media today (WPF MainWindow.xaml:227-240): "Online 42%", visible while online media is in
                          the source, consented and switched on. Painted in MainShellWindow.OnlineMeter.cs. -->
                     <Border x:Name="OnlineMeterPill" IsVisible="False" CornerRadius="12" Padding="6,3,10,3"

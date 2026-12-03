@@ -312,7 +312,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal void CheckSession()
         {
             bool running = _isSessionRunning();
-            if (running && IsPlaying) { PauseCore(); _pausedForSession = true; }
+            if (running && IsPlaying) { _pausedForSession = true; PauseCore(); }
             else if (!running && _pausedForSession)
             {
                 _pausedForSession = false;
