@@ -8,6 +8,7 @@ using Serilog;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Fyp;
 using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.Video.Browser;
 
 namespace ConditioningControlPanel.Services
 {
@@ -117,12 +118,16 @@ namespace ConditioningControlPanel.Services
         /// <summary>A playing clip has closed, including attention retries and forced cleanup.
         /// WPF VideoService.Cleanup:7950; fires once after the host closes and IsPlaying clears.</summary>
         public event Action? VideoEnded;
+        // WPF Cleanup's VideoEnded (natural end, Esc, mercy), when a reaction title path is available.
+        public event Action<string>? VideoFinished;
+        public event Action? VideoCancelled;
 
         /// <summary>A force stop, including an idle stop after a natural end.</summary>
         public event Action? VideoForceStopped;
 
         /// <summary>The clip <see cref="VideoStarted"/> announced (WPF VideoService.LastVideoPath).</summary>
         public string? LastVideoPath { get; private set; }
+        private string? _completionTitlePath;
 
         /// <summary>Replays forced this run (WPF _penalties); reset by <see cref="End"/>.</summary>
         public int Penalties { get; private set; }
@@ -578,10 +583,11 @@ namespace ConditioningControlPanel.Services
                 return false;
             }
             // WPF PlayVideo :3044: try one fresh pick before ending a refused run.
-            if (PlaybackPath(path) == null)
+            var playablePath = PlaybackPath(path);
+            if (playablePath == null)
             {
                 path = PickNext();
-                if (path == null || PlaybackPath(path) == null) return false;
+                if (path == null || (playablePath = PlaybackPath(path)) == null) return false;
             }
             // WPF TriggerVideo :2479-2485 and PlaySpecificVideo :2587: every clip gets the Freeze, not only the
             // startup one, unless attention checks (or, for a picked clip, the bubble-count game) need alert
@@ -590,6 +596,9 @@ namespace ConditioningControlPanel.Services
                 (specific || !(CoreEngine.BubbleCount?.IsBusy ?? false));
             IsStrict = strictOverride ?? CoreSettings.Current.StrictLockEnabled;
             _playing = true;
+            // WPF VideoService.cs:3061,3090: browser-eligible floating runs leave the previous title alone.
+            if (!_host.IsFloating(IsStrict) || !BrowserVideoGate.ShouldUseBrowser(playablePath))
+                _completionTitlePath = path;
             _playingChaosToken = chaosToken; _retryChaosToken = 0;
             _retryGeneration++;   // WPF PlayVideo CancelPendingRetry: a new clip retires any pending verdict replay
             // Begin head preparation as soon as a clip is accepted, before the pre-roll.
@@ -699,8 +708,18 @@ namespace ConditioningControlPanel.Services
         /// engine runs, the next video is scheduled.</summary>
         public void End()
         {
+            var path = _completionTitlePath;
             if (!Finish()) return;
+            RaiseFinished(path);
             AfterEnd();
+        }
+
+        // WPF raises VideoEnded from Cleanup only (VideoService.cs:7954): not on a verdict retry, and after the mercy message.
+        private void RaiseFinished(string? path)
+        {
+            if (path == null) return;
+            try { VideoFinished?.Invoke(path); }
+            catch (Exception ex) { Log.Debug("VideoFinished handler failed: {Error}", ex.Message); }
         }
 
         private void AfterEnd()
@@ -772,11 +791,12 @@ namespace ConditioningControlPanel.Services
             var strict = IsStrict; var retryToken = _playingChaosToken;
             var gen = ++_retryGeneration;
             if (!mercy && retryToken != 0) { _retryChaosToken = retryToken; _playingChaosToken = 0; } // The verdict close is not the end of this run.
+            var path = _completionTitlePath;
             Finish();
             _host.ShowMessage(mercy ? AttentionVerdict.Mercy : verdict, mercy ? 2500 : 2000, () =>
             {
                 if (gen != _retryGeneration || (retryToken != 0 && retryToken != _chaosToken)) return;   // stopped or replaced while the message was up
-                if (mercy) { AfterEnd(); return; }
+                if (mercy) { RaiseFinished(path); AfterEnd(); return; }
                 // WPF VideoService.cs:5964-5965: retry directly, retaining strictness and the prior clip fallback.
                 // An attention retry is part of the current run, so it must not enter the feed hold.
                 var retryPath = PickNext() ?? LastVideoPath;
@@ -831,6 +851,8 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF ForceCleanup: close without scheduling a replacement.</summary>
         public void ForceCleanup()
         {
+            try { VideoCancelled?.Invoke(); }
+            catch (Exception ex) { Log.Debug("VideoCancelled handler failed: {Error}", ex.Message); }
             _chaosToken = 0; _retryChaosToken = 0;
             if (_playing && _floatingRun) Dispose(ref _scheduler);
             _feedDefer.Reset(); // A panic cannot leave a held trigger behind.
