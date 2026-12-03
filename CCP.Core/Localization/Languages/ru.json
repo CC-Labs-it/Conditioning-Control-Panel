@@ -1,4 +1,7 @@
 {
+  "chaos_gg_rabbits": "кролики GG размножаются",
+  "chaos_label_flung": "ОТБРОШЕН",
+  "chaos_label_spanked": "ОТШЛЁПАН",
   "chaos_last_breath_announce": "последнее дыхание x{0:0}",
   "chaos_no_focus_announce": "НЕДОСТАТОЧНО КОНЦЕНТРАЦИИ ДЛЯ ОБЕЗВРЕЖИВАНИЯ",
   "chaos_unleashed_announce": "НА СВОБОДЕ",
