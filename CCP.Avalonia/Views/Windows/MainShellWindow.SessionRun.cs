@@ -49,20 +49,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var startText = LocalizationManager.Instance.GetEnglish("btn_start_session");
             var yes = dialog.FindControl<Button>("BtnOk")!;
             yes.Content = new IconLabel { Text = startText ?? "Start Session", Kind = startText == null ? IconKind.Play : null };
-            yes.IsDefault = false;
+            dialog.UseStyledYesNoOrder();
             if (await dialog.ShowDialogSafe<bool?>(this) == true) StartSession(selected);
         }
 
         /// <summary>WPF StartSession: the engine start (through the portal wrapper, so the panic key is
         /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.</summary>
-        internal void StartSession(Session session)
+        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null)
         {
             var gen = ++_engineGen;
             _pendingUserEngineGen = gen;
             StartEffect(() =>
             {
                 if (_pendingUserEngineGen == gen) _pendingUserEngineGen = null;
-                if (gen != _engineGen || App.Sessions is not { IsRunning: false } runner) return;
+                if (gen != _engineGen || (remote && (stillCurrent?.Invoke() == false || LocalPanicHoldsSession))
+                    || App.Sessions is not { } runner) return;
+                if (runner.IsRunning)
+                {
+                    if (!remote) return;
+                    runner.Stop(completed: false);
+                }
+                ClearRemoteStartedSession();
                 try
                 {
                     Named<Tabs.PresetsTabView>("PresetsTab")?.ApplyCornerGifOption(session);   // WPF StartSession :1588
@@ -73,7 +80,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     StartEngineRamp(); // WPF Presets.cs:1618: capture user values before session overrides.
                     _suppressSessionSummaryUntil = DateTime.MinValue;
                     bool engineWasRunning = CoreEngine.IsRunning;
+                    if (remote && !engineWasRunning)
+                    {
+                        CoreEngine.Start();
+                        PinkFilterOverlay.Stop();
+                        SpiralOverlay.Stop();
+                    }
                     runner.Start(session);
+                    if (remote)
+                    {
+                        _remoteStartedSession = session;
+                        _remoteStartedRunner = runner;
+                        _remoteStartedRun = runner.RunNumber;
+                        runner.Stopped += OnRemoteStartedSessionStopped;
+                    }
                     Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF ApplySessionSettings -> LoadSettings
                     if (!engineWasRunning && CoreEngine.IsRunning)
                     {
@@ -124,14 +144,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     $"{(int)remaining.TotalMinutes:D2}:{remaining.Seconds:D2}",
                     potentialXP, penaltyText),
                 showCancel: true, okText: Loc.Get(yesKey), cancelText: Loc.Get(noKey));
-            var yes = dialog.FindControl<Button>("BtnOk")!;
-            yes.IsDefault = false;
-            // WPF ShowStyledDialog (MainWindow.Presets.cs:772-806) puts Yes before No.
-            var no = dialog.FindControl<Button>("BtnCancel")!;
-            Grid.SetColumn(yes, 1);
-            Grid.SetColumn(no, 3);
-            yes.Margin = new global::Avalonia.Thickness(0, 0, 10, 0);
-            no.Margin = default;
+            dialog.UseStyledYesNoOrder();
             var confirmed = await dialog.ShowDialogSafe<bool?>(this) == true;
             if (!confirmed || !ReferenceEquals(runner.CurrentSession, session)) return;
             Log.Information("Session stop confirmed by the user");
@@ -178,7 +191,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var checkbox = dialog.FindControl<CheckBox>("DontAskAgain")!;
                 checkbox.Content = new TextBlock { Text = Loc.Get("chk_dont_ask_again") };
                 checkbox.IsVisible = true;
-                dialog.FindControl<Button>("BtnOk")!.IsDefault = false;
+                dialog.UseStyledYesNoOrder();
                 var confirmed = await dialog.ShowDialogSafe<bool?>(this) == true;
                 if (!confirmed || !runner.IsRunning) return;
                 if (checkbox.IsChecked == true)
