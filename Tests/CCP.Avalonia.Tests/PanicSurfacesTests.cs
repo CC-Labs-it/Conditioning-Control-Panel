@@ -233,6 +233,7 @@ public sealed class PanicSurfacesTests
     private static readonly string[] SafetyCritical =
     {
         "lights-down",
+        "winter",
         "emergency-exit",
         "companion-audio",
         "audio-playlist",
