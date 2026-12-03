@@ -59,7 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Action? _refreshFloating;
         internal Action<Window> ApplyFloatingPassive { get; set; } = X11Overlay.SetPassive;
         internal Action<Window> DenyVideoMouseActivate { get; set; } = w => Win32Window.DenyMouseActivate(w);
-        internal Action<Window> MakeVideoNonActivating { get; set; } = Win32Window.MakeNonActivating;
+        internal Action<Window, bool> MakeVideoNonActivating { get; set; } = (w, tool) => Win32Window.MakeNonActivating(w, tool);
         /// <summary>One screen's window: blurred fill + scrim, the clip, and the attention plane.</summary>
         internal sealed record Surface(Window Window, Image Fill, Border Scrim, Image Video, Canvas Layer, Border Grace, TextBlock Countdown, VideoButtons Buttons, Panel Picture, FloatingVideoReveal? Reveal = null)
         {
@@ -638,7 +638,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.Opened += (_, _) =>
                 {
                     DenyVideoMouseActivate(w);
-                    if (Chaos.ChaosRunHost.IsActive) MakeVideoNonActivating(w);
+                    if (Chaos.ChaosRunHost.IsActive) MakeVideoNonActivating(w, false);
                 };
             }
             void OnKey(KeyEventArgs e)
