@@ -8566,6 +8566,7 @@
   "chaos_camgirl_tip": "propina +{0} de oro",
   "native_repair_title": "Conditioning Control Panel - error de inicio",
   "native_repair_message": "Conditioning Control Panel no puede cargar sus bibliotecas gráficas y no puede iniciarse.\n\nCierra la aplicación, elimina esta carpeta temporal y vuelve a abrirla:\n\n{0}\n\nLa carpeta se crea de nuevo automáticamente. Si no funciona, comprueba si el antivirus puso archivos en cuarentena.\n\nDetalles: {1}",
+  "bubble_avatar_pop_fallback": "Ooh, déjame reventar esta por ti~",
   "title_please_wait": "Espera",
   "msg_another_interaction_in_progress_0": "Hay otra interacción en curso ({0}).\n\nSi parece bloqueada, haz clic en Sí para restablecer e intentarlo de nuevo."
 }
