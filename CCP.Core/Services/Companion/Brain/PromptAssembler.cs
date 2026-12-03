@@ -172,6 +172,25 @@ namespace ConditioningControlPanel.Services.Companion.Brain
         /// </summary>
         public const int ContextFitTokenBudget = 3400;
 
+        /// <summary>The same fit for Ollama and bring-your-own endpoints (owner 2026-11-22, ccp-bugs #1717):
+        /// a long personal prompt there pushed out nearly all chat history under the cloud's 4k budget.
+        /// Ollama is asked for a window that fits it (<c>LocalAiService.ComputeNumCtx</c>, at least 8k); a
+        /// bring-your-own server must offer about 8k of context or it trims the prompt itself.</summary>
+        public const int LocalContextFitTokenBudget = 7000;
+
+        /// <summary>The fit budget for a provider: the cloud keeps its 4k model's budget, and so does a
+        /// bring-your-own endpoint that refused a request for context size this session
+        /// (<see cref="ConditioningControlPanel.Services.AIService.OwnEndpointContextFit"/>).</summary>
+        internal static int ContextFitTokenBudgetFor(ConditioningControlPanel.Models.AiProviderType provider)
+            => provider switch
+            {
+                ConditioningControlPanel.Models.AiProviderType.Cloud => ContextFitTokenBudget,
+                ConditioningControlPanel.Models.AiProviderType.OpenAiCompatible =>
+                    ConditioningControlPanel.Services.AIService.OwnEndpointContextFit.BudgetFor(
+                        ConditioningControlPanel.Services.AIService.OpenAiCompatibleService.CurrentEndpointKey()),
+                _ => LocalContextFitTokenBudget,
+            };
+
         /// <summary>
         /// Deliberately pessimistic real-token estimate (chars/3). The brain's budgeting estimator
         /// (<see cref="ChatSession.ApproxTokens"/>, chars/4) tracks provider billing, but Llama-2
@@ -214,8 +233,10 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             Func<DateTime?>? personaFence = null,
             Func<string?>? lockdownContext = null,
             Func<DateTime?>? identityFence = null, Func<bool>? preview = null,
-            Func<bool>? chatMemoryEnabled = null, Func<string?>? rollingContext = null)
+            Func<bool>? chatMemoryEnabled = null, Func<string?>? rollingContext = null,
+            Func<IReadOnlyList<string>>? poolTitles = null)
         {
+            _poolTitles = poolTitles ?? DefaultPoolTitles;
             // Deliberately NOT `?? new MemoryStore()`. The production MemoryStore constructor is not
             // inert — it loads memory.json, starts a MemorySignalWriter and registers a shutdown
             // save — so a silent fallback here would give the process a SECOND store racing the
@@ -244,6 +265,29 @@ namespace ConditioningControlPanel.Services.Companion.Brain
         {
             try { return CoreSettings.Current.PersonaIdentityFenceUtc; }
             catch { return null; }
+        }
+
+        /// <summary>The user's video pool titles (what the prompt lists), for the anti-repeat line:
+        /// when all of them are banned, it lets the oldest pick repeat instead of leaving the model
+        /// nothing in-pool to name (ccp-bugs #1757). Injectable for tests.</summary>
+        private readonly Func<IReadOnlyList<string>> _poolTitles;
+
+        private static IReadOnlyList<string> DefaultPoolTitles()
+        {
+            try { return BambiSprite.StableMediaTitles(); }
+            catch (Exception ex)
+            {
+                Log.Debug("PromptAssembler: pool titles unavailable: {Error}", ex.Message);
+                return Array.Empty<string>();
+            }
+        }
+
+        private string? ExclusionLine()
+        {
+            IReadOnlyList<string>? listed;
+            try { listed = _poolTitles(); }
+            catch { listed = null; }
+            return _recommendations.BuildExclusionLine(listed);
         }
 
         private static IReadOnlyList<(string Title, string Url)> DefaultLinkPool()
@@ -289,7 +333,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             // Pin BOTH anti-fixation lines through the hard-cap floor branch: with a fat preset
             // the prefix alone busts the soft cap on every call, and losing vary+exclusion is
             // how one invented title became the whole evening's suggestion (0807).
-            var pinnedLines = _recommendations.BuildExclusionLine();
+            var pinnedLines = ExclusionLine();
             if (!_preview() && (purpose == AiPurpose.Chat || purpose == AiPurpose.Reaction))
                 pinnedLines = pinnedLines == null ? VaryPicksRule : pinnedLines + "\n" + VaryPicksRule;
             var repeat = purpose == AiPurpose.Chat ? RepeatHint(window) : null;
@@ -366,7 +410,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
                     continue;
                 }
                 if (fence != null
-                    && turn.Kind is (TurnKind.AssistantChat or TurnKind.AmbientReply)
+                    && turn.Kind is (TurnKind.AssistantChat or TurnKind.AmbientReply or TurnKind.TubeLine)
                     && turn.Utc < fence.Value)
                 {
                     dropped++;
@@ -401,22 +445,23 @@ namespace ConditioningControlPanel.Services.Companion.Brain
         internal static void ShedHistoryToContextFit(List<ChatMessage> messages)
         {
             if (messages == null || messages.Count == 0) return;
+            var budget = ContextFitTokenBudgetFor(CurrentProvider());
 
             int Estimate() => messages.Sum(m => ConservativeRealTokens(m.Content));
 
             int before = messages.Count;
             // Index 1 is the oldest history message; keep at least the system message + newest.
-            while (messages.Count > 2 && Estimate() > ContextFitTokenBudget)
+            while (messages.Count > 2 && Estimate() > budget)
                 messages.RemoveAt(1);
 
             if (messages.Count != before)
             {
                 Log.Information(
                     "[AI-PROMPT] context-fit shed {Shed} oldest history message(s) ({Before}→{After}) to stay under ~{Budget} real tokens",
-                    before - messages.Count, before, messages.Count, ContextFitTokenBudget);
+                    before - messages.Count, before, messages.Count, budget);
             }
 
-            if (Estimate() > ContextFitTokenBudget)
+            if (Estimate() > budget)
             {
                 // Nothing left to shed: the system prompt alone brushes the model's window. The
                 // provider-side compressor may fire and gut it from the middle — this line is the
@@ -424,7 +469,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
                 Log.Warning(
                     "[AI-PROMPT] request still ~{Tokens} est. real tokens after shedding all history " +
                     "(budget {Budget}) — the system prompt alone risks provider-side middle-out truncation",
-                    Estimate(), ContextFitTokenBudget);
+                    Estimate(), budget);
             }
         }
 
@@ -462,14 +507,14 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             for (int i = 0; i < window.Count; i++)
             {
                 var turn = window[i];
-                if (turn.Kind is not (TurnKind.AssistantChat or TurnKind.AmbientReply)) continue;
+                if (turn.Kind is not (TurnKind.AssistantChat or TurnKind.AmbientReply or TurnKind.TubeLine)) continue;
                 var text = Services.AiTextHygiene.StripInstructionLeak(turn.Text);
                 if (string.Equals(text, turn.Text, StringComparison.Ordinal)) continue;
                 cleaned ??= new List<CompanionTurn>(window);
                 cleaned[i] = turn with { Text = text };
             }
             if (cleaned == null) return window;
-            cleaned.RemoveAll(t => t.Kind is (TurnKind.AssistantChat or TurnKind.AmbientReply) && string.IsNullOrWhiteSpace(t.Text));
+            cleaned.RemoveAll(t => t.Kind is (TurnKind.AssistantChat or TurnKind.AmbientReply or TurnKind.TubeLine) && string.IsNullOrWhiteSpace(t.Text));
             return cleaned;
         }
 
@@ -511,7 +556,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             for (int i = window.Count - 1; i >= 0 && seen < 2; i--)
             {
                 var turn = window[i];
-                if (turn.Kind is not (TurnKind.AssistantChat or TurnKind.AmbientReply)) continue;
+                if (turn.Kind is not (TurnKind.AssistantChat or TurnKind.AmbientReply or TurnKind.TubeLine)) continue;
                 seen++;
                 foreach (var title in recent)
                 {
@@ -540,7 +585,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
                 for (int i = 0; i < window.Count; i++)
                 {
                     var turn = window[i];
-                    if (turn.Kind is not (TurnKind.AssistantChat or TurnKind.AmbientReply)) continue;
+                    if (turn.Kind is not (TurnKind.AssistantChat or TurnKind.AmbientReply or TurnKind.TubeLine)) continue;
 
                     pool ??= _linkPool() ?? Array.Empty<(string, string)>();
                     if (pool.Count == 0) return window;
@@ -652,6 +697,23 @@ namespace ConditioningControlPanel.Services.Companion.Brain
         /// </summary>
         public static volatile Func<Action<string>?>? NoticeSurface;
 
+        /// <summary>Test seam for the chosen AI provider. Null in production, where it is read from
+        /// the companion settings (cloud when nothing is saved, as <c>AiServiceStrategy</c> does).</summary>
+        internal static Func<ConditioningControlPanel.Models.AiProviderType>? ProviderForTests;
+
+        private static bool CloudIsTheTransport() => CurrentProvider() == ConditioningControlPanel.Models.AiProviderType.Cloud;
+
+        private static ConditioningControlPanel.Models.AiProviderType CurrentProvider()
+        {
+            try
+            {
+                return ProviderForTests != null
+                    ? ProviderForTests()
+                    : CoreSettings.Service?.Current?.CompanionPrompt?.AiProvider ?? ConditioningControlPanel.Models.AiProviderType.Cloud;
+            }
+            catch { return ConditioningControlPanel.Models.AiProviderType.Cloud; }
+        }
+
         private static string WarnIfOversize(string systemPrompt)
         {
             if (systemPrompt.Length > SystemMessageCharCeiling)
@@ -667,7 +729,10 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             // canned phrases. That is a visible change in her behaviour with no visible cause, so it
             // gets a visible reason: once per session, on the surface the app already uses for
             // this kind of thing, never a dialog and never per call.
-            if (systemPrompt.Length > ProxyHardRejectCap) RaiseOversizeNoticeOnce();
+            // Only the cloud proxy has that cap (ccp-bugs #1726): Ollama and a bring-your-own
+            // endpoint take the prompt whole, so the notice would name a limit they never hit. The
+            // latch stays unspent there, so a later switch to cloud still gets its one notice.
+            if (systemPrompt.Length > ProxyHardRejectCap && CloudIsTheTransport()) RaiseOversizeNoticeOnce();
 
             return systemPrompt;
         }
@@ -762,7 +827,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             // they were the first casualties of a fat prompt, which is exactly when the model
             // needs them most (observed 2026-08-07: four chat calls ran with no exclusion set
             // and no vary rule, and the same invented titles came back all day).
-            var exclusion = _recommendations.BuildExclusionLine();
+            var exclusion = ExclusionLine();
             if (exclusion != null) lines.Add(exclusion);
             if (purpose == AiPurpose.Chat)
             {
