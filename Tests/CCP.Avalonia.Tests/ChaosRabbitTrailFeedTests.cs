@@ -86,9 +86,12 @@ public class ChaosRabbitTrailFeedTests
     public void Spawned_darter_moves_and_feeds_the_recorder() => AvaloniaTestDispatcher.Run(() =>
     {
         var cues = new List<string>(); int burstAtCatch = -1;
+        var audio = ConditioningControlPanel.CoreAudio.PlayOneShotProvider;
         var (cue, popText, cursor) = (ChaosRunHost.RippleCue, ChaosRunHost.PopText, BubbleOverlay.ReadCursorPx); var settings = ConditioningControlPanel.CoreSettings.Current; var (fxEnabled, fxComposited, fxSkip) = (settings.ChaosSkiaFxEnabled, ChaosSkiaFxOverlay.Composited, ChaosSkiaFxOverlay.SkipPlatformChecksForTests);
         try
         {
+            ConditioningControlPanel.CoreAudio.PlayOneShotProvider = (path, _, _, _, _) =>
+                cues.Add(System.IO.Path.GetFileNameWithoutExtension(path));
             ChaosRunHost.RippleCue = (key, _) => cues.Add(key); ChaosRunHost.PopText = (_, _, word, _) => { cues.Add(word); if (word == ConditioningControlPanel.Localization.Loc.Get("chaos_slowmo_banner").ToUpperInvariant()) burstAtCatch = ChaosSkiaFxOverlay.Active?.Fx.ParticleCount ?? 0; };
             var cfg = new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false, DartersEnabled = false };
             ChaosRunHost.StartRun(cfg); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
@@ -156,7 +159,7 @@ public class ChaosRabbitTrailFeedTests
             state.CursorPullStrength = 1; BubbleOverlay.StepChaosField(); // WPF :3877-3893: The Pull turns it toward the cursor
             Assert.True(Math.IEEERemainder(Math.Atan2(homer.Y - y0, homer.X - x0) - h, 2 * Math.PI) > 0.01);
         }
-        finally { ChaosRunHost.ForceShutdown(); (ChaosRunHost.RippleCue, ChaosRunHost.PopText, BubbleOverlay.ReadCursorPx) = (cue, popText, cursor); (settings.ChaosSkiaFxEnabled, ChaosSkiaFxOverlay.Composited, ChaosSkiaFxOverlay.SkipPlatformChecksForTests) = (fxEnabled, fxComposited, fxSkip); }
+        finally { ChaosRunHost.ForceShutdown(); ConditioningControlPanel.CoreAudio.PlayOneShotProvider = audio; (ChaosRunHost.RippleCue, ChaosRunHost.PopText, BubbleOverlay.ReadCursorPx) = (cue, popText, cursor); (settings.ChaosSkiaFxEnabled, ChaosSkiaFxOverlay.Composited, ChaosSkiaFxOverlay.SkipPlatformChecksForTests) = (fxEnabled, fxComposited, fxSkip); }
     });
 
     [Fact]

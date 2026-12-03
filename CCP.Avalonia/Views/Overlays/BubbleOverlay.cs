@@ -920,8 +920,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 b.Spec.IsLive ? Color.FromRgb(0x7A, 0xE0, 0xFF) : Color.FromUInt32(b.Spec.Tint),
                 b.Spec.IsLive ? 1.3 : 1.0);
             // WPF BubbleService.cs:1614-1616: the darter and freeze pickups have their own catch cue.
-            if (b.Spec.IsDarter) ChaosRunHost.RippleCue("rabbit_catch", 0.6f);
-            else if (b.Spec.IsFreeze) PlayChaosCue("freeze_catch", 0.6f);
+            PlayChaosCue(b.Spec.IsFreeze ? "freeze_catch" : b.Spec.IsDarter ? "rabbit_catch" : null, b.Spec.IsFreeze || b.Spec.IsDarter ? 0.6f : 1f);
             _chaosPopped?.Invoke(b);
             RequestFrame();
         }
