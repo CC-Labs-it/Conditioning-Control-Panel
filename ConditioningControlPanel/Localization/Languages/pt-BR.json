@@ -6807,6 +6807,7 @@
   "tooltip_video_loop_short": "Um clipe mais curto que o mínimo se repete até atingir o tempo mínimo e depois termina uma única vez. Desligado: clipes mais curtos são pulados.",
   "setting_video_fill_short": "Completar o mínimo com outros vídeos",
   "tooltip_video_fill_short": "Depois de um clipe mais curto que o mínimo, outros vídeos aleatórios tocam até atingir o tempo mínimo e então termina uma única vez. Com um só vídeo, ele se repete.",
+  "video_minfill_floating_note": "Só em tela cheia: vídeos flutuantes tocam uma vez.",
   "setting_stare_to_click": "Olhar para clicar",
   "tooltip_stare_to_click": "Olhe para um alvo por cerca de um segundo em vez de clicar. Mesmo acerto, mesma recompensa.",
   "tooltip_update_to_version_install": "A versão {0} saiu. Clique para instalar.",

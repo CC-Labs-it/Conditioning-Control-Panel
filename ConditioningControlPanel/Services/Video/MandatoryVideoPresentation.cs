@@ -112,6 +112,15 @@ namespace ConditioningControlPanel.Services.Video
         public static bool MiniGameEditable(bool floatingSetting) => !floatingSetting;
 
         /// <summary>
+        /// "Loop short videos" and "Fill the minimum with other videos" (ccp-bugs #1813): both work on
+        /// a full-screen video only (<see cref="VideoMinLoop.Applies"/>), so while "Floating" is the
+        /// pick the options page greys the two rows beside their "full screen only" note. Gated at
+        /// read time only: the saved settings are never written, and a video that still takes the
+        /// screen (strict, Lockdown, a Chaos run) keeps them.
+        /// </summary>
+        public static bool MinFillEditable(bool floatingSetting) => !floatingSetting;
+
+        /// <summary>
         /// A floating window on a <paramref name="areaW"/> x <paramref name="areaH"/> work area, in
         /// that area's DIPs: 16:9, <paramref name="sizePercent"/> of the width (never larger than
         /// the area), at a random spot inside the flash images' edge padding and always wholly on
