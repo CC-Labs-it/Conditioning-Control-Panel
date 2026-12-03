@@ -8,8 +8,8 @@
 // Slice B: the manifest's online half (Core DtrhRemoteMedia: online media copied to this machine, re-posted as
 // copies land, loops lane, loops-dry back-off) and root-relative asset urls the page's WebGL layer may draw.
 // Slice C: heartbeat recovery (one relaunch per app session).
-// Remaining game-dtrh host work includes the ccp.art / ccp.spirals / ccp.content / ccp.mod origins, bark routing, sfx,
-// fire-payload, mute (native video), payload-state, vn-speaking, session stats,
+// ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the ccp.art / ccp.spirals / ccp.content / ccp.mod origins,
+// fire-payload, mute (native video), payload-state, session stats,
 // achievements bubble credit, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
 // Slice D: favorites + asset-stats (engagement history, #3727), the saved Loom spirals (loom-list and loom-*, #3949).
 using System;
