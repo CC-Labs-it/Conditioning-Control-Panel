@@ -59,7 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Action? _refreshFloating;
         internal Action<Window> ApplyFloatingPassive { get; set; } = X11Overlay.SetPassive;
         internal Action<Window> DenyVideoMouseActivate { get; set; } = w => Win32Window.DenyMouseActivate(w);
-        internal Action<Window> MakeVideoNonActivating { get; set; } = Win32Window.MakeNonActivating;
+        internal Action<Window, bool> MakeVideoNonActivating { get; set; } = (w, tool) => Win32Window.MakeNonActivating(w, tool);
         /// <summary>One screen's window: blurred fill + scrim, the clip, and the attention plane.</summary>
         internal sealed record Surface(Window Window, Image Fill, Border Scrim, Image Video, Canvas Layer, Border Grace, TextBlock Countdown, VideoButtons Buttons, Panel Picture, FloatingVideoReveal? Reveal = null)
         {
@@ -82,7 +82,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Media? _media;
         private VlcFrameSink? _sink;
         private WriteableBitmap? _fill;
-        private bool _closing, _didDuck, _attention, _gracePaused, _graceConsumed, _safetyLengthArmed;
+        private bool _closing, _attention, _gracePaused, _graceConsumed, _safetyLengthArmed;
+        private volatile bool _didDuck;
+        internal bool HoldsAudioDuck => _didDuck && Scheduler.IsPlaying;
         /// <summary>WPF _safetyTimer / _fallbackSafetyTimer: wall clock, length + 5 s (else the fallback).
         /// Only a grace pause suspends it; a voice pause (PausePrimary) does not.</summary>
         internal readonly ConditioningControlPanel.Services.Video.VideoSafetyDeadline SafetyDeadline = new();
@@ -638,7 +640,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.Opened += (_, _) =>
                 {
                     DenyVideoMouseActivate(w);
-                    if (Chaos.ChaosRunHost.IsActive) MakeVideoNonActivating(w);
+                    if (Chaos.ChaosRunHost.IsActive) MakeVideoNonActivating(w, false);
                 };
             }
             void OnKey(KeyEventArgs e)
