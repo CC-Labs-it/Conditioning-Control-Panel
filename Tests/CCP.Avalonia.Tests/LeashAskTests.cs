@@ -306,7 +306,7 @@ public sealed class LeashAskTests
         });
 
     [Fact]
-    public void ManualLookBeforeServiceRebindDoesNotQueueTheSameOfferAgain() =>
+    public void ManualLookBeforeServiceRebindDoesNotQueueTheSameOfferAfterDismissal() =>
         Run((shell, page, _, _) =>
         {
             var service = LeashHead.Service;
@@ -315,6 +315,25 @@ public sealed class LeashAskTests
             LeashHead.Service = service;
             LeashGateCardTests.Click(Tagged<Button>(page, "leash-offer-look"));
             var ask = LeashAskWindow.Current!;
+            shell.RebindLeashAsks();
+            ask.Card.Dismiss();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(LeashAskWindow.Current);
+        });
+
+    [Fact]
+    public void ManualLookBeforeServiceRebindDoesNotQueueTheSameOfferAgain() =>
+        Run((shell, page, _, _) =>
+        {
+            var service = LeashHead.Service;
+            LeashHead.Service = null;
+            shell.RebindLeashAsks();
+            LeashAskWindow.CloseCurrent();
+            Dispatcher.UIThread.RunJobs();
+            LeashHead.Service = service;
+
+            LeashGateCardTests.Click(Tagged<Button>(page, "leash-offer-look"));
+            var ask = Assert.IsType<LeashAskWindow>(LeashAskWindow.Current);
             shell.RebindLeashAsks();
             ask.Card.Dismiss();
             Dispatcher.UIThread.RunJobs();
@@ -423,6 +442,21 @@ public sealed class LeashAskTests
             Assert.Null(LeashAskWindow.Current);
             Assert.DoesNotContain(wire.Calls, c => c.Op == "answer");
             Tagged<Border>(page, "leash-offer-row:u_juno");
+        });
+
+    [Fact]
+    public void ManualLookBeforeServiceRebindThenDeclineDoesNotQueueTheSameOffer() =>
+        Run((shell, page, wire, _) =>
+        {
+            wire.Reply = new JObject { ["ok"] = true, ["status"] = "declined" };
+            var service = LeashHead.Service;
+            LeashHead.Service = null;
+            shell.RebindLeashAsks();
+            LeashHead.Service = service;
+            LeashGateCardTests.Click(Tagged<Button>(page, "leash-offer-look"));
+            shell.RebindLeashAsks();
+            LeashGateCardTests.Click(Tagged<Button>(LeashAskWindow.Current!.Card, "leash-ask-no"));
+            Assert.Null(LeashAskWindow.Current);
         });
 
     [Fact]

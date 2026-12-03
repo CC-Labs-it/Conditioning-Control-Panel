@@ -1,4 +1,5 @@
 {
+  "chaos_last_breath_announce": "dernier souffle x{0:0}",
   "chaos_no_focus_announce": "PAS ASSEZ DE FOCUS POUR DÉSAMORCER",
   "chaos_unleashed_announce": "DÉCHAÎNÉE",
   "mod_art_frame_surface_railChip": "Vignette latérale", "mod_art_frame_surface_railCard": "Lanceur latéral", "mod_art_frame_surface_playCard": "En-tête de carte", "mod_art_frame_surface_playCardTall": "En-tête de carte (haut)", "mod_art_frame_surface_loomStrip": "Bande Loom", "mod_art_frame_surface_playHero": "Bannière principale de jeu", "mod_art_frame_surface_pageHeader": "En-tête de page", "mod_art_frame_surface_intakeStrip": "Bande d’admission",
@@ -64,6 +65,8 @@
   "deeper_open_editor_failed_title": "Impossible d’ouvrir l’éditeur",
   "deeper_open_editor_failed_fmt": "Impossible d’ouvrir l’éditeur Deeper :\n\n{0}: {1}",
   "webcam_unnamed_device": "(appareil sans nom)",
+  "page_origin_moved": "Une autre application occupe l’adresse locale enregistrée de CCP, CCP en utilise donc une nouvelle. La progression enregistrée dans les pages de jeu peut repartir de zéro.",
+  "page_origin_unsaved": "CCP n’a pas pu enregistrer son adresse locale, la progression enregistrée dans les pages de jeu ne sera donc pas conservée au prochain démarrage.",
   "rt_engine_intro": "Racing Thoughts a besoin de son moteur de course. 124 Mo une fois.",
   "rt_engine_download": "Télécharger",
   "rt_engine_cancel": "Annuler",
@@ -6490,6 +6493,7 @@
   "emi_desk_hotkey_err_hook": "Cette touche est déjà la touche {0} ({1}). Prends-en une autre, ou réassigne celle-là d'abord.",
   "emi_desk_hotkey_err_quickrecal": "Ctrl+Alt+G ouvre déjà la Recalibration rapide. Choisis une autre combinaison.",
   "emi_desk_hotkey_err_taken": "Windows refuse de nous donner {0}. Une autre app la retient. Choisis une autre combinaison.",
+  "emi_desk_hotkey_err_portal": "Impossible d’enregistrer {0}. Vérifie les raccourcis du bureau.",
   "emi_desk_mute_prompt_title": "EMI est sortie",
   "emi_desk_mute_prompt_body": "Couper l'avatar pendant ce temps ? Deux voix à la fois, ça devient bruyant. Les annonces panique passent toujours.",
   "emi_desk_mute_prompt_mute": "Couper le son",
@@ -8561,5 +8565,7 @@
   "remote_browser_screen_busy": "{0} est à l’écran",
   "chaos_camgirl_tip": "pourboire +{0} or",
   "native_repair_title": "Conditioning Control Panel - échec du démarrage",
-  "native_repair_message": "Conditioning Control Panel ne peut pas charger ses bibliothèques graphiques et ne peut pas démarrer.\n\nFermez l'application, supprimez ce dossier temporaire, puis relancez-la :\n\n{0}\n\nIl sera recréé automatiquement. Si le problème persiste, vérifiez si votre antivirus a mis des fichiers en quarantaine.\n\nDétails : {1}"
+  "native_repair_message": "Conditioning Control Panel ne peut pas charger ses bibliothèques graphiques et ne peut pas démarrer.\n\nFermez l'application, supprimez ce dossier temporaire, puis relancez-la :\n\n{0}\n\nIl sera recréé automatiquement. Si le problème persiste, vérifiez si votre antivirus a mis des fichiers en quarantaine.\n\nDétails : {1}",
+  "title_please_wait": "Veuillez patienter",
+  "msg_another_interaction_in_progress_0": "Une autre interaction est en cours ({0}).\n\nSi cela semble bloqué, clique sur Oui pour réinitialiser et réessayer."
 }

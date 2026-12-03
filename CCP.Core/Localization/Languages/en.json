@@ -1,4 +1,5 @@
 {
+  "chaos_last_breath_announce": "last breath x{0:0}",
   "chaos_no_focus_announce": "NO FOCUS TO DEFUSE",
   "chaos_unleashed_announce": "UNLEASHED",
   "mod_art_frame_surface_railChip": "Rail chip", "mod_art_frame_surface_railCard": "Rail launcher", "mod_art_frame_surface_playCard": "Play card header", "mod_art_frame_surface_playCardTall": "Play card header (tall)", "mod_art_frame_surface_loomStrip": "Loom strip", "mod_art_frame_surface_playHero": "Play hero banner", "mod_art_frame_surface_pageHeader": "Page header", "mod_art_frame_surface_intakeStrip": "Intake strip",
@@ -61,6 +62,8 @@
   "deeper_open_editor_failed_title": "Open Editor failed",
   "deeper_open_editor_failed_fmt": "Couldn't open Deeper Editor:\n\n{0}: {1}",
   "webcam_unnamed_device": "(unnamed device)",
+  "page_origin_moved": "Another app took CCP's saved local address, so CCP moved to a new one. Progress saved inside game pages may start fresh.",
+  "page_origin_unsaved": "CCP could not save its local address, so progress saved inside game pages will not carry over to the next start.",
   "rt_engine_intro": "Racing Thoughts needs its race engine. 124 MB, once.",
   "rt_engine_download": "Download",
   "rt_engine_cancel": "Cancel",
@@ -7067,6 +7070,7 @@
   "emi_desk_hotkey_err_hook": "That key is already the {0} key ({1}). Pick another one, or rebind that first.",
   "emi_desk_hotkey_err_quickrecal": "Ctrl+Alt+G already opens Quick Recal. Pick another combination.",
   "emi_desk_hotkey_err_taken": "Windows would not give us {0}. Another app is holding it. Pick another combination.",
+  "emi_desk_hotkey_err_portal": "Could not register {0}. Check your desktop shortcut settings.",
   "emi_desk_mute_prompt_title": "EMI is out",
   "emi_desk_mute_prompt_body": "Mute the avatar while she is? Two voices at once gets noisy. Panic lines always come through.",
   "emi_desk_mute_prompt_mute": "Mute",
@@ -9302,5 +9306,7 @@
   "remote_browser_screen_busy": "{0} is on screen",
   "chaos_camgirl_tip": "tipped +{0} gold",
   "native_repair_title": "Conditioning Control Panel - startup failed",
-  "native_repair_message": "Conditioning Control Panel could not load its graphics libraries, so it can't start.\n\nClose the app, delete this temporary folder, then launch again:\n\n{0}\n\nIt is rebuilt automatically. If that does not help, check whether antivirus quarantined the app's files.\n\nDetails: {1}"
+  "native_repair_message": "Conditioning Control Panel could not load its graphics libraries, so it can't start.\n\nClose the app, delete this temporary folder, then launch again:\n\n{0}\n\nIt is rebuilt automatically. If that does not help, check whether antivirus quarantined the app's files.\n\nDetails: {1}",
+  "title_please_wait": "Please Wait",
+  "msg_another_interaction_in_progress_0": "Another interaction is in progress ({0}).\n\nIf this seems stuck, click Yes to force reset and try again."
 }
