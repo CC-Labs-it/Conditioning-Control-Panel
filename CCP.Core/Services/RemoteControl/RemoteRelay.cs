@@ -22,6 +22,15 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public sealed class RemoteRelay : IDisposable
     {
+        public sealed class IssuedCommandEventArgs : EventArgs
+        {
+            public string TargetUnifiedId { get; }
+            public string Action { get; }
+
+            public IssuedCommandEventArgs(string targetUnifiedId, string action) =>
+                (TargetUnifiedId, Action) = (targetUnifiedId, action);
+        }
+
         private const string RealBaseUrl = "https://codebambi-proxy.vercel.app";
         public const double PollIntervalSeconds = 5.0;          // WPF :53, under the 40/min poll cap
         public const double MaxBackoffSeconds = 60.0;           // WPF :400
@@ -95,6 +104,17 @@ namespace ConditioningControlPanel.Services
         public event EventHandler? ControllerConnectedChanged, ControllerIdleChanged, SessionEnded;
         /// <summary>Raised for every command that ran (WPF CommandReceived); refused ones are not.</summary>
         public event EventHandler<string>? CommandReceived;
+        public event EventHandler<IssuedCommandEventArgs>? CommandIssued;
+
+        public void ReportCommandIssued(string? targetUnifiedId, string? action)
+        {
+            if (string.IsNullOrWhiteSpace(targetUnifiedId)) return;
+            var self = _unifiedId();
+            if (!string.IsNullOrWhiteSpace(self) &&
+                string.Equals(targetUnifiedId.Trim(), self.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+            try { CommandIssued?.Invoke(this, new IssuedCommandEventArgs(targetUnifiedId.Trim(), action ?? "")); }
+            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] CommandIssued subscriber threw"); }
+        }
 
         /// <param name="execute">Runs one command on the UI thread; returns a refusal reason or null.</param>
         /// <param name="stopEffects">WPF StopAllRemoteEffects(force) / StopRemoteTriggeredEffects.</param>
