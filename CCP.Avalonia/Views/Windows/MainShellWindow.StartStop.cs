@@ -165,10 +165,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.
         /// A running session is paused first, not ended (panic, tray Stop): WPF MainWindow.xaml.cs:1726.</summary>
-        internal static void StopEngine()
+        internal static void StopEngine(bool onlyIfRunning = false)
         {
             _engineGen++;
             _pendingUserEngineGen = null;
+            if (onlyIfRunning && !CoreEngine.IsRunning) return;
             App.Sessions?.Pause();
             CoreEngine.Stop();
         }
