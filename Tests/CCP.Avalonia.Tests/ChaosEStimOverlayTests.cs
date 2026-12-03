@@ -185,6 +185,51 @@ public sealed class ChaosEStimOverlayTests
         }
     });
 
+    // WPF ChaosModeService.cs:745-761: over a playing video the game layer raise lifts a live bolt;
+    // the chrome-only raise (no video) leaves it alone.
+    [Fact]
+    public void Video_game_layer_raise_lifts_a_live_bolt() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var (canShow, raise) = (ChaosEStimOverlay.CanShow, ChaosEStimOverlay.RaiseWindow);
+        var (chrome, overlay, bubbles) = (ChaosRunHost.RaiseChromeWindow, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseBubbles);
+        var spawning = typeof(ChaosRunHost).GetField("_spawning", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var wasSpawning = (bool)spawning.GetValue(null)!;
+        var settings = new SettingsService();
+        settings.Current.ChaosPinOnTop = true;
+        CoreSettings.ServiceProvider = () => settings;
+        var raised = new System.Collections.Generic.List<global::Avalonia.Controls.Window>();
+        ChaosEStimOverlay.SkipPlatformChecksForTests = true;
+        ChaosEStimOverlay.CanShow = () => true;
+        ChaosEStimOverlay.RaiseWindow = raised.Add;
+        ChaosRunHost.RaiseChromeWindow = ChaosRunHost.RaiseOverlayWindow = _ => { };
+        ChaosRunHost.RaiseBubbles = () => { };
+        try
+        {
+            ChaosEStimOverlay.Strike(new[] { (new PixelPoint(0, 0), new PixelPoint(100, 100)) });
+            var bolt = ChaosEStimOverlay.Active!;
+            spawning.SetValue(null, true);
+            raised.Clear();
+            ChaosRunHost.KeepChromeTopmost();
+            Assert.Empty(raised);
+            ChaosRunHost.RaiseGameLayerAboveVideo();
+            Assert.Same(bolt, Assert.Single(raised));
+        }
+        finally
+        {
+            spawning.SetValue(null, wasSpawning);
+            ChaosEStimOverlay.CloseActive();
+            (ChaosEStimOverlay.CanShow, ChaosEStimOverlay.RaiseWindow) = (canShow, raise);
+            (ChaosRunHost.RaiseChromeWindow, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseBubbles) = (chrome, overlay, bubbles);
+            ChaosEStimOverlay.SkipPlatformChecksForTests = false;
+            CoreSettings.ServiceProvider = oldProvider;
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
