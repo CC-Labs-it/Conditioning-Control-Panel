@@ -225,6 +225,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _pbpCounterHooked = false;
             if (!_pbpOpen || _closing) return;
             PostPbpWardrobe();
+            PbpStockPending = PullPbpStock();
             if (PbpLookRules.CounterHandsFocusBack(reason)) { Activate(); Web.FocusPage(); }
         }
 
@@ -282,6 +283,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             PostPbpWardrobe();
             PbpEquipPending = PullPbpEquip();
             RefreshPbpOwnership();
+            PbpStockPending = PullPbpStock();
         }
 
         /// <summary>WPF SafeWhisperClips: own brain drain first, then the mod's permitted fallback.</summary>
