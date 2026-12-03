@@ -32,12 +32,18 @@ public sealed class LobbyReuseTests
         {
             LocalizationManager.Instance.SetLanguage("en");
             var gates = LobbyGates.From(true, false, false);
-            // A poll that never answers: the test alone decides what is painted.
-            var page = new AvailableSubjectsTabView { ReadGates = () => gates, CreateLobby = () => new LobbyPoll(new SilentTimer(),
-                () => false, Array.Empty<Friend>, null!, null!, null!) };
-            var row = new LobbyRow { Key = "one", HostName = "One", Game = LobbyGame.Chess };
-            var snapshot = new LobbySnapshot(new[] { row, row with { Key = "two", HostName = "Two" } },
-                Array.Empty<LobbyRow>(), Array.Empty<LobbyRow>(), true);
+            // Keep the poll and the initial paint in agreement, as they are in the shared-poll path.
+            using var poll = new LobbyPoll(new SilentTimer(), () => true, Array.Empty<Friend>,
+                () => System.Threading.Tasks.Task.FromResult(new PbpLobbyReply(new[]
+                {
+                    new PbpOpenSeat("one", "One", 300000, 0, 0), new PbpOpenSeat("two", "Two", 300000, 0, 0)
+                }, Array.Empty<PbpPlayingGame>(), true)),
+                () => System.Threading.Tasks.Task.FromResult(ConditioningControlPanel.Services.GoonGame.OpenTablesReply.Empty),
+                () => System.Threading.Tasks.Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+            poll.RefreshAsync().GetAwaiter().GetResult();
+            var page = new AvailableSubjectsTabView { ReadGates = () => gates, CreateLobby = () => poll };
+            var snapshot = poll.Snapshot;
+            var row = snapshot.Open[0];
             page.PaintSnapshot(snapshot, gates);
             window = new Window { Width = 1200, Height = 800, Content = page };
             window.Show();
@@ -67,7 +73,7 @@ public sealed class LobbyReuseTests
             Assert.Same(containers[0], lists[0].ContainerFromIndex(0));
             Assert.Same(containers[1], lists[0].ContainerFromIndex(1));
 
-            page.PaintSnapshot(snapshot with { Open = new[] { row, row with { Key = "two", HostName = "Updated" } } }, gates);
+            page.PaintSnapshot(snapshot with { Open = new[] { row, snapshot.Open[1] with { HostName = "Updated" } } }, gates);
             window.UpdateLayout();
             Assert.Equal(1, changes);
             Assert.Same(sources[0], lists[0].ItemsSource);
@@ -93,6 +99,6 @@ public sealed class LobbyReuseTests
         public event EventHandler? Tick { add { } remove { } }
         public void Start() { }
         public void Stop() { }
-        public void OnUiThread(Action action) { }
+        public void OnUiThread(Action action) => action();
     }
 }
