@@ -91,6 +91,27 @@ public sealed class LeashAskTests
         root.GetLogicalDescendants().OfType<T>().Single(c => c.Tag as string == tag);
 
     [Fact]
+    public void AskAndSnapUseChunkyGradientsAndMintCutRecap() =>
+        Run((shell, page, wire, seen) =>
+        {
+            var ask = new LeashAskCard();
+            var snap = new LeashSnapCard();
+            static void Gradient(IBrush? background, string top, string bottom)
+            {
+                var brush = Assert.IsType<LinearGradientBrush>(background);
+                Assert.Equal(Color.Parse(top), brush.GradientStops[0].Color);
+                Assert.Equal(Color.Parse(bottom), brush.GradientStops[1].Color);
+            }
+            Gradient(Tagged<Button>(ask, "leash-ask-no").Background, "#2E2046", "#261A3C");
+            Gradient(Tagged<Button>(ask, "leash-ask-yes").Background, "#FFE3A0", "#FFCF6B");
+            Gradient(Tagged<Button>(snap, "leash-snap-ok").Background, "#FF8CC6", "#FF5FB4");
+            var cut = Tagged<Border>(snap, "leash-snap-leashed");
+            Gradient(cut.Background, "#1F3A33", "#172A26");
+            Assert.Equal(Color.Parse("#285D4F"), Assert.IsType<SolidColorBrush>(cut.BorderBrush).Color);
+            Assert.Equal(new Thickness(1), cut.BorderThickness);
+        });
+
+    [Fact]
     public void OfferRowLookOpensTheAskWhichWaitsForTheReadClockThenPutsItOn() =>
         Run((shell, page, wire, seen) =>
         {
