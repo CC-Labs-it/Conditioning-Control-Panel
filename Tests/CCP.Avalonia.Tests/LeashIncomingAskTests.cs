@@ -288,7 +288,7 @@ public sealed class LeashIncomingAskTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ManualLookBeforeServiceRebindDoesNotReopenTheSameOffer(bool anotherWaiting) =>
+    public void EscapeAfterServiceRebindDoesNotReopenManuallyViewedOffer(bool anotherWaiting) =>
         LeashGateCardTests.Run(false, (shell, _, _) =>
         {
             var replacement = new LeashService(new LeashHeadTests.NoLeashWire(), () => "u_me");
