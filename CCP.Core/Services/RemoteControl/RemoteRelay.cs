@@ -47,7 +47,7 @@ namespace ConditioningControlPanel.Services
         private readonly string? _baseUrl;
         private readonly Func<string?> _token, _unifiedId;
         private readonly Func<string, JObject?, string?> _execute;
-        private readonly Action<bool, bool> _stopEffects;
+        private readonly Action<bool, bool, bool> _stopEffects;
         private CancellationTokenSource? _loop;
         private int _pollBusy, _consecutiveFailures;
         private DateTime? _idleSince;
@@ -75,6 +75,7 @@ namespace ConditioningControlPanel.Services
         public Func<SessionRunner?>? SessionRunnerProvider { get; set; }
         /// <summary>The head resumes a session and returns a refusal, if any.</summary>
         public Func<Func<bool>, string?>? ResumeSession { get; set; }
+        public Func<JObject?, Func<bool>, bool, string?>? StartSession { get; set; }
 
         public bool IsActive { get; private set; }
         /// <summary>WPF RemoteControlService.cs:377: session end starts Chaster RemoteGrace.</summary>
@@ -106,6 +107,12 @@ namespace ConditioningControlPanel.Services
         /// full teardown over a local run (RemoteEndRule.LeavesLocalRun).</param>
         public RemoteRelay(Func<string?> token, Func<string?> unifiedId, string appVersion,
             Func<string, JObject?, string?> execute, Action<bool, bool> stopEffects, HttpMessageHandler? handler = null)
+            : this(token, unifiedId, appVersion, execute, (force, leashCut, _) => stopEffects(force, leashCut), handler) { }
+
+        /// <param name="stopEffects">(force, leashCut, controllerLeft): a leave keeps a controller-started
+        /// session running (WPF StopRemoteTriggeredEffects, RemoteControlService.cs:1188-1192).</param>
+        public RemoteRelay(Func<string?> token, Func<string?> unifiedId, string appVersion,
+            Func<string, JObject?, string?> execute, Action<bool, bool, bool> stopEffects, HttpMessageHandler? handler = null)
         {
             (_token, _unifiedId, _execute, _stopEffects) = (token, unifiedId, execute, stopEffects);
             _baseUrl = handler != null ? RealBaseUrl : ResolveBaseUrl(
@@ -222,7 +229,7 @@ namespace ConditioningControlPanel.Services
             // session's snapshot and its recovery file go.
             void StopEffects()
             {
-                try { _stopEffects(false, leashCut); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+                try { _stopEffects(false, leashCut, false); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
                 if (!RemoteCommands.LeavesLocalRun(false, leashCut)) RemoteCommands.ResetAutonomy();   // WPF StopAllRemoteEffects: the session end and a leash cut reset autonomy, a leave does not
                 Remote.RemoteWearer.Drop();
                 RemoteCommands.ResetEasy();   // WPF ResetV2SessionState
@@ -364,7 +371,7 @@ namespace ConditioningControlPanel.Services
             RemoteCommands.RemoteHaptics.Stop();
             Remote.RemoteWearer.ReleaseSafetyState();
             if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
-                try { _stopEffects(false, false); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+                try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
         }
 
         private int _leaveGeneration;
@@ -374,8 +381,9 @@ namespace ConditioningControlPanel.Services
             (_lastStatus, _lastReason) = ("ok", null);
             _lastControllerCommand = Now();          // WPF NoteControllerActivity: every command, refused or not
             RemoteCommands.RemoteHaptics.NoteCommand();
+            var leashed = Leash.LeashGuard.Check();
             var reason = RemoteCommandGate.Screen(action, LockdownService.Current?.IsActive == true,
-                Leash.LeashGuard.Check(), LockdownService.Current?.ForcedStrictLock == true);
+                leashed, LockdownService.Current?.ForcedStrictLock == true);
             if (reason == null)
             {
                 Log.Information("[RemoteControl] Executing: {Action}", action);
@@ -383,9 +391,11 @@ namespace ConditioningControlPanel.Services
                 {
                     if (gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
                     if (gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
+                    bool StillCurrent() => gen.Leave == Volatile.Read(ref _leaveGeneration)
+                        && gen.Panic == RemoteCommands.PanicGeneration;
                     try { return action == "resume_session" && ResumeSession is { } resume
-                        ? resume(() => gen.Leave == Volatile.Read(ref _leaveGeneration)
-                            && gen.Panic == RemoteCommands.PanicGeneration) : _execute(action, parameters); }
+                        ? resume(StillCurrent) : action == "start_session" && StartSession is { } start
+                        ? start(parameters, StillCurrent, leashed) : _execute(action, parameters); }
                     catch (Exception ex) { Log.Error(ex, "[RemoteControl] Error executing command: {Action}", action); return "error"; }
                 }, TimeSpan.FromSeconds(10));
                 reason = done ? refused : "timed out";
@@ -395,6 +405,23 @@ namespace ConditioningControlPanel.Services
                 // WPF ReportCommandRefused: say so on the status push, never a silent "ok".
                 (_lastStatus, _lastReason) = ("fail", reason);
                 Log.Warning("[RemoteControl] {Action} not delivered: {Reason}", action, reason);
+                // WPF RemoteControlService.cs:1235-1244: send the refusal over the emote channel too.
+                // Do not start a notification for a command overtaken by a panic or controller leave.
+                if (gen.Leave == Volatile.Read(ref _leaveGeneration) && gen.Panic == RemoteCommands.PanicGeneration)
+                {
+                    var allowed = reason == "not while on a leash" || action == "play_hypnotube"
+                            && Helpers.HtUrlHelper.IsEligibleHtUrl(parameters?["url"]?.ToString())
+                        || action == "trigger_haptic" && reason == "no_device"
+                        || action is "start_session" or "resume_session" && reason == "panic"
+                        || action == "disable_strict_lock" && reason == "the Lockdown holds the strict lock"
+                        || action == "disable_panic";
+                    if (allowed)
+                    {
+                        var prefix = reason == "panic" || reason == "the Lockdown holds the strict lock"
+                            || action == "disable_panic" ? "Not allowed" : "Can't open that";
+                        _ = SendEmoteAsync($"{prefix}: {reason}", "🚫", "custom");
+                    }
+                }
                 return;
             }
             CommandReceived?.Invoke(this, action);
@@ -410,7 +437,7 @@ namespace ConditioningControlPanel.Services
             kind = (kind ?? "").Trim().ToLowerInvariant();
             if (!IsActive || kind is not ("more" or "easy" or "stop")) return false;
             Action? local = kind == "easy" ? RemoteCommands.ApplyEasy
-                : kind == "stop" ? () => { if (Safety.VoicePanicReach.PanicKeyRuns(LockdownService.Current?.IsActive == true, CoreSettings.Current.PanicKeyEnabled)) _stopEffects(true, false);
+                : kind == "stop" ? () => { if (Safety.VoicePanicReach.PanicKeyRuns(LockdownService.Current?.IsActive == true, CoreSettings.Current.PanicKeyEnabled)) _stopEffects(true, false, false);
                     else { RemoteCommands.StopHaptics(); var visuals = Remote.RemoteWearer.HandBackAllButStrict(); Remote.RemoteWearer.ReleaseSafetyState(); if (visuals > 0) try { RemoteCommands.RefreshOverlays?.Invoke(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] overlay restore failed"); } } }
                 : null;
             if (local != null)
@@ -596,6 +623,7 @@ namespace ConditioningControlPanel.Services
             if (LockCardScheduler.Instance.IsRunning) list.Add("lock_card");
             if (CoreMindWipe.IsRunning) list.Add("mind_wipe");
             if (CoreBouncingText.IsRunning) list.Add("bounce_text");   // WPF RemoteControlService.cs:928-929
+            if (RemoteCommands.Wallpaper?.IsActive == true) list.Add("wallpaper");
             return list;
         }
 
