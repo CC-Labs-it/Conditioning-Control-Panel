@@ -86,4 +86,30 @@ public static class PrizeCounterRules
         Models.MotionLevel.Reduced => "less",
         _ => gentle ? "less" : "full",
     };
+
+    public const string FamilyRain = "rain", FamilyDesk = "desk", FamilyChess = "chess", FamilyProfile = "profile", FamilyKart = "kart";
+
+    /// <summary>The family a counter row's Wear belongs to, by its id, or null (Back Room prizes and
+    /// anything unknown: nothing to wear, the page shows no Wear button for it).</summary>
+    public static string? WearFamily(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        bool P(string prefix) => id.StartsWith(prefix, StringComparison.Ordinal);
+        if (P("rain.")) return FamilyRain;
+        if (P("desk.hat.") || P("desk.toy.")) return FamilyDesk;
+        if (P("chess.set.") || P("chess.finish.") || P("chess.board.") || P("chess.companion.") || P("chess.banner.") || P("chess.insignia.") || P("prime.banner.")) return FamilyChess;
+        if (P("profile.frame.") || P("profile.avatar.") || P("prime.frame.")) return FamilyProfile;
+        if (P("kart.") || P("prime.paint.") || P("prime.trail.")) return FamilyKart;
+        return null;
+    }
+
+    /// <summary><c>init.wears</c>: the families this host can put on from the counter. A kart is worn
+    /// only in the garage, so only a counter opened from Glassroad lists it; with Rain V2 off, Rain is omitted.</summary>
+    public static string[] WearsFor(string? from, bool rainOn)
+    {
+        var all = from == "glassroad"
+            ? new[] { FamilyRain, FamilyDesk, FamilyChess, FamilyProfile, FamilyKart }
+            : new[] { FamilyRain, FamilyDesk, FamilyChess, FamilyProfile };
+        return rainOn ? all : all.Where(f => f != FamilyRain).ToArray();
+    }
 }
