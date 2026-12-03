@@ -1,5 +1,4 @@
 using System;
-using System.Windows;
 using Newtonsoft.Json.Linq;
 
 namespace ConditioningControlPanel.Services.PrizeCounter;
@@ -14,7 +13,7 @@ namespace ConditioningControlPanel.Services.PrizeCounter;
 internal interface ICounterSurface
 {
     /// <summary>The window a dialog over the counter is owned by (the page's sign-in).</summary>
-    Window? Window { get; }
+    object? Window { get; }
 
     /// <summary>The page has said <c>ready</c> to this counter.</summary>
     bool IsReady { get; }
@@ -33,20 +32,4 @@ internal interface ICounterSurface
 
     /// <summary>Take it down. <paramref name="animate"/> false cuts at once (panic, app exit, a dead page).</summary>
     void Close(bool animate);
-}
-
-/// <summary>The counter window: a <see cref="ChaosWebViewHost"/>, exactly as the game doors always had it.</summary>
-internal sealed class WindowCounterSurface : ICounterSurface
-{
-    private readonly ChaosWebViewHost _host;
-
-    public WindowCounterSurface(ChaosWebViewHost host) => _host = host;
-
-    public Window? Window => _host.Window;
-    public bool IsReady => _host.IsReady;
-    public bool IsForeground => _host.IsForeground;
-    public void NavigatePage(string url, Action ready, Action<JObject> message) => _host.NavigatePage(url, ready, message);
-    public void Post(object msg) => _host.Post(msg);
-    public void FocusWeb() => _host.FocusWeb();
-    public void Close(bool animate) => _host.Dispose();
 }

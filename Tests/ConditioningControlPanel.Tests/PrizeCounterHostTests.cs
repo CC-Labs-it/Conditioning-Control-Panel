@@ -83,7 +83,7 @@ public class PrizeCounterHostTests
         Assert.Contains("case \"signin\":", src);
         Assert.Contains("Dispatcher.BeginInvoke(new Action(SignInFromPage))", src);
         Assert.Contains("OpenUnifiedLoginDialog(owner)", src);
-        Assert.Contains("RequestSignIn(_host.Window)", src);
+        Assert.Contains("RequestSignIn(_host.Window as Window)", src);
         // The page's frame is the one CONTRACT.md names.
         var host = Read("Assets", "web", "prizecounter", "host.js");
         Assert.Contains("post({ type: 'signin' })", host);
