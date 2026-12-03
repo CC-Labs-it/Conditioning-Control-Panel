@@ -98,6 +98,7 @@ public sealed class FypPanicLadderTests
         var s = service.Current;
         (s.PanicKeyEnabled, s.PanicKey, s.PanicOverridesAll, s.FypWindowOpacity) = (true, "F8", false, 0.5);
         int feedStyleCalls = 0, opened = 0, closed = 0;
+        int resyncs = 0, resyncsAtOpen = -1;
         double mirrorAlpha = -1;
         string? refuse = null;
         var home = default(PixelRect);
@@ -110,7 +111,7 @@ public sealed class FypPanicLadderTests
         GameWindow.FypGhostMirror = (_, bounds, alpha) =>
         {
             opened++;
-            (home, mirrorAlpha) = (bounds, alpha);
+            (home, mirrorAlpha, resyncsAtOpen) = (bounds, alpha, resyncs);
             return refuse == null ? (new Disposer(() => closed++), null) : (null, refuse);
         };
         GameWindow.FypGhostMirrorOpacity = (_, a) => mirrorAlpha = a;
@@ -118,6 +119,7 @@ public sealed class FypPanicLadderTests
         var feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
         var sent = new List<JObject>();
         feed.Posted += json => sent.Add(JObject.Parse(json));
+        feed.RenderVisibilityResyncForTests = () => resyncs++;
         void Ghost() => feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
         try
         {
@@ -126,6 +128,7 @@ public sealed class FypPanicLadderTests
             Ghost();
             Assert.True(feed.IsFypGhosted);
             Assert.Equal((1, 0.5), (opened, mirrorAlpha));
+            Assert.Equal(1, resyncsAtOpen);   // WPF FypHostService.cs:543: the parked feed is woken before the mirror opens
             Assert.True(feed.IsVisible);   // parked, never hidden or minimized: DWM must keep composing it
             Assert.True(feed.Position.X >= home.Right + 200);
             Assert.Equal(2, feed.FypGhostButtons.Count);
@@ -143,6 +146,7 @@ public sealed class FypPanicLadderTests
             var buttons = feed.FypGhostButtons.ToArray();
             GameWindow.CloseAllForPanic();   // the "games" panic surface
             Assert.Equal(2, closed);
+            Assert.False(feed.IsVisible);
             Assert.All(buttons, b => Assert.False(b.IsVisible));
 
             feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
