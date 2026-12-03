@@ -12,15 +12,20 @@ public partial class App
         relay.SessionStarted += (_, _) => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.RemoteSessionStarted());
         relay.CommandReceived += (_, action) =>
         {
-            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.TrackRemoteCommand());
             if (action == "trigger_panic") RemoteStopPass.Post();
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.TrackRemoteCommand());
             try { Quests?.TrackRemoteCommand(); }
+            catch (System.Exception ex) { Serilog.Log.Warning(ex, "Remote quest credit failed"); }
+        };
+        relay.CommandIssued += (_, e) =>
+        {
+            try { Quests?.TrackRemoteCommandIssued(e.TargetUnifiedId); }
             catch (System.Exception ex) { Serilog.Log.Warning(ex, "Remote quest credit failed"); }
         };
         relay.SessionEnded += (_, _) =>
         {
-            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.RemoteSessionEnded());
             if (!CoreEngine.IsRunning) RemoteStopPass.Post();
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.RemoteSessionEnded());
         };
         relay.ControllerConnectedChanged += (_, _) =>
         {
