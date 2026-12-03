@@ -6493,6 +6493,7 @@
   "emi_desk_hotkey_err_hook": "Essa tecla já é a tecla de {0} ({1}). Escolha outra, ou troque aquela primeiro.",
   "emi_desk_hotkey_err_quickrecal": "Ctrl+Alt+G já abre a Recalibração rápida. Escolha outra combinação.",
   "emi_desk_hotkey_err_taken": "O Windows não quis nos dar {0}. Outro app está segurando. Escolha outra combinação.",
+  "emi_desk_hotkey_err_portal": "Não foi possível registrar {0}. Verifique os atalhos da área de trabalho.",
   "emi_desk_mute_prompt_title": "A EMI está aqui",
   "emi_desk_mute_prompt_body": "Silenciar o avatar enquanto ela estiver? Duas vozes ao mesmo tempo fica barulhento. Os avisos de pânico sempre passam.",
   "emi_desk_mute_prompt_mute": "Silenciar",
@@ -8565,5 +8566,7 @@
   "remote_browser_screen_busy": "{0} está na tela",
   "chaos_camgirl_tip": "gorjeta +{0} ouro",
   "native_repair_title": "Conditioning Control Panel - falha ao iniciar",
-  "native_repair_message": "O Conditioning Control Panel não conseguiu carregar as bibliotecas gráficas e não pode iniciar.\n\nFeche o aplicativo, exclua esta pasta temporária e abra-o novamente:\n\n{0}\n\nA pasta será recriada automaticamente. Se isso não ajudar, verifique se o antivírus colocou arquivos em quarentena.\n\nDetalhes: {1}"
+  "native_repair_message": "O Conditioning Control Panel não conseguiu carregar as bibliotecas gráficas e não pode iniciar.\n\nFeche o aplicativo, exclua esta pasta temporária e abra-o novamente:\n\n{0}\n\nA pasta será recriada automaticamente. Se isso não ajudar, verifique se o antivírus colocou arquivos em quarentena.\n\nDetalhes: {1}",
+  "title_please_wait": "Aguarde",
+  "msg_another_interaction_in_progress_0": "Outra interação está em andamento ({0}).\n\nSe parecer travada, clique em Sim para redefinir e tentar novamente."
 }
