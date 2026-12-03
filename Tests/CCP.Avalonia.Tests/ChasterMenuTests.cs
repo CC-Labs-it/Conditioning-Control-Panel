@@ -178,6 +178,37 @@ public sealed class ChasterMenuTests
     }));
 
     [Fact]
+    public Task PanicStopsAnActiveRowPop() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, _, tab, w) =>
+    {
+        var oldClock = ChasterTabView.RowPopTime;
+        var oldMotion = CoreSettings.Current.MotionLevel;
+        var clock = new PopClock();
+        try
+        {
+            ChasterTabView.RowPopTime = clock;
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            var row = tab.PriceRows["session"];
+            Click(w, row);
+            clock.Advance(80);
+            BeatLoop.StepAll();
+            var scale = Assert.IsType<ScaleTransform>(row.RenderTransform);
+            Assert.True(scale.ScaleX > 1);
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null);
+            Assert.Equal(1, scale.ScaleX, 8);
+            Assert.DoesNotContain(BeatLoop.Running, beat => beat.Owner == row);
+            clock.Advance(500);
+            BeatLoop.StepAll();
+            Assert.Equal(1, scale.ScaleX, 8);
+        }
+        finally
+        {
+            ChasterTabView.RowPopTime = oldClock;
+            CoreSettings.Current.MotionLevel = oldMotion;
+        }
+        await Task.CompletedTask;
+    }));
+
+    [Fact]
     public Task HeroArtIsPresentAtWideAndNarrowWidths() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, _, tab, w) =>
     {
         var art = tab.FindControl<Image>("HeroArt")!;
