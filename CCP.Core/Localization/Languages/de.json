@@ -64,6 +64,8 @@
   "deeper_open_editor_failed_title": "Editor konnte nicht geöffnet werden",
   "deeper_open_editor_failed_fmt": "Deeper Editor konnte nicht geöffnet werden:\n\n{0}: {1}",
   "webcam_unnamed_device": "(Unbenanntes Gerät)",
+  "page_origin_moved": "Eine andere App belegt die gespeicherte lokale Adresse von CCP, daher nutzt CCP jetzt eine neue. In Spielseiten gespeicherter Fortschritt kann neu beginnen.",
+  "page_origin_unsaved": "CCP konnte seine lokale Adresse nicht speichern, daher wird in Spielseiten gespeicherter Fortschritt beim nächsten Start nicht übernommen.",
   "rt_engine_intro": "Racing Thoughts benötigt seine Rennengine. Einmalig 124 MB.",
   "rt_engine_download": "Herunterladen",
   "rt_engine_cancel": "Abbrechen",

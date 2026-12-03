@@ -89,6 +89,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>Where pages come from; tests point it at a throwaway root.</summary>
         internal static Func<WebAssetServer> Server { get; set; } = () => WebAssetServer.Shared;
+        /// <summary>Shows the one-time notice that the page origin moved; tests replace it.</summary>
+        internal static Action<string, string> PageOriginNotice = (title, message) =>
+            new Dialogs.MessageDialog(title, message, showCancel: false).Show();
 
         internal Game Spec { get; }
         internal WebHost Web { get; }
@@ -166,6 +169,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (spec.Id == FypId) OpenFypVisit();
             try
             {
+                // The game still opens; the user hears once that page storage will not carry over.
+                if (Server() is { OriginNoticeShown: false } origin && (origin.PortUnsaved || origin.SavedPortTaken))
+                {
+                    origin.OriginNoticeShown = true;
+                    PageOriginNotice(Loc.Get(spec.TitleKey), Loc.Get(origin.PortUnsaved ? "page_origin_unsaved" : "page_origin_moved"));
+                }
                 var window = new GameWindow(spec);
                 if (spec.Id == GlassroadId && UseLinuxRaceCard())
                 {

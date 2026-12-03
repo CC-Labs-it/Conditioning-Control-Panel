@@ -63,6 +63,8 @@
   "deeper_open_editor_failed_title": "无法打开编辑器",
   "deeper_open_editor_failed_fmt": "无法打开 Deeper 编辑器:\n\n{0}: {1}",
   "webcam_unnamed_device": "（未命名设备）",
+  "page_origin_moved": "另一个应用占用了 CCP 已保存的本地地址，因此 CCP 已改用新地址。游戏页面中保存的进度可能会重新开始。",
+  "page_origin_unsaved": "CCP 无法保存其本地地址，因此游戏页面中保存的进度不会保留到下次启动。",
   "rt_engine_intro": "Racing Thoughts 需要赛车引擎。仅下载一次，124 MB。",
   "rt_engine_download": "下载",
   "rt_engine_cancel": "取消",
