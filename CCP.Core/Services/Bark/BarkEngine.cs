@@ -42,7 +42,7 @@ namespace ConditioningControlPanel.Services.Bark
         public static readonly HashSet<string> WhisperExemptTriggers = new(StringComparer.OrdinalIgnoreCase)
         {
             "PossessionEffect", "PossessionTripwire", "PossessionWarden", "PossessionRungChanged",
-            "PossessionTimerRestarted", "PossessionRemember", "EmergencyExitOpened", "EmergencyExitVerdict",
+            "PossessionTimerRestarted", "PossessionRemember", "LockdownConscript", "EmergencyExitOpened", "EmergencyExitVerdict",
         };
 
         // WPF AudioService._whisperBusyUntilTicks (:933-955): an audible whisper holds the floor.
@@ -271,7 +271,8 @@ namespace ConditioningControlPanel.Services.Bark
                 pool = ResolvePool(winner);
                 (var fire, idx, var reason) = EvaluateGate(winner, pool, false);
                 LogDecision("Idle", winner, pool, fire, idx, reason);
-                if (!fire || Speak == null) return false;
+                // WPF BarkService.cs:1196 (DecideLocked :1165): a dry run commits even with no mouth, as Raise.
+                if (!fire || (!DryRun && Speak == null)) return false;
                 CommitFire(winner, idx, pool);
             }
             return !DryRun && SpeakLine(winner, pool[idx], ctx);
