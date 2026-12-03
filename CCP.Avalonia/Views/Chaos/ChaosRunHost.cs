@@ -51,7 +51,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// treat lessons, the announcer and the achievement credit; slow-mo,
     /// the perf backoff on the cadence; Gif Rain and bouncing text payloads fire; the
     /// first-time bonus pop text.
-    /// Defuse and detonation barks and the last breath announcer caller remain missing.
+    /// Defuse and detonation barks remain missing.
     /// The FX window receives pop, defuse, combo and detonation pulses plus heat tint (also
     /// mirrored to <see cref="PulseFx"/>); screen shake keeps WPF's values through the unseeded
     /// <see cref="ShakeFx"/> hook (chaos-payout-fallin-d). Periodic
@@ -178,7 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static double SpawnSlowFactor => _slowMoRemainingSec > 0 ? SlowMoFactor : 1.0;
         private static bool _active, _spawning, _manualPaused, _endingSoonFired, _lessonCardPaused, _draftPaused;
         private static int _pendingWave, _runsAtStart, _draftsThisRun;
-        private static bool _scriptThreat, _scriptSnapped, _scriptDraft, _sinRigged, _sinPending;
+        private static bool _scriptThreat, _scriptSnapped, _scriptDraft, _sinRigged, _sinPending, _rippleTeachOffered;
         private static bool _lessonCardsAfterDraft, _finalLoopAnnounced;
         private static readonly List<ChaosUnlockCardInfo> _pendingLessonCards = new();
 
@@ -256,7 +256,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosBackdropWindow.ShowForRun(ActiveMode, _state.ActIndex); // WPF ChaosModeService.cs:518
             HookRunVideo();   // WPF ChaosModeService.cs:504
             _runsAtStart = ChaosMeta.State.RunsCompleted; _draftsThisRun = 0;
-            _scriptThreat = _scriptSnapped = _scriptDraft = _sinRigged = _sinPending = false;
+            _scriptThreat = _scriptSnapped = _scriptDraft = _sinRigged = _sinPending = _rippleTeachOffered = false;
             _finalLoopAnnounced = false;
             // WPF BeginRun :417-420: the run-pick ribbon, rebuilt live on every drafted pick.
             var picks = _state.RunPickTiles;
@@ -738,6 +738,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (lastBreath > 1)
             {
                 _state.PushEvent($"⏱ last breath! x{lastBreath:0}");
+                ChaosAnnouncerOverlay.Announce(Loc.GetF("chaos_last_breath_announce", lastBreath), ChaosAnnounceKind.PowerUp);
                 Pulse(Color.FromRgb(255, 215, 0), 0.40);   // gold flash (WPF :2045)
             }
             else Pulse(Color.FromRgb(90, 255, 150), 0.16);   // soft green confirm
@@ -1176,6 +1177,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 _state.RippleCooldown -= ChaosRunEngine.TICK_SEC;
                 if (_state.RippleReady) RippleCue("toy_ready", 0.3f);
+            }
+            // WPF ChaosModeService.cs:990-999: offer once per run until the first cast.
+            if (!ChaosMeta.State.SeenRippleTeach && !_rippleTeachOffered && elapsed > 6
+                && _state.RippleReady && !_state.Config.ScriptedFirstRun)
+            {
+                _rippleTeachOffered = true;
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_ripple_offer"), ChaosAnnounceKind.PowerUp,
+                    artKey: "ripple_teach", subText: Loc.Get("chaos_ripple_offer_sub"), holdMs: ChaosAnnounceTiming.TeachHoldMs);
+                _state.PushEvent(Loc.Get("chaos_ripple_offer_event"));
             }
             TickToys();
             // WPF :1029-1040: focus below a defuse's price for 8 s while a live hangs on screen, once per run; checked before the
