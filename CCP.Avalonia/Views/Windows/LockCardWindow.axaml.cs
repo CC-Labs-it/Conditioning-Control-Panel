@@ -1241,6 +1241,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 || WebVideoClaimed;
 
         internal static bool InteractionBusy => !_replaying && (OtherInteractionActive || _pending.Count != 0);
+        internal static bool HasPendingInteraction => _pending.Count != 0;
+        internal static string? FirstPendingInteractionName => _pending.Count == 0 ? null : _pending.Peek().Type switch
+            { "card" => "LockCard", "quiz" => "PopQuiz", "video" => "Video", "bubble" => "BubbleCount", var other => other };
+        internal static string? ActiveInteractionName => IsAnyOpen() ? "LockCard" : PopQuizWindow.IsAnyOpen() ? "PopQuiz"
+            : CoreEngine.Video?.IsPlaying == true || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 ? "Video"
+            : CoreEngine.BubbleCount?.IsBusy == true ? "BubbleCount"
+            : WebVideoClaimed || ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.HoldsScreen ? "WebVideo" : null;
+        internal static void ForceResetInteractionQueue()
+        {
+            DropPendingCard(); DropHeld(); EndWebVideo();
+            if (ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true) return;
+            PopQuizWindow.ForceCloseAll();
+            if (!_allWindows.Any(w => w._strictMode)) ForceCloseAll();
+        }
         internal static bool DeferQuiz(Action run) => Dispatcher.UIThread.Invoke(() => Defer("quiz", run));
         internal static void DropQuiz() => Dispatcher.UIThread.Invoke(() =>
         {
