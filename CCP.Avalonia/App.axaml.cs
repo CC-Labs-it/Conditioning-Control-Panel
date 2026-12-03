@@ -103,6 +103,13 @@ namespace ConditioningControlPanel.Avalonia
             catch (Exception ex) { Serilog.Log.Debug("StopAudioPlaylist error: {Error}", ex.Message); }
         }
 
+        /// <summary>WPF RadioService exit hook: stop and dispose the radio before LibVLC shuts down.</summary>
+        internal static void StopRadioOnExit()
+        {
+            try { Platform.RadioService.ShutdownIfCreated(); }
+            catch (Exception ex) { Serilog.Log.Debug("StopRadioOnExit error: {Error}", ex.Message); }
+        }
+
         /// <summary>In-app corner toasts (WPF App.Notifications). Queues until the shell attaches it.</summary>
         public static Helpers.NotificationService Notifications { get; internal set; } = new();
 
@@ -2129,6 +2136,7 @@ namespace ConditioningControlPanel.Avalonia
             try { CoreEngine.Video?.Dispose(); } catch { }
             // WPF App.xaml.cs:6609: the audio player's own libvlc player goes before libvlc does.
             try { (AudioPlaylist as IDisposable)?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug("AudioPlaylist dispose error: {Error}", ex.Message); }
+            StopRadioOnExit();
 
             // Restore any app we ducked; a pending Unduck would otherwise die with the process.
             try { Platform.KeywordTriggerHead.Stop(); } catch { }
