@@ -231,7 +231,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 ChkVideoCutRandomStart.IsChecked = s.VideoCutRandomStart;
                 ChkVideoCutRandomStart.IsEnabled = s.VideoMaxDurationSeconds > 0;
                 ChkReplayFailedCheck.IsChecked = s.MandatoryVideoReplayAfterFailedCheck;
-                ChkMiniGame.IsChecked = s.AttentionChecksEnabled;
+                // WPF VideoFeatureControl.xaml.cs:70-78: floating videos have no mini game, so it reads as off and
+                // its rows grey out while Floating is the pick. Only the view changes, never the saved setting.
+                ChkMiniGame.IsChecked = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MiniGameShownOn(s.AttentionChecksEnabled, s.MandatoryVideoFloating);
+                bool miniGameEditable = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MiniGameEditable(s.MandatoryVideoFloating);
+                // The parents carry the grey-out: SessionLock owns the toggle's own IsEnabled.
+                RowMiniGame.IsEnabled = SectionMiniGame.IsEnabled = miniGameEditable;
+                RowMiniGame.Opacity = SectionMiniGame.Opacity = miniGameEditable ? 1.0 : 0.5;
+                TxtMiniGameFloatNote.IsVisible = !miniGameEditable;
                 SliderTargets.Value = s.AttentionDensity;
                 TxtTargets.Text = s.AttentionDensity.ToString();
                 ChkRandomize.IsChecked = s.RandomizeAttentionTargets;
