@@ -54,17 +54,18 @@ public sealed class SuperCornerTileTests
         }
     });
 
+    // On the dispatcher: the first touch runs SuperBox/SuperCorner's static brushes, which Avalonia 12 binds to that thread.
     [Fact]
-    public void OnlyAHostedEffectGetsACorner()
+    public void OnlyAHostedEffectGetsACorner() => AvaloniaTestDispatcher.Run(() =>
     {
         Assert.NotNull(SuperCorner.For("Scrawl", false, () => false));
         Assert.Null(SuperCorner.For("Undertow", true, () => false));     // owner call 2026-11-25: not hosted here
         Assert.Null(SuperCorner.For(null, false, () => false));
         Assert.Null(SuperCorner.For("NotAnEffect", false, () => false));
-    }
+    });
 
     [Fact]
-    public void TheCornerIsTheCutTriangleOnly()
+    public void TheCornerIsTheCutTriangleOnly() => AvaloniaTestDispatcher.Run(() =>
     {
         var tl = new SuperCorner(SuperEffect.Scrawl, bottomRight: false);
         Assert.True(tl.HitTest(new Point(4, 4)));
@@ -72,7 +73,7 @@ public sealed class SuperCornerTileTests
         var br = new SuperCorner(SuperEffect.Creep, bottomRight: true);
         Assert.True(br.HitTest(new Point(26, 26)));
         Assert.False(br.HitTest(new Point(4, 4)));
-    }
+    });
 
     [Fact]
     public void AFreeAccountSeesTheCornerLockedAndAPressRefuses() => Isolated(false, (service, refusals) =>
