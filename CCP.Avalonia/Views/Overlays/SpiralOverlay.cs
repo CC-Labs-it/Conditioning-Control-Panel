@@ -609,9 +609,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 using var codec = SKCodec.Create(path);
                 if (codec is null) return (frames, TimeSpan.FromMilliseconds(50));
-                // WPF AnimatedWebp.cs:399-401: refuse an oversized canvas before allocating it.
-                if (maxSourcePixels > 0 && (codec.Info.Width <= 0 || codec.Info.Height <= 0 ||
-                    (long)codec.Info.Width * codec.Info.Height > maxSourcePixels))
+                // WPF AnimatedWebp.cs:175: refuse an oversized canvas (>4096x4096 for flashes) before allocating it.
+                var sourceCap = maxSourcePixels > 0 ? maxSourcePixels : (flash ? FlashFrames.MaxSourcePixels : 0);
+                if (sourceCap > 0 && (codec.Info.Width <= 0 || codec.Info.Height <= 0 ||
+                    (long)codec.Info.Width * codec.Info.Height > sourceCap))
                     return (frames, TimeSpan.FromMilliseconds(50));
                 var count = Math.Max(1, codec.FrameCount);
                 var info = codec.FrameInfo;

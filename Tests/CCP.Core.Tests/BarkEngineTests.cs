@@ -274,6 +274,20 @@ public sealed class BarkEngineTests : IDisposable
         finally { _s.BarkIdleRotation = old; }
     }
 
+    [Fact]   // WPF BarkService.cs:1165,1196: an idle dry run spends the one-shot even with no mouth
+    public void IdleDryRunWithoutAMouthStillCommits()
+    {
+        var rule = Rule("Idle", "once");
+        rule.Repeatable = false;
+        var e = Engine(rule);
+        (e.Speak, e.DryRun) = (null, true);
+        Assert.False(e.DispatchIdle());
+        e.Speak = _said.Add;
+        e.DryRun = false;
+        Assert.False(e.DispatchIdle());
+        Assert.Empty(_said);
+    }
+
     [Fact]
     public void DryRunExercisesSessionGatesWithoutSpeechOrPersistedWrites()
     {
@@ -380,7 +394,7 @@ public sealed class BarkEngineTests : IDisposable
     public void AnAudibleWhisperHoldsOrdinaryBarksButNotGuaranteedOrAttributionLines()
     {
         var clock = new PopQuizSchedulerTests.FakeClock();
-        var e = Engine(Rule("AttentionCheckFail", "eyes"), Rule("PossessionEffect", "mine"));
+        var e = Engine(Rule("AttentionCheckFail", "eyes"), Rule("PossessionEffect", "mine"), Rule("LockdownConscript", "drafted"));
         e.Clock = clock;
         e.MarkWhisperAudio(double.NaN);
         e.MarkWhisperAudio(-1);
@@ -389,6 +403,7 @@ public sealed class BarkEngineTests : IDisposable
         e.MarkWhisperAudio(1);   // a shorter clip never cuts the longer window short
         Assert.False(e.Raise("AttentionCheckFail"));
         Assert.True(e.Raise("PossessionEffect"));   // text-only attribution, never a second voice
+        Assert.True(e.Raise("LockdownConscript"));   // WPF BarkService.cs:114
         clock.Advance(TimeSpan.FromSeconds(3.2));
         Assert.True(e.IsWhisperAudioPlaying);
         Assert.False(e.Raise("AttentionCheckFail"));
