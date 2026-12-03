@@ -89,6 +89,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>Where pages come from; tests point it at a throwaway root.</summary>
         internal static Func<WebAssetServer> Server { get; set; } = () => WebAssetServer.Shared;
+        /// <summary>Shows the one-time notice that the page origin moved; tests replace it.</summary>
+        internal static Action<string, string> PageOriginNotice = (title, message) =>
+            new Dialogs.MessageDialog(title, message, showCancel: false).Show();
 
         internal Game Spec { get; }
         internal WebHost Web { get; }
@@ -166,6 +169,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (spec.Id == FypId) OpenFypVisit();
             try
             {
+                // The game still opens; the user hears once that page storage will not carry over.
+                if (Server() is { OriginNoticeShown: false } origin && (origin.PortUnsaved || origin.SavedPortTaken))
+                {
+                    origin.OriginNoticeShown = true;
+                    PageOriginNotice(Loc.Get(spec.TitleKey), Loc.Get(origin.PortUnsaved ? "page_origin_unsaved" : "page_origin_moved"));
+                }
                 var window = new GameWindow(spec);
                 if (spec.Id == GlassroadId && UseLinuxRaceCard())
                 {
@@ -178,8 +187,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 else window.CenterDefaultFrame();
                 window.Show();
                 // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
-                if (spec.Id == JustDropId && (panel ?? Windows.MainShellWindow.Current) is { } shell)
-                    window.AttachJustDropOwner(shell);
+                if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
+                    window.AttachEligibleGameOwner(shell);
                 return window;
             }
             catch
@@ -286,6 +295,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 // The remembered mode belongs to a page-entered fullscreen only; any other exit drops it.
                 PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty && WindowState != WindowState.FullScreen) _pageWindowedState = null; };
             }
+            // WPF PrizeCounterHostService.cs:360: a dead browser closes the counter as failed.
+            if (spec.Id == PrizeCounterId) Web.BrowserProcessFailed += () => Dispatcher.UIThread.Post(() => { if (!_closing) CloseFor(PrizeCounterRules.CloseFailed); });
             if (spec.Id == "loom") Web.EnvironmentRequested += ConfigureLoomEnvironment;
             // Before Load/Show can create the native environment (WPF Pbp host :200-215).
             if (spec.Id == PbpId) Web.EnvironmentRequested += ConfigurePbpEnvironment;
@@ -495,7 +506,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (Spec.Id == PrizeCounterId) { HandleCounter(o); return; }   // the counter speaks only its own seam (CONTRACT.md)
             if (Spec.Id == PbpId && HandlePbp(o)) return;
             if (IsRace && HandleRace(o)) return;
-            if (IsDtrh && HandleDtrh(o)) return;
+            if (IsDtrh && (ObserveDtrhVoice(o) || HandleDtrh(o))) return;
             if (IsGlassroad && HandleGlassroad(o)) return;
             switch ((string?)o["type"])
             {
