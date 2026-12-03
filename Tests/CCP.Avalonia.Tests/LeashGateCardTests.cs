@@ -44,6 +44,7 @@ public sealed class LeashGateCardTests
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var settings = new SettingsService();
+        var oldSettings = CoreSettings.ServiceProvider;
         CoreSettings.ServiceProvider = () => settings;
         var s = CoreSettings.Current;
         (s.Welcomed, s.HasAcceptedAgeVerification, s.WhatMovedCardShown, s.LauncherSoundEnabled) = (true, true, 1, false);
@@ -80,7 +81,7 @@ public sealed class LeashGateCardTests
             (CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider) = (oldIn, oldLab);
             (LeashHead.Service, MainShellWindow.LeashGateDueProvider, MainShellWindow.PresentLeashGateProvider) = (oldSvc, oldDue, oldPresent);
             shell.Close();
-            CoreSettings.ServiceProvider = null;
+            CoreSettings.ServiceProvider = oldSettings;
         }
     });
 
@@ -99,6 +100,16 @@ public sealed class LeashGateCardTests
         b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
     }
+
+    [Fact]
+    public void GateHelp_OpensLeashedExplainer() => Run(true, (shell, launcher, _) =>
+    {
+        PressTile(launcher);
+        Click(Find(shell, "leash-help:gate"));
+        var explainer = Assert.Single(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashExplainWindow>());
+        Assert.True(explainer.IsVisible);
+        explainer.Close();
+    });
 
     [Theory]
     [InlineData("tutorial")]

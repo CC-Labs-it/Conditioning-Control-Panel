@@ -190,10 +190,7 @@
             </Style>
         </ControlTheme>
 
-        <!-- The WPF original templated a watermark driven by two EmoteHelper attached properties
-             and a MultiBinding converter; both live in the WPF head.
-             ponytail: watermark dropped, plain dark TextBox kept. Restore it with Avalonia's own
-             Watermark property once EmoteHelper moves to Core. -->
+        <!-- WPF EmoteCustomTextBoxStyle watermark and focus chrome. -->
         <ControlTheme x:Key="EmoteCustomTextBoxStyle" TargetType="TextBox"
                       BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Background" Value="#252542"/>
@@ -206,6 +203,17 @@
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="MaxLength" Value="60"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="PlaceholderForeground" Value="#5A5A75"/>
+            <Style Selector="^ /template/ TextBlock#PART_Placeholder">
+                <Setter Property="FontStyle" Value="Italic"/>
+                <Setter Property="Opacity" Value="1"/>
+            </Style>
+            <Style Selector="^:not(:focus) /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="#3A3A55"/>
+            </Style>
+            <Style Selector="^:focus /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
         </ControlTheme>
     </Window.Resources>
 
@@ -964,6 +972,9 @@
                                        HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Opacity="1">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
                                 <InlineUIContainer BaselineAlignment="Center">
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Left" FontSize="14" FontStyle="Italic"
@@ -986,7 +997,11 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Opacity="0" IsHitTestVisible="False"
-                                       Text="{loc:Str login_welcome_back}"/>
+                                       Text="{loc:Str login_welcome_back}">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
+                            </TextBlock>
                             <!-- v6.8.0 One Account beat. In the rotation ONLY until acted on:
                                  InitializeBannerRotation includes it while SeenFeatureIntros lacks
                                  "banner-web", and RetireWebBannerBeat spends that key from the
@@ -1002,6 +1017,9 @@
                                        HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Opacity="0" IsHitTestVisible="False">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
                                 <!-- WPF Hyperlink + RequestNavigate (MainWindow.xaml:1174) -> an inline
                                      SafeHyperlinkButton (ExternalOpener); Click retires the beat.
                                      WPF's CharacterEllipsis trims the whole line, Hyperlink included,
@@ -1034,7 +1052,11 @@
                                        FontSize="14" FontStyle="Italic"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Opacity="0" IsHitTestVisible="False"/>
+                                       Opacity="0" IsHitTestVisible="False">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
+                            </TextBlock>
                             </Grid>
                             </Grid>
                             <!-- Chrome FX (PR-1): one-shot sheen pass over the banner when the
@@ -2449,6 +2471,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox Grid.Column="0" x:Name="TxtEmoteCustomBig"
+                                 Watermark="{loc:Str watermark_emote_custom}"
                                  Theme="{StaticResource EmoteCustomTextBoxStyle}"
                                  FontSize="16" Padding="12,10"
                                  Margin="0,0,8,0"

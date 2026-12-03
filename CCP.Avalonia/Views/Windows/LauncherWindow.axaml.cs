@@ -74,6 +74,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public LauncherWindow()
         {
             InitializeComponent();
+            RefreshEyebrows();
+            LocalizationManager.Instance.LanguageChanged += OnEyebrowLanguageChanged;
             AddHandler(DragDrop.DragOverEvent, Launcher_DragOver);
             AddHandler(DragDrop.DropEvent, Launcher_Drop);
             GamesColumn.SizeChanged += (_, _) => SeatGrid();
@@ -85,6 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (ReferenceEquals(_window, this)) _window = null;
                 _statusTimer.Stop();
+                LocalizationManager.Instance.LanguageChanged -= OnEyebrowLanguageChanged;
                 StopLobby();
                 CancelLobbyClaim();
                 _lobby?.Dispose();
@@ -108,6 +111,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLinks();
             PaintSoundButton();
         }
+
+        // WPF LauncherWindow.xaml.cs:83-90, also reapplied when the language changes.
+        private void RefreshEyebrows()
+        {
+            PanelEyebrow.Text = Loc.Get("launcher_section_panel").ToUpperInvariant();
+            GamesEyebrow.Text = Loc.Get("launcher_section_games").ToUpperInvariant();
+        }
+
+        private void OnEyebrowLanguageChanged(object? sender, EventArgs e) =>
+            Dispatcher.UIThread.Post(RefreshEyebrows);
 
         /// <summary>WPF OnShown; its FX half is FxOnShown (LauncherWindow.Fx.cs).</summary>
         private void OnShown()
@@ -373,7 +386,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF StopLink_Click.</summary>
         private void StopLink_Click(object? sender, RoutedEventArgs e)
         {
-            // ponytail: no LockdownVeil on this head yet; this refusal stands in for it.
             if (MainShellWindow.RefuseStopUnderLockdown()) return;
             try { MainShellWindow.StopEngine(); }
             catch (Exception ex) { Log.Warning(ex, "[Launcher] StopEngine failed"); }
@@ -557,7 +569,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF ModPill_Click: installed mods in stock order, the active one ticked, then Manage mods.</summary>
         private void ModPill_Click(object? sender, RoutedEventArgs e)
         {
-            // ponytail: no LockdownVeil on this head yet; this refusal stands in for it.
             if (MainShellWindow.LockdownActive) return;
             try
             {
@@ -835,7 +846,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             });
             var play = PlayButton(hue, locked, needsAccount);
             HookPress(play);
-            // ponytail: no LockdownVeil on this head yet (WPF's swallows every tile click); this refusal stands in for it.
             play.Click += (_, _) => { if (!MainShellWindow.LockdownActive) Play(card); };
             text.Children.Add(play);
             body.Children.Add(text);

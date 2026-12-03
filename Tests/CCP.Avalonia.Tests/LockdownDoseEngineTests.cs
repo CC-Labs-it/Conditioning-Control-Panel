@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
@@ -43,9 +44,22 @@ public class LockdownDoseEngineTests
             try
             {
                 Assert.Contains("starts or restarts the engine", LockdownTabView.LockdownWarning(20, s, false));
+                // Isolate the real kickoff: countdown ticks can otherwise restart the engine after
+                // four ticks and mask a broken kickoff while this test waits on a busy dispatcher.
+                var countdown = typeof(LockdownService).GetField("CountdownTick",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.NotNull(countdown);
+                countdown.SetValue(ld, null);
                 ld.Activate(TimeSpan.FromMinutes(20));
                 Assert.False(CoreEngine.IsRunning);
-                await Task.Delay(TimeSpan.FromSeconds(3)); // the real 2 second kickoff
+                var timer = Assert.IsType<DispatcherTimer>(typeof(MainShellWindow).GetField("_doseEngineKickoff",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shell));
+                Assert.Equal(TimeSpan.FromSeconds(2), timer.Interval);
+                // Exercise the real two-second kickoff without assuming the dispatcher gets a
+                // time slice within one extra second on a loaded CI runner.
+                var deadline = System.Diagnostics.Stopwatch.StartNew();
+                while (!CoreEngine.IsRunning && deadline.Elapsed < TimeSpan.FromSeconds(30))
+                    await Task.Delay(100);
                 Assert.True(CoreEngine.IsRunning);
                 Assert.Equal(count, s.TotalSessions); // system starts are not user sessions
                 ld.Deactivate();
@@ -125,7 +139,7 @@ public class LockdownDoseEngineTests
                 for (var i = 0; i < 5; i++) shell.EnforceLockdownDoseEngine(false);
                 Assert.False(CoreEngine.IsRunning);
                 if (exitBeforePortal) ld.Deactivate();   // the user's start is not the keeper's to take back
-                bound.TrySetResult("F8");
+                bound.TrySetResult(MainShellWindow.PortalKeyForTest);   // the desktop bound the asked key (#1752)
                 var until = System.Diagnostics.Stopwatch.StartNew();
                 while (!CoreEngine.IsRunning && until.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(20);
                 Assert.True(CoreEngine.IsRunning);
@@ -135,15 +149,111 @@ public class LockdownDoseEngineTests
             }
             finally
             {
-                bound.TrySetResult("F8");
+                bound.TrySetResult(MainShellWindow.PortalKeyForTest);   // the desktop bound the asked key (#1752)
                 PortalPanicShortcut.BindForTests = null;
                 ld.Dispose(); MainShellWindow.StopEngine(); LockdownService.Current = null; shell.RequestExit();
                 MainShellWindow.ReleasePortalWhenUnused();
                 await PortalPanicShortcut.UnbindAsync();
                 Dispatcher.UIThread.RunJobs();
+                MainShellWindow.ResetPortalForTests();   // no portal static outlives the test (#1752 CI)
             }
         });
     }
+
+    // WPF MainWindow.RemoteControl.cs:1293-1330 starts the requested session; a keeper tick
+    // must not replace its start while the Linux panic-key portal is still binding.
+    [Theory]
+    [InlineData(false, "none")]
+    [InlineData(true, "none")]
+    [InlineData(false, "leave")]
+    [InlineData(false, "stop")]
+    [InlineData(false, "panic")]
+    public Task KeeperDoesNotSupersedeRemoteSessionWaitingForPortal(bool keeperFirst, string interruption) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureApp();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var settingsDir = Directory.CreateTempSubdirectory("ccp-dose-session-");
+        var isolated = new SettingsService(Path.Combine(settingsDir.FullName, "settings.json"));
+        var s = isolated.Current;
+        var oldSettings = (s.LockdownDoseKeeperEnabled, s.PanicKeyEnabled, s.FlashEnabled, s.AudioOnlySession, s.LockdownDisablePanicKey);
+        var old = (LockdownService.Current, AvApp.Sessions, CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider,
+            PortalPanicShortcut.BindForTests, MainShellWindow.PostPortalStart);
+        var bound = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var posted = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ld = new LockdownService();
+        SessionRunner? runner = null;
+        MainShellWindow? shell = null;
+        bool queued = false, drained = false;
+        try
+        {
+            CoreSettings.ServiceProvider = () => isolated;
+            s.LockdownDoseKeeperEnabled = s.PanicKeyEnabled = s.FlashEnabled = s.AudioOnlySession = true;
+            s.LockdownDisablePanicKey = false;
+            LockdownService.Current = ld;
+            runner = AvApp.Sessions = new SessionRunner(new SessionLogService());
+            shell = new MainShellWindow();
+            shell.Show();
+            MainShellWindow.ResetPortalForTests();
+            PortalPanicShortcut.BindForTests = (_, _) => bound.Task;
+            MainShellWindow.PostPortalStart = action => posted.TrySetResult(action);
+            ld.Activate(TimeSpan.FromMinutes(20));
+            if (keeperFirst) { shell.EnforceLockdownDoseEngine(true); queued = true; }
+            var session = new ConditioningControlPanel.Models.Session { Id = "remote-dose", DurationMinutes = 30 };
+            var stillCurrent = true;
+            shell.StartSession(session, remote: true, () => stillCurrent);
+            queued = true;
+            shell.EnforceLockdownDoseEngine(true);
+            for (var i = 0; i < 5; i++) shell.EnforceLockdownDoseEngine(false);
+            Assert.False(runner.IsRunning);
+            Assert.False(CoreEngine.IsRunning);
+            if (interruption == "leave") stillCurrent = false;
+            if (interruption == "stop") MainShellWindow.StopSessionFromRemote();
+            if (interruption == "panic") RemoteCommands.Execute("trigger_panic", null);
+            bound.TrySetResult("F8");
+            var drain = await posted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            drain(); drained = true;
+            Assert.Equal(interruption == "none", runner.IsRunning);
+            if (interruption == "none")
+            {
+                Assert.Same(session, runner.CurrentSession);
+                Assert.True(shell.IsSessionRemoteStarted);
+                Assert.True(CoreEngine.IsRunning);
+            }
+        }
+        finally
+        {
+            try
+            {
+                bound.TrySetResult("F8");
+                if (queued && !drained && await Task.WhenAny(posted.Task, Task.Delay(TimeSpan.FromSeconds(10))) == posted.Task)
+                    (await posted.Task)();
+                PortalPanicShortcut.BindForTests = null;
+                ld.Dispose();
+                runner?.Stop();
+                MainShellWindow.StopEngine();
+                shell?.RequestExit();
+                MainShellWindow.ReleasePortalWhenUnused();
+                await PortalPanicShortcut.UnbindAsync();
+                MainShellWindow.ResetPortalForTests();
+            }
+            finally
+            {
+                try
+                {
+                    (LockdownService.Current, AvApp.Sessions, CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider,
+                        PortalPanicShortcut.BindForTests, MainShellWindow.PostPortalStart) = old;
+                    (s.LockdownDoseKeeperEnabled, s.PanicKeyEnabled, s.FlashEnabled, s.AudioOnlySession, s.LockdownDisablePanicKey) = oldSettings;
+                    PanicAftermath.EndQuiet();
+                    Dispatcher.UIThread.RunJobs();
+                }
+                finally
+                {
+                    try { isolated.SealForReset(); }
+                    finally { CoreSettings.ServiceProvider = oldProvider; settingsDir.Delete(recursive: true); }
+                }
+            }
+        }
+    });
 
     [Theory]
     [InlineData("en", "Lockdown starts or restarts the engine while a feature is enabled")]

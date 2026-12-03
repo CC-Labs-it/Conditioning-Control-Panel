@@ -89,6 +89,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// Other commands retain the Core table and its explicit refusals.</summary>
         internal static string? ExecuteRemoteCommand(string action, Newtonsoft.Json.Linq.JObject? parameters)
         {
+            // WPF RemoteControlService.cs:1524-1530: a remote start must not replace a local panic pause.
+            if (action == "start_session")
+                return Windows.MainShellWindow.RemoteCommandOwner is { } owner
+                    ? owner.StartSessionFromRemote(parameters, () => true, ConditioningControlPanel.Services.Leash.LeashGuard.Check()) : RemoteCommands.NotOnThisBuild;
             if (action == "stop_session") { Windows.MainShellWindow.StopSessionFromRemote(); return null; }
             if (action == "pause_session")
             {
@@ -482,7 +486,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.UpdateDirectoryListingStatus(r.IsActive, r.DirectoryOptedIn, r.ControllerConnected);
         }
 
-        private void OnModChanged(object? sender, ModPackage? mod) => Dispatcher.UIThread.Post(() => QueueFeatureArt(force: true));
+        private void OnModChanged(object? sender, ModPackage? mod)
+        {
+            var panicGeneration = RemoteCommands.PanicGeneration;
+            Dispatcher.UIThread.Post(() =>
+            {
+                QueueFeatureArt(force: true);
+                var relay = Relay.Value;
+                if (panicGeneration == RemoteCommands.PanicGeneration && relay.SessionCode is { } code)
+                    ImgRemoteQrCode.Source = QrCode(RemoteRelay.PairingUrl(code, relay.ConnectPin));
+            });
+        }
 
         private int _artRequest;
         private string? _artMod;
