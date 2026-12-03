@@ -95,7 +95,9 @@ public partial class ChasterTabView
     private void FxTagTug()
     {
         StopTagTug();
-        if (!PaperTag.IsVisible || !AmbientFxCanvas.Env.AllowTransitions) return;
+        if (!PaperTag.IsVisible) return;
+        FxPop(PaperTag, 1.05);
+        if (!AmbientFxCanvas.Env.AllowTransitions) return;
         _tagTug = new BeatLoop(PaperTag, t =>
         {
             if (t >= .34) { StopTagTug(); return; }
