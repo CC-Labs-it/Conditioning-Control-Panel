@@ -187,6 +187,15 @@ test('the end waits for the last move to land: highlights reel', () => {
   assert.ok(doneAt != null && doneAt + 0.05 - over[0][0] >= PACE.hold - 0.06, 'the reel holds the fallen king before it is done');
 });
 
+test('a seek to the end ends at once: nothing is animating', () => {
+  const s = stage(SCHOLAR);
+  s.seat.start(); s.seat.seek(SCHOLAR.length);
+  assert.ok(s.seat.isOver());
+  s.seat.seek(2);
+  s.run(5);
+  assert.ok(!s.seat.isOver(), 'a seek back clears an owed end');
+});
+
 test('no PBP_REPLAY: the boot path is the one it always was', () => {
   const boot = readFileSync(new URL('../boot.js', import.meta.url), 'utf8');
   assert.ok(boot.includes('window.PBP_CAPS = { replay: 1 };'));
