@@ -351,4 +351,69 @@ public sealed class ChaosDvdOverlayTests
         });
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PrepareWindowForwardsWindowTopmostToOverrideRedirect(bool shared, bool pinned)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var saved = (ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.SetClickThrough, ChaosDvdOverlay.SetOverrideRedirect,
+                ChaosDvdOverlay.FrameSourceFor, ChaosDvdOverlay.PlaySfx, ChaosDvdOverlay.SpankerRedirect,
+                CoreSettings.Current.ChaosDvdSharedHost, CoreSettings.Current.ChaosPinOnTop);
+            var host = new Window();
+            var clickThroughs = new List<bool>();
+            var calls = new List<(Window Window, bool Passive, bool Topmost)>();
+            try
+            {
+                host.Show();
+                CoreSettings.Current.ChaosDvdSharedHost = shared;
+                CoreSettings.Current.ChaosPinOnTop = pinned;
+                ChaosDvdOverlay.CanOverlay = () => true;
+                ChaosDvdOverlay.SetClickThrough = (_, through) => { clickThroughs.Add(through); return true; };
+                ChaosDvdOverlay.SetOverrideRedirect = (w, _, passive, topmost) => { calls.Add((w, passive, topmost)); return true; };
+                ChaosDvdOverlay.FrameSourceFor = _ => new SteppedFrames();
+                ChaosDvdOverlay.PlaySfx = (_, _) => { };
+                ChaosDvdOverlay.SpankerRedirect = () => false;
+
+                ChaosDvdOverlay.Launch(host, 1, 1, 1);
+                Assert.Equal(new[] { true }, clickThroughs);
+                var birth = Assert.Single(calls);
+                Assert.Same(ChaosDvdOverlay.Window, birth.Window);
+                Assert.False(birth.Passive);
+                Assert.Equal(pinned, birth.Window.Topmost);
+                Assert.Equal(pinned, birth.Topmost);
+
+                if (!shared)
+                {
+                    ChaosDvdOverlay.Advance(2);
+                    ChaosDvdOverlay.Advance(0.3);
+                    calls.Clear();
+                    CoreSettings.Current.ChaosPinOnTop = !pinned;
+                    ChaosDvdOverlay.Launch(host, 1, 1, 1);
+                    var reuse = Assert.Single(calls);
+                    Assert.Same(birth.Window, reuse.Window);
+                    Assert.False(reuse.Passive);
+                    Assert.Equal(!pinned, reuse.Window.Topmost);
+                    Assert.Equal(!pinned, reuse.Topmost);
+                }
+            }
+            finally
+            {
+                ChaosDvdOverlay.CloseActive();
+                (ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.SetClickThrough, ChaosDvdOverlay.SetOverrideRedirect,
+                    ChaosDvdOverlay.FrameSourceFor, ChaosDvdOverlay.PlaySfx, ChaosDvdOverlay.SpankerRedirect,
+                    CoreSettings.Current.ChaosDvdSharedHost, CoreSettings.Current.ChaosPinOnTop) = saved;
+                host.Close();
+            }
+            Assert.Equal(saved, (ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.SetClickThrough, ChaosDvdOverlay.SetOverrideRedirect,
+                ChaosDvdOverlay.FrameSourceFor, ChaosDvdOverlay.PlaySfx, ChaosDvdOverlay.SpankerRedirect,
+                CoreSettings.Current.ChaosDvdSharedHost, CoreSettings.Current.ChaosPinOnTop));
+            return Task.CompletedTask;
+        });
+    }
+
 }
