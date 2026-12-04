@@ -38,6 +38,7 @@ internal static partial class ChaosRunHost
     private static string _rabbitGlyph = "";
     internal static int RabbitCallPending => _rabbitCallPending;
     internal static bool RabbitAimRunning => _rabbitAimTimer?.IsRunning == true;
+    internal static TimeSpan? RabbitAimInterval => _rabbitAimTimer?.Interval;
     internal static double RabbitStormRemaining => _rabbitStormRemaining;
 
     // WPF ChaosModeService.cs:2843-2866: arm the whistle; the next click summons the rabbits there.
@@ -47,7 +48,8 @@ internal static partial class ChaosRunHost
         _rabbitCallMaxed = maxed;
         _rabbitAimPrevDown = true;   // the press that armed us is already down
         if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.ArmCursorGlow(); else ChaosCursorGlowOverlay.Arm();
-        _rabbitAimTimer ??= new BeatLoop(_overlay!, _ => RabbitAimTick());
+        // WPF ChaosModeService.cs:2868-2870: the halo follows the cursor at 16 ms, not the 30 fps default.
+        _rabbitAimTimer ??= new BeatLoop(_overlay!, _ => RabbitAimTick(), TimeSpan.FromMilliseconds(16));
         _rabbitAimTimer.Start();
     }
 
