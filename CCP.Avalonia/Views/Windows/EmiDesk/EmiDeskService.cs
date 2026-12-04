@@ -73,6 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             try
             {
+                if (_shuttingDown) return;
                 if (!CoreSettings.Current.EmiDeskEnabled)
                 {
                     Log.Debug("[EmiDesk] summon ignored: EmiDeskEnabled is off");
@@ -283,6 +284,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// <summary>True while the summon chord is grabbed (WPF HotkeyArmed).</summary>
         public bool HotkeyArmed { get; private set; }
 
+        private bool _shuttingDown;
         private IDisposable? _winHotkey;
         internal Func<bool> IsWindows = OperatingSystem.IsWindows;
         internal Func<ChordMods, string, Action, IDisposable?> RegisterWindowsChord = (mods, key, pressed) =>
@@ -302,6 +304,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             try
             {
+                if (_shuttingDown) return;
                 var s = CoreSettings.Current;
                 if (!s.EmiDeskEnabled)
                 {
@@ -331,11 +334,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (IsWindows())
                 {
                     _winHotkey?.Dispose();
-                    _winHotkey = RegisterWindowsChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
+                    _winHotkey = RegisterWindowsChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => { if (!_shuttingDown) Toggle("hotkey"); }));
                     HotkeyArmed = _winHotkey != null;
                 }
                 else
-                    HotkeyArmed = RegisterChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
+                    HotkeyArmed = RegisterChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => { if (!_shuttingDown) Toggle("hotkey"); }));
                 if (HotkeyArmed) Log.Information("[EmiDesk] summon hotkey armed: {Chord}", chord);
                 else Log.Warning("[EmiDesk] summon hotkey {Chord} could not be grabbed: another client holds it. " +
                                  "The dock chip in the nav rail still summons her.", chord);
@@ -344,6 +347,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             {
                 Log.Warning(ex, "[EmiDesk] ApplyHotkey failed");
             }
+        }
+
+        internal void Shutdown()
+        {
+            if (_shuttingDown) return;
+            _shuttingDown = true;
+            ++_summonGen;
+            UnwireAppEvents();
+            CancelGreeting();
+            _window?.StopDeskEquipment();
+            StopAvatarVoiceHold();
+            Disarm();
         }
 
         private void Disarm()

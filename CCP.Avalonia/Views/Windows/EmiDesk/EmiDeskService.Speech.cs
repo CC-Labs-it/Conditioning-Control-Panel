@@ -117,6 +117,7 @@ internal sealed partial class EmiDeskService
     private void ArmVoiceHold(string momentId)
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => ArmVoiceHold(momentId)); return; }
+        if (_shuttingDown) return;
         if (_voiceHolds.Add(momentId)) Fire(momentId);
         if (_avatarHoldTimer != null) return;
         _avatarHoldTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
@@ -124,6 +125,18 @@ internal sealed partial class EmiDeskService
         _avatarHoldTimer.Start();
     }
     private void OnAvatarHoldTick(object? sender, EventArgs e) => CheckAvatarVoiceHold();
+    private void StopAvatarVoiceHold()
+    {
+        if (_avatarHoldTimer != null)
+        {
+            _avatarHoldTimer.Stop();
+            _avatarHoldTimer.Tick -= OnAvatarHoldTick;
+            _avatarHoldTimer = null;
+        }
+        foreach (var id in _voiceHolds) LineEngine.ReleaseHold(id);
+        _voiceHolds.Clear();
+        _speakingTube = null;
+    }
     /// <summary>Release every voice hold once the tube has neither a bubble up nor a clip playing.</summary>
     internal void CheckAvatarVoiceHold()
     {

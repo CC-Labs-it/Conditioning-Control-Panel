@@ -2071,7 +2071,7 @@ namespace ConditioningControlPanel.Avalonia
         internal static void FlushEmiDeskOnExit()
         {
             try { Views.Windows.EmiDesk.EmiDeskService.Instance.Fire("appClosing", null); } catch { }
-            try { Views.Windows.EmiDesk.EmiDeskService.Instance.UnwireAppEvents(); } catch { }
+            try { Views.Windows.EmiDesk.EmiDeskService.Instance.Shutdown(); } catch { }
             try { ConditioningControlPanel.Services.EmiDesk.EmiState.SaveNow(); } catch { }
         }
 
