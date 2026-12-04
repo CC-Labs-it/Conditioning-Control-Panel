@@ -426,6 +426,9 @@ public static class UiHangWatchdog
             body.Append("lastUiMark : ").AppendLine(mark);
             body.AppendLine();
             body.AppendLine(HangContext.Describe());
+            // ccp-bugs #1823: which layered windows were up (the wedge sits in a layered window's
+            // resize). Sends no window message, so it cannot block on the stuck UI thread.
+            body.AppendLine(Safe(() => LayeredWindowList.Format(LayeredWindowList.Capture())));
 
             string text = body.ToString();
 
