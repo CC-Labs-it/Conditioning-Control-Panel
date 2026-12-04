@@ -158,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeServerBanners(); // MainShellWindow.ServerBanners.cs (WPF MainWindow.Marquee.cs:649-826)
             InitializeJustDropDoor(); // MainShellWindow.JustDrop.cs (WPF MainWindow.xaml.cs:3793)
             RefreshIntakePassTile(); // startup Home has no ShowTab call
+            if (Named<Grid>("RootGrid") is { } winterRoot) Overlays.WinterLayer.Attach(this, winterRoot, Overlays.WinterWindowKind.Panel);
             InitializeFirstVisitPulses(); // MainShellWindow.TabTransitions.cs (WPF MainWindow.xaml.cs:3795-3830)
             InitializeLockdownGreys(); // MainShellWindow.Lockdown.cs (WPF Lab.cs:612/707)
             InitializeLockdownDoseEngine(); // MainShellWindow.LockdownDose.cs (WPF LockdownDoseKeeper.Install)

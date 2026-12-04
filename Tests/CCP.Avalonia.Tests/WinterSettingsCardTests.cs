@@ -20,7 +20,7 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class WinterSettingsCardTests
 {
-    private sealed class WinterScope : IDisposable
+    internal sealed class WinterScope : IDisposable
     {
         private readonly Func<DateTime> _clock = WinterSeason.Clock;
         private readonly Func<bool>? _ambient = WinterSeason.AllowAmbientLoopsProvider;
