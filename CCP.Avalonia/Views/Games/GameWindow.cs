@@ -401,7 +401,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _server = server;
             if (Spec.Id == PbpId) StartPbpLocalProbe();
             if (Spec.Id == "loom") DirectoryForLoom();
-            if (Spec.Id == PrizeCounterId) StartCounter(FriendsHead.Identity()?.UnifiedId);
+            if (Spec.Id == PrizeCounterId)
+            {
+                AttachCounterSurface(new WindowCounterSurface(this), server.Url(Spec.Page, RaceQuery(Spec, room)), focus: false);
+                return;
+            }
             PageUrl = new Uri(server.Url(Spec.Page, RaceQuery(Spec, room)));
             Web.Navigate(PageUrl);
         }
@@ -492,7 +496,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (Spec.Id == "loom") { HandleLoom(o); return; } // only the Loom bridge subset
             if (Spec.Id == FypId && HandleFyp(o)) return;
             if (Spec.Id == JustDropId) { HandleJustDrop(o); return; }   // the remote site never gets the games' frames
-            if (Spec.Id == PrizeCounterId) { HandleCounter(o); return; }   // the counter speaks only its own seam (CONTRACT.md)
+            if (Spec.Id == PrizeCounterId) { OnCounterWindowMessage(o); return; }   // the counter speaks only its own seam (CONTRACT.md)
             if (Spec.Id == PbpId && HandlePbp(o)) return;
             if (IsRace && HandleRace(o)) return;
             if (IsDtrh && HandleDtrh(o)) return;
@@ -653,8 +657,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         // ---- panic (PanicSurfaces "games", WPF GameSurfaces.cs:53-55 -> CloseActive("panic")) ----
 
-        internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0; }
-        internal static bool IsAnyStartupGameOpen() { lock (Open) return Open.Any(w => w.Spec.Id != FypId && w.Spec.Id != "loom"); }
+        internal static bool IsAnyOpen()
+        {
+            if (IsCounterActive) return true;
+            lock (Open) return Open.Count > 0;
+        }
+        internal static bool IsAnyStartupGameOpen()
+        {
+            if (IsCounterActive) return true;
+            lock (Open) return Open.Any(w => w.Spec.Id != FypId && w.Spec.Id != "loom");
+        }
 
         internal static GameWindow[] OpenWindowsForTests() { lock (Open) return Open.ToArray(); }
 
@@ -667,6 +679,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             _goonPanicEpoch++;
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
+            CloseCounterFor(PrizeCounterRules.ClosePanic);
             GameWindow[] all;
             lock (Open) all = Open.ToArray();
             foreach (var w in all)
