@@ -123,15 +123,9 @@ namespace ConditioningControlPanel
                 UpdateOfflineModeUI(true);
             }
 
-            // Startup video display
-            if (!string.IsNullOrEmpty(s.StartupVideoPath) && System.IO.File.Exists(s.StartupVideoPath))
-            {
-                AppSettingsTab.TxtStartupVideo.Text = System.IO.Path.GetFileName(s.StartupVideoPath);
-            }
-            else
-            {
-                AppSettingsTab.TxtStartupVideo.Text = Loc.Get("label_random");
-            }
+            // Startup video display (one rule with the General page, ccp-bugs #1821)
+            AppSettingsTab.TxtStartupVideo.Text =
+                Views.Controls.AppSettingsSections.GeneralSettingsSection.StartupVideoText(s.StartupVideoPath);
 
             // Audio (Phase 2: owned by the Settings door — AppSettingsTab/AudioSettingsSection)
             AppSettingsTab.SliderMaster.Value = s.MasterVolume;
