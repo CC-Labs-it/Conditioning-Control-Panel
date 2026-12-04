@@ -238,7 +238,10 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
             return Math.Max(secs * 1.6, GentleVisuals.RiseFloorMs / 1000.0);
         }
 
-        private float SpeedDip(AppSettings s) => Off || _level() == MotionLevel.Reduced ? 0 : 12f + 70f * Math.Clamp(s.MandatoryVideoFloatingSpeedPercent, 10, 100) / 100f;
+        // The real windows drift on the same curve (FloatingVideoMotion.DriftDipsPerSecond, ccp-bugs #1810).
+        private float SpeedDip(AppSettings s) => Off || _level() == MotionLevel.Reduced ? 0
+            : (float)ConditioningControlPanel.Services.Video.Floating.FloatingVideoMotion.DriftDipsPerSecond(
+                Math.Clamp(s.MandatoryVideoFloatingSpeedPercent, 10, 100) / 100.0);
 
         private void Trigger(AppSettings s)
         {

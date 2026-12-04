@@ -13,6 +13,13 @@ namespace ConditioningControlPanel.Services.Video.Floating
     /// by <see cref="Speed"/> (the hand itself stays 1:1); and a HELD window may cross to any
     /// monitor (<see cref="SetDesktop"/>), taking the work area it is let go on as its new bounds
     /// (<see cref="MonitorAt"/>). Device pixels throughout.
+    ///
+    /// <para>Idle drift (owner call 2026-12-04, ccp-bugs #1810 and #1788): a window nobody holds or
+    /// throws drifts on its own and bounces off the edges of its work area without losing speed,
+    /// the way the Settings preview shows it (MandatoryVideoPreviewScene): a random heading at the
+    /// start, <see cref="DriftDipsPerSecond"/> at the "Drift speed" setting. A settled throw hands
+    /// its heading to the drift. The caller says whether drift is allowed on each
+    /// <see cref="Step"/> (<see cref="DriftAllowed"/>: Full motion and gentle visuals off).</para>
     /// </summary>
     internal sealed class FloatingVideoMotion
     {
@@ -24,6 +31,45 @@ namespace ConditioningControlPanel.Services.Video.Floating
         private readonly FlashMotionState _s = new() { Style = FlashMotionStyle.Still };
         private double _speed = 1.0;
         private double _dx, _dy, _dw, _dh;   // the whole desktop; zero size = none given
+        private double _ux, _uy;             // idle drift heading, a unit vector; zero = no heading yet
+        private double _pxPerDip = 1.0;
+
+        /// <summary>
+        /// The idle drift speed in DIPs a second at a <see cref="Speed"/> share: the Settings preview's
+        /// own curve (MandatoryVideoPreviewScene, 12 + 70 x the "Drift speed" share), so the preview and
+        /// the real window cannot part ways.
+        /// </summary>
+        public static double DriftDipsPerSecond(double speed)
+            => 12.0 + 70.0 * (double.IsNaN(speed) ? 1.0 : Math.Clamp(speed, MinSpeed, MaxSpeed));
+
+        /// <summary>Idle drift runs only at Full motion with gentle visuals off: Reduced, Off and gentle
+        /// visuals keep a window where it opens (a throw still works, by the motion level's own rule).</summary>
+        public static bool DriftAllowed(MotionLevel level, bool gentleVisuals)
+            => level == MotionLevel.Full && !gentleVisuals;
+
+        /// <summary>Device pixels in one DIP on the window's monitor (the drift speed is in DIPs).</summary>
+        public double PxPerDip
+        {
+            get => _pxPerDip;
+            set => _pxPerDip = double.IsNaN(value) || value <= 0 ? 1.0 : Math.Clamp(value, 0.5, 5.0);
+        }
+
+        /// <summary>The idle drift speed right now, device px/s.</summary>
+        public double DriftPxPerSec => DriftDipsPerSecond(_speed) * _pxPerDip;
+
+        /// <summary>The idle drift heading, a unit vector (zero before <see cref="AimDrift"/>).</summary>
+        public (double X, double Y) DriftHeading => (_ux, _uy);
+
+        /// <summary>Set the idle drift heading, radians (0 = right, clockwise on screen).</summary>
+        public void AimDrift(double angleRad)
+        {
+            if (double.IsNaN(angleRad) || double.IsInfinity(angleRad)) return;
+            _ux = Math.Cos(angleRad);
+            _uy = Math.Sin(angleRad);
+        }
+
+        /// <summary>Will a <see cref="Step"/> with drift allowed move this window by itself?</summary>
+        public bool Drifting => _s.Drag == null && (_ux != 0 || _uy != 0) && _s.BoundsW > 0 && _s.BoundsH > 0;
 
         /// <summary>The throw is measured over this much of the hand's recent path. Two samples of
         /// a fast mouse sit a millisecond apart, and the speed and direction between just those
@@ -221,13 +267,44 @@ namespace ConditioningControlPanel.Services.Video.Floating
         }
 
         /// <summary>Advance <paramref name="dt"/> seconds. True when the rectangle moved.</summary>
-        public bool Step(double dt)
+        /// <param name="drift">True lets a window nobody holds or throws drift by itself
+        /// (<see cref="DriftAllowed"/>).</param>
+        public bool Step(double dt, bool drift = false)
         {
-            if (dt <= 0 || _s.Drag == null) return false;
-            double ox = _s.X, oy = _s.Y;
+            if (dt <= 0) return false;
+            if (_s.Drag == null) return drift && DriftStep(dt);
+            double ox = _s.X, oy = _s.Y, fvx = _s.Vx, fvy = _s.Vy;
+            var flying = Flying;
             FlashMotion.Step(_s, dt);
             ClampInside();
+            // The throw has settled: the idle drift carries on the way it was going.
+            if (flying && _s.Drag == null) AimAlong(fvx, fvy);
             return _s.X != ox || _s.Y != oy;
+        }
+
+        /// <summary>One frame of idle drift: the flash drift's elastic bounce
+        /// (<see cref="FlashMotion.Reflect"/>) at <see cref="DriftPxPerSec"/>.</summary>
+        private bool DriftStep(double dt)
+        {
+            if (!Drifting) return false;
+            var v = DriftPxPerSec;
+            double ox = _s.X, oy = _s.Y;
+            var (nx, hx, _) = FlashMotion.Reflect(_s.X + _ux * v * dt, _s.W, _s.BoundsX, _s.BoundsW, _ux);
+            var (ny, hy, _) = FlashMotion.Reflect(_s.Y + _uy * v * dt, _s.H, _s.BoundsY, _s.BoundsH, _uy);
+            // A window too big for an axis parks there (Reflect answers 0) and keeps its heading.
+            if (hx != 0) _ux = hx;
+            if (hy != 0) _uy = hy;
+            _s.X = nx;
+            _s.Y = ny;
+            return nx != ox || ny != oy;
+        }
+
+        private void AimAlong(double vx, double vy)
+        {
+            var len = Math.Sqrt(vx * vx + vy * vy);
+            if (len <= 1e-9 || double.IsNaN(len)) return;
+            _ux = vx / len;
+            _uy = vy / len;
         }
 
         /// <summary>One axis: inside [min, min + extent - size], parked at min when it cannot fit.</summary>
