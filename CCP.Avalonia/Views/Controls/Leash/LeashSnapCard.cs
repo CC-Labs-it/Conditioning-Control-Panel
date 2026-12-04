@@ -2,7 +2,6 @@
 // (:205-209) opens it on the leashed side's accept, OnEvent (:135) on the holder side's accepted answer.
 // Flat on this head (P82): the card's DropShadowEffect is a BoxShadow, the sparks carry no glow. Motion runs on
 // the window's shared beat (BeatLoop), never an own frame timer or an infinite Animation.
-// Missing: the avatar photos (look and initials only).
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -50,13 +49,13 @@ public sealed class LeashSnapCard : Border
         BoxShadow = BoxShadows.Parse("0 10 34 0 #99000000");
         Tag = "leash-snap";
         var row = new Grid { Height = 84, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-        row.Children.Add(F.Avatar(holder.Name, 68, null, holder.Look));
+        row.Children.Add(F.Avatar(holder.Name, 68, null, holder.Look, holder.AvatarUrl));   // WPF :57
         var chain = Chain();
         chain.RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative);
         chain.RenderTransform = _chainScale;
         var chainHost = new Border { ClipToBounds = true, Height = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0), Child = chain };
         Grid.SetColumn(chainHost, 1); row.Children.Add(chainHost);
-        _right = F.Avatar(leashed.Name, 68, null, leashed.Look);
+        _right = F.Avatar(leashed.Name, 68, null, leashed.Look, leashed.AvatarUrl);   // WPF :68
         _right.RenderTransformOrigin = RelativePoint.Center;
         _right.RenderTransform = _impactScale;
         var tag = HeartTag(26);
