@@ -264,12 +264,13 @@ namespace ConditioningControlPanel.Services
         {
             Known = (achievements == null ? Sent & ~SyncBody.Field.Achievements : Sent)
                     | (cosmetics == null ? SyncBody.Field.None : SyncBody.Field.Cosmetics) | (consent & Privacy)
-                    | SyncBody.Field.ResetDailyQuest | SyncBody.Field.ResetWeeklyQuest
+                    | SyncBody.Field.ResetDailyQuest | SyncBody.Field.ResetWeeklyQuest | SyncBody.Field.InstallDate
                     | (adopted ? AfterAdopt : SyncBody.Field.None)
                     | (knownProgress & (SyncBody.Field.CompanionProgress | SyncBody.Field.TotalConditioningMinutes))
                     | (stats == null ? SyncBody.Field.None : SyncBody.Field.Stats | SyncBody.Field.ForceStreakOverride)
                     | (adopted && s.PendingSkillsResetAck ? SyncBody.Field.ForceSkillsReset : SyncBody.Field.None)
                     | (s.LastWebXpClaimId == null ? SyncBody.Field.None : SyncBody.Field.WebXpClaimAck),
+            InstallDate = string.IsNullOrWhiteSpace(s.InstallDate) ? null : s.InstallDate,
             WebXpClaimAck = s.LastWebXpClaimId,
             Stats = stats,
             ForceStreakOverride = false,
@@ -379,13 +380,14 @@ namespace ConditioningControlPanel.Services
                 var server = _serverAchievements;
                 var clearing = !unread && _pendingCosmeticsClear;
                 var cosmetics = unread ? null : CosmeticsPayload(s, clearing);
+                StatsDayLog?.Invoke()?.Flush();
                 string body;
                 if (unread)
                 {
                     // Unknown account fields must not be overwritten by local defaults.
                     var recovery = Body(s, null);
                     recovery.Known &= SyncBody.Field.UnifiedId | SyncBody.Field.Xp | SyncBody.Field.Level
-                        | SyncBody.Field.DescentEpoch | SyncBody.Field.DescentAuto;
+                        | SyncBody.Field.DescentEpoch | SyncBody.Field.DescentAuto | SyncBody.Field.InstallDate;
                     body = JsonConvert.SerializeObject(recovery);
                 }
                 else body = SerializeBody(s, server?.Concat(_localAchievements() ?? Array.Empty<string>()), cosmetics, ConsentFields(s), _adopted, _knownProgress, StatsPayload(s));
