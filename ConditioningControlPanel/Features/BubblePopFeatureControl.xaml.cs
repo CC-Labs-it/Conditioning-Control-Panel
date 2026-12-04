@@ -480,7 +480,7 @@ namespace ConditioningControlPanel.Features
                 s.BubbleTriggerVariants ?? new System.Collections.Generic.List<string>());
             var on = cb.IsChecked ?? false;
             if (on) { if (!ids.Contains(id)) ids.Add(id); }
-            else ids.Remove(id);
+            else ids.RemoveAll(x => x == id);   // every copy, or the box ticks itself back (ccp-bugs #1793)
             s.BubbleTriggerVariants = ids;   // reassign so the setter fires change notification
             App.Settings?.Save();
         }
