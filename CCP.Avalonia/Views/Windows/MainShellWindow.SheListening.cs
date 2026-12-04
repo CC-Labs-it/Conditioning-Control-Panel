@@ -92,9 +92,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 tab.ChkSL_Mantras.IsChecked = s.SpokenMantrasEnabled && s.MicConsentGiven;
-                double sens = VoiceInputRules.ThresholdToSens(s.SpeechLoudnessThreshold);
-                tab.SldSL_MicSensitivity.Value = sens;
-                tab.TxtSL_MicSensitivity.Text = $"{(int)Math.Round(sens)}%";
+                tab.SeedMicSensitivity(s.SpeechLoudnessThreshold);
             }
             catch (Exception ex) { Log.Debug("RefreshSheListeningTab: {E}", ex.Message); }
             finally { _slLoading = wasLoading; }
