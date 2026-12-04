@@ -289,6 +289,19 @@ namespace ConditioningControlPanel.Services
         #region Activate & Deactivate
 
         /// <summary>
+        /// ccp-bugs #1818: the prompt's settings as a copy, with the AI connection taken from
+        /// <paramref name="current"/> and the custom prompt switched on.
+        /// </summary>
+        internal static CompanionPromptSettings WithConnectionKept(
+            CompanionPromptSettings? promptSettings, CompanionPromptSettings? current)
+        {
+            var applied = (promptSettings ?? CompanionPromptSettings.GetDefaults()).Clone();
+            applied.CarryConnectionFrom(current);
+            applied.UseCustomPrompt = true;
+            return applied;
+        }
+
+        /// <summary>
         /// Activates a community prompt, applying its settings.
         /// </summary>
         public bool ActivatePrompt(string promptId)
@@ -383,8 +396,12 @@ namespace ConditioningControlPanel.Services
             }
 
             // Apply the prompt settings
-            settings.CompanionPrompt = prompt.PromptSettings;
-            settings.CompanionPrompt.UseCustomPrompt = true;
+            // ccp-bugs #1818: apply a COPY that keeps this PC's AI connection (provider, Ollama
+            // host and model, the bring-your-own endpoint, key and samplers). Assigning the
+            // prompt's own object wiped the stored key on every prompt pick and every companion
+            // switch with an assigned prompt, and later key edits landed inside the installed
+            // prompt itself.
+            settings.CompanionPrompt = WithConnectionKept(prompt.PromptSettings, settings.CompanionPrompt);
             settings.ActiveCommunityPromptId = promptId;
             App.Settings?.Save();
 
