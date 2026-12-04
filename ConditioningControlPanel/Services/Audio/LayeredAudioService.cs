@@ -133,6 +133,27 @@ namespace ConditioningControlPanel.Services.Audio
             }
         }
 
+        /// <summary>
+        /// ccp-bugs #1798: "Play layered audio" is saved, and the window shows it on after a
+        /// restart, but nothing started the player at launch, so the bed stayed silent until the
+        /// toggle was flipped off and on. Called once from startup, deferred to idle.
+        /// </summary>
+        public void RestoreOnStartup()
+        {
+            if (!ShouldPlayOnLaunch(App.Settings?.Current)) return;
+            App.Logger?.Information("LayeredAudio: Play layered audio was on at launch, starting");
+            Start();
+        }
+
+        /// <summary>The master toggle is on and at least one track is switched on.</summary>
+        internal static bool ShouldPlayOnLaunch(AppSettings? settings)
+        {
+            if (settings == null || !settings.AudioLayersEnabled || settings.AudioLayers == null) return false;
+            foreach (var track in settings.AudioLayers)
+                if (track != null && track.Enabled) return true;
+            return false;
+        }
+
         /// <summary>Stop playback and release the device + all readers.</summary>
         public void Stop()
         {

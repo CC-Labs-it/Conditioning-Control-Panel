@@ -2230,6 +2230,14 @@ namespace ConditioningControlPanel
             // Suggestion #659 — layered audio mixer. Inert until Start() (used by the Audio
             // Layers window and by #668 audio-only sessions), so constructing it is free.
             LayeredAudio = new Services.Audio.LayeredAudioService();
+            // ccp-bugs #1798: a saved "Play layered audio" plays again after a restart. Posted
+            // (Normal priority, per the startup rule: lower ones can starve) so it never holds up
+            // launch, and a failure is logged, never thrown.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { LayeredAudio?.RestoreOnStartup(); }
+                catch (Exception ex) { Logger?.Error(ex, "Deferred LayeredAudio.RestoreOnStartup failed"); }
+            }), System.Windows.Threading.DispatcherPriority.Normal);
             Services.Chaos.ChaosMeta.Init();   // load persistent Chaos meta-progression before the run service
             Chaos = new Services.Chaos.ChaosModeService();
             InteractionQueue = new InteractionQueueService();
