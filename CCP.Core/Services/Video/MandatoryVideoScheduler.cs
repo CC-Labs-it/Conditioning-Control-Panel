@@ -689,7 +689,7 @@ namespace ConditioningControlPanel.Services
         /// engine runs, the next video is scheduled.</summary>
         public void End()
         {
-            if (!Finish()) return;
+            if (!FinishCleanly()) return;
             AfterEnd();
         }
 
@@ -705,6 +705,17 @@ namespace ConditioningControlPanel.Services
             }
             else CoreDiscord.Service?.SetIdleActivity(); // WPF Cleanup:7962
             if (_running) ScheduleNext();
+        }
+
+        /// <summary>True while <see cref="VideoEnded"/> fires for WPF Cleanup (a real end, Esc dismiss or mercy end),
+        /// false for ForceCleanup and the attention-fail retry close, which never raise WPF VideoEnded.</summary>
+        public bool CleanEnd { get; private set; }
+
+        private bool FinishCleanly()
+        {
+            CleanEnd = true;
+            try { return Finish(); }
+            finally { CleanEnd = false; }
         }
 
         /// <summary>True only during a rendered clip's successful natural-end teardown, never a verdict retry.</summary>
@@ -763,7 +774,7 @@ namespace ConditioningControlPanel.Services
             var strict = IsStrict; var retryToken = _playingChaosToken;
             var gen = ++_retryGeneration;
             if (!mercy && retryToken != 0) { _retryChaosToken = retryToken; _playingChaosToken = 0; } // The verdict close is not the end of this run.
-            Finish();
+            if (mercy) FinishCleanly(); else Finish();
             _host.ShowMessage(mercy ? AttentionVerdict.Mercy : verdict, mercy ? 2500 : 2000, () =>
             {
                 if (gen != _retryGeneration || (retryToken != 0 && retryToken != _chaosToken)) return;   // stopped or replaced while the message was up
