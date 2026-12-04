@@ -381,6 +381,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool ShowOwned(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
             TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic)
         {
+            var generation = Volatile.Read(ref _generation);
             var s = CoreSettings.Current;
             if (OnScreen >= Cap(s, ambient)) { Drop(bmp); return false; }
             var multiplier = FlashFxRules.RollLucky(SkillTreeRules.HasSkill(s, FlashFxRules.LuckySkillId), hydraGeneration, remixMirror: false, Rng);
@@ -422,6 +423,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.Animate(gif.Frames, GifFrameDelay(gif.Delay, s.FlashGifSpeedMultiplier));
             }
             if (!Spawn(w, rect, screen.Bounds, screen.Scaling, glow, alpha, fade, lifetime, isClickable)) return false;
+            if (w.IsNatasha) StartNatashaDodge(w, generation); // WPF FlashService.cs:2171
             StartClip(w, bmp, ClipPaths.TryGetValue(bmp, out var clip) ? clip.Path : null, rect.Width, s.FlashGifSpeedMultiplier);
             if (!suppressHaptic)
             {
@@ -432,6 +434,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (notify) Displayed?.Invoke();
             Paid(path, s, hydraGeneration, multiplier);
             return true;
+        }
+
+        /// <summary>WPF FlashService.cs:2171,3176-3200: when the 4 s ring empties, book +5:00 at the
+        /// flash's physical-px centre unless popped, flung, fading, or cleared by stop/panic.</summary>
+        private static void StartNatashaDodge(FlashOverlayWindow w, int generation)
+        {
+            var remainingMs = Math.Max(1, Clock.GetElapsedTime(Clock.GetTimestamp(), w.NatashaDodgeUntil).TotalMilliseconds);
+            IDisposable? timer = null;
+            w.Closed += (_, _) => { timer?.Dispose(); timer = null; };
+            timer = HostedTimer(() =>
+            {
+                timer = null;
+                try
+                {
+                    w.HideDodgeRing();
+                    var index = Active.FindIndex(e => e.Window == w);
+                    var up = !_closed && generation == Volatile.Read(ref _generation)
+                        && w.FlashOwner?.IsCancellationRequested != true
+                        && index >= 0 && !w.IsFadingOut;
+                    if (!NatashasFavourite.DodgeBooks(up, w.NatashaDodged)) return;
+                    var r = Active[index].Rect;
+                    // Unprompted: the player did nothing, so Circe does not say they popped it.
+                    ChasterHead.Service?.NoteAt(NatashasFavourite.EventId,
+                        new ScreenPoint(r.X + r.Width / 2.0, r.Y + r.Height / 2.0), unprompted: true);
+                }
+                catch (Exception ex) { Log.Debug(ex, "Flash: natasha dodge failed"); }
+            }, TimeSpan.FromMilliseconds(remainingMs));
         }
 
         /// <summary>WPF FlashService.cs:1697: the compositor (or solid host) takes the flash unless it needs

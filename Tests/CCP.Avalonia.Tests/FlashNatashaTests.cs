@@ -10,6 +10,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.VisualTree;
@@ -17,7 +18,9 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaster;
@@ -27,8 +30,9 @@ using AvApp = ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>Natasha's red flash roll, blinking halo, 4 s draining dodge ring, and lifetime floor
-/// (WPF FlashService.cs:725-744, 1878-1890, 1929-1933, 1989, 2042-2047, 2734, 3205-3234).</summary>
+/// <summary>Natasha's red flash roll, blinking halo, 4 s draining dodge ring, lifetime floor,
+/// fling-as-dodge, and ring-expiry booking (WPF FlashService.cs:725-744, 1878-1890, 1929-1933,
+/// 1989, 2042-2047, 2171, 2734, 3158-3234).</summary>
 public sealed class FlashNatashaTests
 {
     private sealed class SteppedClock : TimeProvider
@@ -50,6 +54,14 @@ public sealed class FlashNatashaTests
             => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
     }
 
+    private sealed class ScheduledTimer(Action fire, TimeSpan delay) : IDisposable
+    {
+        public TimeSpan Delay { get; } = delay;
+        public bool Disposed { get; private set; }
+        public void Fire() => fire();
+        public void Dispose() => Disposed = true;
+    }
+
     private static Task OnUi(Action<AppSettings, SteppedClock> body) =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -60,11 +72,12 @@ public sealed class FlashNatashaTests
             var s = CoreSettings.Current;
             var saved = (s.ChasterFlashDodge, s.ChasterTabEnabled, s.ChasterLockId, s.ChasterPaused,
                 Prices: s.ChasterPrices?.ToList(), s.FlashGlowEnabled, s.PerformanceMode, s.AutoPerformanceMode,
-                s.PerkEffects, s.FlashMotionStyle, s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashStayUntilPopped);
-            var (beatWas, clockWas, present, rngWas, deckWas, idleWas, xpWas, granted, chasterWas, getSec, setSec) = (
+                s.PerkEffects, s.FlashMotionStyle, s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashStayUntilPopped,
+                s.FlashDraggable, s.FlashExitStyle, s.MotionLevel, s.CorruptionMode, s.GentleVisuals, s.FlashShatterEnabled);
+            var (beatWas, clockWas, present, rngWas, deckWas, idleWas, timerWas, xpWas, granted, chasterWas, getSec, setSec, screensWas) = (
                 BeatLoop.Time, FlashOverlay.Clock, FlashOverlay.Present, FlashOverlay.Rng, FlashOverlay.DeckOn,
-                FlashOverlay.IdleSeconds, CoreProgression.AddXPProvider, PrizeOwnership.IsGranted, ChasterHead.Service,
-                CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider);
+                FlashOverlay.IdleSeconds, FlashOverlay.HostedTimer, CoreProgression.AddXPProvider, PrizeOwnership.IsGranted,
+                ChasterHead.Service, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider, ScreenList.QueryOverride);
             var dir = Directory.CreateTempSubdirectory("ccp-flash-natasha-").FullName;
             var secrets = new Dictionary<string, string?>();
             var clock = new SteppedClock();
@@ -78,8 +91,10 @@ public sealed class FlashNatashaTests
                 new SecretChasterTokenStore().Write(new ChasterStoredTokens("acc", "ref", DateTime.UtcNow.AddHours(1)));
                 (s.ChasterTabEnabled, s.ChasterLockId, s.ChasterPaused, s.ChasterFlashDodge, s.FlashGlowEnabled,
                     s.PerformanceMode, s.AutoPerformanceMode, s.PerkEffects, s.FlashMotionStyle, s.UnifiedOverlayHost,
-                    s.FlashSolidMode, s.FlashStayUntilPopped) =
-                    (true, "l1", false, true, false, false, false, PerkEffectsMode.Off, FlashMotionStyle.Still, false, false, false);
+                    s.FlashSolidMode, s.FlashStayUntilPopped, s.FlashDraggable, s.FlashExitStyle, s.MotionLevel,
+                    s.CorruptionMode, s.GentleVisuals, s.FlashShatterEnabled) =
+                    (true, "l1", false, true, false, false, false, PerkEffectsMode.Off, FlashMotionStyle.Still, false,
+                        false, false, false, FlashExitStyle.None, MotionLevel.Full, false, false, false);
                 s.ChasterPrices = new List<string> { NatashasFavourite.EventId };
                 chaster = new ChasterService(new ChasterClient(new DummyHandler()), new SecretChasterTokenStore(),
                     System.IO.Path.Combine(dir, "tab.json"),
@@ -94,15 +109,17 @@ public sealed class FlashNatashaTests
                 ChasterHead.Service = chasterWas;
                 chaster?.Dispose();
                 (BeatLoop.Time, FlashOverlay.Clock, FlashOverlay.Present, FlashOverlay.Rng, FlashOverlay.DeckOn,
-                    FlashOverlay.IdleSeconds, CoreProgression.AddXPProvider, PrizeOwnership.IsGranted,
-                    CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) =
-                    (beatWas, clockWas, present, rngWas, deckWas, idleWas, xpWas, granted, getSec, setSec);
+                    FlashOverlay.IdleSeconds, FlashOverlay.HostedTimer, CoreProgression.AddXPProvider, PrizeOwnership.IsGranted,
+                    CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider, ScreenList.QueryOverride) =
+                    (beatWas, clockWas, present, rngWas, deckWas, idleWas, timerWas, xpWas, granted, getSec, setSec, screensWas);
                 (s.ChasterFlashDodge, s.ChasterTabEnabled, s.ChasterLockId, s.ChasterPaused, s.FlashGlowEnabled,
                     s.PerformanceMode, s.AutoPerformanceMode, s.PerkEffects, s.FlashMotionStyle, s.UnifiedOverlayHost,
-                    s.FlashSolidMode, s.FlashStayUntilPopped) =
+                    s.FlashSolidMode, s.FlashStayUntilPopped, s.FlashDraggable, s.FlashExitStyle, s.MotionLevel,
+                    s.CorruptionMode, s.GentleVisuals, s.FlashShatterEnabled) =
                     (saved.ChasterFlashDodge, saved.ChasterTabEnabled, saved.ChasterLockId, saved.ChasterPaused, saved.FlashGlowEnabled,
                         saved.PerformanceMode, saved.AutoPerformanceMode, saved.PerkEffects, saved.FlashMotionStyle, saved.UnifiedOverlayHost,
-                        saved.FlashSolidMode, saved.FlashStayUntilPopped);
+                        saved.FlashSolidMode, saved.FlashStayUntilPopped, saved.FlashDraggable, saved.FlashExitStyle, saved.MotionLevel,
+                        saved.CorruptionMode, saved.GentleVisuals, saved.FlashShatterEnabled);
                 s.ChasterPrices = saved.Prices ?? new List<string>();
                 try { Directory.Delete(dir, true); } catch { }
             }
@@ -112,16 +129,30 @@ public sealed class FlashNatashaTests
     // Captured at construction, before OnUi swaps the seam (a static initializer runs lazily, inside it).
     private readonly Func<int> _productionIdleSeconds = FlashOverlay.IdleSeconds;
     private static Screen? _screen;
-    private static FlashOverlayWindow ShowOne(TimeSpan? lifetime = null, bool clickable = true, int hydra = 0)
+    private static FlashOverlayWindow ShowOne(TimeSpan? lifetime = null, bool clickable = true, int hydra = 0, PixelRect? rect = null)
     {
         if (_screen is null) { var p = new Window(); _screen = p.Screens.All[0]; p.Close(); }
         var pic = new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
-        Assert.True(FlashOverlay.Show(pic, new PixelRect(100, 100, 400, 300), "a.png", _screen, 1, TimeSpan.Zero,
+        Assert.True(FlashOverlay.Show(pic, rect ?? new PixelRect(100, 100, 400, 300), "a.png", _screen, 1, TimeSpan.Zero,
             lifetime ?? TimeSpan.FromSeconds(2), clickable, ambient: false, hydra));
         return FlashOverlay.Active[^1].Window;
     }
 
     private static Arc? FindDodgeArc(FlashOverlayWindow w) => w.GetVisualDescendants().OfType<Arc>().FirstOrDefault();
+
+    private static List<ScheduledTimer> CaptureTimers()
+    {
+        var timers = new List<ScheduledTimer>();
+        FlashOverlay.HostedTimer = (fire, delay) => { var t = new ScheduledTimer(fire, delay); timers.Add(t); return t; };
+        return timers;
+    }
+
+    private static List<(string EventId, TabBooking Booking, ScreenPoint? Origin)> CaptureBookings()
+    {
+        var bookings = new List<(string, TabBooking, ScreenPoint?)>();
+        ChasterHead.Service!.BookedAt += (id, b, pt) => bookings.Add((id, b, pt));
+        return bookings;
+    }
 
     [Fact]
     public Task Natasha_roll_applies_blinking_red_halo_draining_ring_and_min_lifetime() => OnUi((s, clock) =>
@@ -206,5 +237,138 @@ public sealed class FlashNatashaTests
         Assert.True(red.IsNatasha);
         Assert.NotNull(FindDodgeArc(red));
         Assert.Null(red.Deck);
+    });
+
+    [Fact]
+    public Task Natasha_ring_expiry_books_five_minutes_unprompted_at_flash_centre() => OnUi((s, clock) =>
+    {
+        var timers = CaptureTimers();
+        var bookings = CaptureBookings();
+        FlashOverlay.Rng = new FixedRollRandom(0);
+
+        var w = ShowOne(rect: new PixelRect(120, 180, 400, 300));
+        var timer = Assert.Single(timers);
+        Assert.Equal(TimeSpan.FromMilliseconds(NatashasFavourite.DodgeMs), timer.Delay);
+
+        clock.Now += TimeSpan.FromMilliseconds(NatashasFavourite.DodgeMs).Ticks;
+        timer.Fire();
+
+        Assert.False(w.NatashaDodgeRing?.IsVisible);
+        var booked = Assert.Single(bookings);
+        Assert.Equal(NatashasFavourite.EventId, booked.EventId);
+        Assert.Equal(NatashasFavourite.Seconds, booked.Booking.AppliedSeconds);
+        Assert.True(booked.Booking.Unprompted);
+        Assert.Equal(new ScreenPoint(320, 330), booked.Origin);
+        w.Close();
+
+        timers.Clear();
+        bookings.Clear();
+        PrizeOwnership.IsGranted = _ => true;
+        s.FlashMotionStyle = FlashMotionStyle.DriftBounce;
+        var moving = ShowOne(rect: new PixelRect(100, 100, 400, 300));
+        var moveTimer = Assert.Single(timers);
+        clock.Now += TimeSpan.FromMilliseconds(500).Ticks;
+        FlashOverlay.DriftTick();
+        var live = FlashOverlay.Active.Single(e => e.Window == moving).Rect;
+        Assert.NotEqual(new PixelRect(100, 100, 400, 300), live);
+        moveTimer.Fire();
+        var movedBooked = Assert.Single(bookings);
+        Assert.Equal(new ScreenPoint(live.X + live.Width / 2.0, live.Y + live.Height / 2.0), movedBooked.Origin);
+        Assert.True(movedBooked.Booking.Unprompted);
+    });
+
+    [Fact]
+    public Task Natasha_fling_dodges_opens_walls_schedules_700ms_fade_and_books_nothing() => OnUi((s, clock) =>
+    {
+        var timers = CaptureTimers();
+        var bookings = CaptureBookings();
+        PrizeOwnership.IsGranted = _ => true;
+        s.FlashDraggable = true;
+        FlashOverlay.Rng = new FixedRollRandom(0);
+
+        var w = ShowOne();
+        var timer = Assert.Single(timers);
+        var wa = w.SpawnScreen!.WorkingArea;
+        ScreenList.QueryOverride = _ => new[] { w.SpawnScreen! };
+
+        w.MouseDown(new Point(50, 50), MouseButton.Left);
+        clock.Now += TimeSpan.TicksPerSecond / 10;
+        w.MouseMove(new Point(100, 80));
+        FlashOverlay.DriftTick();
+        clock.Now += TimeSpan.TicksPerSecond / 10;
+        var flungAt = clock.Now;
+        w.MouseUp(new Point(1200, 80), MouseButton.Left);
+
+        var m = FlashOverlay.Drifting.Single(x => x.Window == w).Motion;
+        Assert.True(m.Drag?.Flinging);
+        Assert.Equal((wa.X - wa.Width, wa.Y - wa.Height, wa.Width * 3d, wa.Height * 3d),
+            (m.BoundsX, m.BoundsY, m.BoundsW, m.BoundsH));
+        Assert.False(w.NatashaDodgeRing?.IsVisible);
+        Assert.Equal(flungAt + TimeSpan.FromMilliseconds(700).Ticks, w.ExpiresAt);
+
+        timer.Fire();
+        Assert.Empty(bookings);
+        Assert.Equal(0, ChasterHead.Service!.BalanceSeconds);
+    });
+
+    [Fact]
+    public Task Natasha_pop_before_ring_expiry_books_nothing() => OnUi((s, _) =>
+    {
+        var timers = CaptureTimers();
+        var bookings = CaptureBookings();
+        s.FlashExitStyle = FlashExitStyle.Pop;
+        FlashOverlay.Rng = new FixedRollRandom(0);
+
+        var w = ShowOne();
+        var timer = Assert.Single(timers);
+        FlashOverlay.Pop(w);
+
+        Assert.False(w.NatashaDodgeRing?.IsVisible);
+        Assert.DoesNotContain(FlashOverlay.Active, e => e.Window == w);
+        timer.Fire();
+        Assert.Empty(bookings);
+        Assert.Equal(0, ChasterHead.Service!.BalanceSeconds);
+        w.Close();
+
+        timers.Clear();
+        s.FlashExitStyle = FlashExitStyle.None;
+        var w2 = ShowOne();
+        var timer2 = Assert.Single(timers);
+        FlashOverlay.Pop(w2);
+        Assert.True(timer2.Disposed);
+        timer2.Fire();
+        Assert.Empty(bookings);
+        Assert.Equal(0, ChasterHead.Service!.BalanceSeconds);
+    });
+
+    [Fact]
+    public Task Natasha_panic_and_stop_before_ring_expiry_cancel_timer_and_book_nothing() => OnUi((_, _) =>
+    {
+        var timers = CaptureTimers();
+        var bookings = CaptureBookings();
+        FlashOverlay.Rng = new FixedRollRandom(0);
+
+        var w = ShowOne();
+        var timer = Assert.Single(timers);
+        Assert.False(timer.Disposed);
+
+        PanicSurfaces.All.Single(p => p.Id == "flash").Stop(null!);
+
+        Assert.Empty(FlashOverlay.Active);
+        Assert.True(timer.Disposed);
+        timer.Fire();
+        Assert.Empty(bookings);
+        Assert.Equal(0, ChasterHead.Service!.BalanceSeconds);
+
+        timers.Clear();
+        var w2 = ShowOne();
+        var timer2 = Assert.Single(timers);
+        FlashOverlay.CloseAll(false);
+
+        Assert.True(timer2.Disposed);
+        timer2.Fire();
+        Assert.Empty(bookings);
+        Assert.Equal(0, ChasterHead.Service!.BalanceSeconds);
+        _ = (w, w2);
     });
 }
