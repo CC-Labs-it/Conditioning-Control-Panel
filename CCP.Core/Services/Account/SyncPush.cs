@@ -452,6 +452,7 @@ namespace ConditioningControlPanel.Services
                         Log.Warning("V2 Profile sync refused by server ({Status}), will retry after the cooldown", (int)response.StatusCode);
                         return false;
                     }
+                    await AuthRecovery.HandleUnauthorizedAsync(response);
                     Log.Warning("V2 Profile sync failed: {Status} (error body {Bytes} bytes)", (int)response.StatusCode, json.Length);
                     NoteFailureForBackoff((int)response.StatusCode, tokenUsed);
                     return false;
@@ -817,6 +818,10 @@ namespace ConditioningControlPanel.Services
             {
                 HeartbeatBody?.Invoke(body);
                 HeartbeatIdentityBody?.Invoke(id, token, body);
+            }, () =>
+            {
+                if (ReferenceEquals(s, CoreSettings.Current) && string.Equals(s.UnifiedId, id, StringComparison.Ordinal)
+                    && string.Equals(s.AuthToken, token, StringComparison.Ordinal)) StopHeartbeat();
             });
         }
     }
