@@ -243,6 +243,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         };
 
         // ─── Constructor ─────────────────────────────────────────
+        private static ModCreatorWindow? _openWindow;
+
+        public static bool BringOpenToFront()
+        {
+            var open = _openWindow;
+            if (open == null) return false;
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+                open.Activate();
+            });
+            return true;
+        }
+
         /// <summary>
         /// Parameterless entry point. The WPF ctor's one optional argument is invisible to
         /// reflection, so --render-all could not discover the window without this.
@@ -251,6 +265,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         public ModCreatorWindow(bool startWithTutorial)
         {
+            _openWindow = this;
             _startWithTutorial = startWithTutorial;
             AvaloniaXamlLoader.Load(this);
 
@@ -379,6 +394,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            if (ReferenceEquals(_openWindow, this)) _openWindow = null;
             base.OnClosed(e);
             StopAudioPreview();
             // Null the field BEFORE closing, and do not Skip here. TutorialOverlay.OnClosed already

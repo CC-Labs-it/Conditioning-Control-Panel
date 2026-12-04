@@ -51,6 +51,39 @@ public sealed class ModCreatorFinishTests
         return (StackPanel)w.GetLogicalDescendants().OfType<TextBlock>().First(t => t.Text == heading).Parent!;
     }
     [Fact]
+    public void OpenCreatorIsReusedAndReleasedOnClose()
+    {
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var method = typeof(ModCreatorWindow).GetMethod("BringOpenToFront", BindingFlags.Public | BindingFlags.Static);
+            Assert.NotNull(method);
+            bool Bring() => (bool)method!.Invoke(null, null)!;
+            Assert.False(Bring());
+            var w = new ModCreatorWindow();
+            try
+            {
+                w.Show();
+                w.WindowState = WindowState.Minimized;
+                Assert.True(Bring());
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(WindowState.Normal, w.WindowState);
+                var manager = new ModManagerDialog();
+                manager.Show();
+                Click(manager.FindControl<Button>("BtnCreate")!);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(manager.IsVisible);
+                Assert.Empty(manager.OwnedWindows.OfType<ModCreatorWindow>());
+            }
+            finally { w.Close(); Dispatcher.UIThread.RunJobs(); }
+            Assert.False(Bring());
+            return Task.CompletedTask;
+        }).GetAwaiter().GetResult();
+    }
+
+    [Fact]
     public void PreviewTogglesReplacesIgnoresStaleFinishAndStopsOnClose()
     {
         Run((w, dir) =>
