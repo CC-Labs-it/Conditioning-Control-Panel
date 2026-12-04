@@ -341,6 +341,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (OpenChatSink == (Action)OpenChatInput) OpenChatSink = null;
             StopAvatarGlow();
             _avatarSetsClosed = true;
+            System.Threading.Interlocked.Increment(ref _speechStopGeneration);
             LockReactionGeneration++;
             if (_rainSettings != null) _rainSettings.PropertyChanged -= RainSettingsChanged;
             StopRainPlayback();
@@ -397,6 +398,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         //  Thread marshalling. WPF's own-thread mode (AppSettings.AvatarOwnThread) has no Avalonia
         //  twin - one UI thread per process - so these all target Dispatcher.UIThread.
         // =========================================================================================
+
+        internal bool IsClosedForSpeech => _avatarSetsClosed;
 
         internal void RunOnAvatar(Action action, DispatcherPriority priority = default)
         {
@@ -1224,10 +1227,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             // onSpoken: fires once her voiced clip has finished (at once when nothing plays) - the
             // spoken mantra holds the mic shut on it so the recognizer never hears her (SpokenMantra).
-            if (_isPlayingUninterruptibleClip) { onSpoken?.Invoke(); return; }
+            if (_avatarSetsClosed || _isPlayingUninterruptibleClip) { onSpoken?.Invoke(); return; }
+            var stopGen = System.Threading.Volatile.Read(ref _speechStopGeneration);
             var who = ConditioningControlPanel.Services.Audio.RecentSounds.DuckCaller(callerFile, callerMember);
             RunOnAvatar(() =>
             {
+                if (_avatarSetsClosed || stopGen != System.Threading.Volatile.Read(ref _speechStopGeneration))
+                {
+                    onSpoken?.Invoke();
+                    return;
+                }
                 Log.Debug("Priority speech, queue cleared ({Chars} chars, from {Caller}, unprompted={Unprompted})", (text ?? "").Length, who, unprompted);
                 ClearSpeechQueue();   // WPF Speech.cs:345-350: the priority line drops the queue
                 _isGiggling = false;
@@ -1324,10 +1333,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void GiggleCore(string text, bool unprompted, string? phraseAudioPath, bool barkVoice, string? mood, bool videoAnnouncement)
         {
-            if (_isPlayingUninterruptibleClip || _isWaitingForAi || _isShowingAiBubble) return;
+            if (_avatarSetsClosed || _isPlayingUninterruptibleClip || _isWaitingForAi || _isShowingAiBubble) return;
+            var stopGen = System.Threading.Volatile.Read(ref _speechStopGeneration);
             RunOnAvatar(() =>
             {
-                if (_isWaitingForAi || _isShowingAiBubble) return;   // re-checked on the UI thread, as WPF
+                if (_avatarSetsClosed || stopGen != System.Threading.Volatile.Read(ref _speechStopGeneration) || _isWaitingForAi || _isShowingAiBubble) return;   // re-checked on the UI thread, as WPF
                 var source = videoAnnouncement ? SpeechSource.VideoAnnouncement : SpeechSource.Preset;
                 if (_isGiggling) { _speechQueue.Enqueue((text, unprompted, source, phraseAudioPath == null ? null : System.IO.Path.GetFileNameWithoutExtension(phraseAudioPath), mood)); return; }
                 if (!IsSpeechReady())
