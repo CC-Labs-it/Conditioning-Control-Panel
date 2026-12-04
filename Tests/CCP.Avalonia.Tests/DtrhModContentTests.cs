@@ -6,7 +6,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>WPF Services/Chaos/DtrhModContent.cs:29-250 as Core GameModDtrhContent.</summary>
+/// <summary>WPF Services/Chaos/DtrhModContent.cs:29-313 as Core GameModDtrhContent.</summary>
 public sealed class DtrhModContentTests : IDisposable
 {
     private readonly string _mod = Path.Combine(Path.GetTempPath(), "ccp-dtrhmod-" + Guid.NewGuid().ToString("N"));
@@ -79,5 +79,44 @@ public sealed class DtrhModContentTests : IDisposable
 
         File.WriteAllText(Path.Combine(Dtrh, "dtrh.json"), "{ not json");
         Assert.NotNull(Payload());
+    }
+
+    private static GameMediaManifest.Manifest Preset()
+    {
+        var m = new GameMediaManifest.Manifest();
+        m.Images.Add(new GameMediaManifest.Entry("a.png", "/a.png"));
+        m.Videos.Add(new GameMediaManifest.Entry("v.mp4", "/v.mp4"));
+        return m;
+    }
+
+    [Fact]
+    public void MergeMedia_MixAppendsModMediaWithPrefix()
+    {
+        Put("images/my pic.png");
+        Put("images/empty.png", 0);
+        Put("images/notes.txt");
+        Put("videos/clip.webm");
+
+        var m = Preset();
+        GameModDtrhContent.MergeMedia(m, _mod);
+        Assert.Equal(new[] { "a.png", "mod:my pic.png" }, m.Images.ConvertAll(e => e.Name));
+        Assert.Equal("https://ccp.mod/images/my%20pic.png", m.Images[1].Url);
+        Assert.Equal(new[] { "v.mp4", "mod:clip.webm" }, m.Videos.ConvertAll(e => e.Name));
+    }
+
+    [Fact]
+    public void MergeMedia_ReplaceSwapsOnlyKindsTheModShips()
+    {
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Dtrh).FullName, "dtrh.json"), "{\"imageMode\":\" Replace \"}");
+        Put("images/b.jpg");
+
+        var m = Preset();
+        GameModDtrhContent.MergeMedia(m, _mod);
+        Assert.Equal(new[] { "mod:b.jpg" }, m.Images.ConvertAll(e => e.Name));
+        Assert.Equal(new[] { "v.mp4" }, m.Videos.ConvertAll(e => e.Name));
+
+        var untouched = Preset();
+        GameModDtrhContent.MergeMedia(untouched, null);
+        Assert.Single(untouched.Images);
     }
 }
