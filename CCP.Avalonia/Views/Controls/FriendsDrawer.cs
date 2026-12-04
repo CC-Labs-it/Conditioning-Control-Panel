@@ -191,6 +191,17 @@ public sealed partial class FriendsDrawer : Border
     internal Func<string> MeName { get; set; } = () =>
         string.IsNullOrWhiteSpace(CoreAccount.DisplayName) ? Loc.Get("friends_you") : CoreAccount.DisplayName!.Trim();
     // WPF FriendsDrawer.cs:1222: the account's Basic/Prime plate.
+    // WPF FriendsDrawer.cs:1230: your own frame and picture, signed in only.
+    internal Func<ConditioningControlPanel.Services.PlayerLook?> MeLook { get; set; } = () =>
+    {
+        try
+        {
+            if (!CoreAccount.IsLoggedIn) return null;
+            var own = Windows.MainShellWindow.SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics);
+            return new ConditioningControlPanel.Services.PlayerLook(own.AvatarId, own.FrameId);
+        }
+        catch { return null; }
+    };
     internal Func<int> MeTier { get; set; } = () => FriendsDrawerRules.DisplayTier((int)(AccountSeed.Patreon?.CurrentTier ?? ConditioningControlPanel.Models.PatreonTier.None));
     public void OnOpened()
     {
@@ -246,7 +257,7 @@ public sealed partial class FriendsDrawer : Border
     {
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         var name = MeName();
-        var avatar = Avatar(name, 40, _svc?.Available == true ? Shared() : null);
+        var avatar = Avatar(name, 40, _svc?.Available == true ? Shared() : null, MeLook());   // WPF FriendsDrawer.cs:304
         avatar.Margin = new Thickness(0, 0, 10, 0);
         var who = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var nameLine = new StackPanel { Orientation = Orientation.Horizontal };
