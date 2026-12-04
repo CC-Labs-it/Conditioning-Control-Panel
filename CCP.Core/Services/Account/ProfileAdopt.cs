@@ -87,6 +87,21 @@ namespace ConditioningControlPanel.Services
             return v == XpCurve.CurveEpochLegacy || v == XpCurve.CurveEpochDescent ? (int)v : null;
         }
 
+        /// <summary>WPF ProfileSyncService.ParseHeartbeatProgression: the heartbeat's <c>progression</c> block, or null
+        /// when the body is empty, not JSON, has no block, or its numbers are not numbers. Pure.</summary>
+        public static (int Level, double TotalXp, string? Season)? ParseHeartbeatProgression(string? body)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return null;
+            JObject root;
+            try { root = JObject.Parse(body); } catch { return null; }
+            if (root["progression"] is not JObject prog) return null;
+            var level = prog["level"]?.Type == JTokenType.Integer ? prog["level"]!.Value<int>() : 0;
+            var xp = prog["xp"];
+            if (level <= 0 || xp is null || (xp.Type != JTokenType.Integer && xp.Type != JTokenType.Float)) return null;
+            var season = prog["current_season"]?.Type == JTokenType.String ? prog["current_season"]!.Value<string>() : null;
+            return (level, xp.Value<double>(), season);
+        }
+
         /// <summary>The re-priced ledger once this install follows the server's curve, or null when nothing moves.</summary>
         public static (int Level, double XpIntoLevel)? CurveEpochReprice(int localEpoch, int? serverEpoch, bool ceremonyPending, int level, double xpIntoLevel)
         {
