@@ -19,9 +19,13 @@ namespace ConditioningControlPanel.Services;
 /// </summary>
 public static class PerformanceProfile
 {
-    // Load thresholds for automatic escalation (number of active heavy elements).
-    private const int BalancedThreshold = 8;
-    private const int PerformanceThreshold = 16;
+    // Auto tier with a buffer (ccp-bugs #1760, #1759): the tier used to be recomputed on every
+    // read at exactly 8 and 16 heavy elements, so a count hovering at a threshold flipped every
+    // knob (decode size, glow, ambient loops) back and forth many times a second.
+    private static readonly AutoTierGate Auto = new(
+        () => System.Environment.TickCount64,
+        (from, to, count) => App.Logger?.Debug(
+            "Auto performance tier {From} -> {To} ({Count} heavy elements)", from, to, count));
 
     /// <summary>
     /// Live count of heavy on-screen elements (flash windows + ambient bubbles). Cheap to read.
@@ -47,10 +51,7 @@ public static class PerformanceProfile
             if (!settings.AutoPerformanceMode)
                 return PerformanceTier.Quality;
 
-            var count = HeavyElementCount;
-            if (count >= PerformanceThreshold) return PerformanceTier.Performance;
-            if (count >= BalancedThreshold) return PerformanceTier.Balanced;
-            return PerformanceTier.Quality;
+            return Auto.Resolve(HeavyElementCount);
         }
     }
 
@@ -135,4 +136,60 @@ public static class PerformanceProfile
         PerformanceTier.Performance => 8,
         _ => 4,
     };
+}
+
+/// <summary>
+/// The Auto tier with a buffer (ccp-bugs #1760, #1759). Up to Balanced at <see cref="BalancedUp"/>
+/// heavy elements and back to Quality only at <see cref="BalancedDown"/> or fewer; up to Performance
+/// at <see cref="PerformanceUp"/> and back down only at <see cref="PerformanceDown"/> or fewer. Any
+/// tier is held at least <see cref="HoldMs"/> before it may change again. Each change is reported
+/// once. Thread-safe: tiers are read from spawn paths on more than one thread.
+/// </summary>
+internal sealed class AutoTierGate
+{
+    internal const int BalancedUp = 8;
+    internal const int BalancedDown = 6;
+    internal const int PerformanceUp = 16;
+    internal const int PerformanceDown = 12;
+    internal const long HoldMs = 2000;
+
+    private readonly System.Func<long> _nowMs;
+    private readonly System.Action<PerformanceTier, PerformanceTier, int>? _changed;
+    private readonly object _lock = new();
+    private PerformanceTier _tier = PerformanceTier.Quality;
+    private long _changedAtMs = long.MinValue / 2;
+
+    internal AutoTierGate(System.Func<long> nowMs, System.Action<PerformanceTier, PerformanceTier, int>? changed = null)
+    {
+        _nowMs = nowMs;
+        _changed = changed;
+    }
+
+    /// <summary>Pure: the tier this count asks for, given the tier in effect now.</summary>
+    internal static PerformanceTier Target(PerformanceTier current, int count)
+    {
+        if (count >= PerformanceUp) return PerformanceTier.Performance;
+        if (current == PerformanceTier.Performance && count > PerformanceDown) return PerformanceTier.Performance;
+        if (count >= BalancedUp) return PerformanceTier.Balanced;
+        if (current != PerformanceTier.Quality && count > BalancedDown) return PerformanceTier.Balanced;
+        return PerformanceTier.Quality;
+    }
+
+    /// <summary>The tier in effect for this live count.</summary>
+    internal PerformanceTier Resolve(int count)
+    {
+        PerformanceTier from, to;
+        lock (_lock)
+        {
+            var target = Target(_tier, count);
+            if (target == _tier) return _tier;
+            var now = _nowMs();
+            if (now - _changedAtMs < HoldMs) return _tier;
+            from = _tier;
+            _tier = to = target;
+            _changedAtMs = now;
+        }
+        try { _changed?.Invoke(from, to, count); } catch { }
+        return to;
+    }
 }
