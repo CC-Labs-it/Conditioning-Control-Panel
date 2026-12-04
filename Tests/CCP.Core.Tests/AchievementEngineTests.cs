@@ -51,6 +51,30 @@ public sealed class AchievementEngineTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, true, true, true, false, true, true, true)]
+    [InlineData(true, true, true, false, false, true, true, false)]
+    [InlineData(false, true, true, true, false, true, false, true)]
+    [InlineData(false, true, true, false, false, true, false, false)]
+    [InlineData(true, false, true, true, true, true, false, false)]
+    [InlineData(true, true, false, true, false, false, false, false)]
+    public void EffectCombinationsUnlockOnlyWhenComplete(bool bubbles, bool bouncing, bool spiral,
+        bool strict, bool panic, bool pink, bool overload, bool lockdown)
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        var settings = new AppSettings { BubblesEnabled = bubbles, BouncingTextEnabled = bouncing,
+            SpiralEnabled = spiral, StrictLockEnabled = strict, PanicKeyEnabled = panic, PinkFilterEnabled = pink };
+        var notices = 0;
+        engine.Unlocked += (_, _) => notices++;
+        engine.CheckEffectCombinations(settings);
+        engine.CheckEffectCombinations(settings);
+        Assert.Equal(overload, engine.Progress.HasSystemOverload);
+        Assert.Equal(lockdown, engine.Progress.HasTotalLockdown);
+        Assert.Equal(overload, engine.Progress.IsUnlocked("system_overload"));
+        Assert.Equal(lockdown, engine.Progress.IsUnlocked("total_lockdown"));
+        Assert.Equal((overload ? 1 : 0) + (lockdown ? 1 : 0), notices);
+    }
+
+    [Theory]
     [InlineData(6, false, false)]
     [InlineData(7, true, false)]
     [InlineData(30, true, true)]
