@@ -379,8 +379,10 @@ namespace ConditioningControlPanel
             if (App.Settings.Current.AwarenessStartOnLaunch)
                 App.Settings.Current.KeywordTriggersEnabled = true;
 
-            // Initialize global keyboard hook (only if panic key is enabled)
-            _keyboardHook = new GlobalKeyboardHook();
+            // Initialize global keyboard hook (only if panic key is enabled). Own thread (ccp-bugs
+            // #1823): a UI stall can no longer make Windows drop the hook; the handlers below still
+            // run on this (UI) thread, posted in key order at Send priority.
+            _keyboardHook = new GlobalKeyboardHook(ownThread: true);
             App.PanicHook = _keyboardHook;   // #875: lock cards ask this whether a panic escape really exists
             _keyboardHook.KeyPressed += OnGlobalKeyPressed;
             _keyboardHook.KeyReleased += OnLeashKeyReleased;
