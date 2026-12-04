@@ -820,6 +820,13 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>WPF ForceCleanup: close without scheduling a replacement.</summary>
+        /// <summary>WPF PostWedgeTeardown (VideoService.cs:7686-7702): tear down, then keep the schedule.</summary>
+        public void RescueWedge()
+        {
+            ForceCleanup();
+            if (_running) ScheduleNext();
+        }
+
         public void ForceCleanup()
         {
             _chaosToken = 0; _retryChaosToken = 0;

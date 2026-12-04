@@ -338,7 +338,7 @@ public sealed class MandatoryVideoBrowserTests
 
     private sealed class Unsub(Action? off) : IDisposable { public void Dispose() => off?.Invoke(); }
 
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         private readonly Func<string>? _assets = CorePaths.EffectiveAssetsProvider;
         private readonly Func<SettingsService?>? _settings = CoreSettings.ServiceProvider;
