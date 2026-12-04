@@ -1062,8 +1062,9 @@
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <Setter Property="fx:InputFx.FocusOnPointerEntry" Value="True"/>
-    <Setter Property="HorizontalContentAlignment" Value="Left"/>
-    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <!-- Inputs.xaml:168-171: rows take the owner's content alignment; the popup is outside the owner's visual tree, so walk the logical tree. -->
+    <Setter Property="HorizontalContentAlignment" Value="{ReflectionBinding HorizontalContentAlignment, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, Tree=Logical}}"/>
+    <Setter Property="VerticalContentAlignment" Value="{ReflectionBinding VerticalContentAlignment, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, Tree=Logical}}"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="ComboBoxItem">
         <Border x:Name="Bd" CornerRadius="6" Margin="0,1"
@@ -1165,6 +1166,10 @@
     </Setter>
     <!-- Arrow geometry lives in plain theme styles, not the template, so DarkComboBoxStyle can
          restate it (a value written in the template outranks a non-trigger style). -->
+    <!-- Inputs.xaml:147-149: an empty list still opens a 28px popup. -->
+    <Style Selector="^:empty /template/ Border#PopupBorder">
+      <Setter Property="MinHeight" Value="28"/>
+    </Style>
     <Style Selector="^ /template/ Panel#ArrowHost">
       <Setter Property="Width" Value="22"/>
     </Style>
