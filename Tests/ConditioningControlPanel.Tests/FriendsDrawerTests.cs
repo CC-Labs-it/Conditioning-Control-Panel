@@ -9,6 +9,7 @@ using ConditioningControlPanel.Controls.Friends;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Friends;
 using Xunit;
+using FriendsFold = ConditioningControlPanel.Controls.Friends.FriendsFold;
 
 namespace ConditioningControlPanel.Tests;
 
