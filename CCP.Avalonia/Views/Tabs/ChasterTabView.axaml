@@ -572,7 +572,7 @@
                     </Grid>
                 </Border>
                 <StackPanel x:Name="KeysSlot">
-                    <TextBlock Text="{loc:Str chaster_keys_eyebrow}" Theme="{StaticResource CirceEyebrow}" Margin="4,14,0,2"/>
+                    <TextBlock x:Name="PricesHeader" Text="{loc:Str chaster_keys_eyebrow}" Theme="{StaticResource CirceEyebrow}" Margin="4,14,0,2"/>
                     <TextBlock Text="{loc:Str chaster_keys_explain}" FontSize="12" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextSecondaryBrush}" Margin="4,0,0,8"/>
                     <UniformGrid x:Name="PresetRow" Columns="2" Rows="2" Margin="0,0,-12,-12">
