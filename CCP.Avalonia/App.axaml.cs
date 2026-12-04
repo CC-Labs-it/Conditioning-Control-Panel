@@ -2023,10 +2023,11 @@ namespace ConditioningControlPanel.Avalonia
         }
 
         /// <summary>
-        /// WPF App.xaml.cs:2582-2589 (default assets scaffold), 2612-2624 (FlashClickable/gaze decoupling)
-        /// and 2787 (CompanionService.MigrateFromLegacy: an empty progress map starts OG Bambi Sprite at
-        /// min(50, PlayerLevel/2), made active). Runs before anything reads ActiveCompanionProgress,
-        /// which would otherwise create level-1 progress and skip the migration for good.
+        /// WPF App.xaml.cs:2582-2589 (default assets scaffold), 2612-2624 (FlashClickable/gaze decoupling),
+        /// 2787 (CompanionService.MigrateFromLegacy: an empty progress map starts OG Bambi Sprite at
+        /// min(50, PlayerLevel/2), made active) and 2797-2798 (PersonalityService.MigrateFromLegacy).
+        /// Runs before anything reads ActiveCompanionProgress, which would otherwise create level-1
+        /// progress and skip the migration for good.
         /// </summary>
         internal static void RunLaunchMigrations(SettingsService settings, string assetsRoot, string userData)
         {
@@ -2051,6 +2052,15 @@ namespace ConditioningControlPanel.Avalonia
                     og.FirstActivated = DateTime.Now;
                     s.CompanionProgressData[(int)og.CompanionId] = og;
                     s.ActiveCompanionId = (int)og.CompanionId;
+                }
+                // WPF App.xaml.cs:2797-2798: runs on every launch when a legacy flag is active on a default preset.
+                if (s.SlutModeEnabled || s.CompanionPrompt?.UseCustomPrompt == true)
+                {
+                    var prevPreset = s.ActivePersonalityPresetId;
+                    var prevCustom = s.CompanionPrompt?.UseCustomPrompt == true;
+                    PersonalityService.Shared.MigrateFromLegacy(s);
+                    if (s.ActivePersonalityPresetId != prevPreset || (s.CompanionPrompt?.UseCustomPrompt == true) != prevCustom)
+                        changed = true;
                 }
                 if (changed) settings.Save();
             }
