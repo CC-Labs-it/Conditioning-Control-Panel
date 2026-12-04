@@ -2,12 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Content;
 using ConditioningControlPanel.Services.Radio;
 using Xunit;
 
@@ -16,14 +19,16 @@ namespace CCP.Avalonia.Tests;
 public sealed class RadioServiceTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ccp-radio-test-" + Guid.NewGuid().ToString("N"));
-    private readonly string _baseDir, _audioDir;
+    private readonly string _baseDir, _userData, _audioDir;
     private readonly List<RadioService> _created = new();
 
     public RadioServiceTests()
     {
         _baseDir = Path.Combine(_root, "app");
+        _userData = Path.Combine(_root, "user");
         _audioDir = Path.Combine(_baseDir, "Resources", "web", "fuzz", "assets", "lofi", "audio");
         Directory.CreateDirectory(_audioDir);
+        Directory.CreateDirectory(_userData);
     }
 
     public void Dispose()
@@ -64,28 +69,39 @@ public sealed class RadioServiceTests : IDisposable
         foreach (var t in tracks) File.WriteAllBytes(Path.Combine(_audioDir, t.Id + ".mp3"), Encoding.UTF8.GetBytes("shipped-" + t.Id));
     }
 
-    private RadioService CreateService(FakePlayer player, AppSettings settings, Func<bool>? session = null, Action? save = null)
+    private static string Sha256Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    private RadioService CreateService(FakePlayer player, AppSettings settings, Func<bool>? session = null,
+        Func<string, Task<string?>>? fetchText = null, Func<string, Stream, Task<bool>>? downloadTo = null, Action? save = null)
     {
-        var svc = new RadioService(player, () => settings, save ?? (() => { }), session ?? (() => false), _baseDir,
+        var svc = new RadioService(player, () => settings, save ?? (() => { }), session ?? (() => false), () => _userData, _baseDir,
+            fetchText ?? (_ => Task.FromResult<string?>(null)), downloadTo ?? ((_, _) => Task.FromResult(false)),
             postUi: a => a(), randomNext: _ => 0, useTimer: false);
         _created.Add(svc);
         return svc;
     }
 
     [Fact]
-    public void Station_selection_Mix_and_never_auto_starts_by_itself()
+    public async Task Station_selection_Mix_Winter_and_never_auto_starts_by_itself()
     {
         WriteShipped(("bambi-1", "Bambi One", "bimbo"), ("drone-1", "Drone One", "drone"));
+        var manifest = "{\"winter\":{\"on\":true,\"from\":\"2026-12-15\",\"to\":\"2027-01-06\"},\"tracks\":["
+                     + "{\"id\":\"snow-1\",\"title\":\"Snow One\",\"playlist\":\"winter\",\"duration\":150,\"url\":\"" + MediaHost.RadioSongs + "snow-1.mp3\"}]}";
         var settings = new AppSettings { ActiveModId = BuiltInMods.DronificationId, RadioAutoStart = false };
         var saves = 0;
-        var svc = CreateService(new FakePlayer(), settings, save: () => saves++);
+        var svc = CreateService(new FakePlayer(), settings, fetchText: _ => Task.FromResult<string?>(manifest), save: () => saves++);
+        RadioWinter? seenWinter = null;
+        svc.WinterChanged += w => seenWinter = w;
 
         svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
 
         Assert.False(svc.IsPlaying);
         Assert.True(svc.AutoPicked);
         Assert.Equal("drone", svc.ModPlaylist);
         Assert.Equal("drone", svc.Playlist);
+        Assert.Equal(svc.Winter, seenWinter);
+        Assert.True(svc.Winter!.On);
 
         settings.ActiveModId = BuiltInMods.BambiSleepId;
         CoreMods.RaiseModChanged(null, new ModPackage(BuiltInMods.BambiSleep, null, isBuiltIn: true));
@@ -98,6 +114,10 @@ public sealed class RadioServiceTests : IDisposable
         Assert.True(saves >= 1);
         Assert.Equal(new[] { "bambi-1", "drone-1" }, svc.TracksOf(RadioCatalog.Mix).Select(t => t.Id));
 
+        svc.SelectPlaylist(RadioCatalog.Winter);
+        Assert.Equal(new[] { "snow-1" }, svc.TracksOf(RadioCatalog.Winter).Select(t => t.Id));
+        Assert.Equal("snow-1", svc.Current?.Id);
+
         var autoSession = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = true }, session: () => true);
         autoSession.EnsureStarted();
         Assert.False(autoSession.IsPlaying);
@@ -105,6 +125,112 @@ public sealed class RadioServiceTests : IDisposable
         var autoFree = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = true }, session: () => false);
         autoFree.EnsureStarted();
         Assert.True(autoFree.IsPlaying);
+    }
+
+    [Fact]
+    public async Task Remote_track_downloads_verifies_sha256_and_plays_from_cache_next_time()
+    {
+        var goodBytes = Encoding.UTF8.GetBytes("valid-mp3-payload");
+        var badBytes = Encoding.UTF8.GetBytes("corrupted-mp3-payload");
+        var goodSha = Sha256Hex(goodBytes);
+        var manifest = "{\"tracks\":["
+                     + "{\"id\":\"good-song\",\"title\":\"Good\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "good-song.mp3\",\"sha256\":\"" + goodSha + "\"},"
+                     + "{\"id\":\"bad-song\",\"title\":\"Bad\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "bad-song.mp3\",\"sha256\":\"" + goodSha + "\"},"
+                     + "{\"id\":\"fail-song\",\"title\":\"Fail\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "fail-song.mp3\"}]}";
+        var fetches = new Dictionary<string, int>();
+        Stream? failedDst = null;
+        var player = new FakePlayer();
+        var svc = CreateService(player, new AppSettings { RadioPlaylist = "trance" },
+            fetchText: _ => Task.FromResult<string?>(manifest),
+            downloadTo: async (url, dst) =>
+            {
+                fetches[url] = fetches.GetValueOrDefault(url) + 1;
+                if (url.EndsWith("fail-song.mp3")) { failedDst = dst; await dst.WriteAsync(badBytes); return false; }
+                await dst.WriteAsync(url.EndsWith("good-song.mp3") ? goodBytes : badBytes);
+                return true;
+            });
+
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+        Assert.True(File.Exists(Path.Combine(_userData, "radio", "radio.json")));
+
+        var good = svc.All.Single(t => t.Id == "good-song");
+        var bad = svc.All.Single(t => t.Id == "bad-song");
+        var fail = svc.All.Single(t => t.Id == "fail-song");
+
+        // Failed download closes destination stream before deleting .part
+        svc.Play(fail);
+        await svc.WaitForPendingWorkAsync();
+        Assert.False(svc.IsPlaying);
+        Assert.NotNull(failedDst);
+        Assert.False(failedDst!.CanWrite);
+        Assert.False(File.Exists(Path.Combine(_userData, "radio", "cache", "fail-song.mp3.part")));
+        Assert.False(File.Exists(Path.Combine(_userData, "radio", "cache", "fail-song.mp3")));
+
+        svc.Play(bad);
+        await svc.WaitForPendingWorkAsync();
+        Assert.False(svc.IsPlaying);
+        Assert.False(File.Exists(Path.Combine(_userData, "radio", "cache", "bad-song.mp3")));
+        Assert.False(File.Exists(Path.Combine(_userData, "radio", "cache", "bad-song.mp3.part")));
+
+        svc.Play(good);
+        await svc.WaitForPendingWorkAsync();
+        var cachedPath = Path.Combine(_userData, "radio", "cache", "good-song.mp3");
+        Assert.True(File.Exists(cachedPath));
+        Assert.True(svc.IsPlaying);
+        Assert.Equal(cachedPath, player.OpenedPath);
+        Assert.Equal(1, fetches[good.Url!]);
+
+        svc.Stop();
+        svc.Play(good);
+        await svc.WaitForPendingWorkAsync();
+        Assert.True(svc.IsPlaying);
+        Assert.Equal(cachedPath, player.OpenedPath);
+        Assert.Equal(1, fetches[good.Url!]);
+    }
+
+    [Fact]
+    public async Task Offline_mode_plays_shipped_or_cached_and_stops_silently_at_uncached_like_wpf()
+    {
+        WriteShipped(("shipped-1", "Shipped One", "trance"));
+        var cachedBytes = Encoding.UTF8.GetBytes("already-cached-mp3");
+        var cacheDir = Path.Combine(_userData, "radio", "cache");
+        Directory.CreateDirectory(cacheDir);
+        var cachedFile = Path.Combine(cacheDir, "cached-1.mp3");
+        File.WriteAllBytes(cachedFile, cachedBytes);
+        File.WriteAllText(Path.Combine(_userData, "radio", "radio.json"),
+            "{\"tracks\":[{\"id\":\"uncached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "uncached-1.mp3\"},"
+          + "{\"id\":\"cached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "cached-1.mp3\",\"sha256\":\"" + Sha256Hex(cachedBytes) + "\"}]}");
+
+        int net = 0;
+        var player = new FakePlayer();
+        var svc = CreateService(player, new AppSettings { OfflineMode = true, RadioPlaylist = "trance" },
+            fetchText: _ => { net++; return Task.FromResult<string?>(null); },
+            downloadTo: (_, _) => { net++; return Task.FromResult(false); });
+
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+        Assert.Equal(0, net);
+
+        svc.Play(svc.All.Single(t => t.Id == "uncached-1"));
+        await svc.WaitForPendingWorkAsync();
+        Assert.False(svc.IsPlaying);
+        Assert.Equal(0, net);
+
+        var shipped = svc.All.Single(t => t.Id == "shipped-1");
+        svc.Play(shipped);
+        Assert.Equal(shipped.LocalPath, player.OpenedPath);
+
+        player.RaiseEnded();
+        Assert.False(svc.IsPlaying);
+        Assert.False(svc.IsLoading);
+        Assert.Equal("uncached-1", svc.Current?.Id);
+        Assert.Equal(0, net);
+
+        svc.Play(svc.All.Single(t => t.Id == "cached-1"));
+        Assert.True(svc.IsPlaying);
+        Assert.Equal(cachedFile, player.OpenedPath);
+        Assert.Equal(0, net);
     }
 
     [Fact]
