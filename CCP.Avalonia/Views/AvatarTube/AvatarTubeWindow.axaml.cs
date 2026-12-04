@@ -1903,9 +1903,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             RunOnAvatar(() => { _aiBadge.IsVisible = false; _policyBadge.IsVisible = true; });
         }
 
-        /// <summary>WPF GetRandomBambiPhrase (Speech.cs:2210) over the mod pools.</summary>
-        private static string RandomBambiPhrase()
+        /// <summary>WPF GetRandomBambiPhrase (Speech.cs:2255): the enabled phrases, else the raw mod pools.</summary>
+        internal static string RandomBambiPhrase()
         {
+            var enabled = ConditioningControlPanel.Services.Awareness.AwarenessReactionPhrases.Enabled("Generic")
+                .Concat(ConditioningControlPanel.Services.Awareness.AwarenessReactionPhrases.Enabled("RandomFloating")).ToArray();
+            if (enabled.Length > 0) return enabled[Random.Shared.Next(enabled.Length)];
             var all = (CoreMods.GetPhrases("Generic") ?? Array.Empty<string>())
                 .Concat(CoreMods.GetPhrases("RandomFloating") ?? Array.Empty<string>()).ToArray();
             return all.Length == 0 ? "*giggles*" : all[Random.Shared.Next(all.Length)];

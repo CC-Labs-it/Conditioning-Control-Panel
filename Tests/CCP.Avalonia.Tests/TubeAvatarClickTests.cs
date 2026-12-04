@@ -151,6 +151,64 @@ public sealed class TubeAvatarClickTests
         return Task.CompletedTask;
     });
 
+    // WPF AvatarTubeWindow.ChatInput.cs:104-111, 189-213: AI off, a double-click says a trigger or a preset.
+    [Fact]
+    public Task DoubleClickSaysTriggerOrPresetAndPanicQuietSilencesIt() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var settings = CoreSettings.Current;
+        var old = (settings.AiChatEnabled, settings.AvatarMuted, settings.TriggerModeEnabled, settings.CustomTriggers);
+        var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = property.GetValue(null);
+        var tube = new AvatarTubeWindow(null);
+        try
+        {
+            property.SetValue(null, null);
+            settings.AiChatEnabled = false; settings.AvatarMuted = false;
+            settings.TriggerModeEnabled = true;
+            settings.CustomTriggers = new System.Collections.Generic.List<string> { "test trigger" };
+            var clock = new Clock(); tube.SpeechClock = clock;
+            void DoubleClick() { clock.Now += TimeSpan.FromSeconds(2); tube.HandleAvatarClick(); clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick(); }
+            DoubleClick();
+            Assert.Equal("test trigger", Assert.Single(tube.ChatHistory).Text);
+            tube.PanicSilence();
+            var count = tube.ChatHistory.Count;
+            ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+            DoubleClick();
+            Assert.Equal(count, tube.ChatHistory.Count);
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            settings.TriggerModeEnabled = false;
+            DoubleClick();
+            Assert.Equal(count + 1, tube.ChatHistory.Count);
+            Assert.NotEqual("test trigger", tube.ChatHistory[^1].Text);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            tube.Close(); property.SetValue(null, previous);
+            (settings.AiChatEnabled, settings.AvatarMuted, settings.TriggerModeEnabled, settings.CustomTriggers) = old;
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF GetRandomBambiPhrase (Speech.cs:2255): disabled built-ins never play, custom phrases do.
+    [Fact]
+    public void RandomBambiPhraseSkipsDisabledAndPlaysCustom()
+    {
+        var settings = CoreSettings.Current;
+        var old = (settings.DisabledPhraseIds, settings.CustomCompanionPhrases);
+        try
+        {
+            settings.DisabledPhraseIds = new System.Collections.Generic.HashSet<string>();
+            foreach (var category in new[] { "Generic", "RandomFloating" })
+                for (var i = 0; i < (CoreMods.GetPhrases(category)?.Length ?? 0); i++)
+                    settings.DisabledPhraseIds.Add($"{category}:{i}");
+            settings.CustomCompanionPhrases = new System.Collections.Generic.List<ConditioningControlPanel.Models.CustomCompanionPhrase>
+                { new() { Category = "Generic", Text = "custom only", Enabled = true } };
+            for (var i = 0; i < 20; i++) Assert.Equal("custom only", AvatarTubeWindow.RandomBambiPhrase());
+        }
+        finally { (settings.DisabledPhraseIds, settings.CustomCompanionPhrases) = old; }
+    }
+
     [Fact]
     public Task TwentyClicksReachAchievementEngine() => AvaloniaTestDispatcher.RunAsync(() =>
     {
