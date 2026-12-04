@@ -485,6 +485,13 @@ namespace ConditioningControlPanel.Services.Companion.Brain
                 var reactionText = AiTextHygiene.UnwrapSpokenSigil(result.Text, ActiveSpeakerName());
                 reactionText = AiTextHygiene.StripInstructionLeak(reactionText);
                 reactionText = AiTextHygiene.StripUnsanctionedLinks(reactionText);
+                if (ModelSelfRefusal.IsSelfRefusal(reactionText))
+                {
+                    // #1826: the model refused in its own words. Shown, it is her line out of
+                    // nowhere; kept, it teaches the next ambient call to refuse again.
+                    App.Logger?.Warning("CompanionBrain: the model refused an ambient moment in its own words, line dropped (a model that refuses this persona will keep doing it; an uncensored model or the cloud brain does not)");
+                    reactionText = string.Empty;
+                }
                 if (reactionText.Length == 0)
                 {
                     Session.Remove(eventTurn);
@@ -621,6 +628,8 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             try
             {
                 if (!ChatSession.TubeLineIsNew(Session.Turns, text, DateTime.UtcNow)) return;
+                // #1826: a model's own refusal is never logged as her line.
+                if (ModelSelfRefusal.IsSelfRefusal(text)) return;
                 // A line asked for before a persona, identity, account or forget fence moved and
                 // shown after it is the old conversation's voice: it never reaches the prompt.
                 if (ChatSession.IssuedUnderAnotherStamp(IssuedLinesSnapshot(), text, LineStamp()))

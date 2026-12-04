@@ -147,8 +147,27 @@ namespace ConditioningControlPanel.Services.AIService
             var brain = App.Brain;
             var stamp = brain?.LineStamp();
             var text = await call().ConfigureAwait(false);
+            // Every caller of this overload is an ambient reaction the user did not prompt (#1826).
+            if (ModelSelfRefusal.IsSelfRefusal(text))
+            {
+                App.Logger?.Warning("AiServiceStrategy: the model refused an ambient moment in its own words, line dropped");
+                return null;
+            }
             if (brain != null && stamp != null) brain.NoteIssuedLine(text, stamp);
             return text;
+        }
+
+        /// <summary>
+        /// #1826: an app-authored prompt (autonomy nudge, "random thought", get back to me) answered
+        /// with the model's own refusal comes back as no line at all, the way a moderation refusal on
+        /// those surfaces already does. What the user typed is never filtered here.
+        /// </summary>
+        internal static AiReplyResult DropUnpromptedSelfRefusal(AiReplyResult result, bool isUserMessage)
+        {
+            if (isUserMessage || result == null || !result.IsAiGenerated || !ModelSelfRefusal.IsSelfRefusal(result.Text))
+                return result!;
+            App.Logger?.Warning("AiServiceStrategy: the model refused an unprompted line in its own words, line dropped");
+            return new AiReplyResult(string.Empty, IsAiGenerated: false, Refusal: null);
         }
 
         private static async Task<AiReplyResult> Stamped(Func<Task<AiReplyResult>> call)
@@ -192,7 +211,18 @@ namespace ConditioningControlPanel.Services.AIService
             if (BrainAdapter.ShouldRouteChat(brain, CompanionBrain.IsEnabled, isUserMessage))
                 return brain!.ChatAsync(userInput);
 
-            return Stamped(() => Active.GetBambiReplyExAsync(userInput, isUserMessage));
+            return LegacyReplyAsync(userInput, isUserMessage);
+        }
+
+        private async Task<AiReplyResult> LegacyReplyAsync(string userInput, bool isUserMessage)
+        {
+            var brain = App.Brain;
+            var stamp = brain?.LineStamp();
+            var result = DropUnpromptedSelfRefusal(
+                await Active.GetBambiReplyExAsync(userInput, isUserMessage).ConfigureAwait(false), isUserMessage);
+            if (brain != null && stamp != null && result != null && result.IsAiGenerated)
+                brain.NoteIssuedLine(result.Text, stamp);
+            return result!;
         }
 
         [Obsolete(AiLegacyApi.OneShotObsolete)]
