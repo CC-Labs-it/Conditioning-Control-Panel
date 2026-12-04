@@ -50,7 +50,7 @@ namespace ConditioningControlPanel.Services.Commands
                     return false;
                 }
 
-                await SendTokenMessage(_data.Token, _data.JsonOnly, _data.Text);
+                await SendTokenMessage(delay, _data.JsonOnly, _data.Text);
 
                 if (_data.Commands != null)
                 {
@@ -82,7 +82,26 @@ namespace ConditioningControlPanel.Services.Commands
             }
         }
 
-        private async Task SendTokenMessage(string token, bool jsonOnly, string? text)
+        /// <summary>
+        /// ccp-bugs #1768: what the model is sent when its follow-up fires. It used to get the bare
+        /// "[Token=x, JsonOnly=False]", which no model can read as "your timer is up", so a local
+        /// model answered it with nothing usable and the follow-up looked like it never came.
+        /// </summary>
+        internal static string FollowUpFrame(int delaySeconds, bool jsonOnly, string? spokenText)
+        {
+            var when = delaySeconds >= 60 && delaySeconds % 60 == 0
+                ? (delaySeconds / 60) + (delaySeconds == 60 ? " minute" : " minutes")
+                : delaySeconds + (delaySeconds == 1 ? " second" : " seconds");
+            if (jsonOnly)
+                return $"[Follow-up you scheduled {when} ago is due now. Run the effects you planned; leave \"response\" empty.]";
+            return string.IsNullOrWhiteSpace(spokenText)
+                ? $"[Follow-up you scheduled {when} ago is due now. Get back to the user in character, in one short line.]"
+                // The planned line was already shown. It stays out of this frame, which passes the
+                // input guard: model text there would be judged as if the user had written it.
+                : $"[Follow-up you scheduled {when} ago is due now and your planned line was just shown. Add one short line in character that follows on from it.]";
+        }
+
+        private async Task SendTokenMessage(int delaySeconds, bool jsonOnly, string? text)
         {
             if (!string.IsNullOrEmpty(text))
             {
@@ -98,7 +117,7 @@ namespace ConditioningControlPanel.Services.Commands
             // The reply's own commands dispatch one level deeper, so a getbacktome in it counts
             // against the depth cap instead of starting a fresh chain.
             AiCommandAdmission.EnterFollowUp(_depth + 1);
-            var result = await App.Ai.GetBambiReplyExAsync($"[Token={token}, JsonOnly={jsonOnly}]");
+            var result = await App.Ai.GetBambiReplyExAsync(FollowUpFrame(delaySeconds, jsonOnly, text));
             if (!jsonOnly && result.Refusal == null && !string.IsNullOrEmpty(result.Text))
             {
                 ShowAvatarMessage(result.Text, aiGenerated: result.IsAiGenerated);
