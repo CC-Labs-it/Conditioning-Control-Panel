@@ -22,8 +22,8 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF MainWindow.Browser.cs:2816-2848, 2995-3136: page fullscreen from the embedded Home browser moves the
-/// page into a borderless topmost window, runs it at 100 % zoom, clones the screens when "Show content on" covers
-/// more than one, and every exit (page, Esc, close, panic, engine stop) puts all of it back.</summary>
+/// page into a borderless topmost window, runs it at 100 % zoom without changing display topology,
+/// and every exit (page, Esc, close, panic, engine stop) puts it back.</summary>
 public sealed class BrowserEmbeddedFullscreenTests
 {
     private sealed class FakeTopology : IDisplayTopology
@@ -139,18 +139,18 @@ public sealed class BrowserEmbeddedFullscreenTests
     });
 
     [Fact]
-    public Task MirrorsOnlyWhenTheGlobalPickCoversMoreThanOneScreen() => WithShell(true, (shell, page, host, topo) =>
+    public Task FullscreenLeavesMultipleScreensUnchanged() => WithShell(true, (shell, page, host, topo) =>
     {
         host.OnNativeFullscreenEntered();
         var window = shell.BrowserTakeoverWindow!;
-        Assert.Equal(new[] { true }, topo.Calls);
+        Assert.Empty(topo.Calls);
         host.OnNativeFullscreenExited();
-        Assert.Equal(new[] { true, false }, topo.Calls);
+        Assert.Empty(topo.Calls);
         AssertBackInCard(shell, page, host, window);
     });
 
     [Fact]
-    public Task PopoutFullscreenAlsoSetsFullZoomAndMirrors() => WithShell(true, (shell, page, host, topo) =>
+    public Task PopoutFullscreenAlsoSetsFullZoomWithoutChangingScreens() => WithShell(true, (shell, page, host, topo) =>
     {
         host.SetBrowserZoom(0.75);
         page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -159,15 +159,15 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.Null(shell.BrowserTakeoverWindow);
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         Assert.Equal(1.0, host.BrowserZoom);
-        Assert.Equal(new[] { true }, topo.Calls);
+        Assert.Empty(topo.Calls);
         host.OnNativeFullscreenExited();
         Assert.Equal(0.75, host.BrowserZoom);
-        Assert.Equal(new[] { true, false }, topo.Calls);
+        Assert.Empty(topo.Calls);
         Assert.Same(host, popout.Content);
     });
 
     [Fact]
-    public Task PanicEndsEmbeddedFullscreenAndMirroringEvenUnderStrictLockAndLockdown() => WithShell(true, (shell, page, host, topo) =>
+    public Task PanicEndsEmbeddedFullscreenWithoutChangingScreensEvenUnderStrictLockAndLockdown() => WithShell(true, (shell, page, host, topo) =>
     {
         var strict = CoreSettings.Current.StrictLockEnabled;
         var previousLockdown = LockdownService.Current;
@@ -182,7 +182,7 @@ public sealed class BrowserEmbeddedFullscreenTests
             Assert.True(window.IsVisible);
             PanicSurfaces.StopAll("embedded browser fullscreen test", shell);
             AssertBackInCard(shell, page, host, window);
-            Assert.Equal(new[] { true, false }, topo.Calls);
+            Assert.Empty(topo.Calls);
             Assert.True(lockdown.IsActive);
             Assert.True(CoreSettings.Current.StrictLockEnabled);
         }
@@ -192,6 +192,16 @@ public sealed class BrowserEmbeddedFullscreenTests
             LockdownService.Current = previousLockdown;
             CoreSettings.Current.StrictLockEnabled = strict;
         }
+    });
+
+    [Fact]
+    public Task PanicLeavesDisplayTopologyUntouched() => WithShell(true, (shell, page, host, topo) =>
+    {
+        host.OnNativeFullscreenEntered();
+        var window = shell.BrowserTakeoverWindow!;
+        PanicSurfaces.StopAll("browser fullscreen topology test", shell);
+        AssertBackInCard(shell, page, host, window);
+        Assert.Empty(topo.Calls);
     });
 
     [Fact]
