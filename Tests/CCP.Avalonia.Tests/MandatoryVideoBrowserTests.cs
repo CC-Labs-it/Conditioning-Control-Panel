@@ -147,6 +147,25 @@ public sealed class MandatoryVideoBrowserTests
         }
     });
 
+    /// <summary>WPF BrowserVideoEngine.cs:333-354, BrowserVideoSurface.cs:105-112: the video page runs on its own
+    /// profile with autoplay, anti-MPO and anti-occlusion switches, and the shared chrome-off policy.</summary>
+    [Fact]
+    public Task SurfaceCarriesWindowsVideoSwitchesProfileAndChromePolicy() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var surface = new BrowserVideoSurface(_ => Task.FromResult<string?>("true"));
+        var args = (WindowsWebView2EnvironmentRequestedEventArgs)System.Runtime.CompilerServices.RuntimeHelpers
+            .GetUninitializedObject(typeof(WindowsWebView2EnvironmentRequestedEventArgs));
+        surface.View.ApplyWindowsOptions(args);
+        foreach (var flag in new[] { "--autoplay-policy=no-user-gesture-required", "--disable-direct-composition-video-overlays",
+                     "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows" })
+            Assert.Contains(flag, args.AdditionalBrowserArguments);
+        Assert.Equal(Path.Combine(CorePaths.UserData, "browser_data_avalonia_video"), args.UserDataFolder);
+        Assert.NotEqual(WebViewProfile.Folder, args.UserDataFolder);
+        Assert.Equal((Action<IPlatformHandle?>)SpiralWebView2Policy.Attach, surface.View.ConfigureNative);
+        surface.Dispose();
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF BrowserVideoEngine.cs:960-971 and player.js doPause/doResume: an Esc before the first frame
     /// holds the page paused with its start deadline stopped, so the clip neither plays under the card nor falls
     /// back; Resume plays it with a fresh deadline.</summary>
