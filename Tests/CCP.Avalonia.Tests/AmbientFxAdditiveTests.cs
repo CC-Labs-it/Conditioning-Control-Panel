@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
 using SkiaSharp;
@@ -48,5 +49,24 @@ public class AmbientFxAdditiveTests
         Assert.Equal(expectedBitmap.GetPixel(32, 32), actualBitmap.GetPixel(32, 32));
         Assert.NotEqual(background, actualBitmap.GetPixel(32, 32));
     }
+
+    [Fact]
+    public void UpscaledSpriteSamplesSmoothlyLikeWpfMediumQuality()
+    {
+        // WPF FilterQuality.Medium (AmbientFxCanvas.cs:363); nearest sampling leaves 5 px steps at 5x scale.
+        using var surface = SKSurface.Create(new SKImageInfo(640, 640));
+        surface.Canvas.Clear(SKColors.Transparent);
+        AmbientFxCanvas.PaintFog(surface.Canvas, new[] { new AmbientFxCanvas.FogSprite(320, 320, 640, 1f) }, Colors.White, new SKRect(0, 0, 640, 640));
+        using var image = surface.Snapshot();
+        using var bitmap = SKBitmap.FromImage(image);
+        int run = 1, maxRun = 1;
+        for (int x = 341; x < 560; x++)
+        {
+            run = bitmap.GetPixel(x, 320).Alpha == bitmap.GetPixel(x - 1, 320).Alpha ? run + 1 : 1;
+            maxRun = Math.Max(maxRun, run);
+        }
+        Assert.InRange(maxRun, 1, 3);
+    }
+
 
 }
