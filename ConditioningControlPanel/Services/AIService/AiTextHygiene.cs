@@ -515,6 +515,76 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// Longest ambient reaction the bubble takes before whole sentences are dropped from the end.
+        /// The prompt asks for one short line (about 15 words), which real replies keep to 40-60
+        /// characters; this only bites on a reply that ran on.
+        /// </summary>
+        internal const int ReactionMaxChars = 220;
+
+        // A line made of nothing but quoted alternatives: "Watch X~" "Done already? X" "More? X".
+        private static readonly Regex QuotedSegment = new(
+            @"[""“]([^""“”\r\n]+)[""”]", RegexOptions.Compiled);
+        private static readonly Regex SegmentGlue = new(
+            @"^[\s,;/|-]*(?:\bor\b[\s,;/|-]*)*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ListMarker = new(
+            @"^\s*(?:[-*•]|\d{1,2}[.)])\s+", RegexOptions.Compiled);
+
+        /// <summary>
+        /// ccp-bugs #1827 (with #1757): an ambient reaction is ONE line in the bubble. A chatty local
+        /// model answered a "video finished" moment with 534 characters, a run of alternative
+        /// suggestion lines that each named the same video, and the whole reply went into one bubble
+        /// because nothing between the model and the tube held it to one line. The own-endpoint token
+        /// room (240 for a reaction, #1702) is deliberately generous, so the cut happens here instead:
+        /// <list type="number">
+        /// <item>a reply on several lines keeps its first non-empty line (a list marker is dropped);</item>
+        /// <item>a line that is only quoted alternatives keeps the first one;</item>
+        /// <item>a line still longer than <see cref="ReactionMaxChars"/> keeps whole sentences up to
+        /// it, and always its first sentence (a link stays inside the sentence that carried it).</item>
+        /// </list>
+        /// A short single line comes back unchanged.
+        /// </summary>
+        internal static string OneReactionLine(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return text ?? string.Empty;
+            var original = text!;
+
+            var lines = new List<string>();
+            foreach (var raw in original.Replace("\r", string.Empty).Split('\n'))
+                if (!string.IsNullOrWhiteSpace(raw)) lines.Add(raw.Trim());
+            if (lines.Count == 0) return original;
+
+            var line = lines[0];
+            if (lines.Count > 1)
+            {
+                var unmarked = ListMarker.Replace(line, string.Empty, 1).Trim();
+                if (unmarked.Length > 0) line = unmarked;
+            }
+
+            var quoted = QuotedSegment.Matches(line);
+            if (quoted.Count >= 2 && SegmentGlue.IsMatch(QuotedSegment.Replace(line, " ")))
+                line = quoted[0].Value.Trim();
+
+            if (line.Length > ReactionMaxChars)
+            {
+                var urls = new List<Match>();
+                foreach (Match m in AnyUrl.Matches(line)) urls.Add(m);
+                // Her lines often end a sentence on '~' instead of a full stop: "~ " counts as an end too.
+                var kept = new System.Text.StringBuilder();
+                foreach (var (start, length) in SplitSentences(line.Replace("~ ", "~\n"), urls))
+                {
+                    var sentence = line.Substring(start, length);
+                    if (kept.Length > 0 && kept.Length + sentence.TrimEnd().Length > ReactionMaxChars) break;
+                    kept.Append(sentence);
+                }
+                line = kept.ToString().Trim();
+            }
+
+            return lines.Count == 1 && string.Equals(line, original.Trim(), System.StringComparison.Ordinal)
+                ? original
+                : line;
+        }
+
+        /// <summary>
         /// Strip tokenizer artifacts, reasoning blocks and leaked instruction text. Whitespace is
         /// normalised but the text is otherwise left alone - callers layer their own
         /// product-specific sanitising on top.
