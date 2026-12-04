@@ -24,10 +24,9 @@ namespace ConditioningControlPanel.Avalonia
     /// <summary>
     /// CompanionBrain's CommandExecutor and ActivitiesProvider on this head (WPF App.xaml.cs:2767-2781).
     /// The gate is Core's AiCommandService - the same master switch + Lab entitlement, per-effect
-    /// toggles, video-feature gate and 3-per-reply cap WPF runs. Only the drawing is here. A command
-    /// whose surface this head lacks (spiral: no spiral overlay port) stays unseeded, so Core refuses
-    /// it as "didn't fire" - never a pretend success. An overlay surface also refuses where
-    /// click-through windows are impossible (X11Overlay unavailable), as the overlays themselves do.
+    /// toggles, video-feature gate and 3-per-reply cap WPF runs. Only the drawing is here. Every surface
+    /// refuses as "didn't fire" when it cannot show (no host/browser, X11Overlay unavailable, busy screen)
+    /// - never a pretend success.
     /// </summary>
     internal static class CompanionEffects
     {
@@ -105,10 +104,12 @@ namespace ConditioningControlPanel.Avalonia
                     voiceMode: CoreSettings.Current.LockCardVoiceMode);
                 return LockCardWindow.IsAnyOpen();
             });
+            SpiralCommand.Surface = (on, opacity) => OnUi(() => ApplySpiral(Host, on, opacity));
             PinkCommand.Surface = (on, opacity) => OnUi(() => ApplyPink(Host, on, opacity));
             // WPF App.AiEffects.cs:69-74: a video already playing refuses (a floating run would otherwise add a random window).
             MediaCommand.VideoSurface = PlayVideo;
             MediaCommand.AudioSurface = PlayAudio;
+            MediaCommand.HypnoTubeSurface = PlayHypnoTube;
             CoreAudio.StopSoundProvider = StopAudio;
             MediaCommand.ModVoiceLinesProvider = () => Dispatcher.UIThread.CheckAccess()
                 ? EnabledModVoiceLines() : Dispatcher.UIThread.Invoke(EnabledModVoiceLines);
@@ -150,6 +151,61 @@ namespace ConditioningControlPanel.Avalonia
                 CoreSettings.Save();
                 return true;
             });
+        });
+
+        // WPF App.AiEffects.cs:63,128-150: start the spiral overlay even with the engine off, rolling back if nothing can show.
+        internal static bool ApplySpiral(Window? host, bool on, int? opacity) => OnUi(() =>
+        {
+            var stopGeneration = PinkFilterOverlay.AiStopGeneration;
+            var remoteStopGeneration = RemoteCommands.OverlayStopGeneration;
+            return Start(() =>
+            {
+                if (stopGeneration != PinkFilterOverlay.AiStopGeneration ||
+                    remoteStopGeneration != RemoteCommands.OverlayStopGeneration) return false;
+                var s = CoreSettings.Current;
+                var (oldOpacity, oldEnabled, oldHold, wasStopped) = (s.SpiralOpacity, s.SpiralEnabled, PinkFilterOverlay.AiHold, RemoteCommands.OverlaysStopped);
+                if (opacity is int o) s.SpiralOpacity = o;
+                s.SpiralEnabled = on;
+                if (host is not null)
+                {
+                    RemoteCommands.ReleaseOverlayStop();
+                    PinkFilterOverlay.AiHold = true;
+                    SpiralOverlay.Refresh(host);
+                }
+                if (on && (host is null || !SpiralOverlay.IsActiveOrDecoding))
+                {
+                    (s.SpiralOpacity, s.SpiralEnabled, PinkFilterOverlay.AiHold) = (oldOpacity, oldEnabled, oldHold);
+                    if (wasStopped) RemoteCommands.StopOverlays();
+                    if (host is not null) SpiralOverlay.Refresh(host);
+                    return false;
+                }
+                if (host is not null) PinkFilterOverlay.Refresh(host); // WPF OverlayService.Start / RefreshOverlays
+                CoreSettings.Save();
+                return true;
+            });
+        });
+
+        internal static Func<string, bool> NavigateHypnoTube = url => MainShellWindow.Current?.PlayHypnoTubeFromAi(url) == true;
+        internal static Func<bool> RemoteControllerConnected = () =>
+            Views.Tabs.RemoteControlTabView.Relay.IsValueCreated && Views.Tabs.RemoteControlTabView.Relay.Value.ControllerConnected;
+
+        /// <summary>WPF App.AiEffects.cs:82-113: AI HypnoTube browser takeover. Checked when the start runs
+        /// so a start deferred behind the Wayland portal bind still respects panic, gate, remote and busy guards.</summary>
+        internal static bool PlayHypnoTube(string url) => Start(() =>
+        {
+            if (RemoteControllerConnected())
+            {
+                Serilog.Log.Information("MediaCommand: AI HypnoTube video skipped, a remote controller is connected");
+                return false;
+            }
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            if (CoreEngine.Video?.IsPlaying == true || media.ShouldDeferNewVideo || media.HoldsScreen
+                || LockCardWindow.IsAnyOpen() || CoreEngine.BubbleCount?.IsBusy == true || PopQuizWindow.IsAnyOpen())
+            {
+                Serilog.Log.Information("MediaCommand: AI HypnoTube video skipped, a video or fullscreen interaction is already active");
+                return false;
+            }
+            return NavigateHypnoTube(url);
         });
 
         private static Action? _stopAudio;

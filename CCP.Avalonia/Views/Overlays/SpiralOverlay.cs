@@ -62,6 +62,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static int Refreshes { get; private set; }
 
         internal static bool IsShowing => Windows.Count > 0 || Hosted.Count > 0;
+        internal static bool IsActiveOrDecoding => IsShowing || (_wantedPath != null && Decoding is { IsCompleted: false });
         internal static bool IsAnimating => _timer is { IsEnabled: true };
         internal static int FrameIndex => _index;
         internal static IReadOnlyList<SpiralOverlayWindow> Shown => Windows;
@@ -205,6 +206,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public static void Refresh(Visual host)
         {
             Refreshes++;
+            if (RemoteCommands.OverlaysStopped && PinkFilterOverlay.AiHold) PinkFilterOverlay.Stop();
             var s = CoreSettings.Current;
             if (VoiceOpacity == null && !HasTimedPayload && (!s.SpiralEnabled || !ShouldShow())) { FadeOut(); return; }
 
@@ -220,6 +222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var primary = -1;
             for (var i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
             var want = PinkFilterOverlay.ResolveScreenIndices(s.SpiralTargetMonitor, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
+            if (want.Length == 0) { _wantedPath = null; CloseWindows(); return; }
             var layout = want.Select(i => (i, screens[i].Bounds, screens[i].Scaling)).ToArray();
             // WPF OverlayService.cs:759-765: a monitor rebuild starts with a fresh random pick.
             // Include geometry so a resolution/scale change cannot leave an old-sized window up.

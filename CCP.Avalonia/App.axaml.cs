@@ -699,11 +699,15 @@ namespace ConditioningControlPanel.Avalonia
                 || Sessions?.IsRunning == true || Platform.StartupLadder.IsQuiet || Mantra.IsActive
                 || (Views.Tabs.RemoteControlTabView.Relay.IsValueCreated && Views.Tabs.RemoteControlTabView.Relay.Value.ControllerConnected)
                 || Views.Overlays.MandatoryVideoOverlay.Instance.GracePaused
-                || CoreEngine.Video?.IsPlaying == true || Views.Deeper.EnhancementPlayerWindow.IsAnyEnhancementRunning
+                || CoreEngine.Video?.IsPlaying == true
+                || ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.IsPlaying
+                || ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.IsTakeover
+                || Views.Deeper.EnhancementPlayerWindow.IsAnyEnhancementRunning
+                || ConditioningControlPanel.Services.Companion.CompanionCore.AutonomyActionInProgress?.Invoke() == true
                 || Views.Windows.MainShellWindow.Current?.SettingsPage?.BrowserEnhanceHost.IsRunning == true
                 || Views.Windows.LockCardWindow.IsAnyOpen()
                 || Views.Windows.BubbleCountWindow.IsAnyOpen() || Views.Windows.PopQuizWindow.IsAnyOpen()
-                || ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true;   // WPF App.xaml.cs:779-788
+                || ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true;   // WPF App.xaml.cs:796-810
             // The window and startup probes touch Avalonia state, and a chat reply can ask from a worker (#4227):
             // read them on the UI thread. A UI thread that does not answer in 2 s counts as busy (no offer).
             ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.BusyProvider = () =>
