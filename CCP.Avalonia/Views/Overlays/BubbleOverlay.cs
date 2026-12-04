@@ -503,11 +503,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     double dx = point.X - center.X, dy = point.Y - center.Y;
                     if (dx * dx + dy * dy > ResidueRadiusPx * ResidueRadiusPx) continue;
                     if (IsShielded(b)) { BounceShield(b); continue; }
-                    if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.Strike(new[] { (center, point) });
+                    // Gentle Visuals: Skia bolts re-jitter every frame (flicker); the overlay path fades.
+                    if (ChaosSkiaFxOverlay.Enabled && ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker)
+                        ChaosSkiaFxOverlay.Strike(new[] { (center, point) });
                     else ChaosEStimOverlay.Strike(new[] { (new PixelPoint((int)center.X, (int)center.Y),
                         new PixelPoint((int)point.X, (int)point.Y)) });
-                    if (b.IsLiveThreat) { if (b.Snap()) Field.ChaosDefused?.Invoke(b); }
-                    else PopChaos(b);
+                    PopChaos(b);
                     if (_chaosPopped == null) return;   // the callback ended the run
                 }
             }
@@ -579,11 +580,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     double dx = point.X - wave.Center.X, dy = point.Y - wave.Center.Y;
                     if (dx * dx + dy * dy > reach * reach) continue;
                     wave.Hit.Add(b);
-                    if (b.IsLiveThreat)
-                    {
-                        if (b.Snap()) Field.ChaosDefused?.Invoke(b);
-                    }
-                    else PopChaos(b);
+                    PopChaos(b);
                     // A pop callback may end the run and clear the field reentrantly.
                     if (i >= PlayerRipples.Count || !ReferenceEquals(PlayerRipples[i], wave)) return;
                 }
@@ -883,8 +880,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     EStimHops.Remove(hop!);
                     // WPF BubbleService.cs:4661: a held (paused) field swallows the hop.
                     if (Field.HoldChaos || _chaosPopped == null || !Field.Bubbles.Contains(to) || to.Popping || EscortShielded(to)) return;
-                    if (to.IsLiveThreat) { if (to.Snap()) Field.ChaosDefused?.Invoke(to); }
-                    else PopChaos(to);
+                    PopChaos(to);
                     RequestFrame();
                 }, TimeSpan.FromMilliseconds(hit.DelayMs));
                 EStimHops.Add(hop);
@@ -941,13 +937,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (IsShielded(b)) { BounceShield(b); return; }
             if (b.IsLiveThreat)
             {
-                if (!b.Snap()) return;
-                AnchorPop(b);
-                // WPF BubbleService.cs:4686-4688: a live snap is a bigger release, in SnapColor at 1.3,
-                // burst before the defuse callback can clear the field.
-                SnapBurst(b);
-                Field.ChaosDefused?.Invoke(b);
-                RequestFrame();
+                if (SnapLive(b)) RequestFrame();
                 return;
             }
             b.Popping = true;
@@ -977,13 +967,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (b.Popping || b.Spec == null || b.Spec.IsDarter || b.Spec.IsFreeze || b.Spec.IsTease || b.Spec.IsBrittle) continue;
                 if (!rect.Intersects(new Rect(b.X, b.Y, b.Size, b.Size))) continue;
                 if (IsShielded(b)) { BounceShield(b); continue; }
-                if (b.IsLiveThreat)
-                {
-                    // WPF ChaosDvdOverlay.cs:390 -> BubbleService.cs:4696: a swept live snap bursts too.
-                    if (b.Snap()) { SnapBurst(b); Field.ChaosDefused?.Invoke(b); RequestFrame(); }
-                }
-                else PopChaos(b);
+                PopChaos(b);
             }
+        }
+
+        /// <summary>WPF BubbleService.DefuseAllLive (:295): snap every unshielded live bubble with SnapBurst.</summary>
+        internal static void DefuseAllLive()
+        {
+            if (_chaosPopped == null) return;
+            foreach (var b in Field.Bubbles.ToArray())
+            {
+                if (b.Popping || !b.IsLiveThreat || !Field.Bubbles.Contains(b)) continue;
+                if (IsShielded(b)) { BounceShield(b); continue; }
+                SnapLive(b);
+                if (_chaosPopped == null) return;
+            }
+            RequestFrame();
+        }
+
+        // WPF BubbleService.cs:4860-4861: every instant snap (not held CompleteDefuse) bursts in SnapColor at 1.3
+        // before the defuse callback can clear the field.
+        private static bool SnapLive(AmbientBubble b)
+        {
+            if (!b.Snap()) return false;
+            AnchorPop(b);
+            SnapBurst(b);
+            Field.ChaosDefused?.Invoke(b);
+            return true;
         }
 
         /// <summary>WPF BubbleService.cs:4686-4696: live snap burst in SnapColor at 1.3.</summary>
