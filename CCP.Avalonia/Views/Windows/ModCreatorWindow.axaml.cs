@@ -68,7 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// answers "the built-in default" on a head with no mod layer, so the ctor touches no disk.
     ///
     /// Preview playback is stoppable through CoreAudio. UI Art uses the existing image slots, and text
-    /// Barks, Mantras, Event Audio and Animated Emotes are ported partials. Portraits and the Art Framing editor remain deferred.
+    /// Barks, Mantras, Event Audio, Portraits and Animated Emotes are ported partials. The Art Framing editor remains deferred.
     /// </summary>
     public partial class ModCreatorWindow : Window
     {
@@ -473,28 +473,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BuildBarksSection();
             BuildMantrasSection();
             BuildEventAudioSection();
-            BuildDeferredSection("portraits", "Portraits", "ModCreatorWindow.Portraits.cs");
+            BuildPortraitsSection();
             BuildEmotesSection();
         }
 
-        /// <summary>
-        /// ponytail: needs the matching ModCreatorWindow partial, ported in its own layer. Draws
-        /// the section's header plus a one-line note, so the sidebar entry leads somewhere.
-        /// </summary>
-        private void BuildDeferredSection(string key, string header, string partialFile)
-        {
-            var panel = CreateSectionPanel(key);
-            var stack = new StackPanel();
-            panel.Child = stack;
-
-            stack.Children.Add(CreateSectionHeader(header));
-            stack.Children.Add(CreateSectionDescription(
-                $"This panel is built by {partialFile} in the WPF head and is ported in a later layer."));
-        }
-
         // ─── Side-file seams ─────────────────────────────────────
-        // Barks, Mantras, Event Audio and Emotes are wired below. The remaining panel partial (Portraits) joins
-        // when it is ported. In the WPF head these three aggregate hooks let export write each
+        // Barks, Mantras, Event Audio, Portraits and Emotes are wired below. In the WPF head these three aggregate hooks let export write each
         // panel's side files into the .ccpmod resources tree, let load repopulate the panels from
         // an extracted tree, and let reset clear them.
         private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join(", ", badBarkConditions))); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), string.Join("\n", skipped)); }
