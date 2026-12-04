@@ -277,6 +277,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
                 SettingsPage?.RefreshProgramTodayCard();
                 RefreshProfileBubble();   // WPF OnGraceClosed (MainWindow.Patreon.cs:1206)
+                // WPF UpdatePatreonUI (MainWindow.Patreon.cs:452,471-481): the intake gate and every weekly-pass surface repaint.
+                App.IntakePass.RaiseChanged();
             }
             Platform.AccountSeed.GraceClosed += GraceClosed;
             if (patreon != null) patreon.TierChanged += tier;

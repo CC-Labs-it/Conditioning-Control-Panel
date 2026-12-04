@@ -271,6 +271,44 @@ public sealed class GradedIntakeGateTests
         }
     });
 
+    /// <summary>WPF OnGraceClosed runs UpdatePatreonUI (MainWindow.Patreon.cs:452,471-481): a closed grace is no
+    /// TierChanged, yet the intake door has to close on the lapsed patron.</summary>
+    [Fact]
+    public void GraceCloseRepaintsTheIntakeGate() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var service = new SettingsService();
+        var previousSettings = CoreSettings.ServiceProvider;
+        var previousLogin = CoreAccount.IsLoggedInProvider;
+        var previousPaid = CoreAccount.HasPremiumAccessProvider;
+        var paid = true;
+        CoreSettings.ServiceProvider = () => service;
+        CoreAccount.IsLoggedInProvider = () => true;
+        CoreAccount.HasPremiumAccessProvider = () => paid;
+        service.Current.IntakePassSpentWeek = IntakePassService.CurrentWeekKey();
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.ShowTab("gradedintake");
+            var gate = shell.Named<GradedIntakeTabView>("GradedIntakeTab")!.FindControl<Border>("GradedIntakeGate")!;
+            Dispatcher.UIThread.RunJobs();   // drain the tab's own attach work first
+            Assert.False(gate.IsVisible);
+            paid = false;
+            var closed = (Action?)typeof(AccountSeed).GetField("GraceClosed",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null);
+            closed!.Invoke();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(gate.IsVisible);
+        }
+        finally
+        {
+            shell.Close();
+            CoreSettings.ServiceProvider = previousSettings;
+            CoreAccount.IsLoggedInProvider = previousLogin;
+            CoreAccount.HasPremiumAccessProvider = previousPaid;
+        }
+    });
+
     private static void EnsureAvalonia()
     {
         if (Application.Current is not null) return;
