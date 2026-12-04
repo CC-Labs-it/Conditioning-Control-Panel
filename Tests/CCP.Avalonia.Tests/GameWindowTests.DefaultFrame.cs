@@ -9,7 +9,7 @@ namespace CCP.Avalonia.Tests;
 
 public sealed partial class GameWindowTests
 {
-    private static global::Avalonia.Platform.Screen DefaultFrameScreen(PixelRect bounds, bool primary, double scale = 1)
+    internal static global::Avalonia.Platform.Screen DefaultFrameScreen(PixelRect bounds, bool primary, double scale = 1)
     {
         var screen = (global::Avalonia.Platform.Screen)Activator.CreateInstance(typeof(global::Avalonia.Platform.PlatformScreen),
             new object[] { new global::Avalonia.Platform.PlatformHandle(new IntPtr(bounds.X + 1), "headless-test") })!;

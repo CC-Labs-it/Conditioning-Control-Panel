@@ -348,12 +348,18 @@ internal static class X11Overlay
         var ok = SetOverrideRedirect(window, passive, topmost);
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Position = bounds.Position;
-        var center = new PixelPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-        var screen = ScreenList.Enumerate(window).FirstOrDefault(s => s.Bounds.Contains(center));
-        var scale = screen is { Scaling: > 0 } ? screen.Scaling : window.DesktopScaling;
+        var scale = TargetScaling(window, bounds);
         window.Width = bounds.Width / scale;
         window.Height = bounds.Height / scale;
         return ok;
+    }
+
+    // The screen holding the centre of bounds, not the window's initial monitor.
+    internal static double TargetScaling(Window window, PixelRect bounds)
+    {
+        var center = new PixelPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var screen = ScreenList.Enumerate(window).FirstOrDefault(s => s.Bounds.Contains(center));
+        return screen is { Scaling: > 0 } ? screen.Scaling : window.DesktopScaling;
     }
 
     internal static bool SetOverrideRedirect(TopLevel window, bool passive, bool topmost = true)
@@ -640,6 +646,10 @@ internal static class X11Overlay
             XFlush(_display);
         }
     }
+
+    // WPF ChaosWindowZ.cs:47-50: explicitly leave the native topmost band on every request.
+    internal static bool Demote(TopLevel window) =>
+        TryGet(window, OverlayBackend.Win32, out var hwnd) && Win32Overlay.SetStacking(hwnd, false);
 
     /// <summary>Back on top of everything (WPF ReassertTopmost: SetWindowPos HWND_TOPMOST). An
     /// override-redirect window is outside the WM, so the plain XRaiseWindow is the one that holds.</summary>
