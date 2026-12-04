@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Billboard;
@@ -167,8 +168,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Debug("Billboard snooze save failed: {E}", ex.Message); }
         }
 
-        /// <summary>WPF RunBillboardAction: Tab navigates, Link leaves through the one opener, Callback
-        /// goes back to its provider. Launch cards come from providers not on this head yet.</summary>
+        /// <summary>WPF RunBillboardAction (MainWindow.DashboardBillboard.cs:118-141): Tab navigates,
+        /// Link opens with clipboard fallback (Helpers/BrowserLauncher.cs:62-82), Callback goes back
+        /// to its provider. Launch cards come from providers not on this head yet.</summary>
         private void RunBillboardAction(DeckCard card)
         {
             try
@@ -177,12 +179,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 switch (action.Kind)
                 {
                     case BillboardActionKind.Tab: ShowTab(action.Target); break;
-                    case BillboardActionKind.Link: BillboardOpenUrl(action.Target); break;
+                    case BillboardActionKind.Link: _ = OpenBillboardLinkAsync(action.Target, card.Spec.Title); break;
                     case BillboardActionKind.Callback: card.Provider?.Invoke(action.Target); break;
                     case BillboardActionKind.Launch: Log.Information("Billboard: launch {Id} not on this head", action.Target); break;
                 }
             }
             catch (Exception ex) { Log.Warning(ex, "Dashboard billboard: card action failed ({Id})", card.Spec.Id); }
+        }
+
+        // WPF MainWindow.DashboardBillboard.cs:128-130 -> Helpers/BrowserLauncher.cs:62-82.
+        private async Task OpenBillboardLinkAsync(string url, string? purpose)
+        {
+            try
+            {
+                // A sandbox refuses the link; never fall through to the desktop clipboard or prompt.
+                if (!BillboardLinkAllowed(url)) return;
+                if (!BillboardOpenUrl(url)) await Dialogs.MessageDialog.ShowLinkCopiedAsync(this, url, purpose);
+            }
+            catch (Exception ex) { Log.Warning(ex, "Dashboard billboard: link fallback failed"); }
         }
 
         /// <summary>WPF OpenBackRoomInApp: signed out, sign-in first. The Back Room itself is not on
@@ -194,7 +208,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>The link opener (seam: tests never launch a browser).</summary>
-        internal static Action<string> BillboardOpenUrl = url => Platform.ExternalOpener.Open(url);
+        internal static Func<string, bool> BillboardOpenUrl = Platform.ExternalOpener.Open;
+
+        /// <summary>Test seam for the sandbox check (SandboxNet.Active is process-global).</summary>
+        internal static Func<string, bool> BillboardLinkAllowed = url => Platform.ExternalOpener.Allowed(url);
 
         /// <summary>WPF TipProvider: the tier is all it reads.</summary>
         private sealed class TipCardsProvider : IBillboardProvider
