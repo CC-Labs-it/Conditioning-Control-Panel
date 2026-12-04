@@ -78,6 +78,14 @@ public sealed class SecretStoreTests
     }
 
     [Fact]
+    public void ExitClearsTheInMemorySecrets()
+    {
+        SecretStore.Store("exit_probe", "v");
+        SecretStore.ClearCache();   // WPF App.OnExit:6785-6786
+        Assert.Null(SecretStore.Retrieve("exit_probe"));   // sandboxed: the cache was the only copy
+    }
+
+    [Fact]
     public void LibsecretRoundTrip()
     {
         if (Environment.GetEnvironmentVariable("CCP_SECRETS_ROUNDTRIP") != "1")

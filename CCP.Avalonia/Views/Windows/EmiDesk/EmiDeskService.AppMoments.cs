@@ -25,7 +25,7 @@ internal sealed partial class EmiDeskService
     private bool _eventsWired;
     private DateTime _takeoverSinceUtc = DateTime.MinValue;
 
-    private void Moment(string name, object? context = null)
+    internal void Moment(string name, object? context = null)
     {
         if (ClockMoment != null) ClockMoment(name, context);
         else Fire(name, context);
