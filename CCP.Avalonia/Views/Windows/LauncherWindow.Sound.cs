@@ -1,31 +1,51 @@
-// PORTED from WPF LauncherWindow.Sound.cs + LauncherWindow.xaml:452-464 (the title-bar speaker).
-// It silences only the launcher's own cues (LauncherSfx reads LauncherSoundEnabled before each),
-// never a session or the master volume. The unmute note is the window-wide Button.Click cue in
-// LauncherWindow.Fx.cs, which runs after this handler, so muting stays quiet as in WPF.
+// PORTED from WPF LauncherWindow.Sound.cs:25-94 (74054f1a8f): speaker button flips WinterAudio.Muted
+// and repaints on WinterAudio.MutedChanged so radio pill, settings card, and launcher cues stay in sync.
 using System;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Season;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class LauncherWindow
     {
+        private void SetUpSoundButton()
+        {
+            PaintSoundButton();
+            WinterAudio.MutedChanged += OnWinterMutedChanged;
+            Closed += (_, _) => WinterAudio.MutedChanged -= OnWinterMutedChanged;
+        }
+
         private void BtnSound_Click(object? sender, RoutedEventArgs e)
         {
-            var settings = CoreSettings.Current;
-            settings.LauncherSoundEnabled = !settings.LauncherSoundEnabled;
-            try { CoreSettings.Save(); }
-            catch (Exception ex) { Log.Warning(ex, "[Launcher] saving LauncherSoundEnabled failed"); }
-            PaintSoundButton();
+            try
+            {
+                bool mute = !WinterAudio.Muted;
+                CoreSettings.Current.LauncherSoundEnabled = !mute;
+                WinterAudio.Muted = mute;
+            }
+            catch (Exception ex) { Log.Warning(ex, "[Launcher] toggling WinterAudio.Muted failed"); }
+        }
+
+        private void OnWinterMutedChanged()
+        {
+            void Apply()
+            {
+                CoreSettings.Current.LauncherSoundEnabled = !WinterAudio.Muted;
+                PaintSoundButton();
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Apply();
+            else Dispatcher.UIThread.Post(Apply);
         }
 
         /// <summary>WPF PaintSoundButton; the tooltip is bound so a language switch follows it.</summary>
         private void PaintSoundButton()
         {
-            var on = CoreSettings.Current.LauncherSoundEnabled;
+            var on = !WinterAudio.Muted;
             SoundWaves.IsVisible = on;
             SoundSlash.IsVisible = !on;
             SoundCone.Opacity = on ? 1.0 : 0.45;
