@@ -252,6 +252,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF TrackPlay :957: the run started, so the file starts from its own zero.</summary>
         private void RaceTrackPlay()
         {
+            if (_raceCloudRefused && _raceClock is CloudTrackClock) return;
             var c = _raceClock;
             if (c == null) return;
             c.Start();
@@ -262,6 +263,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF TrackPause :970: the Brake, a host pause and a video pop all land here.</summary>
         private void RaceTrackPause(bool on)
         {
+            if (!on && _raceCloudRefused && _raceClock is CloudTrackClock) return;
             var c = _raceClock;
             if (c == null) return;
             c.SetPaused(on);
@@ -271,6 +273,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF StopTrack :982: end of run, exit or teardown.</summary>
         private void RaceStopTrack()
         {
+            if (_raceCloudSwapping) { _raceCloudSwapping = false; return; }
             StopRaceTrackClock();
             RaceCancelAnalysis(postCancelled: false);
             try { _raceClock?.Stop(); }
