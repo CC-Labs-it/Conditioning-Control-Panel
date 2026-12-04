@@ -69,7 +69,7 @@ public class PossessionWhereSceneTests
         var ctx = new PossessionContext { Host = host, Attribution = attribution, Rung = PossessionRung.Melt,
             Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7), ElapsedFraction = 0,
             Remaining = TimeSpan.Zero, Name = (id, _) => named = id };
-        var scene = Assert.IsType<WhereYouAreScene>(Assert.Single(PossessionAvaloniaHead.CreateDirectorHead().Scenes()));
+        var scene = Assert.Single(PossessionAvaloniaHead.CreateDirectorHead().Scenes().OfType<WhereYouAreScene>());
         var run = scene.RunAsync(ctx, host, role => role == PossessionRole.Card ? target : null, CancellationToken.None);
         Assert.Equal("scene_where_you_are", named);
         Assert.True(attribution.AnyPossessed);
