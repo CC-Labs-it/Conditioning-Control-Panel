@@ -86,6 +86,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Inform = (title, msg) => MessageDialog.ShowAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg);
             IsVisibleChanged(this);
             InitializePackCardFx();
+            InitializePacks();
             BtnPickAssetsFolder.Click += BtnPickAssetsFolder_Click;
             InitializeRemoteMediaPicker();   // AssetsTabView.MediaPicker.cs; re-syncs on every show
         }
@@ -148,6 +149,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             RefreshAssetTree();
             InitializeAssetPresets();
+            if (PacksSection.IsVisible) _ = RefreshPacksAsync();
             PulseMediaLogIfUnseen();
         }
 
@@ -807,37 +809,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// section is IsVisible="False" in WPF too). The asset browser and presets are filled from
     /// code-behind, not from here.
     /// </summary>
-    public sealed class AssetsTabViewModel
+    public sealed class AssetsTabViewModel { public ObservableCollection<PackCardViewModel> Packs { get; } = new(); }
+
+    /// <summary>One card in the content-packs strip, backed by Core ContentPack.</summary>
+    public sealed class PackCardViewModel : INotifyPropertyChanged
     {
-        public IReadOnlyList<PackCardViewModel> Packs { get; } = new[]
+        public PackCardViewModel(Services.Packs.ContentPack pack)
         {
-            new PackCardViewModel { Name = "Starter Pack", Description = "A small first-run set: soft imagery and two short loops.", SizeDisplay = "42 MB", ImageCount = 120, VideoCount = 4, IsDownloaded = true },
-            new PackCardViewModel { Name = "Deep Focus", Description = "Slow spirals and long-form video for extended sessions.", SizeDisplay = "310 MB", ImageCount = 640, VideoCount = 22 },
-            new PackCardViewModel { Name = "Community Mix", Description = "Hosted off-site; download it yourself and drop it in.", SizeDisplay = "1.2 GB", ImageCount = 2100, VideoCount = 90, IsExternal = true },
-        };
-    }
-
-    /// <summary>One card in the (hidden) content-packs strip.</summary>
-    public sealed class PackCardViewModel
-    {
-        public string Name { get; set; } = "";
-        public string Description { get; set; } = "";
-        public string SizeDisplay { get; set; } = "";
-        public int ImageCount { get; set; }
-        public int VideoCount { get; set; }
-        public bool IsDownloaded { get; set; }
-        public bool IsExternal { get; set; }
-        public bool IsDownloading { get; set; }
-        public double DownloadProgress { get; set; }
-
-        /// <summary>WPF used a MultiBinding with StringFormat "{0} images, {1} videos"; Avalonia has
-        /// no MultiBinding StringFormat, and the string was hardcoded English there too.</summary>
-        public string CountsDisplay => $"{ImageCount} images, {VideoCount} videos";
-
-        public bool ShowExternalButtons => IsExternal && !IsDownloaded;
-        public bool IsNotDownloading => !IsDownloading;
-        public string DownloadButtonText => IsDownloaded ? "Uninstall" : "Install";
-        public string ActivateButtonText => "Deactivate";
+            Pack = pack;
+            pack.PropertyChanged += (_, e) => { if (Dispatcher.UIThread.CheckAccess()) PropertyChanged?.Invoke(this, e); else Dispatcher.UIThread.Post(() => PropertyChanged?.Invoke(this, e)); };
+        }
+        public Services.Packs.ContentPack Pack { get; }
+        public string Name => Pack.Name;
+        public string Description => Pack.Description;
+        public string SizeDisplay => Pack.SizeDisplay;
+        public bool IsDownloaded => Pack.IsDownloaded;
+        public bool IsExternal => Pack.IsExternal;
+        public bool IsDownloading => Pack.IsDownloading;
+        public double DownloadProgress => Pack.DownloadProgress;
+        public string CountsDisplay => $"{Pack.ImageCount} images, {Pack.VideoCount} videos";
+        public bool ShowExternalButtons => Pack.ShowExternalButtons;
+        public bool IsNotDownloading => Pack.IsNotDownloading;
+        public string DownloadButtonText => Pack.DownloadButtonText;
+        public string ActivateButtonText => Pack.ActivateButtonText;
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         // IImage, not a URL string: Avalonia will not convert one, and pack:// is WPF-only. Null
         // until the pack service (and its image cache) moves to Core - the "No Preview" branch
