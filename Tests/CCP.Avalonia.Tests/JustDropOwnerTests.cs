@@ -114,6 +114,158 @@ public sealed class JustDropOwnerTests
         Assert.Equal(1, resyncs);
     });
 
+    // WPF OwnedByMainWindow: FypHostService:105, PrizeCounterHostService:412, GlassroadHostService:118,
+    // CaucusHostService:203, BackRoomHostService:372, GoonHostService:313, ArcademyHostService:314, LoomHostService:44-67.
+    [Theory]
+    [InlineData("justdrop", true)]
+    [InlineData("fyp", true)]
+    [InlineData("prizecounter", true)]
+    [InlineData("glassroad", true)]
+    [InlineData("raceclassic", true)]
+    [InlineData("backroom", true)]
+    [InlineData("breakout", true)]
+    [InlineData("breakoutdemo", true)]
+    [InlineData("goon", true)]
+    [InlineData("arcademy", true)]
+    [InlineData("loom", false)]
+    public Task RemainingOwnedGamesAttachTrackAndSuspendMainWindowOwner(string id, bool owned) =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var old = (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests);
+            NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+            NativeWindowOwner.SetForTests = (_, _) => true;
+            var spec = GameWindow.Games.TryGetValue(id, out var found) ? found : new GameWindow.Game(id, "app_name", "");
+            var owner = new Window();
+            var player = new GameWindow(spec);
+            try
+            {
+                owner.Show(); player.Show();
+                player.AttachMainWindowOwner(owner);
+                Assert.Equal(owned, player.JustDropOwnerLinked);
+                owner.WindowState = WindowState.Minimized;
+                Assert.False(player.JustDropOwnerLinked);
+                owner.WindowState = WindowState.Normal;
+                Assert.Equal(owned, player.JustDropOwnerLinked);
+                player.SuspendMainWindowGlue(true);
+                Assert.False(player.JustDropOwnerLinked);
+                owner.WindowState = WindowState.Minimized;
+                owner.WindowState = WindowState.Normal;
+                Assert.False(player.JustDropOwnerLinked);
+                player.SuspendMainWindowGlue(false);
+                Assert.Equal(owned, player.JustDropOwnerLinked);
+            }
+            finally
+            {
+                player.Close(); owner.Close(); Dispatcher.UIThread.RunJobs();
+                (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests) = old;
+            }
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task AttachRaisesWindowAfterOwnerIsSet() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var old = (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests, NativeWindowOwner.RaiseForTests);
+            var calls = new System.Collections.Generic.List<string>();
+            NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+            NativeWindowOwner.SetForTests = (_, target) => { calls.Add(target is null ? "unset" : "set"); return true; };
+            NativeWindowOwner.RaiseForTests = _ => calls.Add("raise");
+            var owner = new Window();
+            var player = new GameWindow(GameWindow.Games[GameWindow.PrizeCounterId]);
+            try
+            {
+                owner.Show(); player.Show();
+                player.AttachMainWindowOwner(owner);
+                Assert.Equal(new[] { "set", "raise" }, calls);
+            }
+            finally
+            {
+                player.Close(); owner.Close(); Dispatcher.UIThread.RunJobs();
+                (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests, NativeWindowOwner.RaiseForTests) = old;
+            }
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task OwnedGamesLaunchWithMainWindowOwnerAndLoomDoesNot() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var old = (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests);
+            NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+            NativeWindowOwner.SetForTests = (_, _) => true;
+            var shell = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+            var lifetimeField = typeof(Application).GetField("_applicationLifetime",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var oldLifetime = lifetimeField.GetValue(Application.Current);
+            var lifetime = new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+                { MainWindow = shell, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            GameWindow? breakout = null, counter = null, loom = null;
+            try
+            {
+                lifetimeField.SetValue(Application.Current, lifetime);
+                shell.Show();
+                breakout = GameWindow.Launch(GameWindow.BreakoutDemoId, shell);
+                counter = GameWindow.LaunchPrizeCounter();
+                loom = GameWindow.Launch("loom", shell);
+                Assert.True(breakout!.JustDropOwnerLinked);
+                Assert.True(counter!.JustDropOwnerLinked);
+                Assert.False(loom!.JustDropOwnerLinked);
+            }
+            finally
+            {
+                breakout?.Close(); counter?.Close(); loom?.Close(); shell.Close();
+                lifetimeField.SetValue(Application.Current, oldLifetime);
+                lifetime.MainWindow = null;
+                Dispatcher.UIThread.RunJobs();
+                (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests) = old;
+            }
+            return Task.CompletedTask;
+        });
+
+    // WPF ChaosWebViewHost.cs:1206-1231: panic/close clears native owner, unhooks owner state, and beats queued repair.
+    [Fact]
+    public Task ClosingOrPanicClearsNativeOwnerAndStopsQueuedRepair() =>
+        WithWindows((player, owner, shown) =>
+        {
+            int links = 0, unlinks = 0, resyncs = 0;
+            NativeWindowOwner.SetForTests = (_, target) => { if (target is null) unlinks++; else links++; return true; };
+            NativeWindowOwner.NativeVisibleForTests = _ => false;
+            player.RenderVisibilityResyncForTests = () => resyncs++;
+            GameWindow.CloseAllForPanic();
+            Assert.False(player.JustDropOwnerLinked);
+            Assert.Equal((0, 1), (links, unlinks));
+            owner.WindowState = WindowState.Minimized;
+            owner.WindowState = WindowState.Normal;
+            bool handled = false;
+            player.VetoOwnerCascade(IntPtr.Zero, 0x18, IntPtr.Zero, new IntPtr(1), ref handled);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(handled);
+            Assert.Equal((0, 1, 0), (links, unlinks, resyncs));
+            Assert.Empty(shown);
+
+            var queued = new GameWindow(GameWindow.Games[GameWindow.BreakoutDemoId]);
+            try
+            {
+                queued.Show(); queued.AttachMainWindowOwner(owner);
+                owner.WindowState = WindowState.Minimized;
+                GameWindow.CloseAllForPanic();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(shown);
+                Assert.False(queued.JustDropOwnerLinked);
+            }
+            finally { queued.Close(); }
+        });
+
     private static Task WithWindows(Action<GameWindow, Window, System.Collections.Generic.List<Window>> body) =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {
