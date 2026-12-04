@@ -1,6 +1,7 @@
 // Arcademy heartbeat foundation. WPF ArcademyHostService.cs:575-585,619-634,5935-5980.
 // Registration and page init are deliberately left for the host slice.
 using System;
+using System.Linq;
 using Avalonia.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -11,6 +12,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 {
     internal sealed partial class GameWindow
     {
+        internal static void CloseArcademy()
+        {
+            GameWindow[] windows;
+            lock (Open) windows = Open.Where(w => w.Spec.Id == "arcademy").ToArray();
+            foreach (var window in windows) window.Close();
+        }
+
         internal static Func<DateTime> ArcademyUtcNow = () => DateTime.UtcNow;
         internal static bool ArcademyRelaunchedOnce;
         private DispatcherTimer? _arcademyWatch;
