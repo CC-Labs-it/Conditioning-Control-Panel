@@ -17,7 +17,22 @@ namespace ConditioningControlPanel.Services.Quiz
         public const string ReasonNoModel = "no-model";       // nothing under Resources/Models/vosk
         public const string ReasonModelFailed = "model-failed"; // a model is there and Vosk refused it
         public const string ReasonBusy = "busy";              // the mic belongs to another feature
+        public const string ReasonMicHeld = "mic-held";       // Windows says another program holds the device
+        public const string ReasonMicFailed = "mic-failed";   // opening the device or recognizer really failed
         public const string ReasonError = "error";            // setup threw / engine vanished mid-run
+
+        /// <summary>
+        /// The reason to report for an unavailable listen window (ccp-bugs #1811). A session that never got
+        /// past the single-session guard is <see cref="ReasonBusy"/> (another feature in this app has the
+        /// mic); one that tried to open the device is told apart by what Windows answered, so a driver
+        /// failure no longer reads as "busy" and a held device no longer reads as a failure.
+        /// </summary>
+        public static string ReasonFor(PhraseResult result) => result.OpenFailure switch
+        {
+            MicOpenFailure.Held => ReasonMicHeld,
+            MicOpenFailure.Failed => ReasonMicFailed,
+            _ => ReasonBusy,
+        };
 
         /// <summary>
         /// Consecutive EMPTY listen windows (the user said nothing at all) before the host stops

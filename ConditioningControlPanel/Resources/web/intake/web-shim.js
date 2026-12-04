@@ -286,7 +286,7 @@ on('online-status', (m) => {
  *                 speech-stop  {id}           close it (beat unmounted / typed / skipped)
  *   host -> page  speech-event {id, kind, transcript?, matched?, score?, loudEnough?, reason?}
  *     kind: listening · partial · final · silence · idle · unavailable · stopped
- *     reason (unavailable): consent · no-mic · no-model · model-failed · busy · error
+ *     reason (unavailable): consent · no-mic · no-model · model-failed · busy · mic-held · mic-failed · error
  *
  * `id` is minted by the page per start (see hostSpeech.start) so a late event
  * from a superseded session can be dropped by the beat that did not ask for it.

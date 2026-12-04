@@ -288,7 +288,8 @@ public class IntakeSpeechBridgeTests
         foreach (var reason in new[]
                  {
                      IntakeSpeechPolicy.ReasonConsent, IntakeSpeechPolicy.ReasonNoMic, IntakeSpeechPolicy.ReasonNoModel,
-                     IntakeSpeechPolicy.ReasonModelFailed, IntakeSpeechPolicy.ReasonBusy, IntakeSpeechPolicy.ReasonError,
+                     IntakeSpeechPolicy.ReasonModelFailed, IntakeSpeechPolicy.ReasonBusy, IntakeSpeechPolicy.ReasonMicHeld,
+                     IntakeSpeechPolicy.ReasonMicFailed, IntakeSpeechPolicy.ReasonError,
                  })
         {
             Assert.Contains($"'{reason}':", beats);

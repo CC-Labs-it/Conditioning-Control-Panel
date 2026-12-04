@@ -46,8 +46,27 @@ namespace ConditioningControlPanel.Services.Speech
         public bool TimedOut { get; init; }
         /// <summary>Service unavailable (no model / no mic / not consented) — caller should skip, not fail.</summary>
         public bool Unavailable { get; init; }
+        /// <summary>
+        /// Why the session could not open the mic, when it got as far as trying (ccp-bugs #1811). None for
+        /// every other unavailable result, including "another session in this app already holds it".
+        /// </summary>
+        public MicOpenFailure OpenFailure { get; init; }
 
         public static PhraseResult NotAvailable => new() { Unavailable = true };
+
+        /// <summary>The session started and opening the capture device (or the recognizer) failed.</summary>
+        public static PhraseResult OpenFailed(MicOpenFailure why) => new() { Unavailable = true, OpenFailure = why };
+    }
+
+    /// <summary>What went wrong when a listen session tried to open the mic.</summary>
+    public enum MicOpenFailure
+    {
+        None,
+        /// <summary>Windows refused the device as already allocated: another program holds it, usually in
+        /// exclusive mode (Discord, Teams, Zoom). Not a fault in the mic or in the app.</summary>
+        Held,
+        /// <summary>Any other setup failure: the driver refused, the device vanished, the recognizer threw.</summary>
+        Failed,
     }
 
     /// <summary>Per-listen tuning. Null fields fall back to the service defaults / settings.</summary>
@@ -545,8 +564,9 @@ namespace ConditioningControlPanel.Services.Speech
                 }
                 catch (Exception ex)
                 {
-                    App.Logger?.Error(ex, "SpeechService: session setup failed");
-                    return PhraseResult.NotAvailable;
+                    var why = ClassifyOpenFailure(ex);
+                    App.Logger?.Error(ex, "SpeechService: session setup failed ({Why})", why);
+                    return PhraseResult.OpenFailed(why);
                 }
                 finally
                 {
@@ -577,6 +597,17 @@ namespace ConditioningControlPanel.Services.Speech
                 Interlocked.Exchange(ref _sessionActive, 0);
             }
         }
+
+        /// <summary>
+        /// Sort a session setup failure into "another program holds the mic" and a real failure, so a
+        /// player is not told their mic broke when Discord merely has it in exclusive mode, and not told
+        /// another app has it when the driver failed (ccp-bugs #1811). <c>waveInOpen</c> answers
+        /// MMSYSERR_ALLOCATED for a device another program holds exclusively.
+        /// </summary>
+        internal static MicOpenFailure ClassifyOpenFailure(Exception? ex)
+            => ex is NAudio.MmException mm && mm.Result == NAudio.MmResult.AlreadyAllocated
+                ? MicOpenFailure.Held
+                : MicOpenFailure.Failed;
 
         /// <summary>
         /// Build a grammar-constrained recognizer where possible. Out-of-vocabulary words make the
