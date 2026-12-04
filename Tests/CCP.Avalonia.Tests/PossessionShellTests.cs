@@ -244,6 +244,25 @@ public sealed partial class PossessionShellTests
         Assert.DoesNotContain(targets, t => t.Visual is Visual v && (v == badge || badge.IsVisualAncestorOf(v)));
     });
 
+    // WPF Lab.cs:1039 OnLockdownTimerRestarted: the Emergency Exit's sendback repaints the page clock and the badge
+    // (LockdownTabView.axaml.cs:93-94, MainShellWindow.Lockdown.cs:91-95; RestartTimer raises TimerRestarted then a tick).
+    [Fact]
+    public void RestartTimerRepaintsTheLockdownReadouts() => Run(rig =>
+    {
+        rig.Lockdown.Activate(TimeSpan.FromMinutes(30));
+        rig.Shell.ShowTab("lockdown");
+        Frame();
+        var page = rig.Shell.Named<LockdownTabView>("LockdownTab")!;
+        var badge = rig.Shell.Named<TextBlock>("TxtLockdownBadgeTime")!;
+        rig.Clock += TimeSpan.FromMinutes(10);
+        page.TxtLockdownTimer.Text = badge.Text = "stale";
+        rig.Lockdown.RestartTimer("test");
+        Frame();
+        var expected = SessionClockLabel.LockdownClock(TimeSpan.FromMinutes(30), false);
+        Assert.Equal(expected, page.TxtLockdownTimer.Text);
+        Assert.Equal(expected, badge.Text);
+    }, s => s.HideLockdownTimer = false);
+
     [Fact]
     public void HandTagsOfferDoorsAndTheLockdownTimer() => Run(rig =>
     {
