@@ -70,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action<Action, TimeSpan> After = (then, delay) => DispatcherTimer.RunOnce(then, delay);
         // Test seam: headless has no click-through overlays, so the burst would stop before loading.
         internal static Func<bool> OverlaysAvailable = () => X11Overlay.IsAvailable;
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> WarnedDecodePaths = new(StringComparer.OrdinalIgnoreCase);
         private static bool _busy, _warnedUnavailable, _warnedEmpty, _closed;
         private static readonly object BurstGate = new();
         private static int _generation;
@@ -1074,7 +1075,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         int frameCount;
                         using (var codec = SkiaSharp.SKCodec.Create(path))
                         {
-                            if (codec is null) continue;
+                            if (codec is null) { LogDecodeFailure(path, "Unsupported or corrupt image"); continue; }
                             info = codec.Info;
                             frameCount = codec.FrameCount;
                         }
@@ -1092,7 +1093,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         occupied.Add(rect);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
-                    catch (Exception ex) { Log.Debug("Flash: could not decode {Path}: {E}", path, ex.Message); }
+                    catch (Exception ex) { LogDecodeFailure(path, ex.Message); }
                 }
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -1106,6 +1107,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var f in result) Drop(f.Item1);
                 throw;
             }
+        }
+
+        private static void LogDecodeFailure(string path, string error)
+        {
+            if (WarnedDecodePaths.TryAdd(path, 0))
+                Log.Warning("Flash: could not decode {Path}: {E}", path, error);
+            else
+                Log.Debug("Flash: could not decode {Path}: {E}", path, error);
         }
 
         /// <summary>The enabled images under the assets folder (WPF GetMediaFiles).</summary>
