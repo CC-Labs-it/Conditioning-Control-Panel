@@ -22,6 +22,31 @@ namespace CCP.Avalonia.Tests;
 /// frame budget, the decode, start/stop with the engine, panic, the card's slider, and the settings.</summary>
 public sealed class SpiralOverlayTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(2500, 2)]
+    [InlineData(-5, 0)]
+    public void TimedSpiralFiresDeskMoment(int duration, int seconds) => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var previous = SpiralOverlay.EmiMoment;
+        string? actual = null;
+        object? context = null;
+        try
+        {
+            SpiralOverlay.EmiMoment = (name, value) => { actual = name; context = value; };
+            SpiralOverlay.ShowTimed(new Window(), duration, 0.5);
+            Assert.Equal("overlaySpiralUp", actual);
+            var fields = Newtonsoft.Json.Linq.JObject.FromObject(context!);
+            Assert.Equal("spiral", (string?)fields["channel"]);
+            Assert.Equal(seconds, (int?)fields["n"]);
+        }
+        finally { SpiralOverlay.CloseAll(); SpiralOverlay.EmiMoment = previous; }
+    });
+
     // 4x4, three frames (red, green, blue), 30 ms each, looping - made with PIL.
     private const string TinyGif =
         "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";
