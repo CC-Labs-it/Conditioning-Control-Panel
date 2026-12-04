@@ -117,7 +117,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _statusTimer.Stop();
                 StopLobby();
                 CancelLobbyClaim();
-                _lobby?.Dispose();
+                if (_lobby != null) _lobby.Changed -= PaintLobby;
+                if (!ReferenceEquals(_lobby, App.Lobby)) _lobby?.Dispose();
                 CoreMods.ModChanged -= OnModChanged;
                 PrizeGrants.GrantsChanged -= OnGrantsChanged;
                 UnhookEngine();

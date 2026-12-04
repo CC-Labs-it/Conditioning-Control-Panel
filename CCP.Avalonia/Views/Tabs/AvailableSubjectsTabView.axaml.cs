@@ -32,6 +32,7 @@ public partial class AvailableSubjectsTabView : UserControl
     // Prime gate and the Linux race card live behind GameWindow.LaunchFriendRace (owner B2).
     internal Action<string> OpenRace = room => GameWindow.LaunchFriendRace(room);
     private LobbyPoll? _lobby;
+    private bool _ownsLobby;
     private IDisposable? _lease;
     private LobbySnapshot _snapshot = LobbySnapshot.Empty;
     // Stable sources: a show, an entitlement refresh or a poll with unchanged data rebuilds nothing,
@@ -57,10 +58,12 @@ public partial class AvailableSubjectsTabView : UserControl
         {
             if (_lobby == null)
             {
-                _lobby = CreateLobby?.Invoke() ?? BuildLobby();
+                _ownsLobby = CreateLobby != null || App.Lobby == null;
+                _lobby = CreateLobby?.Invoke() ?? App.Lobby ?? BuildLobby();
                 _lobby.Changed += OnLobbyChanged;
             }
-            Repaint();
+            if (!_lobby.Snapshot.IsEmpty) OnLobbyChanged(_lobby.Snapshot);
+            else Repaint();
             SyncWatch();
             SubjectsAmbientFx.StartLayers(new AmbientFxConfig
                 { Layers = AmbientFxLayers.FogDrift, FogPuffs = 2, Intensity = 0.40 });
@@ -68,7 +71,7 @@ public partial class AvailableSubjectsTabView : UserControl
         Unloaded += (_, _) =>
         {
             _lease?.Dispose(); _lease = null;
-            if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; _lobby.Dispose(); _lobby = null; }
+            if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; if (_ownsLobby) _lobby.Dispose(); _lobby = null; }
             SubjectsAmbientFx.Stop();
         };
     }

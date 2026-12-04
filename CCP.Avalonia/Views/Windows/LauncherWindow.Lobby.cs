@@ -21,7 +21,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
 public partial class LauncherWindow
 {
-    internal Func<LobbyPoll> CreateLobby = AvailableSubjectsTabView.BuildLobby;
+    /// <summary>WPF LauncherWindow.Lobby.cs:80-100 reads App.Lobby: one poll shared with the badge, tab and LIVE card.</summary>
+    internal Func<LobbyPoll> CreateLobby = () => App.Lobby ?? AvailableSubjectsTabView.BuildLobby();
     internal Func<LobbyGates> ReadLobbyGates = () => LobbyGates.From(Platform.FriendsHead.Identity() != null,
         TierGate.HasPremium, TierGate.RequiresPremium(Loc.Get("tab_remote_control"), "remote").Allowed);
     internal Func<LobbyRow, Window?> OpenLobbyGame = row => row.Game == LobbyGame.Chess
