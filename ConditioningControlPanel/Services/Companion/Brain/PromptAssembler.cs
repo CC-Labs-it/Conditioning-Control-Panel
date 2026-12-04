@@ -498,6 +498,8 @@ namespace ConditioningControlPanel.Services.Companion.Brain
         /// Wire-only: runs <see cref="Services.AiTextHygiene.StripInstructionLeak"/> over every
         /// assistant-authored turn, so a leaked "(Note: the response should ...)" stored before the
         /// strip existed never reaches the next request as few-shot bait. Preview and legacy alike.
+        /// A turn that is the model's own refusal (<see cref="ModelSelfRefusal"/>, ccp-bugs #1826)
+        /// leaves the wire whole: one refusal in the window made the next unprompted line refuse too.
         /// </summary>
         internal static IReadOnlyList<CompanionTurn> StripLeakedInstructionText(IReadOnlyList<CompanionTurn> window)
         {
@@ -507,7 +509,9 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             {
                 var turn = window[i];
                 if (turn.Kind is not (TurnKind.AssistantChat or TurnKind.AmbientReply or TurnKind.TubeLine)) continue;
-                var text = Services.AiTextHygiene.StripInstructionLeak(turn.Text);
+                var text = ModelSelfRefusal.IsSelfRefusal(turn.Text)
+                    ? string.Empty
+                    : Services.AiTextHygiene.StripInstructionLeak(turn.Text);
                 if (string.Equals(text, turn.Text, StringComparison.Ordinal)) continue;
                 cleaned ??= new List<CompanionTurn>(window);
                 cleaned[i] = turn with { Text = text };

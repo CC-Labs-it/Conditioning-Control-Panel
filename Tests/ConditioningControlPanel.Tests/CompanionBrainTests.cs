@@ -693,6 +693,26 @@ public class CompanionBrainTests
     }
 
     [Fact]
+    public async Task ReactAsync_AndTheTubeLog_DropTheModelsOwnRefusal()
+    {
+        // ccp-bugs #1826: a local model's own refusal was posted as her line and then, back in the
+        // window, made the next unprompted call refuse too. No line, no turn, nothing in the log.
+        const string refusal = "I cannot generate content containing sexual situations involving hypnosis or mind control.";
+        var transport = new FakeTransport
+        {
+            Respond = (_, _) => new AiReplyResult(refusal, IsAiGenerated: true, Refusal: null)
+        };
+        using var brain = Build(transport, new FakeStore());
+
+        var result = await brain.ReactAsync("takeover comment");
+        brain.NoteTubeLine(refusal);
+
+        Assert.False(result.IsAiGenerated);
+        Assert.Null(BrainAdapter.ToAmbientLine(result));
+        Assert.Empty(brain.Session.Turns);
+    }
+
+    [Fact]
     public void CompanionEvent_ClampsDescriptorsToTwentyFiveTokens()
     {
         var evt = new CompanionEvent(new string('a', 400));
