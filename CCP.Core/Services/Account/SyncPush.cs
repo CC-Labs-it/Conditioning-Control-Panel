@@ -329,6 +329,7 @@ namespace ConditioningControlPanel.Services
             var session = Volatile.Read(ref _sessionVersion);
             if ((!Loaded && !allowUnread) || !SignedIn(s)) { Log.Debug("Profile sync skipped ({Reason}) - not loaded this session or not signed in", reason); return false; }
             if (!await _gate.WaitAsync(waitForGate ? TimeSpan.FromSeconds(5) : TimeSpan.Zero)) return false;
+            var id = s.UnifiedId!;
             try
             {
                 if (LastSyncTime is { } last && UtcNow() - last < Cooldown) { Log.Debug("Profile sync skipped - cooldown active"); return false; }
@@ -373,7 +374,6 @@ namespace ConditioningControlPanel.Services
                     SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
                     return false;
                 }
-                var id = s.UnifiedId!;
                 if ((!Loaded && !allowUnread) || !SignedIn(s) || !ReferenceEquals(s, CoreSettings.Current)
                     || session != Volatile.Read(ref _sessionVersion)) return false;
                 Prizes?.NoteAccount(id);
@@ -450,6 +450,7 @@ namespace ConditioningControlPanel.Services
                             SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
                         }
                         LastSyncTime = UtcNow();
+                        if (response.StatusCode == HttpStatusCode.Conflict) QueueStreakResolve(s, id, session);
                         Log.Warning("V2 Profile sync refused by server ({Status}), will retry after the cooldown", (int)response.StatusCode);
                         return false;
                     }
@@ -537,6 +538,7 @@ namespace ConditioningControlPanel.Services
                 // (a cancellation wrapping a TimeoutException) is a hung proxy and backs off like any other.
                 if (!IsExpectedCancellation(ex) || ex.InnerException is TimeoutException)
                     NoteFailureForBackoff(null, s.AuthToken);
+                QueueStreakResolve(s, id, session);
                 return false;
             }
             finally { _gate.Release(); }
