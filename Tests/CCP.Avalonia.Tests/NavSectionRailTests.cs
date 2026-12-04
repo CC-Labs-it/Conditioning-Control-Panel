@@ -182,6 +182,7 @@ public sealed class NavSectionRailTests
         }
 
         Assert.NotNull(w.PageStrip!.PillFor("play"));
+        Assert.NotEqual("play", w.PageStrip!.ActivePillKey);
     }
 
     [Fact]
