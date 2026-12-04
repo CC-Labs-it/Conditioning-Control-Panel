@@ -364,6 +364,31 @@ public sealed partial class AccountSeedTests : IDisposable
     });
 
     [Fact]
+    public Task Bad_heartbeat_progression_does_not_block_tier_or_invite() => WithTierReadings("hb-bad-progress", 0, ReadingClock(), (s, _) =>
+    {
+        var savedGrant = s.InviteGrantUntil;
+        try
+        {
+            s.InviteGrantUntil = null;
+            var body = JsonConvert.SerializeObject(new
+            {
+                effective_tier = 2,
+                progression = new { level = 2147483648L, xp = 100 },
+                invite_grant_until = DateTime.UtcNow.AddDays(5).ToString("o"),
+            });
+            AccountSeed.ApplyHeartbeatTier(s.UnifiedId!, s.AuthToken, body);
+            Assert.Equal(2, s.PatreonTier);
+            Assert.NotNull(s.InviteGrantUntil);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Controls.Invites.InvitePanel.CancelExpiry();
+            s.InviteGrantUntil = savedGrant;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task A_rise_from_the_heartbeat_raises_TierRaised_before_TierChanged() => WithTierReadings("rising", 0, ReadingClock(), (s, events) =>
     {
         Assert.False(CoreAccount.HasPremiumAccess);
