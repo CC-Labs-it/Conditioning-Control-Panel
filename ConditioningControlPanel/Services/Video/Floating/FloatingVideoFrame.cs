@@ -30,13 +30,13 @@ namespace ConditioningControlPanel.Services.Video.Floating
 
         /// <summary>
         /// How fast a thrown window travels: 1 is the flash images' own speed, 0.1 a slow drift.
-        /// Scales the throw and the top speed, never the drag under the hand. Live: a window in
-        /// flight follows a change.
+        /// Scales the throw, the top speed and the idle drift (ccp-bugs #1810), never the drag under
+        /// the hand. Live: a window in flight or drifting follows a change.
         /// </summary>
         double MotionSpeed { get; set; }
 
         /// <summary>
-        /// Fling and bounce, starting on the monitor whose work area is given (device pixels). A
+        /// Drift, fling and bounce, starting on the monitor whose work area is given (device pixels). A
         /// held window may cross to any monitor; once let go it bounces inside the work area of
         /// the monitor it is on.
         /// </summary>
@@ -141,6 +141,7 @@ namespace ConditioningControlPanel.Services.Video.Floating
                     window.BorderThickness = new Thickness(FloatingFrameLook.BorderDip);
                     window.BorderBrush = _brush;
                     window.Closed += OnClosed;
+                    MotionFx.AmbientChanged += OnAmbientChanged;
                     var hwnd = new WindowInteropHelper(window).Handle;
                     if (hwnd != IntPtr.Zero) Hook(hwnd);
                     else window.SourceInitialized += OnSourceInitialized;
@@ -188,6 +189,15 @@ namespace ConditioningControlPanel.Services.Video.Floating
                 if (_detached || boundsPx.Width <= 0 || boundsPx.Height <= 0) return;
                 _bounds = boundsPx;
                 SyncMotion(moveIfClamped: true, startBounds: true);
+                RunClock();   // the idle drift starts here (ccp-bugs #1810)
+            }
+
+            /// <summary>The motion level moved: a window resting because motion was off may drift again.
+            /// The tick re-reads the level and stops the clock again when nothing moves.</summary>
+            private void OnAmbientChanged()
+            {
+                if (_detached) return;
+                RunClock();
             }
 
             public void Detach()
@@ -196,6 +206,7 @@ namespace ConditioningControlPanel.Services.Video.Floating
                 _detached = true;
                 _clock.Stop();
                 _clock.Tick -= OnTick;
+                MotionFx.AmbientChanged -= OnAmbientChanged;
                 LiftCloakHidden();   // never a cloaked window left alive, never a flash of it either
                 FinishAnimation();
                 FloatingVideoPointer.Unregister(this);
@@ -522,6 +533,8 @@ namespace ConditioningControlPanel.Services.Video.Floating
                         Speed = _speed,
                         MonitorAt = WorkAreaAt,
                     };
+                    // The preview's start: a random heading (ccp-bugs #1810).
+                    _motion.AimDrift(Random.Shared.NextDouble() * 2.0 * Math.PI);
                 }
                 else
                 {
@@ -533,6 +546,7 @@ namespace ConditioningControlPanel.Services.Video.Floating
                 // Every monitor, read fresh: a held window may be carried to any of them.
                 _motion.SetDesktop(GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
                     GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+                _motion.PxPerDip = PxPerDip();
                 if (moveIfClamped && ((int)Math.Round(_motion.X) != r.Left || (int)Math.Round(_motion.Y) != r.Top))
                     MoveTo(_motion.X, _motion.Y);
                 return true;
@@ -550,6 +564,17 @@ namespace ConditioningControlPanel.Services.Video.Floating
                     return (mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right - mi.rcWork.Left, mi.rcWork.Bottom - mi.rcWork.Top);
                 }
                 catch (Exception ex) { Diag.Swallowed(ex); return null; }
+            }
+
+            /// <summary>Device pixels in a DIP on the window's monitor, 1 when it cannot say.</summary>
+            private double PxPerDip()
+            {
+                try
+                {
+                    var dpi = _hwnd == IntPtr.Zero ? 0u : GetDpiForWindow(_hwnd);
+                    return dpi == 0 ? 1.0 : dpi / 96.0;
+                }
+                catch (Exception ex) { Diag.Swallowed(ex); return 1.0; }
             }
 
             private void MoveTo(double x, double y)
@@ -610,11 +635,19 @@ namespace ConditioningControlPanel.Services.Video.Floating
                     _forceMove = false;
                     MoveTo(_motion.X, _motion.Y);
                 }
+                // Idle drift (ccp-bugs #1810): Full motion and gentle visuals off only.
+                var drift = FloatingVideoMotion.DriftAllowed(level, GentleOn());
                 if (_motion != null && _motion.Active)
                 {
                     // A button-up the hook never delivered must not leave the window stuck to the hand.
                     if (_motion.Held && (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) != 0 ? VK_RBUTTON : VK_LBUTTON) & 0x8000) == 0) Release();
-                    if (_motion.Step(dt)) MoveToIfMoved(_motion.X, _motion.Y);
+                    if (_motion.Step(dt, drift)) MoveToIfMoved(_motion.X, _motion.Y);
+                }
+                else if (_motion != null && drift)
+                {
+                    // One native move a frame (SetWindowPos, never Left/Top), and none when the
+                    // rounded spot has not changed.
+                    if (_motion.Step(dt, drift: true)) MoveToIfMoved(_motion.X, _motion.Y);
                 }
 
                 _lit = FloatingFrameLook.Approach(_lit, _audioLit, dt);
@@ -623,7 +656,8 @@ namespace ConditioningControlPanel.Services.Video.Floating
 
                 bool easing = _audioLit ? _lit < 1.0 : _lit > 0.0;
                 bool breathing = _audioLit && level != MotionLevel.Off;
-                if (_motion?.Active == true || easing || breathing)
+                bool drifting = drift && _motion?.Drifting == true;
+                if (_motion?.Active == true || drifting || easing || breathing)
                     _clock.Interval = TimeSpan.FromMilliseconds(_motion?.Held == true ? 0 : 33);
                 else
                     _clock.Stop();
@@ -652,6 +686,14 @@ namespace ConditioningControlPanel.Services.Video.Floating
             {
                 try { return MotionFx.Level; }
                 catch { return MotionLevel.Full; }
+            }
+
+            /// <summary>Gentle visuals asked directly, as every new on-screen motion must (it also caps
+            /// <see cref="MotionFx.Level"/> at Reduced). Unknown = on: no drift.</summary>
+            private static bool GentleOn()
+            {
+                try { return ConditioningControlPanel.Services.Safety.GentleVisuals.On; }
+                catch { return true; }
             }
 
             private static (byte, byte, byte) ResolveAccent()
