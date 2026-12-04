@@ -51,9 +51,11 @@ public sealed class WhirlpoolDraw : IDisposable
 
         if (from != null)
         {
-            _loom ??= new LoomSpiral(LoomSize);
-            _loomBmp ??= new SKBitmap(new SKImageInfo(LoomSize, LoomSize, SKColorType.Bgra8888, SKAlphaType.Premul));
-            _loomPx ??= new byte[LoomSize * LoomSize * 4];
+            // Worked out near the size it shows at (#1814: a fixed 320 px picture stretched up to 8.5x
+            // looked soft), in steps so a growing pool does not rebuild it every frame.
+            var m = canvas.TotalMatrix;
+            int size = Sizer.Pick(2 * r * Math.Sqrt(m.ScaleX * m.ScaleX + m.SkewY * m.SkewY));
+            if (_loom == null || _loom.Size != size) Resize(size);
             double k = to == null ? 0 : Math.Clamp(mix, 0, 1);
             // The same picture is asked for once per monitor and again on every present another layer
             // causes: work it out only when what goes into it has moved.
@@ -61,25 +63,20 @@ public sealed class WhirlpoolDraw : IDisposable
             if (!_loomMade.HasValue || !_loomMade.Value.Equals(made))
             {
                 _loomMade = made;
-                _loom.Clear();
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                _loom!.Clear();
                 _loom.Add(from, p.Angle, phase, 1 - k);
                 if (to != null) _loom.Add(to, p.Angle, phase, k);
-                _loom.CopyTo(_loomPx);
-                // The rim fade goes into the pixels, so the picture needs no offscreen layer to fade out.
-                var rim = RimFade;
-                for (int q = 0, c = 0; q < _loomPx.Length; q += 4, c++)
-                {
-                    int f = rim[c];
-                    if (f == 255) continue;
-                    _loomPx[q] = (byte)(_loomPx[q] * f / 255); _loomPx[q + 1] = (byte)(_loomPx[q + 1] * f / 255);
-                    _loomPx[q + 2] = (byte)(_loomPx[q + 2] * f / 255); _loomPx[q + 3] = (byte)(_loomPx[q + 3] * f / 255);
-                }
-                // The compositor's fast stretch wants Bgra8888: swap red and blue.
-                for (int q = 0; q < _loomPx.Length; q += 4) (_loomPx[q], _loomPx[q + 2]) = (_loomPx[q + 2], _loomPx[q]);
-                System.Runtime.InteropServices.Marshal.Copy(_loomPx, 0, _loomBmp.GetPixels(), _loomPx.Length);
+                // The rim fade goes into the pixels, so the picture needs no offscreen layer to fade out,
+                // and the bytes come out as Bgra8888 for the compositor's fast stretch.
+                _loom.CopyToBgra(_loomPx!, _rim);
+                System.Runtime.InteropServices.Marshal.Copy(_loomPx!, 0, _loomBmp!.GetPixels(), _loomPx!.Length);
                 _loomBmp.NotifyPixelsChanged();
+                // The first picture at a new size carries one-off costs (JIT, first touch): not counted.
+                if (_timeNext) Sizer.Note(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+                _timeNext = true;
             }
-            DrawPicture(canvas, _loomBmp, r, master, (float)e);
+            DrawPicture(canvas, _loomBmp!, r, master, (float)e);
             canvas.Restore();
             return;
         }
@@ -123,24 +120,33 @@ public sealed class WhirlpoolDraw : IDisposable
         canvas.Restore();
     }
 
-    // The Loom spiral is worked out small and stretched: it is all soft curves, and this keeps
-    // a frame well under a millisecond or two on the CPU.
-    private const int LoomSize = 320;
+    /// <summary>Picks the size of the worked-out Loom picture and caps it on a PC that cannot keep up.</summary>
+    public LoomSizer Sizer { get; } = new(Environment.ProcessorCount);
     private LoomSpiral? _loom;
     private SKBitmap? _loomBmp;
-    private byte[]? _loomPx;
+    private byte[]? _loomPx, _rim;
+    private bool _timeNext;
     private (LoomSpec From, LoomSpec? To, double Mix, double Angle, double Phase)? _loomMade;
     private readonly SKPaint _pic = new() { IsAntialias = true, FilterQuality = SKFilterQuality.Low };
-    // The disc's fade over its outer part, per pixel of the small picture: full to 55% of the reach,
-    // 120/255 at 80%, nothing at the rim.
-    private static readonly byte[] RimFade = MakeRimFade();
 
-    private static byte[] MakeRimFade()
+    private void Resize(int size)
     {
-        var a = new byte[LoomSize * LoomSize];
-        double half = LoomSize / 2.0;
-        for (int y = 0, i = 0; y < LoomSize; y++)
-            for (int x = 0; x < LoomSize; x++, i++)
+        _loom = new LoomSpiral(size, LoomSizer.Threads);
+        _loomBmp?.Dispose();
+        _loomBmp = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+        _loomPx = new byte[size * size * 4];
+        _rim = MakeRimFade(size);
+        _loomMade = null; _timeNext = false;
+    }
+
+    // The disc's fade over its outer part, per pixel of the picture: full to 55% of the reach,
+    // 120/255 at 80%, nothing at the rim.
+    internal static byte[] MakeRimFade(int size)
+    {
+        var a = new byte[size * size];
+        double half = size / 2.0;
+        for (int y = 0, i = 0; y < size; y++)
+            for (int x = 0; x < size; x++, i++)
             {
                 double dx = (x + 0.5 - half) / half, dy = (y + 0.5 - half) / half, t = Math.Sqrt(dx * dx + dy * dy);
                 double v = t <= 0.55 ? 1 : t <= 0.8 ? 1 + (120 / 255.0 - 1) * (t - 0.55) / 0.25 : t < 1 ? 120 / 255.0 * (1 - (t - 0.8) / 0.2) : 0;
@@ -164,5 +170,54 @@ public sealed class WhirlpoolDraw : IDisposable
         _glowShader?.Dispose(); _glowShader = null;
         _armShader?.Dispose(); _armShader = null;
         _arm.Dispose(); _glow.Dispose(); _path.Dispose();
+    }
+}
+
+/// <summary>
+/// The size the Whirlpool works its Loom spiral out at: the step nearest the pool's size on screen,
+/// never above a cap. The cap starts from the core count and drops one step for good when the
+/// picture keeps taking longer than <see cref="BudgetMs"/>, so a weak PC settles on a softer
+/// spiral instead of stuttering.
+/// </summary>
+public sealed class LoomSizer
+{
+    public static readonly int[] Steps = { 320, 640, 960, 1280 };
+    /// <summary>Most a picture may take: the pool redraws 30 times a second (33 ms) and the
+    /// compositor records on the UI thread, so half a frame.</summary>
+    public const double BudgetMs = 16;
+    /// <summary>Pictures in a row over the budget before the cap drops (one slow frame is not a weak PC).</summary>
+    public const int OverToDrop = 3;
+    /// <summary>Asks in a row for a smaller step before it shrinks (about a second at 30 fps), so a
+    /// pool that hovers at a step edge, or spans two monitors, does not rebuild back and forth.</summary>
+    public const int LowToShrink = 30;
+    /// <summary>Cores the work is split over: all but one, so the rest of the PC keeps one free.</summary>
+    public static readonly int Threads = Math.Max(1, Environment.ProcessorCount - 1);
+
+    private int _cap, _at, _over, _low;
+
+    public LoomSizer(int cores) => _cap = cores <= 4 ? 1 : cores <= 8 ? 2 : Steps.Length - 1;
+
+    public int Cap => Steps[_cap];
+    public int Size => Steps[_at];
+
+    /// <summary>The step for a pool <paramref name="diameterPx"/> wide on screen, under the cap.</summary>
+    public int Pick(double diameterPx)
+    {
+        int want = 0;
+        while (want < _cap && Steps[want] < diameterPx * 0.9) want++;
+        if (want > _at) { _at = want; _low = 0; }
+        else if (want < _at) { if (++_low >= LowToShrink) { _at = want; _low = 0; } }
+        else _low = 0;
+        return Size;
+    }
+
+    /// <summary>How long the last picture took.</summary>
+    public void Note(double ms)
+    {
+        if (ms <= BudgetMs) { _over = 0; return; }
+        if (++_over < OverToDrop || _at == 0) return;
+        _over = 0;
+        _cap = _at - 1;
+        _at = _cap;
     }
 }
