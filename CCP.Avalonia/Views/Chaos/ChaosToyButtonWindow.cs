@@ -125,7 +125,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             };
             _toy.PropertyChanged += OnToyChanged;
             Place(slotIndex);                       // before Show: no frame at (0,0)
-            Opened += (_, _) => Place(slotIndex);   // again once the screen is known for sure
+            Opened += (_, _) =>
+            {
+                Place(slotIndex);   // again once the screen is known for sure
+                // WPF ApplyExStyles (ChaosToyButtonWindow.cs:115,192-203): WS_EX_NOACTIVATE kept across Avalonia style rebuilds.
+                ConditioningControlPanel.Avalonia.Platform.Win32Overlay.SetPassive(this,
+                    TryGetPlatformHandle() is { HandleDescriptor: "HWND" } h ? h.Handle : IntPtr.Zero);
+            };
             Closed += (_, _) => { _toy.PropertyChanged -= OnToyChanged; _clock.Stop(); };
 
             ChaosOverlayWindow.ChaosTips.Attach(_disc, $"{toy.Glyph} {toy.Name} · {toy.KeyLabel}", toy.Desc,
