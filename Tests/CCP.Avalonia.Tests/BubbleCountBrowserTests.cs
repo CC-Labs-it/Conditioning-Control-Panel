@@ -286,6 +286,34 @@ public sealed class BubbleCountBrowserTests {
         Assert.Equal(!nativeClose, BrowserVideoSurface.StoodDown);
     });
     [Theory]
+    [InlineData(false, "Escape")]
+    [InlineData(true, "Pause")]
+    public Task MirrorPanicKeyReachesPanic(bool strict, string key) => AvaloniaTestDispatcher.RunAsync(() => {
+        EnsureApp();
+        using var game = new BrowserGame();
+        var listener = BubbleCountWindow.PanicListenerLive;
+        var scheduler = CoreEngine.BubbleCount;
+        try {
+            CoreEngine.BubbleCount = null;
+            game.Settings.Current.PanicKeyEnabled = true;
+            game.Settings.Current.PanicKey = "Pause";
+            BubbleCountWindow.PanicListenerLive = () => false;
+            BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, strict, _ => game.Completed++);
+            var primary = Assert.Single(BubbleCountWindow.OpenWindows);
+            var mirror = new BubbleCountWindow(game.Clip, BubbleCountScheduler.Difficulty.Easy, strict, _ => { }, isPrimary: false);
+            typeof(BubbleCountWindow).GetField("_useBrowser", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(mirror, true);
+            mirror.Show();
+            var browser = mirror.Browser!;
+            browser.View.OnNavigationCompleted(new Uri("about:blank"));
+            browser.View.OnWebMessage(JsonSerializer.Serialize(new { session = browser.SessionId, type = "key", key }));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(primary.IsVisible);
+            Assert.False(mirror.IsVisible);
+        }
+        finally { BubbleCountWindow.PanicListenerLive = listener; CoreEngine.BubbleCount = scheduler; }
+        return Task.CompletedTask;
+    });
+    [Theory]
     [InlineData(false, "Escape", true, true)]
     [InlineData(true, "Escape", true, false)]
     [InlineData(false, "7", false, false)]

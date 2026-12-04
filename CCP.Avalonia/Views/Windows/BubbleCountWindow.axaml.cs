@@ -538,7 +538,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_closed || _gameCompleted || _videoEnded || _browserFailed) return;
             if (message.GetProperty("type").GetString() == "click") { QueueBubbleRestack(); return; }
-            if (!_isPrimary) return;
+            if (!_isPrimary && message.GetProperty("type").GetString() != "key") return;
             switch (message.GetProperty("type").GetString())
             {
                 case "playing":
