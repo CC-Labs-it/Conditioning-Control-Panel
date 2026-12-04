@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.PrizeCounter;
 using Xunit;
@@ -48,15 +47,15 @@ public class CounterSheetRulesTests
     public void Frame_RunsFromUnderTheBar_InsideTheWindowEdge()
     {
         // The launcher: a 48 DIP title bar across the whole 1280 x 800 window.
-        var f = CounterSheetRules.Frame(new Size(1280, 800), new Rect(0, 0, 1280, 48), 8, 12, 360, 240);
-        Assert.Equal(new Rect(8, 48, 1264, 800 - 48 - 12), f!.Value);
+        var f = CounterSheetRules.Frame(new SheetSize(1280, 800), new SheetRect(0, 0, 1280, 48), 8, 12, 360, 240);
+        Assert.Equal(new SheetRect(8, 48, 1264, 800 - 48 - 12), f!.Value);
     }
 
     [Fact]
     public void Frame_StartsAtTheBarsLeftEdge_WhenTheBarDoesNot()
     {
         // The panel: the header sits right of the nav rail.
-        var f = CounterSheetRules.Frame(new Size(1500, 900), new Rect(100, 40, 1400, 50), 8, 12, 360, 240);
+        var f = CounterSheetRules.Frame(new SheetSize(1500, 900), new SheetRect(100, 40, 1400, 50), 8, 12, 360, 240);
         Assert.Equal(100, f!.Value.Left);
         Assert.Equal(90, f.Value.Top);
         Assert.Equal(1500 - 8, f.Value.Right);
@@ -66,8 +65,8 @@ public class CounterSheetRulesTests
     [Fact]
     public void Frame_NeverTouchesTheWindowsRoundedCorners()
     {
-        var client = new Size(1000, 700);
-        var f = CounterSheetRules.Frame(client, new Rect(0, 0, 1000, 48), CounterSheetRules.SideInsetDip,
+        var client = new SheetSize(1000, 700);
+        var f = CounterSheetRules.Frame(client, new SheetRect(0, 0, 1000, 48), CounterSheetRules.SideInsetDip,
             CounterSheetRules.BottomInsetDip, 360, 240)!.Value;
         // Windows 11 rounds the frame at 8 DIPs: the sheet's bottom corners sit inside that curve's box.
         Assert.True(f.Left >= 8 && client.Width - f.Right >= 8);
@@ -79,15 +78,15 @@ public class CounterSheetRulesTests
     [InlineData(800, 299, false)]    // no room: the counter window opens instead
     [InlineData(370, 600, false)]    // too narrow once inset
     public void Frame_RefusesAWindowWithNoRoom(double w, double h, bool fits)
-        => Assert.Equal(fits, CounterSheetRules.Frame(new Size(w, h), new Rect(0, 0, w, 48), 8, 12, 360, 240) != null);
+        => Assert.Equal(fits, CounterSheetRules.Frame(new SheetSize(w, h), new SheetRect(0, 0, w, 48), 8, 12, 360, 240) != null);
 
     [Fact]
     public void Frame_RefusesNonsense()
     {
-        Assert.Null(CounterSheetRules.Frame(new Size(0, 0), new Rect(0, 0, 10, 10), 8, 12, 360, 240));
-        Assert.Null(CounterSheetRules.Frame(new Size(800, 600), Rect.Empty, 8, 12, 360, 240));
-        Assert.Null(CounterSheetRules.Frame(new Size(800, 600), new Rect(0, 900, 800, 10), 8, 12, 360, 240));
-        Assert.Null(CounterSheetRules.Frame(new Size(double.NaN, 600), new Rect(0, 0, 800, 48), 8, 12, 360, 240));
+        Assert.Null(CounterSheetRules.Frame(new SheetSize(0, 0), new SheetRect(0, 0, 10, 10), 8, 12, 360, 240));
+        Assert.Null(CounterSheetRules.Frame(new SheetSize(800, 600), SheetRect.Empty, 8, 12, 360, 240));
+        Assert.Null(CounterSheetRules.Frame(new SheetSize(800, 600), new SheetRect(0, 900, 800, 10), 8, 12, 360, 240));
+        Assert.Null(CounterSheetRules.Frame(new SheetSize(double.NaN, 600), new SheetRect(0, 0, 800, 48), 8, 12, 360, 240));
     }
 
     [Fact]

@@ -48,10 +48,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 RefreshSparkleWalletBalance();
         }
 
+#if DEBUG
+        internal static Func<bool> WalletPreviewOn { get; set; } = () => global::ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Enabled;
+        internal static Func<int> WalletPreviewSp { get; set; } = () => global::ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Shared.Sp;
+#endif
+
+        /// <summary>WPF MainWindow.SparkleWallet.cs:100 HeaderWalletValue: the real balance, or in the DEBUG shop
+        /// preview the preview's own wallet (never negative, never the real balance).</summary>
+        internal static int WalletDisplayBalance(int real)
+        {
+#if DEBUG
+            if (WalletPreviewOn()) return Math.Max(0, WalletPreviewSp());
+#endif
+            return Math.Max(0, real);
+        }
+
         internal void RefreshSparkleWalletBalance()
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshSparkleWalletBalance); return; }
-            if (_sparkleWalletActive) HeaderWallet?.SetBalance(CoreSettings.Current.SkillPoints);
+            if (_sparkleWalletActive) HeaderWallet?.SetBalance(WalletDisplayBalance(CoreSettings.Current.SkillPoints));
         }
 
         private void OnSparklePointAwarded(object? sender, SparklePointAward award)

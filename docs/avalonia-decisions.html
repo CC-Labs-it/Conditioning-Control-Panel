@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-shop-preview-own-profile-look">2026-11-29: DEBUG shop preview profile wear persists in shop-preview.json without overriding Avalonia avatar surfaces yet (pc-1124-27; worker)</h2>
+<ul>
+<li>Decision: in Avalonia DEBUG builds with <code>CCP_SHOP_PREVIEW=1</code>, <code>ShopPreviewBackend.Wire()</code> runs without a profile-look overlay callback; profile <code>wear</code> frames from the Prize Counter still route exclusively to <code>ShopPreviewBackend.WearProfile</code> (persisting in <code>shop-preview.json</code> and replying <code>worn</code>, never touching <code>CounterWearProfile</code> or the real account), while Avalonia's own-avatar surfaces do not yet display the preview frame/picture.</li>
+<li>Why: Avalonia does not have an <code>OwnProfileLook</code> service yet. Parameterizing <code>ShopPreviewBackend.Wire(Action&lt;ShopPreviewBackend&gt;? onEnabled = null)</code> keeps <code>CCP.Core</code> free of WPF's <code>OwnProfileLook</code> while preserving WPF's exact preview overlay via <code>ConditioningControlPanel/App.xaml.cs</code>.</li>
+<li>Follow-up: once <code>OwnProfileLook</code> is ported to Avalonia/Core, pass its preview binding into <code>App.WireShopPreview</code>.</li>
+</ul>
 </body>
 </html>
