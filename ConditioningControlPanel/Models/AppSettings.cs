@@ -902,6 +902,15 @@ namespace ConditioningControlPanel.Models
             set { _earlyMorningUsageCount = Math.Max(0, value); OnPropertyChanged(); }
         }
 
+        /// <summary>
+        /// ccp-bugs #1807: the night (named by the evening it began) that last added to
+        /// <see cref="NightTimeUsageCount"/>, so a night counts once however many starts it holds.
+        /// </summary>
+        public DateTime? LastNightUsageNight { get; set; }
+
+        /// <summary>The morning that last added to <see cref="EarlyMorningUsageCount"/> (once a morning).</summary>
+        public DateTime? LastEarlyMorningUsageDate { get; set; }
+
         private int _freeRerollsUsedToday = 0;
         /// <summary>
         /// Number of free quest rerolls used today.

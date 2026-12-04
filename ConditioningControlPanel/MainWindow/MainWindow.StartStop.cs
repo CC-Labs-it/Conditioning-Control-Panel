@@ -340,8 +340,7 @@ namespace ConditioningControlPanel
 
             // Track session count and start skill tree service
             if (!systemInitiated && !resumingSession) settings.TotalSessions++;
-            App.SkillTree?.Start();
-            App.SkillTree?.TrackTimeOfDayUsage(); // For secret skill unlocks
+            App.SkillTree?.Start(); // also tracks time of day for the secret skills (#1807: once, not twice)
 
             if (!audioOnly)
             {
