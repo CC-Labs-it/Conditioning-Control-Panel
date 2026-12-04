@@ -86,9 +86,12 @@ public sealed class AwarenessObserverHostTests
                 Assert.Contains("Testeditor", vm.WireLine);
                 Assert.True(vm.HasWireJson);
 
-                // Panic: the v2 poll stops at once and the card tells the truth about it.
+                // Panic stops the v2 poll; IsLegacyPipeline follows AwarenessObserver.IsEnabled (WPF AwarenessPrivacyRuntimeVm.cs:323).
                 PanicSurfaces.All.Single(x => x.Id == "awareness-observer").Stop(null);
                 Assert.False(observer.IsRunning);
+                vm.Sync();
+                Assert.False(vm.IsLegacyPipeline);
+                s.UseAwarenessV2 = false;
                 vm.Sync();
                 Assert.True(vm.IsLegacyPipeline);
                 awareness.Stop();
