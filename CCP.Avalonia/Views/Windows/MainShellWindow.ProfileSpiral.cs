@@ -66,9 +66,11 @@ public partial class MainShellWindow
         RefreshProfileMenuSpiral();
     });
 
-    // Same persisted withhold reader as SpiralTabView (this head takes no live migration offer).
-    // WPF ProfileSpiral.cs:61,128,156.
-    private static bool ProfileSpiralWithheld => SpiralRoom.SpiralWithheldFor(CoreSettings.Current, false, false);
+    // WPF MainWindow.ProfileSpiral.cs:60,131,156 and DescentMigrationService.cs:84-100.
+    private static bool ProfileSpiralWithheld => SpiralRoom.SpiralWithheldFor(
+        CoreSettings.Current,
+        Platform.AccountSeed.Sync?.HasLiveMigrationOffer(CoreSettings.Current) == true,
+        false);
 
     // WPF MainWindow.ProfileSpiral.cs:122-137. Never put our block on a searched card.
     internal void RefreshProfileSpiralPlate()
