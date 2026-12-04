@@ -41,6 +41,21 @@ internal sealed class AchievementEngine
             TryUnlock("relapse");
     }
 
+    // WPF GamificationBridge.cs:531-562.
+    public void RemoteSessionStarted()
+    {
+        Progress.RemoteCommandsThisSession = 0;
+        TryUnlockExclusive("hand_over_control");
+    }
+
+    public void RemoteSessionEnded() => Progress.RemoteCommandsThisSession = 0;
+
+    public void TrackRemoteCommand()
+    {
+        Progress.RemoteCommandsThisSession++;
+        if (Progress.RemoteCommandsThisSession >= AchievementRules.PuppetStringsRemoteCommands) TryUnlockExclusive("puppet_strings");
+    }
+
     public AchievementProgress Progress { get; private set; }
 
     /// <summary>Set by any mutation; cleared by a save; re-armed by a failed write.</summary>
