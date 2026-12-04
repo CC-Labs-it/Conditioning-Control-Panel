@@ -25,15 +25,18 @@ internal static class NativeWindowOwner
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
+    internal static IPlatformHandle? HandleOf(Window window) =>
+        HandleForTests is { } getHandle ? getHandle(window) : window.TryGetPlatformHandle();
+
     internal static bool Set(Window window, Window? owner)
     {
-        var handle = HandleForTests is { } getHandle ? getHandle(window) : window.TryGetPlatformHandle();
+        var handle = HandleOf(window);
         try
         {
             if (X11Overlay.BackendOf(handle) != OverlayBackend.Win32)
                 return false; // X11 ownership needs taskbar and minimize evidence on KWin and GNOME.
             if (SetForTests is { } test) return test(window, owner);
-            var parent = owner?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            var parent = owner is null ? IntPtr.Zero : HandleOf(owner)?.Handle ?? IntPtr.Zero;
             Marshal.SetLastPInvokeError(0);
             if (IntPtr.Size == 8) SetWindowLongPtr(handle!.Handle, -8, parent); // GWL_HWNDPARENT
             else SetWindowLong(handle!.Handle, -8, parent.ToInt32());
@@ -44,12 +47,7 @@ internal static class NativeWindowOwner
             // WPF EnsureTaskbarButton (ChaosWebViewHost.cs:1013,1831): re-owning a SHOWN window drops its button.
             if (OperatingSystem.IsWindows()) AddTaskbarButton(handle.Handle);
             if (parent != IntPtr.Zero)
-            {
-                // WPF ApplyNativeOwner (ChaosWebViewHost.cs:1041): ownership rules the future, not the present;
-                // slot above the panel now (no move/size/activation, no owner reorder), keeping Topmost.
-                SetWindowPos(handle.Handle, parent, 0, 0, 0, 0, 0x213);
-                if (window.Topmost) SetWindowPos(handle.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x213); // HWND_TOPMOST
-            }
+                SlotAboveOwner(handle.Handle, parent, window.Topmost, Views.AvatarTube.AvatarTubeWindow.Live);
             return true;
         }
         catch (Exception ex)
@@ -57,6 +55,30 @@ internal static class NativeWindowOwner
             Log.Debug("Native owner unavailable: {Kind}", ex.GetType().Name);
             return false;
         }
+    }
+
+    // WPF ApplyNativeOwner (ChaosWebViewHost.cs:1028-1054): sink any attached tube to main's
+    // Z-order first, then slot above the attached visible tube (or main when none is visible)
+    // without moving, resizing, activating, or reordering the owner, and re-assert Topmost.
+    internal static void SlotAboveOwner(
+        IntPtr hwnd,
+        IntPtr parent,
+        bool topmost,
+        Views.AvatarTube.AvatarTubeWindow? tube,
+        Func<IntPtr, bool>? isVisible = null,
+        Func<IntPtr, IntPtr, bool>? restackAbove = null,
+        Func<IntPtr, IntPtr, uint, bool>? setWindowPos = null)
+    {
+        if (hwnd == IntPtr.Zero || parent == IntPtr.Zero) return;
+        try { tube?.SinkToMainZOrder(); }
+        catch (Exception ex) { Log.Debug("Tube sink unavailable: {Kind}", ex.GetType().Name); }
+        var pos = setWindowPos ?? ((h, after, flags) => SetWindowPos(h, after, 0, 0, 0, 0, flags));
+        var tubeHandle = tube?.AttachedHandleOrZero ?? IntPtr.Zero;
+        if (tubeHandle != IntPtr.Zero && tubeHandle != hwnd && (isVisible ?? IsWindowVisible)(tubeHandle))
+            (restackAbove ?? Win32Overlay.RestackAbove)(hwnd, tubeHandle);
+        else
+            pos(hwnd, parent, 0x213);
+        if (topmost) pos(hwnd, new IntPtr(-1), 0x213); // HWND_TOPMOST
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
