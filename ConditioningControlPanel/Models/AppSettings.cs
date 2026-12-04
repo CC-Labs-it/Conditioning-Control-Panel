@@ -4147,7 +4147,10 @@ namespace ConditioningControlPanel.Models
         public List<string> BubbleTriggerVariants
         {
             get => _bubbleTriggerVariants;
-            set { _bubbleTriggerVariants = value ?? new List<string>(); OnPropertyChanged(); }
+            // Stored without repeats (ccp-bugs #1793): a list holding an id twice kept that box ticked
+            // after an untick removed one copy, so every effect type but Brain Drain (a plain bool)
+            // bounced back on. A file that already holds repeats is healed on load.
+            set { _bubbleTriggerVariants = value == null ? new List<string>() : System.Linq.Enumerable.ToList(System.Linq.Enumerable.Distinct(value, StringComparer.Ordinal)); OnPropertyChanged(); }
         }
         // Bubbles v2 (wave 2): the Brain Drain bubble in the trigger pool. Default ON so a bought
         // prize shows up without a second opt-in; ownership itself is never read from here (that is
