@@ -39,9 +39,13 @@ public partial class App
             }
             return xp;
         };
-        if (runner != null) runner.Stopped += (_, completed) =>
+        if (runner != null) runner.Stopped += (session, completed) =>
         {
-            if (completed) Quests?.TrackSessionCompleted();
+            if (!completed) return;
+            // WPF SessionEngine.cs:461-466: start-time panic and Strict Lock, not the restored settings.
+            Achievements?.TrackSessionComplete(session.Name, runner.StoppedElapsed.TotalMinutes,
+                !runner.StartPanicKey, runner.StartStrictLock);
+            Quests?.TrackSessionCompleted();
         };
     }
 
