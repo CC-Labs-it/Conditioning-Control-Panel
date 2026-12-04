@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -31,7 +32,8 @@ internal static class SharedOverlayHost
         if (CoreEngine.Video?.IsPlaying == true) return;
         var raiseOne = raise ?? (w => X11Overlay.Raise(w));
         foreach (var w in (windows ?? DefaultEffectWindows)()
-            .Where(w => w.IsVisible && Array.IndexOf(ReassertedEffects, w.GetType()) >= 0)
+            .Where(w => w.IsVisible && (w is not SharedOverlayStageWindow || w.Topmost) // WPF ChaosBubbleHostOverlay.cs:127-146
+                && Array.IndexOf(ReassertedEffects, w.GetType()) >= 0)
             .OrderBy(w => Array.IndexOf(ReassertedEffects, w.GetType()))
             .ToArray())
         {
@@ -77,6 +79,29 @@ internal static class SharedOverlayHost
     internal sealed class Stage { internal Window Window = null!; internal Grid Canvas = null!; internal int Leases; }
     private static readonly Dictionary<PixelRect, Stage> Stages = new();
 
+    // WPF ChaosBubbleHostOverlay.GetActiveHandle: only a visible, pinned stage; a Free Desktop stage is never dragged back up.
+    internal static IEnumerable<Window> ActivePinnedStages() =>
+        Stages.Values.Select(s => s.Window).Where(w => w.IsVisible && w.Topmost).ToArray();
+
+    // WPF OverlayService.cs:1003-1009, 3342-3381: the attention layer gets a forced re-raise every 5 s, so a
+    // topmost fullscreen app cannot bury it for good. Runs only while a stage is live.
+    private static readonly DispatcherTimer RecoveryTimer = CreateRecoveryTimer();
+    private static DispatcherTimer CreateRecoveryTimer()
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        t.Tick += (_, _) => RecoverPinnedStages();
+        return t;
+    }
+    internal static bool IsRecoveryTimerRunning => RecoveryTimer.IsEnabled;
+    internal static void RecoverPinnedStages()
+    {
+        foreach (var w in ActivePinnedStages())
+        {
+            try { Seat(w, raise: true); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Stage recovery failed"); }
+        }
+    }
+
     internal sealed class Lease : IDisposable
     {
         private Stage? _stage;
@@ -116,7 +141,12 @@ internal static class SharedOverlayHost
         var stage = new Stage { Window = window, Canvas = canvas, Leases = 1 };
         Stages[bounds] = stage;
         // A panic sweep may close it under live leases: forget it so the next Acquire builds a new one.
-        window.Closed += (_, _) => { if (Stages.TryGetValue(bounds, out var s) && s == stage) Stages.Remove(bounds); };
+        window.Closed += (_, _) =>
+        {
+            if (Stages.TryGetValue(bounds, out var s) && s == stage) Stages.Remove(bounds);
+            if (Stages.Count == 0) RecoveryTimer.Stop();
+        };
+        RecoveryTimer.Start();
         Seat(window, raise: false);   // a fresh stage maps on top: also when a spiral starts mid-video
         return new Lease(stage);
     }
