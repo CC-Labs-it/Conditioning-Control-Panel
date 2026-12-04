@@ -1,11 +1,13 @@
 // WPF MainWindow.Browser.cs:2814-2859, 2889-2936, 2953-3136.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Features;
@@ -28,6 +30,34 @@ public partial class MainShellWindow
     private bool _browserTakeoverClosing;
     private double? _browserPreFullscreenZoom;
     private DisplayMirror? _browserMirror;
+    // WPF OverlayService.cs:124-163, 595, 969-1010, 3250-3381; BrowserService.cs:575, 1417, 1506:
+    // keep visible effect windows above a topmost fullscreen browser on entry, activation, 500 ms tick and exit.
+    private DispatcherTimer? _browserFullscreenEffectTimer;
+    internal Func<IEnumerable<Window>> BrowserFullscreenEffectWindows = Overlays.SharedOverlayHost.DefaultEffectWindows;
+    internal Action<Window> RaiseBrowserFullscreenEffect = w => X11Overlay.Raise(w);
+    internal bool IsBrowserFullscreenEffectTimerRunning => _browserFullscreenEffectTimer?.IsEnabled == true;
+    internal TimeSpan? BrowserFullscreenEffectTimerInterval => _browserFullscreenEffectTimer?.Interval;
+
+    private void ReassertBrowserFullscreenEffects() =>
+        Overlays.SharedOverlayHost.ReassertEffects(BrowserFullscreenEffectWindows, RaiseBrowserFullscreenEffect);
+
+    internal void TickBrowserFullscreenEffects()
+    {
+        if (_browserFullscreenWindow == null) { StopBrowserFullscreenEffectTimer(); return; }
+        ReassertBrowserFullscreenEffects();
+    }
+
+    private void StartBrowserFullscreenEffectTimer()
+    {
+        if (_browserFullscreenEffectTimer == null)
+        {
+            _browserFullscreenEffectTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _browserFullscreenEffectTimer.Tick += (_, _) => TickBrowserFullscreenEffects();
+        }
+        _browserFullscreenEffectTimer.Start();
+    }
+
+    private void StopBrowserFullscreenEffectTimer() => _browserFullscreenEffectTimer?.Stop();
 
     // A page may report exit, but only the native engine signal can enter fullscreen.
     private const string BrowserFullscreenExitScript = @"(function(){
@@ -146,6 +176,8 @@ public partial class MainShellWindow
                 window.Topmost = true;
             }
             window.WindowState = WindowState.FullScreen;
+            StartBrowserFullscreenEffectTimer();
+            ReassertBrowserFullscreenEffects();
         }
         catch (Exception ex)
         {
@@ -174,7 +206,9 @@ public partial class MainShellWindow
 
     private void BrowserFullscreenActivated(object? sender, EventArgs e)
     {
-        if (sender == _browserFullscreenWindow) _browserFullscreenWindow.Topmost = true;
+        if (sender != _browserFullscreenWindow) return;
+        _browserFullscreenWindow.Topmost = true;
+        ReassertBrowserFullscreenEffects();
     }
     private void BrowserFullscreenDeactivated(object? sender, EventArgs e)
     {
@@ -191,6 +225,7 @@ public partial class MainShellWindow
     {
         // WPF :3085-3089: mirroring goes first, and a failed restore is retried by the next stop.
         if (_browserMirror is { } mirror && mirror.DisableMirror()) _browserMirror = null;
+        StopBrowserFullscreenEffectTimer();
         var window = _browserFullscreenWindow;
         if (window == null) return;
         _browserFullscreenWindow = null;
@@ -216,17 +251,21 @@ public partial class MainShellWindow
                 page.SyncBrowserPrompt();
             }
             if (!_browserTakeoverClosing) window.Close();
-            return;
         }
-        window.WindowState = _browserPreviousState;
-        window.WindowDecorations = _browserPreviousDecorations;
-        window.CanResize = _browserPreviousCanResize;
-        window.Topmost = _browserPreviousTopmost;
+        else
+        {
+            window.WindowState = _browserPreviousState;
+            window.WindowDecorations = _browserPreviousDecorations;
+            window.CanResize = _browserPreviousCanResize;
+            window.Topmost = _browserPreviousTopmost;
+        }
+        ReassertBrowserFullscreenEffects();
     }
 
     private void DisposeBrowserFullscreen()
     {
         ExitBrowserPopoutFullscreen();
+        _browserFullscreenEffectTimer = null;
         if (_browserFullscreenHost is not { } host) return;
         host.NativeFullscreenEntered -= EnterBrowserFullscreen;
         host.NativeFullscreenExited -= ExitBrowserPopoutFullscreen;

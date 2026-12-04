@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -13,6 +14,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 // ponytail: per-screen legacy stages; existing chaos/tint consumers still need a compositor migration.
 internal static class SharedOverlayHost
 {
+    // WPF OverlayService.cs:124-163, 3250-3381: sweep visible effect windows in z-order, skipping while
+    // a mandatory video is playing. Panic, Lockdown, toasts, cards and other interactive windows stay put.
+    private static readonly Type[] ReassertedEffects =
+    {
+        typeof(TintOverlayWindow), typeof(SpiralOverlayWindow), typeof(FlashOverlayWindow),
+        typeof(SubliminalOverlayWindow), typeof(BubbleOverlayWindow), typeof(SharedOverlayStageWindow)
+    };
+
+    internal static IEnumerable<Window> DefaultEffectWindows() =>
+        (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Windows
+        ?? Array.Empty<Window>();
+
+    internal static void ReassertEffects(Func<IEnumerable<Window>>? windows = null, Action<Window>? raise = null)
+    {
+        if (CoreEngine.Video?.IsPlaying == true) return;
+        var raiseOne = raise ?? (w => X11Overlay.Raise(w));
+        foreach (var w in (windows ?? DefaultEffectWindows)()
+            .Where(w => w.IsVisible && Array.IndexOf(ReassertedEffects, w.GetType()) >= 0)
+            .OrderBy(w => Array.IndexOf(ReassertedEffects, w.GetType()))
+            .ToArray())
+        {
+            try { raiseOne(w); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Effect raise failed"); }
+        }
+    }
     // No compositor -> no per-pixel transparency: the stage would paint an opaque full-screen block for the
     // whole run. Refuse like PinkFilterOverlay/CornerGifOverlay; the caller falls back to classic cards.
     internal static Func<Window, PixelRect, bool> Configure = (w, bounds) =>

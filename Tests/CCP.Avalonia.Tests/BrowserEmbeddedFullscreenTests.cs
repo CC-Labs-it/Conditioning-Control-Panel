@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -227,5 +228,179 @@ public sealed class BrowserEmbeddedFullscreenTests
             AssertBackInCard(shell, page, host, window);
         }
         finally { overlay.IsVisible = false; }
+    });
+
+    private static void SimulateActivated(Window window) =>
+        typeof(WindowBase).GetMethod("HandleActivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, null);
+
+    [Fact]
+    public Task EmbeddedFullscreenRaisesOnlyVisibleEffectsInOrderOnEntryActivationTickAndExit() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
+        var flash = new ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlayWindow(
+            new global::Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96)));
+        var sub = new ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalOverlayWindow("test");
+        var bubble = new ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlayWindow(0, new PixelRect(0, 0, 100, 100), 1.0);
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow();
+        var hiddenTint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var lockCard = new LockCardWindow();
+        var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
+        var plain = new Window();
+        var visible = new Window[] { plain, notices, lockCard, stage, bubble, sub, flash, spiral, tint };
+        var expected = new Window[] { tint, spiral, flash, sub, bubble, stage };
+        foreach (var w in visible) w.Show();
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = () => new[] { hiddenTint }.Concat(visible);
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        try
+        {
+            host.OnNativeFullscreenEntered();
+            Assert.Equal(expected, raised);
+            Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+            Assert.Equal(TimeSpan.FromMilliseconds(500), shell.BrowserFullscreenEffectTimerInterval);
+
+            raised.Clear();
+            SimulateActivated(shell.BrowserTakeoverWindow!);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            host.OnWebMessage("ccp_browser_fullscreen_off");
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+        }
+        finally
+        {
+            foreach (var w in visible) w.Close();
+            hiddenTint.Close();
+        }
+    });
+
+    [Fact]
+    public Task PopoutFullscreenRaisesEffectsThroughX11RaiseOnEntryActivationTickAndStopsOnExit() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow();
+        var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
+        var visible = new Window[] { notices, stage, spiral, tint };
+        var expected = new TopLevel[] { tint, spiral, stage };
+        foreach (var w in visible) w.Show();
+        var raised = new List<TopLevel>();
+        var prevRaise = X11Overlay.RaiseRequestedForTests;
+        X11Overlay.RaiseRequestedForTests = raised.Add;
+        shell.BrowserFullscreenEffectWindows = () => visible;
+        try
+        {
+            page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var popout = shell.BrowserPopoutWindow!;
+
+            host.OnNativeFullscreenEntered();
+            Assert.Equal(expected, raised);
+            Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+
+            raised.Clear();
+            popout.Topmost = false;
+            SimulateActivated(popout);
+            Assert.True(popout.Topmost);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            host.OnNativeFullscreenExited();
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+        }
+        finally
+        {
+            X11Overlay.RaiseRequestedForTests = prevRaise;
+            foreach (var w in visible) w.Close();
+        }
+    });
+
+    [Fact]
+    public Task BrowserFullscreenSkipsEffectRaiseWhileMandatoryVideoIsPlaying() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
+        tint.Show();
+        spiral.Show();
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = () => new Window[] { spiral, tint };
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        var prevVideo = CoreEngine.Video;
+        try
+        {
+            CoreEngine.Video = new MandatoryVideoScheduler(null!);
+            var playingField = typeof(MandatoryVideoScheduler).GetField("_playing", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            playingField.SetValue(CoreEngine.Video, true);
+
+            host.OnNativeFullscreenEntered();
+            SimulateActivated(shell.BrowserTakeoverWindow!);
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+
+            playingField.SetValue(CoreEngine.Video, false);
+            shell.TickBrowserFullscreenEffects();
+            Assert.Equal(new Window[] { tint, spiral }, raised);
+        }
+        finally
+        {
+            CoreEngine.Video = prevVideo;
+            tint.Close();
+            spiral.Close();
+        }
+    });
+
+    [Fact]
+    public Task PanicStopsBrowserFullscreenEffectTimerAndDoesNotRaiseAfterPanic() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        tint.Show();
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = () => new Window[] { tint };
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        try
+        {
+            host.OnNativeFullscreenEntered();
+            Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+            PanicSurfaces.StopAll("browser fullscreen raise panic test", shell);
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+        }
+        finally
+        {
+            tint.Close();
+        }
+    });
+
+    [Fact]
+    public Task ClosingTheTakeoverWindowStopsTheEffectTimer() => WithShell(false, (shell, page, host, _) =>
+    {
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = Array.Empty<Window>;
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        host.OnNativeFullscreenEntered();
+        Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+        shell.BrowserTakeoverWindow!.Close();
+        Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
     });
 }
