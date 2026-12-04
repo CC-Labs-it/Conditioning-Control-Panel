@@ -102,10 +102,12 @@ internal sealed partial class MandatoryVideoOverlay
             case "time":
                 // WPF OnBrowserTime (VideoService.Browser.cs:585): the pause state comes from the message (#874).
                 if (message.TryGetProperty("paused", out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False) _browser!.Paused = p.GetBoolean();
+                if (message.TryGetProperty("playedMs", out var played) && played.TryGetInt64(out var playedMs)) _browser!.PlayedMs = Math.Max(0, playedMs);
                 if (message.TryGetProperty("ms", out var t) && t.TryGetDouble(out var ms)) ReportPlaybackTime(_browser!.TimeMs = (long)ms);
                 break;
             case "meta":
                 if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len)) _browser!.LengthMs = (long)len;
+                SampleCutPlayback();
                 break;
             case "playing":
                 if (_browser!.Started) break;
@@ -174,10 +176,10 @@ internal sealed partial class MandatoryVideoOverlay
             }
             Log.Warning("VideoService: browser playback failed - replaying {File} via LibVLC", System.IO.Path.GetFileName(_path));
             var muted = _userMuted;
-            var watched = CloseAll();
+            var watched = ClosePrimary(retire: true);
             if (watched >= 1) CoreProgression.TrackVideoWatched(watched);
             _userMuted = muted;
-            Play(_path, _strict);
+            Play(_path, _strict);   // a fresh max-length cap, as WPF FallbackToLibVlc (VideoService.Browser.cs:383-463)
         });
     }
 
@@ -219,7 +221,7 @@ internal sealed partial class MandatoryVideoOverlay
     internal sealed class BrowserPlayback(MandatoryVideoOverlay owner, List<BrowserVideoSurface> views) : IMandatoryPlayback
     {
         internal IReadOnlyList<BrowserVideoSurface> Views => views;
-        internal long TimeMs, LengthMs;
+        internal long TimeMs, LengthMs, PlayedMs;
         internal bool Started, Paused;
         public long Time { get => TimeMs; set { foreach (var v in views) v.Seek(value); } }
         public long Length => LengthMs;

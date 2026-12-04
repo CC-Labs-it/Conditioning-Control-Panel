@@ -210,6 +210,131 @@ public sealed class MandatoryVideoBrowserTests
         finally { o.RoutedPlaybackForTests = null; }
     });
 
+    [Fact]
+    public Task BrowserCreditUsesPlayedRanges() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        await rig.Open(strict: false);
+        var page = o.Browser!.Views[0];
+        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        Send(page, new { type = "playing" });
+        Send(page, new { type = "time", ms = 50000, playedMs = 2500, paused = false });
+        Assert.Equal(2.5, o.CloseAll());
+    });
+
+    [Fact]
+    public Task BrowserCapUsesPlayedTimeAndSeeksOnceOnMetadata() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        rig.Settings.Current.VideoMaxDurationSeconds = 10;
+        rig.Settings.Current.VideoCutRandomStart = true;
+        o.CutRandom = new Random(1);   // Random.Shared can pick offset 0 and skip the seek
+        try
+        {
+        await rig.Open(strict: false);
+        var page = o.Browser!.Views[0];
+        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        Send(page, new { type = "meta", durationMs = 60000 });
+        Send(page, new { type = "meta", durationMs = 60000 });
+        Assert.Single(scripts.Where(s => s.Contains("?.seek(")));
+        Send(page, new { type = "playing" });
+        Send(page, new { type = "time", ms = 50000, playedMs = 2000, paused = false });
+        o.GuardTick();
+        Assert.True(rig.Video.IsPlaying);
+        Send(page, new { type = "time", ms = 58000, playedMs = 10000, paused = false });
+        o.GuardTick();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(rig.Video.IsPlaying);
+        }
+        finally { o.CutRandom = Random.Shared; }
+    });
+
+    [Fact]
+    public Task BrowserFallbackStartsAFreshCap() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        o.RoutedPlaybackForTests = () => new FakePlayback();
+        rig.Settings.Current.VideoMaxDurationSeconds = 10;
+        try
+        {
+            await rig.Open(strict: true);
+            var page = o.Browser!.Views[0];
+            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            Send(page, new { type = "playing" });
+            Send(page, new { type = "time", ms = 50000, playedMs = 8000, paused = false });
+            Send(page, new { type = "error", code = 0 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(o.Browser);
+            Assert.True(rig.Video.IsPlaying);
+            o.FirstFrameMs = 0;
+            o.FrameTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            o.PlayedSkew = 2;
+            o.GuardTick();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(rig.Video.IsPlaying);
+            o.PlayedSkew = 11;
+            o.GuardTick();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(rig.Video.IsPlaying);
+        }
+        finally { o.RoutedPlaybackForTests = null; }
+    });
+
+    [Fact]
+    public Task StopWinsOverQueuedBrowserFallback() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        var nativeStarts = 0;
+        o.RoutedPlaybackForTests = () => { nativeStarts++; return new FakePlayback(); };
+        try
+        {
+            await rig.Open(strict: false);
+            var page = o.Browser!.Views[0];
+            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            Send(page, new { type = "error", code = 4 });
+            rig.Video.Stop();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, nativeStarts);
+            Assert.Equal(rig.Ducks, rig.Unducks);
+            Assert.Empty(o.Windows);
+        }
+        finally { o.RoutedPlaybackForTests = null; }
+    });
+
+    [Fact]
+    public Task BrowserFallbackKeepsDuckUntilStop() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        o.RoutedPlaybackForTests = () => new FakePlayback();
+        try
+        {
+            await rig.Open(strict: false);
+            var page = o.Browser!.Views[0];
+            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            Send(page, new { type = "error", code = 4 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(o.Browser);
+            Assert.True(rig.Video.IsPlaying);
+            Assert.Equal(1, rig.Ducks);
+            Assert.Equal(0, rig.Unducks);
+            rig.Video.Stop();
+            Assert.Equal(1, rig.Unducks);
+        }
+        finally { o.RoutedPlaybackForTests = null; }
+    });
+
     [Theory]
     [InlineData(false, false, 4, true)]    // media error before playing: LibVLC replay, the file is marked
     [InlineData(false, false, 0, true)]    // engine failure before playing: LibVLC replay, the engine stands down
@@ -235,7 +360,13 @@ public sealed class MandatoryVideoBrowserTests
         Assert.Equal(code == 0, BrowserVideoSurface.StoodDown);
         Assert.Equal(replays, o.Sink != null);                          // the same clip on LibVLC
         Assert.Equal(replays, o.Windows.Count == 1 && rig.Video.IsPlaying);
+        if (replays)
+        {
+            Assert.Equal(1, rig.Ducks);
+            Assert.Equal(0, rig.Unducks);
+        }
         rig.Video.Stop();
+        Assert.Equal(rig.Ducks, rig.Unducks);
         Assert.Empty(o.Windows);
     });
 
