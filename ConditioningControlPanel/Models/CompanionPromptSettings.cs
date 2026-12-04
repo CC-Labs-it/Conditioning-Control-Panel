@@ -430,5 +430,30 @@ FREQUENCY RULE:
                 PromptEditorDisclaimerAcknowledged = PromptEditorDisclaimerAcknowledged
             };
         }
+
+        /// <summary>
+        /// ccp-bugs #1818: copies the AI connection (provider, Ollama host and model, the
+        /// bring-your-own endpoint, key, model, daily limit and samplers) from <paramref name="from"/>.
+        /// These belong to this PC, not to a prompt, so activating a prompt must keep them.
+        /// </summary>
+        public void CarryConnectionFrom(CompanionPromptSettings? from)
+        {
+            if (from == null) return;
+            AiProvider = from.AiProvider;
+            AiModel = from.AiModel;
+            AiOllamaHost = from.AiOllamaHost;
+            OpenAiCompatibleEndpoint = from.OpenAiCompatibleEndpoint;
+            OpenAiCompatibleApiKey = from.OpenAiCompatibleApiKey;
+            OpenAiCompatibleModel = from.OpenAiCompatibleModel;
+            DailyRequestLimit = from.DailyRequestLimit;
+            OpenAiCompatibleUseCustomSamplerSettings = from.OpenAiCompatibleUseCustomSamplerSettings;
+            OpenAiCompatibleTemperature = from.OpenAiCompatibleTemperature;
+            OpenAiCompatibleTopP = from.OpenAiCompatibleTopP;
+            OpenAiCompatibleTopK = from.OpenAiCompatibleTopK;
+            OpenAiCompatibleFrequencyPenalty = from.OpenAiCompatibleFrequencyPenalty;
+            OpenAiCompatiblePresencePenalty = from.OpenAiCompatiblePresencePenalty;
+            OpenAiCompatibleRepetitionPenalty = from.OpenAiCompatibleRepetitionPenalty;
+            OpenAiCompatibleMinP = from.OpenAiCompatibleMinP;
+        }
     }
 }
