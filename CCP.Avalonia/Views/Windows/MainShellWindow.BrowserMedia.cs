@@ -3,6 +3,7 @@
 // The session itself is Core BrowserMediaSession. The reporter is injected after each completed Home navigation
 // (WebHost has no general document-created script); its bound flag keeps a second injection harmless.
 
+using System;
 using System.Text.Json;
 using ConditioningControlPanel.Services.Browser;
 using Serilog;
@@ -126,13 +127,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         ExitBrowserPopoutFullscreen();
                         break;
                     case "videoDuration": media.OnMediaPlaying(Num("seconds")); break;
-                    case "fsAsk": NoteTakeoverFullscreenAsk(); break;
+                    case "fsAsk":
+                        _browserFsGate.NoteTakeoverAsk(Environment.TickCount64); // WPF MainWindow.Browser.cs:1177
+                        NoteTakeoverFullscreenAsk();
+                        break;
                     case "fsDenied":
                         Log.Warning("Web takeover fullscreen refused by the page: {Reason}", Str("reason"));
                         HandleTakeoverFullscreenDenied(JsonSerializer.Serialize(o));
                         break;
                     // Ends the takeover only; the page may keep playing for the user.
                     case "fsExit":
+                        // WPF :1196-1200: held during a takeover's enter, the user did not leave.
+                        if (HoldsTakeoverPageExit()) break;
                         CancelTakeoverGestureRetry();
                         media.OnFullscreenExited();
                         ExitBrowserPopoutFullscreen();

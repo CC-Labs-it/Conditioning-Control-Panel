@@ -31,6 +31,7 @@ public partial class MainShellWindow
     private bool _browserTakeoverClosing;
     private double? _browserPreFullscreenZoom;
     private DisplayMirror? _browserMirror;
+    private readonly BrowserFullscreenGate _browserFsGate = new();
 
     // A page may report exit; native signals and the guarded takeover fallback can enter.
     private const string BrowserFullscreenExitScript = @"(function(){
@@ -64,7 +65,7 @@ public partial class MainShellWindow
         _browserFullscreenHost = BrowserView;
         if (_browserFullscreenHost == null) return;
         _browserFullscreenHost.NativeFullscreenEntered += EnterBrowserFullscreen;
-        _browserFullscreenHost.NativeFullscreenExited += ExitBrowserPopoutFullscreen;
+        _browserFullscreenHost.NativeFullscreenExited += BrowserFullscreenPageExited;
         _browserFullscreenHost.NavigationBeginning += BrowserFullscreenNavigationStarted;
         _browserFullscreenHost.NavigationCompleted += BrowserFullscreenNavigation;
         _browserFullscreenHost.WebMessage += BrowserFullscreenMessage;
@@ -86,7 +87,35 @@ public partial class MainShellWindow
     }
     private void BrowserFullscreenMessage(string message)
     {
-        if (message.Trim().Trim('"') == "ccp_browser_fullscreen_off") ExitBrowserFullscreenByUser();
+        if (message.Trim().Trim('"') == "ccp_browser_fullscreen_off" && !HoldsTakeoverPageExit()) ExitBrowserFullscreenByUser();
+    }
+
+    private void BrowserFullscreenPageExited()
+    {
+        if (!HoldsTakeoverPageExit()) ExitBrowserPopoutFullscreen();
+    }
+
+    // WPF MainWindow.Browser.cs:2889-2895 (#1649): the reparent dropped the takeover page's fullscreen for a
+    // moment; keep the host, the re-check asks the page back in. The gesture fallback never enters page
+    // fullscreen, so its exits are always the user's.
+    private bool HoldsTakeoverPageExit()
+    {
+        if (_browserFullscreenWindow == null || _takeoverFallbackSession == _browserFullscreenSession ||
+            !_browserFsGate.HoldsExit(Environment.TickCount64)) return false;
+        Serilog.Log.Information("Web takeover fullscreen: page exit held during the enter");
+        return true;
+    }
+
+    // WPF MainWindow.Browser.cs:2906-2923: ask the takeover page back into fullscreen after 700 ms and once the
+    // hold is over, unless a newer enter or exit started.
+    private void ReassertTakeoverFullscreenLater(WebHost host, int transition)
+    {
+        foreach (var delayMs in new[] { 700L, BrowserFullscreenGate.TakeoverHoldMs + 200 })
+            global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+            {
+                if (!_browserFsGate.IsCurrent(transition) || _browserFullscreenWindow == null) return;
+                _ = host.InvokeScriptAsync(WebHostTakeover.FullscreenRecheckScript);
+            }, TimeSpan.FromMilliseconds(delayMs));
     }
 
     private void EnterBrowserFullscreen()
@@ -120,6 +149,8 @@ public partial class MainShellWindow
         }
         _browserFullscreenWindow = window;
         _browserFullscreenSession++;
+        var transition = _browserFsGate.BeginTransition();
+        var takeoverEnter = _browserFsGate.NoteEnterApplied(Environment.TickCount64); // WPF :3181-3183
         _ = InstallBrowserFullscreenExitScriptAsync(host);
         _browserPreviousState = window.WindowState;
         _browserPreviousDecorations = window.WindowDecorations;
@@ -153,6 +184,7 @@ public partial class MainShellWindow
                 window.Topmost = true;
             }
             window.WindowState = WindowState.FullScreen;
+            if (takeoverEnter) ReassertTakeoverFullscreenLater(host, transition);
         }
         catch (Exception ex)
         {
@@ -213,6 +245,9 @@ public partial class MainShellWindow
 
     internal void ExitBrowserPopoutFullscreen()
     {
+        // WPF :3320-3322: any exit (panic, teardown, Esc) ends the takeover hold and stands down its re-checks.
+        _browserFsGate.Clear();
+        _browserFsGate.BeginTransition();
         // WPF :3085-3089: mirroring goes first, and a failed restore is retried by the next stop.
         if (_browserMirror is { } mirror && mirror.DisableMirror()) _browserMirror = null;
         var window = _browserFullscreenWindow;
@@ -254,7 +289,7 @@ public partial class MainShellWindow
         ExitBrowserPopoutFullscreen();
         if (_browserFullscreenHost is not { } host) return;
         host.NativeFullscreenEntered -= EnterBrowserFullscreen;
-        host.NativeFullscreenExited -= ExitBrowserPopoutFullscreen;
+        host.NativeFullscreenExited -= BrowserFullscreenPageExited;
         host.NavigationBeginning -= BrowserFullscreenNavigationStarted;
         host.NavigationCompleted -= BrowserFullscreenNavigation;
         host.WebMessage -= BrowserFullscreenMessage;
