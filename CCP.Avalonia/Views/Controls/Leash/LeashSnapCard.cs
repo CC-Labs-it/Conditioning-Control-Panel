@@ -164,7 +164,7 @@ public sealed class LeashSnapCard : Border
         return canvas;
     }
     /// <summary>WPF LeashLook.HeartTag (:254-276): the ring and the gold heart charm.</summary>
-    private static Control HeartTag(double height)
+    internal static Control HeartTag(double height, Thickness? margin = null)
     {
         var ring = new SolidColorBrush(Color.FromRgb(0xD9, 0xC6, 0xFF));
         var c = new Canvas { Width = 46, Height = 52, Children = {
@@ -175,6 +175,7 @@ public sealed class LeashSnapCard : Border
             new Path { Data = Geometry.Parse("M11,22 C12,19 14.5,17.5 17,17.5"), Stroke = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFB, 0xE8)),
                 StrokeThickness = 2, StrokeLineCap = PenLineCap.Round } } };
         return new Viewbox { Height = height, Child = c, Tag = "leash-tag", HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(-4, 0, 0, -10) };
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = margin ?? new Thickness(-4, 0, 0, -10),
+            RenderTransformOrigin = new RelativePoint(0.5, 0, RelativeUnit.Relative) };
     }
 }
