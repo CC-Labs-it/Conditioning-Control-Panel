@@ -779,23 +779,49 @@ public class SkillTreeService : IDisposable
         var settings = App.Settings?.Current;
         if (settings == null) return;
 
-        var hour = DateTime.Now.Hour;
+        if (!CountTimeOfDayUsage(settings, DateTime.Now)) return;
+        App.Logger?.Debug("Time of day usage tracked: night {Night}, morning {Morning}",
+            settings.NightTimeUsageCount, settings.EarlyMorningUsageCount);
+        App.Settings?.Save();
+    }
 
-        // Night time (11pm-5am)
+    /// <summary>
+    /// ccp-bugs #1807: every engine start used to add one, and each start ran this twice
+    /// (Start() and StartEngine both called it), so a Lockdown Dose keeper restarting the engine
+    /// or a few starts in one sitting unlocked "Use the app after midnight 10 times" in two
+    /// nights. A night (11pm-5am, named by the evening it began) and a morning (5am-8am) now
+    /// count once each. Returns true when a counter moved.
+    /// </summary>
+    internal static bool CountTimeOfDayUsage(AppSettings settings, DateTime now)
+    {
+        bool changed = false;
+        var hour = now.Hour;
+
+        // Night time (11pm-5am): 23:30 and 04:30 the next day are the same night.
         if (hour >= 23 || hour < 5)
         {
-            settings.NightTimeUsageCount++;
-            App.Logger?.Debug("Night time usage tracked: {Count}", settings.NightTimeUsageCount);
+            var night = now.AddHours(-12).Date;
+            if (settings.LastNightUsageNight?.Date != night)
+            {
+                settings.LastNightUsageNight = night;
+                settings.NightTimeUsageCount++;
+                changed = true;
+            }
         }
 
         // Early morning (5am-8am)
         if (hour >= 5 && hour < 8)
         {
-            settings.EarlyMorningUsageCount++;
-            App.Logger?.Debug("Early morning usage tracked: {Count}", settings.EarlyMorningUsageCount);
+            var morning = now.Date;
+            if (settings.LastEarlyMorningUsageDate?.Date != morning)
+            {
+                settings.LastEarlyMorningUsageDate = morning;
+                settings.EarlyMorningUsageCount++;
+                changed = true;
+            }
         }
 
-        App.Settings?.Save();
+        return changed;
     }
 
     /// <summary>

@@ -272,6 +272,8 @@ namespace ConditioningControlPanel
                 // Usage stats
                 s.NightTimeUsageCount = 0;
                 s.EarlyMorningUsageCount = 0;
+                s.LastNightUsageNight = null;
+                s.LastEarlyMorningUsageDate = null;
 
                 // Rerolls
                 s.FreeRerollsUsedToday = 0;
