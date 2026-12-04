@@ -468,6 +468,25 @@ public sealed partial class AccountSeedTests : IDisposable
         });
     }
 
+    /// <summary>WPF ProfileSyncService.cs:1310-1323: the profile read adopts a server whitelist (boot heal), so a
+    /// season-reset Discord-only user whose push the defaults guard blocks still gets access.</summary>
+    [Fact]
+    public Task A_profile_read_adopts_the_server_whitelist()
+    {
+        var start = ReadingClock();
+        return WithTierReadings("whitelisted-discord", 0, start, async (s, events) =>
+        {
+            Assert.False(CoreAccount.HasPremiumAccess);
+            var answer = new Answer(HttpStatusCode.OK, JsonConvert.SerializeObject(new { user = new { patreon_is_whitelisted = true } }));
+
+            await AccountSeed.LoadProfileAsync(new V2AuthService(() => s, answer));
+
+            Assert.True(AccountSeed.Patreon!.IsWhitelisted);
+            Assert.Equal(start.AddHours(25), s.PatreonPremiumValidUntil);
+            Assert.True(CoreAccount.HasLabAccess);
+        });
+    }
+
     [Fact]
     public Task A_focus_read_applies_the_member_fields_on_the_same_request() => WithTierReadings("free-member", 0, ReadingClock(), async (s, events) =>
     {

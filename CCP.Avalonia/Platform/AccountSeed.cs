@@ -536,6 +536,13 @@ internal static class AccountSeed
         // WPF ProfileSyncService read-before-write: the Patreon confirmation keeps a Discord sign-in's grace alive.
         ApplyPatreonReading(new PatreonActiveReading(user.PatreonIsActive,
             ConditioningControlPanel.Services.Invites.InviteRules.ParseUtc(user.PatreonConfirmedAtRaw), user.PatreonTier), "profile");
+        // WPF ProfileSyncService.cs:1310-1323 boot heal: sticky-true whitelist, even when the defaults guard blocks the push.
+        if (user.PatreonIsWhitelisted)
+        {
+            EntitlementTierRule.ExtendPremiumTo(s, UtcNow().AddHours(25));
+            Patreon?.SetWhitelistStatus(true);
+            Log.Information("Boot heal: whitelisted user, premium access applied via read-only fetch");
+        }
         var (preLevel, preLevelXp) = (s.PlayerLevel, s.PlayerXP);
         if (!ConditioningControlPanel.Services.Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice))
             ProfileAdopt.AdoptReadBeforeWrite(s, user, adoptConditioningMinutes: true);
