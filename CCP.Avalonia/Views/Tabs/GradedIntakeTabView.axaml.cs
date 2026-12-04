@@ -169,7 +169,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // WPF Lab.cs:154: a live run wins even after the pass was spent or login changed.
             if (Windows.IntakeHostWindow.Snapshot().FirstOrDefault() is { } live)
             {
-                live.Activate();
+                Games.GameWindow.ActivateAndFocusWeb(live, live.Web);
                 return;
             }
             var owner = TopLevel.GetTopLevel(this) as Window;
@@ -229,7 +229,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // The window registry, not lifetime.Windows (null under tests); a closing window has already left it.
             if (Windows.IntakeHostWindow.Snapshot().FirstOrDefault() is { } live)
             {
-                live.Activate();
+                Games.GameWindow.ActivateAndFocusWeb(live, live.Web);
                 return live;
             }
             // WPF IntakeHostService.Launch: the opening moment and the intakeRunning hold come first; the
