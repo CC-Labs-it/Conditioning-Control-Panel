@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays
 {
@@ -57,6 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             IsHitTestVisible = false;
             WindowStartupLocation = WindowStartupLocation.Manual;
             Content = _flat = new Border { Background = _fill };
+            ScalingChanged += (_, _) => RestoreBoundsAfterScaling(this, _px);
 
             // The parameterless ctor is also what --render-all constructs, so it paints the tint
             // the user's settings actually describe rather than an invented one. At the default
@@ -83,6 +86,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Height = b.Height / scale;
             _px = b;
             _scale = scale;
+        }
+
+        /// <summary>WPF HookBoundsRestore (OverlayService.cs:3005-3040): a per-monitor scale change
+        /// re-applies DIP Width/Height computed at the old scale, so once the platform settles the
+        /// physical monitor rect is stamped back at the new scale.</summary>
+        internal static void RestoreBoundsAfterScaling(Window w, PixelRect px)
+        {
+            if (px.Width <= 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                // WPF ReassertBoundsFor (:3021-3031): skip during a display change, on a closed window, or when that monitor rect is gone.
+                if (!w.IsVisible || ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.SpawnsSuppressed
+                    || !ConditioningControlPanel.Avalonia.Views.Features.ScreenList.Enumerate(w).Any(s => s.Bounds == px)) return;
+                var scale = w.DesktopScaling > 0 ? w.DesktopScaling : 1.0;
+                w.Position = new PixelPoint(px.X, px.Y);
+                w.Width = px.Width / scale;
+                w.Height = px.Height / scale;
+            }, DispatcherPriority.Background);
         }
 
         /// <summary>Super Steam: swap the flat wash for the fog and back. The flat brush keeps
