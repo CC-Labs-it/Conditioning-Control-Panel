@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Platform;
 using LibVLCSharp.Shared;
 using Xunit;
 
@@ -24,6 +25,19 @@ public sealed class BubbleCountAudioRoutingTests
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+    }
+
+    [Fact]
+    public void BrowserPlayerContainsSinkRoutingAndReports()
+    {
+        var script = BrowserVideoSurface.BuildScript("http://localhost/clip", 0.5, "session", true);
+        Assert.Contains("setSinkId", script);
+        Assert.Contains("enumerateDevices", script);
+        Assert.Contains("type:'sink'", script);
+        var primary = BrowserVideoSurface.BuildScript("url", 0.5, "id", true, sinkLabel: "Speakers");
+        var mirror = BrowserVideoSurface.BuildScript("url", 0, "id", false, sinkLabel: "Speakers");
+        Assert.Contains("\"sinkLabel\":\"Speakers\"", primary);
+        Assert.Contains("\"sinkLabel\":null", mirror);
     }
 
     [Theory]
