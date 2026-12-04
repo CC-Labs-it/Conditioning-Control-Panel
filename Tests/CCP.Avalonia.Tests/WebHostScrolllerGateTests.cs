@@ -47,7 +47,8 @@ public sealed class WebHostScrolllerGateTests
         web.AllFramesDocumentStartInstaller = script => { installed = script; return Task.FromResult(true); };
         web.NewScrolllerEngine();
         await web.PrepareScrolllerGate(1, true);
-        Assert.Equal(ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView.FrameMediaScript, installed);
+        Assert.Contains(ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView.FrameMediaScript, installed);
+        Assert.Contains(ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.BrowserMediaReporterScript, installed);
         Assert.Contains("window.top.postMessage", installed);
         Assert.True(web.ScrolllerGate);
     });
