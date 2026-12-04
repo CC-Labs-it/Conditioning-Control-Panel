@@ -485,6 +485,8 @@ namespace ConditioningControlPanel.Services.Companion.Brain
                 var reactionText = AiTextHygiene.UnwrapSpokenSigil(result.Text, ActiveSpeakerName());
                 reactionText = AiTextHygiene.StripInstructionLeak(reactionText);
                 reactionText = AiTextHygiene.StripUnsanctionedLinks(reactionText);
+                // #1827: one moment, one line. A run of alternative suggestions stops at the first.
+                reactionText = AiTextHygiene.OneReactionLine(reactionText);
                 if (reactionText.Length == 0)
                 {
                     Session.Remove(eventTurn);

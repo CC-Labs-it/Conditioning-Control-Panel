@@ -693,6 +693,24 @@ public class CompanionBrainTests
     }
 
     [Fact]
+    public async Task ReactAsync_HoldsARunOfSuggestionLinesToTheFirst()
+    {
+        // ccp-bugs #1827: one 534-character local reply, five suggestion lines naming the same
+        // video, went into one bubble whole. The bubble and the window both get the first line.
+        var transport = new FakeTransport
+        {
+            Respond = (_, _) => new AiReplyResult(
+                "Done already? Watch Bambi Bae next~\nGreat job, now Bambi Bae.\nMore? Bambi Bae.", IsAiGenerated: true, Refusal: null)
+        };
+        using var brain = Build(transport, new FakeStore());
+
+        var result = await brain.ReactAsync("finished mandatory video 'Bambi Bae'");
+
+        Assert.Equal("Done already? Watch Bambi Bae next~", result.Text);
+        Assert.Equal("Done already? Watch Bambi Bae next~", brain.Session.Turns.Last().Text);
+    }
+
+    [Fact]
     public void CompanionEvent_ClampsDescriptorsToTwentyFiveTokens()
     {
         var evt = new CompanionEvent(new string('a', 400));
