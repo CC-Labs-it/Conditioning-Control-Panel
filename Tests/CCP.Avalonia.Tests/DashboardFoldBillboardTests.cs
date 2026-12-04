@@ -199,6 +199,35 @@ public sealed class DashboardFoldBillboardTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF MainWindow.DashboardBillboard.cs:131-134: a Launch card starts its launcher game
+    /// through LauncherHost.LaunchGame for this shell.</summary>
+    [Fact]
+    public Task LaunchCardStartsItsLauncherGame() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var oldLaunch = MainShellWindow.BillboardLaunchGame;
+        var launched = new List<(MainShellWindow, string)>();
+        MainShellWindow.BillboardLaunchGame = (panel, id) => { launched.Add((panel, id)); return false; };
+        var shell = new MainShellWindow();
+        try
+        {
+            var spec = new BillboardCardSpec("house.launch", BillboardCardKind.House, 1, "", "t", "", "#ffffff", "", null,
+                new BillboardAction(BillboardActionKind.Launch, "breakout", "Play"));
+            shell.RunBillboardAction(new DeckCard(spec, null, false));
+            Assert.Equal(new[] { (shell, "breakout") }, launched);
+        }
+        finally
+        {
+            MainShellWindow.BillboardLaunchGame = oldLaunch;
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF c0c67ff47 (BoardSilentTests): the Tonight Board plays no sound. The host and its
     /// shell partial reach no audio at all (comments and strings stripped, P23).</summary>
     [Fact]
