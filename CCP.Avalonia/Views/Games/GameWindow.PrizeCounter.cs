@@ -29,7 +29,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Func<HttpClient?> CounterHttp { get; set; } = () => null;
         internal static Func<string?> CounterServerBase { get; set; } = () => PbpServerBase();
         internal static Action<string> CounterNoteEvent { get; set; } = key => App.FeatureDayLog?.Note(key);
+        internal static Func<string, bool> CounterWearChess { get; set; } = WearChessFromCounter;
+        internal static Func<string, bool> CounterWearDesk { get; set; } = Windows.EmiDesk.EmiDeskWindow.WearDeskFromCounter;
         internal static Func<string, bool> CounterWearProfile { get; set; } = id => Windows.MainShellWindow.Current?.WearProfileItemFromCounter(id) == true;
+        internal static Func<string, bool>? CounterOpenRainWardrobe { get; set; }
+        /// <summary>WPF WornItem: the kart a Wear closed the counter for (CloseWear); cleared at every launch and Wear.</summary>
+        internal static string? CounterWornItem { get; private set; }
         /// <summary>WPF RequestSignIn: the panel's account sign-in over the counter.</summary>
         internal static Func<Window?, Task> CounterSignIn { get; set; } = owner =>
             Windows.MainShellWindow.Current?.OpenUnifiedLoginDialog(owner) ?? Task.CompletedTask;
@@ -80,6 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 return (_counterSurface as WindowCounterSurface)?.Host;
             }
             if (onClosed != null) _counterOnClosed.Add(onClosed);
+            CounterWornItem = null;
             try
             {
                 (_counterFrom, _counterTab, _closeReason) = (string.IsNullOrWhiteSpace(from) ? "wallet" : from, tab, null);
@@ -244,18 +250,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // Profile rows wear in the preview file; non-profile rows answer worn ok:true.
                     if (CounterPreviewOn())
                     {
-                        var worn = !IsProfileWearId(wearId) || CounterPreview().WearProfile(wearId);
+                        var worn = PrizeCounterRules.WearFamily(wearId) != PrizeCounterRules.FamilyProfile || CounterPreview().WearProfile(wearId);
                         _counterSurface.Post(new { type = "worn", id = wearId, ok = worn });
                         break;
                     }
 #endif
+                    var wearFrom = _counterFrom;
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (generation != _counterGeneration || _counterSurface == null || !IsProfileWearId(wearId)) return;
-                        bool ok = false;
-                        try { ok = CounterWearProfile(wearId!); }
-                        catch (Exception ex) { Log.Warning(ex, "PrizeCounter: profile wear failed"); }
-                        _counterSurface.Post(new { type = "worn", id = wearId, ok });
+                        if (generation != _counterGeneration || _counterSurface == null) return;
+                        try { RouteWear(wearId, wearFrom); }
+                        catch (Exception ex) { Log.Warning(ex, "PrizeCounter: wear failed"); }
                     });
                     break;
                 case "signin": Dispatcher.UIThread.Post(() => { if (generation == _counterGeneration) _ = SignInFromCounterPage(generation); }); break;
@@ -285,10 +290,48 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
-        private static bool IsProfileWearId(string? wearId) =>
-            wearId != null && (wearId.StartsWith("profile.frame.", StringComparison.Ordinal) ||
-                wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) ||
-                wearId.StartsWith("prime.frame.", StringComparison.Ordinal));
+        /// <summary>WPF RouteWear (:228): route an owned card's Wear by family and report what happened.</summary>
+        internal static string RouteWear(string? id, string? from)
+        {
+            CounterWornItem = null;
+            switch (PrizeCounterRules.WearFamily(id))
+            {
+                case PrizeCounterRules.FamilyRain:
+                    // No Avalonia Rain wardrobe yet (docs/avalonia-decisions.html): refused while the seam is null.
+                    if (!RainV2Gate.On || CounterOpenRainWardrobe == null)
+                    {
+                        Log.Information("PrizeCounter: wear {Id} refused (Rain V2 is off)", id);
+                        return "refused";
+                    }
+                    bool opened;
+                    try { opened = CounterOpenRainWardrobe(id!); }
+                    catch (Exception ex) { Log.Warning(ex, "PrizeCounter: wardrobe open failed"); return "refused"; }
+                    if (!opened) return "refused";
+                    CloseCounterFor(PrizeCounterRules.CloseWear);
+                    return PrizeCounterRules.FamilyRain;
+                case PrizeCounterRules.FamilyKart:
+                    if (from != "glassroad") { Log.Information("PrizeCounter: wear {Id} waits for the garage", id); return "garage"; }
+                    CounterWornItem = id;
+                    CloseCounterFor(PrizeCounterRules.CloseWear);
+                    return PrizeCounterRules.FamilyKart;
+                case PrizeCounterRules.FamilyDesk: return WornInPlace(id!, CounterWearDesk, PrizeCounterRules.FamilyDesk);
+                case PrizeCounterRules.FamilyChess: return WornInPlace(id!, CounterWearChess, PrizeCounterRules.FamilyChess);
+                case PrizeCounterRules.FamilyProfile: return WornInPlace(id!, CounterWearProfile, PrizeCounterRules.FamilyProfile);
+                default:
+                    Log.Information("PrizeCounter: wear {Id} refused (nothing to wear)", id ?? "(none)");
+                    return "refused";
+            }
+        }
+
+        private static string WornInPlace(string id, Func<string, bool> wear, string family)
+        {
+            bool ok;
+            try { ok = wear(id); }
+            catch (Exception ex) { Log.Warning(ex, "PrizeCounter: wear {Id} failed", id); ok = false; }
+            Log.Information("PrizeCounter: wear {Id} ({Family}) {Result}", id, family, ok ? "on" : "refused");
+            try { _counterSurface?.Post(new { type = "worn", id, ok }); } catch (Exception ex) { Diag.Swallowed(ex); }
+            return ok ? family : "refused";
+        }
 
         /// <summary>WPF BuildInit (:599). Never the token.</summary>
         private static object CounterInit()
@@ -308,7 +351,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
                 gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :632 ClientAreaAnimation
                 tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(_counterTab) ? null : _counterTab,
-                from = _counterFrom, wears = new[] { "profile" }, platform = "desktop",
+                from = _counterFrom, wears = PrizeCounterRules.WearsFor(_counterFrom, RainV2Gate.On), platform = "desktop",
                 companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
             };
         }
