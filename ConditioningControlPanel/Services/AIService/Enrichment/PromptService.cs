@@ -66,6 +66,10 @@ namespace ConditioningControlPanel.Services.AIService.Enrichment
                   User says "vibrate" / "buzz me" / "haptic"
                     → emit { "command": "haptic", "data": { "Intensity": 0.5, "Duration": 3 } }
 
+                  User says "get back to me in 5 minutes" / "check on me in a bit" / "remind me in 2 minutes"
+                    → emit { "command": "getbacktome", "data": { "Delay": 300, "Token": "checkin-1", "Text": "<the line you will say when the time is up>", "JsonOnly": false } }
+                    "Delay" is in seconds (at most 600). "Text" is what you say when the time is up; your "response" now just agrees to it.
+
                   User says "play <audio file>" / "play <video file>"
                     → emit { "command": "audio" or "video", "data": { "Title": "<name>", "Path": "<filename>", "Random": false } }
 
