@@ -307,16 +307,20 @@ namespace ConditioningControlPanel.Services.Quiz
 
                     if (res.Unavailable)
                     {
-                        // The single-session guard refused us: usually the wake loop's session has not
-                        // released its guard yet. Ask again a few times, then report busy rather than spin.
+                        // Usually the single-session guard refused us because the wake loop's session has
+                        // not released it yet; a device another program holds can also let go. Ask again a
+                        // few times (every refusal, as before), then report why rather than spin.
                         if (IntakeSpeechPolicy.RetryBusy(IntakeSpeechPolicy.ReasonBusy, busyTries))
                         {
                             busyTries++;
                             try { await Task.Delay(IntakeSpeechPolicy.BusyRetryMs, ct).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
                             continue;
                         }
-                        App.Logger?.Information("IntakeHostService: speech #{Id} mic still busy after {N} tries", id, busyTries);
-                        PostSpeechEvent(id, "unavailable", new { reason = IntakeSpeechPolicy.ReasonBusy });
+                        // Held by another program, a real open failure, or busy inside the app: the page
+                        // prints a different note for each (ccp-bugs #1811).
+                        var why = IntakeSpeechPolicy.ReasonFor(res);
+                        App.Logger?.Information("IntakeHostService: speech #{Id} mic unavailable after {N} tries ({Why})", id, busyTries, why);
+                        PostSpeechEvent(id, "unavailable", new { reason = why });
                         return;
                     }
                     busyTries = 0;

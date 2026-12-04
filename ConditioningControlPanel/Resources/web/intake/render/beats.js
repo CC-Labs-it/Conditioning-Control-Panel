@@ -3795,7 +3795,11 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
             'no-mic':       'no microphone — type it',
             'no-model':     'speech model not installed — type it',
             'model-failed': 'speech model failed to load — type it',
-            'busy':         'mic is busy elsewhere — type it',
+            // busy / mic-held read as information, not a failure; only mic-failed says
+            // something broke (ccp-bugs #1811).
+            'busy':         'Heads-up: another part of the app (She\'s Listening, a lock card) has your mic right now, so type it this time.',
+            'mic-held':     'Heads-up: another app (Discord, Teams, Zoom) may be holding your mic. To test, say "hey bambi, quiz me". If nothing happens, close those apps or turn off exclusive mode in Windows sound settings.',
+            'mic-failed':   'your mic failed to open - type it',
             'error':        'mic unavailable — type it',
           };
 
