@@ -19,6 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs;
 public partial class LeashTabView : UserControl
 {
     private readonly Func<ILeashService?> _resolve;
+    private readonly Func<Window?> _owner;
     private readonly bool _asDrawer;
     private bool _drawerOpen;
     private ILeashService? _service;
@@ -26,9 +27,10 @@ public partial class LeashTabView : UserControl
     private readonly Dictionary<string, LeashHolderCard> _holders = new();
 
     public LeashTabView() : this(() => LeashHead.Service) { }
-    internal LeashTabView(Func<ILeashService?> service, bool asDrawer = false)
+    internal LeashTabView(Func<ILeashService?> service, bool asDrawer = false, Func<Window?>? ownerWindow = null)
     {
         _resolve = service;
+        _owner = ownerWindow ?? (() => TopLevel.GetTopLevel(this) as Window);
         _asDrawer = asDrawer;
         InitializeComponent();
         if (asDrawer)
@@ -36,8 +38,8 @@ public partial class LeashTabView : UserControl
             ((Panel)SectionHost.Parent!).Children.Remove(SectionHost);
             Content = SectionHost;
         }
-        // WPF LeashTabView.xaml.cs:36: LeashLook.Help(LeashExplainRole.Leashed) in the HelpHost.
-        HelpHost.Child = LeashExplainWindow.HelpButton("leashed", () => TopLevel.GetTopLevel(this) as Window);
+        // WPF LeashTabView.xaml.cs:36, Explain/LeashExplainer.cs:220-234: own to the host window even from a drawer popup.
+        HelpHost.Child = LeashExplainWindow.HelpButton("leashed", _owner);
         EmptyButton.Click += (_, _) => (TopLevel.GetTopLevel(this) as MainShellWindow)?.ShowTab("friends");
         // WPF Controls/Leash/LeashDrawerSection.cs:37-59: bind when hosted and release when detached.
         AttachedToVisualTree += (_, _) => { LeashHead.ServiceChanged += OnServiceChanged; OnServiceChanged(); };
@@ -138,7 +140,8 @@ public partial class LeashTabView : UserControl
         look.Margin = new Thickness(6, 0, 0, 0);
         look.Padding = new Thickness(12, 5);
         look.CornerRadius = new CornerRadius(10);
-        look.Click += (_, _) => LeashAskWindow.Open(o, () => _service, TopLevel.GetTopLevel(this) as Window);
+        // WPF Controls/Leash/LeashSurfaces.cs:230-245: own the ask overlay to the host window even from a drawer popup.
+        look.Click += (_, _) => LeashAskWindow.Open(o, () => _service, _owner());
         Grid.SetColumn(look, 2);
         g.Children.Add(look);
         return new Border
