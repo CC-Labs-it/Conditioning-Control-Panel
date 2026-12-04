@@ -24,7 +24,6 @@ public partial class TutorialOverlay
 
     private void SubscribeAdvanceTrigger(CoreTutorial.Step coreStep)
     {
-        UnsubscribeAdvanceTrigger();
         var step = TutorialHead.CurrentHeadStep;
         if (step == null || step.Id != coreStep.Id || _targetWindow == null) return;
         _subscribedStep = step;
