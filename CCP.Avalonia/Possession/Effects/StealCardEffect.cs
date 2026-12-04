@@ -1,4 +1,4 @@
-// WPF Services/Possession/Effects/StealCardEffect.cs:31-218: the no-tube theft and return.
+// WPF Services/Possession/Effects/StealCardEffect.cs:31-193,279-371.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using ConditioningControlPanel.Avalonia.Views.AvatarTube;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Possession;
 
@@ -21,6 +22,7 @@ internal sealed class StealCardEffect : PossessionEffectBase
     private LockdownService? _hooked;
     private PossessionGhost? _ghost;
     private ScaleTransform? _scale;
+    private TranslateTransform? _translate;
 
     public override string Id => "stealcard";
     public override PossessionRung MinRung => PossessionRung.Collapse;
@@ -63,7 +65,42 @@ internal sealed class StealCardEffect : PossessionEffectBase
         _scale = new ScaleTransform(1, 1);
         ghost.Image.RenderTransformOrigin = RelativePoint.Center;
         ghost.Image.RenderTransform = _scale;
-        await AnimateAsync(ghost, _scale, 1, .06, 700, ct);
+        var warden = PossessionAvaloniaHead.Warden;
+        AvatarTubeWindow? tube = null;
+        var lease = warden?.BeginSteal(ct, out tube);
+        if (lease == null)
+        {
+            await AnimateAsync(ghost, _scale, 1, .06, 700, ct);
+            return;
+        }
+        try
+        {
+            Point mouth;
+            try
+            {
+                var a = card.PointToScreen(default);
+                var b = card.PointToScreen(new Point(card.Bounds.Width, card.Bounds.Height));
+                await tube!.GlideToScreenRectAsync(new PixelRect(a, new PixelSize(b.X - a.X, b.Y - a.Y)), lease.Token);
+                lease.Token.ThrowIfCancellationRequested();
+                await Task.Delay(500, lease.Token);
+                var size = PixelSize.FromSize(new Size(tube.Width, tube.Height), tube.DesktopScaling);
+                mouth = layer.PointToClient(new PixelPoint(tube.Position.X + size.Width / 2, tube.Position.Y + size.Height / 2));
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning("Steal card tube glide failed: {Error}", ex.Message);
+                await AnimateAsync(ghost, _scale, 1, .06, 700, lease.Token);
+                return;
+            }
+            var centre = new Point(Canvas.GetLeft(ghost.Image) + ghost.Image.Width / 2, Canvas.GetTop(ghost.Image) + ghost.Image.Height / 2);
+            _translate = new TranslateTransform();
+            var group = new TransformGroup();
+            group.Children.Add(_scale); group.Children.Add(_translate);
+            ghost.Image.RenderTransform = group;
+            await AnimateAsync(ghost, _scale, 1, .06, 700, lease.Token, _translate, mouth - centre);
+        }
+        finally { _ = warden!.EndStealAsync(lease, tube!); }
     }
 
     protected override async Task UndoCoreAsync(TimeSpan duration)
@@ -73,13 +110,14 @@ internal sealed class StealCardEffect : PossessionEffectBase
         try
         {
             if (ghost != null && scale != null && duration > TimeSpan.Zero)
-                await AnimateAsync(ghost, scale, scale.ScaleX, 1, Math.Clamp(duration.TotalMilliseconds, 260, 650), CancellationToken.None);
+                await AnimateAsync(ghost, scale, scale.ScaleX, 1, Math.Clamp(duration.TotalMilliseconds, 260, 650), CancellationToken.None, _translate, default);
         }
         finally
         {
             ghost?.Dispose();
             _ghost = null;
             _scale = null;
+            _translate = null;
         }
     }
 
@@ -93,15 +131,22 @@ internal sealed class StealCardEffect : PossessionEffectBase
         image.Opacity = opacityFrom + ((to < from ? 0 : 1) - opacityFrom) * fade;
     }
 
-    private static async Task AnimateAsync(PossessionGhost ghost, ScaleTransform scale, double from, double to, double ms, CancellationToken ct)
+    private static async Task AnimateAsync(PossessionGhost ghost, ScaleTransform scale, double from, double to, double ms, CancellationToken ct, TranslateTransform? translate = null, Vector destination = default)
     {
         var start = Environment.TickCount64;
         var opacityFrom = ghost.Image.Opacity;
+        var origin = new Vector(translate?.X ?? 0, translate?.Y ?? 0);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             var t = Math.Clamp((Environment.TickCount64 - start) / ms, 0, 1);
             ApplyFrame(ghost.Image, scale, from, to, opacityFrom, t);
+            if (translate != null)
+            {
+                var eased = to < from ? t * t * t : 1 - Math.Pow(1 - t, 3);
+                translate.X = origin.X + (destination.X - origin.X) * eased;
+                translate.Y = origin.Y + (destination.Y - origin.Y) * eased;
+            }
             if (t >= 1) return;
             await Task.Delay(28, ct);
         }

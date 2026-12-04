@@ -21,7 +21,7 @@ internal sealed class Warden : IPossessionWarden, IDisposable
     private CancellationTokenSource? _active, _leaving;
     private readonly object _leaveGate = new();
     private DateTime _lastAppearance = DateTime.MinValue, _lastStare = DateTime.MinValue;
-    private bool _busy, _hasLeft, _stopped, _returning;
+    private bool _busy, _hasLeft, _stopped, _returning, _external;
     private int _epoch;
     private AvatarTubeWindow? _ownedTube;
 
@@ -37,18 +37,48 @@ internal sealed class Warden : IPossessionWarden, IDisposable
 
     private CancellationTokenSource? Begin(CancellationToken ct)
     {
-        if (_stopped || _busy || AvatarTubeWindow.Live is not { CanPerformPossessionMove: true } tube) return null;
-        _busy = true;
-        _ownedTube = tube;
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(WardenRules.VerbTimeout);
-        _active = cts;
-        return cts;
+        lock (_leaveGate)
+        {
+            if (_stopped || _busy || ct.IsCancellationRequested || AvatarTubeWindow.Live is not { CanPerformPossessionMove: true } tube) return null;
+            _busy = true;
+            _ownedTube = tube;
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(WardenRules.VerbTimeout);
+            _active = cts;
+            return cts;
+        }
+    }
+
+    internal CancellationTokenSource? BeginSteal(CancellationToken ct, out AvatarTubeWindow? tube)
+    {
+        lock (_leaveGate)
+        {
+            tube = null;
+            if (!CoreSettings.Current.LockdownWardenEnabled || CoreEngine.Video?.IsPlaying == true) return null;
+            var cts = Begin(ct);
+            if (cts != null) { _external = true; tube = _ownedTube; }
+            return cts;
+        }
+    }
+
+    internal async Task EndStealAsync(CancellationTokenSource cts, AvatarTubeWindow tube)
+    {
+        try
+        {
+            bool owns;
+            lock (_leaveGate) owns = ReferenceEquals(_active, cts) && !_stopped;
+            if (owns) await tube.ReturnHomeAsync(CancellationToken.None);
+        }
+        catch (Exception ex) { Serilog.Log.Debug("Steal card tube return failed: {Error}", ex.Message); }
+        finally { End(cts); }
     }
 
     private void End(CancellationTokenSource cts)
     {
-        if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; }
+        lock (_leaveGate)
+        {
+            if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; _external = false; }
+        }
         cts.Dispose();
     }
 
@@ -149,7 +179,7 @@ internal sealed class Warden : IPossessionWarden, IDisposable
 
     public async Task ReturnAsync(CancellationToken ct)
     {
-        if (_returning || _stopped) return;
+        if (_returning || _stopped || _external) return;
         _active?.Cancel();
         var tube = _ownedTube;
         if (tube == null) return;
@@ -200,16 +230,17 @@ internal sealed class Warden : IPossessionWarden, IDisposable
     // (MainWindow.RemoteControl.cs:1407, RemoteControlService.cs:953).
     internal void Stop()
     {
-        _stopped = true;
-        ++_epoch;
-        try { _active?.Cancel(); } catch (ObjectDisposedException) { }
+        AvatarTubeWindow? tube;
         lock (_leaveGate)
         {
+            _stopped = true;
+            ++_epoch;
+            try { _active?.Cancel(); } catch (ObjectDisposedException) { }
             _active = null; _leaving = null;
-            _busy = false; _hasLeft = false; _returning = false;
+            _busy = false; _hasLeft = false; _returning = false; _external = false;
+            tube = _ownedTube;
+            _ownedTube = null;
         }
-        var tube = _ownedTube;
-        _ownedTube = null;
         void Restore()
         {
             // The director books the fall before awaiting a knock. Cancel that booking too.
