@@ -395,7 +395,18 @@ public sealed class ChaosFlashOverlayTests
                 CoreSettings.Current.DualMonitorEnabled = true;
                 ChaosFlashOverlay.Show(new global::Avalonia.Controls.Border());
                 await ChaosFlashOverlay.LastShow!;
-                Assert.Equal(3200, Assert.Single(ChaosFlashOverlay.Shown).Width);
+                var stage = Assert.Single(ChaosFlashOverlay.Shown);
+                Assert.Equal(3200, stage.Width);
+                // WPF ChaosFlashOverlay.LayoutTiles: one picture per screen, the second reads the first's frame.
+                var tiles = ((global::Avalonia.Controls.Panel)stage.Content!).Children.OfType<global::Avalonia.Controls.Image>().ToArray();
+                Assert.Equal(2, tiles.Length);
+                Assert.Same(stage.Spiral, tiles[0]);
+                Assert.Equal((1920d, 1280d, 1024d), (tiles[1].Margin.Left, tiles[1].Width, tiles[1].Height));
+                Assert.Same(stage.Spiral.Source, tiles[1].Source);
+                CoreSettings.Current.DualMonitorEnabled = false;
+                ChaosFlashOverlay.Show(new global::Avalonia.Controls.Border());
+                await ChaosFlashOverlay.LastShow!;
+                Assert.Single(((global::Avalonia.Controls.Panel)Assert.Single(ChaosFlashOverlay.Shown).Content!).Children.OfType<global::Avalonia.Controls.Image>());
             }
             finally
             {
