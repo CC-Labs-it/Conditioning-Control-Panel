@@ -303,6 +303,7 @@ internal static class AccountSeed
             ResetWeeklyQuest = () => App.Quests?.ForceRegenerateWeeklyQuest(),
             // WPF ProfileSyncService.cs:1574-1610,2031-2051: the lifetime stats block both ways.
             StatsEngine = () => App.Achievements,
+            ResolveStreakBreak = (engine, settings, id) => LoginStreakHead.Resolve(engine, settings),
             StatsQuests = () => App.Quests,
             StatsDayLog = () => App.FeatureDayLog,
             Prizes = PrizeOwnership.Feed,

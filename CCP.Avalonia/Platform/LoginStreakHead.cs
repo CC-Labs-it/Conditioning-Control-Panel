@@ -225,10 +225,20 @@ internal static class LoginStreakHead
                 || !ReferenceEquals(engine.Progress, progress)
                 || !ReferenceEquals(CoreSettings.Current, settings)
                 || settings.UnifiedId != id || !engine.Progress.PendingStreakBreak) return;
+            Resolve(engine, settings);
+        });
+    }
+
+    internal static void Resolve(AchievementEngine engine, AppSettings settings)
+    {
+        if (!engine.Progress.PendingStreakBreak) return;
+        try
+        {
             Update(engine.Progress, settings, DateTime.Today, true, emi: true);
             SaveAndPay(engine, settings);
             if (App.Quests is { } quests) App.CreditBankedLoginStreak(quests, engine.Progress, DateTime.Today);
-        });
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "Deferred streak resolve failed"); }
     }
 
     private static void SaveAndPay(AchievementEngine engine, AppSettings settings)
