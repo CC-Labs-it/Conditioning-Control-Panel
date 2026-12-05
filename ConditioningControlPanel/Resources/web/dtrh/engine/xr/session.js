@@ -247,9 +247,23 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     rec.nid = nativeRaf.call(window, (t) => { pendingRaf.delete(id); cb(t); });
     pendingRaf.set(id, rec);
   }
+  // A WebXR runtime that is itself a script (a polyfill, an emulator) schedules its
+  // session frames on window rAF, so holding window rAF would also hold the session
+  // and nothing would ever drain the queue. The pump covers that: while callbacks
+  // are held and no session frame has drained them for a quarter second, one real
+  // rAF drains them. On a native session the session frame gets there first every
+  // frame and the pump never arms, so no callback runs twice.
+  let rafDraining = false, rafPump = 0, lastXrDrain = -1e9;
+  function armPump() {
+    if (!rafHeld || rafPump || performance.now() - lastXrDrain < 250) return;
+    rafPump = nativeRaf.call(window, (t) => { rafPump = 0; drainRaf(t, false); });
+  }
+  function dropPump() {
+    if (rafPump) { nativeCaf.call(window, rafPump); rafPump = 0; }
+  }
   function wrapRaf(cb) {
     const id = rafNext++;
-    if (rafHeld) rafQueue.set(id, cb); else scheduleNative(id, cb);
+    if (rafHeld) { rafQueue.set(id, cb); armPump(); } else scheduleNative(id, cb);
     return id;
   }
   function wrapCaf(id) {
@@ -265,22 +279,31 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     rafHeld = true;
     for (const [id, rec] of pendingRaf) { nativeCaf.call(window, rec.nid); rafQueue.set(id, rec.cb); }
     pendingRaf.clear();
+    lastXrDrain = -1e9;
+    armPump();
   }
   function releaseRaf() {
     if (!rafHeld) return;
     rafHeld = false;
+    dropPump();
     const q = rafQueue;
     rafQueue = new Map();
     for (const [id, cb] of q) scheduleNative(id, cb);
   }
-  function drainRaf(time) {
+  function drainRaf(time, fromSession = true) {
+    if (rafDraining) return;          // a session frame running inside the pump's own drain
+    if (fromSession) { lastXrDrain = performance.now(); dropPump(); }
     if (!rafQueue.size) return;
     const q = rafQueue;
     rafQueue = new Map();
     const t = (typeof time === 'number') ? time : performance.now();
-    for (const cb of q.values()) {
-      try { cb(t); } catch (err) { note(err); console.error(err); }
-    }
+    rafDraining = true;
+    try {
+      for (const cb of q.values()) {
+        try { cb(t); } catch (err) { note(err); console.error(err); }
+      }
+    } finally { rafDraining = false; }
+    if (!fromSession) armPump();      // callbacks that re-registered during the pump's drain
   }
 
   // ---- pointers ----------------------------------------------------------------
