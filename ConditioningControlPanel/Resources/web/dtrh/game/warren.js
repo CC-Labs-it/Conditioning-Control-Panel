@@ -42,8 +42,51 @@ import { S, updateSetting, descentSetup, UNLOCK_LADDER, RANK_NAMES, MOTIONS,
   WORD_PACKS, getWordPack, setWordPack } from '../engine/settings.js';
 import { getLevel } from '../engine/audioLevels.js';
 import { isMuted } from '../shared/audioMute.js';
+import { isHosted, hostMode } from '../bridge.js';
 
 const ART = 'https://ccp.art/';
+
+// ---- the headset seam (VR wave 5) ----
+// The in-world Warren (game/xrWarren.js) draws the very chrome this module
+// renders: the marquee, the rank and wallet chips, the FALL IN setup, the dock,
+// the hint line, the unlock cards and the two modals. warren.observe(fn) hears
+// (type, data) for visible / chrome / station / modal / unlockCard, and
+// warren.snapshot() catches a late watcher up. Each record carries the DOM
+// control's own press (the element's click, so the same handler and the same
+// click sound run) and reads its state from the element's own classes, so the
+// headset never holds a copy of the Warren's rules. The seam records only on the
+// web page with the browser stand-in host (host=web); inside the desktop app
+// seamOn is false, nothing is recorded and the headset module is never loaded.
+const seamOn = !isHosted && hostMode === 'web';
+let liveWarren = null;
+const warrenListeners = new Set();
+/** Hear the live Warren now (if one exists) and whenever one is built or disposed (null). */
+export function onWarren(fn) {
+  warrenListeners.add(fn);
+  if (liveWarren) { try { fn(liveWarren); } catch (e) { /* ignore */ } }
+  return () => warrenListeners.delete(fn);
+}
+function announceWarren(w) {
+  liveWarren = w;
+  for (const fn of warrenListeners) { try { fn(w); } catch (e) { /* a listener must never break the hub */ } }
+}
+let headsetLoad = null;
+function loadHeadsetWarren() {
+  if (!seamOn || headsetLoad) return;
+  headsetLoad = import('./xrWarren.js').then((m) => m.autoInstall()).catch(() => null);
+}
+/** One seam record for a DOM button: its label, live on / locked state and its own click. */
+function seamItem(list, b, extra) {
+  if (!list || !b) return b;
+  list.push({
+    label: b.textContent,
+    get on() { return b.classList.contains('is-on'); },
+    get locked() { return b.classList.contains('is-locked'); },
+    press: () => b.click(),
+    ...(extra || {}),
+  });
+  return b;
+}
 const nfmt = (n) => Math.floor(n).toLocaleString();
 
 // A boon's identity colour: its rarity tier, red for a curse, gold once maxed.
@@ -97,6 +140,15 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
   const bark = (event, data) => bridge.send({ type: 'bark', event, ...(data || {}) });
   const cmd = (op, extra) => bridge.send({ type: 'meta-command', op, ...(extra || {}) });
   const setFlag = (key) => cmd('set-flag', { key });
+
+  // the headset seam's watchers + what a late watcher needs to catch up (see onWarren)
+  const watchers = new Set();
+  const seen = { visible: false, chrome: null, station: null, modal: null };
+  const tell = (type, data) => {
+    if (watchers.size === 0) return;
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the hub */ } }
+  };
+  const tellModal = (m) => { if (!seamOn) return; seen.modal = m; tell('modal', m); };
 
   // ---- local run-setup state (seeded from the saved settings in init) ----
   // Four Chambers: the descent is always 4 regions (I->IV), each ~3-5 min and
@@ -240,6 +292,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
 
   function showUnlockCard(data) {
     if (!data) return;
+    if (seamOn) tell('unlockCard', data);   // the headset runs its own queue on the session clock
     cardQueue.push(data);
     if (!cardShowing) nextUnlockCard();
   }
@@ -292,6 +345,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
 
   function closeModal() {
     if (modal) { modal.remove(); modal = null; }
+    if (seen.modal) tellModal(null);
   }
 
   function openHowTo() {
@@ -304,7 +358,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
     const render = () => {
       card.innerHTML = '';
       const c = HOWTO_CARDS[idx];
-      el('wr-howto-step', card, `STEP ${idx + 1} / ${HOWTO_CARDS.length}`);
+      const stepEl = el('wr-howto-step', card, `STEP ${idx + 1} / ${HOWTO_CARDS.length}`);
       el('wr-howto-title', card, c.title);
       const img = document.createElement('img');
       img.className = 'wr-howto-img';
@@ -342,9 +396,16 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       const nav = el('wr-howto-nav', card);
       const back = btn('sf-btn', '‹  BACK', () => { if (idx > 0) { idx--; render(); } }, nav);
       back.style.visibility = idx > 0 ? 'visible' : 'hidden';
-      btn('sf-btn sf-btn-primary', idx < HOWTO_CARDS.length - 1 ? 'NEXT  ›' : 'DONE', () => {
+      const next = btn('sf-btn sf-btn-primary', idx < HOWTO_CARDS.length - 1 ? 'NEXT  ›' : 'DONE', () => {
         if (idx < HOWTO_CARDS.length - 1) { idx++; render(); } else closeModal();
       }, nav);
+      if (seamOn && modal) {
+        const ctl = [];
+        seamItem(ctl, back, { id: 'back', shown: idx > 0 });
+        seamItem(ctl, next, { id: 'next' });
+        tellModal({ kind: 'howto', step: idx, count: HOWTO_CARDS.length, stepText: stepEl.textContent, card: c,
+          image: `${ART}howto/${c.image}.png`, back: ctl[0], next: ctl[1] });
+      }
     };
     render();
   }
@@ -361,10 +422,12 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
     hero.alt = '';
     hero.addEventListener('error', () => hero.remove());
     card.appendChild(hero);
-    el('wr-intro-title', card, '🐇 DOWN THE RABBIT HOLE');
-    el('wr-intro-sub', card, 'you don’t have to understand it. you just have to fall.');
+    const titleEl = el('wr-intro-title', card, '🐇 DOWN THE RABBIT HOLE');
+    const subEl = el('wr-intro-sub', card, 'you don’t have to understand it. you just have to fall.');
     const rules = el('wr-intro-rules', card);
+    const seamRules = seamOn ? [] : null;
     const rule = (glyph, color, verb, head, rest) => {
+      if (seamRules) seamRules.push({ glyph, color, verb, head, rest });
       const row = el('wr-intro-rule', rules);
       const g = el('wr-intro-glyph', row, glyph);
       g.style.color = `rgb(${color})`;
@@ -385,7 +448,13 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
     rule('◉', '255,210,40', 'PRESS & HOLD', 'hold the burning ones. ', 'press and keep pressing until they snap. let one finish its trance and it goes off.');
     rule('🌊', '122,224,255', 'RIGHT-CLICK', 'ripple the water. ', 'a right-click near the bubbles sends out a wave — treats pop, trances snap, rabbits go flying. it spends 30 focus, no cooldown — chain them while your focus holds.');
     rule('🐇', '255,105,180', null, 'follow the white rabbit. ', 'everything else down there is yours to find out.');
-    btn('wr-intro-btn', 'i understand. take me down', () => { closeModal(); if (onDone) onDone(); }, card);
+    const go = btn('wr-intro-btn', 'i understand. take me down', () => { closeModal(); if (onDone) onDone(); }, card);
+    if (seamRules) {
+      const ctl = [];
+      seamItem(ctl, go, { id: 'go' });
+      tellModal({ kind: 'intro', hero: hero.src, title: titleEl.textContent, sub: subEl.textContent,
+        rules: seamRules, go: ctl[0] });
+    }
   }
 
   // ============================ reveal flash pass ============================
@@ -524,7 +593,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       el('wr-corner-name', marquee, 'DOWN THE RABBIT HOLE');
     });
     marquee.appendChild(logoImg);
-    el('wr-logo-sub', marquee, 'the fall is the easy part.');
+    const logoSub = el('wr-logo-sub', marquee, 'the fall is the easy part.');
 
     // top-right: rank + currencies
     const chips = el('wr-chips wr-chips--corner', root);
@@ -534,21 +603,24 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
 
     // bottom-left: the corner dock
     const dock = el('wr-dock', root);
-    if (onOptions) btn('wr-dock-btn', '⚙ options', () => onOptions(), dock);
+    const seamDock = seamOn ? [] : null;
+    if (onOptions) seamItem(seamDock, btn('wr-dock-btn', '⚙ options', () => onOptions(), dock), { id: 'options' });
     if (fullscreen && fullscreen.toggle) {
       const label = () => (fullscreen.isActive && fullscreen.isActive() ? '⤢ exit fullscreen (F11)' : '⤢ fullscreen (F11)');
       const fsBtn = btn('wr-dock-btn', label(), () => fullscreen.toggle(), dock);
       fsBtn.title = 'toggle fullscreen — or press F11';
       if (fullscreen.onChange) fullscreen.onChange(() => { fsBtn.textContent = label(); });
+      seamItem(seamDock, fsBtn, { id: 'fullscreen' });
     }
-    btn('wr-dock-btn', 'how to play', () => openHowTo(), dock);
-    if (onReportBug) btn('wr-dock-btn wr-dock-btn--dim', '🐛 report bug', () => onReportBug(), dock);
-    btn('wr-dock-btn wr-dock-btn--dim', 'wake up (exit)', () => onExit(), dock);
+    seamItem(seamDock, btn('wr-dock-btn', 'how to play', () => openHowTo(), dock), { id: 'howto' });
+    if (onReportBug) seamItem(seamDock, btn('wr-dock-btn wr-dock-btn--dim', '🐛 report bug', () => onReportBug(), dock), { id: 'report', dim: true });
+    seamItem(seamDock, btn('wr-dock-btn wr-dock-btn--dim', 'wake up (exit)', () => onExit(), dock), { id: 'exit', dim: true });
 
     // bottom hint line
     const hint = el('wr-hub-hint', root);
 
     chrome = { chips, fall, hint, dock };
+    if (seamOn) chrome.seam = { logo: logoImg.src, logoAlt: logoImg.alt, sub: logoSub.textContent, dock: seamDock };
     refreshChrome(v);
     if (modal) root.appendChild(modal);
   }
@@ -643,14 +715,23 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
     if (!chrome) return;
     // currency chips
     chrome.chips.innerHTML = '';
-    el('wr-chip', chrome.chips, v.rankName);
-    walletChip('sparks', v.sparks, `${GLYPHS.drops} ${nfmt(v.sparks)}`);
-    walletChip('gold', v.gold, `${GLYPHS.gold} ${nfmt(v.gold)}`);
+    const rankChip = el('wr-chip', chrome.chips, v.rankName);
+    const sparksChip = walletChip('sparks', v.sparks, `${GLYPHS.drops} ${nfmt(v.sparks)}`);
+    const goldChip = walletChip('gold', v.gold, `${GLYPHS.gold} ${nfmt(v.gold)}`);
+    // the headset record of this render (null when the seam is off); told once the DOM is built
+    const hintNode = chrome.hint;
+    const sm = seamOn ? {
+      ...(chrome.seam || {}),
+      chips: [rankChip, sparksChip, goldChip].map((c) => ({ text: c.textContent, drain: c.classList.contains('is-drain') })),
+      waiting: null, fall: null, dropHint: null, diffs: [], lengths: [], hourglass: null, roll: null, presets: [],
+      get hint() { return hintNode ? hintNode.textContent : ''; },   // live: reArmHub writes it after a render
+    } : null;
 
     // FALL IN caption + chips under the portal
     chrome.fall.innerHTML = '';
     if (descending) {
-      el('wr-fall-cap', chrome.fall, 'she opens the hole…');
+      const wait = el('wr-fall-cap', chrome.fall, 'she opens the hole…');
+      if (sm) sm.waiting = wait.textContent;
     } else {
       // The center spiral IS the play button, but a click that lands off its ring
       // (the portal's square frame corners, or the portrait) misses the raycast and
@@ -659,7 +740,8 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       const cap = btn('wr-fall-cap wr-fall-cap--btn', 'FALL IN', () => portalClicked(), chrome.fall);
       cap.setAttribute('aria-label', 'fall in — start the descent');
       // A faint arrow points back up at the portal; clicking it falls, too.
-      btn('wr-fall-hint', '↑ click the spiral (or here) to drop in', () => portalClicked(), chrome.fall);
+      const dropHint = btn('wr-fall-hint', '↑ click the spiral (or here) to drop in', () => portalClicked(), chrome.fall);
+      if (sm) { const ctl = []; seamItem(ctl, cap); seamItem(ctl, dropHint); sm.fall = ctl[0]; sm.dropHint = ctl[1]; }
       const diffRow = el('wr-pills wr-pills--center', chrome.fall);
       let effDiff = setup.difficulty;
       const diffAvailable = DIFF_PILLS.filter((d) => (!d.revealGate || reveals.isUnlocked(d.revealGate, v)));
@@ -675,6 +757,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
             setup.difficulty = d.id;
             refreshChrome(view());
           }, diffRow);
+        if (sm) seamItem(sm.diffs, p, { id: d.id });
         if (locked) {
           tip(p, `a deeper door. she sells the key in the TOYBOX: finish 10 relentless descents, reach Devoted (${RANKS.thresholds[RANK.Devoted]} descents), then train it for ${GLYPHS.drops}${upgradeById('extreme_tier')?.cost ?? 350}.`);
         } else tip(p, d.tip);
@@ -691,6 +774,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
           refreshChrome(view());
         }, lenRow);
         if (endlessOn) chip.classList.add('is-locked');
+        if (sm) seamItem(sm.lengths, chip, { id: String(secs) });
       }
       // The Bottomless Fall: an ∞ toggle rides beside the presets once unlocked.
       if (ownsEndless()) {
@@ -699,6 +783,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
           lengthTouched = true;
           refreshChrome(view());
         }, lenRow);
+        if (sm) seamItem(sm.lengths, eChip, { id: 'endless' });
         tip(eChip, 'no clock. the regions loop and deepen and the boons keep coming — you rise only when you hold ESC to wake.');
       }
       // The Hourglass: a free 2min..2h dial under the presets (hidden while endless owns the fall).
@@ -736,6 +821,21 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
           setDur(parsed == null ? setup.durationSec : parsed, 'input');
         });
         durInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); durInput.blur(); } });
+        // headset: the slider becomes minus and plus in the slider's own 30 s steps, through setDur
+        // (typing a length needs a keyboard, so the headset leaves the readout as a readout)
+        if (sm) {
+          const step = parseInt(slider.step, 10) || 30;
+          sm.hourglass = {
+            get text() { return durInput.value; },
+            get value() { return setup.durationSec; },
+            min: DUR_MIN, max: DUR_MAX, step,
+            nudge(dir) {
+              const at = DUR_MIN + Math.round((setup.durationSec - DUR_MIN) / step) * step;
+              sfx('ui_click', 0.3);
+              setDur(at + (dir < 0 ? -step : step), 'nudge');
+            },
+          };
+        }
         tip(dialRow, 'the hourglass: set any fall from 2 minutes to 2 hours — drag it or type "mm:ss" / a minute count. the four chambers just stretch to fit.');
       }
       tip(lenRow, endlessOn
@@ -745,6 +845,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       // you're allowed), shows what came up in the chips — but never drops you in on its own.
       const rollRow = el('wr-pills wr-pills--center', chrome.fall);
       const rollChip = btn('wr-seg wr-seg--roll', '🎲 surprise me', () => rollSetup(), rollRow);
+      if (sm) { const ctl = []; seamItem(ctl, rollChip, { id: 'roll' }); sm.roll = ctl[0]; }
       tip(rollChip, 'let her choose: rolls your difficulty and length for you. nothing falls until you click the hole yourself.');
 
       // #650 Run presets: reload a saved setup, or keep the current one under a name.
@@ -753,6 +854,8 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       for (const p of presets) {
         if (!p || typeof p.name !== 'string') continue;
         const chip = btn('wr-seg wr-seg--small wr-preset', p.name, () => loadPreset(p), presetRow);
+        // headset: load only (naming a new preset needs a keyboard; delete stays on the desktop)
+        if (sm) seamItem(sm.presets, chip, { id: p.name, label: p.name });
         tip(chip, `load "${p.name}" — its difficulty, length and options (owned modes only).`);
         const x = document.createElement('span');
         x.className = 'wr-preset-x';
@@ -787,6 +890,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
     chrome.hint.textContent = v.runs === 0
       ? 'your first descent is a gentle one. she’ll show you the verbs. click the hole to fall.'
       : `${v.runs} descents finished · click the hole to fall · hold ESC to wake up`;
+    if (sm) { chrome.seam = sm; tell('chrome', sm); }
   }
 
   // ============================ the station windows ============================
@@ -868,6 +972,14 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
     loom.stop();              // THE LOOM: park the preview rAF + cancel a mid-weave job
     if (openId && stations) stations.blur();
     openId = null;
+    tellStation();
+  }
+  /** Headset seam: which station's panes are open (null = none). Told from closeSheet and the
+   * public open paths, so openStation itself stays as it was. */
+  function tellStation() {
+    if (!seamOn || seen.station === openId) return;
+    seen.station = openId;
+    tell('station', openId);
   }
 
   function buildWindow(def, v, idx) {
@@ -1921,7 +2033,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
 
   // ============================ public surface ============================
 
-  return {
+  const api = {
     show() {
       visible = true;
       root.hidden = false;
@@ -1938,6 +2050,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       // flashes after its beat); otherwise the pass runs as always.
       const flashPass = () => runRevealFlashes('hub_open');
       if (!(guide && guide.maybeStart(view(), { flashPass }))) flashPass();
+      if (seamOn) { seen.visible = true; tell('visible', true); }
     },
     hide() {
       visible = false;
@@ -1948,6 +2061,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       closeSheet();
       closeModal();
       if (stations) stations.hide();
+      if (seamOn) { seen.visible = false; tell('visible', false); }
     },
     /** The meta snapshot moved (a command was answered) - refresh in place. */
     refresh() {
@@ -1973,6 +2087,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
       if (openId === id) { closeSheet(); return; }   // toggle
       sfx('ui_click', 0.3);
       openStation(id);
+      tellStation();
     },
     /** scene.js pointer routing: a click on empty tube - close what's open. */
     onStationMiss() {
@@ -1997,7 +2112,7 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
      * scene. These bypass onStationPick's guide.onInterrupt() (which would cancel
      * the very scene driving them) and open silently (no first-visit bark/flag). */
     tutorial: {
-      open: (id) => openStation(id, { tutorial: true }),
+      open: (id) => { openStation(id, { tutorial: true }); tellStation(); },
       close: () => closeSheet(),
       // respects the real station gates (a locked Vanity isn't tourable yet)
       canOpen: (id) => visible && !descending && buildStationDefs(view()).some((s) => s.id === id),
@@ -2011,10 +2126,27 @@ export function createWarren({ hud, bridge, stations, getMeta, getMediaStats, ru
         try { sfx('reveal_chime', 0.5); } catch (e) { /* ignore */ }
       },
     },
+    /** The headset seam (see onWarren): fn(type, data) for visible / chrome / station / modal /
+     * unlockCard. Returns the unsubscribe function. */
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    /** What a watcher attaching mid-hub needs: visible, the latest chrome record, the open station
+     * and the open modal (an unlock card already on screen is not replayed). */
+    snapshot() {
+      return { visible: seen.visible, chrome: seen.visible && chrome ? chrome.seam || null : null,
+        station: seen.station, modal: seen.modal };
+    },
     dispose() {
       for (const id of feelTimers) window.clearTimeout(id);
       feelTimers.clear();
       hud.classList.remove('wr-open'); root.remove();
+      watchers.clear();
+      if (liveWarren === api) announceWarren(null);
     },
   };
+  if (seamOn) { announceWarren(api); loadHeadsetWarren(); }
+  return api;
 }
