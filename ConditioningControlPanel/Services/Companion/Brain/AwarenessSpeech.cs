@@ -85,8 +85,16 @@ namespace ConditioningControlPanel.Services.Awareness
     /// <para>Model text is untrusted in the same sense authored card text is: it is echoed into a
     /// bubble and back into later prompts as the ban list. The sanitising lives in the one parser.</para>
     /// </summary>
-    public sealed record AwarenessReply(string? Line, string? Alternate, bool IsPass)
+    public sealed record AwarenessReply(string? Line, string? Alternate, bool IsPass, bool Failed = false)
     {
+        /// <summary>
+        /// The request itself failed (no reply from the server, or only the canned offline text), as
+        /// opposed to the model refusing or answering badly. Costs a bark like <see cref="Empty"/>, and
+        /// also tells the arbiter to stop asking for a while (2026-12-05: a provider outage turned every
+        /// screen change on every PC into a server call, about one a minute per user).
+        /// </summary>
+        public static readonly AwarenessReply Failure = new(null, null, false, Failed: true);
+
         /// <summary>The silence token, as the one parser recognises it.</summary>
         public const string PassSentinel = AwarenessReactionService.PassToken;
 

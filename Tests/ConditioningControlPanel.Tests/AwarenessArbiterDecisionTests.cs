@@ -570,4 +570,114 @@ public class AwarenessArbiterDecisionTests
 
         Assert.Null(AwarenessV2Routing.Arbiter);
     }
+
+    // ===================== failure backoff (2026-12-05 outage) =====================
+
+    [Fact]
+    public async Task AFailedRequest_PausesTheModelForTwoMinutes_AndTheBarkCoversThePause()
+    {
+        var rig = Build();
+        rig.Source.Reply = AwarenessReply.Failure;
+
+        var first = await rig.Arbiter.SubmitAsync(Frame(appId: "a1", tier: RarityTier.Uncommon));
+        Assert.Equal(AwarenessVerdict.Bark, first.Verdict);
+        Assert.Contains("llm-failed", first.Reason);
+        Assert.Equal(1, rig.Source.Calls);
+
+        // From here no bark lands, so the ordinary 60 s gap after a delivery never gates the model
+        // and the pause is the only thing being measured.
+        rig.Speaker.BarkAvailable = false;
+        rig.Clock.Advance(TimeSpan.FromSeconds(119));
+        var paused = await rig.Arbiter.SubmitAsync(Frame(appId: "a2", tier: RarityTier.Rare));
+        Assert.Contains("llm-backoff", paused.Reason);
+        Assert.Equal(1, rig.Source.Calls);
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await rig.Arbiter.SubmitAsync(Frame(appId: "a3", tier: RarityTier.Uncommon));
+        Assert.Equal(2, rig.Source.Calls);
+    }
+
+    [Fact]
+    public async Task FailuresInARow_DoubleThePause_UpToHalfAnHour()
+    {
+        var rig = Build();
+        rig.Speaker.BarkAvailable = false; // no delivery, so only the pause gates the model
+        rig.Source.Reply = AwarenessReply.Failure;
+        var expected = new[] { 2, 4, 8, 16, 30, 30 };
+
+        for (int i = 0; i < expected.Length; i++)
+        {
+            int before = rig.Source.Calls;
+            await rig.Arbiter.SubmitAsync(Frame(appId: "f" + i, tier: RarityTier.Uncommon));
+            Assert.Equal(before + 1, rig.Source.Calls);
+
+            rig.Clock.Advance(TimeSpan.FromMinutes(expected[i]) - TimeSpan.FromSeconds(1));
+            await rig.Arbiter.SubmitAsync(Frame(appId: "p" + i, tier: RarityTier.Uncommon));
+            Assert.Equal(before + 1, rig.Source.Calls);
+
+            rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        }
+    }
+
+    [Fact]
+    public async Task AnAnswerFromTheModel_ClearsTheStreak()
+    {
+        var rig = Build();
+        rig.Source.Reply = AwarenessReply.Failure;
+        await rig.Arbiter.SubmitAsync(Frame(appId: "a1", tier: RarityTier.Uncommon));
+        rig.Clock.Advance(TimeSpan.FromMinutes(3));
+
+        rig.Source.Reply = new AwarenessReply("back again?", null, false);
+        var ok = await rig.Arbiter.SubmitAsync(Frame(appId: "a2", tier: RarityTier.Uncommon));
+        Assert.Equal(AwarenessVerdict.Llm, ok.Verdict);
+        rig.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        // A fresh failure starts again at two minutes, not four.
+        rig.Source.Reply = AwarenessReply.Failure;
+        await rig.Arbiter.SubmitAsync(Frame(appId: "a3", tier: RarityTier.Uncommon));
+        int calls = rig.Source.Calls;
+        rig.Clock.Advance(TimeSpan.FromSeconds(121));
+        await rig.Arbiter.SubmitAsync(Frame(appId: "a4", tier: RarityTier.Uncommon));
+        Assert.Equal(calls + 1, rig.Source.Calls);
+    }
+
+    [Fact]
+    public async Task ARefusalOrBadAnswer_IsNotAFailure_AndNeverPauses()
+    {
+        var rig = Build();
+        rig.Speaker.BarkAvailable = false; // no delivery, so only a pause could gate the model
+        rig.Source.Reply = AwarenessReply.Empty;
+
+        await rig.Arbiter.SubmitAsync(Frame(appId: "a1", tier: RarityTier.Uncommon));
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+        var next = await rig.Arbiter.SubmitAsync(Frame(appId: "a2", tier: RarityTier.Uncommon));
+
+        Assert.Equal(2, rig.Source.Calls);
+        Assert.DoesNotContain("llm-backoff", next.Reason);
+    }
+
+    [Fact]
+    public async Task ATimeout_CountsAsAFailure()
+    {
+        var rig = Build(timeout: TimeSpan.FromMilliseconds(50));
+        rig.Source.Behavior = async ct => { await Task.Delay(TimeSpan.FromSeconds(5), ct); return AwarenessReply.Empty; };
+
+        var first = await rig.Arbiter.SubmitAsync(Frame(appId: "a1", tier: RarityTier.Uncommon));
+        Assert.Contains("llm-timeout", first.Reason);
+
+        var paused = await rig.Arbiter.SubmitAsync(Frame(appId: "a2", tier: RarityTier.Uncommon));
+        Assert.Contains("llm-backoff", paused.Reason);
+        Assert.Equal(1, rig.Source.Calls);
+    }
+
+    [Theory]
+    [InlineData("transport-failed", true)]
+    [InlineData("no-result", true)]
+    [InlineData("no-ai", true)]
+    [InlineData("refused", false)]
+    [InlineData("no-text", false)]
+    [InlineData("pass", false)]
+    [InlineData(null, false)]
+    public void OnlyTransportReasonsCountAsFailures(string? reason, bool failed) =>
+        Assert.Equal(failed, BrainAwarenessLineSource.IsTransportFailure(reason));
 }
