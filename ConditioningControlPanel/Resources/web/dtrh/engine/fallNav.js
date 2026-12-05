@@ -9,6 +9,10 @@
  *
  * orientAndPlace + the look-clamp constants are lifted from
  * js/rabbit-hole/navigation.js:422-450.
+ *
+ * Headset (WebXR, web page only): mount(rig) makes the fall drive the XR rig
+ * instead of the camera, with the tunnel spike's comfort rules (see placeMount).
+ * Unmounted, every line below runs exactly as before.
  * ==========================================================================*/
 
 import * as THREE from 'three';
@@ -54,6 +58,29 @@ const VEIN_BUILD_AT = 0.45;  // vt at which the scene builds the fresh loop COAX
                              // (still fog-hidden) so the corridor telescopes into it - no void
 const VEIN_END_AT = 0.985;   // vt at which the camera hands off onto that already-built loop
 
+// Headset mount (engine/xr/session.js calls mount(rig) while a WebXR session
+// presents). The fall then moves the RIG and the head moves freely inside it.
+// The turning rule is the tunnel spike's, which the owner rode and approved on
+// the real headset: the rig turns toward the travel direction by the smallest
+// rotation (axis perpendicular to its line of sight, so it never rolls), eased
+// and capped, and never trails a bend by more than TURN_LAG. TURN_CATCHUP is the
+// one DtRH addition: the spike's tube was one smooth curve, but a junction dive
+// or a rebase can move the aim in one step, and there the lag rule alone would
+// swing the view in a single frame, so the catch-up beyond the lag is capped too.
+const TURN_FOLLOW = 3.0;                     // 1/s: how fast the heading catches up with a bend
+const TURN_MAX = 60 * Math.PI / 180;         // rad/s cap on the eased turn
+const TURN_LAG = 40 * Math.PI / 180;         // rad: the heading may trail the tube by at most this much
+const TURN_CATCHUP = 150 * Math.PI / 180;    // rad/s cap on closing a lag beyond TURN_LAG
+
+/** One mounted steering step: the angle (rad) to turn this frame toward an aim `ang` rad away. */
+export function mountTurnStep(ang, dt) {
+  if (!(ang > 1e-5) || !(dt > 0)) return 0;
+  let step = Math.min(ang * (1 - Math.exp(-TURN_FOLLOW * dt)), TURN_MAX * dt);
+  if (ang - step > TURN_LAG) step = Math.max(step, Math.min(ang - TURN_LAG, TURN_CATCHUP * dt));
+  return Math.min(step, ang);
+}
+export const MOUNT_TURN = { TURN_FOLLOW, TURN_MAX, TURN_LAG, TURN_CATCHUP };
+
 export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstInteract,
   onScrollBoost, isSpotlightActive, onSkipSpotlight, onVeinEnd }) {
   let depth = 0;
@@ -95,7 +122,17 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
   // dive pose blend: ease from the snapshot (pre-dive) into each frame's target
   let blendT = 0, blendDur = 0;
   const _blendPos = new THREE.Vector3(), _blendQuat = new THREE.Quaternion(), _tgtQuat = new THREE.Quaternion();
-  function startBlend(dur) { _blendPos.copy(camera.position); _blendQuat.copy(camera.quaternion); blendT = 0; blendDur = dur; }
+  // headset mount (null on the flat page and inside the app): see mount() below
+  let mountObj = null, mountScale = null, mountCut = null, mountReseed = false;
+  const _mFwd = new THREE.Vector3(), _mAim = new THREE.Vector3(), _mAxis = new THREE.Vector3();
+  const _mDq = new THREE.Quaternion(), _mM4 = new THREE.Matrix4(), _mLook = new THREE.Vector3();
+  const travelScale = () => {
+    if (!mountObj || !mountScale) return 1;
+    const s = Number(mountScale());
+    return (s > 0 && isFinite(s)) ? s : 1;
+  };
+  const driven = () => mountObj || camera;
+  function startBlend(dur) { _blendPos.copy(driven().position); _blendQuat.copy(driven().quaternion); blendT = 0; blendDur = dur; }
   let dragging = false, lastX = 0, lastY = 0, dragType = 'mouse';
   let lookSuppressed = false; // held while a card paddle is grabbed: the mouse steers the card, not the look
   let swipeDY = 0, swipeSkipped = false; // per-touch-gesture: skip a spotlight on a decisive vertical swipe
@@ -156,6 +193,7 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
     }
   }
   function onPointerDown(e) {
+    if (e.dtrhXr) return;   // a headset ray press: the head looks, nothing drags the view
     if (paused) return;
     dragging = true;
     dragType = e.pointerType || 'mouse';
@@ -206,8 +244,10 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
 
+  let lastDt = 1 / 60;        // the step the headset mount turns by (set each update)
   function update(dt) {
     if (paused) return;
+    lastDt = dt;
     driftT += dt;               // advance the Ken Burns drift clock
 
     let introE = 1;
@@ -250,7 +290,7 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
     // player trim still applies). At the tail the vein hands off to a freshly
     // rebased loop via onVeinEnd -> scene rebuilds the tunnel -> rebaseTo().
     if (track === 'vein' && veinCurve) {
-      vt = clamp(vt + (speed * VEIN_RUSH * dt) / Math.max(1, veinLen), 0, 1);
+      vt = clamp(vt + (speed * VEIN_RUSH * travelScale() * dt) / Math.max(1, veinLen), 0, 1);
       veinCurve.getPoint(vt, _pos);
       veinCurve.getPoint(Math.min(1, vt + VEIN_AHEAD), _ahead);
       orientAndPlace(introE);
@@ -278,7 +318,7 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
     if (forwardHold) {
       depth += (holdDepth - depth) * clamp(dt * 3.0, 0, 1);
     } else {
-      depth += speed * dt;
+      depth += speed * travelScale() * dt;   // travelScale is 1 unless the headset mount sets a speed scale
     }
 
     // place the camera on the loop, looking a little further along it
@@ -318,8 +358,54 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
     orientAndPlace(introE);
   }
 
+  // Headset: the rig rides the same _pos the flat camera would, and turns toward
+  // the bare travel direction (_ahead - _pos) by the spike's comfort rule. Kept:
+  // the lane strafe, the branch and vein paths, the position glide of a dive or
+  // rebase. Gated (the head owns the view): drag-look, the Ken Burns sway and FOV
+  // breathe, the intro FOV widening, the face-a-target swing, every roll (Tilt,
+  // Spun, the bank into a branch) and the dive's orientation slerp.
+  function placeMount() {
+    const m = mountObj;
+    _mAim.subVectors(_ahead, _pos);
+    if (_mAim.lengthSq() < 1e-8) _mAim.set(0, 0, -1).applyQuaternion(m.quaternion);
+    _mAim.normalize();
+    if (mountReseed) {
+      // a fresh plunge (nav.reset) teleports the fall: cut position AND heading
+      // together, under the session's fade, instead of whipping the view around
+      mountReseed = false;
+      blendDur = 0;
+      m.position.copy(_pos);
+      seedMountHeading(_pos, _mAim);
+      if (mountCut) { try { mountCut(); } catch (e) { /* ignore */ } }
+      return;
+    }
+    if (blendDur > 0) {
+      const k = easeInOutCubic(clamp(blendT / blendDur, 0, 1));
+      m.position.lerpVectors(_blendPos, _pos, k);
+      if (blendT >= blendDur) blendDur = 0;
+    } else {
+      m.position.copy(_pos);
+    }
+    _mFwd.set(0, 0, -1).applyQuaternion(m.quaternion);
+    const ang = _mFwd.angleTo(_mAim);
+    const step = mountTurnStep(ang, lastDt);
+    if (!(step > 0)) return;
+    _mAxis.crossVectors(_mFwd, _mAim);
+    if (_mAxis.lengthSq() < 1e-12) _mAxis.set(0, 1, 0).applyQuaternion(m.quaternion);   // exactly reversed
+    _mAxis.normalize();
+    _mDq.setFromAxisAngle(_mAxis, step);
+    m.quaternion.premultiply(_mDq).normalize();
+  }
+  // rig heading = looking down `dir` with world up, no roll (rig forward is -Z, like a camera)
+  function seedMountHeading(pos, dir) {
+    _mLook.copy(pos).add(dir);
+    _mM4.lookAt(pos, _mLook, UP);
+    mountObj.quaternion.setFromRotationMatrix(_mM4);
+  }
+
   // Copied from navigation.js orientAndPlace (vein blend removed).
   function orientAndPlace(introE) {
+    if (mountObj) { placeMount(); return; }
     camera.position.copy(_pos);
 
     _fwd.subVectors(_ahead, _pos);
@@ -431,6 +517,26 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
       startBlend(REBASE_BLEND);
     },
     setOnVeinEnd(fn) { veinEndCb = fn || null; },
+    // ---- headset mount (engine/xr/session.js; never called inside the app) ----
+    // mount(rig, { speedScale: () => number, onCut: () => void }): the fall drives
+    // `rig` instead of the camera, starting from the camera's exact heading minus
+    // any roll (entering never swings the view), and travels speedScale() times as
+    // far. mount(null) hands the camera back; the next update places it as before.
+    mount(obj, opts = {}) {
+      if (obj) {
+        mountObj = obj;
+        mountScale = typeof opts.speedScale === 'function' ? opts.speedScale : null;
+        mountCut = typeof opts.onCut === 'function' ? opts.onCut : null;
+        mountReseed = false;
+        camera.getWorldDirection(_mAim);
+        obj.position.copy(camera.position);
+        seedMountHeading(camera.position, _mAim);
+        if (blendDur > 0) { _blendPos.copy(obj.position); }   // a glide in progress continues from here
+      } else {
+        mountObj = null; mountScale = null; mountCut = null; mountReseed = false;
+      }
+    },
+    isMounted: () => !!mountObj,
     isInVein: () => track === 'vein',
     getVeinT: () => vt,
     reset() {
@@ -443,6 +549,7 @@ export function createFallNav({ camera, canvas, layout, getTargetSpeed, onFirstI
       forwardHold = false;
       blendDur = 0; blendT = 0;
       _faceTarget = null; _faceWant = false; faceW = 0;
+      if (mountObj) mountReseed = true;   // headset: the next update cuts heading with position
     },
     dispose,
   };

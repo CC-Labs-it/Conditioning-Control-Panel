@@ -10,6 +10,7 @@
 
 export const Q = {
   tier: 'desktop',
+  xr: false,             // true only for the headset tier (setQuality('xr')); the tier then reads 'mobile'
   antialias: true,
   maxDpr: 2,             // devicePixelRatio cap
   bloom: true,           // UnrealBloom composer (full-screen mip pyramid)
@@ -32,8 +33,17 @@ export const Q = {
   leanSpirals: false,    // race: draw spiral pops from the two lightest bundled gifs, prefetched before the run
 };
 
+// Headset (WebXR, never inside the app): Q.xr is true and the tier resolves to the
+// MOBILE block below, because a standalone headset is a phone-class GPU drawing two
+// eyes at about 2k x 2k each at 90 Hz, so every `Q.tier === 'mobile'` budget in the
+// engine (live cards and videos, poster pool, light count, fog, tube segments) applies
+// there too. The one difference is MSAA: the XR projection layer multisamples off the
+// context's antialias attribute, so it stays on (the tunnel spike held 90 fps with it).
+// Bloom is off in that block anyway, and post-processing cannot draw into a session.
 export function setQuality(tier) {
-  Q.tier = tier === 'mobile' ? 'mobile' : 'desktop';
+  const xr = tier === 'xr';
+  Q.xr = xr;
+  Q.tier = (tier === 'mobile' || xr) ? 'mobile' : 'desktop';
   if (Q.tier !== 'mobile') return;
   Object.assign(Q, {
     antialias: false,    // bloom-less additive glow hides edges well enough
@@ -57,4 +67,5 @@ export function setQuality(tier) {
     bubbleViewAhead: 64, // what the fog has already folded away is not drawn; 64 m is 2.9 s ahead at cruise, still past where a bubble first reads
     leanSpirals: true,   // sp6 + sp7 (0.8 MB together) instead of a 2.2-5.3 MB gif fetched mid-lap
   });
+  if (xr) Q.antialias = true;   // the headset keeps MSAA (see the note above setQuality)
 }
