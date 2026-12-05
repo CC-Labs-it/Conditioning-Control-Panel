@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { LIFETIME_BOONS, boonDefById, RANKS } from '../game/catalog.js';
 import { motionScale } from '../shared/motion.js';
+import { isHosted } from '../bridge.js';
 
 /* ---- feel pass, wave 2 (hub lane): the grab gathers in instead of vanishing ---- */
 const GATHER_SEC = 0.3;       // a grabbed card folds in on itself over this long
@@ -98,11 +99,25 @@ export function makeNamePanelTex(def, hexFrame) {
   return new THREE.CanvasTexture(c);
 }
 
-export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, synergyBoost, onGrab }) {
+export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, synergyBoost, onGrab, xrLink = null }) {
   const unitPlane = new THREE.PlaneGeometry(1, 1);
   const glowTex = makeGlowTex();
   const frameTex = makeFrameTex();
   const _euler = new THREE.Euler(), _q = new THREE.Quaternion(), _wp = new THREE.Vector3();
+
+  // ---- headset depth (VR wave 6), XR ONLY ----
+  // Inside the desktop app nothing here is fetched or run. On the web page the session (already loaded by
+  // scene.js, so no new request) and the card-depth parts come in by dynamic import, and a card gains its
+  // thickness, tumble and set-back glow only while a headset presents (engine/xr/depth/cardDepth.js); off
+  // the headset every card is built and moved exactly as before. xrLink: tests hand { xr, addCardDepth },
+  // or false for none.
+  let xrl = xrLink || null;
+  if (xrLink == null && !isHosted) {
+    Promise.all([import('./xr/session.js'), import('./xr/depth/cardDepth.js')])
+      .then(([s, c]) => { if (!xrl && s && s.xr && c && c.addCardDepth) xrl = { xr: s.xr, addCardDepth: c.addCardDepth }; })
+      .catch(() => { /* no headset parts: the flat card */ });
+  }
+  const xrPresenting = () => !!(xrl && xrl.xr && xrl.xr.presenting);
 
   let spawnEnabled = false;
   let timer = MIN_GAP + Math.random() * (MAX_GAP - MIN_GAP);
@@ -176,13 +191,17 @@ export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, s
 
     scene.add(group);
     let appear = 0, sway = Math.random() * 6, fade = 0, gather = 0;
+    let xd = null;   // the headset parts, made the first time a headset shows this card (never on the flat page)
 
     return {
       def, kind, group, cardDepth: depth,
       update(dt, camDepth, camQuat) {
+        const vr = xrPresenting();
+        if (vr && !xd) xd = xrl.addCardDepth(THREE, { group, w, h, frameColor: th.frame, glow });
         appear = Math.min(1, appear + dt * 2.6);
         sway += dt;
         _euler.set(0, 0, Math.sin(sway * 1.1) * 0.05);
+        if (xd) xd.turn(vr, _euler, sway);   // headset only: a slow tumble of a few degrees
         _q.setFromEuler(_euler);
         group.quaternion.copy(camQuat).multiply(_q);
         if (fade > 0) fade += dt;
@@ -193,6 +212,7 @@ export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, s
         glowMat.opacity = Math.min(1, 0.9 * appear * (1 - fk) * (1 - gk * gk) * (0.7 + 0.22 * Math.sin(sway * 2.4) + GATHER_GLOW * Math.sin(Math.PI * gk)));
         frameMat.opacity = vis;
         contentMat.opacity = vis;
+        if (xd) xd.show(vr, vis);           // headset only: the back plate and the set-back glow
         group.scale.setScalar((1 - 0.14 * fk) * (1 - GATHER_SHRINK * gk * motionScale()));
         return fk >= 1 || gather >= GATHER_SEC;   // fully faded or gathered -> disposable
       },
@@ -205,6 +225,7 @@ export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, s
       },
       dispose() {
         disposed = true; scene.remove(group);
+        if (xd) { xd.dispose(); xd = null; }
         glowMat.dispose(); frameMat.dispose();
         if (contentMat.map) contentMat.map.dispose(); contentMat.dispose();
       },

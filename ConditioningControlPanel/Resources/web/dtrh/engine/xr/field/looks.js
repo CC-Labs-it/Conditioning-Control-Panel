@@ -93,6 +93,7 @@ export function newLook() {
     spotA: 0, spotScale: 1,
     labelA: 0, labelCol: C.white, labelScale: 1,
     hover: 0,
+    film: 1,            // the soap film's strength (wave 6): 1 while live, thinning to 0 as a pop lets go
   };
 }
 
@@ -200,6 +201,7 @@ export function bubbleLook(b, env, out) {
   } else out.labelA = 0;
 
   out.hover = env.hover || 0;
+  out.film = 1;
   return out;
 }
 
@@ -300,6 +302,10 @@ export function exitLook(kind, ageMs, m, out) {
   out.opacity *= Math.max(0, op);
   out.fuseA *= Math.max(0, op);
   out.chan = -1;
+  // the film: a pop or a shatter thins it and lets go early (the droplets carry the rest); a detonation
+  // and a fade only dim it with the body (it subtracts, nothing bursts)
+  if (kind === 'pop' || kind === 'popJelly' || kind === 'shatter') out.film *= 1 - smooth(clamp01(u / 0.55));
+  else out.film *= Math.max(0, op);
   return true;
 }
 

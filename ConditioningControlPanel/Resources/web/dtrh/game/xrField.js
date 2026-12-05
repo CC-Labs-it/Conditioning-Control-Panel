@@ -38,20 +38,35 @@
  * Lifecycle: autoInstall() is imported by chaosField.js only when the page is
  * not hosted by the desktop app; it waits for xr 'start', draws on 'frame' and
  * on 'end' removes every object and frees every texture.
+ *
+ * Depth (VR wave 6): the shell became a play VOLUME (engine/xr/field/
+ * volume.js). Each bubble keeps the direction its px give it and floats at its
+ * own eased distance between 1.3 and 4.5 m, its world size following that
+ * distance so its angular size is the flat game's; it is drawn as a real
+ * sphere (bubbleMaterial.js: the soap film traced per eye with the face on a
+ * billboard inside it), still one draw call. The rabbits, hearts, droplets,
+ * materials and the bouncing logos get layered depth in the same shader. The
+ * field's drawables are painted back to front by their distance from the head
+ * (renderOrder), the one ray target meets each bubble at its own distance and
+ * hands the press to the nearest one along the ray, and nothing floats nearer
+ * than 1.6 m in the solid angle behind a HUD panel.
  * ==========================================================================*/
 
 import { onChaosField } from './chaosField.js';
 import { lifeOf } from './bubbleLife.js';
 import { motionScale } from '../shared/motion.js';
 import { dimLevels } from './fieldFeel.js';
-import { SHELL, pxToAngles, anglesToLocal, localToPx, raySphere, pxToMetres, pxForDeg, faceOrigin }
+import { SHELL, pxToAngles, anglesToLocal, localToPx, raySphere, pxForDeg, degPerPx }
   from '../engine/xr/field/shell.js';
-import { topBubbleAt, pressTarget, overBubble } from '../engine/xr/field/hit.js';
+import { overBubble, nearestOnRay, reachOnRay } from '../engine/xr/field/hit.js';
 import { newLook, bubbleLook, exitKindOf, exitLook, dimAt, LOOK_COLORS, LOOK_GEOM } from '../engine/xr/field/looks.js';
-import { makeSharedUniforms, makeBubbleMaterial } from '../engine/xr/field/bubbleMaterial.js';
+import { makeSharedUniforms, makeBubbleMaterial, makeHullGeometry, HULL } from '../engine/xr/field/bubbleMaterial.js';
 import { createGlyphAtlas } from '../engine/xr/field/atlas.js';
 import { createFxLayer } from '../engine/xr/field/fxLayer.js';
 import { createFloatText } from '../engine/xr/field/floatText.js';
+import { createDroplets } from '../engine/xr/field/droplets.js';
+import { DEPTH, baseDepth, targetDepth, easeDepth, hudFloor, metresForPx, dirFrom, yawDegOf, orderFor }
+  from '../engine/xr/field/volume.js';
 import { LEGIBILITY } from '../engine/xr/ui/theme.js';
 
 /** Presenter budget: the most bubble slots, life-canvas uploads a frame, spare textures kept per size. */
@@ -60,8 +75,17 @@ export const FIELD_BUDGET = Object.freeze({
   lifeUploadsPerFrame: 6,
   spareLifeTextures: 6,
   dvdSlots: 8,
-  renderOrder: 10,       // bubbles draw over the world and under the HUD panels (20)
+  renderOrder: 10,       // the field's band: fx 10, droplets 10.01, bubbles / words / logos 10.02..10.97 back to front; HUD panels 20
 });
+
+/** The sprite things (no soap film: a layered picture instead), by bubble kind. */
+export const SPRITE_KINDS = Object.freeze(new Set(['darter', 'heart', 'droplet', 'material']));
+const BOB_M = 0.012, BOB_HZ = 0.35;      // a sprite thing's gentle bob
+const YAW_RAD = 3.5 * Math.PI / 180;     // and its slow wobble toward the viewer, each way
+const LOGO_DEPTH_M = 2.8, THOUGHT_DEPTH_M = 2.0;   // the DVD logo floats far, a text thought (it orbits the cursor) nearer
+const POP_EXITS = new Set(['pop', 'popJelly', 'shatter']);
+const WORD_NEAREST_M = DEPTH.nearM - DEPTH.wordLeadM - DEPTH.wordRiseM;   // the nearest a pop word ever gets (0.9 m)
+const TAU = Math.PI * 2;
 
 const INCOG_PLAIN_SPRITE = '/dtrh/assets/bubbles/bubble.png';   // chaosField's Incognito disguise
 const DVD_ART = 'https://ccp.art/announce/dvd.png';
@@ -126,16 +150,18 @@ function canvasIsClean(canvas) {
 export function createXrField({ THREE, xr, port = null, win = (typeof window !== 'undefined' ? window : null),
   createCanvas, loadImage = defaultLoadImage(), resolveUrl = (u) => u, lifeOf: lifeLookup = lifeOf,
   motion = motionScale, isClean = canvasIsClean } = {}) {
-  const R = SHELL.radiusM;
+  const R = SHELL.radiusM;   // the reference distance (DEPTH.refM): the fx layer and the off-bubble cursor
   const root = new THREE.Group();
   root.name = 'xr-field';
-  const geometry = new THREE.PlaneGeometry(1, 1);
+  const geometry = makeHullGeometry(THREE);   // one low-poly sphere shared by every bubble and logo
   const shared = makeSharedUniforms(THREE);
   const atlas = createGlyphAtlas({ THREE, createCanvas });
   shared.uAtlas.value = atlas.texture;
-  const fx = createFxLayer({ THREE, createCanvas, radius: R * 0.995 });
-  const words = createFloatText({ THREE, createCanvas, radius: R });
-  root.add(fx.mesh, words.group);
+  const fx = createFxLayer({ THREE, createCanvas, radius: R * 0.995, renderOrder: FIELD_BUDGET.renderOrder });
+  const words = createFloatText({ THREE, createCanvas, radius: R,
+    floor: (az, el) => floorAt(az, el, R, 3, WORD_NEAREST_M), order: (dist, born) => orderFor(FIELD_BUDGET.renderOrder, dist, born) });
+  const drops = createDroplets({ THREE, renderOrder: FIELD_BUDGET.renderOrder + 0.01 });
+  root.add(fx.mesh, words.group, drops.mesh);
 
   let mounted = false, parent = null, removeTarget = null, offTap = null, disposed = false;
   let t = 0, frameNo = 0, bindSeq = 0;
@@ -144,9 +170,38 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   let heldMix = 0;
   const _dim = { sat: 1, bright: 1 };
   const _a = { az: 0, el: 0 };
-  const _px = { x: 0, y: 0 }, _at = { x: 0, y: 0 }, _cur = { x: 0, y: 0 }, _v = { w: 0, h: 0 };
+  const _px = { x: 0, y: 0, t: 0 }, _cur = { x: 0, y: 0 }, _v = { w: 0, h: 0 };
   const _flags = { held: false, inputLocked: false };
   const _pk = {};
+
+  // ---- the head and the HUD, read once a frame (the painter's order and the HUD keep-out) ----
+  const _invF = new THREE.Matrix4();
+  const headL = new THREE.Vector3();          // the head in the root's space
+  const hudPose = { x: 0, y: 0, z: 0, yaw: 0 };
+  const _dir = { az: 0, el: 0, len: 0 };
+  const _p = new THREE.Vector3();
+  const _up = new THREE.Vector3();
+  function readHead() {
+    root.updateWorldMatrix(true, false);   // itself and its parents only (the renderer updates the children)
+    _invF.copy(root.matrixWorld).invert();
+    if (xr && xr.head && xr.head.matrixWorld) headL.setFromMatrixPosition(xr.head.matrixWorld).applyMatrix4(_invF);
+    else headL.set(0, 0, 0);
+    // headLocked rides the rig with the head's position and yaw (never pitch); the field sits in rigLocked,
+    // whose frame is the rig's, so its local pose is the HUD's pose in the field's frame
+    const hl = xr && xr.headLocked;
+    if (hl) { hudPose.x = hl.position.x; hudPose.y = hl.position.y; hudPose.z = hl.position.z; hudPose.yaw = yawDegOf(hl.quaternion); }
+    shared.uOrigin.value.setFromMatrixPosition(root.matrixWorld);
+    shared.uUpW.value.copy(_up.setFromMatrixColumn(root.matrixWorld, 1).normalize());
+  }
+  /** The HUD floor (metres) for a thing at rig-space direction (az, el radians) about d metres out, radDeg wide each way. */
+  function floorAt(az, el, d, radDeg, base = DEPTH.nearM) {
+    anglesToLocal(az, el, d, _p);
+    dirFrom(_p.x, _p.y, _p.z, hudPose.x, hudPose.y, hudPose.z, _dir);
+    return hudFloor(_dir.az, _dir.el, radDeg, hudPose.yaw, base);
+  }
+  function orderAt(pos, tie) {
+    return orderFor(FIELD_BUDGET.renderOrder, Math.hypot(pos.x - headL.x, pos.y - headL.y, pos.z - headL.z), tie);
+  }
 
   // ---- slots: one pooled mesh + material per drawn bubble ----
   const slots = [];          // every slot ever made (bounded by maxSlots)
@@ -162,7 +217,8 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     root.add(mesh);
     const s = { mesh, mat, look: newLook(), base: newLook(), b: null, seen: 0, exit: null, exitAge: 0,
       life: null, lifeTex: null, lifeRev: -1, lifeStale: 0, sprite: null, tint: [1, 1, 1], ck: {},
-      breathDur: 4, breathDelay: 0, spot: 0, hover: 0, seq: 0, url: '' };
+      breathDur: 4, breathDelay: 0, spot: 0, hover: 0, seq: 0, url: '',
+      mode: 0, phase: 0, depthBase: R, depth: R, drawDepth: R, unit: 0.1 };
     slots.push(s);
     return s;
   }
@@ -220,6 +276,9 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     s.mat.uniforms[name].value.setRGB(arr[0], arr[1], arr[2], THREE.SRGBColorSpace);
   }
 
+  // the drawn distance of a placed, still-live bubble (null when it has none): what a newcomer stacks in front of
+  const placedDepth = (o) => { const q = byBubble.get(o); return q && !q.exit ? q.drawDepth : null; };
+
   // ---- bind a bubble to a slot ----
   function bind(b) {
     if (active.length >= FIELD_BUDGET.maxSlots) return null;
@@ -227,9 +286,17 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     if (!s) return null;
     s.b = b; s.exit = null; s.exitAge = 0; s.seen = frameNo; s.seq = ++bindSeq;
     s.spot = 0; s.hover = 0; s.lifeRev = -1; s.lifeStale = 0;
+    // its own place in the volume, held for its life (volume.js says what decides it)
+    s.depthBase = baseDepth(b, s.seq, port ? port.live : null, placedDepth);
+    s.depth = s.depthBase; s.drawDepth = s.depthBase;
+    s.phase = (s.seq * 0.3819660112501051) % 1;
+    s.mode = b.spec && SPRITE_KINDS.has(b.spec.kind) && !b.look ? 1 : 0;
+    s.mat.uniforms.uMode.value = s.mode;
+    s.mat.uniforms.uPhase.value = s.phase * TAU;
     s.tint = parseCssRgb(b.tint || (b.spec && b.spec.tint));
     s.ck.uTint = null;
     setCol(s, 'uTint', s.tint);
+    s.mat.uniforms.uFilmCol.value.copy(s.mat.uniforms.uTint.value);
     s.breathDur = cssSeconds(b.body, '--breath-dur', 4);
     s.breathDelay = cssSeconds(b.body, '--breath-delay', 0);
     s.url = b.look ? INCOG_PLAIN_SPRITE : ((b.spec && b.spec.sprite) || '');
@@ -287,6 +354,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
 
   // ---- the per-frame draw ----
   const env = { t: 0, m: 1, frozen: false, held: false, breathDur: 4, breathDelay: 0, spot: 0, hover: 0 };
+  const _fc = new THREE.Color();
 
   function updateSlot(s, dtMs) {
     const b = s.b, u = s.mat.uniforms, look = s.look;
@@ -304,17 +372,30 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       Object.assign(look, s.base);
       if (!exitLook(s.exit, s.exitAge, env.m, look)) return false;
     }
-    // where it is: the field's px on the shell, facing the rig origin
+    // where it is: the field's px give the direction; its own eased distance along it (frozen once it leaves)
     pxToAngles(b.x, b.y, view.w, view.h, _a);
-    anglesToLocal(_a.az, _a.el, R, s.mesh.position);
-    faceOrigin(_a.az, _a.el, s.mesh.rotation);
     const size = Math.max(1, b.size);
-    const span = pxToMetres(size * LOOK_GEOM.span, view.w, view.h);
-    s.mesh.scale.set(span, span, 1);
-    s.mesh.renderOrder = FIELD_BUDGET.renderOrder + (b.channel ? 0.5 : 0) + (s.seq % 100000) * 1e-6;
+    if (!s.exit) s.depth = easeDepth(s.depth, targetDepth(b, s.depthBase, t, s.phase, env.m), dtMs / 1000);
+    // never nearer than the HUD floor in this direction (a continuous floor, so this never steps)
+    const radDeg = size * LOOK_GEOM.fuseR * degPerPx(view.w, view.h);
+    const d = s.exit ? s.drawDepth : Math.max(s.depth, floorAt(_a.az, _a.el, s.depth, radDeg));
+    s.drawDepth = d;
+    anglesToLocal(_a.az, _a.el, d, s.mesh.position);
+    if (s.mode === 1 && env.m > 0) s.mesh.position.y += BOB_M * Math.min(1, env.m) * Math.sin((t * BOB_HZ + s.phase) * TAU);
+    // its world size follows its distance: the angular size is the flat game's at every depth
+    const unit = metresForPx(size, view.w, view.h, d);
+    s.unit = unit;
+    s.mesh.scale.setScalar(unit * HULL.radius);
+    s.mesh.renderOrder = orderAt(s.mesh.position, s.seq);
     // the look, into the uniforms
-    u.uSpan.value = LOOK_GEOM.span;
+    u.uUnit.value = unit;
     u.uPx.value = 1 / size;
+    u.uFilm.value = look.film;
+    u.uYaw.value = s.mode === 1 && env.m > 0 ? YAW_RAD * Math.min(1, env.m) * Math.sin((t * 0.09 + s.phase) * TAU) : 0;
+    // the film borrows the state's own glow colour (held, gilded, frozen...), eased so a state change never steps
+    const fc = look.glow2A > 0.01 ? look.glow2 : s.tint;
+    _fc.setRGB(fc[0], fc[1], fc[2], THREE.SRGBColorSpace);
+    u.uFilmCol.value.lerp(_fc, Math.min(1, dtMs / 400));
     u.uOpacity.value = look.opacity;
     u.uBody.value.set(look.bx, look.by);
     u.uSat.value = look.sat; u.uBright.value = look.bright; u.uHue.value = look.hue;
@@ -353,9 +434,10 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     rr = (rr + 1) % Math.max(1, n);
   }
 
-  // ---- logos (Porn DVD, intrusive thoughts): a pooled quad each, drawn once ----
+  // ---- logos (Porn DVD, intrusive thoughts): a pooled sphere each, a layered sprite (mode 1), drawn once ----
   const dvdSlots = [];
   const dvdBy = new Map();
+  let dvdSeq = 0;
   function dvdSlotFor(d) {
     let s = dvdBy.get(d);
     if (s) return s;
@@ -365,14 +447,21 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       const canvas = (createCanvas || pageCanvas)(512, 256);
       const tex = new THREE.CanvasTexture(canvas);
       if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+      const mat = makeBubbleMaterial(THREE, shared);
+      const u = mat.uniforms;
+      u.uMap.value = tex; u.uHasMap.value = 1; u.uGrad.value = 0; u.uMode.value = 1; u.uFilm.value = 0;
+      u.uFace.value = 1; u.uFaceAR.value.set(1, 0.5);   // the 512 x 256 canvas holds the 190 x 90 box, letterboxed
+      u.uGlowA.value = 0; u.uGlow2A.value = 0; u.uHaloA.value = 0; u.uFuse.value = -1; u.uFuseA.value = 0;
+      u.uChan.value = -1; u.uRingA.value = 0; u.uSpotA.value = 0; u.uLabelA.value = 0;
+      u.uTint.value.setRGB(1, 105 / 255, 180 / 255, THREE.SRGBColorSpace);   // its shadow-glow: .cf-dvd drop-shadow rgba(255,105,180)
       const mesh = new THREE.Mesh(geometry, mat);
-      mesh.frustumCulled = false; mesh.renderOrder = FIELD_BUDGET.renderOrder + 0.9;
+      mesh.name = 'xr-logo';
+      mesh.frustumCulled = false;
       root.add(mesh);
-      s = { canvas, ctx: canvas.getContext('2d'), tex, mat, mesh, d: null, drawnAs: '' };
+      s = { canvas, ctx: canvas.getContext('2d'), tex, mat, mesh, d: null, drawnAs: '', seq: 0 };
       dvdSlots.push(s);
     }
-    s.d = d; s.drawnAs = '';
+    s.d = d; s.drawnAs = ''; s.seq = ++dvdSeq;
     dvdBy.set(d, s);
     return s;
   }
@@ -409,11 +498,17 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
         s.keep = true;
         drawDvd(s, d);
         pxToAngles(d.x, d.y, view.w, view.h, _a);
-        anglesToLocal(_a.az, _a.el, R * 0.998, s.mesh.position);
-        faceOrigin(_a.az, _a.el, s.mesh.rotation);
-        const wM = pxToMetres(d.w, view.w, view.h);
-        s.mesh.scale.set(wM, wM * 0.5, 1);   // the 512 x 256 canvas holds the 190 x 90 box, letterboxed
-        s.mat.color.setScalar(_dim.bright);
+        const want = d.text ? THOUGHT_DEPTH_M : LOGO_DEPTH_M;
+        const dep = Math.max(want, floorAt(_a.az, _a.el, want, d.w * 0.5 * degPerPx(view.w, view.h)));
+        anglesToLocal(_a.az, _a.el, dep, s.mesh.position);
+        const ph = (s.seq * 0.3819660112501051) % 1, mm = Math.min(1, env.m);
+        if (mm > 0) s.mesh.position.y += BOB_M * mm * Math.sin((t * BOB_HZ + ph) * TAU);
+        const unit = metresForPx(d.w, view.w, view.h, dep);
+        s.mesh.scale.setScalar(unit * HULL.radius);
+        s.mesh.renderOrder = orderAt(s.mesh.position, s.seq);
+        const u = s.mat.uniforms;
+        u.uUnit.value = unit; u.uPx.value = 1 / Math.max(1, d.w);
+        u.uYaw.value = mm > 0 ? YAW_RAD * mm * Math.sin((t * 0.09 + ph) * TAU) : 0;
       }
     }
     for (const s of dvdSlots) {
@@ -433,6 +528,8 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     env.t = t; env.m = m;
     env.frozen = !!(port && port.frozen);
     env.held = !!(port && port.held);
+    readHead();
+    shared.uTime.value = t;
 
     // the field-wide filter: the held field (.cf-layer.cf-held) and a detonation's drain
     heldMix += ((env.held ? 1 : 0) - heldMix) * Math.min(1, dt / 0.3);
@@ -456,6 +553,11 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
         s.exitAge = 0;
         Object.assign(s.base, s.look);
         byBubble.delete(s.b);   // its living canvas keeps the last picture uploaded; no more uploads
+        // a popped film lets go into a few soft droplets that fall away (a detonation makes none: it subtracts)
+        if (s.mode === 0 && POP_EXITS.has(s.exit)) {
+          const p = s.mesh.position;
+          drops.emit(p.x, p.y, p.z, HULL.filmR * s.unit * Math.max(s.look.bx, s.look.by), s.tint, m);
+        }
       }
     }
     // draw every active slot; drop the ones whose exit is over
@@ -468,6 +570,19 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     updateDvds();
     fx.frame(dt, port && port.fx && typeof port.fx.peek === 'function' ? port.fx.peek(_pk) : null, m);
     words.frame(dt, view, m);
+    drops.frame(dt, _dim.bright * (1 - 0.15 * heldMix));
+  }
+
+  /** The distance a pop word starts at: a little nearer than the bubble under (x, y), or the reference shell. */
+  function wordDepthAt(x, y) {
+    let best = Infinity;
+    for (const s of active) {
+      const b = s.b;
+      if (!b || Math.hypot(b.x - x, b.y - y) > Math.max(1, b.size) / 2) continue;
+      if (s.drawDepth < best) best = s.drawDepth;
+    }
+    const d = best < Infinity ? best : R;
+    return Math.max(DEPTH.nearM - DEPTH.wordLeadM, d - DEPTH.wordLeadM);
   }
 
   function clearSlots() {
@@ -475,10 +590,10 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     active.length = 0;
     byBubble.clear();
     for (const s of dvdSlots) { if (s.d) dvdBy.delete(s.d); s.d = null; s.mesh.visible = false; }
-    fx.clear(); words.clear();
+    fx.clear(); words.clear(); drops.clear();
   }
 
-  // ---- input: the shell as one ray target ----
+  // ---- input: the volume as one ray target ----
   const ptrs = new Map();       // pointerId -> { hover, held, inside }
   let activePointer = null;
   const _inv = new THREE.Matrix4();
@@ -486,6 +601,14 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   const _lp = new THREE.Vector3();
   const _hitPoint = new THREE.Vector3();
   const _isect = { distance: 0, point: null, object: null, uv: null };
+  const _ro = new THREE.Vector3(), _rd = new THREE.Vector3(0, 0, -1);   // the ray being judged, in the root's space
+  const _hp = { x: 0, y: 0, t: 0 }, _sc = { x: 0, y: 0, t: 0 };
+  // the last few rays this target was cast with, by the world point it answered, so onRay (which hears only that
+  // point) judges the very same ray; session.js calls onRay right after casting the pointer it belongs to
+  const RAY_MEMORY = 4;
+  const rayMem = [];
+  for (let i = 0; i < RAY_MEMORY; i++) rayMem.push({ px: NaN, py: NaN, pz: NaN, ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: -1 });
+  let rayMemAt = 0;
   function ptr(id) {
     let p = ptrs.get(id);
     if (!p) { p = { hover: null, held: null, inside: false }; ptrs.set(id, p); }
@@ -499,7 +622,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     for (const p of ptrs.values()) if (p.held) return true;
     return false;
   }
-  /** A world ray -> where it meets the shell, in field px (into out), or null. */
+  /** A world ray -> where it meets the reference shell, in field px (into out), or null. */
   // session.js updates the rig's world matrices after the frame listeners and before it casts the rays
   function rayToPx(ray, out) {
     _inv.copy(root.matrixWorld).invert();
@@ -512,26 +635,72 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     out.t = tt;
     return out;
   }
-  function pointToPx(point, out) {
+  function judgeWorldRay(ray) {
+    _inv.copy(root.matrixWorld).invert();
+    _ray.copy(ray).applyMatrix4(_inv);
+    _ro.copy(_ray.origin); _rd.copy(_ray.direction).normalize();
+  }
+  /** pxAt for hit.js: where the judged ray crosses bubble b's own distance, in field px, and how far along it. */
+  function pxAt(b, out) {
+    const s = byBubble.get(b);
+    const d = s ? s.drawDepth : R;
+    const tt = raySphere(_ro.x, _ro.y, _ro.z, _rd.x, _rd.y, _rd.z, d);
+    if (tt < 0) return false;
+    localToPx(_ro.x + _rd.x * tt, _ro.y + _rd.y * tt, _ro.z + _rd.z * tt, view.w, view.h, out);
+    out.t = tt;
+    return true;
+  }
+  /** The judged ray's point on the reference shell, in px (the cursor off the bubbles). */
+  function shellPx(out) {
+    const tt = raySphere(_ro.x, _ro.y, _ro.z, _rd.x, _rd.y, _rd.z, R);
+    if (tt < 0) return false;
+    localToPx(_ro.x + _rd.x * tt, _ro.y + _rd.y * tt, _ro.z + _rd.z * tt, view.w, view.h, out);
+    out.t = tt;
+    return true;
+  }
+  /** Take up the ray an event's point was answered for (or, failing that, the ray from the rig origin through it). */
+  function judgeEventRay(point) {
+    for (const m of rayMem) {
+      if (m.px === point.x && m.py === point.y && m.pz === point.z) {
+        _ro.set(m.ox, m.oy, m.oz); _rd.set(m.dx, m.dy, m.dz);
+        return;
+      }
+    }
     _inv.copy(root.matrixWorld).invert();
     _lp.copy(point).applyMatrix4(_inv);
-    return localToPx(_lp.x, _lp.y, _lp.z, view.w, view.h, out);
+    _ro.set(0, 0, 0); _rd.copy(_lp).normalize();
   }
+  /** What the judged ray presses: the nearest live along it (a held one raised), else the Silk Touch near miss. */
+  function pressAlong(out) {
+    const top = nearestOnRay(port.live, pxAt, out, _sc);
+    if (top) { _pressDirect = true; return top; }
+    _flags.held = port.held; _flags.inputLocked = port.inputLocked;
+    const near = reachOnRay(port.live, pxAt, port.phys, _flags, out, _sc);
+    _pressDirect = false;
+    return near;
+  }
+  let _pressDirect = false;
 
   const target = new THREE.Object3D();
   target.name = 'xr-field-target';
   _isect.object = target;
-  // One analytic test per ray: a hit only over a bubble (DOM hit rules, plus Silk Touch reach), or anywhere
-  // on the shell while a hold is captured (so the hold can see the ray leave its bubble).
+  // One analytic test per ray: it meets each live bubble at that bubble's own distance (a ray-sphere test and
+  // the DOM's hit rules in px), and answers only over a bubble (or a Silk Touch near miss), at the nearest one's
+  // distance, or, while a hold is captured, anywhere on the reference shell (so the hold can see the ray leave).
   target.raycast = (raycaster, intersects) => {
     if (!mounted || !port || !view.w) return;
-    const hit = rayToPx(raycaster.ray, _px);
-    if (!hit) return;
-    _flags.held = port.held; _flags.inputLocked = port.inputLocked;
-    if (!anyHeld() && !pressTarget(port.live, hit.x, hit.y, port.phys, _flags)) return;
+    judgeWorldRay(raycaster.ray);
+    let tt = -1;
+    if (pressAlong(_hp)) tt = _hp.t;
+    else if (anyHeld()) tt = raySphere(_ro.x, _ro.y, _ro.z, _rd.x, _rd.y, _rd.z, R);
+    if (!(tt > 0)) return;
+    _lp.set(_ro.x + _rd.x * tt, _ro.y + _rd.y * tt, _ro.z + _rd.z * tt);
     const point = _hitPoint.copy(_lp).applyMatrix4(root.matrixWorld);   // session.js clones it before the next ray
     const distance = raycaster.ray.origin.distanceTo(point);
     if (distance < raycaster.near || distance > raycaster.far) return;
+    const m = rayMem[rayMemAt]; rayMemAt = (rayMemAt + 1) % RAY_MEMORY;
+    m.px = point.x; m.py = point.y; m.pz = point.z;
+    m.ox = _ro.x; m.oy = _ro.y; m.oz = _ro.z; m.dx = _rd.x; m.dy = _rd.y; m.dz = _rd.z;
     _isect.distance = distance; _isect.point = point;
     intersects.push(_isect);
   };
@@ -540,35 +709,36 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   function onRay(evt) {
     if (!port || !evt) return false;
     const p = ptr(evt.pointerId);
-    const at = evt.point ? pointToPx(evt.point, _at) : null;
+    if (evt.point) judgeEventRay(evt.point);
     switch (evt.phase) {
       case 'hover': {
-        if (!at) return false;
-        if (activePointer == null || activePointer === evt.pointerId) { activePointer = evt.pointerId; port.setCursor(at.x, at.y); }
+        if (!evt.point) return false;
+        // the cursor: on the bubble under the ray (at its distance), else on the reference shell
+        const top = nearestOnRay(port.live, pxAt, _hp, _sc);
+        if (!top && !shellPx(_hp)) return false;
+        if (activePointer == null || activePointer === evt.pointerId) { activePointer = evt.pointerId; port.setCursor(_hp.x, _hp.y); }
         if (p.held) {
-          const over = overBubble(p.held, at.x, at.y);
+          const over = pxAt(p.held, _sc) && overBubble(p.held, _sc.x, _sc.y);
           if (p.inside && !over) { const b = p.held; p.held = null; p.inside = false; port.release(b); }   // pointerleave
           else if (!p.inside && over) p.inside = true;
         }
-        const top = topBubbleAt(port.live, at.x, at.y);
         if (top !== p.hover) { p.hover = top; if (top) port.enter(top); }   // pointerenter (the Brittle shatters)
         return false;
       }
       case 'down': {
-        if (!at) return false;
-        _flags.held = port.held; _flags.inputLocked = port.inputLocked;
-        const hit = pressTarget(port.live, at.x, at.y, port.phys, _flags);
-        if (!hit) return false;   // not on a bubble: the press goes on to the game's own routing
+        if (!evt.point) return false;
+        const b = pressAlong(_hp);
+        if (!b) return false;     // not on a bubble: the press goes on to the game's own routing
         activePointer = evt.pointerId;
-        port.setCursor(at.x, at.y);
-        port.press(hit.b, at.x, at.y);
-        p.held = hit.b; p.inside = hit.direct;
+        port.setCursor(_hp.x, _hp.y);
+        port.press(b, _hp.x, _hp.y);
+        p.held = b; p.inside = _pressDirect;
         return true;              // handled: the page never sees this press (no double pop)
       }
       case 'up': {
         const b = p.held;
         p.held = null; p.inside = false;
-        if (b && (!at || overBubble(b, at.x, at.y))) port.release(b);   // pointerup on the bubble
+        if (b && (!evt.point || (pxAt(b, _sc) && overBubble(b, _sc.x, _sc.y)))) port.release(b);   // pointerup on the bubble
         return false;
       }
       case 'leave':
@@ -580,7 +750,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
 
   function onTap(type, d) {
     if (!mounted || !d) return;
-    if (type === 'float') words.spawn(d.text, d.x, d.y, d.cls, view);
+    if (type === 'float') words.spawn(d.text, d.x, d.y, d.cls, view, wordDepthAt(d.x, d.y));
     else if (type === 'burst') fx.burst(d.x, d.y, d.kind, d.size, d.tint);
     else if (type === 'holdRing') fx.holdRing(d.x, d.y, d.size, d.how, d.t);
     else if (type === 'ripple') fx.ripple(d.x, d.y, d.r, d.lifeMs, d.sonar);
@@ -656,7 +826,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     dirtyUrls.clear(); cleanUrls.clear();
     for (const s of dvdSlots) { s.tex.dispose(); s.mat.dispose(); root.remove(s.mesh); }
     dvdSlots.length = 0; dvdBy.clear();
-    fx.dispose(); words.dispose(); atlas.dispose(); geometry.dispose();
+    fx.dispose(); words.dispose(); drops.dispose(); atlas.dispose(); geometry.dispose();
     disposed = true;
   }
 
@@ -667,15 +837,23 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     for (const s of dvdSlots) if (s.mesh.visible) dvd++;
     return {
       slots: slots.length, active: active.length, live: byBubble.size, visible,
-      drawCalls: visible + dvd + (fx.mesh.visible ? 1 : 0) + words.live,
+      drawCalls: visible + dvd + (fx.mesh.visible ? 1 : 0) + words.live + (drops.mesh.visible ? 1 : 0),
       lifeUploads, lifeUploadsTotal, fxUploads: fx.uploads, wordUploads: words.uploads,
       spriteTextures: spriteTex.size, spareLifeTextures: [...lifePool.values()].reduce((a, l) => a + l.length, 0),
       lifeTextures: active.filter((s) => s.lifeTex).length,
+      droplets: drops.live, dropletsEmitted: drops.emitted,
       disposed,
     };
   }
 
-  return { mount, unmount, tick, setPort, target, onRay, stats, root, get port() { return port; }, get mounted() { return mounted; } };
+  /** Where a bubble floats (tests and debug): { depth, drawDepth, base, mode, unit, mesh } or null. */
+  function placeOf(b) {
+    const s = byBubble.get(b) || active.find((q) => q.b === b);
+    return s ? { depth: s.depth, drawDepth: s.drawDepth, base: s.depthBase, mode: s.mode, unit: s.unit, mesh: s.mesh } : null;
+  }
+
+  return { mount, unmount, tick, setPort, target, onRay, stats, placeOf, root, words,
+    get port() { return port; }, get mounted() { return mounted; } };
 }
 
 /**

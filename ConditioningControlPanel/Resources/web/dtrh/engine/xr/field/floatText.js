@@ -9,11 +9,18 @@
  * the CSS rem of each word class but never drop under the kit's legibility
  * floor (LEGIBILITY.minTextDeg, 1.1 degrees). One upload per word, none while
  * it floats; the pool reuses the oldest slot when it is full.
+ *
+ * Wave 6 (depth): a word is born a little nearer than the bubble it came from
+ * (spawn's depthM, from the presenter) and drifts further toward the player as
+ * it rises and fades; its size follows its distance so its angular size never
+ * changes. The presenter's floor(az, el) keeps it out from behind the HUD and
+ * order(dist) slots it into the field's back-to-front painter's order.
  * ==========================================================================*/
 
 import { LEGIBILITY } from '../ui/theme.js';
 import { drawText } from '../ui/draw.js';
 import { degPerPx, pxToAngles, anglesToLocal, faceOrigin } from './shell.js';
+import { DEPTH } from './volume.js';
 
 const POOL = 10;
 const CW = 512, CH = 128;
@@ -53,7 +60,10 @@ function defaultCanvas(w, h) {
   throw new Error('xr field: no canvas available');
 }
 
-export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, renderOrder = 13 } = {}) {
+const WORD_RISE_M = DEPTH.wordRiseM;   // how much nearer a word comes over its life
+
+export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, renderOrder = 13,
+  floor = null, order = null } = {}) {
   const group = new THREE.Group();
   group.name = 'xr-field-words';
   const geometry = new THREE.PlaneGeometry(1, 1);
@@ -68,13 +78,13 @@ export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, r
     mesh.frustumCulled = false;
     mesh.visible = false;
     group.add(mesh);
-    slots.push({ canvas, ctx: canvas.getContext('2d'), texture, material, mesh, age: 0, live: false, x: 0, y: 0, born: 0 });
+    slots.push({ canvas, ctx: canvas.getContext('2d'), texture, material, mesh, age: 0, live: false, x: 0, y: 0, born: 0, r0: radius, r: radius });
   }
   const _a = { az: 0, el: 0 };
   let seq = 0, uploads = 0;
 
-  /** A word appears at field px (x, y). view = { w, h }. */
-  function spawn(text, x, y, cls, view) {
+  /** A word appears at field px (x, y), depthM metres out (default: the shell radius). view = { w, h }. */
+  function spawn(text, x, y, cls, view, depthM = radius * 0.985) {
     if (!text) return null;
     let slot = slots.find((q) => !q.live);
     if (!slot) slot = slots.reduce((a, b) => (a.born <= b.born ? a : b));
@@ -86,10 +96,8 @@ export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, r
     drawText(ctx, String(text), CW / 2, CH / 2, { px, weight: 800, color: st.color, align: 'center',
       glow: st.glow, glowBlur: st.glow ? px * 0.45 : 0, maxW: CW - 16, letterSpacing: 0.08 });
     slot.texture.needsUpdate = true; uploads++;
-    // the quad: CW x CH canvas px at texelsPerDeg, in metres at the shell radius
-    const mPerDeg = radius * Math.PI / 180;
-    slot.mesh.scale.set((CW / LEGIBILITY.texelsPerDeg) * mPerDeg, (CH / LEGIBILITY.texelsPerDeg) * mPerDeg, 1);
     slot.x = x; slot.y = y; slot.age = 0; slot.live = true; slot.born = ++seq;
+    slot.r0 = Math.max(0.5, depthM);
     slot.mesh.visible = true;
     slot.material.opacity = 0;
     place(slot, view, 1);
@@ -100,8 +108,16 @@ export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, r
     const u = Math.min(1, slot.age / LIFE_S);
     const rise = m > 0 ? 6 - RISE_PX * u : 0;
     pxToAngles(slot.x, slot.y + rise, view.w, view.h, _a);
-    anglesToLocal(_a.az, _a.el, radius * 0.985, slot.mesh.position);
+    // nearer as it rises (eased out, 0.45 m a second at its start and slowing), never behind the HUD
+    let r = slot.r0 - (m > 0 ? WORD_RISE_M * (1 - (1 - u) * (1 - u)) : 0);
+    if (floor) r = Math.max(r, floor(_a.az, _a.el));
+    slot.r = r;
+    anglesToLocal(_a.az, _a.el, r, slot.mesh.position);
     faceOrigin(_a.az, _a.el, slot.mesh.rotation);
+    // the quad: CW x CH canvas px at texelsPerDeg, in metres at its own distance (a constant angular size)
+    const mPerDeg = r * Math.PI / 180;
+    slot.mesh.scale.set((CW / LEGIBILITY.texelsPerDeg) * mPerDeg, (CH / LEGIBILITY.texelsPerDeg) * mPerDeg, 1);
+    if (order) slot.mesh.renderOrder = order(r, slot.born);
   }
 
   /** Float and fade every live word (cfFloat: in by 12 %, out by 100 %). */

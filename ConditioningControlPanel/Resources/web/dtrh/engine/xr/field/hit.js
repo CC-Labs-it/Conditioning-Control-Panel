@@ -63,3 +63,51 @@ export function pressTarget(live, x, y, phys, flags) {
   const near = reachBubbleAt(live, x, y, phys, flags);
   return near ? { b: near, direct: false } : null;
 }
+
+/* ---- the play volume (VR wave 6): bubbles float at their own depths ----
+ * A headset ray no longer meets one shell: it meets each bubble's own sphere of
+ * directions at that bubble's distance. pxAt(b, out) writes the field px where
+ * the ray crosses bubble b's distance (out.x, out.y) and the distance along the
+ * ray (out.t), returning false when it does not reach it. The DOM's hit region
+ * is then tested in those px, so a bubble is still hit by DIRECTION with its
+ * flat-game size; among the bubbles a ray passes through, the NEAREST along it
+ * takes the press (what the player sees in front is what they touch), except
+ * that a bubble being held stays raised, as CSS raises it. */
+
+/** The live bubble a ray meets first (a held one raised), or null; writes its px and distance into out. */
+export function nearestOnRay(live, pxAt, out, scratch) {
+  let best = null, bestT = Infinity, bestRaised = false;
+  for (const b of live) {
+    if (b.state !== 'live') continue;
+    if (!pxAt(b, scratch) || !overBubble(b, scratch.x, scratch.y)) continue;
+    const raised = !!b.channel;
+    if (bestRaised && !raised) continue;
+    if ((raised && !bestRaised) || scratch.t < bestT || (scratch.t === bestT)) {
+      best = b; bestT = scratch.t; bestRaised = raised;
+      out.x = scratch.x; out.y = scratch.y; out.t = scratch.t;
+    }
+  }
+  return best;
+}
+
+/** The Silk Touch near miss along a ray: the nearest live (in its own px) within reach, or null. */
+export function reachOnRay(live, pxAt, phys, { held = false, inputLocked = false } = {}, out, scratch) {
+  if (held || inputLocked || !phys) return null;
+  if (!(phys.hitboxScale > 1) && !phys.magnet) return null;
+  let best = null, bestD = Infinity;
+  for (const b of live) {
+    if (b.state !== 'live' || !pxAt(b, scratch)) continue;
+    const d = Math.hypot(b.x - scratch.x, b.y - scratch.y);
+    const reach = (b.size / 2) * Math.max(phys.hitboxScale, phys.magnet && b.spec.kind === 'live' ? MAGNET_REACH : 1);
+    if (d <= reach && d < bestD) { best = b; bestD = d; out.x = scratch.x; out.y = scratch.y; out.t = scratch.t; }
+  }
+  return best;
+}
+
+/** A press along a ray: { b, direct } (and its px in out), or null when it meets no bubble. */
+export function pressOnRay(live, pxAt, phys, flags, out, scratch) {
+  const top = nearestOnRay(live, pxAt, out, scratch);
+  if (top) return { b: top, direct: true };
+  const near = reachOnRay(live, pxAt, phys, flags, out, scratch);
+  return near ? { b: near, direct: false } : null;
+}
