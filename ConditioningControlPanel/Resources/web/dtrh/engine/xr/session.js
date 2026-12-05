@@ -39,13 +39,16 @@
 import * as THREE from 'three';
 import { createDomPointer } from './domPointer.js';
 
-const SPEED_MIN = 0.2, SPEED_MAX = 1.5, SPEED_STEP = 0.05, SPEED_DEFAULT = 0.6;
+// The fall's own pace is 3.5 units a second calm to 16 hot (engine/director.js), far under the old tunnel's 26,
+// whose 0.2..1.5 range and 0.6 default made this game crawl at about 2 a second with steps too small to feel.
+// The scale is a multiplier on that pace: each thumbstick step is a clear 15 % and the range runs half to four times (64 a second at the hottest).
+const SPEED_MIN = 0.5, SPEED_MAX = 4, SPEED_STEP = 1.15, SPEED_DEFAULT = 2.5;
 const FADE_ENTRY = 0.9;              // s, fade up from black on session start (the spike's curtain timing)
 const FADE_CUT = 0.6;                // s, fade up after the fall teleports (a fresh plunge)
 const VIG_INNER = 0.52;              // rad from the line of sight where the ring starts (~30 deg)
 const VIG_OUTER = 0.96;              // rad where it reaches full strength (~55 deg)
 const STICK_ON = 0.6, STICK_OFF = 0.3;      // thumbstick thresholds with hysteresis
-const STICK_DELAY = 0.5, STICK_REPEAT = 0.2; // s: one push = one step, holding repeats
+const STICK_DELAY = 0.4, STICK_REPEAT = 0.15; // s: one push = one step, holding repeats
 const RAY_LEN = 6;                   // m, the thin pointer line on each controller
 const HEAD_LAG = 0.25;               // s, time constant of headLocked easing after the head
 const SCREEN_DEPTH = 5;              // m along a ray: the point mapped onto the flat screen (about the tube radius)
@@ -103,7 +106,7 @@ export function clampSpeed(v) {
   return Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, n)) * 100) / 100;
 }
 
-/** URL knobs: speed=0.2..1.5 (default 0.6), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). */
+/** URL knobs: speed=0.5..4 (default 2.5), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). */
 export function readKnobs(search) {
   const p = new URLSearchParams(search || '');
   const sp = p.has('speed') ? clampSpeed(p.get('speed')) : null;
@@ -534,7 +537,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     }
   }
   function stepSpeed(dir) {
-    xr.speedScale = clampSpeed(xr.speedScale + dir * SPEED_STEP);
+    xr.speedScale = clampSpeed(dir > 0 ? xr.speedScale * SPEED_STEP : xr.speedScale / SPEED_STEP);
     if (dbg) dbg.speedScale = xr.speedScale;
     hudDirty = true;
   }
