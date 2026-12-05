@@ -20,6 +20,32 @@
 import { modTint, modCompanion, modPortrait } from '../modContent.js';
 import { audioUrl, altSrcFor } from '../shared/audioSrc.js';
 import { getLevel, onLevels } from '../engine/audioLevels.js';
+import { isHosted } from '../bridge.js';
+
+// ---- the headset seam (VR wave 4) ----
+// game/xrVoice.js redraws a beat in the world, since a headset shows no DOM.
+// vn.observe(fn) hears (type, data): 'open' and 'change' with the beat's content
+// (surface 'vn', speaker, figure url, accent, text, typed so far, hint) plus
+// advance(), the very function a click on the beat runs, then 'close'.
+// vn.snapshot() lists the beat that is up. It records and forwards only;
+// inside the desktop app (isHosted) the headset module is never loaded.
+let livePortrait = null;
+const portraitListeners = new Set();
+/** Hear the live VN portrait now (if one exists) and whenever one is built or disposed (null). */
+export function onVnPortrait(fn) {
+  portraitListeners.add(fn);
+  if (livePortrait) { try { fn(livePortrait); } catch (e) { /* ignore */ } }
+  return () => portraitListeners.delete(fn);
+}
+function announcePortrait(v) {
+  livePortrait = v;
+  for (const fn of portraitListeners) { try { fn(v); } catch (e) { /* a listener must never break the beat */ } }
+}
+let headsetVoiceLoad = null;
+function loadHeadsetVoice() {
+  if (isHosted || headsetVoiceLoad) return;
+  headsetVoiceLoad = import('./xrVoice.js').then((m) => m.autoInstall()).catch(() => null);
+}
 
 const TINT = {
   'builtin-bambisleep': { a: '255,105,180', b: '255,60,120' },
@@ -288,7 +314,30 @@ export function createVnPortrait(hud, opts = {}) {
     fadeVoice(260);
     const w = skipWaiters; skipWaiters = []; w.forEach((r) => { try { r(); } catch (e) {} });
   }
+  // a click on the beat; the headset seam's advance() runs this same function
+  function tap() {
+    if (!root.classList.contains('vn-on') || skipping || root.hidden) return false;
+    fireSkip();
+    return true;
+  }
   root.addEventListener('pointerdown', () => { if (root.classList.contains('vn-on')) fireSkip(); });
+
+  // ---- the headset seam: the beat's content, told to the watchers ----
+  const watchers = new Set();
+  let shown = null;
+  function tell(type, patch) {
+    if (type === 'close') {
+      if (!shown) return;
+      shown = null;
+      if (watchers.size) for (const fn of watchers) { try { fn('close', { surface: 'vn' }); } catch (e) { /* never break the page */ } }
+      return;
+    }
+    const opened = !shown;
+    shown = Object.assign(shown || { surface: 'vn' }, patch);
+    if (!watchers.size) return;
+    const data = { ...shown };
+    for (const fn of watchers) { try { fn(opened ? 'open' : type, data); } catch (e) { /* never break the page */ } }
+  }
   function showFrame(src) {
     char.src = src; halo.src = src;
     shim.style.webkitMaskImage = shim.style.maskImage = 'url("' + src + '")';
@@ -316,8 +365,10 @@ export function createVnPortrait(hud, opts = {}) {
       const chars = Array.from(text || ''); let i = 0;
       const step = () => {
         if (token !== beatToken) { caret.classList.add('vn-off'); return res(false); }
-        if (skipping) { bodyEl.textContent = text || ''; caret.classList.add('vn-off'); return res(true); }
-        bodyEl.textContent = chars.slice(0, i).join('');
+        if (skipping) { bodyEl.textContent = text || ''; tell('change', { typed: text || '', done: true }); caret.classList.add('vn-off'); return res(true); }
+        const shownText = chars.slice(0, i).join('');
+        bodyEl.textContent = shownText;
+        tell('change', { typed: shownText, done: i >= chars.length });
         if (i >= chars.length) { caret.classList.add('vn-off'); return res(true); }
         const c = chars[i]; i++;
         const d = /[.,!?…]/.test(c) ? 220 : (c === ' ' ? 34 : 26);   // punctuation breathes
@@ -357,6 +408,8 @@ export function createVnPortrait(hud, opts = {}) {
     if (frames && frames.length) showFrame(frames[0]);
     nameEl.textContent = modCompanion() || NAME[modId] || '';
     bubble.classList.add('vn-on');
+    tell('open', { speaker: nameEl.textContent, figure: (frames && frames.length) ? frames[0] : null, accent: tint.a,
+      text: o.line || '', typed: '', done: false, hint: 'click to skip ▸', blocking: true, advance: tap });
     if (o.voUrl) startVoice(o.voUrl); else stopVoice();
     const typing = typewrite(o.line || '', token);
 
@@ -371,6 +424,7 @@ export function createVnPortrait(hud, opts = {}) {
       }
       if (token !== beatToken) return false;
       showFrame(frames[frames.length - 1]);   // land on the freeze frame
+      tell('change', { figure: frames[frames.length - 1] });   // the headset shows the first and the freeze frame only
     }
 
     // let her finish: typewriter done AND the voiceover played out (or a click skips)
@@ -384,6 +438,7 @@ export function createVnPortrait(hud, opts = {}) {
 
   async function fadeOut(token) {
     root.classList.remove('vn-on'); bubble.classList.remove('vn-on'); fadeVoice(300);
+    tell('close');
     scheduleResume();
     await sleep(470);
     if (token !== beatToken) return;
@@ -393,10 +448,28 @@ export function createVnPortrait(hud, opts = {}) {
   function hide() {
     beatToken++; stopVoice();
     root.classList.remove('vn-on'); bubble.classList.remove('vn-on'); root.hidden = true;
+    tell('close');
     stopFx(); sceneHold(false);
   }
-  function dispose() { hide(); try { root.remove(); } catch (e) {} window.removeEventListener('resize', resize); try { if (actx) { actx.close(); actx = null; } } catch (e) {} }
+  function dispose() {
+    hide(); try { root.remove(); } catch (e) {} window.removeEventListener('resize', resize); try { if (actx) { actx.close(); actx = null; } } catch (e) {}
+    watchers.clear();
+    if (livePortrait === api) announcePortrait(null);
+  }
   window.addEventListener('resize', resize);
 
-  return { beat, hide, dispose, prime: ensureManifest };
+  const api = {
+    beat, hide, dispose, prime: ensureManifest,
+    /** The headset seam: fn(type, data) for every beat that opens, changes or closes. Returns the unsubscribe. */
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    /** The beat that is up, for a watcher attaching mid-beat. */
+    snapshot() { return shown ? [{ ...shown }] : []; },
+  };
+  announcePortrait(api);
+  loadHeadsetVoice();
+  return api;
 }

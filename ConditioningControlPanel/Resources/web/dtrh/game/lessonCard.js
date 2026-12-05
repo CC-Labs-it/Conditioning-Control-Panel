@@ -19,6 +19,33 @@
  *       lc.isBusy();  lc.dispose();
  * ==========================================================================*/
 
+import { isHosted } from '../bridge.js';
+
+// ---- the headset seam (VR wave 4) ----
+// game/xrVoice.js redraws the card in the world, since a headset shows no DOM.
+// lc.observe(fn) hears (type, data): 'open' with the card's content (surface
+// 'lesson', kicker, glyph, name, desc, flavor, accent, hint) and advance(), the
+// very function a click on the card runs, then 'close'. lc.snapshot() lists the
+// card that is up. It records and forwards only; inside the desktop app
+// (isHosted) the headset module is never loaded.
+let liveCard = null;
+const cardListeners = new Set();
+/** Hear the live lesson card engine now (if one exists) and whenever one is built or disposed (null). */
+export function onLessonCard(fn) {
+  cardListeners.add(fn);
+  if (liveCard) { try { fn(liveCard); } catch (e) { /* ignore */ } }
+  return () => cardListeners.delete(fn);
+}
+function announceCard(c) {
+  liveCard = c;
+  for (const fn of cardListeners) { try { fn(c); } catch (e) { /* a listener must never break the card */ } }
+}
+let headsetVoiceLoad = null;
+function loadHeadsetVoice() {
+  if (isHosted || headsetVoiceLoad) return;
+  headsetVoiceLoad = import('./xrVoice.js').then((m) => m.autoInstall()).catch(() => null);
+}
+
 const DEFAULT_ACCENT = '255,105,180';
 const ARM_MS = 300;     // ignore dismiss input this long after a card appears (a grab click won't bounce it off)
 const FADE_MS = 460;    // out-fade before the node hides
@@ -84,6 +111,12 @@ export function createLessonCard(hud, opts = {}) {
   let armAt = 0;           // performance.now() before which dismiss input is ignored
   let restoreTimer = 0;
   let fadeTimer = 0;
+  const watchers = new Set();
+  let shown = null;   // the headset seam's copy of the card on screen
+  const tell = (type, data) => {
+    if (!watchers.size) return;
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the card */ } }
+  };
 
   function sceneHold(on) {
     if (on && restoreTimer) { clearTimeout(restoreTimer); restoreTimer = 0; }
@@ -122,6 +155,10 @@ export function createLessonCard(hud, opts = {}) {
     requestAnimationFrame(() => root.classList.add('lc-on'));
     sceneHold(true);
     armAt = performance.now() + ARM_MS;
+    shown = { surface: 'lesson', kicker: copy.kicker === '' ? '' : (copy.kicker || 'discovered'), glyph: copy.glyph || '',
+      name: copy.name || '', desc: copy.desc || '', flavor: copy.flavor || '', accent: accent,
+      hint: 'click to continue ▸', blocking: true, advance: tap };
+    tell('open', { ...shown });
     try { if (copy.onShown) copy.onShown(); } catch (e) { /* ignore */ }
   }
 
@@ -131,6 +168,7 @@ export function createLessonCard(hud, opts = {}) {
     try { if (copy.onDismiss) copy.onDismiss(); } catch (e) { /* ignore */ }
 
     root.classList.remove('lc-on');
+    if (shown) { shown = null; tell('close', { surface: 'lesson' }); }
     if (queue.length) {
       // keep the field held; swap to the next card once this one has faded
       if (fadeTimer) clearTimeout(fadeTimer);
@@ -148,7 +186,14 @@ export function createLessonCard(hud, opts = {}) {
     dismiss();
   }
 
-  const onPointer = () => { if (root.classList.contains('lc-on')) tryDismiss(); };
+  // a click on the card; the headset seam's advance() runs this same function
+  function tap() {
+    if (!root.classList.contains('lc-on') || !current) return false;
+    if (performance.now() < armAt) return false;
+    tryDismiss();
+    return true;
+  }
+  const onPointer = () => { tap(); };
   const onKey = (e) => {
     if (!current) return;
     // ignore lone modifier presses; anything else advances
@@ -176,11 +221,25 @@ export function createLessonCard(hud, opts = {}) {
     root.removeEventListener('pointerdown', onPointer);
     window.removeEventListener('keydown', onKey, true);
     try { root.remove(); } catch (e) {}
+    if (shown) { shown = null; tell('close', { surface: 'lesson' }); }
+    watchers.clear();
+    if (liveCard === api) announceCard(null);
   }
 
-  return {
+  const api = {
     enqueue,
     isBusy: () => !!current || queue.length > 0,
     dispose,
+    /** The headset seam: fn(type, data) when a card opens and closes. Returns the unsubscribe. */
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    /** The card that is up, for a watcher attaching mid-card. */
+    snapshot() { return shown ? [{ ...shown }] : []; },
   };
+  announceCard(api);
+  loadHeadsetVoice();
+  return api;
 }
