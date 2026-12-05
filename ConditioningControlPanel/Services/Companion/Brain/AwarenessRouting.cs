@@ -284,10 +284,21 @@ namespace ConditioningControlPanel.Services.Awareness
             // the slot instead of answering her chosen silence with a canned bark (doc 02 §7 item 5).
             if (reaction.Passed) return AwarenessReply.Pass;
 
+            // No reply from the server at all: kept apart from a refusal or a bad answer so the
+            // arbiter can back off instead of asking again at the next screen change.
+            if (IsTransportFailure(reaction.Reason)) return AwarenessReply.Failure;
+
             if (!reaction.IsAiGenerated || reaction.Refusal != null || !reaction.HasLine)
                 return AwarenessReply.Empty;
 
             return new AwarenessReply(reaction.Line, reaction.Callback, IsPass: false);
         }
+
+        /// <summary>
+        /// Reason tokens from <see cref="AwarenessReactionService"/> that mean the call never produced a
+        /// model reply: it threw, returned nothing, or the transport fell back to its offline text.
+        /// </summary>
+        internal static bool IsTransportFailure(string? reason) =>
+            reason is "transport-failed" or "no-result" or "no-ai";
     }
 }
