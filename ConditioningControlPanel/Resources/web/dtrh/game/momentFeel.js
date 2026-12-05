@@ -143,9 +143,24 @@ export function createMomentFeel(hud) {
     ], { duration: total, fill: 'both' });
   }
 
+  // The headset seam (VR wave 5): game/xrEnds.js draws the bloom in the world from these values. It only
+  // records and forwards; with nobody watching it costs one size check.
+  const watchers = new Set();
+  function observe(fn) {
+    if (typeof fn !== 'function') return () => {};
+    watchers.add(fn);
+    return () => watchers.delete(fn);
+  }
+  const tell = (type, data) => {
+    if (!watchers.size) return;
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the feel */ } }
+  };
+
   /** The warm vignette at the screen edge. One layer, reused; a new bloom takes over the old one. */
   function bloom(peak) {
     if (!canAnimate || !hud || !(peak > 0)) return;
+    tell('bloom', { peak: Math.min(BLOOM_MAX, peak) * Math.max(0.5, motionScale()), inMs: BLOOM_IN_MS, holdMs: BLOOM_HOLD_MS,
+      outMs: BLOOM_OUT_MS, rgb: BLOOM_RGB, clearPct: BLOOM_CLEAR_PCT });
     if (!bloomEl) {
       bloomEl = document.createElement('div');
       bloomEl.className = 'mf-edge-bloom';
@@ -228,8 +243,9 @@ export function createMomentFeel(hud) {
   if (typeof window !== 'undefined') window.addEventListener('dtrh:feel', onFeel);
 
   return {
-    beat, bloom, settleBanner, staggerRows, countUp, finishCounts,
+    beat, bloom, settleBanner, staggerRows, countUp, finishCounts, observe,
     dispose() {
+      watchers.clear();
       if (typeof window !== 'undefined') window.removeEventListener('dtrh:feel', onFeel);
       finishCounts();
       if (bloomAnim) bloomAnim.cancel();
