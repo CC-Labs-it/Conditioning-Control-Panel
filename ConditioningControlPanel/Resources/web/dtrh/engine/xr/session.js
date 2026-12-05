@@ -467,7 +467,9 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     + 'padding:12px 22px;font:600 16px system-ui,sans-serif;color:#fff;background:rgba(20,12,28,.78);'
     + 'border:1px solid rgba(255,255,255,.5);border-radius:8px;cursor:pointer;pointer-events:auto';
   button.addEventListener('pointerdown', (e) => e.stopPropagation());   // not a game press
-  button.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+  // Drop focus after the press: a focused button takes Enter and Space as clicks, and the
+  // game uses both keys to advance a line, which would end the session it had just started.
+  button.addEventListener('click', (e) => { e.stopPropagation(); try { button.blur(); } catch (_) {} toggle(); });
   if (ownButton) document.body.appendChild(button);
 
   async function toggle() {
