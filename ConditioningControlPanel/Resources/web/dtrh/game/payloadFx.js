@@ -25,6 +25,7 @@ import { S } from '../engine/settings.js';
 import { isMuted, onMuteChange } from '../shared/audioMute.js';
 import { pickSpiralUrl, pickSpiral } from '../engine/loomSpirals.js';
 import { softPulse } from '../shared/softPulse.js';
+import { isHosted, hostMode } from '../bridge.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clamp01 = (v) => clamp(v, 0, 1);
@@ -43,6 +44,35 @@ const pick = (a) => a[(Math.random() * a.length) | 0];
 // hard caps so a dense wave can never flood the DOM with clips/flashes
 const MAX_FLASH = 6;
 const MAX_CASCADE = 14;
+
+// ---- the headset seam (VR wave 3) ----
+// The world payload layer (game/xrPayload.js) shows the very effects this DOM layer renders,
+// through one observer list per instance: fx.observe(fn) hears (type, data) for hold /
+// holdEnd / paint / glitch / glitchEnd / flash / flashImage / subliminal / freeze / bounce /
+// bounceEnd / cascade / cascadeImage / cascadeEnd / video / videoEnd / pinned, carrying the
+// values the DOM element was given, and fx.snapshot() catches a late watcher up. The seam
+// only records and forwards; it touches no DOM and changes no timing, and with nobody
+// watching each call costs one size check. onPayloadFx(fn) hands watchers the live layer
+// (null once it is disposed). The headset module is loaded only on the web page with the
+// browser stand-in host (host=web), never inside the desktop app and never on the race page.
+let livePfx = null;
+const pfxListeners = new Set();
+/** Hear the live payload layer now (if one exists) and whenever one is built or disposed (null). */
+export function onPayloadFx(fn) {
+  pfxListeners.add(fn);
+  if (livePfx) { try { fn(livePfx); } catch (e) { /* ignore */ } }
+  return () => pfxListeners.delete(fn);
+}
+function announcePfx(p) {
+  livePfx = p;
+  for (const fn of pfxListeners) { try { fn(p); } catch (e) { /* a listener must never break the layer */ } }
+}
+let headsetLoad = null;
+function loadHeadsetPayload() {
+  if (isHosted || hostMode !== 'web' || headsetLoad) return;
+  headsetLoad = import('./xrPayload.js').then((m) => m.autoInstall()).catch(() => null);
+}
+const seamNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
 /**
  * `subliminalFx` is the ONE presentation seam in this file, and Racing Thoughts is the
@@ -99,6 +129,17 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
   let heavyGen = 0;          // bumped by cancelHeavy; a card acquired across a bump is stale
   let disposed = false;
 
+  // the headset seam's watchers + what a late watcher needs to catch up (see onPayloadFx)
+  const watchers = new Set();
+  const seen = { holds: {}, pinned: null, video: null };
+  let seamSeq = 0;
+  const tell = (type, data) => {
+    if (watchers.size === 0) return;
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the DOM layer */ } }
+  };
+  const holdSeen = (kind, opacity, durMs) => { seen.holds[kind] = { opacity, until: seamNow() + durMs, src: (seen.holds[kind] && seen.holds[kind].src) || null }; };
+  const holdEnded = (kind) => { delete seen.holds[kind]; tell('holdEnd', { kind }); };
+
   /* THIS LAYER IS THE GAME'S ONLY CORS-SAFE MEDIA CONSUMER, and that is why it is the
    * only one allowed to draw REMOTE (CDN) entries. Everything here renders through a
    * plain <img>, a plain <video> or a CSS background-image: no canvas, no
@@ -142,6 +183,8 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
   const spiralSource = () => (spiralFx && spiralFx.supported() ? pickSpiral() : pickSpiralUrl());
   /** Paint `src` (a url, or a wrapper) onto a hold. Returns true if a live canvas took it. */
   function paintSpiral(h, kind, src, durMs) {
+    if (seen.holds[kind]) seen.holds[kind].src = src;
+    tell('paint', { kind, src });
     if (src && typeof src === 'object' && src.loom && spiralFx) {
       const took = spiralFx.mount(h.el, src, {
         kind,
@@ -191,8 +234,11 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
   function holdOn(kind, cls, opacity, durMs) {
     const h = ensureHold(kind, cls);
     if (h.hideTimer) { clearTimeout(h.hideTimer); h.hideTimer = 0; }
-    h.el.style.opacity = String(opacity * capFor(kind));
-    h.hideTimer = setTimeout(() => { if (!disposed) h.el.style.opacity = '0'; h.hideTimer = 0; }, durMs);
+    const shown = opacity * capFor(kind);
+    h.el.style.opacity = String(shown);
+    holdSeen(kind, shown, durMs);
+    tell('hold', { kind, opacity: shown, durMs });
+    h.hideTimer = setTimeout(() => { if (!disposed) h.el.style.opacity = '0'; h.hideTimer = 0; holdEnded(kind); }, durMs);
     return h;
   }
 
@@ -239,6 +285,8 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     void h.el.offsetWidth;
     h.el.style.transitionDuration = dur + 'ms';
     h.el.style.opacity = String(peak);
+    holdSeen('pink', peak, dur);
+    tell('hold', { kind: 'pink', opacity: peak, durMs: dur, rampMs: dur, melt: true });
     h.hideTimer = setTimeout(() => {
       h.hideTimer = 0;
       if (disposed) return;
@@ -246,6 +294,7 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
       h.el.style.transitionDuration = '';   // back to the layer's own 0.45 s release
       h.el.style.removeProperty('--pfx-sag');
       h.el.style.opacity = '0';
+      holdEnded('pink');
     }, dur);
   }
   async function showBraindrain(strength, durMult) {
@@ -255,7 +304,11 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     // washed image itself subtle so it reads as drained, not a slideshow.
     const h = holdOn('braindrain', 'sf-pfx-drain', scaleD(0.35, 0.62, strength), scale(1500, 4500, strength) * durMult);
     const url = await anyImageUrl();
-    if (!disposed && url) h.el.style.backgroundImage = `url("${url}")`;
+    if (!disposed && url) {
+      h.el.style.backgroundImage = `url("${url}")`;
+      if (seen.holds.braindrain) seen.holds.braindrain.src = url;
+      tell('paint', { kind: 'braindrain', src: url });
+    }
   }
   function showGlitch(strength, durMult) {
     // RGB-split + scanline shudder over the drain wash (the "glitch" flavor).
@@ -267,12 +320,14 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     // so a big detonation can't strobe forever.
     const glitchMs = Math.min(12000, clamp(S.glitchSeconds || 2.5, 1, 8) * 1000 * durMult);
     clearTimeout(h._glitchTimer);
-    h._glitchTimer = setTimeout(() => { if (!disposed) h.el.classList.remove('sf-pfx-glitching'); }, glitchMs);
+    tell('glitch', { ms: glitchMs });
+    h._glitchTimer = setTimeout(() => { if (!disposed) h.el.classList.remove('sf-pfx-glitching'); tell('glitchEnd', {}); }, glitchMs);
     // Keep the drain wash underneath alive at least as long as the shudder, so a
     // long glitch never strobes over an already-faded screen.
     if (h.hideTimer) {
       clearTimeout(h.hideTimer);
-      h.hideTimer = setTimeout(() => { if (!disposed) { h.el.style.opacity = '0'; } h.hideTimer = 0; }, glitchMs);
+      if (seen.holds.braindrain) seen.holds.braindrain.until = seamNow() + glitchMs;
+      h.hideTimer = setTimeout(() => { if (!disposed) { h.el.style.opacity = '0'; } h.hideTimer = 0; holdEnded('braindrain'); }, glitchMs);
     }
   }
 
@@ -310,11 +365,14 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     h.el.classList.add('is-cut');       // the 120 ms transition, in place of the layer's 450 ms
     h.el.style.opacity = '1';
     const holdMs = scale(600, 900, strength) * clamp(durMult, 0.5, 3);
+    holdSeen('blackout', 1, holdMs);
+    tell('hold', { kind: 'blackout', opacity: 1, durMs: holdMs, cut: true });
     h.hideTimer = setTimeout(() => {
       h.hideTimer = 0;
       if (disposed) return;
       h.el.classList.remove('is-cut');  // back to the slow release
       h.el.style.opacity = '0';
+      holdEnded('blackout');
       showBraindrain(strength, durMult);
     }, holdMs);
   }
@@ -326,6 +384,7 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     if (h.el.style.opacity === '0') return false;
     h.el.classList.remove('is-cut');
     h.el.style.opacity = '0';
+    holdEnded('blackout');
     return true;
   }
 
@@ -337,8 +396,14 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     // tunnel's flash veils use) - popping one spawns two more. Count comes from the
     // 'flash gifs' slider (S.flashCount). Falls back to the scattered-image burst
     // below only if the engine hook isn't available.
-    if (flashBurst) { flashBurst(); return; }
+    if (flashBurst) {
+      // the engine's clips are drawn by bubbles.js, so the headset hears only the burst's size
+      tell('flash', { strength, durMult, amount, durMs: scale(900, 2000, strength) * durMult, burst: true });
+      flashBurst();
+      return;
+    }
     const dur = scale(900, 2000, strength) * durMult;
+    tell('flash', { strength, durMult, amount, durMs: dur, burst: false });
     for (let i = 0; i < amount; i++) {
       if (disposed || liveFlash >= MAX_FLASH) break;
       const url = await anyImageUrl();
@@ -347,10 +412,12 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
       img.className = 'sf-pfx-flash';
       img.style.setProperty('--pfx-dur', dur + 'ms');
       // scatter across the screen like the WPF floating flashes (not dead-center)
-      img.style.left = (14 + Math.random() * 72) + 'vw';
-      img.style.top = (16 + Math.random() * 64) + 'vh';
-      img.style.setProperty('--pfx-rot', (Math.random() * 16 - 8) + 'deg');
+      const left = 14 + Math.random() * 72, top = 16 + Math.random() * 64, rot = Math.random() * 16 - 8;
+      img.style.left = left + 'vw';
+      img.style.top = top + 'vh';
+      img.style.setProperty('--pfx-rot', rot + 'deg');
       img.src = url;
+      tell('flashImage', { url, durMs: dur, left, top, rot });
       liveFlash++;
       const kill = () => { if (img.parentNode) img.remove(); liveFlash = Math.max(0, liveFlash - 1); };
       img.addEventListener('animationend', kill, { once: true });
@@ -372,6 +439,7 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     else { el = document.createElement('div'); el.className = 'sf-pfx-sub sf-pfx-word'; el.textContent = pick(WORDS); }
     el.style.setProperty('--pfx-dur', dur + 'ms');
     root.appendChild(el);
+    tell('subliminal', { strength, durMs: dur, url: url || null, word: url ? null : el.textContent });
     setTimeout(() => el.remove(), dur + 300);
   }
 
@@ -388,6 +456,7 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     word.textContent = String(text || '').trim().toUpperCase() || (lacquer ? pick(WORDS).toUpperCase() : 'FREEZE');
     el.appendChild(word);
     root.appendChild(el);
+    tell('freeze', { text: word.textContent, lacquer: !!lacquer, outAtMs: 1200, endMs: 1700 });
     setTimeout(() => { if (!disposed) el.classList.add('sf-pfx-out'); }, 1200);
     setTimeout(() => el.remove(), 1700);
   }
@@ -403,6 +472,8 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     let vx = (Math.random() < 0.5 ? -1 : 1) * 14, vy = (Math.random() < 0.5 ? -1 : 1) * 12; // per-second
     const endAt = performance.now() + 8000 * clamp(durMult, 0.5, 3);
     let last = performance.now(), stop = false;
+    const seamId = ++seamSeq;
+    tell('bounce', { id: seamId, text: el.textContent, x, y, vx, vy, durMs: 8000 * clamp(durMult, 0.5, 3) });
     const recolor = () => el.style.color = `hsl(${(Math.random() * 360) | 0} 90% 70%)`;
     recolor();
     const step = (now) => {
@@ -415,7 +486,7 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
       if (now >= endAt) { el.classList.add('sf-pfx-out'); setTimeout(() => el.remove(), 400); return; }
       requestAnimationFrame(step);
     };
-    const handle = { cancel: () => { stop = true; el.remove(); } };
+    const handle = { cancel: () => { stop = true; el.remove(); tell('bounceEnd', { id: seamId }); } };
     loops.add(handle);
     requestAnimationFrame(step);
     setTimeout(() => loops.delete(handle), 8600 * clamp(durMult, 0.5, 3));
@@ -428,6 +499,10 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     const gapMs = 1000 / 1.67;
     const endAt = performance.now() + durationMs;
     let nextAt = performance.now(), stop = false;
+    const seamId = ++seamSeq;
+    let seamOpen = true;
+    const seamEnd = () => { if (seamOpen) { seamOpen = false; tell('cascadeEnd', { id: seamId }); } };
+    tell('cascade', { id: seamId, durationMs, gapMs });
 
     async function spawnOne() {
       if (disposed || stop || liveCascade >= MAX_CASCADE) return;
@@ -435,9 +510,11 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
       if (!url || disposed) return;
       const img = document.createElement('img');
       img.className = 'sf-pfx-cascade';
-      img.style.left = (Math.random() * 80 + 4) + 'vw';
-      img.style.setProperty('--pfx-fall', (2.4 + Math.random() * 1.4) + 's');
+      const left = Math.random() * 80 + 4, fallS = 2.4 + Math.random() * 1.4;
+      img.style.left = left + 'vw';
+      img.style.setProperty('--pfx-fall', fallS + 's');
       img.src = url;
+      tell('cascadeImage', { id: seamId, url, left, fallS });
       liveCascade++;
       const kill = () => { if (img.parentNode) img.remove(); liveCascade = Math.max(0, liveCascade - 1); };
       img.addEventListener('animationend', kill, { once: true });
@@ -447,10 +524,10 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     const step = (now) => {
       if (disposed || stop) return;
       while (now >= nextAt && now < endAt) { spawnOne(); nextAt += gapMs; }
-      if (now >= endAt) { loops.delete(handle); cascades.delete(handle); return; }
+      if (now >= endAt) { loops.delete(handle); cascades.delete(handle); seamEnd(); return; }
       requestAnimationFrame(step);
     };
-    const handle = { cancel: () => { stop = true; } };
+    const handle = { cancel: () => { stop = true; seamEnd(); } };
     loops.add(handle);
     cascades.add(handle);
     requestAnimationFrame(step);
@@ -515,10 +592,14 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
       // .remove()d element's decoder until GC (same pattern as bubbles.js)
       setTimeout(() => { try { vid.removeAttribute('src'); vid.load(); } catch { /* ignore */ } card.remove(); }, 700);
       if (videoCardEl === card) { videoCardEl = null; videoCardCancel = null; }
+      seen.video = null;
+      tell('videoEnd', { url: got.url });
     };
     // rush at the face on the next frame, stick, then recede
     requestAnimationFrame(() => { if (!disposed) card.classList.add('in'); });
     const holdMs = videoHoldSec() * 1000;   // read once so both timers agree
+    seen.video = { url: got.url, until: seamNow() + holdMs };
+    tell('video', { url: got.url, holdMs });
     const life = setTimeout(remove, holdMs);
     const handle = { cancel: () => { clearTimeout(life); remove(); } };
     videoCardCancel = handle.cancel;
@@ -563,6 +644,8 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
   function paintPinned(el) {
     if (pinnedDropTimer) { clearTimeout(pinnedDropTimer); pinnedDropTimer = 0; }
     const src = spiralSource();
+    seen.pinned = { src };
+    tell('pinned', { on: true, src });
     if (src && typeof src === 'object' && src.loom && spiralFx) {
       const took = spiralFx.mount(el, src, {
         kind: 'pinned',
@@ -600,6 +683,7 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
   function hidePinnedSpiral() {
     if (!pinnedEl) return;
     pinnedEl.classList.remove('is-on');
+    if (seen.pinned) { seen.pinned = null; tell('pinned', { on: false, src: null }); }
     // the live canvas leaves once the 1.2 s fade is over, unless the spiral came back
     if (spiralFx && !pinnedDropTimer) {
       pinnedDropTimer = window.setTimeout(() => {
@@ -657,9 +741,48 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
     if (spiralFx) { try { spiralFx.cancel(); } catch (e) { /* best effort */ } }
     root.remove();
     front.remove();
+    if (livePfx === api) announcePfx(null);
+    watchers.clear();
+  }
+
+  /** The headset seam (see onPayloadFx): fn(type, data) for every effect this layer renders.
+   *  Returns the unsubscribe function. */
+  function observe(fn) {
+    if (typeof fn !== 'function') return () => {};
+    watchers.add(fn);
+    return () => watchers.delete(fn);
+  }
+  /** What a watcher attaching mid-run needs: the live holds (with the ms each has left), the
+   *  pinned spiral's source and the video card. */
+  function snapshot() {
+    const now = seamNow();
+    const out = { holds: {}, pinned: seen.pinned ? { src: seen.pinned.src } : null, video: null };
+    for (const k of Object.keys(seen.holds)) {
+      const s = seen.holds[k];
+      out.holds[k] = { opacity: s.opacity, remainingMs: Math.max(0, s.until - now), src: s.src };
+    }
+    if (seen.video) out.video = { url: seen.video.url, remainingMs: Math.max(0, seen.video.until - now) };
+    return out;
+  }
+  /** Where the Surfacing stands (chaosRun puts .cf-surfacing and two eased vars on the hud root):
+   *  fills `out` with { melt, drain } and returns it, or returns null when the Surfacing is off. */
+  function surfacing(out = {}) {
+    try {
+      if (!hud || !hud.classList || !hud.classList.contains('cf-surfacing')) return null;
+      out.melt = parseFloat(hud.style.getPropertyValue('--surf-melt')) || 0;
+      out.drain = parseFloat(hud.style.getPropertyValue('--surf-drain')) || 0;
+      return out;
+    } catch (e) { return null; }
   }
 
   // videoHoldSec is public so the run brain's heavy-busy window tracks the same
   // live 'video spotlight time' dial the card holds for (chaosRun VIDEO_HEAVY_SLACK_SEC).
-  return { applyPayload, cancelHeavy, videoHoldSec, showPinnedSpiral, refreshPinnedSpiral, hidePinnedSpiral, dispose };
+  // observe / snapshot / pickImage / surfacing are the headset seam: pickImage is this layer's
+  // own DOM-safe picture door (user media first, a bundled sprite otherwise), for the one effect
+  // whose pictures the engine draws (a flash burst through bubbles.js).
+  const api = { applyPayload, cancelHeavy, videoHoldSec, showPinnedSpiral, refreshPinnedSpiral, hidePinnedSpiral, dispose,
+    observe, snapshot, pickImage: anyImageUrl, surfacing };
+  announcePfx(api);
+  loadHeadsetPayload();
+  return api;
 }
