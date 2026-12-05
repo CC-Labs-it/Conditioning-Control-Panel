@@ -6,7 +6,10 @@
  * boots and plays a descent in a plain browser or a headset browser:
  *
  *   ready         -> virtual hosts up (webhost/vhost.js), then init, meta,
- *                    manifest, loom-list, in the C# order
+ *                    manifest, loom-list, in the C# order; the manifest's
+ *                    Scrolller entries ride the kit server's same-origin
+ *                    pass-through (webhost/remoteMedia.js), and when any came
+ *                    the headset's "via Scrolller" line loads (engine/xr/credit.js)
  *   meta-command  -> webhost/meta.js (the DtrhMetaBridge port, save in localStorage)
  *   request-run   -> run-config (webhost/runConfig.js, the BuildRunConfig port)
  *   run-started / run-progress / run-ended -> payout-result with the C# numbers
@@ -27,6 +30,12 @@
 import { createMetaStore } from './meta.js';
 import { dealRun, computePayout, buildRunSetup, normalizeSettings } from './runConfig.js';
 import { ensureVirtualHosts } from './vhost.js';
+import { routeRemote } from './remoteMedia.js';
+import { sourceCredit } from '../shared/sourceCredit.js';
+
+/** Run-brain states during which the tube shows media cards (the mark is held only in these). */
+const RUN_STATES = new Set(['running', 'drafting']);
+const TUBE_CREDIT_KEY = 'web-tube';
 
 const LOG_CAP = 1500;
 /** Chatty page messages: counted, but kept out of the event log line by line. */
@@ -95,6 +104,7 @@ export function createWebHost({ deliver }) {
     if (d.state === dbg.state) return;
     dbg.state = d.state;
     record('state', { state: d.state });
+    syncTubeCredit();
     if (d.state === 'warren' && !dbg.ready) {
       dbg.ready = true;
       record('ready', {});
@@ -139,6 +149,33 @@ export function createWebHost({ deliver }) {
     }
   });
 
+  // ---- "via Scrolller" while the tube is Scrolller only ----
+  // A touch (hostMedia's acquire of an online entry) keeps the page's mark up for 12 s, but a wall card can stay in
+  // view longer than that. When every picture the tube can draw is a Scrolller one (the owner's "online" source,
+  // where the library steps aside, or no library at all), any card in the scene is theirs: so while the run is in
+  // running or drafting and a Scrolller picture has been acquired (often already in the Warren, where the spawner
+  // fills its pool ahead), the mark is held, and it drops as the run leaves those states (chaosRun's own clear()
+  // at the run's end drops it too). With a mixed tube the touch rule stands alone, exactly as in the desktop app.
+  let tubeAllScrolller = false;
+  let touched = false;
+  function syncTubeCredit() {
+    try {
+      if (tubeAllScrolller && touched && RUN_STATES.has(dbg.state)) sourceCredit.hold(TUBE_CREDIT_KEY);
+      else sourceCredit.drop(TUBE_CREDIT_KEY);
+    } catch (e) { /* the mark never breaks the host */ }
+  }
+  sourceCredit.onTouch(() => { touched = true; if (tubeAllScrolller && RUN_STATES.has(dbg.state)) syncTubeCredit(); });
+
+  // ---- the headset's "via Scrolller" line (engine/xr/credit.js), loaded only when Scrolller pictures came ----
+  let creditHandle = null;
+  Object.defineProperty(dbg, 'xrCredit', { enumerable: true, get: () => (creditHandle ? creditHandle.state() : null) });
+  function loadHeadsetCredit() {
+    import('../engine/xr/credit.js')
+      .then((m) => m.autoInstall())
+      .then((h) => { creditHandle = h; record('xr-credit', { installed: !!h }); })
+      .catch((e) => record('xr-credit-failed', { error: String(e && e.message || e) }));
+  }
+
   // ---- boot: OnPageReady ----
   let booted = false;
   async function onReady() {
@@ -153,7 +190,17 @@ export function createWebHost({ deliver }) {
     try { window.CCP_CONTENT_READY = dbg.content; } catch (e) { /* ignore */ }
     let manifest = dbg.vhost.ok ? await fetchJson('/__media/manifest.json') : null;
     if (!manifest || typeof manifest !== 'object') manifest = { images: [], videos: [], skipped: 0, truncated: false };
-    dbg.media = { images: (manifest.images || []).length, videos: (manifest.videos || []).length };
+    // Scrolller entries go out on the kit server's same-origin pass-through, the web-mode twin of the app's
+    // copies on disk, so the tube's WebGL cards can draw them (webhost/remoteMedia.js has the why).
+    const routed = routeRemote(manifest);
+    dbg.media = {
+      images: routed.images.length, videos: routed.videos.length,
+      local: routed.images.length + routed.videos.length - routed.routed, scrolller: routed.routed,
+      scrolllerState: (manifest.web && manifest.web.scrolllerState) || null,
+    };
+    tubeAllScrolller = routed.routed > 0 && dbg.media.local === 0;
+    dbg.media.tubeAllScrolller = tubeAllScrolller;
+    if (routed.routed > 0) loadHeadsetCredit();
     const s = normalizeSettings(meta.settings);
     post({
       type: 'init',
@@ -169,8 +216,8 @@ export function createWebHost({ deliver }) {
     post(meta.snapshotMessage());
     post({
       type: 'manifest',
-      images: (manifest.images || []).map((e) => ({ name: e.name, url: e.url })),
-      videos: (manifest.videos || []).map((e) => ({ name: e.name, url: e.url })),
+      images: routed.images,
+      videos: routed.videos,
       skipped: manifest.skipped | 0,
       truncated: !!manifest.truncated,
     });
