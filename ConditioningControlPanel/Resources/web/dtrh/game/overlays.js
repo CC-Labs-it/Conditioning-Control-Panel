@@ -8,10 +8,49 @@
 
 import { createMomentFeel } from './momentFeel.js';
 import { planRowFor, buildPlanRow, postFunnel, PLAN_FEATURE, PLAN_ROW_DELAY_MS } from './planCard.js';
+import { isHosted } from '../bridge.js';
 
 const ART = 'https://ccp.art/';
 
+// ---- the headset seam (VR wave 4), for the post-draft "Ready? :3 -> GO!" beat only ----
+// The headset HUD hears 3 2 1 GO through 'dtrh:feel' count events, but the
+// Ready beat sends none (and must not: a count event would ring the GO chord a
+// second time in the desktop app). So ov.observe(fn) hears (type, data) for it
+// alone: 'open' { surface: 'ready', text: 'Ready? :3' }, 'change' { text: 'GO!',
+// go: true }, then 'close'; ov.snapshot() lists it while it is up. It records
+// and forwards only; inside the desktop app (isHosted) the headset module is
+// never loaded.
+let liveOverlays = null;
+const overlayListeners = new Set();
+/** Hear the live run overlays now (if they exist) and whenever they are built or disposed (null). */
+export function onOverlays(fn) {
+  overlayListeners.add(fn);
+  if (liveOverlays) { try { fn(liveOverlays); } catch (e) { /* ignore */ } }
+  return () => overlayListeners.delete(fn);
+}
+function announceOverlays(o) {
+  liveOverlays = o;
+  for (const fn of overlayListeners) { try { fn(o); } catch (e) { /* a listener must never break the overlays */ } }
+}
+let headsetVoiceLoad = null;
+function loadHeadsetVoice() {
+  if (isHosted || headsetVoiceLoad) return;
+  headsetVoiceLoad = import('./xrVoice.js').then((m) => m.autoInstall()).catch(() => null);
+}
+
 export function createOverlays(hud) {
+  const watchers = new Set();
+  let ready = null;   // the headset seam's copy of the Ready beat while it is up
+  const tell = (type, data) => {
+    if (!watchers.size) return;
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the overlays */ } }
+  };
+  const readyShows = (text, go) => {
+    const type = ready ? 'change' : 'open';
+    ready = { surface: 'ready', text, go };
+    tell(type, { ...ready });
+  };
+  const readyEnds = () => { if (ready) { ready = null; tell('close', { surface: 'ready' }); } };
   // Feel wave 2: the countdown breath, recap stagger + count-up, edge bloom (game/momentFeel.js).
   const mf = createMomentFeel(hud);
   /** One countdown beat: the eased breath, or the stock CSS beat when the page cannot animate. */
@@ -30,7 +69,7 @@ export function createOverlays(hud) {
   cdNum.className = 'cf-countdown-num';
   cd.appendChild(cdNum);
   let cdTimers = [];
-  const clearCd = () => { for (const t of cdTimers) clearTimeout(t); cdTimers = []; };
+  const clearCd = () => { for (const t of cdTimers) clearTimeout(t); cdTimers = []; readyEnds(); };
 
   /** 3 · 2 · 1 · GO! (or a short lone GO! on restart). onTick fires per beat
    * (the host plays countdown_tick), onGo when the run should begin. */
@@ -75,13 +114,15 @@ export function createOverlays(hud) {
     cdNum.classList.remove('is-go');
     cdNum.textContent = 'Ready? :3';
     beatNum(false);
+    readyShows('Ready? :3', false);
     if (onTick) onTick('ready');
     cdTimers.push(window.setTimeout(() => {
       cdNum.textContent = 'GO!';
       cdNum.classList.add('is-go');
       beatNum(true, 450);
+      readyShows('GO!', true);
       if (onTick) onTick('GO!');
-      cdTimers.push(window.setTimeout(() => { cd.hidden = true; if (onResume) onResume(); }, 450));
+      cdTimers.push(window.setTimeout(() => { cd.hidden = true; readyEnds(); if (onResume) onResume(); }, 450));
     }, 900));
   }
 
@@ -402,7 +443,7 @@ export function createOverlays(hud) {
     } catch (e) { /* the summary stands without it */ }
   }
 
-  return {
+  const api = {
     showCountdown,
     showFinishCountdown,
     showReadyGo,
@@ -415,6 +456,21 @@ export function createOverlays(hud) {
     showPayout,
     hideRecap() { mf.finishCounts(); clearPlan(); rc.hidden = true; payoutSlot = null; },
     isRecapUp: () => !rc.hidden,
-    dispose() { clearPlan(); clearCd(); clearDraftTimers(); clearWashTimers(); cd.remove(); dr.remove(); rc.remove(); wash.remove(); mf.dispose(); },
+    dispose() {
+      clearPlan(); clearCd(); clearDraftTimers(); clearWashTimers(); cd.remove(); dr.remove(); rc.remove(); wash.remove(); mf.dispose();
+      watchers.clear();
+      if (liveOverlays === api) announceOverlays(null);
+    },
+    /** The headset seam: fn(type, data) for the Ready beat only. Returns the unsubscribe. */
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    /** The Ready beat while it is up, for a watcher attaching mid-beat. */
+    snapshot() { return ready ? [{ ...ready }] : []; },
   };
+  announceOverlays(api);
+  loadHeadsetVoice();
+  return api;
 }
