@@ -1,0 +1,677 @@
+/* ============================================================================
+ * session.js - the DtRH headset core (WebXR, Meta Quest browser).
+ *
+ * Never runs inside the desktop app: scene.js imports this module only when
+ * bridge.isHosted is false, and builds the headset only when navigator.xr
+ * offers immersive-vr. Carried over from the Chaos tunnel spike (tunnel/xr.js +
+ * camera.js at b3be2ad642), which ran on the real headset at 90 fps and whose
+ * comfort the owner approved: the rig, the turning rule (engine/fallNav.js
+ * placeMount), the in-world fade and vignette ring, the thumbstick speed
+ * tuning, the Enter button and the debug object.
+ *
+ * The contract the other lanes code against (wave 1 brief, "Fixed contract"):
+ *
+ *   xr.offered            navigator.xr has immersive-vr and the page is not hosted
+ *   xr.presenting         live
+ *   xr.on(ev, fn)         'start' | 'end' | 'frame' (fn(dt) in seconds); returns an unsubscribe
+ *   xr.head               the THREE.PerspectiveCamera three.js moves by the head pose
+ *   xr.rig                the Group the head sits in; the fall moves the rig, never the head
+ *   xr.headLocked         child of rig, eases after the head (position + yaw, ~0.25 s lag)
+ *   xr.rigLocked          child of rig, fixed in the cockpit
+ *   xr.addRayTarget(t)    t = { object3D, onRay(evt) }; returns a remove function
+ *   xr.speedScale         live fall speed multiplier in the headset (thumbsticks tune it)
+ *
+ * Ray events: every frame each controller (or hand) ray is cast at the visible
+ * ray targets, nearest first; the nearest gets onRay({ phase: 'hover', uv,
+ * point, distance, pointerId }) and 'leave' when the ray moves off it. On a
+ * trigger press the targets under the ray get 'down' nearest first; the first
+ * that returns true captures the pointer until its 'up' and the game never sees
+ * the press. Otherwise the press goes into the game's own pointer routing as a
+ * mouse press at that ray (domPointer.js).
+ *
+ * The game camera: every system in the engine was built around ONE parentless
+ * camera (it reads camera.position / quaternion as world values and projects
+ * through it). While presenting, scene.js renders through xr.head, and this
+ * module copies the head's world pose and projection onto that game camera
+ * each frame after the rig moves, so every system sees the real head without
+ * being touched. Uses only APIs the vendored three.js r169 has.
+ * ==========================================================================*/
+import * as THREE from 'three';
+import { createDomPointer } from './domPointer.js';
+
+const SPEED_MIN = 0.2, SPEED_MAX = 1.5, SPEED_STEP = 0.05, SPEED_DEFAULT = 0.6;
+const FADE_ENTRY = 0.9;              // s, fade up from black on session start (the spike's curtain timing)
+const FADE_CUT = 0.6;                // s, fade up after the fall teleports (a fresh plunge)
+const VIG_INNER = 0.52;              // rad from the line of sight where the ring starts (~30 deg)
+const VIG_OUTER = 0.96;              // rad where it reaches full strength (~55 deg)
+const STICK_ON = 0.6, STICK_OFF = 0.3;      // thumbstick thresholds with hysteresis
+const STICK_DELAY = 0.5, STICK_REPEAT = 0.2; // s: one push = one step, holding repeats
+const RAY_LEN = 6;                   // m, the thin pointer line on each controller
+const HEAD_LAG = 0.25;               // s, time constant of headLocked easing after the head
+const SCREEN_DEPTH = 5;              // m along a ray: the point mapped onto the flat screen (about the tube radius)
+
+// ---- the contract object ------------------------------------------------------
+const listeners = { start: new Set(), end: new Set(), frame: new Set() };
+const targets = new Set();
+let core = null;
+
+const head = new THREE.PerspectiveCamera(70, 1, 0.1, 400);
+head.name = 'xr-head';
+const rig = new THREE.Group();
+rig.name = 'xr-rig';
+rig.visible = false;                 // nothing in the rig draws on the flat page
+const headLocked = new THREE.Group();
+headLocked.name = 'xr-head-locked';
+const rigLocked = new THREE.Group();
+rigLocked.name = 'xr-rig-locked';
+rig.add(head, headLocked, rigLocked);
+
+export const xr = {
+  offered: false,
+  presenting: false,
+  on(event, fn) {
+    const set = listeners[event];
+    if (!set || typeof fn !== 'function') return () => {};
+    set.add(fn);
+    return () => set.delete(fn);
+  },
+  head,
+  rig,
+  headLocked,
+  rigLocked,
+  addRayTarget(target) {
+    if (!target || !target.object3D || typeof target.onRay !== 'function') return () => {};
+    targets.add(target);
+    return () => {
+      targets.delete(target);
+      if (core) core.forget(target);
+    };
+  },
+  speedScale: SPEED_DEFAULT,
+};
+
+function emit(event, arg) {
+  for (const fn of listeners[event]) {
+    try { fn(arg); } catch (err) { noteError(window.__dtrhVR, err); }
+  }
+}
+
+// ---- small exported helpers (scene.js) -------------------------------------
+export function clampSpeed(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return null;
+  return Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, n)) * 100) / 100;
+}
+
+/** URL knobs: speed=0.2..1.5 (default 0.6), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). */
+export function readKnobs(search) {
+  const p = new URLSearchParams(search || '');
+  const sp = p.has('speed') ? clampSpeed(p.get('speed')) : null;
+  return { speed: sp != null ? sp : SPEED_DEFAULT, vig: p.get('vig') !== '0', hud: p.get('hud') === '1' };
+}
+
+/** Resolves true only when immersive-vr can be offered (the caller already knows it is not hosted). */
+export function probeHeadset(timeoutMs = 1500) {
+  const nx = navigator.xr;
+  if (!nx || typeof nx.isSessionSupported !== 'function') return Promise.resolve(false);
+  let ask;
+  try { ask = Promise.resolve(nx.isSessionSupported('immersive-vr')).then((ok) => ok === true, () => false); }
+  catch (_) { return Promise.resolve(false); }
+  return Promise.race([ask, new Promise((res) => setTimeout(() => res(false), timeoutMs))]);
+}
+
+export function noteError(dbg, err) {
+  if (!dbg) return;
+  try { dbg.lastError = String((err && (err.message || err.reason || err)) || 'unknown error').slice(0, 300); } catch (_) {}
+}
+
+/** window.__dtrhVR (web page only), refreshed once a second, plus page error capture into lastError. */
+export function installDebug(knobs) {
+  const dbg = {
+    offered: false, presenting: false, frames: 0, fps: 0, fpsLow: null,
+    speedScale: xr.speedScale, vignette: !!(knobs && knobs.vig), selects: 0, state: null, lastError: null,
+  };
+  if (knobs) xr.speedScale = knobs.speed;
+  dbg.speedScale = xr.speedScale;
+  window.__dtrhVR = dbg;
+  window.addEventListener('error', (e) => noteError(dbg, e.error || e.message));
+  window.addEventListener('unhandledrejection', (e) => noteError(dbg, e.reason));
+  const refresh = () => {
+    dbg.offered = xr.offered;
+    dbg.presenting = xr.presenting;
+    dbg.speedScale = xr.speedScale;
+    const h = window.__dtrhHost;
+    dbg.state = (h && typeof h.state === 'string') ? h.state : null;
+  };
+  refresh();
+  dbg._timer = setInterval(refresh, 1000);
+  return dbg;
+}
+
+// ---- in-world comfort stand-ins (the spike's) -------------------------------
+const VIG_VERT = `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }`;
+const VIG_FRAG = `
+  precision mediump float;
+  varying vec3 vDir;
+  uniform float uStrength, uInner, uOuter;
+  void main() {
+    float ang = acos(clamp(dot(normalize(vDir), vec3(0.0, 0.0, -1.0)), -1.0, 1.0));
+    gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(uInner, uOuter, ang) * uStrength);
+  }`;
+
+/**
+ * Build the headset mode. Called by scene.js only when the page is not hosted
+ * and xr is offered. Returns the per-frame hooks scene.js drives:
+ *   beginFrame(time, rawDt)  first thing in an XR frame (runs the page's queued rAF callbacks)
+ *   afterNav(dt)             after the fall moved the rig: head pose, game camera, headLocked, rays
+ */
+export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, getSpeed, onStart, onEnd }) {
+  if (core) return core;
+  const note = (err) => noteError(dbg, err);
+  const vigOn = knobs ? !!knobs.vig : true;
+  const hudOn = knobs ? !!knobs.hud : false;
+
+  renderer.xr.enabled = true;
+  head.near = camera.near; head.far = camera.far;
+  head.updateProjectionMatrix();
+  scene.add(rig);
+  xr.offered = true;
+  if (dbg) { dbg.offered = true; dbg.vignette = vigOn; }
+
+  let presenting = false;
+  let requesting = false;
+  const fade = { cur: 1, from: 1, to: 1, t: 0, dur: 0 };
+  let vigNow = 0.12;
+  const win = { start: 0, frames: 0 };
+  let fps = null, fpsLow = null, hudDirty = true;
+  const sticks = {};
+  let headSnap = true, yawNow = 0;
+  const _hf = new THREE.Vector3(), _s = new THREE.Vector3(), _pt = new THREE.Vector3();
+  const raycaster = new THREE.Raycaster();
+
+  // ---- head-locked stand-ins: fade, vignette ring, debug readout ----------
+  const fadeMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.25, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 1, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false }));
+  fadeMesh.renderOrder = 1000;
+  fadeMesh.frustumCulled = false;
+  fadeMesh.visible = false;
+  head.add(fadeMesh);
+
+  const vigMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.3, 32, 16),
+    new THREE.ShaderMaterial({
+      uniforms: { uStrength: { value: 0 }, uInner: { value: VIG_INNER }, uOuter: { value: VIG_OUTER } },
+      vertexShader: VIG_VERT, fragmentShader: VIG_FRAG,
+      side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false,
+    }));
+  vigMesh.renderOrder = 998;
+  vigMesh.frustumCulled = false;
+  vigMesh.visible = false;
+  head.add(vigMesh);
+
+  const hudCanvas = document.createElement('canvas');
+  hudCanvas.width = 384; hudCanvas.height = 132;
+  const hudTex = new THREE.CanvasTexture(hudCanvas);
+  hudTex.colorSpace = THREE.SRGBColorSpace;
+  const hudMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.36, 0.124),
+    new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+  hudMesh.position.set(0, -0.22, -0.7);
+  hudMesh.rotation.x = 0.3;                 // tilt up toward the eye
+  hudMesh.renderOrder = 999;
+  hudMesh.frustumCulled = false;
+  hudMesh.visible = false;
+  head.add(hudMesh);
+
+  // ---- page rAF while presenting ---------------------------------------------
+  // The page's own requestAnimationFrame loops (the bubble field integrator, the
+  // heartbeat, card and HUD animations in game/) are window rAF, which does not
+  // fire during an immersive session. From here on window rAF goes through a thin
+  // wrapper: on the flat page it schedules on the real rAF and only remembers the
+  // pending callbacks; while presenting it holds them, and the session's frame
+  // loop runs them first thing every frame; at session end they go back onto the
+  // real rAF, so no loop is lost in either direction. Ids are the wrapper's own.
+  const nativeRaf = window.requestAnimationFrame;
+  const nativeCaf = window.cancelAnimationFrame;
+  const pendingRaf = new Map();     // wrapper id -> { cb, nid } scheduled on the real rAF
+  let rafQueue = new Map();         // wrapper id -> cb, held while presenting
+  let rafNext = 0x7f000000, rafHeld = false;
+  function scheduleNative(id, cb) {
+    const rec = { cb, nid: 0 };
+    rec.nid = nativeRaf.call(window, (t) => { pendingRaf.delete(id); cb(t); });
+    pendingRaf.set(id, rec);
+  }
+  function wrapRaf(cb) {
+    const id = rafNext++;
+    if (rafHeld) rafQueue.set(id, cb); else scheduleNative(id, cb);
+    return id;
+  }
+  function wrapCaf(id) {
+    if (rafQueue.delete(id)) return;
+    const rec = pendingRaf.get(id);
+    if (rec) { pendingRaf.delete(id); nativeCaf.call(window, rec.nid); return; }
+    nativeCaf.call(window, id);   // an id the real rAF handed out before the wrapper existed
+  }
+  window.requestAnimationFrame = wrapRaf;
+  window.cancelAnimationFrame = wrapCaf;
+  function holdRaf() {
+    if (rafHeld) return;
+    rafHeld = true;
+    for (const [id, rec] of pendingRaf) { nativeCaf.call(window, rec.nid); rafQueue.set(id, rec.cb); }
+    pendingRaf.clear();
+  }
+  function releaseRaf() {
+    if (!rafHeld) return;
+    rafHeld = false;
+    const q = rafQueue;
+    rafQueue = new Map();
+    for (const [id, cb] of q) scheduleNative(id, cb);
+  }
+  function drainRaf(time) {
+    if (!rafQueue.size) return;
+    const q = rafQueue;
+    rafQueue = new Map();
+    const t = (typeof time === 'number') ? time : performance.now();
+    for (const cb of q.values()) {
+      try { cb(t); } catch (err) { note(err); console.error(err); }
+    }
+  }
+
+  // ---- pointers ----------------------------------------------------------------
+  const dom = createDomPointer({ canvas, onError: note });
+  let primary = 0;   // the controller that acts as the page's one mouse (the last one pressed)
+
+  function shownInScene(obj) {
+    let o = obj;
+    while (o) {
+      if (!o.visible) return false;
+      if (o === scene) return true;
+      o = o.parent;
+    }
+    return false;
+  }
+  function shownWithin(obj, root) {
+    for (let o = obj; o && o !== root; o = o.parent) if (!o.visible) return false;
+    return true;
+  }
+  function hitTarget(p, t) {
+    if (!shownInScene(t.object3D)) return null;
+    raycaster.ray.copy(p.ray);
+    raycaster.camera = camera;
+    let hits;
+    try { hits = raycaster.intersectObject(t.object3D, true); } catch (err) { note(err); return null; }
+    for (const h of hits) if (shownWithin(h.object, t.object3D)) return h;
+    return null;
+  }
+  function hitTargets(p) {
+    const out = [];
+    for (const t of targets) {
+      const h = hitTarget(p, t);
+      if (h) out.push({ target: t, hit: h });
+    }
+    out.sort((a, b) => a.hit.distance - b.hit.distance);
+    return out;
+  }
+  function callRay(t, phase, hit, p) {
+    const evt = {
+      phase,
+      uv: hit && hit.uv ? hit.uv.clone() : null,
+      point: hit ? hit.point.clone() : null,
+      distance: hit ? hit.distance : null,
+      pointerId: p.i,
+    };
+    try { return t.onRay(evt) === true; } catch (err) { note(err); return false; }
+  }
+
+  function makePointer(i) {
+    const c = renderer.xr.getController(i);
+    rig.add(c);
+    const p = {
+      i, c, connected: false, line: null, ray: new THREE.Ray(),
+      cam: new THREE.PerspectiveCamera(50, 1, 0.01, camera.far),
+      sx: -1, sy: -1, hover: null, captor: null, pressed: false, payload: null,
+    };
+    p.payload = { ray: p.ray, pointerCam: p.cam, pointerId: i };
+    p.cam.updateProjectionMatrix();
+    c.addEventListener('connected', (e) => {
+      p.connected = true;
+      const src = e.data;
+      if (!src || src.targetRayMode !== 'tracked-pointer' || p.line) return;
+      const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+      const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, fog: false }));
+      line.scale.z = RAY_LEN;
+      line.frustumCulled = false;
+      c.add(line);
+      p.line = line;
+    });
+    c.addEventListener('disconnected', () => {
+      if (p.pressed) releasePointer(p);
+      if (p.hover) { callRay(p.hover, 'leave', null, p); p.hover = null; }
+      dom.away(i);
+      p.connected = false;
+      if (p.line) { c.remove(p.line); p.line.geometry.dispose(); p.line.material.dispose(); p.line = null; }
+    });
+    c.addEventListener('selectstart', () => { try { pressPointer(p); } catch (err) { note(err); } });
+    c.addEventListener('selectend', () => { try { releasePointer(p); } catch (err) { note(err); } });
+    return p;
+  }
+
+  function setPrimary(i) {
+    if (i === primary) return;
+    if (!dom.isDown(primary)) dom.away(primary);
+    primary = i;
+  }
+
+  function pressPointer(p) {
+    if (!presenting || p.pressed) return;
+    if (dbg) dbg.selects++;
+    p.pressed = true;
+    setPrimary(p.i);
+    for (const { target, hit } of hitTargets(p)) {
+      if (callRay(target, 'down', hit, p)) { p.captor = target; return; }
+    }
+    dom.move(p.i, p.sx, p.sy, p.payload);   // the cursor arrives at the ray first, as a mouse would
+    dom.down(p.i, p.sx, p.sy, p.payload);
+  }
+
+  function releasePointer(p) {
+    if (!p.pressed) return;
+    p.pressed = false;
+    if (p.captor) {
+      const t = p.captor;
+      p.captor = null;
+      callRay(t, 'up', hitTarget(p, t), p);
+      return;
+    }
+    dom.up(p.i, p.sx, p.sy, p.payload);
+  }
+
+  const pointers = [0, 1].map(makePointer);
+
+  function updatePointers() {
+    if (!pointers[primary].connected) {
+      const other = pointers.find((q) => q.connected);
+      if (other) setPrimary(other.i);
+    }
+    const w = window.innerWidth, h = window.innerHeight;
+    for (const p of pointers) {
+      if (!p.connected) continue;
+      raycaster.setFromXRController(p.c);
+      p.ray.copy(raycaster.ray);
+      p.c.matrixWorld.decompose(p.cam.position, p.cam.quaternion, _s);
+      p.cam.updateMatrixWorld(true);
+      // where this ray sits on the flat screen: a point SCREEN_DEPTH along it, through the head
+      _pt.copy(p.ray.origin).addScaledVector(p.ray.direction, SCREEN_DEPTH).project(camera);
+      if (_pt.z > -1 && _pt.z < 1) { p.sx = (_pt.x + 1) * 0.5 * w; p.sy = (1 - _pt.y) * 0.5 * h; }
+      else { p.sx = -1; p.sy = -1; }   // behind the view: off screen
+
+      let lineLen = RAY_LEN;
+      if (p.captor) {
+        const hit = hitTarget(p, p.captor);
+        if (hit) { callRay(p.captor, 'hover', hit, p); lineLen = hit.distance; }
+      } else {
+        const top = hitTargets(p)[0] || null;
+        if (p.hover && (!top || top.target !== p.hover)) { callRay(p.hover, 'leave', null, p); p.hover = null; }
+        if (top) { p.hover = top.target; callRay(top.target, 'hover', top.hit, p); lineLen = top.hit.distance; }
+      }
+      if (p.line) p.line.scale.z = Math.max(0.05, Math.min(RAY_LEN, lineLen));
+
+      // the game sees the active ray as its mouse; a ray resting on an in-world panel is not over the game
+      const domDown = dom.isDown(p.i);
+      if (p.i === primary || domDown) {
+        if (!domDown && (p.captor || p.hover)) dom.away(p.i);
+        else dom.move(p.i, p.sx, p.sy, p.payload);
+      }
+    }
+  }
+
+  // ---- Enter button (hand-written; no VRButton.js) ------------------------------
+  // Built here rather than in index.html so the page inside the app carries no new
+  // DOM at all (rule zero); a static #enter-vr, if one is ever added, is reused.
+  const ownButton = !document.getElementById('enter-vr');
+  const button = document.getElementById('enter-vr') || document.createElement('button');
+  button.hidden = false;
+  button.id = 'enter-vr';
+  button.type = 'button';
+  button.textContent = 'Enter VR';
+  button.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;'
+    + 'padding:12px 22px;font:600 16px system-ui,sans-serif;color:#fff;background:rgba(20,12,28,.78);'
+    + 'border:1px solid rgba(255,255,255,.5);border-radius:8px;cursor:pointer;pointer-events:auto';
+  button.addEventListener('pointerdown', (e) => e.stopPropagation());   // not a game press
+  button.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+  if (ownButton) document.body.appendChild(button);
+
+  async function toggle() {
+    const cur = renderer.xr.getSession();
+    if (cur) {
+      try { await cur.end(); } catch (err) { note(err); }
+      return;
+    }
+    if (requesting) return;
+    requesting = true;
+    let session = null;
+    try {
+      // requestSession runs before any await so it stays inside the click gesture
+      session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] });
+      // 'local' puts the origin at the head, i.e. on the tube centreline
+      renderer.xr.setReferenceSpaceType('local');
+      if (typeof renderer.xr.setFoveation === 'function') renderer.xr.setFoveation(1);
+      await renderer.xr.setSession(session);
+    } catch (err) {
+      note(err);
+      if (session) { try { await session.end(); } catch (_) {} }
+    } finally {
+      requesting = false;
+    }
+  }
+
+  // ---- fade -------------------------------------------------------------------
+  function startFade(from, to, dur) {
+    fade.cur = from; fade.from = from; fade.to = to; fade.t = 0; fade.dur = dur;
+    if (!(dur > 0)) { fade.cur = fade.from = to; }
+  }
+  function stepFade(dt) {
+    if (fade.cur === fade.to && fade.from === fade.to) return;
+    if (!(fade.dur > 0)) { fade.cur = fade.from = fade.to; return; }
+    fade.t = Math.min(fade.dur, fade.t + dt);
+    const u = fade.t / fade.dur;
+    fade.cur = fade.from + (fade.to - fade.from) * (u * u * (3 - 2 * u));   // close to the CSS 'ease' curve
+    if (fade.t >= fade.dur) { fade.cur = fade.from = fade.to; }
+  }
+
+  // ---- thumbstick speed tuning (the spike's) -------------------------------------
+  function pollSticks(dt) {
+    const session = renderer.xr.getSession();
+    if (!session) return;
+    for (const src of session.inputSources) {
+      const gp = src.gamepad;
+      if (!gp || !gp.axes || !gp.axes.length) continue;
+      const y = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
+      const key = src.handedness || 'none';
+      const st = sticks[key] || (sticks[key] = { dir: 0, t: 0 });
+      let dir = st.dir;
+      if (y <= -STICK_ON) dir = 1;          // push forward = faster
+      else if (y >= STICK_ON) dir = -1;     // pull back = slower
+      else if (Math.abs(y) < STICK_OFF || Math.sign(-y) !== st.dir) dir = 0;
+      if (dir !== st.dir) {
+        st.dir = dir;
+        if (dir !== 0) { stepSpeed(dir); st.t = STICK_DELAY; }
+      } else if (dir !== 0) {
+        st.t -= dt;
+        if (st.t <= 0) { stepSpeed(dir); st.t = STICK_REPEAT; }
+      }
+    }
+  }
+  function stepSpeed(dir) {
+    xr.speedScale = clampSpeed(xr.speedScale + dir * SPEED_STEP);
+    if (dbg) dbg.speedScale = xr.speedScale;
+    hudDirty = true;
+  }
+
+  function drawHud() {
+    hudDirty = false;
+    const g = hudCanvas.getContext('2d');
+    g.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+    g.fillStyle = 'rgba(0,0,0,0.6)';
+    g.fillRect(0, 0, hudCanvas.width, hudCanvas.height);
+    g.fillStyle = '#ffffff';
+    g.font = '26px monospace';
+    g.textBaseline = 'top';
+    const f = fps != null ? fps.toFixed(1) : '-';
+    const low = fpsLow != null ? fpsLow.toFixed(1) : '-';
+    g.fillText(`fps ${f}  low ${low}`, 12, 12);
+    const ups = ((getSpeed ? getSpeed() : 0) * xr.speedScale).toFixed(1);
+    g.fillText(`speed ${xr.speedScale.toFixed(2)}  ${ups} u/s`, 12, 52);
+    g.fillText(`state ${(dbg && dbg.state) || '-'}`, 12, 92);
+    hudTex.needsUpdate = true;
+  }
+
+  // ---- session lifecycle ----------------------------------------------------------
+  function onSessionStart() {
+    presenting = true;
+    xr.presenting = true;
+    rig.visible = true;
+    holdRaf();
+    head.position.set(0, 0, 0);
+    head.quaternion.identity();
+    nav.mount(rig, {
+      speedScale: () => xr.speedScale,
+      onCut: () => startFade(1, 0, FADE_CUT),   // a fresh plunge teleports the fall: cut under black, fade up
+    });
+    headSnap = true;
+    for (const k of Object.keys(sticks)) delete sticks[k];
+    win.start = 0; win.frames = 0; fps = null; fpsLow = null;
+    startFade(1, 0, FADE_ENTRY);
+    fadeMesh.visible = true;
+    vigMesh.visible = vigOn;
+    hudMesh.visible = hudOn;
+    hudDirty = true;
+    button.textContent = 'Exit VR';
+    if (dbg) { dbg.presenting = true; dbg.fps = 0; dbg.fpsLow = null; dbg.speedScale = xr.speedScale; }
+    try { if (onStart) onStart(); } catch (err) { note(err); }
+    emit('start');
+  }
+
+  function onSessionEnd() {
+    presenting = false;
+    xr.presenting = false;
+    for (const p of pointers) {
+      if (p.captor) { const t = p.captor; p.captor = null; callRay(t, 'up', null, p); }
+      if (p.hover) { callRay(p.hover, 'leave', null, p); p.hover = null; }
+      p.pressed = false;
+    }
+    dom.releaseAll();
+    nav.mount(null);
+    rig.visible = false;
+    fadeMesh.visible = false; vigMesh.visible = false; hudMesh.visible = false;
+    releaseRaf();
+    button.textContent = 'Enter VR';
+    if (dbg) { dbg.presenting = false; dbg.speedScale = xr.speedScale; }
+    try { if (onEnd) onEnd(); } catch (err) { note(err); }
+    emit('end');
+  }
+
+  const onXrStart = () => { try { onSessionStart(); } catch (err) { note(err); } };
+  const onXrEnd = () => { try { onSessionEnd(); } catch (err) { note(err); } };
+  renderer.xr.addEventListener('sessionstart', onXrStart);
+  renderer.xr.addEventListener('sessionend', onXrEnd);
+
+  // ---- per frame ---------------------------------------------------------------------
+  function beginFrame(time, rawDt) {
+    if (!presenting) return;
+    const dt = Math.min(rawDt || 0, 0.05);
+    drainRaf(time);
+    stepFade(dt);
+    pollSticks(dt);
+
+    // comfort ring strength follows the speed actually travelled (the spike's formula)
+    const travelled = (getSpeed ? getSpeed() : 0) * xr.speedScale;
+    const target = 0.12 + 0.55 * Math.min(1, Math.max(0, (travelled - 12) / 60));
+    vigNow += (target - vigNow) * (1 - Math.exp(-4 * dt));
+    vigMesh.material.uniforms.uStrength.value = vigNow;
+    fadeMesh.material.opacity = fade.cur;
+    fadeMesh.visible = fade.cur > 0.002;
+
+    // frame stats: fps = mean over the last full second, fpsLow = slowest second this session
+    const now = performance.now();
+    if (dbg) dbg.frames++;
+    if (!win.start) win.start = now;
+    win.frames++;
+    const el = now - win.start;
+    if (el >= 1000) {
+      fps = Math.round((win.frames * 1000 / el) * 10) / 10;
+      fpsLow = fpsLow == null ? fps : Math.min(fpsLow, fps);
+      if (dbg) { dbg.fps = fps; dbg.fpsLow = fpsLow; }
+      win.start = now; win.frames = 0;
+      hudDirty = true;
+    }
+    if (hudOn && hudDirty) drawHud();
+  }
+
+  function afterNav(dt) {
+    if (!presenting) return;
+    // the head pose for this frame, inside the rig the fall just moved
+    rig.updateMatrixWorld(true);
+    renderer.xr.updateCamera(head);
+    // the engine's camera becomes the head in world space (pose + projection)
+    head.matrixWorld.decompose(camera.position, camera.quaternion, _s);
+    camera.updateMatrixWorld(true);
+    camera.projectionMatrix.copy(head.projectionMatrix);
+    camera.projectionMatrixInverse.copy(head.projectionMatrixInverse);
+
+    // headLocked: eased position + yaw after the head (rig space), never glued to the face
+    const k = headSnap ? 1 : 1 - Math.exp(-Math.max(0, dt) / HEAD_LAG);
+    headLocked.position.lerp(head.position, k);
+    _hf.set(0, 0, -1).applyQuaternion(head.quaternion);
+    if (_hf.x * _hf.x + _hf.z * _hf.z > 0.01 || headSnap) {
+      const want = Math.atan2(-_hf.x, -_hf.z);
+      let d = want - yawNow;
+      d = Math.atan2(Math.sin(d), Math.cos(d));   // shortest way round
+      yawNow += d * k;
+    }
+    headLocked.rotation.set(0, yawNow, 0);
+    headSnap = false;
+
+    emit('frame', dt);
+    rig.updateMatrixWorld(true);   // panels the frame listeners moved, before the rays look at them
+    updatePointers();
+  }
+
+  function forget(t) {
+    for (const p of pointers) {
+      if (p.hover === t) p.hover = null;
+      if (p.captor === t) p.captor = null;
+    }
+  }
+
+  function dispose() {
+    const s = renderer.xr.getSession();
+    if (s) { try { s.end(); } catch (_) {} }
+    if (presenting) onXrEnd();
+    releaseRaf();
+    window.requestAnimationFrame = nativeRaf;
+    window.cancelAnimationFrame = nativeCaf;
+    renderer.xr.removeEventListener('sessionstart', onXrStart);
+    renderer.xr.removeEventListener('sessionend', onXrEnd);
+    try { if (ownButton) button.remove(); else button.hidden = true; } catch (_) {}
+    scene.remove(rig);
+    hudTex.dispose();
+    core = null;
+  }
+
+  core = {
+    get presenting() { return presenting; },
+    head,
+    beginFrame,
+    afterNav,
+    forget,
+    dispose,
+  };
+  return core;
+}
