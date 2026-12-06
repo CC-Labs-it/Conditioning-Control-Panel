@@ -82,9 +82,11 @@ public sealed class GameWindowFypTests
     [Fact]
     public void ManifestUsesWarmVideoDurationCache() => Run((_, lib) =>
     {
-        var cacheField = typeof(ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay)
-            .GetField("_lengths", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        var previous = cacheField.GetValue(null);
+        var overlay = typeof(ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay);
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var cacheField = overlay.GetField("_lengths", flags)!;
+        var ownerField = overlay.GetField("_lengthsOwner", flags)!;
+        var (previous, previousOwner) = (cacheField.GetValue(null), ownerField.GetValue(null));
         var cache = new VideoMetadataCache(null!);
         try
         {
@@ -95,6 +97,7 @@ public sealed class GameWindowFypTests
             File.WriteAllText(miss, "clip");
             cache.StoreDuration(hit, 12.5);
             cacheField.SetValue(null, cache);
+            ownerField.SetValue(null, LibVlcAudio.Shared);   // keep the injected cache for the current engine
             var entries = ConditioningControlPanel.Services.Fyp.FypAssetManifest.Build(new());
             Assert.Equal(12500, entries.Single(e => e.Id == "videos/hit.mp4").DurationMs);
             Assert.Null(entries.Single(e => e.Id == "videos/miss.mp4").DurationMs);
@@ -103,6 +106,7 @@ public sealed class GameWindowFypTests
         {
             (typeof(VideoMetadataCache).GetField("_saveTimer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(cache) as Timer)?.Dispose();
             cacheField.SetValue(null, previous);
+            ownerField.SetValue(null, previousOwner);
         }
     });
 

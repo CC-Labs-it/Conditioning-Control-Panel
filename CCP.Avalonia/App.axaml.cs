@@ -913,6 +913,7 @@ namespace ConditioningControlPanel.Avalonia
             // WPF App.xaml.cs:558: this head says which weekly Super try runs.
             ConditioningControlPanel.Services.Super.SuperAccess.TryingProvider = () => Controls.Super.SuperPreview.Trying;
 
+            // WPF Services/Fyp/FypAssetManifest.cs:101-106: video durations from the warm metadata cache.
             ConditioningControlPanel.Services.Fyp.FypAssetManifest.DurationProvider = Views.Overlays.MandatoryVideoOverlay.CachedLengthOf;
 
             AvaloniaXamlLoader.Load(this);
