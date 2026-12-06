@@ -92,12 +92,14 @@ internal static class NativeWindowOwner
     {
         if (!OperatingSystem.IsWindows() || !window.IsVisible || window.WindowState == WindowState.Minimized ||
             window.TryGetPlatformHandle() is not { } hwnd || !IsWindowVisible(hwnd.Handle) ||
-            X11Overlay.BackendOf(webHandle) != OverlayBackend.Win32) return;
-        ResyncWebView((webHandle as IWindowsWebView2PlatformHandle)?.CoreWebView2Controller ?? IntPtr.Zero, webHandle!.Handle, controller =>
+            webHandle is null) return;
+        // The composition adapter has a controller but no HWND child to bounce.
+        var child = X11Overlay.BackendOf(webHandle) == OverlayBackend.Win32 ? webHandle.Handle : IntPtr.Zero;
+        ResyncWebView((webHandle as IWindowsWebView2PlatformHandle)?.CoreWebView2Controller ?? IntPtr.Zero, child, controller =>
         {
             var slot = Marshal.ReadIntPtr(Marshal.ReadIntPtr(controller), 4 * IntPtr.Size);
             Marshal.ThrowExceptionForHR(Marshal.GetDelegateForFunctionPointer<SetControllerVisible>(slot)(controller, 1));
-        }, (child, command) => ShowWindow(child, command));
+        }, (h, command) => ShowWindow(h, command));
     }
 
     internal static void ResyncWebView(IntPtr controller, IntPtr child, Action<IntPtr> setVisible, Action<IntPtr, int> show)
