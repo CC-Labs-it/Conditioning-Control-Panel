@@ -39,7 +39,7 @@ public class AbsenceGreetingTests
             (1, new[] { "Back already? Hehe~ 💕", "Ooh, you're back so soon! ✨", "Couldn't stay away, Mia? 😘" }),
             (10, new[] { "Welcome back, Mia! 💖", "Yay, you're here again! ✨", "Hi again, cutie~ 💕" }),
             (24 * 5, new[] { "Yay, you came back! 💕", "So happy you're here, Mia! ✨", "Hi hi! Let's have some fun~ 💖" }),
-            (24 * 40, new[] { "It's been ages — welcome back! 💕✨", "Yaaay, you're back, Mia! So happy to see you! 💖", "Welcome back! Let's pick up right where we left off~ ✨" }),
+            (24 * 40, new[] { "It's been ages, welcome back! 💕✨", "Yaaay, you're back, Mia! So happy to see you! 💖", "Welcome back! Let's pick up right where we left off~ ✨" }),
         };
         foreach (var (hours, lines) in tiers)
             for (int seed = 0; seed < 12; seed++)
@@ -102,6 +102,27 @@ public class AbsenceGreetingTests
             }
         }
         finally { loc.SetLanguage(previous); }
+    }
+
+    // Copy rules: no em or en dashes, and the Italian and Portuguese lines greet every user without gendering them.
+    [Fact]
+    public void GreetingCopyHasNoDashesAndNoFeminineForms()
+    {
+        var feminine = new[] { "tornata", "bentornata", "lontana", "splendida", "bem-vinda", "linda" };
+        foreach (var (code, _, _) in ConditioningControlPanel.Localization.LocalizationManager.AvailableLanguages)
+        {
+            var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Localization", "Languages", code + ".json");
+            var entries = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, string>>(System.IO.File.ReadAllText(path))!;
+            foreach (var (key, value) in entries)
+            {
+                if (!key.StartsWith("avatar_greeting_") && !key.StartsWith("avatar_lapse_")) continue;
+                Assert.DoesNotContain('\u2014', value);
+                Assert.DoesNotContain('\u2013', value);
+                if (code is "it" or "pt-BR")
+                    foreach (var word in value.ToLowerInvariant().Split(' ', ',', '!', '?', '.', '~', ';'))
+                        Assert.False(System.Array.IndexOf(feminine, word) >= 0, $"{code} {key}: {word}");
+            }
+        }
     }
 
 }
