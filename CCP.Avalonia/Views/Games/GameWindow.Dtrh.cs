@@ -75,6 +75,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private global::Avalonia.Controls.WindowState _dtrhWindowState;
         private bool _dtrhFullscreen, _dtrhHasWindowedFrame, _dtrhChangingMode;
         private DateTime _dtrhRunStartedUtc = DateTime.MinValue;
+        private (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) _dtrhRunMetrics;
 
         private DispatcherTimer? _dtrhHeartbeatWatch;
         private DateTime _dtrhLastHeartbeatUtc;
@@ -172,7 +173,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     return true;
                 case "run-started":
                     SeasonFeatureTracking.Track(CoreSettings.Current, ConditioningControlPanel.Models.SeasonFeatureKeys.Dtrh, ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow);
-                    _dtrhRunActive = true;
+                    lock (Open)
+                    {
+                        _dtrhRunMetrics = default;
+                        _dtrhRunActive = true;
+                    }
                     _dtrhLastProgress = null;
                     _dtrhRunStartedUtc = DtrhUtcNow();
                     var difficulty = (string?)o["difficulty"] ?? "Gentle";
@@ -453,9 +458,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// the page's run-ended and the teardown's synthetic one share the latch.</summary>
         private void OnDtrhRunEnded(JObject o, bool fromTeardown)
         {
-            bool wasActive = _dtrhRunActive;
             double? hostElapsed = _dtrhRunStartedUtc == DateTime.MinValue ? null : (DtrhUtcNow() - _dtrhRunStartedUtc).TotalSeconds;
-            _dtrhRunActive = false;
+            bool wasActive;
+            (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) metrics;
+            lock (Open)
+            {
+                wasActive = _dtrhRunActive;
+                _dtrhRunActive = false;
+                metrics = _dtrhRunMetrics;
+            }
             _dtrhLastProgress = null;
             _dtrhRunStartedUtc = DateTime.MinValue;
             // WPF :606. No farewell wave while the window is going (panic, exit, teardown): OnClosed follows.
@@ -500,9 +511,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 try
                 {
                     var stats = o["sessionStats"] is JObject snapshot ? (JObject)snapshot.DeepClone() : new JObject();
-                    // Native measurements are not wired yet; do not trust page-supplied values.
-                    foreach (var key in new[] { "videoWatchSec", "videosShown", "videosSkipped", "voicelinesHeard", "voiceoverSec", "subliminalsHeard" })
-                        stats.Remove(key);
+                    stats["videoWatchSec"] = metrics.VideoWatchSec;
+                    stats["videosShown"] = metrics.VideosShown;
+                    stats["videosSkipped"] = 0; // Avalonia watch credit carries seconds only.
+                    stats["voicelinesHeard"] = metrics.VoicelinesHeard;
+                    stats["voiceoverSec"] = metrics.VoiceoverSec;
+                    stats["subliminalsHeard"] = 0; // WPF counts fire-payload whispers (:639); fire-payload is not ported.
                     stats["sparksEarned"] = sparksEarned;
                     stats["xpEarned"] = finalXp;
                     DtrhSessionStatsStore.Record(stats, booking.Difficulty);
@@ -535,6 +549,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // WPF :224-226: a covering mandatory video owns the toy; the director wakes for this open.
             _dtrhVideo = CoreEngine.Video;
             if (_dtrhVideo != null) { _dtrhVideo.VideoStarted += OnDtrhVideoStarted; _dtrhVideo.VideoEnded += OnDtrhVideoEnded; }
+            CoreProgression.VideoWatchCredited += OnDtrhVideoWatchCredited;
             try { ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.OnLaunch(false); }
             catch (Exception ex) { Log.Debug("DtrhHost haptics: {E}", ex.Message); }
             _dtrhLastHeartbeatUtc = DtrhUtcNow();
@@ -543,8 +558,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _dtrhHeartbeatWatch.Start();
         }
 
-        // WPF OnVideoStarted / OnVideoEnded (:868-870, :907-909): the haptics half; payload-state stays slice D.
-        private static void OnDtrhVideoStarted() => DtrhVideoCovering(true);
+        // WPF OnVideoWatchCredited (:971-976): watched seconds count only while a run is live.
+        private void OnDtrhVideoWatchCredited(double seconds)
+        {
+            if (!double.IsFinite(seconds) || seconds <= 0) return;
+            lock (Open)
+                if (_dtrhRunActive) _dtrhRunMetrics.VideoWatchSec += seconds;
+        }
+
+        // WPF NoteVoicelineHeard (:991-997), called when a bark voiceline starts playing.
+        internal static void NoteDtrhVoicelineHeard(TimeSpan duration)
+        {
+            lock (Open)
+            {
+                if (Open.FirstOrDefault(w => w.IsDtrh && w._dtrhRunActive) is not { } window) return;
+                window._dtrhRunMetrics.VoicelinesHeard++;
+                window._dtrhRunMetrics.VoiceoverSec += Math.Max(0, duration.TotalSeconds);
+            }
+        }
+
+        // WPF OnVideoStarted (:959-961): count the video, then the haptics half; payload-state stays slice D.
+        private void OnDtrhVideoStarted()
+        {
+            lock (Open)
+                if (_dtrhRunActive) _dtrhRunMetrics.VideosShown++;
+            DtrhVideoCovering(true);
+        }
+
         private static void OnDtrhVideoEnded() => DtrhVideoCovering(false);
         private static void DtrhVideoCovering(bool on)
         {
@@ -596,6 +636,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _dtrhHeartbeatWatch?.Stop();
             _dtrhHeartbeatWatch = null;
             DtrhRemoteMedia.CopiesReady -= OnDtrhCopiesReady;
+            CoreProgression.VideoWatchCredited -= OnDtrhVideoWatchCredited;
             if (_dtrhVideo != null) { _dtrhVideo.VideoStarted -= OnDtrhVideoStarted; _dtrhVideo.VideoEnded -= OnDtrhVideoEnded; _dtrhVideo = null; }
             if (DtrhRunCloseRule.ShouldBookOnClose(_dtrhRunActive, _dtrhLastProgress != null))
             {
@@ -604,7 +645,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 snapshot["abandoned"] = true;
                 OnDtrhRunEnded(snapshot, fromTeardown: true);
             }
-            _dtrhRunActive = false;
+            lock (Open) _dtrhRunActive = false;
             _dtrhExiting = false;
             // WPF :1071: never leave the toy running after the window dies (panic, watchdog, recovery alike).
             try { ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.OnClosed(); }
