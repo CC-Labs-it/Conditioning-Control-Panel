@@ -37,7 +37,7 @@ test('only the race page gets gamepad and fullscreen permission', () => {
     assert.equal(allowedPermission(permission, origin, url), false);
 });
 
-function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve() } = {}) {
+function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false } = {}) {
   const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', appendSwitch: (...args) => { app.switch = args; } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
   const ipcMain = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
   let output = ''; stdout.on('data', chunk => { output += chunk; });
@@ -57,6 +57,7 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
     removeMenu() { this.menuRemoved = true; }
     show() { this.shown = true; }
     focus() { this.focused = true; }
+    isFocused() { return initialFocus; }
     isDestroyed() { return this.dead; }
     destroy() { this.dead = true; this.emit('closed'); }
     async loadURL(value) { this.url = value; if (autoDom) this.webContents.emit('dom-ready'); await load; if (failLoad) throw new Error("load failed"); }
@@ -66,6 +67,29 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
     input: m => stdin.write(JSON.stringify(m) + '\n') };
 }
 
+test('unfocused start reports focus before the first Escape', async () => {
+  const f = fixture({ initialFocus: false });
+  f.input({ type: 'launch', url }); await turn();
+  const w = f.windows[0];
+  assert.deepEqual(f.output()[0], { type: 'shell-focus', active: false });
+  w.emit('focus');
+  w.webContents.emit('before-input-event', { preventDefault() {} },
+    { key: 'Escape', type: 'keyDown', isAutoRepeat: false });
+  assert.deepEqual(f.output().slice(-2), [
+    { type: 'shell-focus', active: true },
+    { type: 'shell-escape', sequence: 1, displayBackend: 'x11' }]);
+});
+
+test('already focused start reports focus without a focus event', async () => {
+  const f = fixture({ initialFocus: true });
+  f.input({ type: 'launch', url }); await turn();
+  f.windows[0].webContents.emit('before-input-event', { preventDefault() {} },
+    { key: 'Escape', type: 'keyDown', isAutoRepeat: false });
+  assert.deepEqual(f.output(), [
+    { type: 'shell-focus', active: true }, { type: 'shell-loaded', displayBackend: 'x11' },
+    { type: 'shell-escape', sequence: 1, displayBackend: 'x11' }]);
+});
+
 test('one window, locked navigation, IPC, focus and Escape follow the real handlers', async () => {
   const f = fixture();
   f.input({ type: 'launch', url }); f.input({ type: 'init', v: 2 }); await turn();
@@ -73,7 +97,7 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   const w = f.windows[0], web = w.webContents, event = { sender: web, senderFrame: web.mainFrame };
   assert.equal(w.menuRemoved, true);
   assert.equal(w.url, url); assert.deepEqual(f.app.switch, ['autoplay-policy', 'no-user-gesture-required']);
-  assert.deepEqual(f.output(), [{ type: 'shell-loaded', displayBackend: 'x11' }]);
+  assert.deepEqual(f.output(), [{ type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }]);
   f.input({ type: 'focus' }); assert.equal(w.focused, true);
   w.emit('focus'); w.emit('blur');
   assert.equal(w.options.webPreferences.sandbox, true); assert.equal(w.options.webPreferences.nodeIntegration, false);
@@ -100,7 +124,7 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   web.emit('before-input-event', key, { key: 'Escape', type: 'keyUp' });
   web.emit('before-input-event', key, { key: 'A', type: 'keyDown' });
   assert.equal(blocked, 3); assert.deepEqual(f.output(), [
-    { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
+    { type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
     { type: 'shell-focus', active: false }, { type: 'ready' },
     { type: 'shell-escape', sequence: 1, displayBackend: 'x11' }, { type: 'shell-escape-up' }]);
   web.emit('before-input-event', key, { key: 'Escape', type: 'keyDown', isAutoRepeat: false });
@@ -200,7 +224,7 @@ test('init reaches the real bridge before its timeout even when document load is
   await turn();
   // DOM is ready, but a pending image keeps loadURL unresolved past the init deadline.
   web.emit('dom-ready'); await turn();
-  assert.deepEqual(f.output(), [{ type: 'shell-loaded', displayBackend: 'x11' }]);
+  assert.deepEqual(f.output(), [{ type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }]);
   if (timeout) timeout();
   const init = await bridge.init;
   assert.equal(init.caps.net, true);
@@ -223,7 +247,7 @@ test('a failed queued delivery closes the shell', async () => {
 
 test('Core protocol fixtures round trip and window options stay isolated', () => {
   for (const frame of [{ type: 'launch', url }, { type: 'focus' }, { type: 'init', caps: {} },
-    { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
+    { type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
     { type: 'shell-escape', sequence: 42, displayBackend: 'x11' }, { type: 'shell-escape-up' }, { type: 'ready' }])
     assert.deepEqual(decode(encode(frame).trimEnd()), frame);
   assert.throws(() => decode('x'.repeat(65537)));
