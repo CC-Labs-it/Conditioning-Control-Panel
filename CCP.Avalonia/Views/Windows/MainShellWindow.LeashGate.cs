@@ -6,7 +6,6 @@
 // opens (LauncherHost.cs:360-366). Platform/LeashHead seeds both providers.
 // The gate's action starts the task on the Core LeashTaskRunner (Platform/LeashTaskHost; WPF StartLeashTask,
 // BindLeashRunner, GuardLeashRunner, OnLeashProgress/Completed/Stopped).
-// The LeashFx done/denied sounds remain unported.
 // The browser card hides while the gate is up (WPF airspace, MainWindow.Leash.cs:184-201: NativeWebView
 // is a native host here too, SettingsTabView.axaml:971, and would cover Panic and Cut).
 using System;
@@ -114,10 +113,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SessionRunning: CoreSession.IsSessionRunning || CoreEngine.IsRunning,
             GameUp: PanicSurfaces.AnyOwnsTheScreen(),
             LockCardOpen: LockCardWindow.IsAnyOpen() || BubbleCountWindow.IsAnyOpen(),
-            FullscreenEffect: CoreEngine.Video?.IsPlaying == true,
-            // WPF MainWindow/MainWindow.Leash.cs:177-179: let startup and tutorial modals finish first.
-            ModalUp: CoreTutorial.IsActive || IsStartupDialogShowing || AppUpdater.IsUpdateDialogActive || LockdownActive || Named<Border>("RemoteControlOverlay")?.IsVisible == true,
-            PanelAway: !IsVisible || WindowState == WindowState.Minimized,
+            FullscreenEffect: _browserFullscreenWindow != null || CoreEngine.Video?.IsPlaying == true,
+            // WPF MainWindow/MainWindow.Leash.cs:176-179: let startup and tutorial modals finish first.
+            ModalUp: StartupLadder.IsModalUp || CoreTutorial.IsActive || IsStartupDialogShowing || AppUpdater.IsUpdateDialogActive || LockdownActive || Named<Border>("RemoteControlOverlay")?.IsVisible == true,
+            PanelAway: !IsVisible || WindowState == WindowState.Minimized || StartupLadder.LauncherHolding,
             Watching: _leashRunner?.IsRunning == true || DateTime.UtcNow < _leashSnoozeUntilUtc);
 
         /// <summary>WPF PickLeashGate: a video that just would not play (once, until "Not now"), else the oldest due.</summary>
@@ -191,6 +190,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 Serilog.Log.Information("Leash: task {Pid} done", pid);
+                if (_leashRunner?.LastCompletionCapped == true) LeashSound.CapReached(DateTime.UtcNow);   // WPF MainWindow.Leash.cs:251-252
+                else LeashSound.Done(DateTime.UtcNow);
                 if (LeashHead.Service is { } s) await s.CompleteAsync(pid);
                 App.Notifications.Show(Loc.Get("leash_gate_done"), Helpers.NotificationType.Success);
             }
@@ -212,6 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 LeashSkipResult? skip = null;
                 if (!s.Assignment && s.Reason == LeashTaskStop.Unplayable)
                 {
+                    LeashSound.Denied(DateTime.UtcNow);   // WPF MainWindow.Leash.cs:278
                     skip = svc == null ? LeashSkipResult.Marked : await svc.SkipUnplayableAsync(s.Id);
                     if (skip == LeashSkipResult.Marked) _leashUnplayablePid = s.Id;
                 }
@@ -258,6 +260,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             bool ok = false;
             try { if (LeashHead.Service is { } s) ok = await s.PardonAsync(p.Pid); }
             catch (Exception ex) { Serilog.Log.Debug("Leash pardon failed: {E}", ex.Message); }
+            if (ok) LeashSound.Done(DateTime.UtcNow);   // WPF MainWindow.Leash.cs:294
             if (ok && _leashUnplayablePid == p.Pid) _leashUnplayablePid = null;
             App.Notifications.Show(Loc.Get(ok ? "leash_gate_pardoned" : "leash_gate_no_pardon"), ok ? Helpers.NotificationType.Success : Helpers.NotificationType.Info);
             CheckLeashGate();
