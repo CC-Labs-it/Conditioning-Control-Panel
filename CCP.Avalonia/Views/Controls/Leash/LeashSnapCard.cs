@@ -71,20 +71,20 @@ public sealed class LeashSnapCard : Border
         _title.RenderTransformOrigin = RelativePoint.Center;
         _title.RenderTransform = _titleScale;
         var recap = new UniformGrid { Columns = 2, Margin = new Thickness(0, 12, 0, 0), Children = {
-            Recap(Loc.GetF("leash_snap_holder", holder.Name), F.Gold, "leash-snap-holder"),
-            Recap(Loc.GetF("leash_snap_leashed", leashed.Name), F.Mint, "leash-snap-leashed") } };
-        var ok = F.Pill(new TextBlock { Text = Loc.Get("leash_snap_ok"), FontFamily = F.Display, FontSize = 15 }, F.Pink, F.Text, "leash-snap-ok", F.Pink);
+            Recap(Loc.GetF("leash_snap_holder", holder.Name), F.Gold, "leash-snap-holder", false),
+            Recap(Loc.GetF("leash_snap_leashed", leashed.Name), F.Mint, "leash-snap-leashed", true) } };
+        var ok = LeashAskCard.ActionChunky(new TextBlock { Text = Loc.Get("leash_snap_ok"), FontFamily = F.Display, FontSize = 15, FontWeight = FontWeight.SemiBold }, LeashAskCard.Gradient(0xFF8CC6, 0xFF5FB4), LeashAskCard.Ink, "leash-snap-ok");
         ok.HorizontalAlignment = HorizontalAlignment.Stretch;
         ok.HorizontalContentAlignment = HorizontalAlignment.Center;
-        ok.Padding = new Thickness(12, 9);
         ok.Margin = new Thickness(0, 16, 0, 0);
         ok.Click += (_, _) => Closed?.Invoke();
         Child = new Grid { Children = { new StackPanel { Children = { row, _title, recap, ok } }, _sparks } };
         DetachedFromVisualTree += (_, _) => Stop();
     }
-    private static Control Recap(string text, IBrush fg, string tag) => new Border
+    private static Control Recap(string text, IBrush fg, string tag, bool cut) => new Border
     {
-        Background = F.Raised, CornerRadius = new CornerRadius(10), Padding = new Thickness(10), Margin = new Thickness(3), Tag = tag,
+        Background = cut ? LeashAskCard.Gradient(0x1F3A33, 0x172A26) : new SolidColorBrush(Color.FromRgb(0x24, 0x18, 0x38)),
+        BorderBrush = cut ? new SolidColorBrush(Color.FromRgb(0x28, 0x5D, 0x4F)) : Brushes.Transparent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(10), Margin = new Thickness(3), Tag = tag,
         Child = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = fg, TextWrapping = TextWrapping.Wrap },
     };
     /// <summary>WPF Play (:116-146): the snap cue, then the chain grows on the Thud curve (340 ms); where it lands
