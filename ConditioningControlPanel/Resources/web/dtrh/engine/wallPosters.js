@@ -84,6 +84,13 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   const group = new THREE.Group();
   scene.add(group);
 
+  // Headset (VR wave 8, lane N): a moving poster's frame capture holds a decoder while it seeks, so it takes
+  // a slot from the page's one decoder budget (engine/xr/video/videoGate.js, the same module the spawner
+  // loads); with none free the poster is a still. XP is only set on the headset tier, which the app never
+  // reaches, so the import never runs there.
+  let vslots = null;
+  if (XP) import('./xr/video/videoGate.js').then((m) => { vslots = m; }).catch(() => { /* no budget: as before */ });
+
   const unit = new THREE.PlaneGeometry(1, 1);
   const pool = [];           // shared decoded textures {tex}
   let poolInflight = 0;
@@ -223,9 +230,11 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // fast), the rest keep landing; null on any failure.
   async function decodeLoopFrames(url, name) {
     if (typeof createImageBitmap !== 'function') return null;
+    const slot = vslots ? vslots.reserveSlot(false) : null;
+    if (vslots && !slot) return null;   // headset: the decoder budget is full, this poster is a still
     const v = document.createElement('video');
     v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto';
-    const letGo = () => { try { v.removeAttribute('src'); v.load(); } catch (e) { /* ignore */ } };
+    const letGo = () => { try { v.removeAttribute('src'); v.load(); } catch (e) { /* ignore */ } if (slot) slot.free(); };
     v.src = url;
     if (!(await waitFor(v, 'loadeddata', 6000)) || !v.videoWidth || !v.videoHeight) { letGo(); return null; }
     const span = Math.min(LOOP_SPAN_SEC, isFinite(v.duration) && v.duration > 0 ? v.duration : 0);
@@ -273,7 +282,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     // headset: stills first, a moving picture XP.loopShare of the time (a capture of one takes a dozen seeks
     // over the network; the flat rule below would take loops only)
     const loopTurn = !XP || !(media.stats && media.stats().images > 0) || Math.random() < XP.loopShare;
-    const loopEntry = (media.drawLoop && loopTurn) ? media.drawLoop() : null;
+    const loopEntry = (media.drawLoop && loopTurn && (!vslots || vslots.canReserve())) ? media.drawLoop() : null;
     if (loopEntry) {
       const got = await loopEntry.acquire();
       const moving = got ? await decodeLoopFrames(got.url, loopEntry.name || null) : null;
