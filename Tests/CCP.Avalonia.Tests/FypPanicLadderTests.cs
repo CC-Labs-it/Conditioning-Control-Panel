@@ -587,7 +587,7 @@ public sealed class FypPanicLadderTests
         try
         {
             shell.Show(); feed.Show();
-            feed.AttachMainWindowOwner(shell);
+            feed.AttachEligibleGameOwner(shell);
             Assert.True(feed.JustDropOwnerLinked);
             int linksBeforeGhost = linkCalls;
 

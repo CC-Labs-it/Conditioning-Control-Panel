@@ -1,4 +1,5 @@
 {
+  "chaos_last_breath_announce": "último suspiro x{0:0}",
   "chaos_no_focus_announce": "SEM FOCO PARA DESARMAR",
   "chaos_unleashed_announce": "LIBERADA",
   "mod_art_frame_surface_railChip": "Bloco lateral", "mod_art_frame_surface_railCard": "Atalho lateral", "mod_art_frame_surface_playCard": "Cabeçalho do cartão", "mod_art_frame_surface_playCardTall": "Cabeçalho do cartão (alto)", "mod_art_frame_surface_loomStrip": "Faixa Loom", "mod_art_frame_surface_playHero": "Banner principal de jogo", "mod_art_frame_surface_pageHeader": "Cabeçalho da página", "mod_art_frame_surface_intakeStrip": "Faixa de entrada",
@@ -64,6 +65,8 @@
   "deeper_open_editor_failed_title": "Não foi possível abrir o editor",
   "deeper_open_editor_failed_fmt": "Não foi possível abrir o editor Deeper:\n\n{0}: {1}",
   "webcam_unnamed_device": "(dispositivo sem nome)",
+  "page_origin_moved": "Outro aplicativo ocupou o endereço local salvo do CCP, então o CCP passou para um novo. O progresso salvo nas páginas de jogo pode começar do zero.",
+  "page_origin_unsaved": "O CCP não conseguiu salvar seu endereço local, então o progresso salvo nas páginas de jogo não será mantido na próxima inicialização.",
   "rt_engine_intro": "Racing Thoughts precisa do motor de corrida. 124 MB uma vez.",
   "rt_engine_download": "Baixar",
   "rt_engine_cancel": "Cancelar",
@@ -174,6 +177,9 @@
   "chaos_duo_demo": "uma carta dourada. seus brinquedos aprenderam a trabalhar juntos.",
   "Chaos_Ripple_Denied": "🌊 água parada... recarregando {0}",
   "Chaos_Ripple_Gathering": "recarregando... {0}",
+  "chaos_ripple_offer": "A ONDA: clique com o botão direito perto das bolhas",
+  "chaos_ripple_offer_sub": "clique com o botão direito perto das bolhas",
+  "chaos_ripple_offer_event": "uma onda espera na sua mão. clique com o botão direito.",
   "Chaos_Ripple_Teach": "🌊 essa é a onda. ela recarrega sozinha",
   "Chaos_Ripple_Skips": "🌊 a pedra salta - três ondas",
   "Chaos_Ripple_Cast": "🌊 onda",
@@ -6718,6 +6724,7 @@
   "emi_desk_hotkey_err_hook": "Essa tecla já é a tecla de {0} ({1}). Escolha outra, ou troque aquela primeiro.",
   "emi_desk_hotkey_err_quickrecal": "Ctrl+Alt+G já abre a Recalibração rápida. Escolha outra combinação.",
   "emi_desk_hotkey_err_taken": "O Windows não quis nos dar {0}. Outro app está segurando. Escolha outra combinação.",
+  "emi_desk_hotkey_err_portal": "Não foi possível registrar {0}. Verifique os atalhos da área de trabalho.",
   "emi_desk_mute_prompt_title": "A EMI está aqui",
   "emi_desk_mute_prompt_body": "Silenciar o avatar enquanto ela estiver? Duas vozes ao mesmo tempo fica barulhento. Os avisos de pânico sempre passam.",
   "emi_desk_mute_prompt_mute": "Silenciar",
@@ -8844,6 +8851,7 @@
   "account_merged_signin_summary": "Entre novamente para continuar.",
   "account_merged_signin_body": "Suas duas contas foram unificadas. Entre novamente para continuar.\n\nSeu progresso local será mantido.",
   "she_wake_unavailable_tooltip": "O mecanismo opcional de ativação sherpa-onnx não está disponível nesta versão. O reconhecedor integrado é usado.",
+  "she_wake_model_found_unavailable": "Modelo de ativação encontrado. A ativação confiável não está disponível nesta versão.",
   "she_wake_unavailable_status": "O mecanismo opcional de ativação não está disponível nesta versão. O reconhecedor integrado é usado.",
   "she_wake_calibration_unavailable": "A calibração da palavra de ativação não está disponível nesta versão.",
   "chaos_expiry_label": "DESVANECIDA",
@@ -9446,5 +9454,7 @@
   "native_repair_title": "Conditioning Control Panel - falha ao iniciar",
   "native_repair_message": "O Conditioning Control Panel não conseguiu carregar as bibliotecas gráficas e não pode iniciar.\n\nFeche o aplicativo, exclua esta pasta temporária e abra-o novamente:\n\n{0}\n\nA pasta será recriada automaticamente. Se isso não ajudar, verifique se o antivírus colocou arquivos em quarentena.\n\nDetalhes: {1}",
   "brain_drain_capture_failed": "Brain Drain não conseguiu capturar a tela. Envie um relatório de erro.",
-  "avatar_companion_switch_greeting": "Oi. {0} está aqui agora~"
+  "avatar_companion_switch_greeting": "Oi. {0} está aqui agora~",
+  "title_please_wait": "Aguarde",
+  "msg_another_interaction_in_progress_0": "Outra interação está em andamento ({0}).\n\nSe parecer travada, clique em Sim para redefinir e tentar novamente."
 }

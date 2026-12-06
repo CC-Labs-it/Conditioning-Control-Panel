@@ -16,16 +16,16 @@ internal sealed partial class GameWindow
 
     // WPF OwnedByMainWindow=true game hosts on origin/main: JustDropHostService:134, FypHostService:105,
     // PrizeCounterHostService:412, GlassroadHostService:118, CaucusHostService:203, BackRoomHostService:372
-    // (shared with BreakoutHostService:10), GoonHostService:313, ArcademyHostService:314. Dtrh/Pbp stay with PR #5749.
+    // (shared with BreakoutHostService:10), GoonHostService:313, ArcademyHostService:314, DtrhHostService:210, PieceByPieceHostService:211.
     internal static bool IsOwnedByMainWindow(string id) => id.ToLowerInvariant() switch
     {
         JustDropId or FypId or PrizeCounterId or GlassroadId
             or "raceclassic" or "backroom" or "breakout" or BreakoutDemoId
-            or "goon" or "arcademy" => true,
+            or "goon" or "arcademy" or DtrhId or PbpId => true,
         _ => false,
     };
 
-    internal void AttachMainWindowOwner(Window shell)
+    internal void AttachEligibleGameOwner(Window shell)
     {
         if (IsOwnedByMainWindow(Spec.Id))
             AttachJustDropOwner(shell);
@@ -44,6 +44,8 @@ internal sealed partial class GameWindow
         }
         else _glueRefresh?.Invoke();
     }
+
+    internal static Func<Window, Window, bool> RestackGameAboveOwner = X11Overlay.RestackAboveIfBelow;
 
     internal static bool IsOwnerCascadeHide(uint message, IntPtr wParam, IntPtr lParam) =>
         message == 0x18 && wParam == IntPtr.Zero && lParam == new IntPtr(1);
@@ -71,11 +73,51 @@ internal sealed partial class GameWindow
     }
 
     // WPF ChaosWebViewHost.AttachMainWindowGlue (:917-968, :1206-1231): ownership is useful only while main is up.
-    // Keep it native: Show(owner) would also couple Avalonia's managed visibility/lifetime.
+    // Show(owner) would also couple Avalonia's managed visibility and lifetime.
     internal void AttachJustDropOwner(Window shell)
     {
         if (_glueAttached || _closing || ReferenceEquals(shell, this)) return;
         _glueAttached = true;
+        // Linux runs X11 on both X11 and Wayland sessions. A transient parent lets the WM
+        // minimize and hide its children; use the WM restack request instead so the game keeps
+        // its own taskbar entry and remains visible when the panel is minimized.
+        var handle = NativeWindowOwner.HandleForTests?.Invoke(this) ?? TryGetPlatformHandle();
+        if (X11Overlay.BackendOf(handle) == OverlayBackend.X11)
+        {
+            void QueueRestack() => Dispatcher.UIThread.Post(() =>
+            {
+                if (_glueAttached && !_closing && !_glueSuspended && IsVisible && WindowState != WindowState.Minimized &&
+                    shell.IsVisible && shell.WindowState != WindowState.Minimized)
+                    RestackGameAboveOwner(this, shell);
+            }, DispatcherPriority.Background);
+            void Activated(object? sender, EventArgs e) => QueueRestack();
+            void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty) QueueRestack();
+            }
+            // A raise of an already active panel need not emit Activated. Recheck the WM's
+            // stacking order while open, even without focus or state changes.
+            var watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            watch.Tick += (_, _) => QueueRestack();
+            watch.Start();
+            void X11OwnerClosed(object? sender, EventArgs e) => Close();
+            shell.Activated += Activated;
+            shell.PropertyChanged += Changed;
+            PropertyChanged += Changed;
+            shell.Closed += X11OwnerClosed;
+            Closed += (_, _) =>
+            {
+                _glueAttached = false;
+                watch.Stop();
+                shell.Activated -= Activated;
+                shell.PropertyChanged -= Changed;
+                PropertyChanged -= Changed;
+                shell.Closed -= X11OwnerClosed;
+            };
+            QueueRestack();
+            return;
+        }
+
         void Refresh()
         {
             if (!_glueAttached || _closing) return;

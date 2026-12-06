@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (onClosed != null) w._counterOnClosed.Add(onClosed);
                 w.Load(Server()); w.CenterDefaultFrame(onMain: true); w.Show();
                 // WPF PrizeCounterHostService.cs:412 OwnedByMainWindow.
-                if (Windows.MainShellWindow.Current is { } shell) w.AttachMainWindowOwner(shell);
+                if (Windows.MainShellWindow.Current is { } shell) w.AttachEligibleGameOwner(shell);
                 return w;
             }
             catch (Exception ex)
