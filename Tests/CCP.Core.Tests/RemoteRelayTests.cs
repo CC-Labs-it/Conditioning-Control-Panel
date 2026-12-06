@@ -19,6 +19,24 @@ namespace CCP.Core.Tests;
 public sealed class RemoteRelayTests
 {
     [Fact]
+    public async Task SessionStartedIsRaisedOnlyAfterSuccessfulStart()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        var started = typeof(RemoteRelay).GetEvent("SessionStarted");
+        Assert.NotNull(started);
+        var calls = 0;
+        EventHandler handler = (_, _) => { Assert.True(r.IsActive); calls++; };
+        started!.AddEventHandler(r, handler);
+        f.Answer = _ => Json(HttpStatusCode.Forbidden, "{}");
+        Assert.Null(await r.StartAsync("full"));
+        Assert.Equal(0, calls);
+        f.Answer = _ => Json(HttpStatusCode.OK, "{\"code\":\"ABC123\"}");
+        Assert.Equal("ABC123", await r.StartAsync("full"));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task Status_advertises_only_available_signal_and_brain_drain_capabilities()
     {
         var saved = CoreEngine.StartBrainDrain;
