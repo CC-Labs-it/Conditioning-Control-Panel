@@ -12,6 +12,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Leash;
@@ -22,7 +23,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 
 public sealed class LeashGateCard : Grid
 {
-    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x0B, 0x07, 0x16));
+    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.FromRgb(0x0B, 0x07, 0x16));
     private Punishment? _p;
     private int _pardons;
     private int _done;

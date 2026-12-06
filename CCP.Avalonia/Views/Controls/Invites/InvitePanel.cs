@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -468,5 +469,5 @@ public sealed class InvitePanel : Border
         return b;
     }
 
-    private static IBrush B(string hex) => new SolidColorBrush(Color.Parse(hex));
+    private static IBrush B(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }
