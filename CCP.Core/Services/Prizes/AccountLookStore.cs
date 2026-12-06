@@ -75,7 +75,10 @@ internal sealed class AccountLookStore(Func<string?> currentAccount, Func<string
     {
         // The DEBUG shop preview answers WornLooks from its own file and wins over the account (#5986, WPF
         // App.xaml.cs wires the preview last); off, the account's worn looks feed every effect.
-        if (!ShopPreviewBackend.Enabled) WornLooks.Source = ReadWorn;
+#if DEBUG
+        if (!ShopPreviewBackend.Enabled)
+#endif
+            WornLooks.Source = ReadWorn;
         PrizeCounterRelay.LooksProvider = () => this;
         PrizeGrants.GrantsChanged += OnGrantsChanged;
     }
