@@ -34,6 +34,28 @@ public sealed class ChaosRunHostTests
                 .SetupWithoutStarting();
     }
 
+    [Fact]
+    public async Task Empty_field_is_rescued_on_the_next_run_tick()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                var cfg = Cfg();
+                cfg.EnabledVariants = new() { "flash" };
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                BubbleOverlay.Field.Bubbles.Clear();
+                ChaosRunHost.Tick();
+                Assert.NotEmpty(BubbleOverlay.Field.Bubbles);
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
+
     private static ChaosRunConfig Cfg() => new() { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false };
 
     // WPF ChaosModeService.cs:371, :378: current config and run-state magnet sampled at spawn (includes #3500).
@@ -1751,6 +1773,8 @@ public sealed class ChaosRunHostTests
                 var state = ChaosRunHost.State!;
                 int gold0 = ChaosMeta.State.Gold;
                 state.Shields = 2;   // one absorbs the detonation, one is left at the end
+                // Park an inert bubble so the empty-field rescue never spawns and the tip rolls own Rng.
+                BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "pink", SizePx = 200, Payload = new FlashPayload() });
                 if (detonate) Detonate();
                 int loop1 = state.WaveIndex;
                 while (state.WaveIndex == loop1) ChaosRunHost.Tick();
