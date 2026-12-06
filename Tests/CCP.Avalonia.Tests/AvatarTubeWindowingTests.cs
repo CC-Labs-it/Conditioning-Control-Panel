@@ -553,6 +553,57 @@ public sealed class AvatarTubeWindowingTests
         Assert.Equal(1, state().Started);
     });
 
+    private sealed class SteppedClock : TimeProvider
+    {
+        public DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public Task PlayNoteClip_TriggerAfterCaptionEndsShowsAndReleasesSpeech() => RunNoteClip((_, tube, clip, state) =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.TriggerModeEnabled, s.CustomTriggers, s.AvatarMuted);
+        var delays = new System.Collections.Generic.List<Action>();
+        var loops = new System.Collections.Generic.List<Action>();
+        var clock = new SteppedClock();
+        tube.SpeechClock = clock;
+        tube.SpeechDelayScheduler = (_, fire) => { delays.Add(fire); return () => { }; };
+        tube.TriggerLoopScheduler = (_, tick) => { loops.Add(tick); return () => { }; };
+        try
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            s.AvatarMuted = false;
+            s.CustomTriggers = new() { "good girl" };
+            s.TriggerModeEnabled = true;
+            Assert.True(tube.PlayNoteClip(clip));
+            Dispatcher.UIThread.RunJobs();
+
+            // WPF ShowTriggerBubbleImmediate ignores the clip lock: once the caption ends, a trigger shows over the clip.
+            tube.EndSpeechBubble();
+            clock.Now += TimeSpan.FromSeconds(30);
+            Assert.True(tube.IsSpeechReady());
+            tube.OnTriggerTick();
+            delays[^1]();
+            for (var i = 0; i < "good girl".Length; i++) loops[^1]();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+            Assert.Equal("good girl", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+            Assert.Equal(0, state().Stopped);   // the trigger line does not cut the note clip
+
+            tube.EndSpeechBubble();
+            clock.Now += TimeSpan.FromSeconds(30);
+            Assert.True(tube.IsSpeechReady());   // _isGiggling cleared, so preset lines are not stalled
+        }
+        finally
+        {
+            state().Finish?.Invoke();
+            Dispatcher.UIThread.RunJobs();
+            (s.TriggerModeEnabled, s.CustomTriggers, s.AvatarMuted) = saved;
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        }
+    });
+
     [Fact]
     public Task PlayNoteClip_PanicStopsInProgressAndQueuedNoteClip() => RunNoteClip((_, tube, clip, state) =>
     {

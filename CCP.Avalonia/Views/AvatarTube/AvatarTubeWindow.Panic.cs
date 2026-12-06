@@ -10,6 +10,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>Stops the clip PlaySpeechAudio last started (WPF StopSpokenAudio's handle). Never null.</summary>
         private Action _stopSpoken = static () => { };
 
+        /// <summary>Stops the playing note clip. WPF plays it with PlayOneShot outside the spoken handle, so only panic and close cut it.</summary>
+        private Action _stopNoteClip = static () => { };
+
         // Bumped synchronously on PanicSilence, OnClosed and new note clips so stop wins over a queued start.
         private int _noteClipGeneration;
 
@@ -44,6 +47,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 try { if (_rosterAvatarSwitchPending) CancelAvatarSwitch(finishRoster: true); } catch { }
                 try { _stopSpoken(); } catch { }
                 _stopSpoken = static () => { };
+                try { _stopNoteClip(); } catch { }
+                _stopNoteClip = static () => { };
                 // WPF KillAllAudio -> Subliminal.Stop (App.xaml.cs:1293): a trigger whisper plays while the
                 // subliminal scheduler, and so the engine stop, is idle, so it is cut here too.
                 try { Views.Overlays.SubliminalWhisperShow.StopAll(); } catch { }

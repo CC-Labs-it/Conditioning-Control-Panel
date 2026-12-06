@@ -375,6 +375,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // WPF OnClosed (Windowing.cs:1516-1517): a closed tube never keeps talking.
             try { _stopSpoken(); } catch (Exception ex) { Log.Debug(ex, "AvatarTube: stop voice on close"); }
             _stopSpoken = static () => { };
+            try { _stopNoteClip(); } catch (Exception ex) { Log.Debug(ex, "AvatarTube: stop note clip on close"); }
+            _stopNoteClip = static () => { };
             base.OnClosed(e);
         }
 
@@ -1380,8 +1382,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         ClearSpeechQueue();
                         ShowSpeech(NoteClipCaption, playSound: false, aiGenerated: false,
                             phraseAudioPath: null, barkVoice: false, preset: false, bypassClipLock: true);
-                        try { _stopSpoken(); } catch { }
-                        _stopSpoken = static () => { };
+                        try { _stopNoteClip(); } catch { }
+                        _stopNoteClip = static () => { };
                         var finished = false;
                         var stop = CoreAudio.PlayStoppable(clipPath, volume, "note-clip", onFinished: () =>
                         {
@@ -1393,7 +1395,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                             });
                         });
                         if (!finished && !_avatarSetsClosed && generation == System.Threading.Volatile.Read(ref _noteClipGeneration))
-                            _stopSpoken = stop;
+                            _stopNoteClip = stop;
                         else if (!finished)
                             try { stop(); } catch { }
                     }
@@ -1418,7 +1420,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void ShowSpeech(string text, bool playSound, bool aiGenerated, string? phraseAudioPath,
                                 bool barkVoice, bool preset, Action? onSpoken = null, bool unprompted = false, bool trigger = false, string? soundCaller = null, string? mood = null, string? emotionLineId = null, bool videoAnnouncement = false, bool bypassClipLock = false)
         {
-            if (_isPlayingUninterruptibleClip && !bypassClipLock) { onSpoken?.Invoke(); return; }
+            // WPF ShowTriggerBubbleImmediate (Speech.cs:2166-2215) never checks the clip lock, so a trigger shows over it.
+            if (_isPlayingUninterruptibleClip && !bypassClipLock && !trigger) { onSpoken?.Invoke(); return; }
             _videoAnnouncementShowing = videoAnnouncement;
             if (videoAnnouncement) _videoAnnouncementLength = text.Length;
             ResetIdleTimer();
