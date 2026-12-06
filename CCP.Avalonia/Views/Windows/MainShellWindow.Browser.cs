@@ -255,6 +255,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             await BrowserAutoPlayDelay();
             if (request != _browserRequestGeneration) return;
+            // The card re-applies mute only on completion; a parsed page can play before that.
+            await host.SetMutedAsync(host.MediaPaused || CoreSettings.Current.BrowserVideoMuted);
+            if (request != _browserRequestGeneration) return;
             // BambiCloud playlists take their own autoplay script (WPF AutoPlayBambiCloudPlaylistAsync).
             if (playlist)
             {

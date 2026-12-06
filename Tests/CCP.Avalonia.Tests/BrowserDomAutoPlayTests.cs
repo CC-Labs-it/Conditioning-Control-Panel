@@ -77,8 +77,9 @@ public sealed class BrowserDomAutoPlayTests
     }
 
     [Fact]
-    public Task ParsedVideoPagePlaysBeforeCompletion() => AvaloniaTestDispatcher.RunAsync(() => WithShell((shell, page, settings) =>
+    public Task ParsedVideoPagePlaysBeforeCompletionWithTheSavedMuteFirst() => AvaloniaTestDispatcher.RunAsync(() => WithShell((shell, page, settings) =>
     {
+        settings.Current.BrowserVideoMuted = true;
         const string video = "https://127.0.0.1/video";
         Assert.True(shell.NavigateToUrlInBrowser(video, true));
         page.Start(video);
@@ -89,6 +90,8 @@ public sealed class BrowserDomAutoPlayTests
         page.Tick();
         var play = page.Scripts.IndexOf(WebHostTakeover.VideoAutoPlayScript);
         Assert.True(play >= 0, "no autoplay before NavigationCompleted");
+        var mute = page.Scripts.IndexOf(WebHostMedia.MuteScript(true));
+        Assert.InRange(mute, 0, play - 1);
         // The completion fallback does not play a second time.
         page.Host.OnNavigationCompleted(new Uri(video));
         Dispatcher.UIThread.RunJobs();
