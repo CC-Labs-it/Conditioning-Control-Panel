@@ -198,4 +198,94 @@ public class ChaosDvdVideoRestackTests
         });
     }
 
+    private sealed class NoOpFrameSource : ConditioningControlPanel.Avalonia.Controls.Fx.IFrameSource
+    {
+        public void Subscribe(Action<TimeSpan> onFrame) { }
+        public void Unsubscribe(Action<TimeSpan> onFrame) { }
+    }
+
+    [Fact]
+    public async Task SharedHostWithSpankerRaisesHostAndVisibleLogoWindowsAboveVideo()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var settings = CoreSettings.Current;
+            var (pin, shared) = (settings.ChaosPinOnTop, settings.ChaosDvdSharedHost);
+            var (can, prep, prepClick, spanker, frames, sfx) = (
+                ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.PrepareWindow, ChaosDvdOverlay.PrepareClickableWindow,
+                ChaosDvdOverlay.SpankerRedirect, ChaosDvdOverlay.FrameSourceFor, ChaosDvdOverlay.PlaySfx);
+            var oldRaise = ChaosRunHost.RaiseOverlayWindow;
+            var oldVideo = CoreEngine.Video;
+            var scheduler = MandatoryVideoOverlay.Instance.Scheduler;
+            var playing = scheduler.GetType().GetField("_playing", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var oldPlaying = playing.GetValue(scheduler);
+            var spankerWindows = new List<Window>();
+            var raised = new List<Window>();
+            try
+            {
+                settings.ChaosPinOnTop = true;
+                settings.ChaosDvdSharedHost = true;
+                ChaosDvdOverlay.CanOverlay = () => true;
+                ChaosDvdOverlay.FrameSourceFor = _ => new NoOpFrameSource();
+                ChaosDvdOverlay.PrepareWindow = (_, _) => true;
+                ChaosDvdOverlay.PrepareClickableWindow = (w, _) => { spankerWindows.Add(w); return true; };
+                ChaosDvdOverlay.SpankerRedirect = () => true;
+                ChaosDvdOverlay.PlaySfx = (_, _) => { };
+                ChaosRunHost.RaiseOverlayWindow = raised.Add;
+
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosDvdOverlay.Launch(ChaosRunHost.Overlay, 30, 1, 1, count: 2);
+
+                var sharedHost = Assert.IsType<Window>(ChaosDvdOverlay.Window);
+                Assert.IsType<Canvas>(sharedHost.Content);
+                Assert.Equal(2, spankerWindows.Count);
+
+                // Fourth playing tick routes through RaiseGameLayerAboveVideo -> RaiseDvdAboveVideo.
+                CoreEngine.Video = scheduler;
+                playing.SetValue(scheduler, true);
+                raised.Clear();
+                for (int i = 0; i < 4; i++) ChaosRunHost.Tick();
+
+                int hostIndex = raised.IndexOf(sharedHost);
+                Assert.True(hostIndex >= 0);
+                foreach (var logoWindow in spankerWindows)
+                {
+                    int logoIndex = raised.IndexOf(logoWindow);
+                    Assert.True(logoIndex > hostIndex, "Spanker logo window must be raised after the shared host.");
+                }
+
+                // Retiring one Spanker logo hides it into the pool; only visible surfaces are raised.
+                ChaosDvdOverlay.Flock.Active[0].RemainingSec = 0;
+                ChaosDvdOverlay.Advance(0.1);
+                ChaosDvdOverlay.Advance(0.3);
+                var retired = spankerWindows.Single(w => !w.IsVisible);
+                var active = spankerWindows.Single(w => w.IsVisible);
+
+                raised.Clear();
+                ChaosRunHost.RaiseDvdAboveVideo();
+                Assert.Equal(new[] { sharedHost, active }, raised);
+                Assert.DoesNotContain(retired, raised);
+
+                settings.ChaosPinOnTop = false;
+                raised.Clear();
+                ChaosRunHost.RaiseDvdAboveVideo();
+                Assert.Empty(raised);
+            }
+            finally
+            {
+                playing.SetValue(scheduler, oldPlaying);
+                CoreEngine.Video = oldVideo;
+                ChaosRunHost.ForceShutdown();
+                ChaosDvdOverlay.CloseActive();
+                (ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.PrepareWindow, ChaosDvdOverlay.PrepareClickableWindow,
+                    ChaosDvdOverlay.SpankerRedirect, ChaosDvdOverlay.FrameSourceFor, ChaosDvdOverlay.PlaySfx) = (can, prep, prepClick, spanker, frames, sfx);
+                ChaosRunHost.RaiseOverlayWindow = oldRaise;
+                (settings.ChaosPinOnTop, settings.ChaosDvdSharedHost) = (pin, shared);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
 }
