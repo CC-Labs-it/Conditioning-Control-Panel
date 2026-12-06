@@ -140,19 +140,20 @@ public sealed class DashboardDecorationTests
         {
             CoreEntitlement.DailyFreeKeyProvider = () => key;
             CoreMods.ActiveModIdProvider = () => mod;
-            CoreModArt.OverridePathProvider = path => { requests.Add(path); return null; };
+            // The provider is process-wide; background art loaders call it too, so guard the list.
+            CoreModArt.OverridePathProvider = path => { lock (requests) requests.Add(path); return null; };
             tab.ApplyDashboardDecoration(false, false);
             var art = tab.FindControl<Border>("MysteryRevealFace")!.GetLogicalDescendants()
                 .OfType<Border>().Select(b => b.Background).OfType<ImageBrush>().First();
             var previousArt = art.Source;
             Assert.NotNull(previousArt);
-            requests.Clear();
+            lock (requests) requests.Clear();
             key = "dtrh"; mod = "second";
             CoreMods.RaiseModChanged(null, new ConditioningControlPanel.Models.ModPackage(
                 ConditioningControlPanel.Models.BuiltInMods.CCPDefault, null, isBuiltIn: true));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Down the Rabbit Hole", tab.FindControl<TextBlock>("MysteryRevealName")!.Text);
-            Assert.Contains("features/dtrh.png", requests);
+            lock (requests) Assert.Contains("features/dtrh.png", requests);
             Assert.NotSame(previousArt, art.Source);
         }
         finally
@@ -214,16 +215,16 @@ public sealed class DashboardDecorationTests
             string key = "voice";
             CoreEntitlement.DailyFreeKeyProvider = () => key;
             CoreMods.ActiveModIdProvider = () => ConditioningControlPanel.Models.BuiltInMods.DronificationId;
-            CoreModArt.OverridePathProvider = name => { requests.Add(name); return name == "features/mysterybox.png" ? path : null; };
+            CoreModArt.OverridePathProvider = name => { lock (requests) requests.Add(name); return name == "features/mysterybox.png" ? path : null; };
             var art = tab.FindControl<Border>("MysteryRevealFace")!.GetLogicalDescendants()
                 .OfType<Border>().Select(b => b.Background).OfType<ImageBrush>().First();
             foreach (var current in new[] { "voice", "unknown" })
             {
                 key = current;
-                requests.Clear();
+                lock (requests) requests.Clear();
                 tab.RefreshMysteryFace();
-                Assert.Contains("features/mysterybox.png", requests);
-                Assert.DoesNotContain("features/mysterybox_drone.png", requests);
+                lock (requests) Assert.Contains("features/mysterybox.png", requests);
+                lock (requests) Assert.DoesNotContain("features/mysterybox_drone.png", requests);
                 Assert.Equal(2, Assert.IsType<Bitmap>(art.Source).Size.AspectRatio);
             }
         }
@@ -276,34 +277,48 @@ public sealed class DashboardDecorationTests
     [Fact]
     public Task MysterySelectionIgnoresOtherEligibleGrants() => WithShell((shell, tab, time) =>
     {
-        CoreEntitlement.DailyFreeKeyProvider = () => "dtrh";
-        CoreEntitlement.IsFreeTodayProvider = key => key is "takeover" or "awareness" or "dtrh";
-        CoreEntitlement.HasPremiumProvider = () => false;
-        var artRequests = new List<string>();
-        CoreModArt.OverridePathProvider = path => { artRequests.Add(path); return null; };
-        tab.ApplyDashboardDecoration(false, false);
-        Assert.Equal("Down the Rabbit Hole", tab.FindControl<TextBlock>("MysteryRevealName")!.Text);
-        var badge = tab.FindControl<TierBadge>("MysteryRevealBadge")!;
-        Assert.Equal(1, badge.Tier);
-        Assert.True(badge.FreeToday);
-        Assert.Contains("features/dtrh.png", artRequests);
-        Assert.DoesNotContain("features/takeover.png", artRequests);
-        var box = tab.FindControl<ConditioningControlPanel.Avalonia.Views.Features.FeatureCard>("CardMystery")!;
-        // Declutter wave 2: a DtRH Drop day opens the launcher's Games door (Core PanelDoorLink),
-        // where the game's card lives now; the panel stays on Home.
-        var hook = ConditioningControlPanel.Services.UI.PanelDoorLink.OpenLauncherDoor;
-        var opened = new List<string>();
-        var before = shell.CurrentTab;
+        var oldDaily = CoreEntitlement.DailyFreeKeyProvider;
+        var oldFree = CoreEntitlement.IsFreeTodayProvider;
+        var oldPremium = CoreEntitlement.HasPremiumProvider;
+        var oldArt = CoreModArt.OverridePathProvider;
         try
         {
-            ConditioningControlPanel.Services.UI.PanelDoorLink.OpenLauncherDoor = opened.Add;
-            box.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(
-                ConditioningControlPanel.Avalonia.Views.Features.FeatureCard.ClickEvent, box));
-            Dispatcher.UIThread.RunJobs();
+            CoreEntitlement.DailyFreeKeyProvider = () => "dtrh";
+            CoreEntitlement.IsFreeTodayProvider = key => key is "takeover" or "awareness" or "dtrh";
+            CoreEntitlement.HasPremiumProvider = () => false;
+            var artRequests = new List<string>();
+            CoreModArt.OverridePathProvider = path => { lock (artRequests) artRequests.Add(path); return null; };
+            tab.ApplyDashboardDecoration(false, false);
+            Assert.Equal("Down the Rabbit Hole", tab.FindControl<TextBlock>("MysteryRevealName")!.Text);
+            var badge = tab.FindControl<TierBadge>("MysteryRevealBadge")!;
+            Assert.Equal(1, badge.Tier);
+            Assert.True(badge.FreeToday);
+            lock (artRequests) Assert.Contains("features/dtrh.png", artRequests);
+            lock (artRequests) Assert.DoesNotContain("features/takeover.png", artRequests);
+            var box = tab.FindControl<ConditioningControlPanel.Avalonia.Views.Features.FeatureCard>("CardMystery")!;
+            // Declutter wave 2: a DtRH Drop day opens the launcher's Games door (Core PanelDoorLink),
+            // where the game's card lives now; the panel stays on Home.
+            var hook = ConditioningControlPanel.Services.UI.PanelDoorLink.OpenLauncherDoor;
+            var opened = new List<string>();
+            var before = shell.CurrentTab;
+            try
+            {
+                ConditioningControlPanel.Services.UI.PanelDoorLink.OpenLauncherDoor = opened.Add;
+                box.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(
+                    ConditioningControlPanel.Avalonia.Views.Features.FeatureCard.ClickEvent, box));
+                Dispatcher.UIThread.RunJobs();
+            }
+            finally { ConditioningControlPanel.Services.UI.PanelDoorLink.OpenLauncherDoor = hook; }
+            Assert.Equal(new[] { "games" }, opened);
+            Assert.Equal(before, shell.CurrentTab);
         }
-        finally { ConditioningControlPanel.Services.UI.PanelDoorLink.OpenLauncherDoor = hook; }
-        Assert.Equal(new[] { "games" }, opened);
-        Assert.Equal(before, shell.CurrentTab);
+        finally
+        {
+            CoreEntitlement.DailyFreeKeyProvider = oldDaily;
+            CoreEntitlement.IsFreeTodayProvider = oldFree;
+            CoreEntitlement.HasPremiumProvider = oldPremium;
+            CoreModArt.OverridePathProvider = oldArt;
+        }
     });
 
     // WPF MainWindow.UiUpdates.cs:134: ApplyModFeatureNames repaints the ? box, so a mod switch reloads its reveal art.

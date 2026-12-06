@@ -1261,8 +1261,8 @@
                             </ControlTheme>
                         </ComboBox.ItemContainerTheme>
                     </ComboBox>
-                    <Button x:Name="BtnUpdateAvailable" Content="{loc:Str btn_v7_4_1_is_out}"
-                            Click="BtnUpdateAvailable_Click" ToolTip.Tip="{loc:Str tooltip_v7_4_1_terms_and_conditioning}"
+                    <Button x:Name="BtnUpdateAvailable" Content="{loc:Str btn_v7_4_2_is_out}"
+                            Click="BtnUpdateAvailable_Click" ToolTip.Tip="{loc:Str tooltip_v7_4_2_terms_and_conditioning}"
                             FontSize="11" FontWeight="Bold" Cursor="Hand">
                         <Button.Theme>
                             <ControlTheme TargetType="Button">
@@ -2550,7 +2550,10 @@
                         <!-- Header -->
                         <Border Grid.Row="0" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="10,10,0,0" Padding="20,15">
                             <Grid>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Button x:Name="BtnHelpStartHere" Grid.Row="3" Content="{loc:Str help_starthere}" Click="BtnStartHereReplay_Click"
+                                        Theme="{StaticResource SecondaryButton}" FontSize="14"
+                                        HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
                                 <!-- WPF MainWindow.xaml:2683 (nav rework): replay the current What moved card. -->
                                 <Button x:Name="BtnFirstShowReplay" Grid.Row="1" Content="{loc:Str first_show_replay}" Click="BtnFirstShowReplay_Click"
                                         Theme="{StaticResource PinkButton}" FontSize="20" FontWeight="Bold"
