@@ -38,11 +38,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Func<ShopPreviewBackend> CounterPreview { get; set; } = () => ShopPreviewBackend.Shared;
 #endif
 
-        private string _counterFrom = "wallet";
-        private string? _counterTab, _counterOpener, _closeReason;
-        private PrizeCounterRelay? _counterRelay;
-        private int _counterGeneration; private bool _counterSigningIn;
-        private readonly List<Action<string>> _counterOnClosed = new();
+        private PrizeCounterSession? _counterSession;
+        private PrizeCounterSession Counter => _counterSession ??= new PrizeCounterSession(Post, () => _closing, CloseFor, ReloadCounter, () => this)
+        {
+            Ready = () =>
+            {
+                IsReady = true;
+                try { Web.Focus(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
+            },
+        };
 
         /// <summary>WPF Launch (:311): open the counter or bring it forward; a door naming another tab reloads it there.</summary>
         internal static GameWindow? LaunchPrizeCounter(string from = "wallet", string? tab = null, Action<string>? onClosed = null)
@@ -51,18 +55,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var w = OpenCounterWindow();
             if (w != null)
             {
-                if (onClosed != null) w._counterOnClosed.Add(onClosed);
-                if (PrizeCounterRules.ReopensOnTab(w._counterTab, tab))
+                w.Counter.AddOnClosed(onClosed);
+                if (PrizeCounterRules.ReopensOnTab(w.Counter.Tab, tab))
                 {
-                    (w._counterTab, w._counterFrom) = (tab, string.IsNullOrWhiteSpace(from) ? w._counterFrom : from);   // WPF :320
-                    w.ReloadCounter(w._counterOpener);
+                    (w.Counter.Tab, w.Counter.From) = (tab, string.IsNullOrWhiteSpace(from) ? w.Counter.From : from);   // WPF :320
+                    w.ReloadCounter(w.Counter.Opener);
                 }
                 w.Activate(); return w;
             }
             try
             {
-                w = new GameWindow(Games[PrizeCounterId]) { _counterFrom = string.IsNullOrWhiteSpace(from) ? "wallet" : from, _counterTab = tab };
-                if (onClosed != null) w._counterOnClosed.Add(onClosed);
+                w = new GameWindow(Games[PrizeCounterId]);
+                (w.Counter.From, w.Counter.Tab) = (string.IsNullOrWhiteSpace(from) ? "wallet" : from, tab);
+                w.Counter.AddOnClosed(onClosed);
                 w.Load(Server()); w.CenterDefaultFrame(onMain: true); w.Show(); return w;
             }
             catch (Exception ex)
@@ -79,36 +84,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static GameWindow? OpenCounterWindow() { lock (Open) return Open.Find(x => x.Spec.Id == PrizeCounterId); }
 
         /// <summary>WPF CloseFor (:412): the first reason named wins.</summary>
-        internal void CloseFor(string reason) { _closeReason ??= reason; Close(); }
+        internal void CloseFor(string reason) { Counter.NoteCloseReason(reason); Close(); }
         private void WireCounter()
         {
             // The lifetime's own close at shutdown is an app exit, never a back to the game under it.
-            Closing += (_, e) => { if (e.CloseReason == WindowCloseReason.ApplicationShutdown) _closeReason ??= PrizeCounterRules.CloseAppExit; };
-            Closed += (_, _) =>
-            {
-                ++_counterGeneration;
-                (_counterRelay, _counterOpener) = (null, null);
-                var openers = _counterOnClosed.ToArray();
-                _counterOnClosed.Clear();
-                PrizeCounterRules.NotifyOpeners(openers, _closeReason ?? PrizeCounterRules.CloseBack);
-            };
+            Closing += (_, e) => { if (e.CloseReason == WindowCloseReason.ApplicationShutdown) Counter.NoteCloseReason(PrizeCounterRules.CloseAppExit); };
+            Closed += (_, _) => Counter.Closed();
         }
 
-        /// <summary>WPF :335 identity pin: a fresh relay for the opener and a new generation (a late reply reaches no new page).</summary>
-        private void StartCounter(string? opener)
-        {
-            _counterOpener = opener; ++_counterGeneration;
-            var baseUrl = CounterServerBase();
-            _counterRelay = new PrizeCounterRelay(CounterHttp(),
-                () => FriendsHead.Identity() is { } id && id.UnifiedId == _counterOpener ? id : null,
-                () => baseUrl == null || CoreSettings.Current.OfflineMode,
-                (account, fromBuy, sp) => Dispatcher.UIThread.Post(() => V2PurchaseHead.AdoptSp(account, fromBuy, sp)),
-                PrizeOwnership.ApplySnapshot, baseUrl)
-            {
-                BuyLanded = () => Dispatcher.UIThread.Post(() => SeasonFeatureTracking.Track(CoreSettings.Current,
-                    ConditioningControlPanel.Models.SeasonFeatureKeys.Shop, CounterNoteEvent, DateTime.UtcNow)),
-            };
-        }
+        private void StartCounter(string? opener) => Counter.Start(opener);
 
         /// <summary>WPF Reload (:376): the page again in the same window, with a fresh init.</summary>
         private void ReloadCounter(string? opener)
@@ -117,105 +101,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (PageUrl != null) Web.Navigate(PageUrl);
         }
 
-        /// <summary>WPF OnPageMessage (:441).</summary>
-        private void HandleCounter(JObject o)
-        {
-            switch ((string?)o["type"])
-            {
-                case "ready":
-                    IsReady = true;
-                    Post(CounterInit());
-                    try { Web.Focus(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
-                    break;
-                case "request":
-                    var relay = _counterRelay;
-                    var reqId = (string?)o["reqId"];
-                    if (relay == null || string.IsNullOrEmpty(reqId)) return;
-                    var (op, body, generation) = ((string?)o["op"], o["body"] as JObject, _counterGeneration);
-                    var idem = o["idem"]?.Type == JTokenType.String ? (string?)o["idem"] : null;
-                    _ = Task.Run(async () =>
-                    {
-                        var rainOn = RainV2Gate.On;
-                        var reply = PrizeCounterRules.RefusesBuy(op, body, rainOn) ? PrizeCounterRelay.Refusal("unavailable")
-                            : PrizeCounterRules.HideRain(await relay.RelayAsync(op, body, idem).ConfigureAwait(false), rainOn);
-                        Dispatcher.UIThread.Post(() => { if (generation == _counterGeneration && !_closing) Post(new { type = "reply", reqId, body = reply }); });
-                    });
-                    break;
-                case "wallet":
-                    if (o["sp"] is JValue { Type: JTokenType.Integer } sp && _counterRelay?.HandleWalletFrame(sp.Value<int>()) != true)
-                        Log.Debug("PrizeCounter: wallet frame {Sp} names no receipt, ignored", sp);
-                    break;
-                case "close": CloseFor(PrizeCounterRules.PageCloseReason((string?)o["reason"])); break;
-                case "wear":
-                    var wearId = o["id"]?.Type == JTokenType.String ? (string?)o["id"] : null;
-#if DEBUG
-                    // WPF PrizeCounterHostService.cs:528-535: preview wear never reaches the real account.
-                    // Profile rows wear in the preview file; non-profile rows answer worn ok:true.
-                    if (CounterPreviewOn())
-                    {
-                        var worn = !IsProfileWearId(wearId) || CounterPreview().WearProfile(wearId);
-                        Post(new { type = "worn", id = wearId, ok = worn });
-                        break;
-                    }
-#endif
-                    var wearGeneration = _counterGeneration;
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (_closing || wearGeneration != _counterGeneration || !IsProfileWearId(wearId)) return;
-                        bool ok = false;
-                        try { ok = CounterWearProfile(wearId!); }
-                        catch (Exception ex) { Log.Warning(ex, "PrizeCounter: profile wear failed"); }
-                        Post(new { type = "worn", id = wearId, ok });
-                    });
-                    break;
-                case "signin": Dispatcher.UIThread.Post(() => _ = SignInFromCounterPage()); break;   // never inside the page's message callback
-                default:
-                    Log.Debug("PrizeCounter: page message '{Type}' {Msg}", (string?)o["type"], (string?)o["msg"]);
-                    break;
-            }
-        }
-
-        /// <summary>WPF SignInFromPage (:501): somebody new signed in is pinned and the page reloads; cancelled or closed: nothing.</summary>
-        private async Task SignInFromCounterPage()
-        {
-            if (_counterSigningIn || _closing) return;
-            if (!PrizeCounterRules.SignedInSince(_counterOpener, FriendsHead.Identity()?.UnifiedId))
-            {
-                _counterSigningIn = true;
-                try { await CounterSignIn(this); }
-                catch (Exception ex) { Log.Warning(ex, "PrizeCounter: sign-in failed"); }
-                finally { _counterSigningIn = false; }
-            }
-            var now = FriendsHead.Identity()?.UnifiedId;
-            if (!_closing && PrizeCounterRules.SignedInSince(_counterOpener, now)) ReloadCounter(now);
-        }
-
-        private static bool IsProfileWearId(string? wearId) =>
-            wearId != null && (wearId.StartsWith("profile.frame.", StringComparison.Ordinal) ||
-                wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) ||
-                wearId.StartsWith("prime.frame.", StringComparison.Ordinal));
-
-        /// <summary>WPF BuildInit (:531). Never the token.</summary>
-        private object CounterInit()
-        {
-            var s = CoreSettings.Current;
-            var id = FriendsHead.Identity();
-            int sp = s.SkillPoints;
-#if DEBUG
-            if (CounterPreviewOn()) sp = CounterPreview().Sp;   // WPF :636: preview's own wallet, never the real one
-#endif
-            return new
-            {
-                type = "init", protocol = 1, sp, locale = LocalizationManager.Instance.CurrentLanguage,
-                identity = id == null ? null : new { unifiedId = id.Value.UnifiedId },
-                lexicon = LocalizationManager.Instance.KeysWithPrefix("shop_").Distinct(StringComparer.Ordinal)
-                    .ToDictionary(k => k, k => Loc.Get(k), StringComparer.Ordinal),
-                motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
-                gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :535 ClientAreaAnimation
-                tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(_counterTab) ? null : _counterTab,
-                from = _counterFrom, wears = new[] { "profile" }, platform = "desktop",
-                companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
-            };
-        }
+        /// <summary>WPF OnPageMessage (:441), through the counter's session.</summary>
+        private void HandleCounter(JObject o) => Counter.Handle(o);
     }
 }
