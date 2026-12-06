@@ -276,7 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private static string FormatDuration(int seconds)
         {
-            if (seconds <= 0) return "off";
+            if (seconds <= 0) return Loc.Get("chaster_switch_off");
             if (seconds < 60) return $"{seconds}s";
             var m = seconds / 60;
             var rem = seconds % 60;
@@ -467,7 +467,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (on && TopLevel.GetTopLevel(this) is Window owner)
             {
                 var confirmed = await WarningDialog.ShowDoubleWarningAsync(owner,
-                    "Strict Lock",
+                    Loc.Get("setting_strict_lock"),
                     "• You will NOT be able to skip or close videos\n" +
                     "• Videos MUST be watched to completion\n" +
                     "• The only way out is the panic key (if enabled)\n" +
@@ -585,7 +585,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
                 if (!await Dialogs.MessageDialog.ConfirmAsync(owner, "Video Playing",
                         "A video appears to be playing.\n\nIf you don't see a video, it may be stuck. Click Yes to force reset and try again.",
-                        okText: "Yes", cancelText: "No")) return;
+                        okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"))) return;
                 Serilog.Log.Warning("User requested force reset of stuck video state");
                 video.ForceCleanup();
             }
