@@ -15,13 +15,38 @@ public static class ChaosRunLessons
     private static int _loopDefuses;  // snap_field: snaps this loop
     private static DateTime? _channelStartUtc;
     private static double _channelFraction;
+    private static DateTime _busyUntilUtc = DateTime.MinValue;   // blindfold: recent-payload window
 
     /// <summary>last_breath: the channel must have STARTED with at most this much fuse left
     /// (the same brink signal "playing with fire" judges - DefuseJudgeFuseSec).</summary>
     public const double LAST_BREATH_BRINK_SEC = 0.8;
 
     /// <summary>Fresh descent: nothing leaks across runs.</summary>
-    public static void OnRunStarted() { _loopDirty = false; _loopDefuses = 0; _channelStartUtc = null; _channelFraction = 0; }
+    public static void OnRunStarted() { _loopDirty = false; _loopDefuses = 0; _channelStartUtc = null; _channelFraction = 0; _busyUntilUtc = DateTime.MinValue; }
+
+    /// <summary>A treat or detonation payload fired: the screen stays busy for its estimated
+    /// on-screen life (WPF ChaosLessonHooks.cs:38-46, :233-252; Audio is not a screen effect).</summary>
+    public static void OnPayloadFired(EffectBubblePayloadKind kind, DateTime now)
+    {
+        if (ChaosLessons.IsComplete("blindfold")) return;
+        double sec = kind switch
+        {
+            EffectBubblePayloadKind.Flash => 1.5,
+            EffectBubblePayloadKind.Subliminal => 1.2,
+            EffectBubblePayloadKind.Overlay or EffectBubblePayloadKind.BambiFreeze or EffectBubblePayloadKind.BouncingText => 3.0,
+            EffectBubblePayloadKind.Video => 15.0,
+            EffectBubblePayloadKind.GifCascade or EffectBubblePayloadKind.HtLink => 8.0,
+            _ => 0,
+        };
+        if (sec > 0 && now.AddSeconds(sec) > _busyUntilUtc) _busyUntilUtc = now.AddSeconds(sec);
+    }
+
+    /// <summary>A snap while the screen is busy teaches blindfold (WPF ChaosLessonHooks.cs:163, :261-265):
+    /// the recent-payload window or a heavy effect the head sees still running.</summary>
+    public static void OnDefuseWhileBusy(DateTime now, bool heavyLive)
+    {
+        if (!ChaosLessons.IsComplete("blindfold") && (now < _busyUntilUtc || heavyLive)) ChaosLessons.Tick("blindfold");
+    }
 
     /// <summary>Start a focus-approved hold (WPF ChaosLessonHooks.cs:143).</summary>
     public static void OnChannelStarted(DateTime now) => _channelStartUtc = now;
