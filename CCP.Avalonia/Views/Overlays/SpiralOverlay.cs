@@ -118,23 +118,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (IsShowing != was) SyncSuper();
         }
 
-        private static Visual? _reconcileHost;
-        private static void OnReconcileHostClosed(object? sender, EventArgs e) => StopReconciler();
-        private static void OnReconcileTick(object? sender, EventArgs e) { if (_reconcileHost is { } h) Reconcile(h); }
-        private static void StopReconciler()
-        {
-            if (_reconcileHost is Window w) w.Closed -= OnReconcileHostClosed;
-            _reconcileHost = null;
-            if (_reconcileTimer != null) { _reconcileTimer.Tick -= OnReconcileTick; _reconcileTimer.Stop(); _reconcileTimer = null; }
-        }
-
         private static void StartReconciler(Visual host)
         {
             if (_reconcileTimer != null) return;
-            _reconcileHost = host;
-            if (host is Window w) w.Closed += OnReconcileHostClosed;
             _reconcileTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-            _reconcileTimer.Tick += OnReconcileTick;
+            _reconcileTimer.Tick += (_, _) => Reconcile(host);
             _reconcileTimer.Start();
         }
 
@@ -505,7 +493,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _runId++;
             if (FailedSources.ContainsKey(_framesKey)) _framesKey = "";
             FailedSources.Clear();
-            StopReconciler();
+            _reconcileTimer?.Stop();
+            _reconcileTimer = null;
             _layout = null;
             _sourcePath = null;
             _configuredPath = null;
