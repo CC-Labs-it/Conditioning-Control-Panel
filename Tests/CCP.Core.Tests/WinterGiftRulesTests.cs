@@ -54,7 +54,7 @@ public sealed class WinterGiftRulesTests
         var handler = new FakeHandler();
         using var http = new HttpClient(handler);
         var api = new WinterGiftApi(http, () => ("account", "token"), "https://example.test");
-        var (outcome, account) = await api.ClaimAsync();
+        var (outcome, account) = await api.ClaimAsync(TestContext.Current.CancellationToken);
         Assert.True(outcome.Ok);
         Assert.Equal(42, outcome.Sp);
         Assert.Equal("account", account);
