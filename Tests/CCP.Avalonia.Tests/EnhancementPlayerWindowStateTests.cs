@@ -24,6 +24,8 @@ public class EnhancementPlayerWindowStateTests
             ? new DeeperEditorWindow(new Enhancement(), null)
             : new EnhancementPlayerWindow(null, null);
         child.Show(owner);
+        // Headless Show posts Activated at Input priority; drain it so only close-time activations count.
+        Dispatcher.UIThread.RunJobs();
         owner.WindowState = WindowState.Minimized;
         var activations = 0;
         owner.Activated += (_, _) => activations++;
