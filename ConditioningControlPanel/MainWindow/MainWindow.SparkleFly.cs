@@ -28,7 +28,9 @@ public partial class MainWindow
         public Panel? FlightPanel => _w.EventFxHost;
         public FrameworkElement? WalletStar => _w.HeaderSparkleWallet?.Star;
         // A level-up came from "you": the profile bubble, the same honest origin THE BANK uses.
-        public FrameworkElement? OriginFor(SparkleSource source) => source == SparkleSource.LevelUp ? _w.BtnProfileBubble : null;
+        public FrameworkElement? OriginFor(SparkleSource source) =>
+            source == SparkleSource.Gift ? (FrameworkElement?)Services.Season.WinterGiftButton.Current
+            : source == SparkleSource.LevelUp ? _w.BtnProfileBubble : null;
         public void HoldCount(int value) => _w.HeaderSparkleWallet?.HoldShown(value);
         // The header readout has no tween: a release is always a snap.
         public void ReleaseCount(bool snap = false) { _w.HeaderSparkleWallet?.ReleaseShown(); _w.RefreshSparkleWalletBalance(); }

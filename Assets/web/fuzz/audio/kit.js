@@ -4,7 +4,7 @@
  * Buses: sfx, ambient, voice, podcast.
  * ==========================================================================*/
 
-import { createCueBudget } from './repetition.js';
+import { createCueBudget, TAP_STEAL_MS } from './repetition.js';
 import { createMixer } from './mixer.js';
 
 /* Owner 2026-11-08: every sound effect and the hums lower (sfx 0.3 -> 0.18, ambient 0.2 -> 0.12); lo-fi radio and podcasts half. */
@@ -15,7 +15,11 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
   let ctx = null, master = null, armed = false;
   let muted = false, quiet = false, held = false, blank = false, rule = false;
   let masterVolume = 1;
+  let music = 1;   // setMusic: the music's share of its level (the Hushed mood, 0.8); never 0
+  const MUSIC_BUSES = new Set(['podcast', 'ambient']);
+  const busLevel = (bus) => (BUS[bus] ?? BUS.sfx) * (MUSIC_BUSES.has(bus) ? music : 1);
   const buffers = new Map();
+  const decoded = new Map();   // round ten: a buffer already decoded starts in the same task as the press, no await
   const loops = new Set();
   const streams = new Set();
   const shots = new Set(), cueBudget = createCueBudget();
@@ -59,7 +63,8 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
   function load(url) {
     if (!buffers.has(url)) {
       const wav = url.endsWith('.ogg') ? url.slice(0, -4) + '.wav' : null;
-      buffers.set(url, decode(url).catch(() => null).then((buf) => (buf || !wav ? buf : decode(wav))).catch(() => null));
+      buffers.set(url, decode(url).catch(() => null).then((buf) => (buf || !wav ? buf : decode(wav))).catch(() => null)
+        .then((buf) => { if (buf) decoded.set(url, buf); return buf; }));
     }
     return buffers.get(url);
   }
@@ -107,7 +112,7 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
   }
 
   function syncStream(s) {
-    const envelope = Math.min(1, Math.max(0, (BUS[s.bus] ?? BUS.sfx) * s.gain * s.fade));
+    const envelope = Math.min(1, Math.max(0, busLevel(s.bus) * s.gain * s.fade));
     if (s.routed) s.g.gain.value = envelope;
     s.expected = s.routed ? 1 : Math.min(1, envelope * sourceLevel(s.source) * masterVolume);
     if (s.el.volume !== s.expected) s.el.volume = s.expected;
@@ -181,7 +186,7 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
       l.src.buffer = buf; l.src.loop = true;
       l.g = ctx.createGain();
       l.g.gain.setValueAtTime(0.0001, ctx.currentTime);
-      l.g.gain.exponentialRampToValueAtTime(Math.max(0.0001, (BUS[l.bus] ?? BUS.sfx) * l.gain), ctx.currentTime + l.fadeMs / 1000);
+      l.g.gain.exponentialRampToValueAtTime(Math.max(0.0001, busLevel(l.bus) * l.gain), ctx.currentTime + l.fadeMs / 1000);
       l.src.connect(l.g);
       l.route = toMaster(l.g, l.pan, l.source);
       l.src.onended = () => { l.src.disconnect?.(); l.g.disconnect?.(); l.route.disconnect(); };
@@ -191,14 +196,15 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
 
   function arm({retryStreams = false} = {}) {
     if (armed) {
-      if (ctx.state === 'suspended' && !held) ctx.resume().catch(() => {});
+      if (ctx.state !== 'running' && ctx.state !== 'closed' && !held) ctx.resume().catch(() => {});   // iOS also says 'interrupted'
       if (retryStreams && !held) {
         for (const s of streams) if (s.wanted && s.el.paused && !s.el.ended) playStream(s);
       }
       return true;
     }
     try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      try { ctx = new AC({ latencyHint: 'interactive' }); } catch { ctx = new AC(); }   // the lowest latency the device offers
       master = ctx.createGain();
       master.gain.value = level();
       master.connect(ctx.destination);
@@ -216,13 +222,22 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
     const issued = generation, requestedAt = now();
     const ticket = bus === 'sfx' ? cueBudget.request(url, requestedAt) : null;
     if (bus === 'sfx' && !ticket) return;
-    const buf = await load(url);
+    const buf = decoded.get(url) || await load(url);
     if (!buf || !armed || !level() || !sourceLevel(source) || signal?.aborted || issued !== generation || now() - requestedAt > (bus === 'sfx' ? 250 : 1500)) return;
-    const release = bus === 'sfx' ? cueBudget.start(ticket, now()) : () => {};
+    /* Round ten: a stealing cue (the tap click) fades its oldest copy instead of dropping this one. While the context is
+       not running yet (iOS resumes it a moment after the press), only one copy waits, so a burst never lands in a heap. */
+    let src = null, g = null;
+    const fade = () => {
+      if (!src || !g) return;
+      const t = ctx.currentTime;
+      try { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + TAP_STEAL_MS / 1000); src.stop(t + TAP_STEAL_MS / 1000 + .005); } catch { /* already ended */ }
+    };
+    const t2 = ticket?.steal && ctx.state !== 'running' ? { ...ticket, voices: 1 } : ticket;
+    const release = bus === 'sfx' ? cueBudget.start(t2, now(), fade) : () => {};
     if (!release) return;
-    const src = ctx.createBufferSource();
+    src = ctx.createBufferSource();
     src.buffer = buf; src.playbackRate.value = rate;
-    const g = ctx.createGain();
+    g = ctx.createGain();
     const peak = (BUS[bus] ?? BUS.sfx) * gain * (ticket?.scale ?? 1);
     const duration = Number.isFinite(buf.duration) ? buf.duration / Math.max(.01, Math.abs(rate)) : 0;
     const attack = Math.min(duration / 2, Math.max(0, fadeInMs) / 1000);
@@ -291,7 +306,17 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
       applyLevel(45);
     },
     get volume() { return masterVolume; },
-    /** A run mood may keep the page silent for a while. */
+    /** The music's share of its level (the Hushed mood sets 0.8). Clamped above 0: a mood never mutes. */
+    get music() { return music; },
+    setMusic(v) {
+      const next = Number.isFinite(v) ? Math.min(1, Math.max(0.05, v)) : 1;
+      if (next === music) return;
+      music = next;
+      for (const s of streams) syncStream(s);
+      if (!armed) return;
+      for (const l of loops) if (l.g && !l.stopped) { l.g.gain.cancelScheduledValues(ctx.currentTime); l.g.gain.setTargetAtTime(Math.max(0.0001, busLevel(l.bus) * l.gain), ctx.currentTime, 0.1); }
+    },
+    /** Endings and the recap keep the page silent for a while. */
     get quiet() { return quiet; },
     setQuiet(v) { quiet = !!v; applyLevel(); },
     /** An unlock may silence the page for a few seconds (ctx.audio.muteFor). */
@@ -311,6 +336,12 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
       else ctx.resume?.().catch(() => {});
     },
     get armed() { return armed; },
+    /** Round ten: what the device reports, for the phone bench's result line (ms; null where it says nothing). */
+    get latency() {
+      if (!armed) return null;
+      const ms = (v) => (Number.isFinite(v) ? Math.round(v * 10000) / 10 : null);
+      return { base: ms(ctx.baseLatency), output: ms(ctx.outputLatency), state: ctx.state, rate: ctx.sampleRate || null };
+    },
     get needsGesture() {
       return level() > 0 && (armed ? ctx.state === 'suspended' : !!(globalThis.AudioContext || globalThis.webkitAudioContext));
     },
