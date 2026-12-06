@@ -138,6 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!AutonomyStoppedForPanic) Autonomy.Start();
                 PinkRushHost.Start();              // WPF StartEngine :309 App.SkillTree?.Start()
                 PinkFilterOverlay.Refresh(this);   // WPF App.Overlay.Start()
+                Platform.OverlayZOrder.Start();
                 SpiralOverlay.Refresh(this);
                 CornerGifOverlay.Refresh(this);
                 EmiEngineStarted(systemInitiated); // WPF StartStop.cs:420-421
@@ -177,6 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary><see cref="CoreEngine.StoppedHook"/>: the head half of StopEngineCore.</summary>
         internal void OnEngineStopped()
         {
+            Platform.OverlayZOrder.Stop();
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
             StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop

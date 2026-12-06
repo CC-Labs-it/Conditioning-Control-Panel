@@ -106,6 +106,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     PinkRushHost.Start();          // WPF: a session starts through StartEngine -> SkillTree.Start()
                     StartConditioningTimeTracker();   // ... and StartEngine :423
                     PinkFilterOverlay.Refresh(this); BrainDrainOverlay.Start(this);
+                    if (CoreEngine.IsRunning) Platform.OverlayZOrder.Start();   // WPF SessionEngine.cs:1762 App.Overlay.Start()
                     SpiralOverlay.Refresh(this);
                     Log.Information("Started session: {Name} ({Difficulty}, +{XP} XP)", session.Name, session.Difficulty, session.BonusXP);
                 }

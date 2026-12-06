@@ -644,19 +644,33 @@ internal static class X11Overlay
         }
     }
 
-    /// <summary>Back on top of everything (WPF ReassertTopmost: SetWindowPos HWND_TOPMOST). An
-    /// override-redirect window is outside the WM, so the plain XRaiseWindow is the one that holds.</summary>
+    /// <summary>WPF OverlayService.cs:3376-3381: repin at the top without activation.
+    /// Managed clients can be reparented: ask the WM to raise the client and also raise its
+    /// root-level frame. Override-redirect windows are already children of root.</summary>
     internal static bool Raise(TopLevel window)
     {
         RaiseRequestedForTests?.Invoke(window);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.Raise(hwnd);
-        if (!TryGetXid(window, out var xid)) return false;
+        return TryGetXid(window, out var xid) && RaiseX11(xid);
+    }
+
+    // The native-handle entry point also lets a dedicated X11 test exercise a reparenting WM.
+    internal static bool RaiseX11(IntPtr xid)
+    {
+        if (xid == IntPtr.Zero) return false;
         lock (Gate)
         {
             if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            var frame = Frame(xid);
+            if (frame == IntPtr.Zero || _xErrored) return false;
+            // A WM that redirects configure requests manages the client, not its frame.
+            // Some WMs do not redirect requests for their frame; raise that too. For an
+            // override-redirect window the client is already the root-level frame.
             XRaiseWindow(_display, xid);
-            XFlush(_display);
-            return true;
+            if (frame != xid) XRaiseWindow(_display, frame);
+            XSync(_display, false);
+            return !_xErrored;
         }
     }
 
@@ -1042,9 +1056,16 @@ internal static class X11Overlay
             anchor ??= a;
         }
         if (anchor == null) return true;
+        StackBelowRequestedForTests?.Invoke(window, anchor);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd))
             return TryGet(anchor, OverlayBackend.Win32, out var anchorHwnd) && Win32Overlay.StackBelow(hwnd, anchorHwnd);
-        if (!TryGetXid(window, out var xid) || !TryGetXid(anchor, out var anchorXid)) return false;
+        return TryGetXid(window, out var xid) && TryGetXid(anchor, out var anchorXid) && StackBelowX11(xid, anchorXid);
+    }
+    internal static Action<Window, Window>? StackBelowRequestedForTests; // Headless call observation only.
+
+    // Native-handle entry point so a dedicated X11 test can drive override-redirect and managed windows.
+    internal static bool StackBelowX11(IntPtr xid, IntPtr anchorXid)
+    {
         lock (Gate)
         {
             if (!EnsureDisplay()) return false;
