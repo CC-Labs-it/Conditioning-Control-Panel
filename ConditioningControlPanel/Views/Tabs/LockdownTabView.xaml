@@ -430,6 +430,15 @@
                                                     <Border Width="8" Height="8" CornerRadius="4" Margin="0,0,5,0" Background="#33FF8A5C"/>
                                                 </StackPanel>
                                             </StackPanel>
+                                            <!-- The exit phrase and how to enter it, printed while every Lockdown
+                                                 runs (hard rule 6: Lockdown shows its exit phrase). The five-click
+                                                 box below the button is still the input; this line is what stops it
+                                                 being a secret. Never possessed, never hidden. -->
+                                            <TextBlock x:Name="TxtLockdownExitHow" x:FieldModifier="internal"
+                                                       poss:Possession.Exclude="True"
+                                                       Text="{loc:Str lockdown_exit_how}"
+                                                       FontSize="13" FontWeight="SemiBold" Foreground="#FFDCE2"
+                                                       TextWrapping="Wrap" Margin="0,6,0,0"/>
                                             <!-- ===== THE HUGE BUTTON ==========================
                                                  Comically large on purpose: while the room is
                                                  misbehaving, the way out must be the single

@@ -1,6 +1,7 @@
 import {createFace} from '../../../../arcademy/emi/face.js';
 import {CHAINS} from '../../../../arcademy/emi/chains.js';
 import {frameRect} from '../../perf.js';
+import {SEAT_FREE} from '../../live-budget.js';
 
 export const FACE_CSS = `
 @font-face{font-family:'Noto Sans Mono';font-style:normal;font-weight:400 700;font-display:block;src:url('../arcademy/emi/fonts/NotoSansMono-latin.woff2') format('woff2');}
@@ -10,7 +11,10 @@ export const FACE_CSS = `
 const moods={happy:'0_0',glee:'(≧◡≦)',annoyed:'¬_¬',rage:'>_<',sleep:'ZzZ',thinking:'0_0'};
 export function drawFace(parent,mood){
  const face=parent.ownerDocument.createElement('div');face.className='xe-f';face.dataset.m=mood;parent.appendChild(face);
- const canvas=parent.ownerDocument.createElement('canvas');canvas.setAttribute('aria-hidden','true');face.appendChild(canvas);
+ const canvas=parent.ownerDocument.createElement('canvas');canvas.setAttribute('aria-hidden','true');
+ // her face paints only when its text changes, so it never waits for one of the phone's canvas seats (ui/live-budget.js):
+ // without a seat it was hidden, and on the phone she had no face (fix round three, 2026-11-29)
+ canvas.setAttribute(SEAT_FREE,'');face.appendChild(canvas);
  const painter=createFace(canvas);let previous='';
  face.paint=(text,opts={})=>{const key=text+JSON.stringify(opts);if(key===previous)return;previous=key;face.dataset.expression=text;painter.draw(text,opts);};
  face.paint(moods[mood]||moods.happy);return face;
