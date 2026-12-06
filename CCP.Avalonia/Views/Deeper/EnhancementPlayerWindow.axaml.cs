@@ -136,6 +136,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private IDeeperLocalAudio? _localAudio;
         private Action? _audioEnded, _audioFailed;
         private int _videoLoad;
+        // Largest video's page rect as viewport fractions (WPF BrowserVideoTimeSource.cs:36,109), for gaze rules.
+        private double[] _videoRect = { 0, 0, 1, 1 };
         private static readonly List<EnhancementPlayerWindow> OpenPlayers = new();
         internal static bool IsAnyEnhancementRunning => OpenPlayers.Any(p => p._deeperEngine?.IsRunning == true);
         private string? _audioPath;
@@ -920,6 +922,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             StopAudio(); InvalidateWaveform(); EndVideoWatch(); ++_videoLoad; _pollDisabled = false;
             _currentSec = _durationSec = 0; // WPF BindVideoSource (xaml.cs:1430): a fresh BrowserVideoTimeSource starts at 0 (BrowserVideoTimeSource.cs:33).
+            _videoRect = new[] { 0.0, 0.0, 1.0, 1.0 };
             _videoDurationKey = path; _videoDurationRemembered = false;
             try
             {
@@ -969,6 +972,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             StopAudio(); InvalidateWaveform(); EndVideoWatch(); ++_videoLoad; _pollDisabled = false;
             _currentSec = _durationSec = 0; // WPF BindVideoSource (xaml.cs:1430): a fresh BrowserVideoTimeSource starts at 0 (BrowserVideoTimeSource.cs:33).
+            _videoRect = new[] { 0.0, 0.0, 1.0, 1.0 };
             _videoDurationKey = url; _videoDurationRemembered = false;
             try
             {
@@ -1213,11 +1217,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var v = (_sliderVolume.Value / 100.0).ToString("0.###", CultureInfo.InvariantCulture);
                 var raw = await _videoBrowser.InvokeScriptAsync(DeeperPreview.LargestVideo(
                     "if(l._ccpVol!==" + v + "){" + VideoVolumeScript() + "}"
-                    + "return l.currentTime+'|'+(l.duration||0)+'|'+(l.paused?0:1);"));
+                    + "var r=l.getBoundingClientRect(),w=window.innerWidth||1,h=window.innerHeight||1;"
+                    + "return l.currentTime+'|'+(l.duration||0)+'|'+(l.paused?0:1)+'|'+r.left/w+'|'+r.top/h+'|'+r.width/w+'|'+r.height/h;"));
 
                 if (load != _videoLoad || _pollDisabled || !_videoNavigated) return;
                 var parts = DeeperPreview.Unquote(raw).Split('|');
-                if (parts.Length != 3) return;
+                if (parts.Length != 3 && parts.Length != 7) return;
+                if (parts.Length == 7)
+                {
+                    var rect = new double[4];
+                    var ok = true;
+                    for (var i = 0; i < 4 && ok; i++)
+                        ok = double.TryParse(parts[3 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out rect[i]) && double.IsFinite(rect[i]);
+                    if (ok) _videoRect = rect;
+                }
                 // A video element answered, so the page is up: "Loading video…" is now false. WPF
                 // hid this on NavigationCompleted; there the pane was Edge's own media viewer, so
                 // the navigation finishing WAS the video appearing. Here the page can be a site
