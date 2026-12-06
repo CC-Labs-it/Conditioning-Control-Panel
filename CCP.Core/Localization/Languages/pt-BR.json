@@ -9455,6 +9455,7 @@
   "native_repair_message": "O Conditioning Control Panel não conseguiu carregar as bibliotecas gráficas e não pode iniciar.\n\nFeche o aplicativo, exclua esta pasta temporária e abra-o novamente:\n\n{0}\n\nA pasta será recriada automaticamente. Se isso não ajudar, verifique se o antivírus colocou arquivos em quarentena.\n\nDetalhes: {1}",
   "brain_drain_capture_failed": "Brain Drain não conseguiu capturar a tela. Envie um relatório de erro.",
   "avatar_companion_switch_greeting": "Oi. {0} está aqui agora~",
+  "bubble_avatar_pop_fallback": "Ooh, deixa que eu estouro essa pra você~",
   "title_please_wait": "Aguarde",
   "msg_another_interaction_in_progress_0": "Outra interação está em andamento ({0}).\n\nSe parecer travada, clique em Sim para redefinir e tentar novamente."
 }
