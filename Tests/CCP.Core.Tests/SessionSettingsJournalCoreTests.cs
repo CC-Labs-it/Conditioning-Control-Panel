@@ -112,7 +112,7 @@ public sealed class SessionSettingsJournalCoreTests : IDisposable
             if (e.PropertyName == nameof(AppSettings.FlashEnabled)) throw new InvalidOperationException("restore");
         };
         bool stopped = false;
-        _runner.Stopped += (_, _, _) => stopped = true;
+        _runner.Stopped += (_, _) => stopped = true;
         try
         {
             _runner.Start(session);

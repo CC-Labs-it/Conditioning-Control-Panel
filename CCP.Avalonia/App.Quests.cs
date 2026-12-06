@@ -42,10 +42,10 @@ public partial class App
         if (runner != null)
         {
             runner.Started += () => Achievements?.TrackSessionStart();
-            runner.Stopped += (_, completed, suppressAbandonTracking) =>
+            runner.Abandoned += () => Achievements?.TrackSessionAbandoned();
+            runner.Stopped += (_, completed) =>
             {
                 if (completed) Quests?.TrackSessionCompleted();
-                else if (!suppressAbandonTracking) Achievements?.TrackSessionAbandoned();
             };
         }
     }

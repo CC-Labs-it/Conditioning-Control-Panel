@@ -101,7 +101,7 @@ public sealed class SessionRunnerCornerGifTests : IDisposable
         using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
         Serilog.Log.Logger = logger;
         bool stopped = false;
-        _runner.Stopped += (_, _, _) => stopped = true;
+        _runner.Stopped += (_, _) => stopped = true;
         CoreCornerGif.SessionCloseHandler = _ => throw new InvalidOperationException("close");
         System.ComponentModel.PropertyChangedEventHandler failRestore = (_, _) => throw new InvalidOperationException("restore");
         CoreSettings.Current.PropertyChanged += failRestore;
