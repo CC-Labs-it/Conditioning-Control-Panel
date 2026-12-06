@@ -76,6 +76,40 @@ import { createDroplets } from '../engine/xr/field/droplets.js';
 import { DEPTH, baseDepth, targetDepth, easeDepth, hudFloor, metresForPx, dirFrom, yawDegOf, orderFor }
   from '../engine/xr/field/volume.js';
 import { LEGIBILITY } from '../engine/xr/ui/theme.js';
+import { sendRipple } from '../engine/xr/hands/ripple.js';
+import { createHandFeel } from '../engine/xr/hands/handFeel.js';
+
+/* Hands (VR wave 9, lane H): the grip and the lower face button of either controller cast the Ripple at the
+ * point where THAT controller's ray meets the field, through the right-click entry chaosRun already has
+ * (engine/xr/hands/ripple.js), and the ripple the field then casts gives that hand xr.haptic(hand, 0.6, 60).
+ * Pops, holds and detonations buzz the hand whose ray did them (engine/xr/hands/handFeel.js): a pop made by a
+ * press belongs to the pressing hand, any other pop to the hand whose ray meets the field nearest it (within
+ * HAND_REACH_PX), and a hold to the hand holding it. placeOf(bubbleId) below answers where a bubble floats in
+ * rig space, read-only, for the sound and effects lanes. */
+const RIPPLE_BUTTONS = new Set(['grip', 'a']);
+const RIPPLE_HAPTIC = Object.freeze({ v: 0.6, ms: 60, windowS: 2.5 });   // the skipping stone's two more waves (1 s apart) buzz too
+const HAND_REACH_PX = 140;
+
+// bubble ids: stable for a bubble's life, across sessions (the field's bubbles carry none of their own)
+const bubbleIds = new WeakMap();
+let bubbleIdSeq = 0;
+/** The id placeOf() answers for one of the field's bubble objects (made on first ask). */
+export function bubbleIdOf(b) {
+  if (!b || typeof b !== 'object') return null;
+  let id = bubbleIds.get(b);
+  if (id == null) { id = ++bubbleIdSeq; bubbleIds.set(b, id); }
+  return id;
+}
+let livePresenter = null;   // the mounted presenter, for placeOf()
+/**
+ * Where a bubble floats right now, in RIG space (the xr.rig's own frame), as a new { x, y, z }, or null when
+ * nothing draws it. ref is a bubble id (bubbleIdOf), one of the field's bubble objects, or a field px point
+ * { x, y } (the bubble drawn nearest that point within its radius: a 'dtrh:feel' pop carries only x and y, and
+ * the popped bubble is still drawn for the rest of that frame). Read-only: never changes where anything is.
+ */
+export function placeOf(ref) {
+  return livePresenter ? livePresenter.placeInRig(ref) : null;
+}
 
 /** Presenter budget: the most bubble slots, life-canvas uploads a frame, spare textures kept per size. */
 export const FIELD_BUDGET = Object.freeze({
@@ -572,6 +606,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     env.frozen = !!(port && port.frozen);
     env.held = !!(port && port.held);
     readHead();
+    readHandRays();
     shared.uTime.value = t;
 
     // the field-wide filter: the held field (.cf-layer.cf-held) and a detonation's drain
@@ -655,8 +690,41 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   let rayMemAt = 0;
   function ptr(id) {
     let p = ptrs.get(id);
-    if (!p) { p = { hover: null, held: null, inside: false }; ptrs.set(id, p); }
+    if (!p) { p = { hover: null, held: null, inside: false, hand: null, cx: NaN, cy: NaN }; ptrs.set(id, p); }
     return p;
+  }
+  let pressingHand = null;     // the hand whose press is being handed to the field right now (its pops are its own)
+  const handPx = { left: { x: 0, y: 0, t: 0, ok: false }, right: { x: 0, y: 0, t: 0, ok: false } };
+  function readHandRays() {
+    const hs = xr && xr.hands;
+    for (const h of ['left', 'right']) {
+      const g = hs && hs[h];
+      const ray = g && g.userData && g.userData.tracked ? g.userData.ray : null;
+      handPx[h].ok = !!(ray && view.w && rayToPx(ray, handPx[h]));
+    }
+  }
+  /** The hand whose ray made a pop at field px (x, y): the pressing hand, else the nearest ray within reach. */
+  function handAt(x, y) {
+    if (pressingHand) return pressingHand;
+    let best = null, bd = HAND_REACH_PX;
+    for (const h of ['left', 'right']) {   // where each hand's ray met the field this frame (xr.hands, read in tick)
+      const q = handPx[h];
+      if (!q.ok) continue;
+      const d = Math.hypot(q.x - x, q.y - y);
+      if (d <= bd) { bd = d; best = h; }
+    }
+    if (best) return best;
+    for (const p of ptrs.values()) {
+      if (!p.hand || !isFinite(p.cx)) continue;
+      const d = Math.hypot(p.cx - x, p.cy - y);
+      if (d <= bd) { bd = d; best = p.hand; }
+    }
+    return best;
+  }
+  /** The hand holding a bubble (a captured hold), else the pressing hand. */
+  function holdHand() {
+    for (const p of ptrs.values()) if (p.held && p.hand) return p.hand;
+    return pressingHand;
   }
   function hoverCount(b) {
     for (const p of ptrs.values()) if (p.hover === b) return 1;
@@ -753,6 +821,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   function onRay(evt) {
     if (!port || !evt) return false;
     const p = ptr(evt.pointerId);
+    if (evt.hand) p.hand = evt.hand;
     if (evt.point) judgeEventRay(evt.point);
     switch (evt.phase) {
       case 'hover': {
@@ -760,6 +829,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
         // the cursor: on the bubble under the ray (at its distance), else on the reference shell
         const top = nearestOnRay(port.live, pxAt, _hp, _sc);
         if (!top && !shellPx(_hp)) return false;
+        p.cx = _hp.x; p.cy = _hp.y;   // where this hand's ray meets the field (whose pop is whose)
         if (activePointer == null || activePointer === evt.pointerId) {
           activePointer = evt.pointerId; port.setCursor(_hp.x, _hp.y);
           const ts = top ? byBubble.get(top) : null;
@@ -779,7 +849,9 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
         if (!b) return false;     // not on a bubble: the press goes on to the game's own routing
         activePointer = evt.pointerId;
         port.setCursor(_hp.x, _hp.y);
-        port.press(b, _hp.x, _hp.y);
+        p.cx = _hp.x; p.cy = _hp.y;
+        pressingHand = p.hand;
+        try { port.press(b, _hp.x, _hp.y); } finally { pressingHand = null; }
         p.held = b; p.inside = _pressDirect;
         return true;              // handled: the page never sees this press (no double pop)
       }
@@ -791,6 +863,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       }
       case 'leave':
         p.hover = null;
+        p.cx = NaN; p.cy = NaN;   // the ray is off the field (a panel, the floor): its pops are not its own
         return false;
       default: return false;
     }
@@ -801,7 +874,68 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     if (type === 'float') words.spawn(d.text, d.x, d.y, d.cls, view, wordDepthAt(d.x, d.y));
     else if (type === 'burst') fx.burst(d.x, d.y, d.kind, d.size, d.tint);
     else if (type === 'holdRing') fx.holdRing(d.x, d.y, d.size, d.how, d.t);
-    else if (type === 'ripple') fx.ripple(d.x, d.y, d.r, d.lifeMs, d.sonar);
+    else if (type === 'ripple') {
+      fx.ripple(d.x, d.y, d.r, d.lifeMs, d.sonar);
+      // a ripple a hand cast (its first wave now, the skipping stone's later ones) buzzes that hand
+      if (rippleHand && rippleWaves > 0 && t <= rippleUntil) {
+        rippleWaves--;
+        if (xr && typeof xr.haptic === 'function') xr.haptic(rippleHand, RIPPLE_HAPTIC.v, RIPPLE_HAPTIC.ms);
+      }
+    }
+  }
+
+  // ---- the Ripple from a controller button (grip or the lower face button): one press, one cast ----
+  let rippleHand = null, rippleUntil = -1, rippleWaves = 0, ripplesSent = 0;
+  const _rp = { x: 0, y: 0, t: 0 };
+  function onButton(e) {
+    if (!mounted || !port || !e || !e.pressed || !RIPPLE_BUTTONS.has(e.name) || !e.ray || !view.w) return false;
+    root.updateWorldMatrix(true, false);
+    const c = rayToPx(e.ray, _rp);   // where THAT controller's ray meets the field, in field px
+    if (!c) return false;
+    rippleHand = e.hand === 'left' || e.hand === 'right' ? e.hand : null;
+    rippleUntil = t + RIPPLE_HAPTIC.windowS;
+    rippleWaves = 3;   // the cast and, with the skipping stone, its two more waves
+    const sent = sendRipple(win, c.x, c.y, { pointerId: e.pointerId, payload: { ray: e.ray, pointerId: e.pointerId } });
+    if (sent) ripplesSent++;
+    return sent;
+  }
+
+  /** placeOf for the module export: the drawn slot for a bubble id, a bubble or a field px point, in rig space. */
+  const _rigP = new THREE.Vector3();
+  function slotFor(ref) {
+    if (ref == null) return null;
+    if (typeof ref === 'number') {
+      for (const s of active) if (s.b && bubbleIds.get(s.b) === ref && s.mesh.visible) return s;
+      return null;
+    }
+    if (typeof ref !== 'object') return null;
+    if (ref.spec || ref.wrap) {
+      const s = byBubble.get(ref) || active.find((q) => q.b === ref);
+      return s && s.mesh.visible ? s : null;
+    }
+    if (isFinite(ref.x) && isFinite(ref.y)) {
+      let best = null, bd = Infinity;
+      for (const s of active) {
+        const b = s.b;
+        if (!b || !s.mesh.visible) continue;
+        const d = Math.hypot(b.x - ref.x, b.y - ref.y);
+        if (d <= Math.max(1, b.size) / 2 && d < bd) { bd = d; best = s; }
+      }
+      return best;
+    }
+    return null;
+  }
+  function placeInRig(ref) {
+    if (!mounted) return null;
+    const s = slotFor(ref);
+    if (!s) return null;
+    _rigP.copy(s.mesh.position);
+    const top = xr && xr.rig;
+    for (let o = root; o && o !== top; o = o.parent) {
+      if (o.matrixAutoUpdate) o.updateMatrix();
+      _rigP.applyMatrix4(o.matrix);
+    }
+    return { x: _rigP.x, y: _rigP.y, z: _rigP.z };
   }
   function onFeelEvt(e) {
     const d = e && e.detail;
@@ -853,13 +987,16 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     removeTarget = xr.addRayTarget({ object3D: target, onRay });
     if (win) { win.addEventListener('dtrh:feel', onFeelEvt); win.addEventListener('dtrh:field', onFieldEvt); }
     attachPort();
+    livePresenter = api;
   }
 
   function unmount() {
     if (!mounted) return;
+    if (livePresenter === api) livePresenter = null;
     detachPort();
     clearSlots();
     mounted = false;
+    rippleHand = null; rippleWaves = 0; pressingHand = null;
     if (removeTarget) { try { removeTarget(); } catch (e) { /* ignore */ } removeTarget = null; }
     if (win) { win.removeEventListener('dtrh:feel', onFeelEvt); win.removeEventListener('dtrh:field', onFieldEvt); }
     if (parent) parent.remove(root);
@@ -900,8 +1037,10 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     return s ? { depth: s.depth, drawDepth: s.drawDepth, base: s.depthBase, mode: s.mode, unit: s.unit, mesh: s.mesh } : null;
   }
 
-  return { mount, unmount, tick, setPort, target, onRay, stats, placeOf, root, words, fx,
+  const api = { mount, unmount, tick, setPort, target, onRay, stats, placeOf, root, words, fx,
+    onButton, handAt, holdHand, placeInRig, get ripplesSent() { return ripplesSent; },
     get port() { return port; }, get mounted() { return mounted; } };
+  return api;
 }
 
 /**
@@ -912,16 +1051,25 @@ export function installXrField({ THREE, xr, onField = onChaosField, ...opts } = 
   if (!xr || typeof xr.on !== 'function') return null;
   let port = null;
   let field = null;
-  let offFrame = null;
+  let offFrame = null, offButton = null, feel = null;
   const offField = onField((p) => { port = p; if (field) field.setPort(p); });
   const onStart = () => {
     if (field) return;
     field = createXrField({ THREE, xr, port, ...opts });
     field.mount(xr.rigLocked);
     offFrame = xr.on('frame', (dt) => { if (field) field.tick(dt); });
+    // wave 9 (lane H): the Ripple on grip / lower face button, and the hands' buzz, where the session has them
+    try { offButton = xr.on('button', (e) => { if (field) field.onButton(e); }); } catch (e) { offButton = null; }   // an older xr has no 'button'
+    if (typeof xr.haptic === 'function') {
+      const f = field;
+      feel = createHandFeel({ xr, win: opts.win !== undefined ? opts.win : (typeof window !== 'undefined' ? window : null),
+        handAt: (x, y) => f.handAt(x, y), holdHand: () => f.holdHand() });
+    }
   };
   const onEnd = () => {
     if (offFrame) { try { offFrame(); } catch (e) { /* ignore */ } offFrame = null; }
+    if (offButton) { try { offButton(); } catch (e) { /* ignore */ } offButton = null; }
+    if (feel) { try { feel.dispose(); } catch (e) { /* ignore */ } feel = null; }
     if (field) { field.unmount(); field = null; }
   };
   const offStart = xr.on('start', onStart);
@@ -929,6 +1077,7 @@ export function installXrField({ THREE, xr, onField = onChaosField, ...opts } = 
   if (xr.presenting) onStart();
   return {
     field: () => field,
+    feel: () => feel,
     dispose() {
       onEnd();
       for (const off of [offField, offStart, offEnd]) { try { if (typeof off === 'function') off(); } catch (e) { /* ignore */ } }
