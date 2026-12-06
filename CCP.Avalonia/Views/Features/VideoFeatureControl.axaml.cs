@@ -575,9 +575,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private async Task TestVideoAsync()
         {
-            // WPF BtnTestVideo_Click -> TriggerVideo(userInitiated: true), after its stuck-video prompt.
-            // ponytail: WPF's second prompt ("another interaction is in progress") needs the interaction
-            // queue, which this head does not have.
+            // WPF BtnTestVideo_Click (Features/VideoFeatureControl.xaml.cs:511-559) -> TriggerVideo(userInitiated: true),
+            // after its stuck-video and busy-interaction prompts.
             if (CoreEngine.Video is not { } video) return;
             if (video.IsPlaying && video.Trigger(userInitiated: true)) return;
             if (video.IsPlaying)
@@ -587,9 +586,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                         "A video appears to be playing.\n\nIf you don't see a video, it may be stuck. Click Yes to force reset and try again.",
                         okText: "Yes", cancelText: "No")) return;
                 Serilog.Log.Warning("User requested force reset of stuck video state");
-                video.ForceCleanup();
+                ForceReset(video);
             }
-            video.Trigger(userInitiated: true);
+            if (Windows.LockCardWindow.CurrentInteraction is { } busy)
+            {
+                if (TopLevel.GetTopLevel(this) is not Window owner) return;
+                if (!await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("title_please_wait"),
+                        Loc.GetF("msg_video_interaction_busy_0", busy),
+                        okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"))) return;
+                ForceReset(video);
+            }
+            // WPF: past the checks the slot is free, so the clip starts now rather than queueing.
+            Windows.LockCardWindow.RunUnqueued(() => video.Trigger(userInitiated: true));
+        }
+
+        // WPF :530-534/:547-549: the clip, any web-video takeover, then the interaction queue.
+        private static void ForceReset(ConditioningControlPanel.Services.MandatoryVideoScheduler video)
+        {
+            video.ForceCleanup();
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.ForceEnd("autonomy-force-end");
+            Windows.LockCardWindow.ForceResetQueue();
         }
     }
 }

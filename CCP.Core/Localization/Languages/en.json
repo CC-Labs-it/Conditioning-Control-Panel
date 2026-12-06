@@ -4816,6 +4816,8 @@
   "login_checking_availability": "Checking availability...",
   "login_could_not_check": "Could not check: {0}",
   "title_error": "Error",
+  "title_please_wait": "Please Wait",
+  "msg_video_interaction_busy_0": "Another interaction is in progress ({0}).\n\nIf this seems stuck, click Yes to force reset and try again.",
   "title_trigger_phrases": "Trigger Phrases",
   "title_invalid_name": "Invalid Name",
   "title_success": "Success",
