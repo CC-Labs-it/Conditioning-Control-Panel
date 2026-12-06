@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Possession;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -299,6 +300,45 @@ public sealed class LockdownTests
     }
 
     [Fact]
+    public async Task ExitInstructionsAreVisibleThroughoutAnActiveLockdown()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            using var ld = LockdownService.Current = new LockdownService();
+            var tab = new LockdownTabView();
+            var win = new Window { Content = tab };
+            try
+            {
+                win.Show();
+                var instructions = tab.FindControl<TextBlock>("TxtLockdownExitHow");
+                Assert.NotNull(instructions);
+                Assert.False(instructions.IsEffectivelyVisible);
+
+                ld.Activate(TimeSpan.FromMinutes(30));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(instructions.IsEffectivelyVisible);
+                Assert.Contains("let me out", instructions.Text);
+                Assert.True(PossessionTree.GetExclude(instructions));
+                Assert.False(tab.TxtLockdownExit.IsEffectivelyVisible);
+
+                ld.Deactivate();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(instructions.IsEffectivelyVisible);
+            }
+            finally
+            {
+                ld.Deactivate();
+                LockdownService.Current = null;
+                win.Close();
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task PhraseTypedThroughTheRealControlsEndsALockdownUnderStrictLock()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
@@ -529,16 +569,19 @@ public sealed class LockdownTests
             {
                 ld.Activate(TimeSpan.FromMinutes(30));
                 Dispatcher.UIThread.RunJobs();
+                string[] VisibleText() => tab.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToArray();
+                var beforeClick = VisibleText();
+
                 tab.BtnEmergencyExit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(ConditioningControlPanel.Services.Possession.EscapeKinds.EmergencyExit, kind);
                 Assert.Equal(1, holds);
-                // WPF BtnEmergencyExit_Click (LockdownTabView.xaml.cs:355-365) only opens the games:
-                // no text appears under the slab, and the hidden timer stays hidden (S18, 2026-11-11).
-                var shown = tab.GetVisualDescendants().OfType<TextBlock>()
-                    .Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
-                Assert.DoesNotContain(shown, t => t.Contains("29:5") || t.Contains("let me out")
-                                                 || t.Contains("not on this build"));
+                // WPF BtnEmergencyExit_Click only opens the games. The hint is already visible.
+                var shown = VisibleText();
+                Assert.Equal(beforeClick, shown);
+                Assert.Single(shown, t => t.Contains("let me out"));
+                Assert.DoesNotContain(shown, t => t.Contains("29:5") || t.Contains("not on this build"));
                 Assert.True(ld.IsActive);
             }
             finally
