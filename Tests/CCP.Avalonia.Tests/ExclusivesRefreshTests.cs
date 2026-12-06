@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -129,6 +130,7 @@ public sealed class ExclusivesRefreshTests(ITestOutputHelper output)
     {
         var before = shelf.ItemsSource;
         var art = Fyp(shelf).Art;
+        ModArt.ClearModCache();   // the mod loader's reload hook (App CoreModsHooks.ClearModResourceCache)
         CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest { Id = CoreMods.ActiveModId }, null, true));
         Dispatcher.UIThread.RunJobs();
         Assert.NotSame(before, shelf.ItemsSource);
