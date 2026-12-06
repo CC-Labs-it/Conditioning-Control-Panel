@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -25,6 +26,7 @@ namespace CCP.Avalonia.Tests;
 /// the Session Editor's ? opens it with the SessionEditor loop playing; a topic without a loop
 /// keeps WPF's caption fallback; a topic with a clip plays it muted and
 /// looping through the head's LibVLC frame sink.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class HelpVideoWindowTests
 {
     [Fact]
@@ -53,6 +55,39 @@ public sealed class HelpVideoWindowTests
             Assert.False(view.IsRunning);
         }
         finally { Current()?.Close(); editor.Close(); }
+    });
+
+    [Fact]
+    public Task SessionEditorClipOnlyTopicOpensHelpInsteadOfCoachMarks() => Run(() =>
+    {
+        // WPF SessionEditorWindow.xaml.cs:123-129 accepts a clip even without a drawn loop.
+        var content = HelpContentService.GetContent("SessionEditor");
+        var oldSection = content.SectionId;
+        var oldClip = content.ClipFile;
+        var editor = new SessionEditorWindow();
+        try
+        {
+            content.SectionId = "SessionEditorClipOnlyTest";
+            content.ClipFile = "missing-help-test.mp4";
+            Assert.False(HelpLoopRegistry.Has(content.SectionId));
+            editor.Show();
+            editor.FindControl<Button>("BtnHelp")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var win = Current();
+            Assert.NotNull(win);
+            Assert.Same(editor, win!.Owner);
+            Assert.False(editor.FindControl<Control>("TutorialOverlay")!.IsVisible);
+            // A missing clip still opens the help window with WPF's caption fallback.
+            Assert.False(win.FindControl<Border>("VideoContainer")!.IsVisible);
+            Assert.True(win.FindControl<TextBlock>("TxtCaption")!.IsVisible);
+        }
+        finally
+        {
+            Current()?.Close();
+            editor.Close();
+            content.SectionId = oldSection;
+            content.ClipFile = oldClip;
+        }
     });
 
     [Fact]
@@ -124,12 +159,17 @@ public sealed class HelpVideoWindowTests
                     var container = win.FindControl<Border>("VideoContainer")!;
                     Assert.True(container.IsVisible);
                     Assert.False(win.FindControl<TextBlock>("TxtCaption")!.IsVisible);   // a playing clip needs no blurb
+                    Assert.False(win.Player!.EnableHardwareDecoding); // the RV32 callback sink needs CPU frames
                     var sink = win.Sink!;
-                    // The 2 s, 24-frame clip runs past its end: frames keep coming (WPF EndReached -> Play loop;
-                    // without it one pass stops below 50 displays). Event-driven wait, no sleep (P08).
-                    var looped = new TaskCompletionSource();
-                    win.FrameShown += () => { if (sink.FrameCount >= 70) looped.TrySetResult(); };
-                    try { await looped.Task.WaitAsync(TimeSpan.FromSeconds(10)); } catch (TimeoutException) { }
+                    // The sink can drop frames when the UI is busy. Check both the original
+                    // 70 displayed frames and a frame after the third completed pass restarts.
+                    var looped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    int endings = 0, restarted = 0;
+                    win.Player!.EndReached += (_, _) => Interlocked.Increment(ref endings);
+                    win.Player.Playing += (_, _) => { if (Volatile.Read(ref endings) >= 3) Volatile.Write(ref restarted, 1); };
+                    win.FrameShown += () => { if (Volatile.Read(ref restarted) != 0 && sink.FrameCount >= 70) looped.TrySetResult(); };
+                    await looped.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                    Assert.True(Volatile.Read(ref endings) >= 3);
                     Assert.True(sink.FrameCount >= 70, $"looped past the 2 s end ({sink.FrameCount} frames)");
                     Assert.Same(sink.Bitmap, Assert.IsType<Image>(container.Child).Source);
                     Assert.Equal(-1, win.Player!.AudioTrack);   // muted tutorial loop: the clip's audio track is never selected
@@ -144,6 +184,102 @@ public sealed class HelpVideoWindowTests
         finally { File.Delete(clip); }
     }
 
+    [Fact]
+    public Task PanicClosesCurrentHelpWindowAndIsSafeWhenIdle() => Run(() =>
+    {
+        HelpVideoWindow.Show(new HelpContent { SectionId = "PanicHelpTest", Title = "Help", WhatItDoes = "Help" }, null);
+        var win = Current()!;
+        try
+        {
+            var stop = PanicSurfaces.All.Single(x => x.Id == "help-video");
+            stop.Stop(null);
+            Assert.False(win.IsVisible);
+            Assert.Null(Current());
+            stop.Stop(null);
+        }
+        finally { win.Close(); }
+    });
+
+    [Fact]
+    public Task StalledHelpDecoderDoesNotBlockLaterPanicSteps() => RunAsync(async () =>
+    {
+        HelpVideoWindow.Show(new HelpContent { SectionId = "StalledHelpTest", Title = "Help" }, null);
+        var win = Current()!;
+        using var release = new System.Threading.ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        win.BeforeNativeStop = () =>
+        {
+            entered.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(5)); // bounded even with broken synchronous cleanup
+            exited.TrySetResult();
+        };
+        var all = PanicSurfaces.All;
+        var later = false;
+        PanicSurfaces.All = new[]
+        {
+            all.Single(x => x.Id == "help-video"),
+            new PanicSurfaces.Surface("later-engine-haptics", _ => later = true)
+        };
+        try
+        {
+            PanicSurfaces.StopAll("stalled help decoder test");
+            Assert.True(later);
+            Assert.False(win.IsVisible);
+            Assert.Null(Current());
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(exited.Task.IsCompleted); // the later step ran while cleanup was stalled
+            Assert.NotNull(win.NativeTeardown);
+            Assert.False(win.NativeTeardown!.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            PanicSurfaces.All = all;
+            if (win.NativeTeardown != null) await win.NativeTeardown.WaitAsync(TimeSpan.FromSeconds(5));
+            win.BeforeNativeStop = null;
+            win.Close();
+        }
+    });
+
+    [Fact]
+    public async Task PanicKeepsDecoderBufferUntilNativeTeardownCompletes()
+    {
+        try { _ = new LibVlcAudio("--aout=dummy"); }
+        catch (Exception e) { Assert.Skip("libvlc not installed: " + e.Message); }
+        await RunAsync(async () =>
+        {
+            var clip = Path.Combine(AppContext.BaseDirectory, "Assets", "help-clip-audio-2s.mp4");
+            HelpVideoWindow.Show(new HelpContent { SectionId = "RetainedHelpTest", Title = "Help", ClipFile = clip }, null);
+            var win = Current()!;
+            var sink = win.Sink!;
+            using var release = new System.Threading.ManualResetEventSlim();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            win.FrameShown += () => frame.TrySetResult();
+            try
+            {
+                await frame.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.False(sink.Freed);
+                win.BeforeNativeStop = () => { entered.TrySetResult(); release.Wait(TimeSpan.FromSeconds(5)); };
+                PanicSurfaces.All.Single(x => x.Id == "help-video").Stop(null);
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.False(win.IsVisible);
+                Assert.Null(win.Player);
+                Assert.False(sink.Freed); // callback buffer belongs to the stalled decoder
+                Assert.False(win.NativeTeardown!.IsCompleted);
+            }
+            finally
+            {
+                release.Set();
+                if (win.NativeTeardown != null) await win.NativeTeardown.WaitAsync(TimeSpan.FromSeconds(5));
+                win.BeforeNativeStop = null;
+                win.Close();
+            }
+            Assert.True(sink.Freed);
+        });
+    }
+
     private static HelpVideoWindow? Current() =>
         (HelpVideoWindow?)typeof(HelpVideoWindow).GetField("_current", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
 
@@ -153,7 +289,8 @@ public sealed class HelpVideoWindowTests
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
-                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .UseSkia().WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         LocalizationManager.Instance.SetLanguage("en");
         var oldSettings = CoreSettings.ServiceProvider;

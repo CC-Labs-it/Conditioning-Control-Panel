@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Localization;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Services;
@@ -27,10 +28,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// loom-save, intake-save-image, need-remote, the speech bridge and the audio-web pack request
     /// are in IntakeHostWindow.Bridge.cs; window mode, duck and the heartbeat watchdog in
     /// IntakeHostWindow.Lifecycle.cs.
-    /// ponytail: not ported yet - relaunch on a web-process crash (WebHost raises no process-failed),
-    /// the EmiDesk intakeRunning hold (this head's
-    /// EmiDeskService has no Fire/ReleaseHold director), the punch card. Next slices in
-    /// ~/ccp-port/briefs/intake-plan.md.
+    /// The EmiDesk intakeRunning hold is armed by GradedIntakeTabView.OpenIntake and released on close.
     /// </summary>
     internal sealed partial class IntakeHostWindow : Window
     {
@@ -38,28 +36,66 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private const int Protocol = 1;                                                     // WPF IntakeHostService.Protocol
         private const string ProxyBaseUrl = "https://codebambi-proxy.vercel.app";          // WPF IntakeHostService.ProxyBaseUrl
 
+        internal static Action<Window?, string> ShowWarning = (owner, message) =>
+        {
+            var dialog = new Views.Dialogs.MessageDialog("Graded Intake", message, showCancel: false);
+            _ = dialog.ShowDialogSafe<bool?>(owner);   // OwnedDialog: a hidden owner falls back to a shown window
+        };
+        internal Window? WarningOwner { get; init; }
         internal IntakeRun Run { get; } = new();
-        internal WebHost Web { get; } = new();
+        private DateTime _openedUtc;
+        /// <summary>The intake claim's slip delivery (tests await it).</summary>
+        internal System.Threading.Tasks.Task SparklesPending { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
+        internal WebHost Web { get; } = new() { HostedPageMotion = true, HostedPageSink = true, ConfigureNative = Platform.SpiralWebView2Policy.Attach };
         internal string SessionsFolder { get; init; } = SessionFileService.CustomSessionsFolder;
 
         /// <summary>The page this host loaded; messages from any other document are dropped.</summary>
         internal Uri? PageUrl { get; set; }
+
+        private WindowState? _pageWindowedState;
+
+        // WPF ChaosWebViewHost.cs:1661 routes page fullscreen through SetFullscreen: one window mode,
+        // so a page exit always leaves fullscreen, even one the host entered (then to a titled window).
+        private void SetPageFullscreen(bool on)
+        {
+            if (on == (WindowState == WindowState.FullScreen)) return;
+            var next = on ? WindowState.FullScreen : _pageWindowedState ?? WindowState.Normal;
+            _pageWindowedState = on ? WindowState : null;
+            WindowState = next;
+        }
 
         public IntakeHostWindow()
         {
             Title = "Graded Intake";   // WPF IntakeHostService.ProductName
             Width = 1280;
             Height = 800;
+            Web.EnvironmentRequested += Views.Games.GameWindow.ConfigureHostedPageMotion;
             Content = Web;
+            Web.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+            // WPF IntakeHostService: its own profile (browser_data_intake). The autoplay argument must never
+            // share the games' hosted-motion folder: WebView2 refuses one folder opened with two argument sets.
+            Web.WindowsUserDataFolder = Path.Combine(CorePaths.UserData, "browser_data_avalonia_intake");
+            Web.NativeFullscreenEntered += () => SetPageFullscreen(true);
+            Web.NativeFullscreenExited += () => SetPageFullscreen(false);
+            // The remembered mode belongs to a page-entered fullscreen only; any other exit drops it.
+            PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty && WindowState != WindowState.FullScreen) _pageWindowedState = null; };
             Web.WebMessage += OnPageMessage;
+            Web.BrowserProcessFailed += OnBrowserProcessFailed;
             // WPF DisposeAll: a closed window never leaves the mic open.
-            Opened += (_, _) => { lock (OpenWindows) OpenWindows.Add(this); StartLifecycle(); };
+            Opened += (_, _) =>
+            {
+                lock (OpenWindows) { if (OpenWindows.Contains(this)) return; OpenWindows.Add(this); }
+                _openedUtc = Now;
+                StartLifecycle();
+            };
             Closed += (_, _) =>
             {
                 _closed = true;
+                Web.BrowserProcessFailed -= OnBrowserProcessFailed;
                 lock (OpenWindows) OpenWindows.Remove(this);
-                StopSpeechBridge("closed", notifyPage: false);
+                ReleaseSpeechMic("closed", notifyPage: false);
                 EndLifecycle();
+                EmiDesk.EmiDeskService.Instance.EndIntake();
             };
             // The page never leaves the served origin; anything else is refused before the engine loads it.
             Web.AllowNavigation = url => PageUrl != null && SameOrigin(url, PageUrl);
@@ -70,11 +106,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             RequestAudioPack(App.ReleaseContent);   // WPF Launch: kicked, never awaited
             PageUrl = new Uri(server.Url("intake/index.html"));
-            AssetsBase = $"{PageUrl.GetLeftPart(UriPartial.Authority)}/{WebAssetServer.AssetsPrefix}";
+            AssetsBase = "/" + WebAssetServer.AssetsPrefix;
             Web.Navigate(PageUrl);
         }
 
-        /// <summary>Where the media manifest points (WPF https://ccp.assets/).</summary>
+        /// <summary>Where the media manifest points (WPF https://ccp.assets/). Root-relative like DtRH
+        /// (WebAssetServer.AssetPath): core/mediaLog.js LOCAL_URL_RE treats http://127.0.0.1 as remote.</summary>
         internal string AssetsBase { get; private set; } = "";
 
         internal static bool SameOrigin(Uri a, Uri b) =>
@@ -96,15 +133,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { o = JObject.Parse(json); }
             catch (Exception ex) { Log.Debug("IntakeHost: unreadable page message: {E}", ex.Message); return; }
 
+            if (WebHost.HandlePageLog(o, "IntakeHost")) return;
             switch ((string?)o["type"])
             {
                 case "ready":   // WPF ChaosWebViewHost "ready" -> IntakeHostService.OnPageReady
                     _pageReady = true;
                     Run.Beat(Now);
                     SendInit();
-                    break;
-                case "log":
-                    Log.Debug("IntakeHost page: {Msg}", (string?)o["msg"]);
                     break;
                 case "heartbeat":
                 case "pong":
@@ -119,14 +154,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 case "boot-error":
                     Log.Warning("IntakeHost: page boot-error: {Msg}", (string?)o["msg"]);
                     Close();
+                    ShowWarning(WarningOwner, Loc.GetF("arcademy_boot_error_body", "Graded Intake", (string?)o["msg"] ?? ""));
                     break;
                 case "exit":   // page-initiated wind-down: its own exit-done, or the watchdog
                     ReportWalkOutIfUnfinished();
+                    ReleaseSpeechMic("closing");
                     Run.Exiting = true;
                     DispatcherTimer.RunOnce(Close, ExitWatchdog);
                     break;
                 case "intake-close":   // "are you sure? -> Yes": an abort, nothing is earned
                     ReportWalkOutIfUnfinished();
+                    ReleaseSpeechMic("closing");
                     Run.Exiting = true;
                     Close();
                     break;
@@ -160,12 +198,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF IntakeHostService.OnQuizResult: achievements, pass, draft, then the app and the page are told.</summary>
         private void OnQuizResult(JObject o)
         {
+            bool firstResult = !Run.ResultReceived;
             var run = Run.AcceptResult(o);
             if (run == null) return;
+            // WPF IntakeHostService.cs:504 (Sparkles B1): one claim per opened intake, graded by its marks.
+            if (firstResult && _openedUtc != default)
+                SparklesPending = SparklesHead.Deliver(ConditioningControlPanel.Services.Sparkles.Claims.SparklesGameEnd.Claim(SparklesHead.Service, "intake", "solo",
+                    ConditioningControlPanel.Services.Sparkles.Claims.SparklesResult.ForMedal(ConditioningControlPanel.Services.Sparkles.Claims.SparklesGameEnd.IntakeMedal(run.TotalScore, run.MaxScore, IntakeRun.TopMarksPercent)),
+                    Now - _openedUtc), msg => Post(msg), () => _closed);
             var (session, path) = IntakeRun.Complete(run, SessionsFolder,
                 () => App.IntakePass.ConsumeForCompletedIntake(),
                 (_, passed, perfect, category) => App.Achievements?.TrackQuizCompleted(passed, perfect, category));
-            if (session != null && path != null) Drafted?.Invoke(session, path);
+            if (session != null && path != null)
+            {
+                App.IntakePunchCard?.NotifyIntakeCompleted(session.Id);
+                Drafted?.Invoke(session, path);
+            }
             Post(new { type = "session-drafted", ok = session != null, name = session?.Name, path });
         }
 

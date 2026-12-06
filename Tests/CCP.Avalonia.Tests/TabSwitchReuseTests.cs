@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using Avalonia.Media;
-using Avalonia.Headless;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Services.UI;
 using System.Threading.Tasks;
@@ -24,11 +23,7 @@ public sealed class TabSwitchReuseTests
 {
     private static void Setup()
     {
-        if (Application.Current is null)
-            AppBuilder.Configure<ConditioningControlPanel.Avalonia.App>().WithInterFont()
-                .With(ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
-                .ConfigureFonts(ConditioningControlPanel.Avalonia.Platform.AppFonts.Register)
-                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        if (Application.Current is null) RenderProof.EnsureSetUp();
     }
 
     [Fact]
@@ -123,7 +118,7 @@ public sealed class TabSwitchReuseTests
             {
                 Assert.True(app.TryFindResource(key, out var color));
                 Assert.True(app.TryFindResource(key + "Brush", out var brush));
-                Assert.Equal((Color)color!, Assert.IsType<SolidColorBrush>(brush).Color);
+                Assert.Equal((Color)color!, Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color);   // trunk: immutable brushes (SectionInkResources)
             }
             Assert.True(app.TryFindResource("SectionInk", out var ink));
             Assert.Equal(NavStripRules.Ink(NavSections.Play), (Color)ink!);

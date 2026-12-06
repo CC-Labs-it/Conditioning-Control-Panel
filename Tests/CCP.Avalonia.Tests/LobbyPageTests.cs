@@ -1,12 +1,20 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
+using ConditioningControlPanel.Services.Friends;
+using ConditioningControlPanel.Services.GoonGame;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -68,6 +76,92 @@ public sealed class LobbyPageTests
     });
 
     [Fact]
+    public void LobbyPillShowsGlassSheenAndPressTravel() => Run(() =>
+    {
+        var page = new AvailableSubjectsTabView();
+        var window = new Window { Width = 900, Height = 700, Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            page.SetNarrow(true);
+            window.UpdateLayout();
+            HeadlessInput.RenderLiveTree(window);
+            var pill = Named<Button>(page, "TabOpen");
+            var parts = pill.GetVisualDescendants().OfType<Control>().ToList();
+            var face = parts.OfType<Border>().Single(x => x.Name == "bd");
+            var sheen = parts.OfType<Border>().Single(x => x.Name == "sheen");
+            var root = parts.OfType<Grid>().Single(x => x.Name == "pillRoot");
+            Assert.IsAssignableFrom<ILinearGradientBrush>(face.Background);
+            Assert.IsAssignableFrom<ILinearGradientBrush>(face.BorderBrush);
+            Assert.Equal(0, sheen.Opacity);
+            var at = pill.TranslatePoint(new Point(pill.Bounds.Width / 2, pill.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(at);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, sheen.Opacity);
+            window.MouseDown(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, Assert.IsType<TranslateTransform>(root.RenderTransform).Y);
+            window.MouseMove(new Point(1, 1), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(new Point(1, 1), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, sheen.Opacity);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void LobbyCardHoverShowsSheenAndPinkRim() => Run(() =>
+    {
+        var page = new AvailableSubjectsTabView();
+        var window = new Window { Width = 900, Height = 700, Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            page.PaintSnapshot(new LobbySnapshot(new[] { new LobbyRow { Game = LobbyGame.Race, Key = "aaaaaaaaaaaa", HostName = "Host" } }, Array.Empty<LobbyRow>(), Array.Empty<LobbyRow>(), true), LobbyGates.From(true, false, false));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            HeadlessInput.RenderLiveTree(window);
+            var item = Named<ItemsControl>(page, "AvailableSubjectsList").ContainerFromIndex(0)!;
+            var card = item.GetVisualDescendants().OfType<Border>().Single(x => x.Classes.Contains("card"));
+            var sheen = item.GetVisualDescendants().OfType<Rectangle>().Single(x => Equals(x.Tag, "lobby-sheen"));
+            Assert.Equal(0, sheen.Opacity);
+            var at = card.TranslatePoint(new Point(15, 15), window)!.Value;
+            window.MouseMove(at);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, sheen.Opacity);
+            Assert.Equal(Color.Parse("#66FF8CC0"), Assert.IsAssignableFrom<ISolidColorBrush>(card.BorderBrush).Color);
+            window.MouseMove(new Point(1, 1));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, sheen.Opacity);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void LobbyRowTitleUsesFredokaAtFifteen() => Run(() =>
+    {
+        var page = new AvailableSubjectsTabView();
+        var row = new LobbyRow { Game = LobbyGame.Race, Key = "aaaaaaaaaaaa", HostName = "Host" };
+        var window = new Window { Width = 900, Height = 700, Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            page.PaintSnapshot(new LobbySnapshot(new[] { row }, Array.Empty<LobbyRow>(), Array.Empty<LobbyRow>(), true), LobbyGates.From(true, false, false));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var card = Named<ItemsControl>(page, "AvailableSubjectsList").ContainerFromIndex(0)!;
+            var title = card.GetVisualDescendants().OfType<TextBlock>().First(x => x.Text == ((LobbyCardView)card.DataContext!).Title);
+            Assert.Equal(15, title.FontSize);
+            Assert.Contains("Fredoka", title.FontFamily.Name);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void SnapshotPaintsAllThreeListsCountsErrorsAndRemoteGate() => Run(() =>
     {
         var page = new AvailableSubjectsTabView();
@@ -90,6 +184,229 @@ public sealed class LobbyPageTests
     });
 
     [Fact]
+    public void EntitlementEventRepaintsHostLocksAndSignOutClearsRoster() => Run(() =>
+    {
+        var shell = new MainShellWindow();
+        try
+        {
+            var page = Named<AvailableSubjectsTabView>(shell, "AvailableSubjectsTab");
+            page.ReadGates = () => LobbyGates.From(true, false, false);
+            page.PaintSnapshot(new LobbySnapshot(new[] { new LobbyRow { Key = "r", HostName = "Subject" } },
+                Array.Empty<LobbyRow>(), Array.Empty<LobbyRow>(), true), page.ReadGates());
+            Assert.True(Named<Control>(page, "GoonHostLock").IsVisible);
+            page.ReadGates = () => LobbyGates.From(true, true, true);
+            shell.RefreshEntitlementVeils();
+            Assert.False(Named<Control>(page, "GoonHostLock").IsVisible);
+            page.ReadGates = () => LobbyGates.From(false, false, false);
+            shell.RefreshEntitlementVeils();
+            Assert.Empty(Named<ItemsControl>(page, "AvailableSubjectsList").Items);
+        }
+        finally { shell.Close(); }
+    });
+    [Fact]
+    public void SignedOutChessRowAsksForSignIn() => Run(() =>
+    {
+        var shell = new MainShellWindow();
+        shell.Show();
+        var page = Named<AvailableSubjectsTabView>(shell, "AvailableSubjectsTab");
+        page.ReadGates = () => LobbyGates.From(false, false, false);
+        var button = new Button { DataContext = new LobbyCardView(new LobbyRow { Game = LobbyGame.Chess, Key = "p_table" }, page.ReadGates()) };
+        try
+        {
+            typeof(AvailableSubjectsTabView).GetMethod("BtnLobbyRow_Click", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, new object[] { button, new RoutedEventArgs(Button.ClickEvent) });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(shell.OwnedWindows, w => w is LoginDialog);
+        }
+        finally { foreach (var w in shell.OwnedWindows.ToArray()) w.Close(); shell.Close(); }
+    });
+    private sealed class LobbyTimer : IUiTimer
+    {
+        public TimeSpan Interval { get; set; }
+        public event EventHandler? Tick { add { } remove { } }
+        public bool Running;
+        public void Start() => Running = true;
+        public void Stop() => Running = false;
+        public void OnUiThread(Action action) => action();
+    }
+    [Fact]
+    public void OpeningHidingAndDetachingTabOwnsDiscoveryLeaseAndPaintsRealSnapshot() => Run(() =>
+    {
+        var timer = new LobbyTimer();
+        var calls = 0;
+        var service = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_table", "Live", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        var page = new AvailableSubjectsTabView { CreateLobby = () => service, IsVisible = false };
+        page.ReadGates = () => LobbyGates.From(true, false, false);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(timer.Running);
+            page.IsVisible = true;
+            Assert.True(timer.Running);
+            Assert.Equal("Live", Assert.IsType<LobbyCardView>(Named<ItemsControl>(page, "AvailableSubjectsList").Items.Single()).Title);
+            Assert.Equal(1, calls);
+            page.IsVisible = false; Assert.False(timer.Running);
+            page.IsVisible = true; Assert.Equal(2, calls);
+            window.Content = null; Assert.False(timer.Running);
+        }
+        finally { window.Close(); }
+    });
+    [Fact]
+    public void ReopeningTheTabAfterAFailedRoundKeepsTheErrorPanel() => Run(() =>
+    {
+        var timer = new LobbyTimer();
+        var service = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(Array.Empty<PbpOpenSeat>(), Array.Empty<PbpPlayingGame>(), false)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), false)));
+        var page = new AvailableSubjectsTabView { CreateLobby = () => service, IsVisible = false };
+        page.ReadGates = () => LobbyGates.From(true, false, false);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            page.IsVisible = true;
+            Assert.False(service.LastRoundOk);
+            page.Repaint(); // tier change / reopen path: repaints without a new round
+            Assert.True(Named<Border>(page, "AvailableSubjectsErrorPanel").IsVisible);
+        }
+        finally { window.Close(); }
+    });
+    [Fact]
+    public void RaceRowsComeFromTheSharedPollAndJoinOnlyAValidRoomWhenSignedIn() => Run(() =>
+    {
+        var timer = new LobbyTimer();
+        var service = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_table", "Live", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)),
+            () => Task.FromResult(new RaceOpenReply(new[] { new RaceOpenRoom("abcdefghijkl", "keep", "Host", 8, 2, 3, false, null, false) }, true)));
+        string? joined = null;
+        var page = new AvailableSubjectsTabView { CreateLobby = () => service, IsVisible = false, OpenRace = room => joined = room };
+        page.ReadGates = () => LobbyGates.From(true, false, false);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            page.IsVisible = true;
+            var cards = Named<ItemsControl>(page, "AvailableSubjectsList").Items.Cast<LobbyCardView>().ToList();
+            Assert.Contains(cards, c => c.Row.Game == LobbyGame.Chess);
+            var race = Assert.Single(cards, c => c.Row.Game == LobbyGame.Race);
+            Assert.True(race.DoorAvailable);
+            Assert.Contains("The Keep", race.Line);
+            var button = new Button { DataContext = race };
+            typeof(AvailableSubjectsTabView).GetMethod("BtnLobbyRow_Click", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, new object[] { button, new RoutedEventArgs(Button.ClickEvent) });
+            Assert.Equal("abcdefghijkl", joined);
+            joined = null;
+            page.PressRaceRow(race.Row with { Key = "bad" });
+            page.ReadGates = () => LobbyGates.From(false, false, false);
+            page.PressRaceRow(race.Row);
+            Assert.Null(joined);
+        }
+        finally { window.Close(); }
+    });
+    // Restack b212 (#4056): WPF MainWindow.Lobby.cs:243-271 and MainWindow.RemoteControl.cs:499-512.
+    [Fact]
+    public void RemoteJoinClaimsOnceOpensTheSessionAndRefreshesTheRoster() => Run(() =>
+    {
+        var timer = new LobbyTimer();
+        int rounds = 0, claims = 0;
+        string? subject = null, opened = null;
+        var pending = new TaskCompletionSource<(RemoteClaimStatus, string?)>();
+        var service = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { rounds++; return Task.FromResult(PbpLobbyReply.Empty); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)new[] { new RemoteSeat("u_subject", "Sub", 3, "light", Array.Empty<string>(), false) }, true)));
+        var page = new AvailableSubjectsTabView { CreateLobby = () => service, IsVisible = false };
+        page.ReadGates = () => LobbyGates.From(true, false, false);
+        page.ClaimRemoteSubject = id => { claims++; subject = id; return pending.Task; };
+        page.OpenClaimUrl = url => { opened = url; return true; };
+        var window = new Window { Width = 1000, Height = 700, Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            page.IsVisible = true;
+            Dispatcher.UIThread.RunJobs();
+            var card = Assert.Single(Named<ItemsControl>(page, "AvailableSubjectsList").Items.Cast<LobbyCardView>(), c => c.Row.Game == LobbyGame.Remote);
+            Assert.True(card.DoorAvailable);
+            var button = new Button { DataContext = card };
+            var press = page.PressRemoteRow(card, button);
+            Assert.False(button.IsEnabled);
+            Assert.Equal(1, claims); Assert.Equal("u_subject", subject); Assert.Null(opened);
+            var before = rounds;
+            pending.SetResult((RemoteClaimStatus.Success, "https://example.test/#pin"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(press.IsCompleted);
+            Assert.Equal("https://example.test/#pin", opened);
+            Assert.True(button.IsEnabled);
+            Assert.True(rounds > before);
+        }
+        finally { window.Close(); }
+    });
+    [Fact]
+    public void RemoteJoinAsksForSignInFirstAndAConflictRefreshesWithoutOpening() => Run(() =>
+    {
+        var timer = new LobbyTimer();
+        int rounds = 0, claims = 0, opens = 0;
+        var service = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { rounds++; return Task.FromResult(PbpLobbyReply.Empty); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        bool signedIn = false;
+        var page = new AvailableSubjectsTabView { CreateLobby = () => service };
+        page.ReadGates = () => LobbyGates.From(signedIn, false, false);
+        page.ClaimRemoteSubject = _ => { claims++; return Task.FromResult((RemoteClaimStatus.Conflict, (string?)null)); };
+        page.OpenClaimUrl = _ => { opens++; return true; };
+        var window = new Window { Width = 1000, Height = 700, Content = page };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var card = new LobbyCardView(new LobbyRow { Game = LobbyGame.Remote, State = LobbyRowState.Open, Key = "u_subject", HostName = "Sub" }, LobbyGates.From(true, false, false));
+            var button = new Button { DataContext = card };
+            Assert.True(page.PressRemoteRow(card, button).IsCompleted);
+            Assert.Equal(0, claims);
+            signedIn = true;
+            var before = rounds;
+            Assert.True(page.PressRemoteRow(card, button).IsCompleted);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, claims); Assert.Equal(0, opens);
+            Assert.True(button.IsEnabled);
+            Assert.True(rounds > before);
+            page.ClaimRemoteSubject = _ => { claims++; return Task.FromResult((RemoteClaimStatus.Error, (string?)null)); };
+            before = rounds;
+            _ = page.PressRemoteRow(card, button);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, claims); Assert.Equal(0, opens); Assert.Equal(before, rounds);
+        }
+        finally { window.Close(); }
+    });
+    [Fact]
+    public void HostLocksFollowTheirOwnGates() => Run(() =>
+    {
+        var page = new AvailableSubjectsTabView();
+        foreach (var signedIn in new[] { false, true })
+        foreach (var premium in new[] { false, true })
+        {
+            var gates = LobbyGates.From(signedIn, premium, premium);
+            page.PaintSnapshot(LobbySnapshot.Empty, gates);
+            foreach (var game in new[] { LobbyGame.Chess, LobbyGame.Goon, LobbyGame.Remote })
+            {
+                var name = game.ToString();
+                Assert.Equal(!gates.CanHost(game), Named<Control>(page, name + "HostLock").IsVisible);
+                Assert.Equal(gates.CanHost(game) ? 1 : 0.7,
+                    Named<Button>(page, game == LobbyGame.Remote ? "BtnBecomeASubject" : "BtnHost" + name).Opacity);
+            }
+        }
+    });
+    [Fact]
     public void ShowingTheTabAgainRedrawsSignInGateAndLanguage() => Run(() =>
     {
         var page = new AvailableSubjectsTabView();
@@ -110,8 +427,11 @@ public sealed class LobbyPageTests
         finally { LocalizationManager.Instance.SetLanguage("en"); }
     });
 
-    [Fact]
-    public void SignedOutRemoteHostButtonOpensSignInInsteadOfRemote() => Run(() =>
+    [Theory]
+    [InlineData("BtnBecomeASubject")]
+    [InlineData("BtnHostChess")]
+    [InlineData("BtnEmptyHostChess")]
+    public void SignedOutHostButtonOpensSignIn(string button) => Run(() =>
     {
         var shell = new MainShellWindow();
         shell.Show();
@@ -120,7 +440,7 @@ public sealed class LobbyPageTests
             var page = Named<AvailableSubjectsTabView>(shell, "AvailableSubjectsTab");
             page.ReadGates = () => LobbyGates.From(false, false, false);
             shell.ShowTab("availablesubjects");
-            Named<Button>(page, "BtnBecomeASubject").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Named<Button>(page, button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(shell.OwnedWindows, w => w is LoginDialog);
             Assert.True(page.IsVisible);
@@ -171,7 +491,8 @@ public sealed class LobbyPageTests
     private static void Run(Action body) => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register).UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         LocalizationManager.Instance.SetLanguage("en");
         body();

@@ -100,6 +100,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <see cref="ShowDialogWithRecalibrate"/> re-opens while this is true.</summary>
         public bool WantsRecalibrate { get; private set; }
 
+        private static readonly HashSet<WebcamCalibrationWindow> Active = new();
+        internal static void CloseAllForPanic()
+        {
+            foreach (var window in Active.ToArray()) window.Close();
+        }
+
         public WebcamCalibrationWindow()
         {
             AvaloniaXamlLoader.Load(this);
@@ -147,6 +153,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             this.FindControl<Button>("BtnVerifyDone")!.Click += (_, _) => BtnVerifyDone_Click();
             KeyDown += Window_KeyDown;
             Loaded += Window_Loaded;
+            Active.Add(this);
+            Closed += (_, _) => Active.Remove(this);
             Closed += Window_Closed;
 
             IsShowing = true;
@@ -365,6 +373,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
             _saved = true;
+            App.Notifications.Dismiss(LegacyNoticeKey); // WPF WebcamCalibrationWindow.xaml.cs:445-447
             CoreSettings.Current.WebcamCalibrated = true;
             CoreSettings.Current.WebcamCalibrationMode = "SixteenPoint";
             CoreSettings.Save();
@@ -445,6 +454,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // ─────────────────────────────────────────────────────────────────────
         //  Verify panel
         // ─────────────────────────────────────────────────────────────────────
+
+        internal const string LegacyNoticeKey = "recalibrate-multimonitor";
 
         /// <summary>Shows the dialog, re-opening while the user asks to recalibrate; true when a
         /// calibration was accepted. Opens on the calibrated monitor (WPF ApplyCalibrationScreenPlacement).</summary>

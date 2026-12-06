@@ -10,15 +10,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 // thrown. The numbers, the throw detection and the landing curve are Core EmiTossRules /
 // EmiFlingDetector, shared with WPF.
 //
-// The "land" chain's faces play here (PlayLandFace); its "celebration" body frame does not.
-// ponytail: WPF also plays the "dizzy" chain, the land body frame, and fires the moment bus ("dragged",
-// "dropped", "flung" with zoneRow / flings20 / flings50). Both need the chain player and
-// EmiDeskService.Fire, neither on this head (folded into row win-emi-desk); PlayChain is the
-// head's no-op stub until then.
+// Land faces and the landing curve are retained; throws now play Core's dizzy chain.
+
 public partial class EmiDeskWindow
 {
     /// <summary>The throw clock; tests step it.</summary>
     internal static TimeProvider TossClock = TimeProvider.System;
+
+    internal static Action<string, object?> TossMoment = (moment, context) => EmiDeskService.Instance.Fire(moment, context);
 
     private readonly EmiFlingDetector _toss = new();
 
@@ -29,72 +28,69 @@ public partial class EmiDeskWindow
 
     private DateTime TossNow => TossClock.GetUtcNow().UtcDateTime;
 
-    /// <summary>WPF Toss.cs:72. The press just became a real drag.</summary>
+    /// <summary>WPF Toss.cs:54. The press just became a real drag.</summary>
     private void OnPickedUp()
     {
         try
         {
             _toss.PickUp(Position.Y / SafeScale());
-            CancelLandFace();
             EmiSfx.Lift();
             if (!ChainLive && _wobbleFace == null) DrawFace(EmiTossRules.PickupFace);
+            TossMoment("dragged", null);
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] pickup failed"); }
     }
 
-    /// <summary>WPF Toss.cs:96. One wobble frame of throw detection (the vertical half).</summary>
+    /// <summary>WPF Toss.cs:75. One wobble frame of throw detection (the vertical half).</summary>
     private void NoteTossFrame(double dt, double vx)
     {
         try { _toss.Frame(Position.Y / SafeScale(), dt, vx, WobbleVelKeep, TossNow); }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] toss frame failed"); }
     }
 
-    /// <summary>WPF Toss.cs:127. A real drag just ended, after the clamp and the placement save.</summary>
+    /// <summary>WPF Toss.cs:90. A real drag just ended, after the clamp and the placement save.</summary>
     private void OnPutDown()
     {
         try
         {
+            var zoneRow = TossZoneRow();
             if (_toss.PutDown(TossNow))
             {
-                EmiState.NoteFling();
+                int total = EmiState.NoteFling();
                 EmiSfx.Thud();
                 PlayLanding(thrown: true);
-                PlayChain("dizzy");
+                var ctx = new { zoneRow, flings20 = total >= 20, flings50 = total >= 50 };
+                PlayChain("dizzy", () => TossMoment("flung", ctx));
                 return;
             }
             EmiSfx.Bump();
             PlayLanding(thrown: false);
-            if (!ChainLive) PlayLandFace();
+            var dropCtx = new { zoneRow, flings20 = false, flings50 = false };
+            if (ChainLive) TossMoment("dropped", dropCtx);
+            else PlayChain(LandChain, () => TossMoment("dropped", dropCtx));
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] put down failed"); }
     }
 
-    /// <summary>The faces of WPF's LandChain (Toss.cs:42-45): ^_^ for 600 ms, then her rest face.
-    /// Without it the pickup face would stay after a gentle drop.</summary>
-    internal const int LandFaceMs = 600;
-    private ITimer? _landFace;
-
-    private void PlayLandFace()
+    private string TossZoneRow()
     {
-        CancelLandFace();
-        DrawFace("^_^");
-        ITimer? t = null;
-        t = TossClock.CreateTimer(_ => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        try
         {
-            if (_landFace != t) return;   // a pickup since then cancelled it
-            _landFace = null;
-            if (!_closingForGood && !ChainLive) DrawFace(EmiChains.RestFace);
-        }), null, TimeSpan.FromMilliseconds(LandFaceMs), Timeout.InfiniteTimeSpan);
-        _landFace = t;
+            var body = BodyScreenRect;
+            var work = WorkAreaAt(body);
+            return work is { } area
+                ? EmiTossRules.ZoneRow(Math.Round(body.Y + body.Height / 2), area.Y, area.Height)
+                : "mid";
+        }
+        catch { return "mid"; }
     }
 
-    private void CancelLandFace()
-    {
-        _landFace?.Dispose();
-        _landFace = null;
-    }
+    internal const int LandFaceMs = 600;
+    private static readonly EmiChain LandChain = new("land", "PUT DOWN",
+        new[] { new EmiFrame("^_^", LandFaceMs), new EmiFrame(EmiChains.RestFace, 160) },
+        BodyFrame: "celebration");
 
-    /// <summary>WPF Toss.cs:163. The landing squash from her feet, on the squash's own slot: it
+    /// <summary>WPF Toss.cs:125. The landing squash from her feet, on the squash's own slot: it
     /// replaces a running click squash the way WPF's BeginAnimation did.</summary>
     private void PlayLanding(bool thrown)
     {

@@ -30,8 +30,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// CreateAnimatedSkillTreeBrush. Ownership, purchasability, multiplier and time come from Core
     /// <c>SkillTreeRules</c>, the same rules WPF SkillTreeService delegates to.
     ///
-    /// <para>Not here (see the parity rows): purchasing (SkillCard_Click / PurchaseSkillAsync is a
-    /// server call behind account auth) and purchase FX. PRO analytics live in EnhancementsTabView.Analytics.cs.</para>
+    /// <para>Purchasing: EnhancementsTabView.Purchase.cs. Purchase FX remain unported.
+    /// PRO analytics live in EnhancementsTabView.Analytics.cs.</para>
     /// </summary>
     public partial class EnhancementsTabView : UserControl
     {
@@ -145,7 +145,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>RefreshEnhancementsUI: hidden named fields, tree, secret rail, active bonuses.</summary>
-        private void Repaint()
+        internal Control? PrestigeRow;
+        internal void Repaint()
         {
             _dirty = false;
             var settings = CoreSettings.Current;
@@ -384,18 +385,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Bitmap? baked = null;
             try
             {
-                using var ms = new System.IO.MemoryStream();
-                src.Save(ms);
-                ms.Position = 0;
-                using var sk = SkiaSharp.SKBitmap.Decode(ms);
-                float sigma = (float)((0.57735 * 8 + 0.5) * sk.Width / NodeWidth);
-                using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(sk.Width, sk.Height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Premul));
-                using var paint = new SkiaSharp.SKPaint { ImageFilter = SkiaSharp.SKImageFilter.CreateBlur(sigma, sigma) };
-                surface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
-                surface.Canvas.DrawBitmap(sk, 0, 0, paint);
-                using var image = surface.Snapshot();
-                using var png = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-                baked = new Bitmap(png.AsStream());
+                // Pixels in and out directly (as CardArtDesaturate), into an immutable bitmap as before: the PNG
+                // encode/decode round trip each way was most of the startup cost of this hidden tab.
+                var size = src.PixelSize;
+                var fmt = global::Avalonia.Platform.PixelFormat.Bgra8888;
+                var alpha = global::Avalonia.Platform.AlphaFormat.Premul;
+                using var staging = new WriteableBitmap(size, new Vector(96, 96), fmt, alpha);
+                using var from = staging.Lock();
+                src.CopyPixels(from);   // transcodes any source format to Bgra8888 Premul
+                var info = new SkiaSharp.SKImageInfo(size.Width, size.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul);
+                using var sk = new SkiaSharp.SKBitmap();
+                sk.InstallPixels(info, from.Address, from.RowBytes);
+                using var blurred = new SkiaSharp.SKBitmap(info);
+                using (var canvas = new SkiaSharp.SKCanvas(blurred))
+                using (var paint = new SkiaSharp.SKPaint())
+                {
+                    float sigma = (float)((0.57735 * 8 + 0.5) * size.Width / NodeWidth);
+                    paint.ImageFilter = SkiaSharp.SKImageFilter.CreateBlur(sigma, sigma);
+                    canvas.Clear(SkiaSharp.SKColors.Transparent);
+                    canvas.DrawBitmap(sk, 0, 0, paint);
+                }
+                baked = new Bitmap(fmt, alpha, blurred.GetPixels(), size, new Vector(96, 96), blurred.RowBytes);
             }
             catch (Exception ex) { Serilog.Log.Debug("Enhancements blurred art {Id}: {E}", id, ex.Message); }
             return _blurredArt[id] = baked;
@@ -428,13 +438,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 });
             main.Children.Add(title);
 
-            // Active bonuses straight under the title (WPF ticket 2026-09-24).
+            // Active bonuses straight under the title (WPF ticket 2026-09-24). Entry 0 is the base.
             var breakdown = SkillTreeRules.GetMultiplierBreakdown(settings, DateTime.Now.Hour, 0.0);
             if (breakdown.Count > 1)
             {
                 main.Children.Add(Text(Loc.Get("label_active_bonuses"), Rgb(176, 176, 176), 11, bottom: 6));
                 var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9) };
-                foreach (var (source, value) in breakdown.Where(item => item.Source != "Base"))
+                foreach (var (source, value) in breakdown.Skip(1))
                     wrap.Children.Add(Chip($"{mods?.MakeModAware(source) ?? source}: +{value:P0}", new Thickness(8, 3, 8, 3), new Thickness(0, 0, 6, 6)));
                 main.Children.Add(wrap);
             }
@@ -468,6 +478,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             pInfo.Children.Add(pValue);
             prestige.Children.Add(pInfo);
             var prestigeBox = Box(Rgb(52, 44, 28), new Thickness(15, 6, 15, 6), prestige);
+            PrestigeRow = prestigeBox;
             ToolTip.SetTip(prestigeBox, Loc.Get("tooltip_prestige"));
             main.Children.Add(prestigeBox);
 
@@ -642,7 +653,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Background = Rgb(30, 28, 45),
                 Child = new TextBlock
                 {
-                    Text = CoreMods.MakeModAware(skill.LocalizedName),
+                    Text = (CoreMods.MakeModAwareProvider?.Invoke(skill.Name) ?? skill.LocalizedName),
                     Foreground = Rgb(200, 200, 210),
                     FontSize = 9.5,
                     FontWeight = FontWeight.SemiBold,
@@ -695,12 +706,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             wrapper.Children.Add(node);
 
+            if (canPurchase) MakePurchasable(wrapper, skill.Id);
             wrapper.PointerEntered += (_, _) => ApplyNodeHover(wrapper, true);
             wrapper.PointerExited += (_, _) => ApplyNodeHover(wrapper, false);
 
             var tip = new StackPanel { MaxWidth = 280 };
-            tip.Children.Add(new TextBlock { Text = CoreMods.MakeModAware(skill.LocalizedFlavorText), Foreground = AccentLight, FontStyle = FontStyle.Italic, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
-            tip.Children.Add(new TextBlock { Text = CoreMods.MakeModAware(skill.LocalizedDescription), Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap });
+            tip.Children.Add(new TextBlock { Text = (CoreMods.MakeModAwareProvider?.Invoke(skill.FlavorText) ?? skill.LocalizedFlavorText), Foreground = AccentLight, FontStyle = FontStyle.Italic, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            tip.Children.Add(new TextBlock { Text = (CoreMods.MakeModAwareProvider?.Invoke(skill.Description) ?? skill.LocalizedDescription), Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrEmpty(skill.PrerequisiteId) && !SkillTreeRules.HasSkill(settings, skill.PrerequisiteId))
             {
                 var pre = SkillDefinition.All.FirstOrDefault(s => s.Id == skill.PrerequisiteId);
@@ -748,7 +760,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var breakdown = SkillTreeRules.GetMultiplierBreakdown(CoreSettings.Current, DateTime.Now.Hour, 0.0);
             ActiveBonusesPanel.IsVisible = breakdown.Count > 1;
             ActiveBonusesList.Children.Clear();
-            foreach (var (source, value) in breakdown.Where(item => item.Source != "Base"))
+            foreach (var (source, value) in breakdown.Skip(1))
                 ActiveBonusesList.Children.Add(Chip($"{source}: +{value:P0}", new Thickness(10, 5, 10, 5), new Thickness(0, 0, 8, 8)));
         }
 
@@ -815,7 +827,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(stack, 1);
-            var name = Text(CoreMods.MakeModAware(skill.LocalizedName), owned ? Rgb(180, 130, 255) : Rgb(153, 50, 204), 11, bold: true);
+            var name = Text((CoreMods.MakeModAwareProvider?.Invoke(skill.Name) ?? skill.LocalizedName), owned ? Rgb(180, 130, 255) : Rgb(153, 50, 204), 11, bold: true);
             name.TextWrapping = TextWrapping.Wrap;
             stack.Children.Add(name);
             // WPF "💎N ✓ OWNED" / "💎 N".
@@ -831,13 +843,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var card = SecretBorder(owned ? Rgb(40, 30, 50) : canPurchase ? Rgb(50, 30, 60) : Rgb(35, 25, 45),
                 owned ? Rgb(180, 100, 255) : canPurchase ? Rgb(153, 50, 204) : Rgb(100, 70, 130), owned ? 2 : 1, body, opacity: 1);
             card.Tag = skill.Id;
+            if (canPurchase) MakePurchasable(card, skill.Id);
             // The card is a Border, so its glow is its own BoxShadow (WPF DropShadowEffect; P82 rule 3).
             if (owned) card.BoxShadow = new BoxShadows(new BoxShadow { Blur = 12, Color = Color.FromArgb(128, Colors.Purple.R, Colors.Purple.G, Colors.Purple.B) });
             else if (canPurchase) card.BoxShadow = new BoxShadows(new BoxShadow { Blur = 10, Color = Color.FromArgb(102, Colors.MediumPurple.R, Colors.MediumPurple.G, Colors.MediumPurple.B) });
 
             var tip = new StackPanel { MaxWidth = 280 };
-            tip.Children.Add(new TextBlock { Text = CoreMods.MakeModAware(skill.LocalizedFlavorText), Foreground = Rgb(200, 150, 255), FontStyle = FontStyle.Italic, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
-            tip.Children.Add(new TextBlock { Text = CoreMods.MakeModAware(skill.LocalizedDescription), Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap });
+            tip.Children.Add(new TextBlock { Text = (CoreMods.MakeModAwareProvider?.Invoke(skill.FlavorText) ?? skill.LocalizedFlavorText), Foreground = Rgb(200, 150, 255), FontStyle = FontStyle.Italic, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            tip.Children.Add(new TextBlock { Text = (CoreMods.MakeModAwareProvider?.Invoke(skill.Description) ?? skill.LocalizedDescription), Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap });
             ToolTip.SetTip(card, Tip(tip, Rgb(40, 25, 55), Rgb(153, 50, 204)));
             return card;
         }

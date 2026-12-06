@@ -88,7 +88,6 @@ namespace ConditioningControlPanel
         // to suppress. A flag that is only cleared by the handler is a trap once the handler
         // stops running - the next real click gets eaten instead.
         private Window? _browserPopoutWindow = null;
-        private bool _isDualMonitorPlaybackActive = false;
         private bool _isBrowserFullscreen = false;
         private bool _browserFullscreenWasPopout = false;
         private double _browserPreFullscreenZoom = 1.0;
@@ -221,6 +220,23 @@ namespace ConditioningControlPanel
         public MainWindow()
         {
             InitializeComponent();
+            // Declutter wave 2: a panel link to something that lives in the launcher now opens
+            // the launcher on that door (Games or Tools).
+            Services.UI.PanelDoorLink.OpenLauncherDoor = key =>
+            {
+                if (Services.Launcher.LauncherDoorRules.TryParse(key, out var door))
+                    Services.Launcher.LauncherHost.ShowDoor(door);
+            };
+            // The seam is Core's on the port: this head says when Lockdown runs (the door stays
+            // shut then, rule 6) and what the fallback is: the title-bar "Back to CC Labs" button,
+            // same handler, and a disabled button stays a no-op.
+            Services.UI.PanelDoorLink.IsLockedDown = () => App.Lockdown?.IsActive == true;
+            Services.UI.PanelDoorLink.Fallback = () =>
+            {
+                var button = App.MainWindowRef?.BtnBackToLauncher;
+                if (button == null || !button.IsEnabled) return;
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, button));
+            };
             Services.Diagnostics.FxBisect.Watch(this);
             // Nav rework: lane-owned pages register their ShowTab hosts (MainWindow.TabNavigation.cs).
             RegisterLaneNavTabs();
@@ -330,6 +346,11 @@ namespace ConditioningControlPanel
                 WakeBambiUp();
             };
 
+            // ccp-bugs #1562: "On at launch" re-arms Awareness. If access is not confirmed yet the
+            // Patreon validation path starts it later; the entitlement lapse switches it off.
+            if (App.Settings.Current.AwarenessStartOnLaunch)
+                App.Settings.Current.KeywordTriggersEnabled = true;
+
             // Initialize global keyboard hook (only if panic key is enabled)
             _keyboardHook = new GlobalKeyboardHook();
             App.PanicHook = _keyboardHook;   // #875: lock cards ask this whether a panic escape really exists
@@ -337,6 +358,7 @@ namespace ConditioningControlPanel
             _keyboardHook.KeyReleased += OnLeashKeyReleased;
             _keyboardHook.KeyPressedWithVkCode += (key, vkCode) => App.KeywordTriggers?.OnKeyPressed(key, vkCode);
             App.KeywordTriggers?.SetSessionActiveCallback(() => _sessionEngine?.IsRunning == true);
+            App.KeywordTriggers?.SetSessionPausedCallback(() => _sessionEngine?.IsRunning == true && _sessionEngine.IsPaused);
             if (App.Settings.Current.KeywordTriggersEnabled && KeywordTriggerService.HasAccess())
                 App.KeywordTriggers?.Start();
             if (App.Settings.Current.PanicKeyEnabled || App.Settings.Current.KeywordTriggersEnabled)
@@ -355,6 +377,7 @@ namespace ConditioningControlPanel
             // the delta-and-provenance event that XPChanged deliberately is not.
             InitializeBankFx();
             InitializeSparkleWallet();
+            InitializeProfileEquip();
             App.Progression.XPChanged += OnXPChanged;
             App.Progression.LevelUp += OnLevelUp;
 
@@ -549,7 +572,8 @@ namespace ConditioningControlPanel
                                 && !Dispatcher.HasShutdownStarted)
                             {
                                 EnqueueStartupModal("first-show", 25,
-                                    _ => Services.FirstShow.FirstShowService.Open(this));
+                                    _ => Services.FirstShow.FirstShowService.Open(this,
+                                        onEnded: OfferStartHereIfNeeded));
                             }
                         }
                         finally
@@ -586,6 +610,9 @@ namespace ConditioningControlPanel
             {
                 // Nav rework (2026-10-06): the one-time "What moved" card, upgrades only.
                 OfferWhatMovedIfNeeded(freshInstall: false);
+
+                // The assets nudge (2026-11-25), upgrades only when the library is still empty.
+                OfferAssetsNudgeIfNeeded(freshInstall: false);
 
                 // Not first launch - check if we need to show "What's New" after an update.
                 // Both of these now END in an EnqueueStartupModal (priorities 30 and 40); their
@@ -1527,19 +1554,25 @@ namespace ConditioningControlPanel
                 bool goonReady = Services.GoonGame.GoonHostService.IsReady;
                 bool roomReady = Services.BackRoom.BackRoomHostService.IsRoomReady;
                 bool intakeReady = Services.Quiz.IntakeHostService.IsReady;
+                // The Prize Counter keeps Escape as its back (its Esc ladder), never a close.
+                bool counterInFront = Services.PrizeCounter.PrizeCounterHostService.IsInFront;
+                bool counterReady = Services.PrizeCounter.PrizeCounterHostService.IsReady;
                 // Glassroad (3D race preview) pauses on Escape like every game here.
                 bool glassroadInFront = Services.Glassroad.GlassroadHostService.IsInFront;
                 bool glassroadReady = Services.Glassroad.GlassroadHostService.IsReady;
+                // Terms & Conditioning (7.4.0): Escape is its pause card (fuzz/host-escape.js).
+                bool tcInFront = Services.Tc.TcHostService.IsInFront;
+                bool tcReady = Services.Tc.TcHostService.IsReady;
                 // Only a game that is up can pause: a booting page that kept the press did nothing.
                 bool frontGameReady = Services.Safety.PanicPolicy.KeptEscapeGoesTo(true,
                     raceInFront, raceReady, boardInFront, boardReady, breakoutInFront, breakoutReady,
                     dtrhInFront, dtrhReady, arcademyInFront, arcademyReady, goonInFront, goonReady,
-                    roomInFront, roomReady, intakeInFront, intakeReady,
-                    glassroadInFront, glassroadReady) != Services.Safety.PanicPolicy.KeptEscapePage.None;
+                    roomInFront, roomReady, intakeInFront, intakeReady, counterInFront, counterReady,
+                    glassroadInFront, glassroadReady, tcInFront, tcReady) != Services.Safety.PanicPolicy.KeptEscapePage.None;
                 bool claim = Services.Safety.PanicPolicy.GameClaimsEscapeAsPause(
                     App.Settings?.Current?.PanicKey,
-                    gameInFront: raceInFront || boardInFront || breakoutInFront || dtrhInFront
-                        || arcademyInFront || goonInFront || roomInFront || intakeInFront || glassroadInFront,
+                    gameInFront: raceInFront || boardInFront || breakoutInFront || dtrhInFront || tcInFront
+                        || arcademyInFront || goonInFront || roomInFront || intakeInFront || glassroadInFront || counterInFront,
                     engineRunning: _isRunning,
                     lockCardOpen: LockCardWindow.IsAnyOpen(),
                     lastClaimUtc: _lastRaceEscapeClaimUtc,
@@ -1551,7 +1584,8 @@ namespace ConditioningControlPanel
                 var gameName = raceInFront ? "Racing Thoughts" : boardInFront ? "Piece by Piece"
                     : breakoutInFront ? "Breakout" : dtrhInFront ? "Down the Rabbit Hole"
                     : arcademyInFront ? "Arcademy" : goonInFront ? "Goon"
-                    : roomInFront ? "Back Room" : intakeInFront ? "Intake" : "Glassroad";
+                    : roomInFront ? "Back Room" : intakeInFront ? "Intake" : counterInFront ? "Prize Counter"
+                    : glassroadInFront ? "Glassroad" : "Terms & Conditioning";
                 VideoDiag.Log("PANIC", $"Escape kept by {gameName} as its pause (again within 2 s = full panic)");
                 // Each game pauses on its own keydown, which never comes while its WebView2 is out of
                 // keyboard focus, so the game in front is handed the kept press too; the page drops it
@@ -1559,9 +1593,11 @@ namespace ConditioningControlPanel
                 switch (Services.Safety.PanicPolicy.KeptEscapeGoesTo(claim,
                             raceInFront, raceReady, boardInFront, boardReady, breakoutInFront, breakoutReady,
                             dtrhInFront, dtrhReady, arcademyInFront, arcademyReady, goonInFront, goonReady,
-                            roomInFront, roomReady, intakeInFront, intakeReady,
-                            glassroadInFront, glassroadReady))
+                            roomInFront, roomReady, intakeInFront, intakeReady, counterInFront, counterReady,
+                            glassroadInFront, glassroadReady, tcInFront, tcReady))
                 {
+                    case Services.Safety.PanicPolicy.KeptEscapePage.Counter:
+                        Services.PrizeCounter.PrizeCounterHostService.PostKeptEscape(); break;
                     case Services.Safety.PanicPolicy.KeptEscapePage.Race:
                         Services.Chaos.CaucusHostService.PostKeptEscape(); break;
                     case Services.Safety.PanicPolicy.KeptEscapePage.Board:
@@ -1580,6 +1616,8 @@ namespace ConditioningControlPanel
                         Services.Quiz.IntakeHostService.PostKeptEscape(); break;
                     case Services.Safety.PanicPolicy.KeptEscapePage.Glassroad:
                         Services.Glassroad.GlassroadHostService.PostKeptEscape(); break;
+                    case Services.Safety.PanicPolicy.KeptEscapePage.Tc:
+                        Services.Tc.TcHostService.PostKeptEscape(); break;
                 }
                 return true;
             }
@@ -1608,11 +1646,20 @@ namespace ConditioningControlPanel
 
         private void HandlePanicKeyPress()
         {
+            // A promo card goes at once on every rung, a game's Escape pause included: it is topmost, so
+            // it must not stay up over a paused game (the stop pass closes it again; both are idempotent).
+            try { PromoCardWindow.CloseForPanic(); } catch (Exception ex) { Diag.Swallowed(ex); }
             // Racing Thoughts' pause, BEFORE everything below: a pause is not a panic, so it must not
             // arm EMI's silence, the Chaster safety hold or the stop pass.
             if (TryRacePauseOnEscape()) return;
             Services.FirstShow.FirstShowService.Stop();
             CancelPendingAi();
+            // The Sparkles flight and its bells stop, the wallet snaps to its balance, nothing stays owed.
+            try { Services.Prizes.SparkleFlightDirector.Stop(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            // The weekly free Super try ends with a cut, before any hand-off below can return early.
+            try { Services.Super.SuperPreview.End(panic: true); } catch (Exception ex) { Diag.Swallowed(ex); }
+            // Super Lights Down: the dim goes on this frame in every mode (a floating dim never fades out after a panic).
+            try { Services.Super.LightsDownService.Panic(); } catch (Exception ex) { Diag.Swallowed(ex); }
 
             // EMI Desk (MOMENTS 4.B): FIRST LINE, before any of the ladder below. panicPressed is a
             // HOLD with a five-minute silence tail, and it has to be armed even if something further
@@ -1705,6 +1752,21 @@ namespace ConditioningControlPanel
                 RunPanicStopTail(advanceExitLadder:
                     Services.Safety.PanicPolicy.AdvancesExitLadder(rung, gameOwnedTheScreen));
                 return;
+            }
+
+            // 7.2: a Prize Counter opened over a game whose own ladder takes the press below (the Back
+            // Room, the Arcademy, DtRH, the feed, a descent) closes first. Those rungs return, so the
+            // registry rung that would close the counter is never reached and the shop stayed on screen
+            // over the suspended game. Not returning: the game's own rung still takes the press.
+            if (Services.Safety.PanicPolicy.CounterClosesBeforeHandOff(
+                    Services.PrizeCounter.PrizeCounterHostService.IsActive,
+                    App.Chaos?.IsDescending == true || Services.Chaos.DtrhHostService.IsActive
+                    || Services.Arcademy.ArcademyHostService.IsActive || Services.BackRoom.BackRoomHostService.IsActive
+                    || Services.Fyp.FypHostService.IsActive))
+            {
+                VideoDiag.Log("PANIC", "closing the Prize Counter over the game first");
+                try { Services.PrizeCounter.PrizeCounterHostService.CloseFor(Services.PrizeCounter.PrizeCounterHostService.ClosePanic); }
+                catch (Exception ex) { App.Logger?.Warning("PANIC: closing the Prize Counter failed: {Error}", ex.Message); }
             }
 
             // A live Rabbit Hole descent owns the panic key: the chaos key hook pauses the
@@ -2016,7 +2078,9 @@ namespace ConditioningControlPanel
         /// </summary>
         private void PanicStopEverySurface()
         {
-            static void Step(string name, Action action)
+            // Freeze hunt (#1747 #1748 #1760 #1721): one line with each step's ms when the pass is slow.
+            var trace = Services.Diagnostics.StopTrace.Begin("panic stop-all");
+            void Step(string name, Action action)
             {
                 try { action(); }
                 catch (Exception ex)
@@ -2024,6 +2088,7 @@ namespace ConditioningControlPanel
                     try { App.Logger?.Warning("PANIC stop-all: {Step} failed: {Error}", name, ex.Message); } catch { }
                     VideoDiag.Log("PANIC", $"stop-all step '{name}' failed: {ex.Message}");
                 }
+                trace.Mark(name);
             }
 
             // --- media ---
@@ -2081,6 +2146,7 @@ namespace ConditioningControlPanel
             Step("pop quiz windows", () => PopQuizWindow.ForceCloseAll());
             Step("bubble count windows", () => { BubbleCountWindow.ForceCloseAll(); BubbleCountResultWindow.ForceCloseAll(); });
             Step("help popover", () => Controls.HelpPopover.CloseActive());
+            Step("promo card", PromoCardWindow.CloseForPanic);
             // CloseIfOpen, NOT TryConsumeEscape: a press the palette claimed never reaches this
             // pass (it is its own rung and returns), so anything still open here is a palette that
             // did NOT claim the press - e.g. panic rebound to F8. Calling TryConsumeEscape here
@@ -2105,6 +2171,7 @@ namespace ConditioningControlPanel
 
             Step("interaction queue", () => App.InteractionQueue?.ForceReset());
 
+            trace.Finish();
             VideoDiag.Log("PANIC", "stop-all pass complete");
         }
 
@@ -2162,6 +2229,7 @@ namespace ConditioningControlPanel
                 App.Overlay?.Stop();
                 App.Overlay?.StopPinkFilter();
                 App.Overlay?.StopSpiral();
+                Services.Super.SuperStageHost.Stop();
             }
             catch (Exception ex)
             {
@@ -3610,6 +3678,7 @@ namespace ConditioningControlPanel
             // Wire the in-app notification surface. Anything App.Notifications.Show()'d
             // before this point is replayed on attach.
             App.Notifications?.AttachHost(NotificationHost);
+            WireNotificationHistory();
 
             // First-run picker: activate the mod the user chose there once its pack is on disk. Armed
             // here rather than in the ctor because the switch repaints this window's tabs, and the
@@ -3781,6 +3850,13 @@ namespace ConditioningControlPanel
                 // Let the window fully render before minimizing to avoid black window artifacts
                 await Task.Delay(100);
                 _trayIcon?.MinimizeToTray();
+            }
+
+            // "Run with CCP": the wallpaper comes up with CCP, not with the engine (only after 18+ is accepted).
+            if (App.Settings.Current.CollageRunWithCcp && App.Settings.Current.HasAcceptedAgeVerification)
+            {
+                try { App.Wallpaper?.StartCollage(); }
+                catch (Exception ex) { App.Logger?.Warning("[Wallpaper] start with CCP failed: {E}", ex.Message); }
             }
 
             // Handle auto-start engine

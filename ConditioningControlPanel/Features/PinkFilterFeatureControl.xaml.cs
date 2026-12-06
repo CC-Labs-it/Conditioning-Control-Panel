@@ -15,6 +15,7 @@ namespace ConditioningControlPanel.Features
         public PinkFilterFeatureControl()
         {
             InitializeComponent();
+            FogTwoTone.OwnColour = EffectiveColor;   // Two-tone mixes with the colour picked here
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
         }
@@ -43,6 +44,7 @@ namespace ConditioningControlPanel.Features
         /// <inheritdoc/>
         public void RebindToCurrentSettings()
         {
+            LoadCreep();     // the gold box's rows show the new settings too
             (_settingsHook ??= new SettingsHook(OnSettingsPropertyChanged)).Rebind();
             LoadFromSettings();
         }
@@ -67,6 +69,8 @@ namespace ConditioningControlPanel.Features
                 ChkEnable.IsChecked = s.PinkFilterEnabled;
                 SliderOpacity.Value = s.PinkFilterOpacity;
                 TxtOpacity.Text = $"{s.PinkFilterOpacity}%";
+                UpdateComfortClip(s.PinkFilterOpacity);
+                ChkUnderEffects.IsChecked = s.PinkFilterUnderEffects;
                 UpdateSwatch();
                 PopulateMonitors();
             }
@@ -78,10 +82,34 @@ namespace ConditioningControlPanel.Features
             if (e.PropertyName == nameof(Models.AppSettings.PinkFilterEnabled) ||
                 e.PropertyName == nameof(Models.AppSettings.PinkFilterOpacity) ||
                 e.PropertyName == nameof(Models.AppSettings.PinkFilterColor) ||
-                e.PropertyName == nameof(Models.AppSettings.PinkFilterTargetMonitor))
+                e.PropertyName == nameof(Models.AppSettings.PinkFilterUnderEffects) ||
+                e.PropertyName == nameof(Models.AppSettings.PinkFilterTargetMonitor) ||
+                e.PropertyName == nameof(Models.AppSettings.PinkComfortLimitOn) ||
+                e.PropertyName == nameof(Models.AppSettings.PinkComfortLimitPct))
             {
                 Dispatcher.BeginInvoke(new Action(LoadFromSettings));
             }
+        }
+
+        /// <summary>The small note under the slider while the Accessibility limit holds it back.</summary>
+        private void UpdateComfortClip(int filterPct)
+        {
+            var s = App.Settings?.Current;
+            bool clips = s != null && Looks.PinkComfort.Clips(filterPct, s.PinkComfortLimitOn, s.PinkComfortLimitPct);
+            TxtComfortClip.Visibility = clips ? Visibility.Visible : Visibility.Collapsed;
+            if (clips)
+                TxtComfortClip.Text = string.Format(Loc.Get("hint_pink_comfort_clip"), Looks.PinkComfort.ClampPct(s!.PinkComfortLimitPct));
+        }
+
+        // #1546: tint under spirals, subliminals, bubbles and text. Re-sorts a live tint at once.
+        private void ChkUnderEffects_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            var s = App.Settings?.Current;
+            if (s == null) return;
+            s.PinkFilterUnderEffects = ChkUnderEffects.IsChecked ?? false;
+            App.Settings?.Save();
+            App.Overlay?.RefreshPinkFilterOrder();
         }
 
         private void ChkEnable_Changed(object sender, RoutedEventArgs e)
@@ -102,6 +130,7 @@ namespace ConditioningControlPanel.Features
             if (s == null) return;
             var v = (int)e.NewValue;
             TxtOpacity.Text = $"{v}%";
+            UpdateComfortClip(v);
             s.PinkFilterOpacity = v;
             App.Settings?.Save();
             try { App.Overlay?.RefreshOverlays(); }
@@ -218,6 +247,7 @@ namespace ConditioningControlPanel.Features
         {
             var (r, g, b) = EffectiveColor();
             ColorSwatch.Background = new SolidColorBrush(Color.FromRgb(r, g, b));
+            if (FogTwoTone.IsLoaded) FogTwoTone.Rebuild();   // the "too close" line follows the colour
         }
 
         // The color the tint actually renders: the user's pick if set, else the active

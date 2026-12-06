@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using ConditioningControlPanel.Helpers;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Localization;
 using Serilog;
 
 namespace ConditioningControlPanel.Services
@@ -22,13 +24,19 @@ namespace ConditioningControlPanel.Services
     /// The session-scoped corner GIF too: admission, start/end minute, pause hide, stop handback and
     /// the #474 live edits; the head draws it through <see cref="CoreCornerGif.SessionShowHandler"/>.
     ///
-    /// ponytail: not driven here - video, bubbles, bubble count, mind wipe, brain drain, spiral,
-    /// ducking, phase events,
-    /// EMI Desk, friends, season recap and achievement tracking. No settings are written for them,
+    /// Mandatory videos and the session audio duck level follow WPF SessionEngine too.
+    ///
+    /// Bubble count follows WPF SessionEngine too (schedule, pause, resume).
+    ///
+    /// ponytail: not driven here - phase events,
+    /// EMI Desk, friends and achievement tracking. No settings are written for them,
     /// so the snapshot restore writes their own values back; each arrives with its Core service.
     /// </summary>
-    public sealed class SessionRunner
+    public sealed partial class SessionRunner
     {
+        /// <summary>A named engine step outside Resume/Stop (pause:, tick:, start:); failures are counted once per name.</summary>
+        private void Step(string name, Action action) => RunStep(name, action);
+
         private readonly DeferredStartQueue _deferred = new();
         private readonly Stopwatch _stopwatch = new();
         private Timer? _timer;
@@ -45,6 +53,9 @@ namespace ConditioningControlPanel.Services
         public int CurrentPhaseIndex { get; private set; }
         public bool IsPaused { get; private set; }
         public int PauseCount { get; private set; }
+        /// <summary>WPF OnSessionStarted's run counter (MainWindow.Presets.cs:1976).
+        /// Distinguishes repeated runs of the same Session for PanicAftermath.</summary>
+        public int RunNumber { get; private set; }
         public int XPPenalty => PauseCount * SessionXp.PausePenalty;
 
         /// <summary>SessionEngine._randomizedPinkStartMinute: the preset's start ±3 min (RandomizeStartTimes).</summary>
@@ -71,6 +82,8 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF _cornerHandbackOwed: we took the corner, so the first terminal close
         /// re-queues the standalone slots. A hide-only close (pause, live edit) keeps the debt.</summary>
         private bool _cornerHandbackOwed;
+        /// <summary>WPF SessionEngine._brainDrainActive: the session's Brain Drain block is live.</summary>
+        private bool _brainDrainActive;
 
         /// <summary>Where the crash journal goes (<see cref="SessionSettingsJournal"/>); the head seeds
         /// CorePaths.UserData. Null (tests, renders) writes none.</summary>
@@ -80,11 +93,23 @@ namespace ConditioningControlPanel.Services
         /// Takeover pulse borrowed (WPF AutonomyService.SettleSettingPulses).</summary>
         public Action? SettleBeforeSnapshot { get; set; }
 
+        /// <summary>The head's per-day feature log (WPF FeatureDayLogService.Note via SeasonRecapService.TrackFeature).</summary>
+        public Action<string>? NoteFeatureDayEvent { get; set; }
+
         /// <summary>After every live tick: WPF's ProgressUpdated, for the head's clock labels.</summary>
         public event Action? Ticked;
 
         /// <summary>A session ended; the bool is completed. Raised after the runner is idle again.</summary>
         public event Action<Session, bool>? Stopped;
+
+        /// <summary>WPF SessionEngine.SessionStarted, PhaseChanged (index), ProgressUpdated (timer ticks only),
+        /// SessionPaused (pause count) and SessionResumed (time paused): the head's companion barks.</summary>
+        public event Action? Started;
+        public event Action<int>? PhaseChanged;
+        public event Action? Progressed;
+        public event Action<int>? Paused;
+        public event Action<TimeSpan>? Resumed;
+        private DateTime _pauseStartTime;
 
         /// <summary>Seeds IsSessionRunning: one runner per head. The pool delegates are the head's
         /// (PhrasePoolCustody.Seed at startup, CCP.Avalonia/Program.cs).</summary>
@@ -92,6 +117,7 @@ namespace ConditioningControlPanel.Services
         {
             SessionLog = sessionLog;
             CoreSession.IsSessionRunningProvider = () => IsRunning && CurrentSession != null;
+            CoreSession.IsSessionPausedProvider = () => IsPaused;
         }
 
         /// <summary>SessionEngine.RemainingTime.</summary>
@@ -108,15 +134,24 @@ namespace ConditioningControlPanel.Services
         public void Start(Session session)
         {
             if (IsRunning) throw new InvalidOperationException("A session is already running. Stop it first.");
-            if (!CoreEngine.IsRunning) CoreEngine.Start();
-            // SessionEngine.cs:223 (#1304): the session owns Mind Wipe, so the global one the engine
-            // just started does not play through it. ponytail: the session's own escalating Mind Wipe
-            // (StartSession) is not ported; a session plays none.
+            if ((_snapshot != null || _custody != null) && !RestoreSettings())
+                throw new InvalidOperationException(Loc.Get("session_settings_recovery_failed"));
+            _stepFailures.Clear();
+            if (!CoreEngine.IsRunning)
+            {
+                CoreEngine.Start();
+                // WPF starts the engine first: saved standalone slots claim the corner before the session.
+                CoreCornerGif.Refresh();
+            }
+            // SessionEngine.cs:207-230: the session owns Mind Wipe, including its delayed start.
             CoreMindWipe.Stop();
+            // WPF SessionEngine.cs:1492-1496: inherited Brain Drain stops; the session timeline owns it below.
+            CoreEngine.StopBrainDrain?.Invoke();
 
             var s = CoreSettings.Current;
             CurrentSession = session;
             IsRunning = true;
+            RunNumber++;
             CurrentPhaseIndex = 0;
             IsPaused = false;
             PauseCount = 0;
@@ -130,6 +165,9 @@ namespace ConditioningControlPanel.Services
             // Ledger persisted before any override, so a crash mid-session keeps it (as WPF) without
             // leaking session values to disk. Immediate: a debounced save would serialise the overrides.
             try { s.RecordSessionStart(s.ActiveModId); } catch { }
+            // WPF SessionEngine.cs:296-318: this season's session and the features it runs, once per start.
+            try { SeasonFeatureTracking.RecordSessionStart(s, session.Settings, NoteFeatureDayEvent, DateTime.UtcNow); }
+            catch (Exception ex) { Log.Warning(ex, "SeasonRecap: failed to record session feature use"); }
             CoreSettings.SaveImmediate();
 
             // Main 8fe2a80a0: a Takeover pulse from the last 30 s hands its boosted values back first,
@@ -151,6 +189,13 @@ namespace ConditioningControlPanel.Services
                 catch (Exception ex) { Log.Warning(ex, "[Session] Settings journal not written"); }
             }
             Apply(session.Settings, s);
+            ApplyBubbles(session, s);
+
+            // WPF SessionEngine.cs:213-228: escalating Mind Wipe now or at its minute.
+            var mw = session.Settings;
+            if (mw.MindWipeEnabled)
+                StartAt("mind wipe", mw.MindWipeStartMinute,
+                    () => CoreMindWipe.StartSession(mw.MindWipeBaseMultiplier, mw.MindWipeVolume / 100.0), () => { });
 
             // SessionEngine.cs:198: raised at start whenever admitted (WPF does not read the start
             // minute here either; the Tick re-raise below is the delayed-start path).
@@ -158,9 +203,16 @@ namespace ConditioningControlPanel.Services
 
             _timer = new Timer(_ => CoreDispatch.Post(() => Tick(Elapsed)), null, 1000, 1000);
             SessionLog.BeginSession(session);
+            // WPF SessionEngine.cs:246 then :310 (first phase announced).
+            Step("start:started", () => Started?.Invoke());
+            if (session.Phases.Count > 0) Step("start:phase", () => PhaseChanged?.Invoke(0));
             CoreDiscord.Service?.SetSessionActivity(session.Name); // WPF SessionEngine:260, after feature starts
             Log.Information("Session started: {Name}", session.Name);
         }
+
+        /// <summary>Progress from the last engine tick, matching WPF ProgressUpdated.</summary>
+        public double ProgressPercent => CurrentSession is { DurationMinutes: > 0 } session
+            ? Math.Clamp(_lastElapsed.TotalMinutes / session.DurationMinutes * 100, 0, 100) : 0;
 
         private double RemainingMinutes =>
             Math.Max(0, (CurrentSession?.DurationMinutes ?? 0) - _lastElapsed.TotalMinutes);
@@ -204,6 +256,13 @@ namespace ConditioningControlPanel.Services
                     _deferred.Defer("audio whispers", ss.AudioWhispersStartMinute, () => CoreSettings.Current.SubAudioEnabled = true);
             }
 
+            // WPF Services/Session/SessionEngine.cs:1400-1403.
+            if (ss.AudioDuckLevel > 0)
+            {
+                s.AudioDuckingEnabled = true;
+                s.DuckingLevel = ss.AudioDuckLevel;
+            }
+
             s.BouncingTextEnabled = ss.BouncingTextEnabled;
             CoreBouncingText.Stop();   // WPF stops first to reset state, enabled or not
             if (ss.BouncingTextEnabled)
@@ -223,6 +282,36 @@ namespace ConditioningControlPanel.Services
                     () => LockCardScheduler.Instance.Start(RemainingMinutes), LockCardScheduler.Instance.Stop);
             }
             else LockCardScheduler.Instance.Stop();
+
+            // WPF SessionEngine.cs:1602-1614: the session owns both halves, even when its block is off.
+            // WPF's second Stop for an off block is the inherited stop Start already ran (SessionEngine.cs:1495).
+            _brainDrainActive = ss.BrainDrainEnabled && ss.BrainDrainStartMinute == 0;
+            s.BrainDrainEnabled = _brainDrainActive;
+            if (_brainDrainActive)
+            {
+                s.BrainDrainIntensity = ss.BrainDrainStartIntensity;
+                CoreEngine.StartBrainDrain?.Invoke();
+            }
+
+            // WPF Services/Session/SessionEngine.cs:1528-1547.
+            s.MandatoryVideosEnabled = ss.MandatoryVideosEnabled;
+            if (ss.MandatoryVideosEnabled)
+            {
+                if (ss.VideosPerHour.HasValue) s.VideosPerHour = ss.VideosPerHour.Value;
+                StartAt("mandatory videos", ss.MandatoryVideosStartMinute,
+                    () => CoreEngine.Video?.Start(), () => CoreEngine.Video?.Stop());
+            }
+            else CoreEngine.Video?.Stop();
+
+            // WPF Services/Session/SessionEngine.cs:1605-1625.
+            s.BubbleCountEnabled = ss.BubbleCountEnabled;
+            if (ss.BubbleCountEnabled)
+            {
+                if (ss.BubbleCountFrequency.HasValue) s.BubbleCountFrequency = ss.BubbleCountFrequency.Value;
+                StartAt("bubble count", ss.BubbleCountStartMinute,
+                    () => CoreEngine.BubbleCount?.Start(), () => CoreEngine.BubbleCount?.Stop());
+            }
+            else CoreEngine.BubbleCount?.Stop();
 
             // SessionEngine.cs:1627: pop quiz is a user-level toggle (AppSettings), not per-session.
             if (s.PopQuizEnabled) CoreEngine.PopQuiz?.Start();
@@ -258,31 +347,80 @@ namespace ConditioningControlPanel.Services
             LockCardScheduler.Instance.Stop();
             CoreEngine.PopQuiz?.Stop();   // SessionEngine.cs:527, closes an open quiz
             CoreBouncingText.Stop();
+            CoreBubbles.Stop(); // WPF SessionEngine.cs:521
+            CoreMindWipe.Stop();   // WPF SessionEngine.cs:528
+            RemoteCommands.StopOverlays();   // WPF SessionEngine.cs:530: pause stops all overlays
+            CoreEngine.Video?.Stop();   // WPF SessionEngine.cs:531
+            CoreEngine.BubbleCount?.Stop();   // WPF SessionEngine.cs:526
+            CoreAudio.StopSound();   // WPF SessionEngine.cs:532, companion Audio action too
             CloseCornerGif(handBack: false);   // SessionEngine.cs:531: hide only, the claim survives
+            CoreEngine.StopBrainDrain?.Invoke();   // WPF SessionEngine.cs:529
+            Step("pause:clocks", () => Ticked?.Invoke());
+            _pauseStartTime = DateTime.Now;   // WPF SessionEngine.cs:510
+            Step("pause:paused", () => Paused?.Invoke(PauseCount));   // WPF :512
             Log.Information("Session paused (pause #{Count}, -100 XP penalty)", PauseCount);
         }
 
         /// <summary>SessionEngine.ResumeSession (SessionEngine.cs:554): restart only what has reached its
-        /// start minute; a still-deferred start fires from Tick as before.</summary>
+        /// start minute; a still-deferred start fires from Tick as before. Bubbles use the session
+        /// switch even before a delayed start or between bursts (SessionEngine.cs:570).</summary>
         public void Resume()
         {
             if (!IsRunning || !IsPaused || CurrentSession is not { } session) return;
             IsPaused = false;
+            RemoteCommands.ReleaseOverlayStop(); // WPF local Resume restarts the overlay service after panic
             _startTime = DateTime.Now;
             _stopwatch.Start();
             _timer?.Change(1000, 1000);
             var ss = session.Settings;
-            if (ss.FlashEnabled && !_deferred.IsPending("flash")) CoreFlash.Start();
-            if (ss.SubliminalEnabled && !_deferred.IsPending("subliminal")) CoreSubliminal.Start();
-            if (ss.LockCardEnabled && !_deferred.IsPending("lock cards")) LockCardScheduler.Instance.Start(Remaining.TotalMinutes);
-            if (ss.BouncingTextEnabled && !_deferred.IsPending("bouncing text")) CoreBouncingText.Start();
-            if (CoreSettings.Current.PopQuizEnabled) CoreEngine.PopQuiz?.Start();   // SessionEngine.cs:574
+            void Step(string name, Action step) => RunStep("resume:" + name, step);
+            if (ss.FlashEnabled && !_deferred.IsPending("flash")) Step("flash", CoreFlash.Start);
+            if (ss.SubliminalEnabled && !_deferred.IsPending("subliminal")) Step("subliminal", CoreSubliminal.Start);
+            if (ss.LockCardEnabled && !_deferred.IsPending("lock cards")) Step("lock-cards", () => LockCardScheduler.Instance.Start(Remaining.TotalMinutes));
+            if (ss.BouncingTextEnabled && !_deferred.IsPending("bouncing text")) Step("bouncing-text", CoreBouncingText.Start);
+            // WPF SessionEngine.cs:575 resumes with plain Start, not StartSession.
+            if (ss.MindWipeEnabled && !_deferred.IsPending("mind wipe"))
+                Step("mind-wipe", () => CoreMindWipe.Start(ss.MindWipeBaseMultiplier, ss.MindWipeVolume / 100.0));
+            if (CoreSettings.Current.PopQuizEnabled) Step("pop-quiz", () => CoreEngine.PopQuiz?.Start());   // SessionEngine.cs:574
+            if (ss.BrainDrainEnabled && _brainDrainActive) Step("brain-drain", () => CoreEngine.StartBrainDrain?.Invoke());   // WPF :600
+            if (ss.BubblesEnabled) Step("bubbles", CoreBubbles.Start); // WPF SessionEngine.cs:570
+            if (ss.MandatoryVideosEnabled && !_deferred.IsPending("mandatory videos")) Step("mandatory-videos", () => CoreEngine.Video?.Start());   // WPF :580
+            if (ss.BubbleCountEnabled && !_deferred.IsPending("bubble count")) Step("bubble-count", () => CoreEngine.BubbleCount?.Start());   // WPF :573
             // SessionEngine.cs:575: the pause closed it; admission is asked afresh.
             var minutes = Elapsed.TotalMinutes;
             if (!CornerGifShown && CanRaiseCornerGif(ss) && minutes >= ss.CornerGifStartMinute
                 && (ss.CornerGifEndMinute <= 0 || minutes < ss.CornerGifEndMinute))
-                ShowCornerGif(ss);
+                Step("corner-gif", () => ShowCornerGif(ss));
+            Step("clocks", () => Ticked?.Invoke());
             Log.Information("Session resumed");
+            var pausedFor = DateTime.Now - _pauseStartTime;   // WPF SessionEngine.cs:602-604
+            Step("resumed", () => Resumed?.Invoke(pausedFor < TimeSpan.Zero ? TimeSpan.Zero : pausedFor));
+        }
+
+        // A user START brought global features back. Restore the session's pending starts and
+        // lock-card window. This runner has no session Mind Wipe, so the global one stays off.
+        public void ResumeAfterEngineStart()
+        {
+            if (!SessionClockSafety.StartResumesParkedSession(CoreEngine.IsRunning, IsRunning, IsPaused)) return;
+            Step("resume:features", Resume);
+            foreach (var name in _deferred.PendingNames.Distinct().ToList())
+                Step("resume:" + name, () =>
+                {
+                    switch (name)
+                    {
+                        case "flash": CoreFlash.Stop(); break;
+                        case "subliminal": CoreSubliminal.Stop(); break;
+                        case "bouncing text": CoreBouncingText.Stop(); break;
+                        case "lock cards": LockCardScheduler.Instance.Stop(); break;
+                    }
+                });
+            if (CurrentSession?.Settings.LockCardEnabled == true && !_deferred.IsPending("lock cards"))
+                Step("resume:lock-cards", () =>
+                {
+                    LockCardScheduler.Instance.Stop();
+                    LockCardScheduler.Instance.Start(Remaining.TotalMinutes);
+                });
+            Step("resume:mind-wipe", CoreMindWipe.Stop);
         }
 
         private void StartAt(string name, int minute, Action start, Action stop)
@@ -294,7 +432,7 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>WPF MainTimer_Tick (SessionEngine.cs:609-662): complete, phase, deferred starts.
         /// The timer posts it with the real clock; tests call it with any elapsed.</summary>
-        internal void Tick(TimeSpan elapsed)
+        internal void Tick(TimeSpan elapsed, DateTime? wallTime = null)
         {
             var session = CurrentSession;
             if (!IsRunning || IsPaused || session == null) return;
@@ -302,43 +440,53 @@ namespace ConditioningControlPanel.Services
             var minutes = elapsed.TotalMinutes;
             if (minutes >= session.DurationMinutes) { Stop(true, elapsed); return; }
 
-            var phase = SessionTimeline.PhaseIndexAt(session.Phases, minutes);
-            if (phase != CurrentPhaseIndex)
+            Step("tick:phase", () =>
             {
-                CurrentPhaseIndex = phase;
-                Log.Information("Phase changed: {Phase}", session.Phases[phase].Name);
-            }
-            UpdateRamps(session, minutes);
-            _deferred.FireDue(minutes);
+                var phase = SessionTimeline.PhaseIndexAt(session.Phases, minutes);
+                if (phase != CurrentPhaseIndex)
+                {
+                    CurrentPhaseIndex = phase;
+                    Log.Information("Phase changed: {Phase}", session.Phases[phase].Name);
+                    PhaseChanged?.Invoke(phase);   // WPF SessionEngine.cs:730
+                }
+            });
+            Step("tick:ramp", () => UpdateRamps(session, minutes));
+            Step("tick:delayed-features", () => _deferred.FireDue(minutes));
 
-            // Pink delayed start at its randomised minute (SessionEngine.cs:849); the head shows it.
-            var s = CoreSettings.Current;
-            if (session.Settings.PinkFilterEnabled && !s.PinkFilterEnabled && minutes >= PinkStartMinute)
+            Step("tick:overlays", () =>
             {
-                s.PinkFilterEnabled = true;
-                Log.Information("Pink filter activated at {Minutes:F1} minutes (target was {Target:F1})", minutes, PinkStartMinute);
-            }
-            // Spiral delayed start (SessionEngine.cs:823-851). A non-ramping session never drives the
-            // overlay, so its opacity lands in settings here the way an immediate start does.
-            if (session.Settings.SpiralEnabled && !s.SpiralEnabled)
-            {
-                // WPF SessionEngine.cs:826-838: a custom file or a gif in the exe's Spirals folder, which
-                // every head ships (spiral.gif) - so on a default install this guard passes.
-                var folder = SpiralsFolder;
-                if (!File.Exists(s.SpiralPath) && !(Directory.Exists(folder) && Directory.GetFiles(folder, "*.gif").Length > 0))
+                // Pink delayed start at its randomised minute (SessionEngine.cs:849); the head shows it.
+                var s = CoreSettings.Current;
+                if (session.Settings.PinkFilterEnabled && !s.PinkFilterEnabled && minutes >= PinkStartMinute)
                 {
-                    session.Settings.SpiralEnabled = false;
-                    Log.Warning("Spiral enabled in session but no spiral files found - skipping");
+                    s.PinkFilterEnabled = true;
+                    Log.Information("Pink filter activated at {Minutes:F1} minutes (target was {Target:F1})", minutes, PinkStartMinute);
                 }
-                else if (minutes >= SpiralStartMinute)
+                // Spiral delayed start (SessionEngine.cs:823-851). A non-ramping session never drives the
+                // overlay, so its opacity lands in settings here the way an immediate start does.
+                if (session.Settings.SpiralEnabled && !s.SpiralEnabled)
                 {
-                    if (session.Settings.SpiralOpacity == session.Settings.SpiralOpacityEnd) s.SpiralOpacity = session.Settings.SpiralOpacity;
-                    s.SpiralEnabled = true;
-                    Log.Information("Spiral activated at {Minutes:F1} minutes (target was {Target:F1})", minutes, SpiralStartMinute);
+                    // WPF SessionEngine.cs:826-838: a custom file or a gif in the exe's Spirals folder, which
+                    // every head ships (spiral.gif) - so on a default install this guard passes.
+                    var folder = SpiralsFolder;
+                    if (!File.Exists(s.SpiralPath) && !(Directory.Exists(folder) && Directory.GetFiles(folder, "*.gif").Length > 0))
+                    {
+                        session.Settings.SpiralEnabled = false;
+                        Log.Warning("Spiral enabled in session but no spiral files found - skipping");
+                    }
+                    else if (minutes >= SpiralStartMinute)
+                    {
+                        if (session.Settings.SpiralOpacity == session.Settings.SpiralOpacityEnd) s.SpiralOpacity = session.Settings.SpiralOpacity;
+                        s.SpiralEnabled = true;
+                        Log.Information("Spiral activated at {Minutes:F1} minutes (target was {Target:F1})", minutes, SpiralStartMinute);
+                    }
                 }
-            }
-            TickCornerGif(session.Settings, minutes);
-            Ticked?.Invoke();
+            });
+            Step("tick:bubbles", () => TickBubbles(session.Settings, minutes, wallTime ?? DateTime.Now));
+            Step("tick:brain-drain", () => TickBrainDrain(session.Settings, minutes));
+            Step("tick:corner-gif", () => TickCornerGif(session.Settings, minutes));
+            Step("tick:progress", () => Ticked?.Invoke());
+            Step("tick:progressed", () => Progressed?.Invoke());
         }
 
         /// <summary>SessionEngine.UpdateRampingValues (SessionEngine.cs:699), flash trio + pink.</summary>
@@ -364,6 +512,15 @@ namespace ConditioningControlPanel.Services
                 PinkOpacity = Lerp(ss.PinkFilterStartOpacity, ss.PinkFilterEndOpacity, pink);
             }
 
+            // WPF SessionEngine.cs:874-886: ramp the running player, not the saved preference.
+            if (ss.BrainDrainEnabled && _brainDrainActive && ss.BrainDrainStartIntensity != ss.BrainDrainEndIntensity
+                && minutes >= ss.BrainDrainStartMinute)
+            {
+                var duration = Math.Max(0.01, total - ss.BrainDrainStartMinute);
+                var brain = RampCurves.ApplyCurve(Math.Clamp((minutes - ss.BrainDrainStartMinute) / duration, 0, 1), curve);
+                CoreEngine.SetBrainDrainIntensity?.Invoke(Lerp(ss.BrainDrainStartIntensity, ss.BrainDrainEndIntensity, brain));
+            }
+
             // SessionEngine.cs:731: only when the session actually ramps, so a constant one leaves the
             // user's slider live (#897).
             if (ss.SpiralEnabled && ss.SpiralOpacity != ss.SpiralOpacityEnd && minutes >= SpiralStartMinute)
@@ -384,6 +541,29 @@ namespace ConditioningControlPanel.Services
             return CornerGifPlanner.AllowSessionCornerGif(ss.CornerGifEnabled, s.SessionCornerGifAllowed,
                 CoreCornerGif.StandaloneActive, CornerGifPlanner.SessionCornerArtIsSpiral(ss.CornerGifPath),
                 _snapshot?.SpiralEnabled ?? s.SpiralEnabled, CoreCornerGif.SpiralOverlayActive);
+        }
+
+        /// <summary>WPF SessionEngine.cs:1014-1037: the Brain Drain block's delayed start, then its end,
+        /// both in one tick when the clock jumps past them.</summary>
+        private void TickBrainDrain(SessionSettings ss, double minutes)
+        {
+            var s = CoreSettings.Current;
+            if (ss.BrainDrainEnabled && !_brainDrainActive && ss.BrainDrainStartMinute > 0
+                && minutes >= ss.BrainDrainStartMinute)
+            {
+                _brainDrainActive = true;
+                s.BrainDrainEnabled = true;
+                s.BrainDrainIntensity = ss.BrainDrainStartIntensity;
+                CoreEngine.StartBrainDrain?.Invoke();
+                Log.Information("Brain Drain activated at {Minutes:F1} minutes (target was {Target})", minutes, ss.BrainDrainStartMinute);
+            }
+            if (_brainDrainActive && ss.BrainDrainEndMinute > 0 && minutes >= ss.BrainDrainEndMinute)
+            {
+                _brainDrainActive = false;
+                s.BrainDrainEnabled = false;
+                CoreEngine.StopBrainDrain?.Invoke();
+                Log.Information("Brain Drain ended at {Minutes:F1} minutes (target was {Target})", minutes, ss.BrainDrainEndMinute);
+            }
         }
 
         /// <summary>The per-second admission recheck, delayed start and delayed end.</summary>
@@ -424,14 +604,18 @@ namespace ConditioningControlPanel.Services
             _cornerHandbackOwed = true;
         }
 
-        private void CloseCornerGif(bool handBack)
+        private void CloseCornerGif(bool handBack, string? stepName = null)
         {
             bool giveBack = handBack && _cornerHandbackOwed;
             if (handBack) _cornerHandbackOwed = false;
             if (!CornerGifShown && !giveBack) return;
             CornerGifShown = false;
             try { CoreCornerGif.SessionCloseHandler?.Invoke(giveBack); }
-            catch (Exception ex) { Log.Warning(ex, "Corner GIF close failed"); }
+            catch (Exception ex)
+            {
+                if (stepName != null) ReportStepFailure(stepName, ex);
+                else Log.Warning(ex, "Corner GIF close failed");
+            }
         }
 
         private bool _refreshingCornerGifPolicy;
@@ -454,7 +638,7 @@ namespace ConditioningControlPanel.Services
             finally { _refreshingCornerGifPolicy = false; }
         }
 
-        /// <summary>WPF UpdateCornerGifPath/Size/Position/Opacity (#474): the session's own
+        /// <summary>WPF UpdateCornerGifPath/Size (#474): the session's own
         /// settings take the edit, and a shown overlay is re-shown with it (hide-only close).</summary>
         public void UpdateCornerGif(Action<SessionSettings> edit)
         {
@@ -465,7 +649,48 @@ namespace ConditioningControlPanel.Services
             ShowCornerGif(session.Settings);
         }
 
+        /// <summary>WPF SessionEngine.cs:2328: remember the corner even while hidden and move a shown surface.</summary>
+        public void UpdateCornerGifPosition(CornerPosition position)
+        {
+            if (CurrentSession is not { } session) return;
+            session.Settings.CornerGifPosition = position;
+            if (CornerGifShown) CoreCornerGif.SessionPositionHandler?.Invoke(position);
+        }
+
+        /// <summary>WPF SessionEngine.cs:2380: opacity applies only while the session corner is shown.</summary>
+        public void UpdateCornerGifOpacity(int opacity)
+        {
+            if (!CornerGifShown || CurrentSession is not { } session) return;
+            session.Settings.CornerGifOpacity = opacity;
+            CoreCornerGif.SessionOpacityHandler?.Invoke(opacity);
+        }
+
         private static double Lerp(double a, double b, double t) => a + (b - a) * Math.Clamp(t, 0, 1);
+
+        private readonly SessionClockRules.StepFailures _stepFailures = new();
+
+        internal bool RunStep(string name, Action step) =>
+            SessionClockRules.RunStep(step, ex => ReportStepFailure(name, ex));
+
+        private void ReportStepFailure(string name, Exception ex)
+        {
+            if (_stepFailures.Note(name))
+                Log.Error(ex, "Session step failed: {Step}", name);
+        }
+
+        // WPF RestoreSettings clears recovery data only after all restoration succeeds.
+        // Keep both references and the journal on failure; a later start retries before taking a new snapshot.
+        private bool RestoreSettings()
+        {
+            var s = CoreSettings.Current;
+            bool settingsRestored = RunStep("stop:restore-settings", () => _snapshot?.RestoreTo(s));
+            bool poolsRestored = RunStep("stop:restore-pools", () => _custody?.Restore(s));
+            if (!settingsRestored || !poolsRestored) return false;
+            _snapshot = null;
+            _custody = null;
+            if (JournalDir is { } dir) RunStep("stop:journal", () => SessionSettingsJournal.Clear(dir));
+            return true;
+        }
 
         public void Stop(bool completed = false) => Stop(completed, Elapsed);
 
@@ -475,36 +700,39 @@ namespace ConditioningControlPanel.Services
             var session = CurrentSession;
             if (!IsRunning || session == null) return;
             IsRunning = IsPaused = false;
-            _custody?.Release();
+            void Step(string name, Action step) => RunStep("stop:" + name, step);
+            Step("release-pools", () => _custody?.Release());
             _stopwatch.Stop();
             _timer?.Dispose();
             _timer = null;
             _deferred.Clear();
-            CoreEngine.PopQuiz?.Stop();   // SessionEngine.cs:372
-            CloseCornerGif(handBack: true);   // SessionEngine.cs:356
+            Step("mind-wipe", CoreMindWipe.Stop);   // WPF SessionEngine.cs:368
+            Step("brain-drain", () => CoreEngine.StopBrainDrain?.Invoke());   // WPF SessionEngine.cs:395
+            _brainDrainActive = false;
+            Step("pop-quiz", () => CoreEngine.PopQuiz?.Stop());   // SessionEngine.cs:372
+            Step("corner-gif", () => CloseCornerGif(handBack: true, stepName: "stop:corner-gif"));   // SessionEngine.cs:356
 
             var s = CoreSettings.Current;
-            s.ClearSessionFlashRamp();   // SessionEngine.cs:390, ahead of the restore
+            Step("flash-ramp", s.ClearSessionFlashRamp);   // SessionEngine.cs:390, ahead of the restore
             PinkOpacity = SpiralOpacity = null;   // WPF ReleaseOpacityRampHolds
-            _snapshot?.RestoreTo(s);
-            _snapshot = null;
-            _custody?.Restore(s);
-            _custody = null;
-            if (JournalDir is { } journalDir) SessionSettingsJournal.Clear(journalDir);
-            CoreEngine.Stop();   // MainWindow.Presets.cs:1951
-            CoreSettings.Save();   // WPF leaves the restore to the next save; persist it now
+            bool restored = RestoreSettings();
+            Step("engine", CoreEngine.Stop);   // MainWindow.Presets.cs:1951
+            if (restored) Step("save-settings", () => CoreSettings.Save());
 
             // XP actually banked: 0 while no head has a progression service (decision log).
             int xp = 0;
             if (completed)
             {
-                var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel, elapsed);
-                // Banked = what the ledger actually gained (a head's gate may refuse it, e.g. signed out).
-                var before = ProfileAdopt.TotalXp(s);
-                CoreProgression.AddXP(award, "Session");
-                xp = (int)Math.Round(ProfileAdopt.TotalXp(s) - before);
-                Log.Information("Session completed: {Name}, XP: {XP} (banked {Banked}, paused {PauseCount}x, penalty: -{Penalty})",
-                    session.Name, award, xp, PauseCount, XPPenalty);
+                Step("award", () =>
+                {
+                    var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel, elapsed);
+                    // Banked = what the ledger actually gained (a head's gate may refuse it, e.g. signed out).
+                    var before = ProfileAdopt.TotalXp(s);
+                    CoreProgression.AddXP(award, "Session");
+                    xp = (int)Math.Round(ProfileAdopt.TotalXp(s) - before);
+                    Log.Information("Session completed: {Name}, XP: {XP} (banked {Banked}, paused {PauseCount}x, penalty: -{Penalty})",
+                        session.Name, award, xp, PauseCount, XPPenalty);
+                });
             }
             else Log.Information("Session stopped early");
 
@@ -512,7 +740,8 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Error(ex, "SessionLog.EndSession failed"); }
             // WPF SessionEngine:390 sits between SessionStopped (386) and SessionCompleted (429); Stopped fuses
             // both, so idle goes first: after it, a completion handler starting the next session would be clobbered.
-            CoreDiscord.Service?.SetIdleActivity();
+            Step("discord-idle", () => CoreDiscord.Service?.SetIdleActivity());
+            if (_stepFailures.Any) Log.Warning("Session steps failed: {Counts}", _stepFailures.Summary());
             CurrentSession = null;
             // WPF SessionEngine.SessionStopped + SessionCompleted, as one call (ProgramEngineBridge).
             try { Stopped?.Invoke(session, completed); }

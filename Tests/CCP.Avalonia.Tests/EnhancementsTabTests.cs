@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
+using CCP.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
@@ -45,33 +46,36 @@ public sealed class EnhancementsTabTests
     private static IconKind[] Kinds(Control c) => c.GetLogicalDescendants().OfType<IconGlyph>().Select(g => g.Kind).ToArray();
 
     [Fact]
-    public Task LocalizedBaseAppearsWithActiveBonusLikeWpf() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task TreeAndSecretCardUseEnglishModVocabulary() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();
         var oldSettings = CoreSettings.ServiceProvider;
+        var oldProvider = CoreMods.MakeModAwareProvider;
         var language = LocalizationManager.Instance.CurrentLanguage;
-        Window? window = null;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
         try
         {
-            var service = new SettingsService();
-            CoreSettings.ServiceProvider = () => service;
-            var settings = CoreSettings.Current;
-            settings.UnlockedSkills = new List<string> { "sparkle_boost_1" };
-            LocalizationManager.Instance.SetLanguage("de");
-            Assert.Equal("Basis", Loc.Get("skill_mult_base"));
+            LocalizationManager.Instance.SetLanguage("fr");
+            var skill = SkillDefinition.All.Single(x => x.Id == "night_shift");
+            CoreMods.MakeModAwareProvider = text => text == skill.Name ? "Mod name" :
+                text == skill.FlavorText ? "Mod flavor" : text == skill.Description ? "Mod description" : text;
             var tab = new EnhancementsTabView();
-            window = new Window { Width = 1400, Height = 700, Content = tab };
-            window.Show();
-            Dispatcher.UIThread.RunJobs();
-            var canvas = tab.FindControl<Canvas>("SkillTreeCanvas")!;
-            Assert.Contains($"Basis: +{1.0:P0}", Texts(canvas));
-            var list = tab.FindControl<WrapPanel>("ActiveBonusesList")!;
-            Assert.Contains($"Basis: +{1.0:P0}", Texts(list));
+            var node = tab.Node(skill);
+            var card = tab.SecretSkillCard(skill);
+            Assert.Contains("Mod name", Texts(node));
+            Assert.Contains("Mod name", Texts(card));
+            foreach (var control in new[] { node, card })
+            {
+                var tip = Assert.IsType<Border>(ToolTip.GetTip(control));
+                Assert.Contains("Mod flavor", Texts(tip));
+                Assert.Contains("Mod description", Texts(tip));
+            }
         }
         finally
         {
-            window?.Close();
             CoreSettings.ServiceProvider = oldSettings;
+            CoreMods.MakeModAwareProvider = oldProvider;
             LocalizationManager.Instance.SetLanguage(language);
         }
         return Task.CompletedTask;
@@ -80,6 +84,7 @@ public sealed class EnhancementsTabTests
     [Fact]
     public Task TreeDrawsWpfStatesHeaderAndSecretRailAndBreathesOnlyOnScreen() => AvaloniaTestDispatcher.RunAsync(() =>
     {
+        using var culture = new CultureScope();   // the "1.10x" bonus label is display text in the user's culture
         Setup();
         var oldSettings = CoreSettings.ServiceProvider;
         var service = new SettingsService();

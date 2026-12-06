@@ -3,15 +3,16 @@
 // manifest), run-started / run-ended with the one-payout latch (:336, :431), the ping-then-close heartbeat
 // watchdog (:595) and the teardown funnel (:686). Shell frames the race shares (boot-error, exit's 1200 ms
 // watchdog, exit-done) stay in GameWindow.HandleMessage, and panic closes it with every other game.
-// ponytail: WPF MainWindow.TryRacePauseOnEscape (:1505) keeps a lone Escape as the race's pause; here the
-// first Escape still panics the race closed (only Piece by Piece is ported, MainShellWindow.PanicKey.cs).
-// ponytail: still missing on this head, each its own unit (parity row game-race): BambiCloud levels
-// (cloud-open/cloud-start, settings.cloud stays false so the page hides the verb), the track player and
-// its decoder seed (own tracks + charting are GameWindow.RaceTracks.cs), sfx / fire-payload (no ChaosSfx bank or payload bridge here), favorites +
-// loom-list, report-bug, fullscreen-set, the mandatory-video pause, the grants watcher (PrizeOwnership has
-// no change event: nothing grants mid-run here), the meta frame, bubble credit and SeasonRecap TrackFeature.
+// Remaining gaps are tracked in docs/avalonia-parity.html (game-race).
 using System;
+using System.Linq;
+using Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Prizes;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Race;
@@ -31,14 +32,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             return false;
         }
 
+        internal static bool RaceCloudOffered;
+        internal static Action<string> RaceRequestPack = id => { _ = App.ReleaseContent?.RequestPackAsync(id); };
+        internal static Action<string> RaceNoteUsage = id => ConditioningControlPanel.Services.EmiDesk.EmiState.NoteUsage(id);
+
         /// <summary>Spark banking (WPF DtrhMetaBridge.AwardRun, real state: ChaosMeta.AwardRunRewards); tests swap it.</summary>
         internal static Func<ChaosMeta.ChaosRunRewardInput, int> RaceBankSparks = input => ChaosMeta.AwardRunRewards(input);
 
-        private bool IsRace => string.Equals(Spec.Id, "race", StringComparison.OrdinalIgnoreCase);
+        private bool IsRace => string.Equals(Spec.Id, "raceclassic", StringComparison.OrdinalIgnoreCase);
         private readonly RaceRunLifecycle _raceRun = new();
         private DispatcherTimer? _raceHeartbeatWatch;
+        private IDisposable? _raceExitWatchdog;
         private DateTime _raceLastHeartbeatUtc;
+        private int[] _raceOwnedTracks = Array.Empty<int>();
         private bool _racePinged, _raceExiting, _raceStarted, _raceDisposed;
+
+        private WindowState _raceWindowedState = WindowState.Normal;
 
         internal bool RaceRunActive => _raceRun.IsActive;
         /// <summary>The watchdog clock (P08); tests step it.</summary>
@@ -50,6 +59,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (_raceStarted) return;
             _raceStarted = true;
+            QueueRaceFocus();
+            try { RaceNoteUsage("race"); } catch (Exception ex) { Log.Debug("RaceHost: usage: {E}", ex.Message); }
+            try { RaceRequestPack("audio-web"); } catch (Exception ex) { Log.Debug("RaceHost: audio pack: {E}", ex.Message); }
+            _raceOwnedTracks = RacingAccess.OwnedTracks;
+            PrizeGrants.GrantsChanged += OnRaceGrantsChanged;
             _raceRun.Reset();
             _raceExiting = _racePinged = false;
             _raceLastHeartbeatUtc = RaceUtcNow();
@@ -59,6 +73,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try { Platform.FriendsHead.Service?.EnterActivity(PresenceActivity.Race); }   // WPF :223
             catch (Exception ex) { Log.Debug("RaceHost: presence enter: {E}", ex.Message); }
             Log.Information("CaucusHostService: launched");
+        }
+
+        // WPF Services/Chaos/CaucusHostService.cs:1108: additions update the menu; any loss closes
+        // the host, even when another owned track would still allow launch.
+        private void OnRaceGrantsChanged()
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(OnRaceGrantsChanged); return; }
+            if (_raceDisposed || _closing) return;
+            var owned = RacingAccess.OwnedTracks;
+            if (!RacingAccess.CanLaunch || _raceOwnedTracks.Except(owned).Any()) { Close(); return; }
+            if (_raceOwnedTracks.SequenceEqual(owned)) return;
+            _raceOwnedTracks = owned;
+            Post(new { type = "race-ownership", tracks = owned });
         }
 
         /// <summary>WPF OnPageMessage (:317). True = claimed; false falls through to the shell frames.</summary>
@@ -77,13 +104,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     _raceLastHeartbeatUtc = RaceUtcNow();
                     _racePinged = false;
                     return true;
+                case "fullscreen-set":
+                    RaceQueue(() =>
+                    {
+                        bool on = (bool?)o["on"] == true;
+                        if (on && WindowState != WindowState.FullScreen)
+                        {
+                            _raceWindowedState = WindowState;
+                            WindowState = WindowState.FullScreen;
+                        }
+                        else if (!on && WindowState == WindowState.FullScreen)
+                            WindowState = _raceWindowedState;
+                        Post(new { type = "fullscreen", on = WindowState == global::Avalonia.Controls.WindowState.FullScreen });
+                        Web.Focus();
+                    });
+                    return true;
                 case "run-started":
-                    if (_raceRun.TryStart()) Log.Information("RaceHost: run started (seed={Seed})", (string?)o["seed"]);
+                    if (_raceRun.TryStart())
+                    {
+                        SeasonFeatureTracking.Track(CoreSettings.Current, ConditioningControlPanel.Models.SeasonFeatureKeys.Race, ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow);
+                        Log.Information("RaceHost: run started (seed={Seed})", (string?)o["seed"]);
+                    }
                     return true;
                 case "run-ended":
                     OnRaceRunEnded(o);
                     return true;
                 case "exit":
+                    RaceStopTrack();   // WPF CaucusHostService.cs:383
                     _raceExiting = true;   // the shell arms the 1200 ms close (WPF ArmExitWatchdog)
                     return false;
                 default:
@@ -91,17 +138,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
+        // WPF CaucusHostService.CloseActive: a ready page gets time to settle its run.
+        private void CloseRaceForPanic()
+        {
+            try
+            {
+                if (IsReady && !_raceExiting)
+                {
+                    _raceExiting = true;
+                    Post(new { type = "exit-request" });
+                    ArmRaceExitWatchdog();
+                }
+                else Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("RaceHost: exit-request failed: {E}", ex.Message);
+                Close();
+            }
+        }
+
+        private void ArmRaceExitWatchdog()
+        {
+            _raceExitWatchdog?.Dispose();
+            _raceExitWatchdog = DispatcherTimer.RunOnce(Close, TimeSpan.FromMilliseconds(1200));
+        }
+
         /// <summary>WPF OnPageReady (:255): init with the race's settings block, then the manifest.</summary>
         private void OnRacePageReady()
         {
             _raceLastHeartbeatUtc = RaceUtcNow();
             _racePinged = false;
+            QueueRaceFocus();
             Post(RaceInitMessage());
             try
             {
-                var server = _server;
-                var m = (_library ??= new(() => server == null ? new() : GameMediaManifest.BuildLocal(server.AssetUrl))).Value;
+                // Root-relative like DtRH (WebAssetServer.AssetPath): hostMedia.js treats http://127.0.0.1 as remote, never drawn by WebGL.
+                var m = (_library ??= new(() => _server == null ? new() : GameMediaManifest.BuildLocal(ConditioningControlPanel.Avalonia.Platform.WebAssetServer.AssetPath))).Value;
                 Post(GameMediaManifest.Frame(m));
+                var favorites = DtrhAssetStatsStore.TopAssets(12);
+                if (favorites.Count > 0) Post(new { type = "favorites", names = favorites });
+                PostRaceLoomList();
+                DtrhLoomStore.Changed -= OnRaceLoomChanged;
+                DtrhLoomStore.Changed += OnRaceLoomChanged;
             }
             catch (Exception ex) { Log.Warning("CaucusHostService.OnPageReady: {E}", ex.Message); }
         }
@@ -115,8 +194,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 masterVolume = RaceSafe(() => CoreSettings.Current.MasterVolume, 100),
                 // Reduced and Off both read as reduced motion: the page has no third state.
                 reducedMotion = RaceSafe(() => CoreSettings.Current.MotionLevel != MotionLevel.Full, false),
-                // WPF sends true (:278): only a host that owns the levels browser offers it; not yet here.
-                cloud = false,
+                // The page plays the bundled host cues when this host does not handle sfx.
+                hostSfx = false,
+                // WPF sends true (:278); the levels host seeds this offer when available.
+                cloud = RaceCloudOffered,
                 racingTracks = RacingAccess.OwnedTracks,
                 returnToCasino = false,   // no Back Room cabinet on this head
             },
@@ -143,18 +224,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private void OnRaceRunEnded(JObject o)
         {
             if (!_raceRun.TryEnd()) return;
+            RaceStopTrack();   // WPF CaucusHostService.cs:435
             try
             {
                 double score = Math.Max(0, (double?)o["score"] ?? 0);
                 double durationSec = Math.Max(1, (double?)o["durationSec"] ?? 60);
                 double skillMult = ChaosRunState.SkillMultProvider?.Invoke() ?? 1.0;
                 var pay = RacePayout(score, durationSec, skillMult);
+                // WPF CaucusHostService.cs:447 (Sparkles B1): the race runs against the track, so it claims a medal
+                // against its own XP ceiling (the same scale as baseXp).
+                DeliverSparkles(ConditioningControlPanel.Services.Sparkles.Claims.SparklesGameEnd.Claim(Platform.SparklesHead.Service, "caucus", "solo",
+                    ConditioningControlPanel.Services.Sparkles.Claims.SparklesResult.ForMedal(ConditioningControlPanel.Services.Sparkles.Claims.SparklesGameEnd.RatioMedal(score / 5.0, 250.0 * (durationSec / 60.0))),
+                    TimeSpan.FromSeconds(durationSec)));
                 long previousBest = ChaosMeta.State.BestScore;
                 int sparksEarned = RaceBankSparks(new ChaosMeta.ChaosRunRewardInput(
                     RunDurationSec: durationSec, DifficultyMult: 1.0, SparkGainMult: 1.0, Score: score / 5.0,
                     TrickleDrops: 0, DripFeedMaxed: false, BestCombo: (int?)o["bestCombo"] ?? 0,
                     Defused: (int?)o["effects"] ?? 0, ElapsedSec: durationSec));
-                CoreProgression.AddXP(pay.BaseXp, "Chaos");   // WPF :469 AddXP(baseXp, XPSource.Chaos)
+                try { CoreProgression.AddXP(pay.BaseXp, "Chaos"); }
+                catch (Exception ex) { Log.Debug("RaceHost payout AddXP: {E}", ex.Message); }
+                try { CreditRaceBubbles((int?)o["popped"] ?? 0); }
+                catch (Exception ex) { Log.Debug("RaceHost bubble credit: {E}", ex.Message); }
                 Post(new
                 {
                     type = "payout-result", baseXp = pay.BaseXp, skillMult, finalXp = pay.FinalXp,
@@ -164,6 +254,73 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     score, durationSec, pay.BaseXp, sparksEarned);
             }
             catch (Exception ex) { Log.Warning("RaceHost.OnRunEnded: {E}", ex.Message); }
+        }
+
+        internal Windows.AchievementPopup? RaceMilestonePopup { get; private set; }
+
+        // Instance seams exercise constructor and display failures without leaking process state.
+        internal Func<int, Windows.AchievementPopup> RaceCreateMilestonePopup = boundary =>
+            new Windows.AchievementPopup(Loc.GetF("achievement_bubble_milestone_name", boundary),
+                    Loc.Get("achievement_bubble_milestone_flavor"), "bubble_pop.png",
+                    headerText: Loc.Get("achievement_bubble_milestone_header"));
+        internal Action<Windows.AchievementPopup> RaceShowMilestonePopup = popup => popup.Show();
+
+        private void CreditRaceBubbles(int count)
+        {
+            if (count <= 0 || App.Achievements is not { } achievements) return;
+            int milestones = achievements.TrackBubblesPopped(count);
+            if (milestones > 0)
+            {
+                var settings = CoreSettings.Current;
+                int previous = settings.SkillPoints;
+                settings.SkillPoints += milestones;
+                CoreSettings.Save();
+                SparklePointRewards.PublishCredit(previous, settings.SkillPoints, SparklePointSource.BubbleMilestone);
+                // WPF AchievementService.cs:468 isolates notification failures from quest credit.
+                try
+                {
+                    RaceMilestonePopup?.Close();
+                    int boundary = achievements.Progress.TotalBubblesPopped / 100 * 100;
+                    RaceMilestonePopup = RaceCreateMilestonePopup(boundary);
+                    RaceMilestonePopup.FindControl<IconGlyph>("TxtHeaderIcon")!.Kind = IconKind.Sparkle;
+                    RaceShowMilestonePopup(RaceMilestonePopup);
+                }
+                catch (Exception ex) { Log.Warning("RaceHost bubble milestone popup: {E}", ex.Message); }
+            }
+            App.Quests?.TrackBubblesPopped(count);
+        }
+
+        // WPF CaucusHostService.cs:131,219,263: give steering to the page after launch and ready.
+        private void QueueRaceFocus() => Dispatcher.UIThread.Post(() =>
+        {
+            if (_raceDisposed || _closing || _raceExiting) return;
+            try { Web.FocusPage(); }
+            catch (Exception ex) { Log.Debug("RaceHost: focus: {E}", ex.Message); }
+        }, DispatcherPriority.Loaded);
+
+        private void RaceQueue(Action action) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_raceDisposed || _closing || _raceExiting) return;
+            try { action(); }
+            catch (Exception ex) { Log.Debug("RaceHost: queued action: {E}", ex.Message); }
+        });
+
+        private void OnRaceLoomChanged() => RaceQueue(PostRaceLoomList);
+
+        private void PostRaceLoomList() => Post(new
+        {
+            type = "loom-list",
+            spirals = DtrhLoomStore.List().Select(s => new
+            {
+                slug = s.Slug, url = "/__spirals__/loom_" + s.Slug + ".gif",
+                @params = ParseRaceLoomParams(s.ParamsJson),
+            }),
+        });
+
+        private static JObject? ParseRaceLoomParams(string? json)
+        {
+            try { return string.IsNullOrWhiteSpace(json) ? null : JObject.Parse(json); }
+            catch { return null; }
         }
 
         /// <summary>One WPF StartHeartbeatWatch tick (:600). Guarded on IsReady: a loading page cannot
@@ -187,8 +344,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF DisposeAll (:686): the one funnel every exit reaches (Closed). Idempotent.</summary>
         private void DisposeRace()
         {
+            _raceExitWatchdog?.Dispose();
+            _raceExitWatchdog = null;
+            DtrhLoomStore.Changed -= OnRaceLoomChanged;
+            RaceMilestonePopup?.Close();
             if (!_raceStarted || _raceDisposed) return;
             _raceDisposed = true;
+            PrizeGrants.GrantsChanged -= OnRaceGrantsChanged;
             try { _raceHeartbeatWatch?.Stop(); } catch { }
             _raceHeartbeatWatch = null;
             try { DisposeRaceTracks(); }
