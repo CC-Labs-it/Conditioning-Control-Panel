@@ -14,6 +14,10 @@ import { createJelly, jellyShape, JELLY_PRESS, PRESS_KICK, WALL_KICK } from './b
 import { createOrbits, snapDiag } from './basics/pair-orbit.js';
 import { STRAY_WORDS, THEME_STRAY_WORDS } from '../../data/content/side.js';
 import { capPlan, capsFor, markStandIn, STAND_IN_CSS } from '../phone-caps.js';   // small edition on a phone: at most 4 drawn
+import { createRallyBadge, rallyTag, RALLY_CSS } from './basics/rally.js';
+import { rallyStep, rallyRatio } from '../../sim/economy.js';
+import { CONFIG } from '../../data/config.js';
+import { bounceFloor, riseTo } from '../cockpit-rules.js';   // feedback round 1, item 4
 
 /* Owner 2026-11-08: the little copies read plain triggers; once a theme is picked they glitch over to that theme's words
  * (and a Second Theme's). A word changes every second wall hit. Gentle and reduced motion swap with a plain fade. */
@@ -25,6 +29,7 @@ const STRAY_CSS = `
   40% { clip-path: inset(8% 0 52% 0); translate: -2px 0; } 60% { clip-path: inset(62% 0 0 0); translate: 2px 0; } 80% { clip-path: inset(0 0 30% 0); translate: -1px 0; } 100% { clip-path: inset(0); translate: 0 0; } }
 [data-stray].stray-fade strong { animation: stray-fade .3s ease-out 1; }
 @keyframes stray-fade { from { opacity: 0; } to { opacity: 1; } }
+body.phone-cockpit [data-stray]::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 `;
 const GLYPHS = '#%&@$*?!/<>=+01';
 /** The run's themes (picked, plus a Second Theme), as keys of THEME_STRAY_WORDS. */
@@ -34,9 +39,13 @@ function strayThemes(ctx) {
 }
 
 const CORNER_NEAR = 6;
+/** The phone cockpit draws its one Bouncing Button copy at this share of its size (fix round three, 2026-11-29: the
+ *  owner found it too big on a phone). Its press area never drops under 44 px (STRAY_CSS). Desktop and iPad: 1. */
+export const PHONE_COPY_SIZE = 0.67;
+const onCockpit = (ctx) => !!ctx.world?.ownerDocument?.body?.classList?.contains('phone-cockpit');
 
 /** One bouncing button. Speed is set from the page size so every screen gets the same wall hits per second. */
-function bouncer(ctx,index,share=null) {
+function bouncer(ctx,index,share=null,present=()=>false) {
   /* Owner 2026-11-08: every copy presses like the main button. Only its own small box takes the pointer; a trusted
    * pointerdown goes through ctx.button.pressFrom (ui/app.js), the same engine.tap #btn uses, at the copy's position. */
   const el = ctx.el('div','position:absolute;left:0;top:0;will-change:transform;pointer-events:auto;touch-action:manipulation;cursor:pointer;user-select:none;-webkit-user-select:none;');
@@ -51,7 +60,10 @@ function bouncer(ctx,index,share=null) {
   /* `shown` is the theme set the words follow: a fresh pick waits for its turn below, so the glitch is never under the reveal. */
   let shown = strayThemes(ctx), key = shown.join(), hits = 0, wordAt = index * 5, scrambleTimer = 0, clearTimer = 0;
   const pickWord = () => { const list = shown.length ? shown.flatMap((t) => THEME_STRAY_WORDS[t]) : STRAY_WORDS; wordAt = (wordAt + 1 + Math.floor(Math.random() * 3)) % list.length; return list[wordAt]; };
-  const art = bindBounce(ctx,el,{index,caption:pickWord()});
+  const art = bindBounce(ctx,el,{index,caption:pickWord(),shrink:()=>(onCockpit(ctx)?PHONE_COPY_SIZE:1)});
+  /* The rally (sim/economy.js rallyStep): this copy's own multi, climbing while the player presses. */
+  let rally = 1;
+  const badge = createRallyBadge(ctx, el);
   /** Swap the word. Crossing into a theme (or adding a second) scrambles and glitches; later theme words blip; Gentle fades. */
   const swap = () => {
     const live = strayThemes(ctx);
@@ -165,15 +177,20 @@ function bouncer(ctx,index,share=null) {
     },
     step(dt) {
       const {w:W,h:H} = art.sync();
-      const { w, h } = ctx.bounds();
+      badge.keep();
+      const { w, h: fullH } = ctx.bounds();
+      const h = bounceFloor(fullH, ctx.cockpit?.layout);   // feedback round 1, item 4: the phone strip's top is the floor
       const r = ctx.rates().walls * (ctx.gentle ? 0.5 : 1);
       lastW = W; lastH = H; ux = r * 0.5 * (w - W); uy = r * 0.5 * (h - H);
+      // feedback round 1, item 4: a copy already under the strip's top (read before this step's move) comes back up, no wall hit
+      const rise = h < fullH && y > h - H + 1;
       // Half the hits on each axis: speed = hits/s * travel / 2.
       x += dx * r * 0.5 * (w - W) * dt;
+      if (rise) { y = riseTo(y, h - H, dt); dy = -Math.abs(dy); } else
       y += dy * r * 0.5 * (h - H) * dt;
       let hx = false, hy = false;
       if (x < 0) { x = 0; dx = Math.abs(dx); hx = true; } else if (x > w - W) { x = w - W; dx = -Math.abs(dx); hx = true; }
-      if (y < 0) { y = 0; dy = Math.abs(dy); hy = true; } else if (y > h - H) { y = h - H; dy = -Math.abs(dy); hy = true; }
+      if (y < 0) { y = 0; dy = Math.abs(dy); hy = true; } else if (!rise && y > h - H) { y = h - H; dy = -Math.abs(dy); hy = true; }
       // Near enough to a corner counts, and snaps there: two walls on one exact frame would almost never happen.
       if (hx && !hy) { if (y < CORNER_NEAR) { y = 0; dy = Math.abs(dy); hy = true; } else if (y > h - H - CORNER_NEAR) { y = h - H; dy = -Math.abs(dy); hy = true; } }
       if (hy && !hx) { if (x < CORNER_NEAR) { x = 0; dx = Math.abs(dx); hx = true; } else if (x > w - W - CORNER_NEAR) { x = w - W; dx = -Math.abs(dx); hx = true; } }
@@ -190,8 +207,12 @@ function bouncer(ctx,index,share=null) {
           el.style.setProperty('--bounce-ink',inks[ink]);
         }
         if (++hits % 2 === 0) swap(false);
-        const gain = ctx.wallHit({ x: x + W / 2, y: y + H / 2, corner: hx && hy, times: share?.times || 1 });
-        if (gain) ctx.float(x + W / 2, y, `+${ctx.fmt(gain)}`, 'color:var(--stamp);');
+        const rt = ctx.rates(), was = rally, corner = hx && hy, out = {};
+        rally = rallyStep(rally, { cap: rt.rally, present: present(), corner });
+        const gain = ctx.wallHit({ x: x + W / 2, y: y + H / 2, corner, times: share?.times || 1, multi: rally, out });
+        // on the phone cockpit nothing that flies wears a badge (owner 2026-11-29): the rally shows only as the pop's tag
+        badge.show(onCockpit(ctx) ? 1 : rallyRatio(rt, rally), corner && rally > was ? 'jump' : rally > was ? 'climb' : rally < was ? 'sink' : '');
+        if (gain) ctx.float(x + W / 2, y, `+${ctx.fmt(gain)}${rallyTag(out.ratio) ? ' ' + rallyTag(out.ratio) : ''}`, 'color:var(--stamp);');
       }
     },
   };
@@ -210,16 +231,23 @@ export default {
     mount(ctx) {
       ctx.css(FACE_CSS);
       ctx.css(STRAY_CSS);
+      ctx.css(RALLY_CSS);
+      /* The rally climbs while the player pressed in the last RALLY_PRESENT_S (a manual tap, a copy press included). */
+      let pressedAt = -Infinity;
+      ctx.on('tap', ({ auto }) => { if (!auto) pressedAt = ctx.state.clock; });
+      const present = () => ctx.state.clock - pressedAt <= CONFIG.RALLY_PRESENT_S * 1000;
       const list = [];
       /* Phone caps (ui/phone-caps.js): a phone draws at most its cap, each drawn copy pays for its share of the rest
        * and the first wears the owned count. Everywhere else every copy is drawn, exactly as before. */
       const caps = capsFor(ctx.state), share = { times: 1 };
       if (caps) ctx.css(STAND_IN_CSS);
       const grow = (n) => {
-        const plan = capPlan(n, caps?.bouncingButtons);
+        // the phone draws its cap of copies, the cockpit too (owner 2026-11-29: several copies again), each paying its
+        // share of the rest; on the cockpit the owned count lives on the power-up tile, never on a copy that flies
+        const plan = capPlan(n, caps ? caps.bouncingButtons : undefined);
         share.times = plan.times;
-        while (list.length < plan.drawn) list.push(bouncer(ctx,list.length,share));
-        if (caps) markStandIn(list[0]?.el, { owned: n, drawn: plan.drawn, first: true });
+        while (list.length < plan.drawn) list.push(bouncer(ctx,list.length,share,present));
+        if (caps) markStandIn(list[0]?.el, { owned: n, drawn: plan.drawn, first: !onCockpit(ctx) });
       };
       grow(ctx.count);
       /* Owner 2026-11-08: copies that pass close spiral into each other and bounce apart. Arrives with Corner Bonus (the

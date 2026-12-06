@@ -53,7 +53,7 @@ export function mountTicket(ctx) {
   let date = ctx.store.get('date');
   if (typeof date !== 'string' || !date) { date = ticketDate(new Date()); ctx.store.set('date', date); }
   const serial = ticketSerial(ctx.state.seed);
-  const host = ctx.dock({ title: ctx.item?.name || 'Museum Ticket', icon: '🎟️', width: 190 });
+  const host = ctx.dock({ title: ctx.item?.name || 'Museum Ticket', icon: '🎟️', width: 190, phone: { kind: 'passive', aspect: 190 / 104, minW: 90 } });   // phone cockpit: decorative
   const paper = ticketSvg(host.ownerDocument || document, { serial, date });
   paper.dataset.dockSurface = '';
   host.appendChild(paper);
