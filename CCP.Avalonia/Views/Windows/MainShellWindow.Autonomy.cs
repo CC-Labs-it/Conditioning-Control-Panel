@@ -116,7 +116,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (RemoteCommands.AutonomyRunning == AutonomyRunning) RemoteCommands.AutonomyRunning = null;
                 CancelAutonomyPulses(); Autonomy.Stop(); TakeoverAnnouncerOverlay.CloseActive(); _takeoverQuestTick?.Stop(); StopVoiceInput(); };
             OnceOpened(ResumeAutonomyOnStartup);
-            Opened += (_, _) => RefreshVoiceInputModes();
+            // WPF App.xaml.cs:3396-3416: at ApplicationIdle, load Vosk off the UI thread, then arm on it.
+            Opened += (_, _) => Dispatcher.UIThread.Post(() => Task.Run(() => _ = CoreSpeech.IsAvailable)
+                .ContinueWith(_ => Dispatcher.UIThread.Post(RefreshVoiceInputModes)), DispatcherPriority.ApplicationIdle);
         }
 
         // WPF RemoteControlService.cs:1476: start/stop the runtime, not the saved switch.
