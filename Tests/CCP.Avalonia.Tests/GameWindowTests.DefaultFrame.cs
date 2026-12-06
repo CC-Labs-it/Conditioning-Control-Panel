@@ -92,7 +92,7 @@ public sealed partial class GameWindowTests
         try
         {
             launcher.Hide(); shell.Show(); shell.Position = new PixelPoint(200, 100);
-            var game = GameWindow.LaunchPrizeCounter()!;
+            var game = GameWindow.LaunchPrizeCounter("glassroad")!;   // a game door: wallet doors get the sheet
             var size = shell.FrameSize ?? shell.ClientSize;
             Assert.Equal(1360, game.Width); Assert.Equal(765, game.Height);
             Assert.Equal(new PixelPoint((int)Math.Round(Math.Clamp(200 + (size.Width * shell.RenderScaling - 1360) / 2, 0, 240)),
