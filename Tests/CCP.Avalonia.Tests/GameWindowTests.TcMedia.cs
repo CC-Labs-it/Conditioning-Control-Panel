@@ -188,6 +188,22 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
+    public void TcMedia_UseLocalFilesStillAnswersWhenTheLibraryReadFails() => RunTcMedia((_, w, sent, _) =>
+    {
+        var oldSources = GameWindow.TcLibrarySources;
+        try
+        {
+            GameWindow.TcLibrarySources = () => throw new UnauthorizedAccessException("unreadable subfolder");
+            w.HandleMessage("{\"type\":\"own-media-list\"}");
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!w.TcOwnMediaPending.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+            var frame = LastOf(sent, "own-media");
+            Assert.Empty((JArray)frame["rows"]!);
+        }
+        finally { GameWindow.TcLibrarySources = oldSources; }
+    });
+
+    [Fact]
     public void TcMedia_EndingClaimsTheMedalOnceAndPostsTheReceipt() => RunTcMedia((_, w, sent, _) =>
     {
         var previous = SparklesHead.Service;

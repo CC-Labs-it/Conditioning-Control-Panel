@@ -189,7 +189,7 @@ internal sealed partial class GameWindow
         if (_tcOwnListInFlight || _server is not { } server) return;
         _tcOwnListInFlight = true;
         var root = CorePaths.EffectiveAssets;
-        TcOwnMediaPending = Task.Run(() => TcOwnMediaRules.Frame(TcOwnMediaRules.Rows(TcLibrarySources(), root, TcWebpAnimates,
+        TcOwnMediaPending = Task.Run(() => TcOwnMediaRules.Frame(TcOwnMediaRules.Rows(TcLibraryOrNone(), root, TcWebpAnimates,
                 TcStat, new Random(), server.AssetUrl)))
             .ContinueWith(t => Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -199,6 +199,18 @@ internal sealed partial class GameWindow
                 Log.Information("Tc: own library answered with {N} files", ((JArray)t.Result["rows"]!).Count);
                 Post(t.Result);
             }).GetTask(), TaskScheduler.Default).Unwrap();
+    }
+
+    /// <summary>WPF ReadLibrary: a failed listing still answers own-media (with no rows), so the page's "Use local files"
+    /// falls through to its file picker instead of waiting forever.</summary>
+    private static IEnumerable<TcOwnMediaRules.Source> TcLibraryOrNone()
+    {
+        try { return TcLibrarySources(); }
+        catch (Exception ex)
+        {
+            Log.Debug("Tc: own library listing failed ({Type})", ex.GetType().Name);
+            return Array.Empty<TcOwnMediaRules.Source>();
+        }
     }
 
     private static bool TcWebpAnimates(string path)
