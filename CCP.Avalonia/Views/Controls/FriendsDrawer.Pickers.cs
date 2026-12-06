@@ -67,9 +67,9 @@ public sealed partial class FriendsDrawer
         foreach (var id in PokeSet.Shipped)
         {
             var chip = Chip(Loc.Get("friends_poke_" + id), "friends-poke:" + id);
-            // WPF FriendsDrawer.Pickers.cs:31-45: compact word stamps on a pink edge.
-            chip.CornerRadius = new CornerRadius(3);
-            chip.BorderBrush = Pink;
+            // WPF FriendsDrawer.Pickers.cs:31-45, DareLook.cs:172,797: compact stamp on the Video tone edge.
+            chip.CornerRadius = new CornerRadius(6);
+            chip.BorderBrush = Rgb(0xCC, 0x3D, 0x7A);
             // Fluent reads these per button on :pointerover / :pressed.
             foreach (var state in new[] { "PointerOver", "Pressed" })
                 (chip.Resources["ButtonBackground" + state], chip.Resources["ButtonForeground" + state], chip.Resources["ButtonBorderBrush" + state]) = (Pink, PokeInk, Pink);
@@ -128,7 +128,7 @@ public sealed partial class FriendsDrawer
         if (Art(art) is { } pic)
             picture.Children.Add(new Image { Source = pic, Stretch = Stretch.UniformToFill, Height = 64 });
         if (locked)
-            picture.Children.Add(new Border { Tag = "friends-invite-lock:" + id, Background = Brushes.Black,
+            picture.Children.Add(new Border { Tag = "friends-invite-lock:" + id, Background = Rgb(0x3A, 0x1D, 0x78), CornerRadius = new CornerRadius(5),
                 Width = 24, Height = 24, Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top, Child = new IconGlyph { Kind = IconKind.LockClosed, Size = 15, Foreground = Brushes.White } });
         sp.Children.Add(picture);
