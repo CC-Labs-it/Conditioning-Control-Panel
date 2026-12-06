@@ -681,3 +681,250 @@ test('layout: every Warren surface sits 1.4 to 1.8 m out, never nearer than 0.6 
     assert.ok(v.distanceM >= 1.4 && v.distanceM <= 1.8, k);
   }
 });
+
+// ---------------- wave 10 (lane M): the main menu, the niche pick, skip the tutorial, options by ray ----------------
+const { MENU_COPY, MENU_LAYOUT, pickerToggle, menuFromRegistry } = await import('../game/xrWarren.js');
+const { NICHE_COPY, nicheGrid } = await import('../engine/xr/ui/nicheCard.js');
+const hostMenuMod = await import('../engine/xr/ui/hostMenu.js');
+
+const SIX = ['trance', 'bimbo', 'sissy', 'drone', 'goon', 'chastity'];
+/** A fake of webhost/packs.js with a table of n (the shapes the contract fixes), recording every choosePack. */
+function fakePacks(n = 6, chosen = null) {
+  const PACKS = SIX.slice(0, n).map((id) => ({ id, name: id, blurb: `a dry line about ${id}, long enough that it has to wrap at least once.` }));
+  let cur = chosen;
+  const subs = new Set();
+  const picks = [];
+  return {
+    PACKS, picks,
+    chosenPackId: () => cur,
+    currentPack: () => PACKS.find((p) => p.id === (cur || 'trance')) || PACKS[0],
+    choosePack(id) { const p = PACKS.find((x) => x.id === id) || PACKS[0]; cur = p.id; picks.push(p.id); for (const f of [...subs]) f(p); return p; },
+    onPack(fn) { subs.add(fn); return () => subs.delete(fn); },
+  };
+}
+/** A fake of the browser host's menu calls: the tutorial ahead until skipped. */
+function fakeMenu(open = true) {
+  const subs = new Set();
+  const m = { open, skips: 0,
+    tutorialOpen: () => m.open,
+    skipTutorial() { if (!m.open) return false; m.open = false; m.skips++; for (const f of [...subs]) f(); return true; },
+    onChange(fn) { subs.add(fn); return () => subs.delete(fn); },
+    reopen() { m.open = true; for (const f of [...subs]) f(); } };
+  return m;
+}
+function makeMenuPresenter({ packs = null, menu = null, openOptions = null, snap = null } = {}) {
+  const xr = fakeXr();
+  const source = fakeSource(snap || { visible: true, chrome: chromeRecord() });
+  const p = createXrWarren({ THREE, kit, xr, source, images: WR.createImageCache((u, d) => d(null)), createCanvas: stubCanvas,
+    endSession: () => {}, packs, menu, openOptions });
+  p.setSource(source);
+  return { p, xr, source };
+}
+const dockLabels = (p) => p.panels.dock.widgets.map(labelOf);
+
+test('the niche card is the first thing the menu shows while no niche was chosen: six packs, two columns of three', () => {
+  const packs = fakePacks(6, null);
+  const { p, xr } = makeMenuPresenter({ packs });
+  xr.emit('start'); p.mount(); frames(p, 40);
+  assert.equal(p.niche.open, true, 'asked at once');
+  assert.equal(p.niche.first, true);
+  const N = p.nichePanel;
+  assert.ok(N && N.mesh.parent === xr.rigLocked && N.opacity > 0.99, 'the card is up in rigLocked');
+  const d = N.mesh.position.length();
+  assert.ok(d >= 1.4 - 1e-9 && d <= 1.8, `the card sits ${d.toFixed(2)} m out`);
+  assert.ok(xr.targets.some((t) => t.object3D === N.mesh), 'the card takes the ray');
+  for (const k of ['sheet', 'dock', 'chips', 'marquee']) assert.equal(p.panels[k].mesh.visible, false, `${k} steps back while it asks`);
+  const cells = N.widgets.filter((w) => w.interactive);
+  assert.deepEqual(cells.map((w) => w.packId), SIX, 'every pack, in the table order');
+  assert.deepEqual(nicheGrid(6), { cols: 2, rows: 3 });
+  assert.equal(new Set(cells.map((w) => w.x)).size, 2, 'two columns');
+  assert.equal(new Set(cells.map((w) => w.y)).size, 3, 'three rows');
+  for (const w of cells) assert.ok(w.x >= 0 && w.y >= 0 && w.x + w.w <= N.width && w.y + w.h <= N.height, `${w.packId} sits on the card`);
+  assert.ok(!cells.some((w) => w.props.bg === WR.WARREN_LOOK.segOn.bg), 'a first ask marks no pack as in force');
+  // every name and blurb is drawn at or over the 1.1 degree floor, the title and the line under it too
+  drawn.length = 0;
+  N.redraw();
+  const texts = drawn.map((x) => x.text).join(' | ');
+  for (const id of SIX) assert.ok(texts.includes(id), `${id} is on the card`);
+  assert.ok(texts.includes(NICHE_COPY.title));
+  assert.ok(drawn.every((x) => x.px >= kit.textPx('small')), 'nothing under 1.1 degrees');
+  p.unmount();
+});
+
+test('one press on a cell chooses that pack and the card goes; the dock then shows the niche and reopens the same card', () => {
+  const packs = fakePacks(6, null);
+  const { p, xr } = makeMenuPresenter({ packs });
+  xr.emit('start'); p.mount(); frames(p, 40);
+  const N = p.nichePanel;
+  const bimbo = N.widgets.find((w) => w.packId === 'bimbo');
+  const r = rayPress(N, bimbo);
+  assert.equal(r.down, true, 'the press is the card\'s');
+  assert.deepEqual(packs.picks, ['bimbo'], 'choosePack(id), once');
+  assert.equal(p.niche.open, false);
+  frames(p, 40);
+  assert.equal(p.nichePanel, null);
+  assert.equal(xr.targets.some((t) => t.object3D === N.mesh), false, 'the card no longer takes the ray');
+  assert.equal(N.material.disposed, true, 'faded out and freed');
+  assert.ok(p.panels.sheet.mesh.visible, 'the menu comes back');
+  assert.equal(dockLabels(p)[0], MENU_COPY.niche('bimbo'), 'the dock names the niche in force');
+  // the niche row reopens the card with the pack in force marked; a press on it keeps it and closes the card
+  rayPress(p.panels.dock, find(p.panels.dock, MENU_COPY.niche('bimbo')));
+  frames(p, 40);
+  assert.equal(p.niche.open, true);
+  assert.equal(p.niche.first, false);
+  const N2 = p.nichePanel;
+  assert.equal(N2.widgets.find((w) => w.packId === 'bimbo').props.bg, WR.WARREN_LOOK.segOn.bg, 'the pack in force is marked');
+  rayPress(N2, N2.widgets.find((w) => w.packId === 'chastity'));
+  assert.deepEqual(packs.picks, ['bimbo', 'chastity']);
+  frames(p, 40);
+  assert.equal(dockLabels(p)[0], MENU_COPY.niche('chastity'));
+  // a niche already chosen: the card is not asked again on the next session
+  p.unmount();
+  xr.emit('end'); xr.emit('start'); p.mount(); frames(p, 40);
+  assert.equal(p.niche.open, false, 'a chosen niche is never asked again');
+  p.unmount();
+});
+
+test('the niche card waits for the Warren and goes with it when a descent begins', () => {
+  const packs = fakePacks(6, null);
+  const { p, xr, source } = makeMenuPresenter({ packs, snap: { visible: false, chrome: chromeRecord() } });
+  xr.emit('start'); p.mount(); frames(p, 20);
+  assert.equal(p.niche.open, false, 'mid-descent nothing is asked');
+  source.send('visible', true);
+  frames(p, 40);
+  assert.equal(p.niche.open, true, 'asked when the menu comes up');
+  source.send('visible', false);
+  frames(p, 40);
+  assert.equal(p.niche.open, false);
+  assert.equal(p.nichePanel, null);
+  p.unmount();
+});
+
+test('one column for up to three packs, and the table of one on the base fits', () => {
+  assert.deepEqual(nicheGrid(1), { cols: 1, rows: 1 });
+  assert.deepEqual(nicheGrid(3), { cols: 1, rows: 3 });
+  assert.deepEqual(nicheGrid(4), { cols: 2, rows: 2 });
+  const { p, xr } = makeMenuPresenter({ packs: fakePacks(1, null) });
+  xr.emit('start'); p.mount(); frames(p, 40);
+  const cells = p.nichePanel.widgets.filter((w) => w.interactive);
+  assert.equal(cells.length, 1);
+  p.unmount();
+});
+
+test('skip the tutorial: a dock row while it is ahead, one press asks the host, and the row goes', () => {
+  const menu = fakeMenu(true);
+  const { p, xr } = makeMenuPresenter({ menu, packs: fakePacks(6, 'trance') });
+  xr.emit('start'); p.mount(); frames(p, 40);
+  assert.deepEqual(dockLabels(p).slice(0, 2), [MENU_COPY.niche('trance'), MENU_COPY.skip]);
+  rayPress(p.panels.dock, find(p.panels.dock, MENU_COPY.skip));
+  assert.equal(menu.skips, 1);
+  frames(p, 2);
+  assert.ok(!dockLabels(p).includes(MENU_COPY.skip), 'gone once the save took it');
+  // a replay (reset-onboarding) brings the tutorial back, and the row with it
+  menu.reopen();
+  frames(p, 2);
+  assert.ok(dockLabels(p).includes(MENU_COPY.skip));
+  p.unmount();
+});
+
+test('the hint drops her promise to show the verbs once the tutorial is skipped, and wraps instead of cutting', () => {
+  const first = 'your first descent is a gentle one. she’ll show you the verbs. click the hole to fall.';
+  assert.equal(headsetHint(first, { tutorial: false }), 'click the hole to fall.');
+  assert.equal(headsetHint(first, { tutorial: true }), first);
+  const menu = fakeMenu(true);
+  const { p, xr, source } = makeMenuPresenter({ menu, snap: { visible: true, chrome: chromeRecord({ hint: first }) } });
+  xr.emit('start'); p.mount(); frames(p, 10);
+  drawn.length = 0;
+  p.panels.sheet.redraw();
+  const before = drawn.map((x) => x.text).join(' ');
+  assert.ok(before.includes('verbs') && before.includes('fall.'), 'the whole hint is drawn, nothing cut');
+  assert.ok(!drawn.some((x) => x.text.endsWith('…')), 'no ellipsis');
+  menu.skipTutorial();
+  source.send('chrome', chromeRecord({ hint: first }));
+  frames(p, 2);
+  drawn.length = 0;
+  p.panels.sheet.redraw();
+  const after = drawn.map((x) => x.text).join(' ');
+  assert.ok(!after.includes('verbs') && after.includes('click the hole to fall.'));
+  p.unmount();
+});
+
+test('options: a dock row that opens the headset\'s own option picker by ray', () => {
+  let opened = 0;
+  const { p, xr } = makeMenuPresenter({ openOptions: () => { opened++; } });
+  xr.emit('start'); p.mount(); frames(p, 40);
+  assert.deepEqual(dockLabels(p), [MENU_COPY.options, 'how to play', 'wake up (exit)']);
+  rayPress(p.panels.dock, find(p.panels.dock, MENU_COPY.options));
+  assert.equal(opened, 1);
+  p.unmount();
+  // the toggle reaches the session's live picker only while presenting, and opens it with no owning hand
+  const calls = [];
+  const picker = { toggle: (h) => { calls.push(h); return true; } };
+  const session = { installXR: (o) => { assert.deepEqual(o, {}); return { hands: { picker } }; } };
+  const fx = { presenting: false };
+  const tog = pickerToggle(session, fx);
+  assert.equal(tog(), false, 'no session, no picker');
+  fx.presenting = true;
+  assert.equal(tog(), true);
+  assert.deepEqual(calls, [null]);
+  assert.equal(pickerToggle({ installXR: () => { throw new Error('x'); } }, fx)(), false, 'a fault leaves the menu as it was');
+});
+
+test('the dock: the menu rows on top, then how to play and wake up, every row on the panel, all 1.4 to 1.8 m out', () => {
+  const { p, xr } = makeMenuPresenter({ packs: fakePacks(6, 'chastity'), menu: fakeMenu(true), openOptions: () => {} });
+  xr.emit('start'); p.mount(); frames(p, 40);
+  const D = p.panels.dock;
+  assert.deepEqual(dockLabels(p), [MENU_COPY.niche('chastity'), MENU_COPY.skip, MENU_COPY.options, 'how to play', 'wake up (exit)']);
+  for (const w of D.widgets) assert.ok(w.y + w.h <= D.height && w.x + w.w <= D.width, `${labelOf(w)} fits the dock`);
+  for (const w of D.widgets) {
+    const font = WR.fontStr(kit.textPx('small'), 600);
+    assert.ok(WR.measure(D.ctx, labelOf(w), font) <= w.w, `${labelOf(w)} is not cut`);
+  }
+  const dist = D.mesh.position.length();
+  assert.ok(dist >= 1.4 - 1e-9 && dist <= 1.8 + 1e-9);
+  assert.ok(D.mesh.position.x < 0, 'left of the setup sheet');
+  assert.equal(MENU_LAYOUT.dock.topEl, WARREN_LAYOUT.sheet.topEl, 'its top edge level with the sheet\'s');
+  assert.ok(MENU_LAYOUT.niche.distanceM >= 1.4 && MENU_LAYOUT.niche.distanceM <= 1.8);
+  p.unmount();
+});
+
+test('the host menu registry: a provider lent, read through the adapter, told of every change', () => {
+  const seen = [];
+  const off = hostMenuMod.onHostMenu((prov) => seen.push(!!prov));
+  let open = true;
+  const withdraw = hostMenuMod.provideHostMenu({ tutorialOpen: () => open, skipTutorial: () => { open = false; return true; } });
+  const m = menuFromRegistry(hostMenuMod);
+  assert.equal(m.tutorialOpen(), true);
+  let told = 0;
+  const off2 = m.onChange(() => { told++; });
+  assert.equal(m.skipTutorial(), true);
+  hostMenuMod.hostMenuChanged();
+  assert.equal(told, 1);
+  assert.equal(m.tutorialOpen(), false);
+  withdraw();
+  assert.equal(m.tutorialOpen(), false, 'no provider reads as nothing ahead');
+  assert.equal(m.skipTutorial(), false);
+  off(); off2();
+  assert.deepEqual(seen.slice(0, 1), [true]);
+});
+
+test('rule zero for wave 10: the new menu files load only behind the web host', () => {
+  const warrenSrc = read('game/warren.js');
+  assert.ok(/if \(!seamOn \|\| headsetLoad\) return;\s*headsetLoad = import\('\.\/xrWarren\.js'\)/.test(warrenSrc), 'xrWarren still loads only behind seamOn');
+  const loaders = ['game/', 'engine/', 'shared/', ''].flatMap((d) => fs.readdirSync(path.join(here, '..', d), { recursive: d !== '' })
+    .filter((f) => String(f).endsWith('.js')).map((f) => path.join(d, String(f))));
+  for (const f of loaders) {
+    const rel = f.replace(/\\/g, '/');
+    if (rel === 'game/xrWarren.js' || rel.startsWith('webhost/')) continue;
+    const src = read(f);
+    assert.ok(!/import\b[^;]*nicheCard/.test(src), `${rel} does not load the niche card`);
+    assert.ok(!/import\b[^;]*hostMenu/.test(src), `${rel} does not load the host menu seam`);
+  }
+  // the guide's skip listener is registered only on the web page with the browser host
+  const guide = read('game/cheshireGuide.js');
+  assert.ok(/const skipOn = !isHosted && hostMode === 'web'/.test(guide));
+  assert.ok(/if \(skipOn\) window\.addEventListener\(TUTORIAL_SKIP_EVENT, onSkip\)/.test(guide));
+  assert.equal((guide.match(/\.addEventListener\(/g) || []).length, 1, 'no other listener added to the guide');
+  assert.ok(/const TUTORIAL_SKIP_EVENT = 'dtrh:tutorial-skip';/.test(guide));
+  assert.ok(/export const TUTORIAL_SKIP_EVENT = 'dtrh:tutorial-skip';/.test(read('webhost/meta.js')), 'the host fires the same name');
+});

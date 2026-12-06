@@ -91,11 +91,35 @@ export function defaultMeta() {
     totalDefused: 0,
     totalRunSeconds: 0,
     totalChannelSeconds: 0,
+    // ---- web host only (VR wave 10), not a ChaosMetaState field: set by skip-tutorial below ----
+    tutorialSkipped: false,
   };
 }
 
+/** Fields only the browser host keeps (WEB_ONLY): never reachable through set-flag, only through their own op. */
+const WEB_ONLY = new Set(['tutorialSkipped']);
 /** Every writable bool on ChaosMetaState: DtrhMetaBridge.FlagProp finds these by reflection. */
-const BOOL_PROPS = new Set(Object.entries(defaultMeta()).filter(([, v]) => typeof v === 'boolean').map(([k]) => k));
+const BOOL_PROPS = new Set(Object.entries(defaultMeta()).filter(([k, v]) => typeof v === 'boolean' && !WEB_ONLY.has(k)).map(([k]) => k));
+
+/** cheshireGuide.js TUTORIAL_STAGE.ARC_DONE: the Cheshire arc is over. */
+export const TUTORIAL_DONE = 6;
+/** The page event the skip fires after it applied (cheshireGuide.js listens for it on the web page only). */
+export const TUTORIAL_SKIP_EVENT = 'dtrh:tutorial-skip';
+
+/**
+ * Is the tutorial still ahead of this save? True while a replay is pending, while the scripted first run would
+ * be dealt (no descent banked and no skip), or while the Cheshire arc is short of done; a save from before the
+ * tutorial (descents banked, stage 0) is not, because the guide stamps it done on its first read.
+ */
+export function tutorialOpen(S) {
+  if (!S || typeof S !== 'object') return false;
+  if (S.forceScriptedRun) return true;
+  const runs = S.runsCompleted | 0;
+  const stage = S.tutorialStage | 0;
+  if (runs === 0 && !S.tutorialSkipped) return true;
+  if (stage >= TUTORIAL_DONE) return false;
+  return !(stage === 0 && runs > 0);
+}
 /** Every HashSet<string> on ChaosMetaState: DtrhMetaBridge.SetProp finds these by reflection. */
 const SET_PROPS = new Set([
   'purchasedUpgrades', 'purchasedDials', 'disabledUpgrades', 'discoveredCodexIds', 'activeLifetimeBoons',
@@ -492,6 +516,22 @@ export function createMetaStore({ storage, broadcast, log }) {
           S.seenNarrativeLines = S.seenNarrativeLines.filter((id) => !id.startsWith('cheshire:'));
           for (const k of Object.keys(S.narrativeCooldownEnds)) if (k.startsWith('cheshire:')) delete S.narrativeCooldownEnds[k];
           S.forceScriptedRun = true;
+          S.tutorialSkipped = false;   // web host only: a replay undoes a skip
+          applied = true;
+          break;
+        }
+        case 'skip-tutorial': {
+          // Web host only (VR wave 10): the headset menu's "skip the tutorial". The Cheshire arc is marked done
+          // (climb-only, as set-num), the flags she sets on her way through the hub and the intro primer go up with
+          // it, a pending replay is dropped, and tutorialSkipped stops dealRun dealing the scripted first run.
+          // Nothing else moves: no descent, wallet, rank or ledger is touched. Refused when there is nothing to skip.
+          if (!tutorialOpen(S)) break;
+          S.tutorialStage = Math.max(S.tutorialStage | 0, TUTORIAL_DONE);
+          S.forceScriptedRun = false;
+          S.tutorialSkipped = true;
+          S.seenWarrenWelcome = true;
+          S.seenFirstReturn = true;
+          S.seenIntroGuide = true;
           applied = true;
           break;
         }

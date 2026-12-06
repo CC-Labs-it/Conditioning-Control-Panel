@@ -32,9 +32,16 @@
  * its own 'dtrh:feel' phase events; `startRun()` presses the Warren's real FALL IN
  * button (and the one-time invitation card after it), the same road a player's
  * click takes. ?autorun=1 calls it once after the Warren is up.
+ *
+ * VR wave 10 (lane M): the headset menu's "skip the tutorial" row reads and
+ * writes the save through two calls this host lends it (engine/xr/ui/hostMenu.js:
+ * tutorialOpen, skipTutorial = the meta op skip-tutorial), told again after every
+ * save broadcast; and a wake-up reload drops ?autorun=1, so the player wakes in
+ * the menu rather than in a fresh descent.
  * ==========================================================================*/
 
-import { createMetaStore } from './meta.js';
+import { createMetaStore, tutorialOpen, TUTORIAL_SKIP_EVENT } from './meta.js';
+import { provideHostMenu, hostMenuChanged } from '../engine/xr/ui/hostMenu.js';
 import { dealRun, computePayout, buildRunSetup, normalizeSettings } from './runConfig.js';
 import { ensureVirtualHosts } from './vhost.js';
 import { routeRemote } from './remoteMedia.js';
@@ -56,6 +63,15 @@ const DETAIL_FIELD = { bark: 'event', sfx: 'name', 'fire-payload': 'kind', 'meta
 
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The page address a wake-up reload opens: the same one without ?autorun (it would start a descent again). */
+export function reloadUrl(href) {
+  try {
+    const u = new URL(href);
+    u.searchParams.delete('autorun');
+    return u.href;
+  } catch (e) { return href; }
+}
 
 async function fetchJson(url) {
   try {
@@ -110,7 +126,20 @@ export function createWebHost({ deliver }) {
 
   let storage = null;
   try { storage = window.localStorage; } catch (e) { storage = null; record('no-localstorage', {}); }
-  const meta = createMetaStore({ storage, broadcast: post, log: (kind, data) => record(kind, data) });
+  // every save broadcast also tells the headset menu (engine/xr/ui/hostMenu.js) to read its rows again
+  const meta = createMetaStore({ storage, broadcast: (m) => { post(m); hostMenuChanged(); }, log: (kind, data) => record(kind, data) });
+
+  // ---- the headset menu's two calls into the save (VR wave 10): is the tutorial ahead, and skip it ----
+  // The skip is the meta op skip-tutorial (webhost/meta.js); once the save took it, the page's Cheshire guide hears
+  // TUTORIAL_SKIP_EVENT and stands down at once instead of waiting for her next read of the snapshot.
+  function skipTutorial() {
+    const ok = meta.handle({ type: 'meta-command', op: 'skip-tutorial' });
+    record('skip-tutorial', { ok });
+    if (ok) { try { window.dispatchEvent(new CustomEvent(TUTORIAL_SKIP_EVENT)); } catch (e) { /* the save already holds it */ } }
+    return ok;
+  }
+  provideHostMenu({ tutorialOpen: () => tutorialOpen(meta.state), skipTutorial });
+  Object.defineProperty(dbg, 'tutorialOpen', { enumerable: true, get: () => tutorialOpen(meta.state) });
   // The recorded stingers (ChaosSfx) at the app's master volume; barks stay silent (webhost/sfxRouter.js).
   const sfxRouter = createSfxRouter({ masterVolume: () => normalizeSettings(meta.settings).masterVolume, mount: cfg.sfxBase });
 
@@ -336,8 +365,9 @@ export function createWebHost({ deliver }) {
       case 'exit-done':
         // C# disposes the window here. The browser has no window to close, so the closest
         // honest thing is to open the hole again: a reload boots straight back into the Warren.
+        // The reload drops ?autorun=1, or it would press FALL IN again and the player would wake into a descent.
         record('exit-done', {});
-        setTimeout(() => { try { location.reload(); } catch (e) { /* ignore */ } }, 300);
+        setTimeout(() => { try { location.replace(reloadUrl(location.href)); } catch (e) { try { location.reload(); } catch (e2) { /* ignore */ } } }, 300);
         break;
       default:
         // fire-payload, powerup, bark, sfx, haptic-state, freeze-state, vn-speaking, mute-state,

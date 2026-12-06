@@ -280,7 +280,8 @@ export function dealRun(meta, setup) {
   if (setup && typeof setup === 'object') persistRunSetup(meta, setup);
   const S = meta.state;
   const force = !!S.forceScriptedRun;
-  const scripted = S.runsCompleted === 0 || force;
+  // web host only (VR wave 10): a save that skipped the tutorial (meta.js skip-tutorial) is dealt the ordinary descent
+  const scripted = (S.runsCompleted === 0 && !S.tutorialSkipped) || force;
   const cfg = scripted ? firstRunConfig() : configFromSettings(meta);
   let rebroadcast = false;
   if (force) {

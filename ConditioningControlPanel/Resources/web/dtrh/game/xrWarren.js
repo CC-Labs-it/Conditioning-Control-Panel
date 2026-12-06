@@ -18,10 +18,19 @@
  * down" gate, and the how-to-play cards with back, next and done.
  *
  * Not drawn, on purpose: typing a length and naming or deleting a preset need a
- * keyboard (they stay on the flat page); options is a later wave (the options
- * panel is its own DOM sheet); fullscreen means nothing in a headset; report
- * bug opens a desktop form. The station sheets, the worktable and the Loom are
- * a later wave: while one is open a quiet line under the setup says so.
+ * keyboard (they stay on the flat page); the DOM options panel is its own DOM
+ * sheet (the dock's options row opens the headset's own option picker
+ * instead); fullscreen means nothing in a headset; report bug opens a desktop
+ * form. The station sheets, the worktable and the Loom are a later wave: while
+ * one is open a quiet line under the setup says so.
+ *
+ * Wave 10 (lane M), the main menu: the dock gains the menu's own rows on top,
+ * "niche · <name>" (reopens the niche card), "skip the tutorial" while the
+ * tutorial is still ahead of the save (the browser host's skip-tutorial op,
+ * through engine/xr/ui/hostMenu.js) and "options" (the option picker a
+ * thumbstick press opens, now also by ray). While no niche was ever chosen the
+ * niche card (engine/xr/ui/nicheCard.js) is the first thing the menu shows:
+ * every pack of webhost/packs.js with its blurb, one press to choose.
  *
  * Every control calls the DOM control's own handler (the seam hands over the
  * element's click), so the Warren's rules, sounds and meta-commands are the
@@ -39,6 +48,7 @@
 
 import { onWarren } from './warren.js';
 import * as WR from '../engine/xr/warren/index.js';
+import { createNicheCard } from '../engine/xr/ui/nicheCard.js';
 
 const { WARREN_LAYOUT: LAYOUT, WARREN_SIZE: SIZE, WARREN_TIMING: TIMING, WARREN_LOOK: LOOK, MONO, rgbaOf } = WR;
 export { LAYOUT as WARREN_LAYOUT, TIMING as WARREN_TIMING };
@@ -46,10 +56,32 @@ export { LAYOUT as WARREN_LAYOUT, TIMING as WARREN_TIMING };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (u) => { const x = clamp01(u); return x * x * (3 - 2 * x); };
 
-/** The hint line as the headset shows it: the keyboard's hold-ESC clause is left off (the dock has wake up). */
-export function headsetHint(s) {
-  return String(s == null ? '' : s).replace(/\s*·\s*hold ESC to wake up/i, '');
+/**
+ * The hint line as the headset shows it: the keyboard's hold-ESC clause is left off (the dock has wake up), and
+ * once the tutorial is skipped (tutorial: false) the first-descent promise that she will show the verbs goes too.
+ */
+export function headsetHint(s, { tutorial = true } = {}) {
+  let out = String(s == null ? '' : s).replace(/\s*·\s*hold ESC to wake up/i, '');
+  if (!tutorial) out = out.replace(/^your first descent is a gentle one\.\s*she.ll show you the verbs\.\s*/i, '');
+  return out;
 }
+
+/** Wave 10 (lane M): the menu rows the headset adds to the Warren's dock, and their copy. */
+export const MENU_COPY = Object.freeze({
+  niche: (name) => `niche · ${name}`,
+  skip: 'skip the tutorial',
+  options: '⚙ options',
+});
+/**
+ * Wave 10 (lane M): where the dock and the niche card sit. The dock's top edge is pinned level with the setup
+ * sheet's, just left of it, so its rows grow down as the menu adds them; the niche card stands where the modals do.
+ */
+export const MENU_LAYOUT = Object.freeze({
+  dock: { az: -29, topEl: -13, distanceM: 1.5 },
+  niche: { az: 0, topEl: 20, distanceM: 1.4 },
+});
+const DOCK_W = 720;          // canvas px: "skip the tutorial" at the small step, with the pill's padding
+const DOCK_MAX_ROWS = 6;     // niche, skip, options, how to play, wake up, and room for one more
 
 /** The note under the setup while a station's DOM panes are open (they reach the headset in a later wave). */
 export const STATION_NOTE = 'its shelves are not in the headset yet · aim at its card again to close it';
@@ -88,19 +120,38 @@ function defaultEndSession() {
 }
 
 /**
- * createXrWarren({ THREE, kit, xr, source?, images?, createCanvas?, endSession?, setTimer?, clearTimer? })
+ * createXrWarren({ THREE, kit, xr, source?, images?, createCanvas?, endSession?, setTimer?, clearTimer?,
+ *   packs?, menu?, openOptions? })
  * kit = the engine/xr/ui exports. Returns { mount(), unmount(), tick(dt), handle(type, data), setSource(w),
- * panels, state, mounted }.
+ * openNiche(), panels, state, niche, mounted }.
+ *
+ * Wave 10 (lane M), each optional so the presenter still runs without them:
+ *   packs        webhost/packs.js (PACKS, chosenPackId, currentPack, choosePack, onPack): the niche card, asked
+ *                for first when no niche was ever chosen, and the dock row "niche · <name>" that reopens it
+ *   menu         { tutorialOpen(), skipTutorial(), onChange(fn) } (engine/xr/ui/hostMenu.js through the browser
+ *                host): the dock row "skip the tutorial" while the tutorial is ahead
+ *   openOptions  () => void: the dock's options row opens the headset's own option picker
  */
 export function createXrWarren({ THREE, kit, xr = null, source = null, images = WR.createImageCache(),
   createCanvas = defaultCanvas, endSession = defaultEndSession,
-  setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (id) => clearTimeout(id) } = {}) {
+  setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (id) => clearTimeout(id),
+  packs = null, menu = null, openOptions = null } = {}) {
   const { createPanel, text, icon, button, paint, textPx, degOfPx, CSS_PX, COLORS, RADII, plate, drawCover, drawContain } = kit;
   const T = (step) => textPx(step);
   const px = (css) => Math.round(css * CSS_PX);
   const PARA_DEG = 1.2;             // modal and card paragraphs (the DOM's 0.78 to 0.88rem text), over the 1.1 floor
 
   const state = { visible: false, chrome: null, station: null, modal: null, cards: [], card: null };
+  // the niche card: open, whether it is the first ask (no niche chosen yet), and whether this session asked already
+  const niche = { open: false, first: false, asked: false, picked: null };
+  let nichePanel = null;            // the live card panel while open or fading out
+  let nicheOut = [];                // cards fading out after a pick
+  const offMenu = [];               // menu / pack subscriptions while mounted
+  const safe = (f, d) => { try { return f(); } catch (e) { return d; } };
+  const tutorialAhead = () => !!(menu && safe(() => menu.tutorialOpen(), false));
+  const chosenId = () => (packs && typeof packs.chosenPackId === 'function' ? safe(() => packs.chosenPackId(), null) : null);
+  const packList = () => (packs && Array.isArray(packs.PACKS) ? packs.PACKS : []);
+  const packInForce = () => (packs && typeof packs.currentPack === 'function' ? safe(() => packs.currentPack(), null) : null);
   let t = 0;                        // ms on the session frame clock
   let mounted = false;
   let P = null;                     // panels while mounted
@@ -108,7 +159,7 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
   let offSource = null;
   let chromeDirty = true;
   let modalDirty = true;
-  const fade = { marquee: 0, chips: 0, sheet: 0, dock: 0, modal: 0 };
+  const fade = { marquee: 0, chips: 0, sheet: 0, dock: 0, modal: 0, niche: 0 };
   let modalOut = [];                // { panel, a } modal panels fading out after a close
   const chipDip = [null, null, null];
   let lastChipText = [null, null, null];
@@ -188,14 +239,16 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
     // ---- the setup sheet (rows 23 and 25), rebuilt from each chrome record ----
     p.sheet = createPanel(panelOpts({ name: 'xr-warren-sheet', width: S.sheet.w, height: S.sheet.h }));
 
-    // ---- the dock (row 24): how to play and wake up, stacked ----
+    // ---- the dock (row 24): the menu's rows (wave 10: niche, skip the tutorial, options), how to play and
+    // wake up, stacked from a pinned top edge ----
     const dockRowH = Math.round(T('small') * 1.8);
-    p.dock = createPanel(panelOpts({ name: 'xr-warren-dock', width: 560, height: dockRowH * 2 + px(8) }));
+    p.dock = createPanel(panelOpts({ name: 'xr-warren-dock', width: DOCK_W,
+      height: dockRowH * DOCK_MAX_ROWS + px(8) * (DOCK_MAX_ROWS - 1) }));
 
     p.marquee.placeAt(LAYOUT.marquee);
     p.chips.placeAt(LAYOUT.chips);
     placeTop(p.sheet, LAYOUT.sheet);
-    p.dock.placeAt(LAYOUT.dock);
+    placeTop(p.dock, MENU_LAYOUT.dock);
     for (const k of Object.keys(fade)) fade[k] = 0;
     for (const panel of Object.values(p)) panel.setOpacity(0);
     return { p, w, dockRowH };
@@ -325,33 +378,57 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
     const lineH = Math.round(T('small') * 1.5);
     const lines = [];
     if (state.station) lines.push({ text: STATION_NOTE, alpha: 0.85 });
-    const hint = headsetHint(ch.hint);
+    const hint = headsetHint(ch.hint, { tutorial: !menu || tutorialAhead() });
     if (hint) lines.push({ text: hint, alpha: LOOK.hint.alpha });
     y += px(4);
     for (const ln of lines) {
-      if (y + lineH > SIZE.sheet.h) break;
-      S.add(paint({ x: 0, y, w: PW, h: lineH, key: ln.text,
-        draw: (c, b) => WR.drawLine(c, ln.text, b.x + b.w / 2, b.y + b.h / 2, { px: T('small'), weight: 500, italic: true,
+      // wave 10: a line longer than the sheet wraps onto a second one instead of being cut with an ellipsis
+      const wrapped = WR.wrapRuns(ctx, [{ text: ln.text }], { px: T('small'), weight: 500, italic: true, maxW: PW - PAD * 2 }).slice(0, 2);
+      const h = lineH * Math.max(1, wrapped.length);
+      if (y + h > SIZE.sheet.h) break;
+      S.add(paint({ x: 0, y, w: PW, h, key: ln.text,
+        draw: (c, b) => WR.drawLines(c, wrapped, b.x + PAD, b.y, { px: T('small'), lineH, weight: 500, italic: true,
           color: LOOK.hint.color, alpha: ln.alpha, align: 'center', maxW: b.w - PAD * 2 }) }));
-      y += lineH;
+      y += h;
     }
+  }
+
+  /** The dock's rows, top to bottom: the headset menu's own (wave 10), then the DOM dock's how to play and wake up. */
+  function dockRows(ch) {
+    const rows = [];
+    const pack = packs ? packInForce() : null;
+    if (pack) rows.push({ id: 'niche', label: MENU_COPY.niche(pack.name || pack.id), onPress: () => openNiche() });
+    if (tutorialAhead()) rows.push({ id: 'skip', label: MENU_COPY.skip, onPress: () => skipTutorial() });
+    if (typeof openOptions === 'function') rows.push({ id: 'options', label: MENU_COPY.options, onPress: () => { safe(() => openOptions(), null); } });
+    for (const it of ((ch && ch.dock) || [])) {
+      if (!it || (it.id !== 'howto' && it.id !== 'exit')) continue;
+      rows.push({ id: it.id, label: it.label, dim: !!it.dim, onPress: it.id === 'exit' ? () => wakeUp(it) : () => pressItem(it) });
+    }
+    return rows.slice(0, DOCK_MAX_ROWS);
   }
 
   function applyDock(ch) {
     const D = P.dock;
     clearWidgets(D);
-    const items = ((ch && ch.dock) || []).filter((it) => it && (it.id === 'howto' || it.id === 'exit'));
     let y = 0;
-    for (const it of items) {
+    for (const it of dockRows(ch)) {
       const dim = !!it.dim;
       const font = WR.fontStr(T('small'), dim ? LOOK.dock.dimWeight : LOOK.dock.weight);
       const bw = Math.min(D.width, Math.ceil(WR.measure(D.ctx, it.label, font)) + px(14) * 2 + px(6));
-      D.add(button({ x: 0, y, w: bw, h: dockRowH, label: it.label, size: 'small', weight: dim ? LOOK.dock.dimWeight : LOOK.dock.weight,
+      const b = D.add(button({ x: 0, y, w: bw, h: dockRowH, label: it.label, size: 'small', weight: dim ? LOOK.dock.dimWeight : LOOK.dock.weight,
         radius: RADII.pill, bg: LOOK.dock.bg, ring: LOOK.dock.ring, color: LOOK.dock.color, hoverBg: LOOK.dock.hoverBg,
-        hoverRing: LOOK.dock.hoverRing, alpha: dim ? LOOK.dock.dimAlpha : 1, dimDisabled: false,
-        onPress: it.id === 'exit' ? () => wakeUp(it) : () => pressItem(it) }));
+        hoverRing: LOOK.dock.hoverRing, alpha: dim ? LOOK.dock.dimAlpha : 1, dimDisabled: false, onPress: it.onPress }));
+      b.rowId = it.id;
       y += dockRowH + px(8);
     }
+  }
+
+  // ---------------- wave 10: skip the tutorial ----------------
+  function skipTutorial() {
+    if (!menu || typeof menu.skipTutorial !== 'function') return false;
+    const ok = safe(() => menu.skipTutorial(), false);
+    chromeDirty = true;   // the row goes, the hint loses her promise
+    return ok;
   }
 
   function applyChrome() {
@@ -601,6 +678,38 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
     return panel;
   }
 
+  // ---------------- wave 10: the niche card ----------------
+  /** Open the card (the dock's niche row, or the first ask). Built fresh each time so the pack in force is marked. */
+  function openNiche({ first = false } = {}) {
+    if (!packs || !mounted || !packList().length) return false;
+    if (nichePanel) { nicheOut.push({ panel: nichePanel, a: fade.niche }); nichePanel.unbindRays(); nichePanel = null; }
+    const built = createNicheCard({ THREE, kit, WR, packs: packList(), currentId: first ? null : chosenId(),
+      onPick: pickNiche, createCanvas });
+    nichePanel = built.panel;
+    placeTop(nichePanel, MENU_LAYOUT.niche);
+    if (xr && xr.rigLocked) xr.rigLocked.add(nichePanel.mesh);
+    if (xr) nichePanel.bindRays(xr);
+    fade.niche = 0;
+    nichePanel.setOpacity(0);
+    niche.open = true; niche.first = !!first; niche.asked = true;
+    return true;
+  }
+  function closeNiche() {
+    if (!nichePanel) { niche.open = false; return; }
+    nicheOut.push({ panel: nichePanel, a: fade.niche });
+    nichePanel.unbindRays();
+    nichePanel = null;
+    niche.open = false;
+  }
+  /** One press on a cell: the pack is chosen (webhost/packs.js choosePack tells every listener) and the card goes. */
+  function pickNiche(id) {
+    if (!niche.open) return;
+    if (packs && typeof packs.choosePack === 'function') safe(() => packs.choosePack(id), null);
+    niche.picked = id;
+    closeNiche();
+    chromeDirty = true;   // the dock's niche row shows the new name
+  }
+
   // ---------------- the seam ----------------
   function handle(type, data) {
     switch (type) {
@@ -661,12 +770,22 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
     mounted = true;
     chromeDirty = true; modalDirty = true;
     state.cards = []; state.card = null;
+    // wave 10: a skip, a replay or a pick elsewhere re-reads the dock's rows and the hint
+    const dirty = () => { chromeDirty = true; };
+    if (menu && typeof menu.onChange === 'function') offMenu.push(safe(() => menu.onChange(dirty), null));
+    if (packs && typeof packs.onPack === 'function') offMenu.push(safe(() => packs.onPack(dirty), null));
+    niche.open = false; niche.first = false; niche.asked = false; niche.picked = null;
     tick(0);
   }
 
   function unmount() {
     if (!mounted) return;
     mounted = false;
+    while (offMenu.length) { const off = offMenu.pop(); if (typeof off === 'function') safe(off, null); }
+    if (nichePanel) { nichePanel.dispose(); nichePanel = null; }
+    for (const o of nicheOut) o.panel.dispose();
+    nicheOut = [];
+    niche.open = false;
     for (const k of ['marquee', 'chips', 'sheet', 'dock']) P[k].dispose();
     if (P.modal) P.modal.panel.dispose();
     for (const o of modalOut) o.panel.dispose();
@@ -690,7 +809,23 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
     if (chromeDirty) applyChrome();
     if (modalDirty) applyModal();
 
-    const chromeOn = state.visible && !state.modal;
+    // wave 10: the niche card is the first thing the menu shows while no niche was ever chosen (one press picks),
+    // and it goes with the Warren when a descent begins
+    if (packs && !niche.open && niche.picked == null && state.visible && !state.modal && chosenId() == null) openNiche({ first: true });
+    if (niche.open && !state.visible) closeNiche();
+    if (nichePanel) {
+      nichePanel.setOpacity(stepFade('niche', state.visible && niche.open && !state.modal, step));
+      if (nichePanel.mesh.visible) nichePanel.update(t);
+    }
+    nicheOut = nicheOut.filter((o) => {
+      o.a = clamp01(o.a - (step * 1000) / TIMING.fadeMs);
+      o.panel.setOpacity(smooth(o.a));
+      if (o.a <= 0) { o.panel.dispose(); return false; }
+      o.panel.update(t);
+      return true;
+    });
+
+    const chromeOn = state.visible && !state.modal && !niche.open;
     P.marquee.setOpacity(stepFade('marquee', chromeOn && !state.station, step));
     const chipsA = stepFade('chips', chromeOn, step);
     P.chips.setOpacity(chipsA);
@@ -744,11 +879,35 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
 
   return {
     mount, unmount, tick, handle, setSource,
+    openNiche: () => openNiche({ first: false }),
+    skipTutorial,
     get panels() { return P; },
     get widgets() { return W; },
     get mounted() { return mounted; },
     get waking() { return waking; },
+    /** wave 10: { open, first, asked, picked } and the live card panel (or null) */
+    get niche() { return niche; },
+    get nichePanel() { return nichePanel; },
+    /** panels beside the fixed four, for probes: the niche card while it is up */
+    extra: () => (nichePanel ? { niche: nichePanel } : {}),
     state,
+  };
+}
+
+/**
+ * The headset's own option picker (engine/xr/hands/picker.js, which a thumbstick press opens) as the dock's
+ * options row opens it. session.js keeps its hands core private; installXR returns that core again to a second
+ * caller while one is live (its first line), so the row reaches the very picker the stick toggles. Only while a
+ * session presents, where the core is sure to exist. Returns the toggle, or null.
+ */
+export function pickerToggle(session, xr) {
+  return () => {
+    if (!xr || !xr.presenting || !session || typeof session.installXR !== 'function') return false;
+    let core = null;
+    try { core = session.installXR({}); } catch (e) { core = null; }
+    const picker = core && core.hands && core.hands.picker;
+    if (!picker || typeof picker.toggle !== 'function') return false;
+    return picker.toggle(null);   // no owner: whichever stick moves drives it, as when its opener lets go
   };
 }
 
@@ -782,19 +941,31 @@ export function installXrWarren({ THREE, kit, xr, onSource = onWarren, ...opts }
   };
 }
 
+/** The host menu registry (engine/xr/ui/hostMenu.js) in the shape createXrWarren's `menu` takes. */
+export function menuFromRegistry(hm) {
+  if (!hm) return null;
+  return { tutorialOpen: () => hm.tutorialOpen(), skipTutorial: () => hm.skipTutorial(), onChange: (fn) => hm.onHostMenu(fn) };
+}
+
 let installed = null;
-/** Loaded by warren.js on the web page only: bring in three, the session and the kit, then follow the Warren. */
+/**
+ * Loaded by warren.js on the web page only: bring in three, the session and the kit, then follow the Warren.
+ * Wave 10: also the niche packs (webhost/packs.js), the browser host's menu calls (engine/xr/ui/hostMenu.js) and
+ * the option picker toggle, each optional: a failed import leaves that row out and the menu as it was.
+ */
 export async function autoInstall() {
   if (installed) return installed;
   installed = (async () => {
-    const [THREE, session, kit] = await Promise.all([
+    const [THREE, session, kit, packs, hm] = await Promise.all([
       import('three'),
       import('../engine/xr/session.js'),
       import('../engine/xr/ui/index.js'),
+      import('../webhost/packs.js').catch(() => null),
+      import('../engine/xr/ui/hostMenu.js').catch(() => null),
     ]);
     const xr = session && session.xr;
     if (!xr) return null;
-    return installXrWarren({ THREE, kit, xr });
+    return installXrWarren({ THREE, kit, xr, packs, menu: menuFromRegistry(hm), openOptions: pickerToggle(session, xr) });
   })().catch(() => null);
   return installed;
 }
