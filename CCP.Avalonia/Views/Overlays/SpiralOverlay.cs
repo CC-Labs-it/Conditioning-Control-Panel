@@ -534,13 +534,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             => !RemoteCommands.OverlaysStopped && (PinkFilterOverlay.AiHold || RemoteCommands.OverlayRunning || (App.Sessions?.IsPaused != true
                && (CoreSession.IsEngineRunningProvider is null || CoreSession.IsEngineRunning || App.Sessions?.IsRunning == true)));
 
+        /// <summary>WPF OverlayService.WarmSpiralCache (:1907-1936): decode the GIF spiral off-thread so
+        /// the first chaos spiral does not hitch. No-op when already warm; never fails the caller.</summary>
         internal static void WarmCache()
         {
-            var path = SourcePath();
-            if (!path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
-                (_framesKey == path && _frames.Count > 0) || Decoding is { IsCompleted: false }) return;
-            _wantedPath = path;
-            Decoding = DecodeThenRefresh(path);
+            try
+            {
+                var path = SourcePath();
+                if (!path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
+                    (_framesKey == path && _frames.Count > 0) || Decoding is { IsCompleted: false }) return;
+                _wantedPath = path;
+                Decoding = DecodeThenRefresh(path);
+            }
+            catch (Exception ex) { Log.Debug("Spiral: warm-up failed: {E}", ex.Message); }
         }
 
         private static void BeginDecode(Visual host, string path)
@@ -560,7 +566,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _decodeHost = null;
             if (runId != _runId || _wantedPath != path)
             {
-                foreach (var frame in frames) frame.Dispose();
+                // WPF :1923-1929: a warm-up nobody waits on still fills the cache if nothing is on screen.
+                if (host == null && frames.Count > 0 && _framesKey != path && Windows.Count == 0 && Hosted.Count == 0)
+                {
+                    foreach (var old in _frames) old.Dispose();
+                    (_frames, _framesKey, _delay, _index) = (frames, path, delay, 0);
+                }
+                else foreach (var frame in frames) frame.Dispose();
                 Decoding = null;
                 if (host != null && IsReconciling) Refresh(host);
                 return;

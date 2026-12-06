@@ -55,6 +55,7 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
                     SpiralOverlay.WarmCache();
                     var pending = SpiralOverlay.Decoding;
                     Assert.NotNull(pending);
+                    SpiralOverlay.Stop();   // WPF keeps a warm-up across a stop
                     await pending;
                     Assert.False(SpiralOverlay.IsShowing);
                     host.Show();
