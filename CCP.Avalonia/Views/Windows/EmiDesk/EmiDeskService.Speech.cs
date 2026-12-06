@@ -18,7 +18,11 @@ internal sealed partial class EmiDeskService
     private string _summonVia = "rail";
     private bool _summonTouring;
     private DateTime _outSinceUtc;
+    private DateTime _lastDismissUtc;
+    private int _bedtimeSkips;
     internal Func<DateTime> UtcNow = () => DateTime.UtcNow;
+    // WPF EmiDeskService.cs:822: whole minutes she has been out, never negative.
+    private int MinutesOut() => _outSinceUtc == DateTime.MinValue ? 0 : Math.Max(0, (int)(UtcNow() - _outSinceUtc).TotalMinutes);
     // Tests build isolated desks (new EmiDeskService()); the engine's probes stay on the shared desk.
     internal EmiDeskService()
     {
@@ -35,6 +39,7 @@ internal sealed partial class EmiDeskService
     }
     internal EmiLineEngine LineEngine { get; set; } = EmiLineEngine.Instance;
     internal Func<bool> TubeBubbleLive = () => global::ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow.Live?.HasBubbleUp == true;
+    internal Action<string, object?>? MomentFired;
     // WPF Fire/Speak: the Core engine owns spice, cadence, limits and holds. The window owns pixels.
     public void Fire(string moment, object? context = null)
     {
@@ -46,6 +51,8 @@ internal sealed partial class EmiDeskService
         }
         try
         {
+            try { MomentFired?.Invoke(moment, context); }
+            catch (Exception ex) { Log.Debug(ex, "[EmiDesk] MomentFired({Moment}) threw", moment); }
             var engine = LineEngine;
             if (!IsOut)
             {
@@ -158,7 +165,7 @@ internal sealed partial class EmiDeskService
         var mute = _pendingMuteMoment;
         _pendingMuteMoment = null;
         if (mute != null) FireSummonMoment(mute);
-        FireSummonMoment(moment, new { via = _summonVia, minutes = Math.Max(0, (int)(UtcNow() - _outSinceUtc).TotalMinutes), touring = _summonTouring });
+        FireSummonMoment(moment, new { via = _summonVia, minutes = MinutesOut(), touring = _summonTouring });
     }
     private void CancelGreeting()
     {
