@@ -66,7 +66,7 @@ public sealed partial class AvatarTubeWindowingTests
             Directory.CreateDirectory(eventAudioDir);
             var subAudio = Path.Combine(eventAudioDir, "subliminal ack custom.mp3"); File.WriteAllText(subAudio, "audio");
 
-            var settings = new SettingsService();
+            var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
             CoreSettings.ServiceProvider = () => settings;
             CoreMods.ActiveModIdProvider = () => "sr-test";
             CoreMods.ActiveModPackageProvider = () => new ModPackage(new ModManifest { Id = "sr-test" }, dir.FullName, false);
