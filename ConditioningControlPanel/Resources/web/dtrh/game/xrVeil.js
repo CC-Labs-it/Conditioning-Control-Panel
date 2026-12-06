@@ -14,12 +14,21 @@
  *   - the spiral overlay is the payload layer's own spiral hold (game/xrPayload.js,
  *     the disc of engine/xr/fx/spiral.js straight down the tube), started through
  *     its handle(): one spiral disc in the scene, never two. A spiral already up
- *     keeps its picture and is only held longer;
+ *     keeps its weave and is only held longer. The overlay's own picture (a
+ *     bundled gif, a saved spiral's gif, the custom spiral, spiral.png) is only
+ *     the key the disc weaves Loom params for (engine/xr/fx/loomPick.js): the
+ *     headset never shows it as a picture;
  *   - the pink wash (.rh-fx-flash) and the drain vignette (.rh-fx-drain) are wash
  *     shells round the eyes (engine/xr/fx/washShell.js) with the CSS colours;
  *   - the glitch (the canvas filter, the glitch clip and the .rh-fx-glitch lines)
  *     is the slow colour-split drift the payload layer's glitch uses, on a faint
  *     shell of its own; the DOM's stepped shudder is not carried over;
+ *   - the glitch clip itself (.rh-fx-glitchvid: one of the player's pictures or
+ *     clips, cover-fit over the whole flat screen at 0.3 times the glitch slider,
+ *     saturated and warmed by its CSS filter) is a faded picture on a shell of
+ *     its own round the eyes, laid over most of the view and feathered out, the
+ *     clip playing on it at most 20 frames a second (wave 9b: before this the
+ *     headset showed the colour split only, with no picture);
  *   - a flash clip is a tile quad from engine/xr/fx/tiles.js at 2 m where the DOM
  *     puts it, showing a still of the clip (the DOM element's own frame when it
  *     has one, else one frame from a short-lived muted copy, then let go);
@@ -29,7 +38,9 @@
  * stacking a second copy. The prism's DOM flash is not carried over: its real
  * effect, the tube's colour scramble, is already drawn in the world.
  *
- * Budget: three shells share one sphere, pictures use a pool of at most four
+ * Budget: four shells share one sphere (each one draw while it shows), the
+ * glitch picture is one 512 x 288 canvas texture and at most one muted clip,
+ * freed once it has faded, pictures use a pool of at most four
  * 512 px tiles, nothing is allocated in the frame loop, tiles are freed a few
  * seconds after the last one fades, and everything when the session ends. The
  * Surfacing (read off the payload layer, as xrPayload.js reads it) eases the
@@ -63,19 +74,25 @@ export const VEIL_TIMING = Object.freeze({
   stillWaitMs: 4000,      // how long a muted copy may take to show its first frame
   poolIdleMs: PAYLOAD_TIMING.poolIdleMs,
   surfSampleMs: PAYLOAD_TIMING.surfSampleMs,
+  picFrameMs: 50,         // the glitch clip is redrawn at most 20 times a second
 });
 
-/** Where the pictures sit. A clip keeps the DOM's place and size, held to at least the payload flash's size. */
+/**
+ * Where the pictures sit. A clip keeps the DOM's place and size, held to at least the payload flash's size. The
+ * glitch picture covers a patch mapScale times the patch that stands in for the flat screen (about 85 by 52 degrees,
+ * most of the headset's view, as the clip covers the whole flat screen), feathered out between `feather` of it.
+ */
 export const VEIL_LAYOUT = Object.freeze({
   washRadiusM: PAYLOAD_LAYOUT.washRadiusM,
   clip: { distanceM: PAYLOAD_LAYOUT.flash.distanceM, minDeg: F.vminToDeg(PAYLOAD_LAYOUT.flash.longVmin), maxHeightVh: 0.43 },
+  pic: { mapW: 512, mapH: 288, mapScale: 1.45, feather: [0.86, 1.2], filter: 'saturate(1.5) contrast(1.2) hue-rotate(8deg)' },
 });
 
 const MAX_TILES = 4;
 const GLITCH_PEAK = 0.9;
 const CLIP_S0 = 0.96;
 const SURFACE_END = 0.9;   // a Surfacing this far along ends every veil effect
-const SPIRAL_FALLBACK = '/dtrh/assets/bubbles/effects/spiral.png';   // the spiral veil's own picture
+const SPIRAL_FALLBACK = '/dtrh/assets/bubbles/effects/spiral.png';   // the spiral veil's own picture: a key for the weave, never drawn
 const PAYLOAD_SPIRAL_PEAK = 0.85;   // xrPayload's PEAK.spiral: its hold channel carries opacity times this
 const DOM_ACCENT = '255, 105, 180';   // styles.css :root --fx-accent-rgb
 const WASH_KINDS = ['pink', 'drain', 'glitch'];
@@ -90,6 +107,8 @@ export function veilLooks(accent = '#ff69b4') {
     drain: { a: ['#280a32', 0], b: ['#280a32', 0], c: ['#280a32', 0.95], mid: 0.22, centre: [0.5, 0.5], radius: [0.574, 1.02] },
     // .rh-fx-glitch: faint pale blue rgba(159, 216, 255, .12), screen-blended; the slow split drift rides on it
     glitch: { a: ['#9fd8ff', 0.04], b: ['#9fd8ff', 0.12], centre: [0.5, 0.5], radius: [0.9, 0.9] },
+    // .rh-fx-glitchvid: nothing but the picture (its opacity is the shell's)
+    pic: { a: ['#000000', 0], b: ['#000000', 0], centre: [0.5, 0.5], radius: [1, 1] },
   };
 }
 
@@ -141,7 +160,10 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
   const surfOut = { melt: 0, drain: 0 };
   const ang = { az: 0, el: 0 };
   const stats = { events: 0, washes: 0, extended: 0, spirals: 0, words: 0, wordsSkipped: 0, clips: 0, clipsShown: 0,
-    clipsSkipped: 0, burstSkipped: 0, stillFromDom: 0, stillFromCopy: 0, stillFromImage: 0, stillFailed: 0, surfacings: 0 };
+    clipsSkipped: 0, burstSkipped: 0, stillFromDom: 0, stillFromCopy: 0, stillFromImage: 0, stillFailed: 0, surfacings: 0,
+    pics: 0, picsShown: 0, picsSkipped: 0, picsFailed: 0, picFrames: 0 };
+  // the glitch clip's faded picture: its own eased channel, kept whether or not a session is up
+  const pic = { ch: F.createChannel(), deadline: Infinity, outMs: VEIL_TIMING.washOutMs, gen: 0, last: -1e9 };
   let mul = 1;
 
   // ---------------- world (only while mounted) ----------------
@@ -225,6 +247,96 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     if (payload.state && payload.state.sub) { stats.wordsSkipped++; return; }   // a word is up: no second one over it
     payload.handle('subliminal', { word: String(d.word), durMs: Number(d.durMs) || 500 });
     stats.words++;
+  }
+
+  // ---------------- the glitch clip's faded picture (wave 9b) ----------------
+  function picMap() {
+    if (W.picMap) return W.picMap;
+    const L = VEIL_LAYOUT.pic;
+    const canvas = createCanvas(L.mapW, L.mapH);
+    W.picMap = { canvas, ctx: canvas.getContext('2d'), texture: newTexture(canvas), ready: false };
+    return W.picMap;
+  }
+  /** Unload the clip (if one plays) and forget its picture; the map's canvas and texture stay for the next one. */
+  function stopPicSource() {
+    pic.gen++;
+    if (!W) return;
+    const v = W.picVideo;
+    W.picVideo = null;
+    if (v) {
+      try { v.pause(); } catch (e) { /* ignore */ }
+      try { v.removeAttribute('src'); v.load(); } catch (e) { /* ignore */ }
+    }
+    if (W.picMap) W.picMap.ready = false;
+  }
+  function releasePic() {
+    stopPicSource();
+    if (!W || !W.picMap) return;
+    W.shells.pic.setMap(null);
+    try { W.picMap.texture.dispose(); } catch (e) { /* ignore */ }
+    W.picMap = null;
+  }
+  /** Draw a decoded picture or the clip's current frame cover-fit into the map, through the clip's CSS filter. */
+  function drawPic(src) {
+    const m = W && W.picMap;
+    if (!m) return false;
+    const L = VEIL_LAYOUT.pic;
+    const iw = src.videoWidth || src.naturalWidth || src.width || 0, ih = src.videoHeight || src.naturalHeight || src.height || 0;
+    if (!(iw > 0 && ih > 0)) return false;
+    try {
+      const s = Math.max(L.mapW / iw, L.mapH / ih);
+      const sw = L.mapW / s, sh = L.mapH / s;
+      m.ctx.clearRect(0, 0, L.mapW, L.mapH);
+      if ('filter' in m.ctx) m.ctx.filter = L.filter;
+      m.ctx.drawImage(src, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, L.mapW, L.mapH);
+      if ('filter' in m.ctx) m.ctx.filter = 'none';
+      m.texture.needsUpdate = true;
+      if (!m.ready) { m.ready = true; W.shells.pic.setMap(m.texture, 1, 0, L.feather, L.mapScale); stats.picsShown++; }
+      stats.picFrames++;
+      return true;
+    } catch (e) { return false; }
+  }
+  function startPic(url, isVideo) {
+    stopPicSource();
+    picMap();
+    const my = pic.gen, g0 = gen;
+    pic.last = -1e9;
+    if (!isVideo) {
+      loadImage(url, (img) => {
+        if (my !== pic.gen || g0 !== gen || !W) return;
+        if (!img) { stats.picsFailed++; return; }
+        drawPic(img);
+      });
+      return;
+    }
+    let v = null;
+    try { v = createVideo(); } catch (e) { v = null; }
+    if (!v) { stats.picsFailed++; return; }
+    W.picVideo = v;
+    try {
+      v.crossOrigin = 'anonymous';
+      v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+      v.addEventListener('loadeddata', () => { if (my === pic.gen && W && W.picVideo === v) { pic.last = now(); drawPic(v); } }, { once: true });
+      v.addEventListener('error', () => { if (my === pic.gen) { stats.picsFailed++; stopPicSource(); } }, { once: true });
+      v.src = url;
+      const p = v.play && v.play();
+      if (p && p.catch) p.catch(() => { /* muted autoplay is allowed; a refusal leaves the first frame */ });
+    } catch (e) { stats.picsFailed++; stopPicSource(); }
+  }
+  /** The glitch clip came up on the flat page: raise its faded picture (a live one is held longer, never swapped). */
+  function picOn(d) {
+    stats.pics++;
+    const t = now();
+    const target = F.clamp01(d.opacity == null ? 0.3 : Number(d.opacity) || 0);
+    const holdMs = Math.max(0, (Number(d.durMs) || 5000) * VEIL_TIMING.washHoldFrac);
+    const live = pic.deadline !== Infinity;
+    const to = live ? Math.max(pic.ch.to, target) : target;
+    if (pic.ch.to !== to) F.channelTo(pic.ch, to, t, F.rise(VEIL_TIMING.washInMs));
+    pic.deadline = Math.max(live ? pic.deadline : 0, t + holdMs);
+    pic.outMs = F.rise(VEIL_TIMING.washOutMs);
+    if (live && W && (W.picVideo || (W.picMap && W.picMap.ready))) { stats.extended++; return; }
+    if (!mounted || !d.src || !sameOriginUrl(d.src)) { stats.picsSkipped++; return; }   // another origin would taint the texture
+    startPic(d.src, !!d.video);
   }
 
   // ---------------- flash clips (tiles) ----------------
@@ -344,7 +456,10 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     switch (type) {
       case 'overlay':
         if (d.cls === 'rh-fx-spiralvid') spiralOn(d);
-        else if (d.cls === 'rh-fx-glitchvid') glitchOn(d.opacity == null ? 1 : (Number(d.opacity) || 0) / 0.3, d.durMs);   // the clip runs at 0.3 x the glitch slider
+        else if (d.cls === 'rh-fx-glitchvid') {
+          glitchOn(d.opacity == null ? 1 : (Number(d.opacity) || 0) / 0.3, d.durMs);   // the clip runs at 0.3 x the glitch slider
+          picOn(d);   // and the clip itself, faded over the view
+        }
         break;
       case 'wash':
         if (d.cls === 'rh-fx-flash') {
@@ -382,18 +497,21 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     const quadGeo = new THREE.PlaneGeometry(1, 1);
     const shell = (name, additive, order) => F.createWashShell({ THREE, name, geometry: shellGeo, additive, renderOrder: order });
     const shells = {
+      pic: shell('xr-veil-pic', false, ORDER.wash - 0.5),   // over the spiral disc, under the washes and the split drift
       pink: shell('xr-veil-pink', false, ORDER.wash),
       drain: shell('xr-veil-drain', false, ORDER.wash),
       glitch: shell('xr-veil-glitch', true, ORDER.wash),
     };
+    shells.pic.setGradient(looks.pic);
     shells.pink.setGradient(looks.pink);
     shells.drain.setGradient(looks.drain);
     shells.glitch.setGradient(looks.glitch);
     const head = headObj();
+    if (head) head.add(shells.pic.mesh);
     for (const k of WASH_KINDS) if (head) head.add(shells[k].mesh);
     const mask = featherTexture();
     const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: mask, createCanvas, renderOrder: ORDER.tile, parent: rig() });
-    W = { shellGeo, quadGeo, shells, looks, mask, pool };
+    W = { shellGeo, quadGeo, shells, looks, mask, pool, picMap: null, picVideo: null };
     mounted = true;
     poolIdleAt = 0;
     surf.next = 0;
@@ -404,6 +522,8 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     if (!mounted) return;
     mounted = false;
     gen++;
+    releasePic();
+    W.shells.pic.dispose();
     for (const k of WASH_KINDS) W.shells[k].dispose();
     W.pool.dispose();
     try { W.mask.dispose(); } catch (e) { /* ignore */ }
@@ -420,14 +540,18 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
       if (w.ch.to !== 0) F.channelTo(w.ch, 0, t, F.rise(outMs));
       w.deadline = Infinity;
     }
+    if (pic.ch.to !== 0) F.channelTo(pic.ch, 0, t, F.rise(outMs));
+    pic.deadline = Infinity;
     gen++;
     clipsOut();
   }
   /** The live field went away (null) or a new one came: settle everything at once (nothing on screen follows it). */
   function reset() {
     for (const k of WASH_KINDS) { F.channelSet(washes[k].ch, 0); washes[k].deadline = Infinity; }
+    F.channelSet(pic.ch, 0); pic.deadline = Infinity;
     gen++;
     if (mounted) {
+      releasePic();
       const tiles = W.pool.tiles;
       for (let i = 0; i < tiles.length; i++) W.pool.release(tiles[i]);
     }
@@ -449,6 +573,7 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
       const w = washes[WASH_KINDS[i]];
       if (t >= w.deadline) { F.channelTo(w.ch, 0, t, w.outMs); w.deadline = Infinity; }
     }
+    if (t >= pic.deadline) { F.channelTo(pic.ch, 0, t, pic.outMs); pic.deadline = Infinity; }
     if (!mounted) return;
 
     // the Surfacing: the layer eases out under the white, and a Surfacing well under way ends every veil effect
@@ -470,6 +595,17 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     const gu = W.shells.glitch.uniforms;
     gu.uSplit.value = gv > 0 ? 1 : 0;
     gu.uPhase.value = still ? 0.8 : (2 * Math.PI * (t % VEIL_TIMING.glitchDriftMs)) / VEIL_TIMING.glitchDriftMs;   // wrapped: a GPU sin loses precision on hours of ms
+
+    // the glitch clip's faded picture: its clip plays on (at most 20 frames a second, held still under motion off),
+    // and once it has faded all the way the clip is unloaded and the picture freed
+    const pv = F.channelAt(pic.ch, t);
+    W.shells.pic.setOpacity(W.picMap && W.picMap.ready ? pv * mul : 0);
+    const v = W.picVideo;
+    if (v && pv > 0 && !still && t - pic.last >= VEIL_TIMING.picFrameMs && (v.readyState == null || v.readyState >= 2) && !v.seeking) {
+      pic.last = t;
+      drawPic(v);
+    }
+    if (pv <= 0 && pic.ch.to === 0 && !F.channelMoving(pic.ch, t) && (W.picMap || W.picVideo)) releasePic();
 
     // the clips
     const tiles = W.pool.tiles;
@@ -500,7 +636,8 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     const t = now();
     const out = { mounted, pink: r3(F.channelAt(washes.pink.ch, t)), drain: r3(F.channelAt(washes.drain.ch, t)),
       glitch: r3(F.channelAt(washes.glitch.ch, t)), tiles: 0, tileOpacity: 0, spiral: null, spiralDisc: null, word: null, mul: r3(mul),
-      stats: { ...stats } };
+      pic: r3(F.channelAt(pic.ch, t)), picShell: W ? r3(W.shells.pic.uniforms.uOpacity.value) : 0,
+      picReady: !!(W && W.picMap && W.picMap.ready), picVideo: !!(W && W.picVideo), stats: { ...stats } };
     if (W) for (const tl of W.pool.tiles) if (tl.active) { out.tiles++; out.tileOpacity = Math.max(out.tileOpacity, r3(tl.material.opacity)); }
     if (payload && payload.state) {
       out.spiral = r3(F.channelAt(payload.state.holds.spiral.ch, t));
@@ -515,7 +652,7 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     mount, unmount, tick, handle, setSource, setSurfacing, debug,
     get mounted() { return mounted; },
     get world() { return W; },
-    state: { washes, surf },
+    state: { washes, surf, pic },
     stats,
   };
 }

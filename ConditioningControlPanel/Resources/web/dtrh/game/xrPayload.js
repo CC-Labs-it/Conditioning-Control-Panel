@@ -44,11 +44,12 @@
 import { onPayloadFx } from './payloadFx.js';
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
+import { option, optionValue, onOption } from '../engine/xr/switches.js';
 
 /** Where each world version sits (degrees, metres) and how big it is. */
 export const LAYOUT = Object.freeze({
   washRadiusM: 0.5,                                         // the shells round the eyes
-  spiral: { sizeDeg: 40, distanceM: 4.0, spinSec: 14, mask: [0.55, 1.0] },     // .sf-pfx-spiral spins 14 s a turn
+  spiral: { sizeDeg: 104, distanceM: 1.15, spinSec: 14, mask: [0.55, 1.0] },   // wave 9b: the 'fill' placement (was 40 deg at 4 m), see SPIRAL_PLACES
   pinned: { sizeDeg: 24, distanceM: 4.6, spinSec: 34, mask: [0.566, 1.0], opacity: 0.38 },   // smaller and dimmer than the DOM's 0.5
   flash: { distanceM: 2.0, longVmin: 0.38 },                // .sf-pfx-flash max 38vmin
   cascade: { distanceM: 2.3, widthVmin: 0.22 },             // .sf-pfx-cascade 22vmin wide
@@ -80,6 +81,68 @@ export const TIMING = Object.freeze({
   poolIdleMs: 4000,      // picture textures are freed after this long with nothing on screen
   surfSampleMs: 200,     // how often the Surfacing is read off the hud root
 });
+
+/**
+ * The subliminal word (wave 9b, the owner: "the subliminals should be bigger in VR, i see the words faint and pretty
+ * small"). Its em height in view is the DOM's 9vmin (baseDeg, 3.4 degrees at 2 m) times the owner's `words` option,
+ * it reaches full white instead of 0.9, and it is drawn on its own wide canvas at a font size fitted to the word, so
+ * the longest phrase in the game's lists (a custom word may run to 24 characters) is never cut with an ellipsis; a
+ * word that would be wider than maxWidthDeg in view is drawn smaller instead of running off the sides. The life is
+ * the comfort-floored blip it always was (at least 300 ms in, 300 held, 300 out).
+ */
+export const SUB_WORD = Object.freeze({
+  sizes: Object.freeze({ big: 1.5, bigger: 2, huge: 2.75 }),   // times today's height
+  fallback: 'bigger',
+  baseDeg: F.vminToDeg(0.09),   // .sf-pfx-word 9vmin, the height before wave 9b
+  maxWidthDeg: 60,              // never wider than about the patch that stands in for the flat screen
+  peak: 1,                      // was 0.9
+  canvasW: 1024, canvasH: 320, textPx: 160, marginPx: 48,
+  glowBlur: 18,                 // CSS px (the kit scales them); sized so the glow stays inside the canvas
+  letterSpacing: 0.04,          // .sf-pfx-word letter-spacing
+  legiblePx: 53,                // the kit's legibility floor (1.1 degrees at 48 texels a degree)
+});
+
+/**
+ * Where the spiral hold sits (wave 9b, the owner: "the spiral eff might wanna be bigger and closer to the pov"), the
+ * owner's `spiral` option. sizeDeg is the disc edge to edge; its mask keeps it solid to 55 % of that radius and fades
+ * it out at the edge. Locked to the rig straight down the tube as before (never to the head), never nearer than
+ * engine/xr/fx/spiral.js MIN_DISC_M, a change eased over placeMs. The pinned spiral keeps its own place (LAYOUT.pinned).
+ */
+export const SPIRAL_PLACES = Object.freeze({
+  wide: Object.freeze({ sizeDeg: 72, distanceM: 1.5 }),    // a wide disc an arm's length and a half away
+  fill: Object.freeze({ sizeDeg: 104, distanceM: 1.15 }),  // fills most of the view (solid across about 70 degrees)
+  wrap: Object.freeze({ sizeDeg: 150, distanceM: 0.95 }),  // runs past the edges of sight
+});
+export const SPIRAL_FALLBACK_PLACE = 'fill';
+export const SPIRAL_PLACE_MS = 600;
+
+/** Register the owner's two options (engine/xr/switches.js) and read them back. */
+export function registerGazeOptions() {
+  option('words', Object.keys(SUB_WORD.sizes), SUB_WORD.fallback);
+  option('spiral', Object.keys(SPIRAL_PLACES), SPIRAL_FALLBACK_PLACE);
+}
+export function subWordDeg() {
+  const k = SUB_WORD.sizes[optionValue('words')] || SUB_WORD.sizes[SUB_WORD.fallback];
+  return SUB_WORD.baseDeg * k;
+}
+export function spiralPlace() {
+  return SPIRAL_PLACES[optionValue('spiral')] || SPIRAL_PLACES[SPIRAL_FALLBACK_PLACE];
+}
+/**
+ * The font size a word is drawn at and its em height in view. measure(px) is the word's width in canvas px at that
+ * font size (letter spacing is added here). Returns { px, emDeg, widthDeg }.
+ */
+export function fitSubWord(measure, text, sizeDeg) {
+  const P = SUB_WORD.textPx;
+  const n = String(text || '').length;
+  let w0 = Number(measure(P)) || 0;
+  w0 += SUB_WORD.letterSpacing * P * n;
+  const room = SUB_WORD.canvasW - 2 * SUB_WORD.marginPx;
+  const px = w0 > room ? Math.max(SUB_WORD.legiblePx, Math.floor((P * room) / w0)) : P;
+  const wide = (sizeDeg * w0) / P;
+  const emDeg = wide > SUB_WORD.maxWidthDeg ? (sizeDeg * SUB_WORD.maxWidthDeg) / wide : sizeDeg;
+  return { px, emDeg, widthDeg: (emDeg * w0) / P };
+}
 
 /** Peak scale against the DOM's own opacity: the screen blend is approximated by adding light, a touch lower. */
 const PEAK = Object.freeze({ spiral: 0.85, pink: 1, braindrain: 1, gifwash: 1, blackout: 1 });
@@ -162,6 +225,9 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
   let W = null;           // { shellGeo, quadGeo, shells, looks, discs, pool, masks, weaver, words, washMaps, video }
   let poolIdleAt = 0;
   const stats = { tilesShown: 0, tilesSkipped: 0, loadsFailed: 0 };
+  registerGazeOptions();
+  let offOptions = null;   // the option listeners, while mounted
+  let subFit = null;       // the live word's fit (font px, em height and width in degrees), for a probe
 
   // ---------------- helpers ----------------
   const rig = () => (xr && xr.rigLocked) || null;
@@ -469,11 +535,41 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
   }
 
   // ---------------- mount / unmount ----------------
+  /** The subliminal word's own panel (wave 9b): a wide canvas so no phrase is cut, full white, a pink glow inside it. */
+  function subPanel() {
+    const panel = kit.createPanel({ THREE, width: SUB_WORD.canvasW, height: SUB_WORD.canvasH, name: 'xr-payload-word', background: null,
+      overlay: true, renderOrder: ORDER.text, createCanvas });
+    const widget = panel.add(kit.text({ x: 0, y: 0, w: SUB_WORD.canvasW, h: SUB_WORD.canvasH, text: '',
+      size: SUB_WORD.textPx / kit.LEGIBILITY.texelsPerDeg, weight: 900, align: 'center', color: '#ffffff',
+      glow: 'rgba(255, 20, 147, 1)', glowBlur: SUB_WORD.glowBlur, letterSpacing: SUB_WORD.letterSpacing }));
+    panel.setOpacity(0);
+    if (rig()) rig().add(panel.mesh);
+    return { panel, widget };
+  }
+  function measureWord(text, px) {
+    const m = W && W.measure;
+    if (!m) return String(text || '').length * px * 0.62;
+    m.font = kit.fontOf(px, 900);
+    if ('letterSpacing' in m) m.letterSpacing = '0px';
+    return m.measureText(String(text || '')).width;
+  }
   function primeSub() {
-    const p = ensureWord('sub', 'xr-payload-word', { color: '#ffffff', glow: 'rgba(255, 20, 147, 0.95)', glowBlur: 24, letterSpacing: 0.04 });
-    sizeWord(p, F.vminToDeg(LAYOUT.sub.wordVmin), LAYOUT.sub.distanceM);
-    F.placeFacing(p.panel.mesh, 0, 0, LAYOUT.sub.distanceM, 0);
-    p.widget.set({ text: sub.word });
+    if (!W.words.sub) W.words.sub = subPanel();
+    const p = W.words.sub;
+    const word = sub.word;
+    const f = fitSubWord((px) => measureWord(word, px), word, subWordDeg());
+    const d = LAYOUT.sub.distanceM;
+    p.widget.set({ text: word, size: f.px / kit.LEGIBILITY.texelsPerDeg });
+    const k = (d * f.emDeg) / (f.px / kit.LEGIBILITY.texelsPerDeg);
+    p.panel.mesh.scale.set(k, k, k);
+    F.placeFacing(p.panel.mesh, 0, 0, d, 0);
+    subFit = f;
+  }
+  /** The spiral hold to the owner's placement: eased while it shows, set at once while it does not. */
+  function placeSpiral() {
+    if (!W) return;
+    const pl = spiralPlace();
+    W.discs.spiral.setPlacement(pl.sizeDeg, pl.distanceM, now(), SPIRAL_PLACE_MS);
   }
   function primeFreeze() {
     const lac = freeze.lacquer;
@@ -512,14 +608,19 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
     };
     const weaver = F.createWeaver(fieldFactory ? { createCanvas, fieldFactory } : { createCanvas });
     const disc = (cfg, mask, name, order) => F.createSpiralDisc({ THREE, sizeDeg: cfg.sizeDeg, distanceM: cfg.distanceM, spinSec: cfg.spinSec,
-      alphaMap: mask, geometry: quadGeo, renderOrder: order, name, createCanvas, weaver, loadImage, motion: motionNow });
+      alphaMap: mask, geometry: quadGeo, renderOrder: order, name, createCanvas, weaver, motion: motionNow });
     const discs = {
       pinned: disc(LAYOUT.pinned, masks.pinned, 'xr-spiral-pinned', ORDER.spiral - 1),
-      spiral: disc(LAYOUT.spiral, masks.spiral, 'xr-spiral-hold', ORDER.spiral),
+      spiral: disc({ ...LAYOUT.spiral, ...spiralPlace() }, masks.spiral, 'xr-spiral-hold', ORDER.spiral),
     };
     if (rig()) { rig().add(discs.pinned.mesh); rig().add(discs.spiral.mesh); }
     const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: masks.tile, createCanvas, renderOrder: ORDER.tile, parent: rig() });
-    W = { shellGeo, quadGeo, shells, looks, masks, weaver, discs, pool, words: { sub: null, freeze: null }, washMaps: { braindrain: null, gifwash: null }, video: null };
+    let measure = null;
+    try { measure = createCanvas(8, 8).getContext('2d'); } catch (e) { measure = null; }
+    W = { shellGeo, quadGeo, shells, looks, masks, weaver, discs, pool, words: { sub: null, freeze: null }, washMaps: { braindrain: null, gifwash: null }, video: null, measure };
+    const offWords = onOption('words', () => { if (W && W.words.sub && sub) primeSub(); });
+    const offSpiral = onOption('spiral', () => placeSpiral());
+    offOptions = () => { offWords(); offSpiral(); };
     mounted = true;
     poolIdleAt = 0;
     surf.next = 0;
@@ -543,6 +644,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
     if (!mounted) return;
     mounted = false;
     gen++;
+    if (offOptions) { offOptions(); offOptions = null; }
     stopVideo();
     for (const k of Object.keys(W.washMaps)) releaseWashMap(k);
     for (const k of Object.keys(W.shells)) W.shells[k].dispose();
@@ -675,7 +777,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
     // the subliminal word
     if (W.words.sub) {
       const sa = sub ? F.lifeAlpha(t - sub.born, sub.life, sub.inMs, sub.outMs) : 0;
-      W.words.sub.panel.setOpacity(sa * 0.9 * mul);
+      W.words.sub.panel.setOpacity(sa * SUB_WORD.peak * mul);
       if (sa > 0) W.words.sub.panel.update(t);
       else if (!sub) dropWord('sub');
     }
@@ -749,7 +851,8 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
     mount, unmount, tick, handle, setSource,
     get mounted() { return mounted; },
     get world() { return W; },
-    state: { holds, glitch, pinned, bounces, get freeze() { return freeze; }, get sub() { return sub; }, get video() { return video; }, surf },
+    state: { holds, glitch, pinned, bounces, get freeze() { return freeze; }, get sub() { return sub; }, get video() { return video; }, surf,
+      get subFit() { return subFit; } },
     stats,
   };
 }

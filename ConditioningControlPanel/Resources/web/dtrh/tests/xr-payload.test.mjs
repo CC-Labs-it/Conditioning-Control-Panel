@@ -351,9 +351,9 @@ test('the spirals are the game\'s own Loom weave, made comfortable, on discs dow
   const { spiral, pinned } = p.world.discs;
   assert.equal(spiral.state.mode, 'weave');
   assert.equal(spiral.mesh.parent, xr.rigLocked);
-  assert.ok(spiral.mesh.position.z <= -4 && pinned.mesh.position.z < spiral.mesh.position.z, 'ahead in the tube, the pinned one behind');
+  assert.ok(spiral.mesh.position.z <= -0.9 && pinned.mesh.position.z < spiral.mesh.position.z, 'ahead in the tube, the pinned one behind');
   const across = (2 * Math.atan(spiral.mesh.scale.x / 2 / -spiral.mesh.position.z) * 180) / Math.PI;
-  assert.ok(Math.abs(across - 40) < 0.5, `the hold disc spans about 40 degrees (${across.toFixed(1)})`);
+  assert.ok(Math.abs(across - LAYOUT.spiral.sizeDeg) < 0.5, `the hold disc spans the placement's ${LAYOUT.spiral.sizeDeg} degrees (${across.toFixed(1)})`);
   assert.ok(pinned.mesh.scale.x / -pinned.mesh.position.z < spiral.mesh.scale.x / -spiral.mesh.position.z, 'the pinned disc is smaller');
   const r0 = field.renders;
   run(p, c, 1000, 90);
@@ -368,21 +368,24 @@ test('the spirals are the game\'s own Loom weave, made comfortable, on discs dow
   p.unmount();
 });
 
-test('a url spiral (no Loom book) turns slowly like the CSS spin, and stands still under motion off', () => {
+test('a url spiral (no Loom book) is woven from Loom params too (wave 9b), and holds one still frame under motion off', () => {
   const { p, c } = makePresenter();
   p.mount();
+  const asked = pictures.asked.length;
   p.handle('hold', { kind: 'spiral', opacity: 0.7, durMs: 5000 });
   p.handle('paint', { kind: 'spiral', src: '/dtrh/assets/bubbles/effects/spirals/sp6.gif' });
   run(p, c, 1000);
-  const turned = Math.abs(p.world.discs.spiral.mesh.rotation.z);
-  assert.ok(Math.abs(turned - (2 * Math.PI) / LAYOUT.spiral.spinSec) < 0.05, 'one fourteenth of a turn a second');
+  assert.equal(p.world.discs.spiral.state.mode, 'weave', 'never a picture');
+  assert.equal(pictures.asked.length, asked, 'the gif is never loaded');
+  assert.equal(p.world.discs.spiral.mesh.rotation.z, 0, 'the weave spins itself; the disc does not turn');
   p.unmount();
   const still = makePresenter({ motion: () => 'off' });
   still.p.mount();
   still.p.handle('hold', { kind: 'spiral', opacity: 0.7, durMs: 5000 });
   still.p.handle('paint', { kind: 'spiral', src: '/dtrh/assets/bubbles/effects/spirals/sp6.gif' });
+  const r0 = field.renders;
   run(still.p, still.c, 1000);
-  assert.equal(still.p.world.discs.spiral.mesh.rotation.z, 0);
+  assert.ok(field.renders - r0 <= 1, 'one still frame under motion off');
   still.p.unmount();
 });
 

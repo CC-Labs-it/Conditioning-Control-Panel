@@ -1,34 +1,42 @@
 /* ============================================================================
  * engine/xr/fx/spiral.js - the game's own spirals in the headset.
  *
- * THE SOURCE IS THE GAME'S. game/payloadFx.js picks every spiral through
- * engine/loomSpirals.js (pickSpiral: a live Loom wrapper { loom, params, href }
- * while the Descent's book is set, or a plain gif url), and the seam hands that
- * very pick to the headset. A wrapper is woven here by shared/loomField.js, the
- * same schema-v2 WebGL field and the same composeFrame() (field, then the
- * centrepiece) that race/loomSpiralFx.js uses for the DOM hold: one small GL
- * surface for the whole session (createWeaver), a 256 px square per disc, at
- * most 30 frames a second, and only while a disc is on screen. A url is drawn as
- * a picture and the disc turns slowly, as styles.css spins the gif (14 s a turn
- * for the hold, 34 s for the pinned spiral).
+ * THE SOURCE IS THE LOOM, ALWAYS (wave 9b). game/payloadFx.js picks every
+ * spiral through engine/loomSpirals.js (a live Loom wrapper { loom, params, href }
+ * while the Descent's book is set, or a plain gif url when the page cannot
+ * weave), and the veil's spiral overlay arrives as a url too. Whatever comes in,
+ * loomPick.js turns it into Loom params (the wrapper's own, a saved spiral's
+ * sidecar, the run's book, or the Loom's dice), and the disc WEAVES them live
+ * with shared/loomField.js: the same schema-v2 WebGL field and composeFrame()
+ * (field, then the centrepiece) that race/loomSpiralFx.js uses for the DOM hold,
+ * on one small GL surface for the whole session (createWeaver), a 256 px square
+ * per disc, at most 30 frames a second, and only while a disc is on screen. When
+ * the headset cannot get a second WebGL context, or loses it mid-hold, the weaver
+ * draws the Loom's own 2D fallback frame (drawFallbackFrame, what the Loom's
+ * pane and encoder use without WebGL) at most 15 times a second instead. No
+ * stock picture is ever drawn on a disc; window.__dtrhVR.spiral counts it.
  *
  * COMFORT. A woven spiral's own spin is kept, but a pulse or a centrepiece flash
  * that would repeat faster than three times a second has its cycles cut to the
  * most that fit (the params are copied first: the book's id means the spiral as
- * woven). Under motion 'off' the weave draws one still frame and the disc does
- * not turn.
+ * woven). Under motion 'off' the weave draws one still frame. A change of size
+ * or distance eases over at least 300 ms and never brings the disc nearer than
+ * MIN_DISC_M.
  *
  * THE DISC. A square quad with a soft round mask (a small gradient alpha map),
  * added onto the scene the way the DOM's mix-blend-mode: screen adds light, in
  * xr.rigLocked straight ahead down the tube: the player falls toward it, and it
- * never rides the face.
+ * never rides the face. One draw call whatever its size.
  * ==========================================================================*/
 
-import { normalizeParams2, loopMs2, composeFrame, createFieldRenderer } from '../../../shared/loomField.js';
-import { capCycles, spanAt } from './ease.js';
+import { normalizeParams2, loopMs2, composeFrame, drawFallbackFrame, createFieldRenderer } from '../../../shared/loomField.js';
+import { capCycles, spanAt, createChannel, channelAt, channelTo, channelSet, channelMoving, COMFORT } from './ease.js';
+import { loomFor, noteSpiral } from './loomPick.js';
 
 export const WEAVE_PX = 256;
-export const WEAVE_FRAME_MS = 33;   // at most ~30 redraws a second
+export const WEAVE_FRAME_MS = 33;      // at most ~30 redraws a second on the WebGL field
+export const FALLBACK_FRAME_MS = 66;   // at most ~15 a second on the 2D fallback (it fills arcs on the CPU)
+export const MIN_DISC_M = 0.9;         // never nearer than this, whatever a placement asks
 
 function defaultCanvas(w, h) {
   if (typeof document !== 'undefined' && document.createElement) {
@@ -59,9 +67,9 @@ export function comfortParams(params) {
 /**
  * The one Loom surface for a session: built on the first live weave, freed by dispose().
  * fieldFactory(canvas) defaults to loomField's createFieldRenderer; it may return null (no WebGL),
- * and then supported() turns false and callers draw the wrapper's gif floor instead.
+ * and then the weaver draws the Loom's 2D fallback frame instead (fallback(ctx, q, phase, px)).
  */
-export function createWeaver({ createCanvas = defaultCanvas, fieldFactory = createFieldRenderer } = {}) {
+export function createWeaver({ createCanvas = defaultCanvas, fieldFactory = createFieldRenderer, fallback = drawFallbackFrame } = {}) {
   let glc = null, field = null, lost = false;
   let onLost = null;
   function ensure() {
@@ -78,14 +86,20 @@ export function createWeaver({ createCanvas = defaultCanvas, fieldFactory = crea
     }
     return field;
   }
-  return {
-    supported() { return !lost; },
-    /** Draw params q (already comfortParams'd) at loop phase 0..1 into a 2D context of size px. */
+  const api = {
+    /** Always true: without WebGL the Loom still weaves through its 2D fallback. */
+    supported() { return true; },
+    /** 'gl' while the WebGL field draws, '2d' once it could not be had or was lost. */
+    get render() { return lost ? '2d' : 'gl'; },
+    /** Draw params q (already comfortParams'd) at loop phase 0..1 into a 2D context of size px. Returns 'gl', '2d' or null. */
     draw(ctx, q, phase, px = WEAVE_PX) {
       const f = ensure();
-      if (!f) return false;
-      try { composeFrame(ctx, f, q, phase, px, px); return true; }
-      catch (e) { lost = true; return false; }
+      if (f) {
+        try { composeFrame(ctx, f, q, phase, px, px); return 'gl'; }
+        catch (e) { lost = true; field = null; }
+      }
+      try { fallback(ctx, q, phase, px, px); return '2d'; }
+      catch (e) { return null; }
     },
     get live() { return !!field; },
     dispose() {
@@ -98,6 +112,7 @@ export function createWeaver({ createCanvas = defaultCanvas, fieldFactory = crea
       glc = null; field = null; onLost = null;
     },
   };
+  return api;
 }
 
 /** A soft round mask (white centre, clear edge) as a canvas, for alpha maps. inner/outer are radius fractions. */
@@ -115,14 +130,20 @@ export function drawRoundMask(canvas, inner, outer) {
   return canvas;
 }
 
+/** Degrees of view a square disc of side `side` metres covers at `d` metres (edge to edge). */
+export function discDeg(side, d) { return (2 * Math.atan(side / 2 / Math.max(1e-6, d)) * 180) / Math.PI; }
+
 /**
- * createSpiralDisc({ THREE, sizeDeg, distanceM, spinSec, alphaMap, geometry, renderOrder, name, createCanvas, weaver, loadImage, motion })
- * Returns { mesh, setSource(src), setOpacity(v), tick(nowMs, dt), release(), dispose(), state }.
- * release() frees the disc's texture when its effect is over (the mesh stays for the session, hidden).
+ * createSpiralDisc({ THREE, sizeDeg, distanceM, spinSec, alphaMap, geometry, renderOrder, name, createCanvas, weaver, motion, pick })
+ * Returns { mesh, setSource(src), setPlacement(sizeDeg, distanceM, now, easeMs), setOpacity(v), tick(nowMs, dt),
+ * release(), dispose(), state, placement }. release() frees the disc's texture when its effect is over (the mesh stays
+ * for the session, hidden). `pick` is loomPick's door set (tests inject it). `loadImage` is accepted and unused:
+ * a disc never draws a picture.
  */
 export function createSpiralDisc({ THREE, sizeDeg = 40, distanceM = 4, spinSec = 14, alphaMap = null, geometry = null,
-  renderOrder = 9, name = 'xr-spiral', createCanvas = defaultCanvas, weaver = null, loadImage = null,
-  motion = () => 'full' } = {}) {
+  renderOrder = 9, name = 'xr-spiral', createCanvas = defaultCanvas, weaver = null,
+  motion = () => 'full', pick = undefined } = {}) {
+  void spinSec;
   const ownGeo = !geometry;
   const geo = geometry || new THREE.PlaneGeometry(1, 1);
   const material = new THREE.MeshBasicMaterial({
@@ -135,11 +156,18 @@ export function createSpiralDisc({ THREE, sizeDeg = 40, distanceM = 4, spinSec =
   mesh.renderOrder = renderOrder;
   mesh.frustumCulled = false;
   mesh.visible = false;
-  const side = spanAt(sizeDeg, distanceM);
-  mesh.scale.set(side, side, 1);
-  mesh.position.set(0, 0, -distanceM);
 
-  const state = { src: null, q: null, loop: 1000, mode: 'none', lastDraw: -1e9, spin: 0, gen: 0, ready: false };
+  // where the disc sits: two eased channels, distance (metres) and size (degrees edge to edge)
+  const place = { dist: createChannel(Math.max(MIN_DISC_M, distanceM)), deg: createChannel(sizeDeg), easing: false };
+  function applyPlace(now) {
+    const d = Math.max(MIN_DISC_M, channelAt(place.dist, now));
+    const side = spanAt(channelAt(place.deg, now), d);
+    mesh.scale.set(side, side, 1);
+    mesh.position.set(0, 0, -d);
+  }
+  applyPlace(0);
+
+  const state = { src: null, q: null, loop: 1000, mode: 'none', lastDraw: -1e9, gen: 0, ready: false, source: null, render: null };
   let canvas = null, ctx = null, texture = null;
 
   function ensureTexture() {
@@ -153,69 +181,67 @@ export function createSpiralDisc({ THREE, sizeDeg = 40, distanceM = 4, spinSec =
   }
 
   function drawWeave(now) {
+    if (!weaver || !ctx) return false;
     const phase = motion() === 'off' ? 0 : ((now % state.loop) + state.loop) % state.loop / state.loop;
-    if (weaver && weaver.draw(ctx, state.q, phase, WEAVE_PX)) {
-      texture.needsUpdate = true;
-      state.ready = true;
-      return true;
-    }
-    return false;
-  }
-
-  function useUrl(url) {
-    state.mode = 'url';
-    state.ready = false;
-    const gen = ++state.gen;
-    if (!url || !loadImage) return;
-    loadImage(url, (img) => {
-      if (gen !== state.gen || !img || !ctx) return;   // a newer pick, a failed load or a released disc
-      try {
-        const iw = img.naturalWidth || img.width || 1, ih = img.naturalHeight || img.height || 1;
-        const s = Math.max(WEAVE_PX / iw, WEAVE_PX / ih);
-        const sw = WEAVE_PX / s, sh = WEAVE_PX / s;
-        ctx.clearRect(0, 0, WEAVE_PX, WEAVE_PX);
-        ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, WEAVE_PX, WEAVE_PX);
-        texture.needsUpdate = true;
-        state.ready = true;
-      } catch (e) { /* a picture that will not draw leaves the disc dark */ }
-    });
+    const how = weaver.draw(ctx, state.q, phase, WEAVE_PX);
+    if (!how) return false;
+    state.render = how;
+    texture.needsUpdate = true;
+    state.ready = true;
+    return true;
   }
 
   const api = {
     mesh, material, state,
     get texture() { return texture; },
-    /** A pick from loomSpirals (a { loom, params, href } wrapper or a url), or null. */
+    /** Where the disc sits now (eased values): { distanceM, sizeDeg }. */
+    get placement() { return { distanceM: Math.max(MIN_DISC_M, place.dist.to), sizeDeg: place.deg.to }; },
+    /**
+     * Any pick from loomSpirals (a { loom, params, href } wrapper or a url), the veil's picture, or null.
+     * Everything that is not null is woven from Loom params (see loomPick.js).
+     */
     setSource(src, now = 0) {
       state.src = src || null;
       if (!src) { state.mode = 'none'; state.ready = false; state.gen++; return; }
       ensureTexture();
-      if (typeof src === 'object' && src.loom && src.params && weaver && weaver.supported()) {
-        state.mode = 'weave';
-        state.gen++;
-        state.q = comfortParams(src.params);
-        state.loop = Math.max(400, loopMs2(state.q));
-        state.lastDraw = -1e9;
-        if (!drawWeave(now)) useUrl(src.href || null);   // no WebGL: the wrapper's own gif floor
-        return;
-      }
-      useUrl(typeof src === 'object' ? (src.href || null) : src);
+      const L = loomFor(src, pick || undefined);
+      state.mode = 'weave';
+      state.gen++;
+      state.source = L.source;
+      state.q = comfortParams(L.params);
+      state.loop = Math.max(400, loopMs2(state.q));
+      state.lastDraw = -1e9;
+      drawWeave(now);
+      noteSpiral(state.source, state.render || (weaver ? weaver.render : null));
+    },
+    /** Move the disc to a new size and distance, eased over at least the comfort floor, never nearer than MIN_DISC_M. */
+    setPlacement(deg, d, now = 0, easeMs = COMFORT.minRiseMs) {
+      const ms = Math.max(COMFORT.minRiseMs, Number(easeMs) || 0);
+      const dist = Math.max(MIN_DISC_M, Number(d) || MIN_DISC_M);
+      const size = Math.max(1, Math.min(170, Number(deg) || 1));
+      if (!mesh.visible && !(material.opacity > 0.002)) { channelSet(place.dist, dist); channelSet(place.deg, size); place.easing = false; }
+      else { channelTo(place.dist, dist, now, ms); channelTo(place.deg, size, now, ms); place.easing = true; }
+      applyPlace(now);
     },
     setOpacity(v) {
       const o = v > 0 ? (v < 1 ? v : 1) : 0;
       material.opacity = o;
       mesh.visible = o > 0.002 && state.ready;
     },
-    /** One frame: redraw a live weave (at most ~30 a second) or turn a picture. No allocation. */
+    /** One frame: redraw a live weave (at most ~30 a second, ~15 on the 2D fallback) and ease the placement. No allocation. */
     tick(now, dt) {
+      void dt;
+      if (place.easing) {
+        applyPlace(now);   // the last call lands exactly on the target
+        if (!channelMoving(place.dist, now) && !channelMoving(place.deg, now)) place.easing = false;
+      }
       if (!mesh.visible && !(material.opacity > 0.002 && state.mode !== 'none')) return;
       if (state.mode === 'weave') {
-        if (now - state.lastDraw >= WEAVE_FRAME_MS && (motion() !== 'off' || state.lastDraw < 0)) {
+        const gap = state.render === '2d' ? FALLBACK_FRAME_MS : WEAVE_FRAME_MS;
+        if (now - state.lastDraw >= gap && (motion() !== 'off' || state.lastDraw < 0)) {
           state.lastDraw = now;
           drawWeave(now);
         }
-      } else if (state.mode === 'url' && motion() !== 'off' && spinSec > 0) {
-        state.spin -= (dt * 2 * Math.PI) / spinSec;   // the CSS spins clockwise as seen
-        mesh.rotation.z = state.spin;
       }
       mesh.visible = material.opacity > 0.002 && state.ready;
     },
