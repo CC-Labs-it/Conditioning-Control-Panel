@@ -46,5 +46,5 @@ export function dispenserEffects(ctx) {
   }
   for(const event of ['pictures','suspend','ending'])ctx.on(event,clear);
   ctx.cleanup(clear);
-  return {start,draw,clear};
+  return {start,draw,clear,get active(){return active!==null||pictures.active||words.active;}};
 }
