@@ -176,8 +176,12 @@ const LATE_FROM = 20000, LATE_PAY = 0.82;
  * gifs and clips as later upgrades of that lane, the theme's first rows between the pick and minute 10, its podcast at about
  * minute 10. Measured on the real game: dev/measure.mjs. A row that moves keeps its value for money: pay follows price along
  * the design's own curve. */
+/* Owner 2026-11-30 (phone beta): Pick a Theme shows about 2,500 (f5 below), and the second Watch and Listen bundles
+ * (More Bouncing Words + Big Word + Edge Words, Whispers + A Voice + Binaural) show about 3,200 instead of 9,951 and
+ * 5,939. Price only: their pay stays, so they simply arrive sooner (scaling the pay down put Pictures past minute 5). */
+const PRICE_ONLY = { e_words: 550, e_flash: 650, e_sublim: 800, a_whisp: 400, a_voice: 700, a_bin: 900 };
 const TRUNK_MOVES = {
-  f5: 2000, f3: 3300, depth: 3600, f2: 4200, banner: 5000, f4: 6500, glossy: 8000, taste2: 45000, overlay: 150000, takeover: 230000,
+  f5: 1560, f3: 3300, depth: 3600, f2: 4200, banner: 5000, f4: 6500, glossy: 8000, taste2: 45000, overlay: 150000, takeover: 230000,
   /* The picture lanes, whichever fork: first screen, then a slot each. */
   v_frame: 3500, v_frame2: 5500, v_frame3: 8000, v_gif: 12000, v_wall: 22000, v_fav: 40000, v_video: 65000,
   d_scroll: 3500, d_like: 5500, d_clips: 8000, d_foryou: 12000, d_streak: 22000, d_refresh: 40000, d_end: 65000,
@@ -195,7 +199,7 @@ const moved = (r, cost) => {
   return { ...r, cost, ...(r.fps ? { fps: Math.round(r.fps * k) } : {}), ...(r.click ? { click: Math.round(r.click * k) } : {}) };
 };
 function moveRows(rows) {
-  const out = rows.map((r) => (TRUNK_MOVES[r.id] ? moved(r, TRUNK_MOVES[r.id]) : r.kind === 'end' && r.cost === 2000000 ? { ...r, cost: END_COST } : r));
+  const out = rows.map((r) => (PRICE_ONLY[r.id] ? { ...r, cost: PRICE_ONLY[r.id] } : TRUNK_MOVES[r.id] ? moved(r, TRUNK_MOVES[r.id]) : r.kind === 'end' && r.cost === 2000000 ? { ...r, cost: END_COST } : r));
   const byId = new Map(out.map((r) => [r.id, r]));
   for (const lane of THEME_LANES) {
     const chain = out.filter((r) => r.lane === lane && r.kind !== 'end').sort((a, b) => a.cost - b.cost);
@@ -219,7 +223,12 @@ const BUTTON_NAMES = {
 };
 /* Owner 2026-11-09: the goon ending is the EMI Takeover. The id go_end stays (prestige, PINNED_ENDS). */
 const NAME_OVERRIDE = { go_end: 'Ending: EMI Takeover', o_out: 'Ending: Living Button' };
+/* T&C 1.0.1 (owner 2026-12-02, approved words): only three themes still open an ending of their own (sim/economy.js
+ * OFF_SHELF retired the other five), so Pick a Theme no longer promises every theme an ending. */
+const F5_WHAT = 'Which of eight themes sets your pictures, button, podcast and game mechanic? Bambi, Drone and Goon also open an ending of their own.';
+const ASK_OVERRIDE = { f5: 'Pick a theme. It sets your pictures, button and podcast, and Bambi, Drone and Goon each open an ending of their own.' };
 const WHAT_OVERRIDE = {
+  f5: F5_WHAT,
   o_out: 'Walk through what you bought. There is a pink light at the far end.',
   go_end: 'Keep clicking after Hive Mind. When the swarm fills your screen, the page will pretend to crash. Wake Up stays yours.',
   bi_end: 'The bubble swallows the page. When it pops, float inside beneath a sky of moving pictures.',
@@ -259,6 +268,8 @@ const WHAT_OVERRIDE = {
   d_scroll: 'Swipe through a picture feed. Every swipe counts as a tap, it pays every second, and its bar drags it anywhere.',
   /* Copy the design source promises and the game does not do, or no longer does. */
   remote: 'Preset buttons that poke your own run. No friend is on the other end.',
+  /* T&C 1.0.1 (#tnc-feedback): the fake desktop wears the picture wall, so the upgrade adds instead of taking away. */
+  wallpaper: 'The page turns into a fake desktop, and your pictures are its wallpaper.',
   /* TOYS lane (owner 2026-11-10): both toy rows are offered only with a toy connected in the CCP desktop app; Big grows in place. */
   buzz: 'Your connected toy buzzes on lucky taps.',
   toy: 'A toy you connected in the CCP desktop app follows how fast you earn.',
@@ -357,7 +368,7 @@ export function buildItems() {
   });
   if (!outLanes.some((l) => l.id === FATE_LANE.id)) outLanes.push({ ...FATE_LANE });
   const forks = {};
-  for (const [id, f] of Object.entries(copy.forks)) forks[id] = { name: cur(f.name), ask: cur(f.ask), opts: Object.fromEntries(Object.entries(f.opts).map(([k, v]) => [k, { name: themeCopy(v.name), what: themeCopy(v.what) }])) };
+  for (const [id, f] of Object.entries(copy.forks)) forks[id] = { name: cur(f.name), ask: cur(ASK_OVERRIDE[id] || f.ask), opts: Object.fromEntries(Object.entries(f.opts).map(([k, v]) => [k, { name: themeCopy(v.name), what: themeCopy(v.what) }])) };
   return { items, lanes: outLanes, forks };
 }
 
@@ -404,6 +415,23 @@ function demoCur(src) {
   return src.replace(/\bFuzz\b/g, "' + CUR + '").replace(/'Bimbo( Theme)?'/g, "'Bambi$1'");
 }
 
+/* The Wallpaper demo (T&C 1.0.1): the design source's desktop, its icons and taskbar, wallpapered with a 3 x 2 grid of
+ * picture tiles that slides in. Stand-in tiles only, as every demo (kit.js pic). */
+export const WALLPAPER_DEMO = `  wallpaper: (k) => {
+    k.page('#2f6db5');
+    const w = k.add(0, 0, 'width:240px;height:150px;background:#ffc4e2;overflow:hidden;clip-path:inset(0 100% 0 0);transition:clip-path .9s ease-in-out;');
+    const tints = ['#b03a7a', '#2f6d8a', '#4a3a7a', '#2f6d8a', '#b03a7a', '#4a3a7a'];
+    for (let i = 0; i < 6; i++) w.appendChild(k.pic(2 + (i % 3) * 79, 2 + Math.floor(i / 3) * 66, 76, 63, ' ', tints[i]));
+    for (let i = 0; i < 3; i++) k.add(10, 10 + i * 32, 'width:20px;height:20px;background:#fff;border:1px solid #333;border-radius:3px;');
+    k.add(0, 134, 'width:240px;height:16px;background:#1b2230;');
+    k.after(300, () => { w.style.clipPath = 'inset(0 0 0 0)'; });
+    k.every(4600, () => {
+      w.style.clipPath = 'inset(0 100% 0 0)';
+      k.after(800, () => { w.style.clipPath = 'inset(0 0 0 0)'; });
+    });
+  },
+`;
+
 export function demoSources() {
   const out = {};
   const kit = readFileSync(join(DESIGN, 'kit.js'), 'utf8')
@@ -417,6 +445,9 @@ export function demoSources() {
     // Replace the design mockup's character drawings while keeping each game's demo choreography.
     if (f === 'extras') src = src.replace(/^const extrasEmiFaces = [\s\S]+?(?=^const extrasSay =)/m,
       "import { companionDemo as extrasEmi } from './emi-character.js';\n");
+    /* T&C 1.0.1 (owner 2026-12-02): Wallpaper's demo shows what the row now does, a desktop wallpapered with picture
+       tiles, with no words and no Panic pitch (nothing changes a real wallpaper). */
+    if (f === 'basics') src = src.replace(/^  wallpaper: \(k\) => \{[\s\S]+?^  \},\n/m, WALLPAPER_DEMO);
     if (f === 'routes') src = src.replace(/^const routesEmi = [\s\S]+?(?=^const routesRow =)/m,
       "import { portraitDemo as routesEmi } from './emi-character.js';\n");
     out[`${f}.js`] = `// GENERATED by dev/gen-items.mjs from the design source's demos. Do not edit.\nimport { BRAND } from '../../data/brand.js';\nimport { DEMOS } from './kit.js';\nconst CUR = BRAND.currency;\n${src}`;
