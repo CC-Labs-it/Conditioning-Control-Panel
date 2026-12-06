@@ -7,6 +7,7 @@ const { launchUrl, allowedRequest, allowedPermission, windowOptions, encode, dec
 
 const url = 'http://127.0.0.1:4567/glassroad/index.html?ccp_t=0123456789ABCDEF0123456789ABCDEF&join=room';
 const origin = 'http://127.0.0.1:4567';
+const stable = 'ccp-race://game';
 const turn = () => new Promise(resolve => setImmediate(resolve));
 
 test('launch requires the exact loopback page and one real server token', () => {
@@ -37,11 +38,11 @@ test('only the race page gets gamepad and fullscreen permission', () => {
     assert.equal(allowedPermission(permission, origin, url), false);
 });
 
-function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve() } = {}) {
+function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false } = {}) {
   const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', appendSwitch: (...args) => { app.switch = args; } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
   const ipcMain = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
   let output = ''; stdout.on('data', chunk => { output += chunk; });
-  const ses = { webRequest: { onBeforeRequest: (_filter, cb) => { ses.request = cb; } },
+  const ses = { protocol: { handle: (_scheme, cb) => { ses.proxy = cb; } }, webRequest: { onBeforeRequest: (_filter, cb) => { ses.request = cb; } },
     setPermissionRequestHandler: cb => { ses.permit = cb; }, setPermissionCheckHandler: cb => { ses.check = cb; } };
   const windows = [];
   class Window extends EventEmitter {
@@ -57,14 +58,38 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
     removeMenu() { this.menuRemoved = true; }
     show() { this.shown = true; }
     focus() { this.focused = true; }
+    isFocused() { return initialFocus; }
     isDestroyed() { return this.dead; }
     destroy() { this.dead = true; this.emit('closed'); }
     async loadURL(value) { this.url = value; if (autoDom) this.webContents.emit('dom-ready'); await load; if (failLoad) throw new Error("load failed"); }
   }
-  start({ app, BrowserWindow: Window, ipcMain, session: { fromPartition: (name, opts) => { ses.partition = [name, opts]; return ses; } } }, { stdin, stdout });
+  start({ app, BrowserWindow: Window, ipcMain, session: { fromPartition: (name, opts) => { ses.partition = [name, opts]; return ses; } }, net: { fetch: (target, options) => ({ target, options }) } }, { stdin, stdout });
   return { app, ipcMain, stdin, stdout, ses, windows, output: () => output.trim().split('\n').filter(Boolean).map(JSON.parse),
     input: m => stdin.write(JSON.stringify(m) + '\n') };
 }
+
+test('unfocused start reports focus before the first Escape', async () => {
+  const f = fixture({ initialFocus: false });
+  f.input({ type: 'launch', url }); await turn();
+  const w = f.windows[0];
+  assert.deepEqual(f.output()[0], { type: 'shell-focus', active: false });
+  w.emit('focus');
+  w.webContents.emit('before-input-event', { preventDefault() {} },
+    { key: 'Escape', type: 'keyDown', isAutoRepeat: false });
+  assert.deepEqual(f.output().slice(-2), [
+    { type: 'shell-focus', active: true },
+    { type: 'shell-escape', sequence: 1, displayBackend: 'x11' }]);
+});
+
+test('already focused start reports focus without a focus event', async () => {
+  const f = fixture({ initialFocus: true });
+  f.input({ type: 'launch', url }); await turn();
+  f.windows[0].webContents.emit('before-input-event', { preventDefault() {} },
+    { key: 'Escape', type: 'keyDown', isAutoRepeat: false });
+  assert.deepEqual(f.output(), [
+    { type: 'shell-focus', active: true }, { type: 'shell-loaded', displayBackend: 'x11' },
+    { type: 'shell-escape', sequence: 1, displayBackend: 'x11' }]);
+});
 
 test('one window, locked navigation, IPC, focus and Escape follow the real handlers', async () => {
   const f = fixture();
@@ -72,8 +97,8 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   assert.equal(f.windows.length, 1);
   const w = f.windows[0], web = w.webContents, event = { sender: web, senderFrame: web.mainFrame };
   assert.equal(w.menuRemoved, true);
-  assert.equal(w.url, url); assert.deepEqual(f.app.switch, ['autoplay-policy', 'no-user-gesture-required']);
-  assert.deepEqual(f.output(), [{ type: 'shell-loaded', displayBackend: 'x11' }]);
+  assert.equal(w.url, stable + new URL(url).pathname + new URL(url).search); assert.deepEqual(f.app.switch, ['autoplay-policy', 'no-user-gesture-required']);
+  assert.deepEqual(f.output(), [{ type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }]);
   f.input({ type: 'focus' }); assert.equal(w.focused, true);
   w.emit('focus'); w.emit('blur');
   assert.equal(w.options.webPreferences.sandbox, true); assert.equal(w.options.webPreferences.nodeIntegration, false);
@@ -83,10 +108,10 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
     let prevented = false; web.emit(name, { preventDefault: () => { prevented = true; } }); assert.equal(prevented, true, name);
   }
   let denied; f.ses.request({ url: 'https://scrolller.com/x' }, result => { denied = result.cancel; }); assert.equal(denied, true);
-  let allowed; f.ses.request({ url: origin + '/glassroad/boot.js' }, result => { allowed = !result.cancel; }); assert.equal(allowed, true);
-  let permission; f.ses.permit(web, 'gamepad', result => { permission = result; }, { requestingUrl: url }); assert.equal(permission, true);
+  let allowed; f.ses.request({ url: stable + '/glassroad/boot.js' }, result => { allowed = !result.cancel; }); assert.equal(allowed, true);
+  let permission; f.ses.permit(web, 'gamepad', result => { permission = result; }, { requestingUrl: stable + '/glassroad/index.html' }); assert.equal(permission, true);
   f.ses.permit(web, 'media', result => { permission = result; }, { requestingUrl: url }); assert.equal(permission, false);
-  assert.equal(f.ses.check(web, 'fullscreen', origin), true); assert.equal(f.ses.check({}, 'fullscreen', origin), false);
+  assert.equal(f.ses.check(web, 'fullscreen', stable), true); assert.equal(f.ses.check({}, 'fullscreen', origin), false);
   assert.deepEqual(w.sent, []); web.emit('did-finish-load');
   f.ipcMain.emit('ccp:bridge-ready', { ...event, senderFrame: {} }); assert.deepEqual(w.sent, []);
   f.ipcMain.emit('ccp:bridge-ready', event); f.ipcMain.emit('ccp:bridge-ready', event);
@@ -100,7 +125,7 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   web.emit('before-input-event', key, { key: 'Escape', type: 'keyUp' });
   web.emit('before-input-event', key, { key: 'A', type: 'keyDown' });
   assert.equal(blocked, 3); assert.deepEqual(f.output(), [
-    { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
+    { type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
     { type: 'shell-focus', active: false }, { type: 'ready' },
     { type: 'shell-escape', sequence: 1, displayBackend: 'x11' }, { type: 'shell-escape-up' }]);
   web.emit('before-input-event', key, { key: 'Escape', type: 'keyDown', isAutoRepeat: false });
@@ -200,7 +225,7 @@ test('init reaches the real bridge before its timeout even when document load is
   await turn();
   // DOM is ready, but a pending image keeps loadURL unresolved past the init deadline.
   web.emit('dom-ready'); await turn();
-  assert.deepEqual(f.output(), [{ type: 'shell-loaded', displayBackend: 'x11' }]);
+  assert.deepEqual(f.output(), [{ type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }]);
   if (timeout) timeout();
   const init = await bridge.init;
   assert.equal(init.caps.net, true);
@@ -223,9 +248,28 @@ test('a failed queued delivery closes the shell', async () => {
 
 test('Core protocol fixtures round trip and window options stay isolated', () => {
   for (const frame of [{ type: 'launch', url }, { type: 'focus' }, { type: 'init', caps: {} },
-    { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
+    { type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }, { type: 'shell-focus', active: true },
     { type: 'shell-escape', sequence: 42, displayBackend: 'x11' }, { type: 'shell-escape-up' }, { type: 'ready' }])
     assert.deepEqual(decode(encode(frame).trimEnd()), frame);
   assert.throws(() => decode('x'.repeat(65537)));
   assert.equal(windowOptions({}).webPreferences.contextIsolation, true);
+});
+
+test('persistent origin proxies each run to its own authenticated server', async () => {
+  const first = fixture(), second = fixture();
+  first.input({ type: 'launch', url });
+  second.input({ type: 'launch', url: url.replace(':4567', ':7654') });
+  await turn();
+  assert.equal(new URL(first.windows[0].url).host, new URL(second.windows[0].url).host);
+  assert.equal(first.windows[0].url, second.windows[0].url);
+  assert.ok(first.windows[0].url.startsWith(stable + '/'));
+  for (const [f, port] of [[first, '4567'], [second, '7654']]) {
+    const response = f.ses.proxy({ url: stable + '/glassroad/boot.js?x=1', method: 'GET', headers: new Headers() });
+    const target = new URL(response.target);
+    assert.equal(target.port, port);
+    assert.equal(target.pathname, '/glassroad/boot.js');
+    assert.equal(target.searchParams.get('ccp_t'), '0123456789ABCDEF0123456789ABCDEF');
+    assert.equal(f.ses.proxy({ url: 'ccp-race://other/x', method: 'GET', headers: new Headers() }).status, 403);
+    assert.equal(f.ses.proxy({ url: stable + '/x', method: 'POST', headers: new Headers() }).status, 403);
+  }
 });
