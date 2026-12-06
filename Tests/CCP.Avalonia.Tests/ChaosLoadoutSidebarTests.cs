@@ -217,6 +217,9 @@ public sealed class ChaosLoadoutSidebarTests
         Assert.DoesNotContain(state.ActiveSidebarToys.Concat(state.ActiveSidebarAccessories), b => b.IsEmptySlot);
         Assert.Contains(state.RunModifiers, b => b.Id == charm.Id);
         Assert.Contains(state.RunModifiers, b => b.Name == habit.Name);
+        // WPF ChaosModeService.cs:686-720: owned upgrades list before worn Utility habits.
+        var mods = state.RunModifiers.ToList();
+        Assert.True(mods.FindIndex(b => b.Name == habit.Name) < mods.FindIndex(b => b.Id == charm.Id));
     });
 
     [Fact]
