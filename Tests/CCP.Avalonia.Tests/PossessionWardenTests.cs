@@ -162,7 +162,10 @@ public sealed class PossessionWardenTests
         var previousSettings = CoreSettings.ServiceProvider;
         var previousTube = AvatarTubeWindow.TestLive;
         var previousWarden = PossessionAvaloniaHead.Warden;
-        var settings = new SettingsService();
+        // The detached tube saves its position, so keep it out of the shared settings.json.
+        var settingsDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-warden-leave-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(settingsDir);
+        var settings = new SettingsService(System.IO.Path.Combine(settingsDir, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         CoreSettings.Current.AvatarEnabled = true;
         CoreSettings.Current.AvatarTubeDetached = true;
@@ -201,6 +204,7 @@ public sealed class PossessionWardenTests
             AvatarTubeWindow.TestLive = previousTube;
             tube.Close();
             CoreSettings.ServiceProvider = previousSettings;
+            try { System.IO.Directory.Delete(settingsDir, recursive: true); } catch (System.IO.IOException) { }
         }
     });
 
