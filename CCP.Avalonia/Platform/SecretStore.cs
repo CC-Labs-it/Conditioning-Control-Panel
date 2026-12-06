@@ -35,6 +35,8 @@ internal static class SecretStore
     /// <summary>A CCP_USERDATA_DIR sandbox (tests, kc) does not isolate the keyring, so it never touches it: memory only.</summary>
     internal static bool Sandboxed = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") != null;
 
+    internal static void ClearCache() => _cache.Clear();
+
     internal static void Seed()
     {
         CoreSecrets.RetrieveProvider = Retrieve;

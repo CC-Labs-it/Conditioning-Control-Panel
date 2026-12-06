@@ -168,7 +168,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (tab == "patreon") { OpenAppSettingsSection("account"); return; }
             // WPF :248 "fyp" is a window: OpenFypFeed (MainWindow.Lab.cs:234) demands premium, then the feed
             // opens; here the gate is the Game spec's (GameWindow.Fyp.cs) and the feed is a GameWindow.
-            if (tab == "fyp") { Games.GameWindow.Launch(Games.GameWindow.FypId); return; }
+            if (tab == "fyp") { Games.GameWindow.OpenFypFeed(); return; }
             // WPF :264-272: the door's own refusal, then the shop window. Before the bark, as there.
             if (tab == "justdrop") { OpenJustDrop(); return; }
             if (WindowKeys.Contains(tab)) return;                 // a window, not a tab - see header

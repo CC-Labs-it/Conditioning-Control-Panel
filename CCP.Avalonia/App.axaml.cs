@@ -518,6 +518,10 @@ namespace ConditioningControlPanel.Avalonia
                 Views.Overlays.MandatoryVideoOverlay.SubscribePlaybackTime;
         }
 
+        // WPF App.xaml.cs:3376 seeds this before AutoConnect (:3434); WireAppEvents later swaps in the same Moment.
+        internal static void SeedHapticsMoment() =>
+            Services.HapticService.EmiDeskFire = (moment, context) => Views.Windows.EmiDesk.EmiDeskService.Instance.Moment(moment, context);
+
         // WPF App.xaml.cs:3199: false before the avatar exists leaves the phase retryable.
         // findAvatar is a test seam only: Application.ApplicationLifetime cannot be set after init,
         // so a headless test cannot make AvatarTubeWindow.Live non-null.
@@ -546,7 +550,7 @@ namespace ConditioningControlPanel.Avalonia
         /// that is the write WPF makes at launch (StartModsTests pins it against the Core golden).
         /// The brain is built after the mod service, so its callback reads Brain lazily as WPF does.
         /// The shared prompt prefix is also invalidated when a mod changes its content. BarkHead and
-        /// CompanionHead seed their own hooks later; portrait, voice-index and Arcademy hooks stay unseeded.
+        /// CompanionHead seed their own hooks later; portrait and Arcademy hooks stay unseeded.
         /// ponytail: the remaining startup services and global hotkeys are the follow-up lane.
         /// </summary>
         internal static void StartMods()
@@ -561,6 +565,8 @@ namespace ConditioningControlPanel.Avalonia
             // before mod or pack change notifications.
             CoreModsHooks.ClearModResourceCache = () => { Helpers.StartupArt.InvalidateOverrides(); Helpers.ModArt.ClearModCache(); };
             CoreModsHooks.InvalidateStablePrompt = BambiSprite.InvalidateStablePrompt;
+            // WPF App.xaml.cs:370: a pack that lands mid-session maps the legacy voice-line ids.
+            CoreModsHooks.RefreshVoiceLineIndex = RefreshVoiceLineIndex;
             Mods = new ModService();
             var mods = Mods;
             mods.ModChanged += (_, _) =>
@@ -577,6 +583,18 @@ namespace ConditioningControlPanel.Avalonia
             Mods.Initialize(CoreSettings.Current.ActiveModId);
             Controls.AmbientFxCanvas.Env.ApplyPalette(Mods);
             Platform.Win32Window.RegisterDarkTitleBars();
+        }
+
+        /// <summary>WPF CompanionPhraseService.RefreshVoiceLineIndex (:408): migrate once the folder has files. Never throws.</summary>
+        internal static void RefreshVoiceLineIndex()
+        {
+            try
+            {
+                if (ConditioningControlPanel.Services.Companion.CompanionVoiceLines.MigrateLegacyIds(
+                        CoreSettings.Current, ConditioningControlPanel.Services.Companion.CompanionVoiceLines.GetFiles()))
+                    CoreSettings.Save();
+            }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Voice-line refresh failed"); }
         }
 
         /// <summary>The cclabs catalogue client (WPF App.Catalogue): the same Core client and inputs as WPF's
@@ -1275,7 +1293,7 @@ namespace ConditioningControlPanel.Avalonia
                 // mixer. Connects only to what the user runs (Intiface at ButtplugUrl, Lovense Remote).
                 // WPF App.xaml.cs:3218: seed the clock before constructing the haptic service.
                 SeedHapticPlaybackTime();
-                // EMI Desk wires the haptics moment with its app events after the shell opens.
+                SeedHapticsMoment();   // before AutoConnect below, so its hapticsConnected reaches EMI
                 Views.Overlays.HapticMockToast.Seed();
                 CoreHaptics.Service = new Services.HapticService(Settings.Current.Haptics);
                 Platform.AudioSyncHost.Start(CoreHaptics.Service, Settings.Current.Haptics.AudioSync);
@@ -2077,7 +2095,12 @@ namespace ConditioningControlPanel.Avalonia
             try { ConditioningControlPanel.Services.EmiDesk.EmiState.SaveNow(); } catch { }
         }
 
-        internal static void ClearEngineCrashOnExit() => Services.EngineCrashSentinel.Clear();
+        // WPF App.OnExit:6571-6572: a clean exit, even mid-run, is not a crash; clear both sentinels.
+        internal static void ClearCrashSentinelsOnExit()
+        {
+            try { Services.Chaos.ChaosCrashSentinel.Clear(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Chaos sentinel clear failed"); }
+            Services.EngineCrashSentinel.Clear();
+        }
 
         private static volatile string _exitStep = "start";
         /// <summary>ccp-bugs #1704: what the exit is doing now, for the backstop's log line.</summary>
@@ -2102,7 +2125,7 @@ namespace ConditioningControlPanel.Avalonia
             if (Interlocked.Exchange(ref _exitHandled, 1) != 0) return;
             _exiting = true;
             Platform.LoginStreakHead.Stop();
-            ClearEngineCrashOnExit();
+            ClearCrashSentinelsOnExit();
 
             // WPF App.OnExit:5965: haptics FIRST and synchronously (bounded ~2 s). A Lovense level has no
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
@@ -2206,6 +2229,7 @@ namespace ConditioningControlPanel.Avalonia
             DescentCountdown?.Dispose();   // its pool timer outlives the dispatcher otherwise
             ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance.Stop();   // same
             _desktopDispatch?.Stop();
+            Platform.SecretStore.ClearCache();   // WPF App.OnExit:6785-6786: drop in-memory secrets last
             ExitStep("after OnDesktopExit (Program end, ProcessExit handlers)");
         }
     }

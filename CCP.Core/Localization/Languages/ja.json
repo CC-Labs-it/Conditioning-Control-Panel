@@ -6713,6 +6713,7 @@
   "arcademy_boot_error_body": "{0} はこのパソコンで起動できませんでした。\n\n{1}",
   "intake_launch_failed_body": "Graded Intake を起動できませんでした:\n\n{0}",
   "arcademy_open_failed_body": "The Arcademy を開けませんでした:\n\n{0}",
+  "fyp_open_failed_body": "For You フィードを開けませんでした:\n\n{0}",
   "arcademy_boot_failed_this_session": "The Arcademy はこのパソコンで前回の起動に失敗しました。\n\nもう一度開いてみますか？",
   "_comment_pbp_door": "Piece by Piece (Play wall strip, failure dialog)",
   "play_pbp_title": "Piece by Piece",
