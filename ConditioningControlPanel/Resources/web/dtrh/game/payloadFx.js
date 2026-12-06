@@ -21,7 +21,7 @@
  * the `sfx` bridge. Everything else lives here.
  * ==========================================================================*/
 
-import { S } from '../engine/settings.js';
+import { S, activeWords, getHostWords } from '../engine/settings.js';
 import { isMuted, onMuteChange } from '../shared/audioMute.js';
 import { pickSpiralUrl, pickSpiral } from '../engine/loomSpirals.js';
 import { softPulse } from '../shared/softPulse.js';
@@ -40,6 +40,10 @@ const FALLBACK_SPRITES = [SPRITE('flash'), SPRITE('spiral'), SPRITE('pinkfilter'
 // a small built-in whisper pool for word flashes when no subliminal text is piped
 const WORDS = ['quiet', 'drop', 'sink', 'obey', 'deeper', 'blank', 'melt', 'pink', 'empty', 'yes'];
 const pick = (a) => a[(Math.random() * a.length) | 0];
+// The niche pack's words (webhost/packApply.js sets them through engine/settings.js, web mode only). With no pack in
+// force, which is always so inside the desktop app and in the race, the built-in pool answers exactly as before.
+const packWord = () => { const a = getHostWords() ? activeWords() : null; return a && a.length ? pick(a) : pick(WORDS); };
+const packThought = () => { const h = getHostWords(); return h && h.thoughts.length ? pick(h.thoughts) : pick(WORDS).toUpperCase(); };
 
 // hard caps so a dense wave can never flood the DOM with clips/flashes
 const MAX_FLASH = 6;
@@ -430,13 +434,13 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
   async function subliminal(strength, text) {
     // the race's own presentation takes the whole payload, phrase and all (see the seam note above)
     if (subliminalFx) {
-      try { subliminalFx({ strength, text: String(text || pick(WORDS)) }); return; } catch (e) { /* fall through to the blip */ }
+      try { subliminalFx({ strength, text: String(text || packWord()) }); return; } catch (e) { /* fall through to the blip */ }
     }
     const dur = scale(320, 560, strength);   // a quick blip, like FlashSubliminal
     const url = Math.random() < 0.5 ? await pickImageUrl() : null;
     let el;
     if (url) { el = document.createElement('img'); el.src = url; el.className = 'sf-pfx-sub'; }
-    else { el = document.createElement('div'); el.className = 'sf-pfx-sub sf-pfx-word'; el.textContent = pick(WORDS); }
+    else { el = document.createElement('div'); el.className = 'sf-pfx-sub sf-pfx-word'; el.textContent = packWord(); }
     el.style.setProperty('--pfx-dur', dur + 'ms');
     root.appendChild(el);
     tell('subliminal', { strength, durMs: dur, url: url || null, word: url ? null : el.textContent });
@@ -465,7 +469,7 @@ export function createPayloadFx({ hud, fx, media, flashBurst, subliminalFx = nul
   function bouncingText(durMult) {
     const el = document.createElement('div');
     el.className = 'sf-pfx-bounce';
-    el.textContent = pick(WORDS).toUpperCase();
+    el.textContent = packThought();
     root.appendChild(el);
     // DVD-logo drift, recoloring on each wall hit; auto-stops after ~8s.
     let x = 10 + Math.random() * 60, y = 10 + Math.random() * 60;   // vw / vh
