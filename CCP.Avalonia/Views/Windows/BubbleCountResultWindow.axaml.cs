@@ -61,6 +61,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // fullscreen/topmost result window (strict mode has no Esc), auto-complete after
         // this timeout. Reset on every keystroke/text change so an active typist is never cut off.
         private DispatcherTimer? _watchdogTimer;
+        private DispatcherTimer? _completeDelayTimer;
+        private DispatcherTimer? _lockCardPollTimer;
         private static readonly TimeSpan WatchdogTimeout = TimeSpan.FromSeconds(120);
 
         // Multi-monitor support
@@ -310,12 +312,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 CoreProgression.TrackBubbleCountResult(true);
 
                 // Delay then complete
+                _completeDelayTimer?.Stop();
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                 timer.Tick += (_, _) =>
                 {
                     timer.Stop();
+                    if (ReferenceEquals(_completeDelayTimer, timer)) _completeDelayTimer = null;
+                    if (_isCompleted) return;
                     CompleteAll(true);
                 };
+                _completeDelayTimer = timer;
                 timer.Start();
             }
             else
@@ -432,6 +438,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // After lock card closes, complete
             // Note: LockCardWindow handles its own close, we just complete after a delay
+            _lockCardPollTimer?.Stop();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             timer.Tick += (_, _) =>
             {
@@ -441,7 +448,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // the game, resurrecting a fullscreen bubble count seconds after "stop everything".
                 // (Normal mercy flow keeps the hidden result windows in _allWindows until
                 // CompleteAll, so an empty list can only mean ForceCloseAll ran.)
-                if (_allWindows.Count == 0) return;
+                if (_allWindows.Count == 0)
+                {
+                    if (ReferenceEquals(_lockCardPollTimer, timer)) _lockCardPollTimer = null;
+                    return;
+                }
                 // Check if lock card is still open
                 if (LockCardWindow.IsAnyOpen())
                 {
@@ -449,9 +460,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 else
                 {
+                    if (ReferenceEquals(_lockCardPollTimer, timer)) _lockCardPollTimer = null;
                     CompleteAll(false);
                 }
             };
+            _lockCardPollTimer = timer;
             timer.Start();
         }
 
@@ -485,6 +498,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         protected override void OnClosed(EventArgs e)
         {
             StopWatchdog();
+            StopPendingTimers();
             _allWindows.Remove(this);
 
             if (!_isCompleted && _isPrimary)
@@ -492,6 +506,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _onComplete?.Invoke(false);
             }
             base.OnClosed(e);
+        }
+
+        private void StopPendingTimers()
+        {
+            _completeDelayTimer?.Stop();
+            _completeDelayTimer = null;
+            _lockCardPollTimer?.Stop();
+            _lockCardPollTimer = null;
         }
 
         #region Inactivity watchdog (#633)

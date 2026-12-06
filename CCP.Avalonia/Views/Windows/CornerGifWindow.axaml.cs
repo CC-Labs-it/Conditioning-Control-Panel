@@ -67,6 +67,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BuildSlots();
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            _applyDebounce.Stop();
+            _pendingSlot = null;
+            base.OnClosed(e);
+        }
+
         /// <summary>Pads the persisted list to <see cref="SlotCount"/> entries with sensible defaults,
         /// and trims anything beyond them - the UI only ever edits the first <see cref="SlotCount"/>,
         /// so extra entries in a hand-edited settings file would be invisible overlays.</summary>

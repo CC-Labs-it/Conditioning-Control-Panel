@@ -77,6 +77,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BuildRows();
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            if (_saveDebounce.IsEnabled) { _saveDebounce.Stop(); CoreSettings.Save(); }
+            base.OnClosed(e);
+        }
+
         /// <summary>The persisted track list, materialised on first use exactly as WPF did.</summary>
         private static List<AudioLayerTrack> Tracks()
         {
