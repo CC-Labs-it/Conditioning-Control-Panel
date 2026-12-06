@@ -1677,8 +1677,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             X11PanicKey.ToyKeys = () => ToyKeyLabels(state);
             X11PanicKey.ToyKey = key => Dispatcher.UIThread.Post(() => OnToyKey(key));
             _keyFallback?.Dispose();
-            _keyFallback = InputElement.KeyDownEvent.AddClassHandler<Window>(
-                OnFallbackKeyDown, RoutingStrategies.Tunnel);
+            _keyFallback = null;
             for (int i = 0; i < _state.ActiveToys.Count; i++)
             {
                 try
