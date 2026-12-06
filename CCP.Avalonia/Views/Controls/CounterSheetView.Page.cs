@@ -62,6 +62,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>The door draws Sparkles flights itself (a wallet chip there): the page hands it its stars.</summary>
         public bool HostFlies => _walletChip != null;
 
+        /// <summary>WPF PageOrigin (:803): the page's (0, 0) in <paramref name="to"/>, so the page's star paths can be
+        /// drawn in the door's flight layer. Null = not on screen.</summary>
+        public Point? PageOrigin(Visual to)
+        {
+            double inset = CounterSheetRules.BorderDip + CounterSheetRules.PaddingDip;
+            return _slot.TranslatePoint(new Point(inset, CounterSheetRules.GapUnderBarDip + inset), to) is { } p
+                && double.IsFinite(p.X) && double.IsFinite(p.Y) ? p : null;
+        }
+
         private void PostWalletAt()
         {
             if (!_live || _session == 0 || WalletAt() is not { } at || at == _walletSent) return;
