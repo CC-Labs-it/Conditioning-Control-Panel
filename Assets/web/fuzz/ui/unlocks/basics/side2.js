@@ -120,7 +120,13 @@ export default {
   opinions: {
     mount(ctx) {
       const orb = ctx.el('div', 'position:absolute;left:10px;width:36px;height:36px;border-radius:50%;background:radial-gradient(circle at 35% 30%,var(--accent-soft),var(--accent-2));pointer-events:none;', null, 'floaters');
-      const place = () => { orb.style.top = `${btnCenter(ctx).y - 18}px`; };
+      /* lane FULL (2026-11-30): on the phone cockpit the screen's left edge is the toy tags' column, where the orb sat on the
+         Mini Slots tag; there it rides the main button's top left corner instead (it takes no touch either way) */
+      const place = () => {
+        const c = btnCenter(ctx);
+        if (docOf(ctx).body?.classList.contains('phone-cockpit')) { orb.style.left = `${Math.round(c.x - c.w / 2 - 14)}px`; orb.style.top = `${Math.round(c.y - c.h / 2 - 14)}px`; }
+        else { orb.style.left = '10px'; orb.style.top = `${c.y - 18}px`; }
+      };
       place();
       ctx.every(2000, place);
       let quietUntil = 0, now = 0;

@@ -33,6 +33,13 @@
       "needs": "prime"
     },
     {
+      "id": "profile.frame.year-one",
+      "type": "frame",
+      "file": "shop/profile.frame.year-one.png",
+      "unlock": "cos.profile.frame.year-one",
+      "gift": true
+    },
+    {
       "id": "profile.avatar.emi-pixel",
       "type": "avatar",
       "file": "shop/profile.avatar.emi-pixel.png",

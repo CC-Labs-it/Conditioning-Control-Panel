@@ -211,7 +211,7 @@ public class AccountLookStoreTests
         await sn.PullOnceAsync();
         WithStore(sn, () =>
         {
-            Assert.All(LookWardrobe.Choices("bubble").Skip(1), c => Assert.False(c.Owned));
+            Assert.All(LookWardrobe.Choices("bubble").Skip(1).Where(c => c.Id != LookWardrobe.FreeBaubles), c => Assert.False(c.Owned));
             Assert.False(LookWardrobe.Wear("bubble", "fx.bubble.heart"));
             Assert.Equal("fx.bubble.soap", LookWardrobe.Worn("bubble"));
             return 0;

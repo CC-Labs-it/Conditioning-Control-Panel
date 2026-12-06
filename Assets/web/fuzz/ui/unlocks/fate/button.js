@@ -5,6 +5,7 @@
  * Cosmetic randomness is Math.random throughout; every clock is a ctx clock, so Wake Up and pause freeze it all. */
 
 import { LITE, frameRect } from '../../perf.js';
+import { pressStill } from '../../cockpit-rules.js';   // feedback round 1, item 3
 import {
   LEAN, normPointer, depthOf, leanFor, drift, approach, leanCss,
   CURSOR, TIP, nextVisitMs, pressCount, edgePoint, bendPoint, curve, smooth, aimOffset, cursorSvg,
@@ -189,7 +190,7 @@ function mountPressed(ctx) {
   veil.setAttribute('aria-hidden', 'true');
   veil.dataset.fatePressed = '';
   let last = -1e9;
-  function flinch(strength) {
+  function flinch(strength, still = false) {
     const now = ctx.activeMs, quiet = calm(ctx);
     if (!mayFlinch(last, now, { calm: quiet, lite: LITE })) return;
     last = now;
@@ -199,9 +200,9 @@ function mountPressed(ctx) {
     }
     ctx.anim(veil, [{ opacity: 0 }, { opacity: Math.min(0.75, 0.5 * strength), offset: 0.22 }, { opacity: 0 }], { duration: FLINCH.veilMs, easing: 'ease-out' });
     const dip = (LITE ? FLINCH.litePx : FLINCH.dipPx) * Math.min(1.25, strength);
-    ctx.anim(ctx.world, [{ translate: '0 0' }, { translate: `0 ${dip.toFixed(2)}px`, offset: 0.28 }, { translate: '0 0' }], { duration: FLINCH.ms, easing: 'ease-out' });
+    if (!still) ctx.anim(ctx.world, [{ translate: '0 0' }, { translate: `0 ${dip.toFixed(2)}px`, offset: 0.28 }, { translate: '0 0' }], { duration: FLINCH.ms, easing: 'ease-out' });
   }
-  ctx.on('tap', (e) => { if (!e.auto) flinch(1); });
+  ctx.on('tap', (e) => { if (!e.auto) flinch(1, pressStill(ctx.world?.ownerDocument)); });   // phone cockpit: the rim only, the world holds still
   ctx.on('fate-cursor', () => flinch(1.25));
   return {};
 }
