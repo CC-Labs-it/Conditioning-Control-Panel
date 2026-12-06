@@ -84,7 +84,8 @@ public sealed class LeashExplainArtTests
             var thud = ((TransformGroup)panels[3].RenderTransform!).Children.OfType<ScaleTransform>().Single();
             clock.AdvanceMs(80); BeatLoop.StepAll(); Assert.True(panels[0].Opacity > panels[3].Opacity);
             clock.AdvanceMs(180); BeatLoop.StepAll(); Assert.Equal(0.2, bar0.ScaleY, 3);
-            clock.AdvanceMs(370); BeatLoop.StepAll(); Assert.Equal(0.1, eye.ScaleY, 3);
+            clock.AdvanceMs(210); BeatLoop.StepAll(); Assert.True(bar0.ScaleY > 1.05, $"bar0 should overshoot like WPF BackEase, was {bar0.ScaleY}");
+            clock.AdvanceMs(160); BeatLoop.StepAll(); Assert.Equal(0.1, eye.ScaleY, 3);
             clock.AdvanceMs(290); BeatLoop.StepAll(); Assert.Equal((-18.0, 18.0), (Math.Round(bladeA.Angle, 3), Math.Round(bladeB.Angle, 3))); Assert.Equal((5.0, -5.0), (Math.Round(left.X, 3), Math.Round(right.X, 3)));
             clock.AdvanceMs(140); BeatLoop.StepAll(); Assert.Equal((0.0, 0.0), (Math.Round(bladeA.Angle, 3), Math.Round(bladeB.Angle, 3))); Assert.Equal((1.05, 1.05), (Math.Round(thud.ScaleX, 3), Math.Round(thud.ScaleY, 3)));
             Assert.All(bits, b => Assert.Equal(AmbientFxCanvas.Env.AllowParticles, b.IsVisible));

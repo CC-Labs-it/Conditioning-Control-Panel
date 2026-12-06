@@ -54,7 +54,8 @@ internal sealed class LeashExplainArt
     private void OnMotionGateChanged() { if (!AmbientFxCanvas.Env.AllowTransitions && _loop != null) { MotionFrame(2000); StopMotion(); } }
     private void StopMotion() { AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGateChanged; if (_top != null) { _top.Closed -= OnClosed; _top = null; } _loop?.Stop(); _loop = null; }
     private static double Progress(double t, double dur) => Math.Clamp(t / dur, 0, 1);
-    private static double Back(double t, double amp = 0.55) { t -= 1; return 1 + (amp + 1) * t * t * t + amp * t * t; }
+    // WPF BackEase out (Amplitude 0.55, 0.8 for the thud); overshoots about 15% at 0.55.
+    private static double Back(double t, double amp = 0.55) => Overlays.FloatingWord.BackOut(t, amp);
     private void MotionFrame(double ms)
     {
         for (var i = 0; i < 4; i++) { var t = Math.Max(0, ms - 40 * i); _panels[i].Opacity = 1 - Math.Pow(1 - Progress(t, 220), 2); _rise[i].Y = 10 * Math.Pow(1 - Progress(t, 260), 2); }
