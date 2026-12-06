@@ -18,6 +18,7 @@ Views/Overlays/FlashOverlayWindow.Deck.cs :: CrackLine = new Path { :: path: the
 Views/Controls/Companion/ChatThresholdView.axaml.cs :: good. it should~ 💕 :: chat sample bubble, companion text (content (c).1)
 
 # --- content (c).2: user data examples ---
+Views/Windows/MainShellWindow.RemoteControl.cs :: Id = "remote_session", Name = "Remote Session", Icon = "🎮" :: WPF RemoteControlService.cs:1548 session metadata shown with its name and sent in remote status (content (c).2)
 Views/Windows/SessionCompleteWindow.axaml.cs :: SessionIcon = "🌀" :: render-sample SessionLog.SessionIcon, session data shown in a sentence (content (c).2, decision 4)
 Views/Dialogs/AwarenessPresetDetailDialog.axaml :: (e.g. 🎯) :: example of a user-chosen preset icon inside prose (content (c).2)
 Views/Tabs/AwarenessTabView.Presets.cs :: Icon = "✨", :: seed icon of a new user preset; the user edits it, so it is preset data (content (c).2)
@@ -150,3 +151,6 @@ Views/Chaos/ChaosRunHost.cs :: Label(b, "✖" :: WPF Services/BubbleService.cs:4
 # Decorative sparkle sprite, not an icon. WPF MainWindow.BannerFx.cs:115 (BannerFxRules.CreateSparkleSprite); restack b222.
 Views/Windows/MainShellWindow.BannerFx.cs :: new Path { Width = size * .72 :: path: decorative sparkle shape, not an icon
 Views/Windows/MainShellWindow.BannerFx.cs :: Data = Geometry.Parse("M .5,0 :: path: decorative sparkle geometry, not an icon
+# The counter sheet's waiting card star, drawn as WPF CounterSheetView.cs:416 MakePlaceholder draws it (Lane B).
+Views/Controls/CounterSheetView.cs :: var star = new Path :: path: the counter sheet's waiting card star, a placeholder shape, not an icon
+Views/Controls/CounterSheetView.cs :: Data = Geometry.Parse("M 12,0 L 15.4,7.6 :: path: the waiting card star geometry, not an icon

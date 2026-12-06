@@ -790,7 +790,7 @@ internal sealed class CounterSheetView : Grid
             if (WalletStarNow is not { IsVisible: true } star || PresentationSource.FromVisual(star) == null || PresentationSource.FromVisual(_slot) == null) return null;
             var c = star.TranslatePoint(new Point(star.ActualWidth / 2, star.ActualHeight / 2), _slot);
             double inset = CounterSheetRules.BorderDip + CounterSheetRules.PaddingDip;
-            return SheetHostRules.WalletAt(c, inset, CounterSheetRules.GapUnderBarDip + inset);
+            return SheetHostRules.WalletAt(c.X, c.Y, inset, CounterSheetRules.GapUnderBarDip + inset);
         }
         catch (Exception ex) { Diag.Swallowed(ex); return null; }
     }
