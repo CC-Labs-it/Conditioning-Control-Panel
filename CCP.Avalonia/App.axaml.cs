@@ -2116,6 +2116,8 @@ namespace ConditioningControlPanel.Avalonia
             SaveSettingsOnExit(shell, () => Settings?.SaveImmediate());
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
+            // WPF App.xaml.cs:5936 restores the desktop before slow teardown.
+            try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
             ExitStep("media and libvlc teardown");
 
             FlushEmiDeskOnExit();   // #5632: appClosing flinch, unwire, then save emi-desk.json now
@@ -2141,7 +2143,6 @@ namespace ConditioningControlPanel.Avalonia
             try { Platform.AudioSyncHost.Stop(); } catch { }
             try { Platform.LibVlcAudio.Instance?.Shutdown(); } catch { }
             try { Platform.LayeredAudio.Instance?.Shutdown(); } catch { }
-            try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
             try { ReleaseContent?.Dispose(); } catch { }
             try { Platform.ChasterHead.Service?.Dispose(); } catch { }
 
