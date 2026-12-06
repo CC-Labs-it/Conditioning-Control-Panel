@@ -1846,6 +1846,9 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     rec.spotDist = Math.max(3, _target.subVectors(rec.group.position, camera.position).dot(_dir));
     _target.copy(camera.position).addScaledVector(_dir, rec.spotDist);
     rec.spotLat = new THREE.Vector3().subVectors(rec.group.position, _target);
+    // headset (VR wave 9, lane O): the card rides the grabbing controller's own ray (the pick camera scene.js
+    // hands in sits on it) on a damped spring, in engine/xr/cards/wallCards.js; off the headset nothing changes
+    if (xrOn()) xc.holdStart(rec, camera);
   }
   function releaseGrab(silent) {
     if (!grabbed) return;
@@ -1855,7 +1858,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     if (!silent && throwOnRelease) { throwHeldCard(throwOnRelease); return; }
     const rec = grabbed;
     rec.isGrabbed = false;
-    if (rec.xrSeat && xc) xc.release(rec);   // headset: it recedes like a flat card, no drift
+    if (rec.xrSeat && xc) xc.letGo(rec);   // headset: it stays where it was let go, solid, and the fall passes it
     // hand it back to the conveyor just ahead of the camera so it recedes and
     // despawns normally (its world position is frozen; the camera flies past it)
     rec.depth = camDepthNow + Math.max(2, rec.spotDist || GRAB_DIST);
@@ -1932,6 +1935,18 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     // rounded corners, so its true silhouette is a touch inside the plane rect)
     const padX = (maxX - minX) * 0.08, padY = (maxY - minY) * 0.08;
     return { left: minX - padX, top: minY - padY, right: maxX + padX, bottom: maxY + padY };
+  }
+
+  // Its headset twin (VR wave 9, lane O): in the headset the bubbles float at their own depths in an angular
+  // field, so the rect above describes nothing the player sees. While a headset presents, the held card's true
+  // outline (its slab face plus the same 8 %, corners included) is judged against each bubble from the head,
+  // and each covered bubble goes to field.paddleSweep itself (engine/xr/cards/paddle.js). Returns the tally,
+  // or null off the headset (and before the headset field is up), where heldCardScreenRect still answers.
+  function heldCardSweepXR(field) {
+    if (!grabbed || !xc || !xrOn() || !xc.isHeld(grabbed)) return null;
+    // window.__dtrhSlabCmp (a probe sets it) also counts where the old rect agrees: measurement only
+    const cmp = renderer && typeof window !== 'undefined' && window.__dtrhSlabCmp ? heldCardScreenRect() : null;
+    return xc.sweepHeld(grabbed, camera, field, cmp);
   }
 
   // Wave 2 (Private Show): put a video on the stage RIGHT NOW, bypassing
@@ -2143,8 +2158,12 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       if (rec.isGrabbed) {
         _ndc.set(cursorNx, cursorNy);
         _ray.setFromCamera(_ndc, camera);
-        _target.copy(_ray.ray.origin).addScaledVector(_ray.ray.direction, GRAB_DIST);
-        rec.group.position.lerp(_target, Math.min(1, dt * 20)); // ease for a little weight
+        // headset (VR wave 9, lane O): the grabbing controller's ray, a damped spring, a card that tilts and
+        // breathes (engine/xr/cards/wallCards.js hold); the flat cursor ray is its last fallback
+        if (!(xon && xc.isHeld(rec) && xc.hold(rec, dt, camera, _ray.ray))) {
+          _target.copy(_ray.ray.origin).addScaledVector(_ray.ray.direction, GRAB_DIST);
+          rec.group.position.lerp(_target, Math.min(1, dt * 20)); // ease for a little weight
+        }
         rec.depth = camDepth; // pinned: never crosses the despawn line while held
         // fall through: billboard + gif/Ken-Burns keep animating below
       }
@@ -2207,7 +2226,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
 
       if (rec.billboard) {
         if (rec.xrSeat && xon && !rec.isGrabbed) { xc.turn(rec, camera); xc.tick(rec, dt); }
-        else rec.group.quaternion.copy(camera.quaternion);
+        else if (!(xon && xc.isHeld(rec))) rec.group.quaternion.copy(camera.quaternion);   // (the held card's pose is the hold's)
       }
       // hypnotic swirl on the user's photo/gif wall cards - accumulates a twist
       // about the card's own axis, applied AFTER the billboard reset so it reads
@@ -2507,7 +2526,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     // Wave 2 game verbs
     spawnPickup, clearPickups,
     setPickupTimeScale: (f) => { pickupTimeScale = Math.max(0, f == null ? 1 : f); },
-    heldCardScreenRect,
+    heldCardScreenRect, heldCardSweepXR,
     // engagement tracking: attribute paddle hits to the held asset + drain the
     // accumulated per-asset delta for the run brain to post home.
     grabbedAssetName: () => (grabbed ? grabbed.assetName || null : null),
