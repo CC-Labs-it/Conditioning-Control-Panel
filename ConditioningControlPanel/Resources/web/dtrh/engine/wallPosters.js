@@ -30,6 +30,7 @@ import * as THREE from 'three';
 import { Q, XR_BUDGET } from '../shared/quality.js';
 import { loadTexture } from '../shared/assets.js';
 import { RADIUS } from './tunnel.js';
+import { isHosted, hostMode } from '../bridge.js';
 
 // How many DISTINCT textures the shared pool holds. Slots sample from these, so
 // this bounds all decode + GPU memory the wall ever costs. Mobile stays lean.
@@ -82,6 +83,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     animUploadsPerTick: ANIM_UPLOADS_PER_TICK, regionMax: REGION_MAX, loopFrames: LOOP_FRAMES,
   };
   const group = new THREE.Group();
+  if (XP) group.name = 'wall-posters';   // headset: the census books the posters under this family
   scene.add(group);
 
   // Headset (VR wave 8, lane N): a moving poster's frame capture holds a decoder while it seeks, so it takes
@@ -90,6 +92,17 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // reaches, so the import never runs there.
   let vslots = null;
   if (XP) import('./xr/video/videoGate.js').then((m) => { vslots = m; }).catch(() => { /* no budget: as before */ });
+
+  // Headset (VR wave 9, lane C): the draw census (window.__dtrhVR.gpu) and the comfort guard's feel listener.
+  // This module is the lane's one seam that holds the renderer and the scene; the same gate as above plus web
+  // mode, so inside the app neither module is ever fetched.
+  let census = null, detachComfort = null;
+  if (XP && !isHosted && hostMode === 'web' && renderer) {
+    Promise.all([import('./xr/census.js'), import('./xr/switches.js')]).then(([m, sw]) => {
+      if (!disposed) census = m.mountCensus({ THREE, renderer, scene, familyOff: sw.familyOff });
+    }).catch(() => { /* no census: the page runs as before */ });
+    import('./xr/comfort.js').then((m) => { if (!disposed) detachComfort = m.attachFeel(); }).catch(() => { /* ignore */ });
+  }
 
   const unit = new THREE.PlaneGeometry(1, 1);
   const pool = [];           // shared decoded textures {tex}
@@ -386,6 +399,10 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       map: null, transparent: true, opacity: 0.92,
       side: THREE.DoubleSide, depthWrite: true, toneMapped: false,
     });
+    // Headset (VR wave 9, lane C): one draw a poster instead of two. three.js r169 draws a transparent
+    // double-sided material as a back-face pass then a front-face pass; a poster is one flat quad, so one of
+    // the two passes always has nothing to draw and the single pass lays down exactly the same pixels.
+    if (XP) mat.forceSinglePass = true;
     const mesh = new THREE.Mesh(unit, mat);
     mesh.visible = false;
     mesh.renderOrder = -1; // wall dressing draws under the cards/pickups
@@ -685,6 +702,8 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
 
   function dispose() {
     disposed = true;
+    if (census) { census.dispose(); census = null; }
+    if (detachComfort) { detachComfort(); detachComfort = null; }
     for (const slot of slots) { slot.mat.dispose(); }
     for (const item of pool) {
       try { item.tex.dispose(); } catch (e) { /* ignore */ }

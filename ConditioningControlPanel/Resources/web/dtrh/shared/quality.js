@@ -76,6 +76,16 @@ export const XR_BUDGET = Object.freeze({
     posterMaxDim: 256,   // the still a card wears until its clip's first frame is in the texture
     canvasMaxDim: 512,   // vtex=canvas: the 2D canvas a frame is copied through
   }),
+  // The headset's spectacle caps (VR wave 9, lane C): named ceilings the world-dressing families read at
+  // CREATE time and never exceed. Each family scales what it shows by engine/xr/comfort.js spectacle() on top
+  // of these; a cap only ever goes down after a device census says it must.
+  spectacle: Object.freeze({
+    dustMotes: 1500,     // engine/xr/world dust: motes in its one instanced draw
+    ribsInSight: 14,     // engine/xr/world ribs: instances alive at once (one every 8 m)
+    liveSlabs: 8,        // engine/xr/cards/slab.js: slabs drawn at once (wall, held and doorway cards)
+    fxPool: 384,         // engine/xr/field/fxLayer.js: particles in its pool
+    panners: 8,          // engine/xr/audio/space.js: HRTF panner nodes at once (equal-power beyond)
+  }),
 });
 
 // Headset (WebXR, never inside the app): Q.xr is true and the tier resolves to the
