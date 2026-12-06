@@ -61,7 +61,8 @@ public class LookRow : StackPanel
         var shown = all.Count > MaxChips ? all.Take(MaxChips).ToList() : all.ToList();
         foreach (var c in shown) _chips.Children.Add(Chip(c));
         // the last child: "More in the shop", shown by the panel only when the chips would need a third line
-        var firstLocked = all.FirstOrDefault(c => !c.Owned) ?? all[^1];
+        // the shop door never opens on a gift: the counter does not list one
+        var firstLocked = all.FirstOrDefault(c => !c.Owned) ?? all.LastOrDefault(c => !c.Gift) ?? all[^1];
         _chips.Children.Add(LookChips.Make(new ShopTag(), Loc.Get("studio_look_more"), LookChips.State.Locked, null, Loc.Get("studio_look_more"), () => OpenShopOn(firstLocked.Id)));
     }
 

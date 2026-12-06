@@ -13,6 +13,9 @@ export function createMuseumMusic(ctx, options) {
   const setTimer = options.setTimer || ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = options.clearTimer || (id => clearTimeout(id));
   const cleanups = [], failed = new Set(), listeners = new Set();
+  /* CCP 7.4.3: options.remoteRoot (caps.media.lofi, ui/media-base.js) is a second home for a track missing on disk,
+   * tried once before the track counts as failed. Without it a missing track is skipped, as before. */
+  const remote = new Set();
   let userPaused = false;
   let current = null, index = 0, disposed = false, started = false, held = false, visitPaused = false, speaking = false;
   let gain = options.level, lastAt = now(), envelopeTimer = null, lastGain = 0;
@@ -64,7 +67,8 @@ export function createMuseumMusic(ctx, options) {
     let source;
     try {
       const settings = { bus: 'podcast', source: options.source, sourceLabel: options.label, gain: 0, autoplay: false, preload: 'metadata' };
-      source = (options.createStream || ctx.audio?.stream)?.(new URL(`${track.id}.mp3`, options.root || MUSIC_ROOT).href, settings);
+      const root = remote.has(index) ? options.remoteRoot : options.root || MUSIC_ROOT;
+      source = (options.createStream || ctx.audio?.stream)?.(new URL(`${track.id}.mp3`, root).href, settings);
     } catch { /* Missing tracks are skipped without affecting the narration. */ }
     if (!source?.el) { source?.stop?.(); failed.add(index); startTrack(index + 1); return; }
     current = { source, track, listeners: [] };
@@ -74,7 +78,11 @@ export function createMuseumMusic(ctx, options) {
     listen('pause', notify);
     listen('timeupdate', updateGain);
     listen('ended', () => { if (current === job) { failed.clear(); startTrack(index + 1); } });
-    listen('error', () => { if (current === job) { failed.add(index); startTrack(index + 1); } });
+    listen('error', () => {
+      if (current !== job) return;
+      if (options.remoteRoot && !remote.has(index)) { remote.add(index); startTrack(index); return; }
+      failed.add(index); startTrack(index + 1);
+    });
     play(); notify();
   }
   function sync() {
