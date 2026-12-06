@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Services.Quiz
                 PostSpeechEvent(id, "partial", new { transcript = text });
             }
 
-            int silent = 0, misses = 0;
+            int silent = 0, misses = 0, busyTries = 0;
             speech.PartialTranscript += OnPartial;
             try
             {
@@ -276,8 +276,18 @@ namespace ConditioningControlPanel.Services.Quiz
                     // feature (a lock card, a spoken mantra) can claim the mic mid-run. Neither is
                     // ours to argue with.
                     var reason = SpeechUnavailability();
+                    if (IntakeSpeechPolicy.RetryBusy(reason, busyTries))
+                    {
+                        // Usually the wake loop still closing its session: ask again (re-borrowing
+                        // the mic at the top of the loop) before telling the page it is busy.
+                        busyTries++;
+                        try { await Task.Delay(IntakeSpeechPolicy.BusyRetryMs, ct).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+                        continue;
+                    }
                     if (reason != null)
                     {
+                        if (reason == IntakeSpeechPolicy.ReasonBusy)
+                            App.Logger?.Information("IntakeHostService: speech #{Id} mic still busy after {N} tries", id, busyTries);
                         PostSpeechEvent(id, "unavailable", new { reason });
                         return;
                     }
@@ -297,11 +307,19 @@ namespace ConditioningControlPanel.Services.Quiz
 
                     if (res.Unavailable)
                     {
-                        // The single-session guard refused us: someone else grabbed the mic between
-                        // our probe and the open. Report busy rather than spin.
+                        // The single-session guard refused us: usually the wake loop's session has not
+                        // released its guard yet. Ask again a few times, then report busy rather than spin.
+                        if (IntakeSpeechPolicy.RetryBusy(IntakeSpeechPolicy.ReasonBusy, busyTries))
+                        {
+                            busyTries++;
+                            try { await Task.Delay(IntakeSpeechPolicy.BusyRetryMs, ct).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+                            continue;
+                        }
+                        App.Logger?.Information("IntakeHostService: speech #{Id} mic still busy after {N} tries", id, busyTries);
                         PostSpeechEvent(id, "unavailable", new { reason = IntakeSpeechPolicy.ReasonBusy });
                         return;
                     }
+                    busyTries = 0;
 
                     if (res.Matched)
                     {

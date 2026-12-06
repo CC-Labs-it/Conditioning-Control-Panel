@@ -50,7 +50,7 @@ export function playRoute(picks, { taps = 4, mood = null, mods = null, maxS = 72
     if (firstAlt === null && ends.some((e) => reqOf(e).every((q) => E.has(s, q)) && s.fuzz >= E.price(s, e.id, mods))) firstAlt = t;
     if (E.has(s, 'stray') && strays < 12) {
       const c = E.price(s, 'stray', mods);
-      if (s.fuzz >= c && c / Math.max(0.01, rate.walls * rate.bounce) < CONFIG.STRAY_PAYBACK_S) E.buy(s, 'stray', mods);
+      if (s.fuzz >= c && E.takesCopy(s, c, rate)) E.buy(s, 'stray', mods);
     } else if (!E.has(s, 'stray') && s.fuzz >= E.price(s, 'stray', mods)) E.buy(s, 'stray', mods);
     for (let i = 0; i < pending.length; i++) {
       const { r, cost } = pending[i];
