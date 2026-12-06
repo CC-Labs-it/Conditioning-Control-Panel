@@ -5,10 +5,13 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Input;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
@@ -162,6 +165,64 @@ public sealed class QuickRecalHotkeyTests
             shell.StopQuickRecalHotkey();
             shell.Close();
             (s.WebcamQuickRecalHotkeyEnabled, s.PanicKeyEnabled, s.PanicKey, s.PauseKey) = old;
+        }
+    });
+
+    [Theory]
+    [InlineData("BtnPanicKey", Key.F8)]
+    [InlineData("BtnPauseKey", Key.Escape)]
+    public void RebindingSafetyKeyRefreshesQuickRecalImmediately(string buttonName, Key clearClash)
+        => AvaloniaTestDispatcher.Run(() =>
+    {
+        Init();
+        // The capture saves settings: give it its own file, never the shared settings.json.
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-qr-rebind-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        var settings = new SettingsService(System.IO.Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var s = CoreSettings.Current;
+        var shell = new MainShellWindow { QuickRecalWayland = false, QuickRecalPlatformSupported = true };
+        var firstRegistration = new Registration();
+        int attempts = 0;
+        shell.RegisterQuickRecal = (_, _) => ++attempts == 1 ? firstRegistration : new Registration();
+        shell.CameraHotkeyWayland = () => false;
+        shell.RegisterCameraHotkey = (_, _, _, _) => null;
+        try
+        {
+            (s.WebcamQuickRecalHotkeyEnabled, s.PanicKeyEnabled, s.PanicKey, s.PauseKey) = (true, true, "F8", "");
+            shell.Show();
+            shell.OpenDeviceSettings();
+            var devices = shell.AppSettingsPage!.FindControl<DevicesSettingsSection>("SectionDevices")!;
+            var button = devices.FindControl<Button>(buttonName)!;
+            shell.StartQuickRecalHotkey();
+            Assert.True(shell.QuickRecalHotkeyArmed);
+
+            Capture(Key.G);
+            Assert.False(shell.QuickRecalHotkeyArmed);
+            Assert.True(firstRegistration.Disposed);
+
+            Capture(clearClash);
+            Assert.True(shell.QuickRecalHotkeyArmed);
+            Assert.Equal(2, attempts);
+
+            void Capture(Key key)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var press = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                shell.RaiseEvent(press);
+                Assert.True(press.Handled);
+            }
+        }
+        finally
+        {
+            shell.StopQuickRecalHotkey();
+            shell.Close();
+            MainShellWindow.CapturingPanicKey = false;
+            DevicesSettingsSection.CapturingPauseKey = false;
+            settings.SealForReset();
+            CoreSettings.ServiceProvider = oldProvider;
+            System.IO.Directory.Delete(dir, recursive: true);
         }
     });
 
