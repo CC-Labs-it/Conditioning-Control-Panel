@@ -76,5 +76,39 @@ public class FlashFadeAndUnduckTests : IDisposable
         }
     });
 
+    [Fact]
+    public Task Remix_without_target_screens_plays_no_voice_and_falls_back() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.FlashAudioEnabled, s.MasterVolume, s.AvatarMuted, s.CompanionVoiceLinesMuted);
+        var saved = (CoreAudio.PlayStoppableProvider, CoreMods.ActiveModIdProvider, CoreMods.ActiveModPackageProvider, FlashOverlay.VoiceLead);
+        var dir = Directory.CreateTempSubdirectory("ccp-remix-noscreen-").FullName;
+        var cached = Path.Combine(dir, "remix-fixture.gif");
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(dir, "resources", "sounds", "flashes_audio")).FullName, "remix-line.mp3"), "voice");
+        File.Copy(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "Assets/web/dtrh/assets/bubbles/effects/spirals/sp6.gif")), cached);
+        try
+        {
+            var plays = 0;
+            CoreMods.ActiveModIdProvider = () => "remix-noscreen-test";
+            CoreMods.ActiveModPackageProvider = () => new ModPackage(new ModManifest(), dir, false);
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, ended) => { plays++; ended?.Invoke(); return () => { }; };
+            FlashOverlay.VoiceLead = () => Task.CompletedTask;
+            (s.FlashAudioEnabled, s.MasterVolume, s.AvatarMuted, s.CompanionVoiceLinesMuted) = (true, 100, false, false);
+            FlashOverlay._remix = new JackpotRemixDirector(() => new[] { cached }, () => false, () => false, () => true,
+                dir, () => true, () => MotionLevel.Full, () => false, (_, _, _) => Task.FromResult<string?>(null), () => ulong.MaxValue, odds: 1);
+
+            Assert.False(await FlashOverlay.TryShowRemix(s, Array.Empty<global::Avalonia.Platform.Screen>(), 2300, true, FlashOverlay.Generation));
+            Assert.Equal(0, plays);
+            Assert.Empty(FlashOverlay.Active);
+        }
+        finally
+        {
+            FlashOverlay.CloseAll(false);
+            (CoreAudio.PlayStoppableProvider, CoreMods.ActiveModIdProvider, CoreMods.ActiveModPackageProvider, FlashOverlay.VoiceLead) = saved;
+            (s.FlashAudioEnabled, s.MasterVolume, s.AvatarMuted, s.CompanionVoiceLinesMuted) = old;
+            Directory.Delete(dir, true);
+        }
+    });
+
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 }
