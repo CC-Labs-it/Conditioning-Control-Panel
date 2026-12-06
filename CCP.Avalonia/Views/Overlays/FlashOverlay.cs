@@ -819,13 +819,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (final) RemoteFlashSource.CleanupCache();
         }
 
-        // WPF FlashService.LoadAssets (FlashService.cs:884-896): drop the voice queue, reset both
-        // shuffle bags, and sweep decrypted pack temps (retaining refused deletes for the next sweep).
+        // WPF FlashService.LoadAssets (FlashService.cs:884-896): drop the voice queue and sweep
+        // decrypted pack temps (retaining refused deletes for the next sweep). The shuffle bags keep
+        // their cycle, as WPF's DiskBag/PackBag do: a changed pool is re-dealt without restarting coverage.
         internal static void ReloadAssets()
         {
             lock (VoiceQueue) VoiceQueue.Clear();
-            lock (DiskBag) DiskBag.Reset();
-            PackImages.ResetShuffle();
             PackImages.CleanupTemps();
         }
 

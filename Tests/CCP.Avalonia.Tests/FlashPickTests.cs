@@ -85,9 +85,10 @@ public sealed class FlashPickTests
     }
 
     /// <summary>WPF FlashService.LoadAssets (FlashService.cs:884-896): ReloadAssets drops the
-    /// queued voices, resets both image shuffle bags, and sweeps decrypted pack temps.</summary>
+    /// queued voices and sweeps decrypted pack temps; both image shuffle bags keep their cycle,
+    /// as WPF never resets DiskBag or PackBag there.</summary>
     [Fact]
-    public void ReloadAssets_clears_voice_queue_and_resets_shuffle_bags()
+    public void ReloadAssets_clears_voice_queue_and_keeps_shuffle_cycles()
     {
         var root = Path.Combine(Path.GetTempPath(), "flash-reload-" + Guid.NewGuid().ToString("N"));
         var voices = Path.Combine(root, "resources", "sounds", "flashes_audio");
@@ -136,7 +137,7 @@ public sealed class FlashPickTests
 
             var drawn = Enumerable.Range(0, 3).Select(_ => Path.GetFileName(FlashOverlay.NextVoice(settings)!)).ToList();
             Assert.Equal(
-                (0, 0, 0, true),
+                (2, 2, 0, true),
                 (FlashOverlay.DiskBag.Remaining, FlashOverlay.PackImages.Remaining, FlashOverlay.PackImages.TempCount,
                     drawn.Any(name => name.StartsWith("new", StringComparison.Ordinal))));
         }
