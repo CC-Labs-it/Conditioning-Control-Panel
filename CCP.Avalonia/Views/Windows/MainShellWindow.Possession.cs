@@ -222,7 +222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF PossessionNeverNames, verbatim: never a victim, subtree and all, unless hand-tagged.</summary>
         internal static readonly HashSet<string> PossessionNeverNames = new(StringComparer.Ordinal)
         {
-            "TxtLockdownTimer", "TxtLockdownExit", "BtnEmergencyExit", "EERoot",
+            "TxtLockdownTimer", "TxtLockdownExit", "TxtLockdownExitHow", "BtnEmergencyExit", "EERoot",
             "LockdownGate", "TxtPossessionRung", "PossessionPips", "TxtXP",
             "EmiDockChip",
         };
