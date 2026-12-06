@@ -237,8 +237,7 @@ public sealed class PrizeCounterRelay
     internal IShopLookSink? Looks { get => _looksSet ? _looks : SafeLooks(); init { _looks = value; _looksSet = true; } }
     private readonly IShopLookSink? _looks;
 
-    /// <summary>The head's look store, seeded at startup (WPF: <c>AccountLookStore.ForRelay</c>). Unseeded (the
-    /// Avalonia head today): no looks, the state body is passed on as it came.</summary>
+    /// <summary>The head's look store, seeded at startup. When unseeded, the state body passes through as it came.</summary>
     public static Func<IShopLookSink?>? LooksProvider { get; set; }
 
     private static IShopLookSink? SafeLooks()
