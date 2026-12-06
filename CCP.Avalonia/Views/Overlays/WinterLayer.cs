@@ -13,6 +13,7 @@ using Avalonia.Skia;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Services.Safety;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Services.Season;
 using Serilog;
 using SkiaSharp;
@@ -33,12 +34,12 @@ public sealed class WinterLayer : Control
     private readonly List<SnowEdges.Found> _found = new(); private readonly Dictionary<Control, (double W, double H, float[] G)> _ground = new();
     private readonly Dictionary<Control, (int Tries, double At)> _retry = new(); private readonly Dictionary<Control, string> _ids = new();
     private readonly SKPath _cp = new(), _ct = new(); private readonly SKPaint _cf = new() { IsAntialias = true }, _cl = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round }, _ci = new() { IsAntialias = true };
-    private readonly DispatcherTimer _timer, _idle; private DispatcherTimer? _panicTimer;
+    private readonly BeatLoop _timer; private readonly DispatcherTimer _idle; private DispatcherTimer? _panicTimer; // the fast clock rides the window's shared 30 fps beat (WPF FrameClock 33 ms); _idle is the 250/1000 ms idle clock
     private double _last, _panicUntil, _lastWalk = -100, _settleUntil; private int _stopGen, _nextSeed = 1;
     private SKSurface? _off; private int _offW, _offH; // CPU surface for the fine-snow splat when the lease surface is GPU-backed, rebuilt only on size change
     private float _w, _h, _fallA, _capsA, _mx = -999, _my = -999; private bool _seeded, _snapIn, _detached, _mouseIn, _walkSoon, _capsOn;
     internal Func<double> Clock { get; set; }
-    internal bool TimerRunning => _timer.IsEnabled;
+    internal bool TimerRunning => _timer.IsRunning;
     internal bool IdleRunning => _idle.IsEnabled;
     internal TimeSpan IdleInterval => _idle.Interval;
     internal int FlakeCount { get { lock (_gate) return _fall.Count; } }
@@ -52,9 +53,16 @@ public sealed class WinterLayer : Control
         _win = win; _root = root; _kind = kind; Clock = () => _sw.Elapsed.TotalSeconds;
         IsHitTestVisible = false; Focusable = false; ZIndex = 9990; // WPF WinterLayer.cs:186 IsVisible = false;
         Grid.SetRowSpan(this, 99); Grid.SetColumnSpan(this, 99);
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Tick());
+        _timer = new BeatLoop(this, t => { if (t > 0) Tick(); }); // Start steps t = 0 inline; the caller's Tick already ran
         // WPF WinterLayer.cs:80,156-157: with no snow falling the caps still follow layout on a slow idle clock
         _idle = new DispatcherTimer(DispatcherPriority.Background); _idle.Tick += (_, _) => Tick();
+    }
+
+    /// <summary>--render-all (RenderProof): mid-fall snow over a 1100x780 window; no window events, no clock.</summary>
+    internal WinterLayer() : this(new Window(), new Grid(), WinterWindowKind.Panel)
+    {
+        IsVisible = true; _w = 1100; _h = 780; _fallA = 1;
+        for (int i = 0; i < 90; i++) _fall.Step(i / 30.0, 1 / 30f, _w, _h, spawn: true, start: i == 0, false, -999, -999, null);
     }
 
     public static WinterLayer? Attach(Window win, Panel root, WinterWindowKind kind)
@@ -136,12 +144,12 @@ public sealed class WinterLayer : Control
             if (!active && !fading && _capsA <= 0) { StopAndClear(); IsVisible = false; InvalidateVisual(); return; }
             IsVisible = true; if (!fading) ClearFall();
             // WPF WinterLayer.cs:331,352-353: the 33 ms clock while anything moves (cap or ledge fade, cap swap, settling), else the idle clock
-            if (fading || (!quiet && (_capsA != capsT || ledgeAnim || (active && now < _settleUntil)))) { _idle.Stop(); if (!_timer.IsEnabled) _timer.Start(); }
+            if (fading || (!quiet && (_capsA != capsT || ledgeAnim || (active && now < _settleUntil)))) { _idle.Stop(); _timer.Start(); }
             else { _timer.Stop(); var every = TimeSpan.FromMilliseconds(quiet ? 1000 : 250); if (_idle.Interval != every) _idle.Interval = every; if (!_idle.IsEnabled) _idle.Start(); }
             InvalidateVisual(); return;
         }
         IsVisible = true;
-        if (w <= 0 || h <= 0) { _idle.Stop(); if (!_timer.IsEnabled) _timer.Start(); return; }
+        if (w <= 0 || h <= 0) { _idle.Stop(); _timer.Start(); return; }
         lock (_gate)
         {
             _w = w; _h = h; _fall.Density = CoreSettings.Current.WinterHeavySnow ? SnowFall.Heavy : 1f;
@@ -149,7 +157,7 @@ public sealed class WinterLayer : Control
             _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now);
             _fall.Step(now, dt, w, h, spawn: true, start: !_seeded, _mouseIn, _mx, _my, null); _seeded = true;
         }
-        _idle.Stop(); if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual();
+        _idle.Stop(); _timer.Start(); InvalidateVisual();
     }
     private static float Ease(float cur, float target, float dt, double secs) { float d = (float)(dt / Math.Max(0.01, secs)); return target > cur ? Math.Min(target, cur + d) : Math.Max(target, cur - d); }
     private void StepLedges(double now, float dt, bool snap)
