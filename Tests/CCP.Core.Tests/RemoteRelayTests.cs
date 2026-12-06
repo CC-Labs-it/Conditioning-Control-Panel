@@ -164,7 +164,8 @@ public sealed class RemoteRelayTests
     {
         var oldSettings = CoreSettings.ServiceProvider;
         var oldStop = RemoteCommands.StopBrowserVideo;
-        var settings = new SettingsService();
+        var dir = Directory.CreateTempSubdirectory("ccp-remote-video-").FullName;
+        var settings = new SettingsService(Path.Combine(dir, "settings.json"));
         settings.Current.AudioOnlySession = true;
         settings.Current.StopEffectsOnRemoteDisconnect = stopOnDisconnect;
         CoreSettings.ServiceProvider = () => settings;
@@ -200,6 +201,7 @@ public sealed class RemoteRelayTests
             RemoteCommands.ReleaseOverlayStop();
             ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
             CoreSettings.ServiceProvider = oldSettings;
+            try { Directory.Delete(dir, true); } catch { }
         }
     }
 
