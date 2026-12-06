@@ -99,6 +99,7 @@ public class CompanionPagesTests
     [InlineData("WorkshopBehaviorCell.xaml", "SliderIdleIntervalCompanion")]     // IdleGiggleIntervalSeconds
     [InlineData("WorkshopBehaviorCell.xaml", "ChkVoiceLinesCompanion")]          // CompanionVoiceLinesMuted
     [InlineData("WorkshopBehaviorCell.xaml", "ChkTubeMidnightGlass")]            // TubeMidnightGlass
+    [InlineData("WorkshopBehaviorCell.xaml", "ChkTubeNeonGlass")]                // TubeNeonGlass
     [InlineData("WorkshopBehaviorCell.xaml", "ChkMuteWhispersCompanion")]        // SubAudioMuted
     [InlineData("WorkshopBehaviorCell.xaml", "ChkPauseBrowserCompanion")]        // pause browser
     [InlineData("WorkshopTriggersCell.xaml", "ChkTriggerModeCompanion")]         // TriggerModeEnabled
