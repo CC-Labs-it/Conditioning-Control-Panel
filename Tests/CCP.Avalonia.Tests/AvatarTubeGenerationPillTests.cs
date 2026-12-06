@@ -117,6 +117,28 @@ public class AvatarTubeGenerationPillTests
     });
 
     [Fact]
+    public Task ClickOnSwappedSettingsStillRefreshesTheFolder() => WithEnv(async (_, root) =>
+    {
+        var hash = new string('e', 64); var packDir = Path.Combine(root, hash); WritePack(packDir, hash, withGreeting: false);
+        var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true };
+        var saved = CoreSettings.ServiceProvider;
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            // Settings replaced after the tube started watching (the old object no longer drives a refresh).
+            var swapped = new SettingsService(Path.Combine(root, "swapped.json"));
+            swapped.Current.AvatarGeneration = "v1"; swapped.Current.RainPackHash = hash;
+            CoreSettings.ServiceProvider = () => swapped;
+            var pill = tube.FindControl<Border>("BtnAvatarGeneration")!;
+            pill.RaiseEvent(LeftPress(pill));
+            Assert.Equal("v2", swapped.Current.AvatarGeneration);
+            for (var i = 0; i < 60 && tube.RainFolder != packDir; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(25); }
+            Assert.Equal(packDir, tube.RainFolder);
+        }
+        finally { CoreSettings.ServiceProvider = saved; tube.Close(); }
+    });
+
+    [Fact]
     public Task RefreshRainLookReResolvesPackAndIsSafeAfterClose() => WithEnv(async (service, root) =>
     {
         var hash = new string('d', 64); var packDir = Path.Combine(root, hash);

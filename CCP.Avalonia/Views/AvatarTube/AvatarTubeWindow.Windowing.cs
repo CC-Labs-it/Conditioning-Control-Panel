@@ -14,7 +14,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.AvatarTubeLayout;
 using Serilog;
@@ -268,8 +267,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void OnDragPointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (_isAttached || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            if (e.Source is Visual hit && this.FindControl<Border>("BtnAvatarGeneration") is { } pill
-                && (ReferenceEquals(hit, pill) || pill.IsVisualAncestorOf(hit))) return;
+            // The V1/V2 pill on TitleBox marks its press handled, so it never reaches here (WPF Windowing.cs:2557).
             _restorePending = false;   // she is being moved by hand now; the saved spot is stale
             BeginMoveDrag(e);
         }
