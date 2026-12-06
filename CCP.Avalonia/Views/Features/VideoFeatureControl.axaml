@@ -232,7 +232,7 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_enable_attention_check_targets}">
+                            <Grid x:Name="RowMiniGame" Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_enable_attention_check_targets}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -242,9 +242,14 @@
                                           HorizontalAlignment="Right" VerticalAlignment="Center"
                                           ToolTip.Tip="{loc:Str tooltip_enable_attention_check_targets}"/>
                             </Grid>
+                            <!-- WPF VideoFeatureControl.xaml:316-321: floating videos have no mini game, so the row greys out
+                                 and reads as off while Floating is the pick (MandatoryVideoPresentation.MiniGameShownOn). -->
+                            <TextBlock x:Name="TxtMiniGameFloatNote" Text="{loc:Str video_minigame_floating_note}" FontSize="11"
+                                       Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4" IsVisible="False"/>
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
+                            <StackPanel x:Name="SectionMiniGame">
                             <!-- Targets (the dice toggle randomises the count, so it rides the label) -->
                             <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_number_of_targets_to_click_per_video}">
                                 <Grid.ColumnDefinitions>
@@ -311,6 +316,7 @@
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                           AutomationProperties.Name="{loc:StrBare setting_video_replay_failed_check}"/>
                             </Grid>
+                            </StackPanel>
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 

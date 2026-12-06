@@ -167,7 +167,7 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,10,16,12">
                             <Grid Margin="0,0,0,10" Background="Transparent"
-                                  ToolTip.Tip="Pick the spiral used everywhere. Drop your own .gif / image files in the folder, then Refresh.">
+                                  ToolTip.Tip="{loc:Str tooltip_spiral_library}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -181,11 +181,12 @@
                                            VerticalAlignment="Center"/>
                                 <Button Grid.Column="1"
                                         x:Name="BtnOpenSpiralFolder"
-                                        Content="Open folder"
                                         Theme="{DynamicResource OutlineButton}"
                                         Padding="10,5"
                                         Margin="0,0,6,0"
-                                        FontSize="11"/>
+                                        FontSize="11">
+                                    <TextBlock Text="{loc:Str btn_spiral_open_folder}"/>
+                                </Button>
                                 <Button Grid.Column="2"
                                         x:Name="BtnRefreshSpirals"
                                         Theme="{DynamicResource OutlineButton}"
