@@ -6,9 +6,25 @@ import { bubbleInk } from './canvas-lettering.js';
  *  clear asked for less than a played board earns (2026-11-10). */
 const CLEAR_PAY = 2;
 import { breakoutAudio, createBrickPhoto, drawDrop, drawSpecialBrick } from './breakout-core/presentation.js';
+import { phoneStateOf, phoneTag, watchPhoneState, phoneFit, growRequest, phoneToyCss } from '../phone-toy.js';  // phone cockpit
+import { frameRect, viewSize } from '../../perf.js';
+
+/* Phone cockpit (handoff-1129/tc-phone-cockpit): a skill toy. At rest it is the whole cabinet, autoplaying, with a Play chip on
+ * the board; a tap asks the dock to grow it, and grown the player has the paddle (Take control) at the full game. */
+const PHONE = Object.freeze({ kind: 'skill', aspect: 232 / 190, minW: 96, grown: Object.freeze({ w: 300, h: 238 }) });
+const PHONE_CSS = `
+.mbo-play{position:absolute;right:calc(6px * var(--pfi,1));bottom:calc(6px * var(--pfi,1));padding:.25em .8em;border:2px solid #2b1e28;border-bottom-width:4px;border-radius:9px;background:#ffcd6e;color:#342234;font:800 calc(14px * var(--pfi,1))/1.1 var(--font,system-ui);pointer-events:none}
+body.phone-cockpit .dk[data-phone-state=grown] .mbo-play.ph-only,body.phone-cockpit .dk[data-phone-state=open] .mbo-play.ph-only{display:none}
+body.phone-cockpit .dk[data-phone-state] .mbo-credit{font-size:max(10px,calc(10px * var(--pfi,1)))!important}
+body.phone-cockpit .dk[data-phone-state=small] [data-arcade=mini_breakout] button,body.phone-cockpit .dk[data-phone-state=prop] [data-arcade=mini_breakout] button{visibility:hidden}
+/* lane FULL (2026-11-30): at rest the footer's words (board, mode, receipt) stayed above WebKit's minimum font size under the
+   slot's zoom and wrapped past the slot ("Auto ay" cut at the screen's edge); at rest only the credit stays, grown it is all back */
+body.phone-cockpit .dk:is([data-phone-state=small],[data-phone-state=prop]) [data-arcade=mini_breakout] :is(.mbo-board,.mbo-mode,.mbo-receipt,.mbo-toggle){display:none}
+`;
 
 export function mountBreakout(ctx) {
-  const host = ctx.dock({ title: 'Mini Breakout', icon: '▰', width: 232, allowUnderStrip: true });
+  const host = ctx.dock({ title: 'Mini Breakout', icon: '▰', width: 232, allowUnderStrip: true, phone: PHONE });
+  ctx.css(PHONE_CSS); phoneToyCss(ctx);
   host.dock?.setReady(false);
   host.style.overflow = 'clip';
   host.style.flexShrink = '0';
@@ -25,15 +41,18 @@ export function mountBreakout(ctx) {
   canvas.dataset.dockSurface = '';
   canvas.width = WIDTH * 2; canvas.height = HEIGHT * 2; canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', 'Mini Breakout. Hover to play. Drag the board to move it, or hold then drag on touch. Take control to play with touch or arrow keys. Drag the top edge to move while playing. Catch flames to pierce bricks and shields to save a missed ball. Riveted bricks take two hits.');
+  const play = ctx.el('span', '', 'Play', screen);   // phone cockpit only (draft word); the press reaches the root below
+  play.className = 'mbo-play ph-only';
   const footer = ctx.el('div', 'display:flex;align-items:center;gap:5px;padding:3px 5px;border-top:1px solid var(--line);', null, root);
   const details = ctx.el('div', 'display:flex;flex:1;min-width:0;flex-wrap:wrap;align-items:baseline;gap:1px 5px;font-size:10px;line-height:1.2;overflow-wrap:anywhere;', null, footer);
-  const board = ctx.el('span', 'font-weight:700;', '', details);
-  const mode = ctx.el('span', 'color:var(--ink-soft);', '', details);
-  const receipt = ctx.el('span', 'color:var(--niche-text);', '', details);
+  const board = ctx.el('span', 'font-weight:700;', '', details); board.className = 'mbo-board';
+  const mode = ctx.el('span', 'color:var(--ink-soft);', '', details); mode.className = 'mbo-mode';
+  const receipt = ctx.el('span', 'color:var(--niche-text);', '', details); receipt.className = 'mbo-receipt';
   const credit = ctx.el('small', 'flex-basis:100%;font:10px/1.2 system-ui;', '', details);
+  credit.className = 'mbo-credit';
   credit.hidden = true;
   const toggle = ctx.el('button', 'flex:none;min-height:24px;padding:2px 5px;border:1px solid var(--line);border-radius:4px;background:var(--panel-short);color:var(--ink);font:inherit;font-size:10px;line-height:1.1;cursor:pointer;', 'Take control', footer);
-  toggle.type = 'button';
+  toggle.type = 'button'; toggle.classList.add('mbo-toggle');
   const g = canvas.getContext('2d'), sim = createBreakout(ctx.store.get('game'), ctx.state.store.journey?.specs?.spec_breakout);
   const doc=canvas.ownerDocument, audio=breakoutAudio(ctx), pictures=createBrickPhoto(ctx,canvas,credit);
   const particles = [], trail = [];
@@ -156,18 +175,20 @@ export function mountBreakout(ctx) {
     if (sim.extras.length && !sim.wait) buffs.push(`${sim.extras.length + 1} balls`);
     board.textContent = [`Board ${sim.board + (sim.wait ? 0 : 1)}`, ...buffs].join(' · ');
   }
-  const onScreen=()=>visible && host.dock?.visible !== false && !doc.hidden && !ctx.paused && !ending && !dead;
+  const onScreen=()=>visible && host.dock?.visible !== false && !phoneTag(host) && !doc.hidden && !ctx.paused && !ending && !dead;
   function syncAudio() {
     const steering = manual() && (hovered || doc.activeElement === canvas);
     audio.audible(steering && onScreen() && doc.hasFocus() && !host.dock?.moving);
   }
   function leaveWindow() { hovered = false; audio.audible(false); }
   doc.defaultView.addEventListener('blur', leaveWindow);
-  function measure() {
-    const r=canvas.getBoundingClientRect();
+  /* fresh: an event (the observer, a dock move, pause) reads the box now; the 400 ms timer reads it through frameRect, the
+   * frame's one geometry answer, and the viewport from viewSize() (hectic-run round, 2026-11-30). */
+  function measure(fresh = true) {
+    const r=fresh ? canvas.getBoundingClientRect() : frameRect(canvas), view=viewSize();
     // A cabinet taken by Override keeps its layout box while the visible game is gone.
     visible = r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 &&
-      r.left < doc.defaultView.innerWidth && r.top < doc.defaultView.innerHeight &&
+      r.left < view.w && r.top < view.h &&
       doc.defaultView.getComputedStyle(canvas).visibility === 'visible';
     syncAudio();
     if (!onScreen() && pictures.effects.active) pictures.effects.clear();
@@ -178,7 +199,7 @@ export function mountBreakout(ctx) {
   ctx.on('ending',()=>{ending=true;measure();});
   ctx.on('pause',measure); ctx.on('suspend',measure); ctx.on('resume',measure);
   ctx.on('pictures',draw);
-  ctx.every(400, () => { measure(); controls(); });
+  ctx.every(400, () => { measure(false); controls(); });
   ctx.every(1000, save);
   ctx.on('pause', save); ctx.on('suspend', save);
   ctx.frame((dt) => {
@@ -212,6 +233,10 @@ export function mountBreakout(ctx) {
     else { trail.push({ x: sim.ball.x, y: sim.ball.y }); if (trail.length > 8) trail.shift(); }
     if (visible) draw();
   });
+  /* Phone cockpit: at rest any press asks to grow; grown, the paddle is the player's until it rests again. */
+  root.addEventListener('click', () => { const st = phoneStateOf(host); if (st === 'small' || st === 'prop') growRequest(host); });
+  watchPhoneState(ctx, host, (st) => { touchControl = st === 'grown' && !calm(); hovered = false; aim = sim.paddle; controls(); measure(); });
+  phoneFit(ctx, host, root, 232);
   controls(); measure(); draw();
   ctx.cleanup(() => { dead = true; observer?.disconnect(); doc.defaultView.removeEventListener('blur', leaveWindow); doc.removeEventListener('visibilitychange',measure); save(); particles.length = trail.length = 0; });
   return {};
