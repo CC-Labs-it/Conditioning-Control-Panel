@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Windows;
+using System.Runtime.CompilerServices;
 using SkiaSharp;
 
 namespace ConditioningControlPanel.Services.Season
@@ -33,7 +33,7 @@ namespace ConditioningControlPanel.Services.Season
         private float _madeWidth;
 
         /// <summary>Visible part of the edge in layer coords (scroll viewers and clipping parents).</summary>
-        public Rect Clip = Rect.Empty;
+        public SKRect Clip = SKRect.Empty;
         /// <summary>The last walk of the window found this edge (it is still in the tree and visible).</summary>
         public bool Found;
         /// <summary>Found, on screen inside its clip, this frame.</summary>
@@ -199,6 +199,18 @@ namespace ConditioningControlPanel.Services.Season
             };
         }
 
+        /// <summary>How much of its cap a column whose ground is a word keeps (owner 2026-12-01: "less amount of snow
+        /// on words for readability"): a light dusting, never a drift over the letters.</summary>
+        public const float OnWords = 0.18f;
+
+        private static readonly ConditionalWeakTable<float[], float[]> WordScale = new();
+
+        /// <summary>Per-column hold scale for a measured ground (1 = full, <see cref="OnWords"/> over text), or null.</summary>
+        public static float[]? HoldScale(float[] ground) => WordScale.TryGetValue(ground, out var s) ? s : null;
+
+        /// <summary>Attach a per-column hold scale to a measured ground array.</summary>
+        public static void SetHoldScale(float[] ground, float[] scale) => WordScale.AddOrUpdate(ground, scale);
+
         // ---- ground: the element's real top contour (SnowSilhouette), as a share of its height per column ----
         private float[]? _gn, _sup;
         /// <summary>The silhouette array this ledge was last given (WinterLayer hands the same array until it re-measures).</summary>
@@ -228,7 +240,7 @@ namespace ConditioningControlPanel.Services.Season
             }
             // columns resting on a word hold only a dusting (SnowSilhouette.MarkWords), widened by one column each
             // side so a letter's edge never catches a drift
-            var words = SnowSilhouette.HoldScale(groundDip);
+            var words = HoldScale(groundDip);
             if (words != null)
                 for (int i = 0; i < m && i < words.Length; i++)
                 {
