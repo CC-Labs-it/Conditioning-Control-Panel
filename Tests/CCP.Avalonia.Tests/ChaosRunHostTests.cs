@@ -445,6 +445,63 @@ public sealed class ChaosRunHostTests
     });
 
     [Fact]
+    public async Task Ripple_offer_test_restores_the_previous_meta_state()
+    {
+        var previous = ChaosMeta.State;
+        bool seen = previous.SeenRippleTeach;
+        try
+        {
+            await Ripple_offer_waits_for_ready_and_repeats_only_until_first_cast();
+            Assert.Same(previous, ChaosMeta.State);
+            Assert.Equal(seen, ChaosMeta.State.SeenRippleTeach);
+        }
+        finally
+        {
+            typeof(ChaosMeta).GetProperty(nameof(ChaosMeta.State))!.SetValue(null, previous);
+        }
+    }
+
+    [Fact]
+    public async Task Ripple_offer_waits_for_ready_and_repeats_only_until_first_cast()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var previous = ChaosMeta.State;
+            try
+            {
+                FreshMeta();
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var state = ChaosRunHost.State!;
+                state.RippleCooldown = 20;
+                Ticks(25);
+                string line = LocalizationManager.Instance.Get("chaos_ripple_offer_event");
+                Assert.DoesNotContain(line, state.RecentEvents);
+                state.RippleCooldown = 0;
+                Ticks(1);
+                Assert.Single(state.RecentEvents.Where(x => x == line));
+                Ticks(2);
+                Assert.Single(state.RecentEvents.Where(x => x == line));
+                ChaosRunHost.ForceShutdown();
+                ChaosMeta.State.SeenRippleTeach = true;
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                Ticks(25);
+                Assert.DoesNotContain(line, ChaosRunHost.State!.RecentEvents);
+            }
+            finally
+            {
+                try { ChaosRunHost.ForceShutdown(); }
+                finally { typeof(ChaosMeta).GetProperty(nameof(ChaosMeta.State))!.SetValue(null, previous); }
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task Ripple_gathers_only_during_an_active_unpaused_run()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
@@ -774,6 +831,40 @@ public sealed class ChaosRunHostTests
         finally { BarkHead.Engine = previous; settings.AvatarEnabled = avatar; settings.MasterVolume = volume; }
     });
 
+    [Theory]
+    [InlineData("en", "last breath x3")]
+    [InlineData("de", "letzter Atemzug x3")]
+    [InlineData("es", "último aliento x3")]
+    [InlineData("fr", "dernier souffle x3")]
+    [InlineData("it", "ultimo respiro x3")]
+    [InlineData("ja", "最後のひと息 x3")]
+    [InlineData("ko", "마지막 숨결 x3")]
+    [InlineData("pt-BR", "último suspiro x3")]
+    [InlineData("ru", "последнее дыхание x3")]
+    [InlineData("zh-CN", "最后一息 x3")]
+    public Task Last_breath_announces_and_panic_clears_it(string language, string expected) => WithFreshRun(() =>
+    {
+        bool enabled = CoreSettings.Current.ChaosAnnouncerEnabled;
+        var loc = LocalizationManager.Instance;
+        string previousLanguage = loc.CurrentLanguage;
+        try
+        {
+            CoreSettings.Current.ChaosAnnouncerEnabled = true;
+            ChaosRunHost.StartRun(Cfg()); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            var state = ChaosRunHost.State!;
+            state.LastBreathWindowSec = 1; state.LastBreathPayMult = 3;
+            ChaosAnnouncerOverlay.CloseActive();
+            loc.SetLanguage(language);
+            var b = BubbleOverlay.SpawnChaos(LiveSpec()); b.FuseRemainingMs = 500;
+            ChaosRunHost.OnDefused(b);
+            Assert.Equal(expected, ChaosAnnouncerOverlay.Active!.Current!.Text);
+            ChaosRunHost.ForceShutdown();
+            Assert.Null(ChaosAnnouncerOverlay.Active);
+            Assert.Equal(0, ChaosAnnouncerOverlay.QueuedCount);
+        }
+        finally { ChaosRunHost.ForceShutdown(); ChaosAnnouncerOverlay.CloseActive(); CoreSettings.Current.ChaosAnnouncerEnabled = enabled; loc.SetLanguage(previousLanguage); }
+    });
+
     private sealed class LeapClock : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -929,6 +1020,8 @@ public sealed class ChaosRunHostTests
     [InlineData(true, true), InlineData(false, true), InlineData(false, false)]
     public Task Fourth_descent_rigs_first_sin_and_spends_demo_on_pick_or_skip(bool pick, bool allow) => WithFreshRun(() =>
     {
+        // Keep the ripple tutorial from occupying the announcer in this scenario.
+        ChaosMeta.State.SeenRippleTeach = true;
         var meta = ChaosMeta.State; meta.RunsCompleted = 3; meta.LessonsComplete.Add("silk_touch");
         CoreSettings.Current.ChaosAnnouncerEnabled = true;
         var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = allow; cfg.SinChance = 0;
@@ -950,6 +1043,8 @@ public sealed class ChaosRunHostTests
     [Fact]
     public Task Eligible_loadout_deals_the_duo_demo_once() => WithFreshRun(() =>
     {
+        // Keep the ripple tutorial from occupying the announcer in this scenario.
+        ChaosMeta.State.SeenRippleTeach = true;
         var oldEngine = BarkHead.Engine; var settings = CoreSettings.Current;
         var oldAvatar = settings.AvatarEnabled; var oldVolume = settings.MasterVolume;
         int spoken = 0;
@@ -1010,6 +1105,8 @@ public sealed class ChaosRunHostTests
     [Fact]
     public Task Draft_choices_report_resistance_and_sins() => WithFreshRun(() =>
     {
+        // Keep the ripple tutorial from occupying the announcer in this scenario.
+        ChaosMeta.State.SeenRippleTeach = true;
         var loc = ConditioningControlPanel.Localization.LocalizationManager.Instance;
         ChaosMeta.State.LessonsComplete.Add("silk_touch");
         CoreSettings.Current.ChaosAnnouncerEnabled = true;
@@ -1755,6 +1852,35 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_end_banks_an_active_channel(bool fullCourse)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosRunHost.State!.Focus = 100;
+                var now = DateTime.UnixEpoch;
+                BubbleOverlay.Field.Clock = () => now;
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { VariantId = "pink", IsLive = true, FuseMs = 5000, SizePx = 200, Payload = new FlashPayload() });
+                BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+                now = now.AddMilliseconds(700);
+                if (fullCourse) ChaosRunHost.State.ElapsedSec = ChaosRunHost.State.RunDurationSec;
+                ChaosRunHost.RequestStop();
+                Assert.Equal(0.7, ChaosMeta.State.TotalChannelSeconds, 6);
+            }
+            finally { ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow; FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
     private sealed class ChaperoneMissDice : Random
     {
         private bool _rolled;
@@ -2445,4 +2571,110 @@ public sealed class ChaosRunHostTests
             return Task.CompletedTask;
         });
     }
+    [Fact]
+    public async Task Blindfold_counts_snaps_during_payload_windows_and_resets_on_new_run()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            var now = DateTime.UtcNow;
+            var oldFirer = EffectPayload.Firer;
+            try
+            {
+                EffectPayload.Firer = null;
+                BubbleOverlay.Field.Clock = () => now;
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var bubble = new AmbientBubble { Spec = new EffectBubbleSpec { Payload = new FlashPayload() } };
+                ChaosRunHost.OnBubblePopped(bubble);
+                ChaosRunHost.OnDefused(bubble);
+                Assert.Equal(1, ChaosLessons.Progress("blindfold"));
+                now = now.AddSeconds(2);
+                ChaosRunHost.OnDefused(bubble);
+                Assert.Equal(1, ChaosLessons.Progress("blindfold"));
+                ChaosRunHost.RegisterLessonPayload(EffectBubblePayloadKind.Video);
+                ChaosRunHost.RegisterLessonPayload(EffectBubblePayloadKind.Flash);
+                now = now.AddSeconds(3);
+                Assert.True(ChaosRunHost.LessonScreenBusy());
+                ChaosRunHost.ForceShutdown();
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                Assert.False(ChaosRunHost.LessonScreenBusy());
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                BubbleOverlay.Field.Clock = () => DateTime.UtcNow;
+                EffectPayload.Firer = oldFirer;
+                FreshMeta();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Blindfold_payload_windows_match_wpf_and_audio_is_not_visual()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            var now = DateTime.UtcNow;
+            try
+            {
+                BubbleOverlay.Field.Clock = () => now;
+                ChaosRunHost.StartRun(Cfg()); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+                foreach (var (kind, duration) in new[] {
+                    (EffectBubblePayloadKind.Flash, 1.5), (EffectBubblePayloadKind.Subliminal, 1.2),
+                    (EffectBubblePayloadKind.Overlay, 3.0), (EffectBubblePayloadKind.BambiFreeze, 3.0),
+                    (EffectBubblePayloadKind.BouncingText, 3.0), (EffectBubblePayloadKind.Video, 15.0),
+                    (EffectBubblePayloadKind.GifCascade, 8.0), (EffectBubblePayloadKind.HtLink, 8.0) })
+                {
+                    ChaosRunHost.RegisterLessonPayload(kind);
+                    now = now.AddSeconds(duration - 0.01);
+                    Assert.True(ChaosRunHost.LessonScreenBusy());
+                    now = now.AddSeconds(0.02);
+                    Assert.False(ChaosRunHost.LessonScreenBusy());
+                }
+                ChaosRunHost.RegisterLessonPayload(EffectBubblePayloadKind.Audio);
+                Assert.False(ChaosRunHost.LessonScreenBusy());
+            }
+            finally { ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow; FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Blindfold_checks_live_video_and_dvd_after_windows_expire(bool useVideo)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            var oldVideo = CoreEngine.Video;
+            var video = MandatoryVideoOverlay.Instance.Scheduler;
+            var playing = video.GetType().GetField("_playing", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var oldPlaying = playing.GetValue(video);
+            try
+            {
+                ChaosRunHost.StartRun(Cfg()); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+                Assert.False(ChaosRunHost.LessonScreenBusy());
+                if (useVideo) { CoreEngine.Video = video; playing.SetValue(video, true); }
+                else ChaosDvdOverlay.Flock.Launch(10, 1, 1);
+                Assert.True(ChaosRunHost.LessonScreenBusy());
+                playing.SetValue(video, false);
+                ChaosDvdOverlay.Flock.Clear();
+                Assert.False(ChaosRunHost.LessonScreenBusy());
+            }
+            finally
+            {
+                ChaosDvdOverlay.Flock.Clear(); playing.SetValue(video, oldPlaying); CoreEngine.Video = oldVideo;
+                ChaosRunHost.ForceShutdown(); FreshMeta();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
 }
