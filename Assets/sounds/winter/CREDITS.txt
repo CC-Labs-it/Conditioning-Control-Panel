@@ -1,0 +1,32 @@
+Winter sounds, second set (handoff-1201/WINTER-SFX-DESIGN.md, owner-approved 2026-12-01)
+
+Every file is mono 44.1 kHz 16-bit, cut, filtered, tuned and mixed from the sources below by
+Scripts/winter/render-winter-sfx.mjs (same inputs, same bytes). Nothing is synthesised and nothing
+is speech. The source takes are kept in C:/wt-winter/sfx-src on the owner PC.
+
+  snow_puff_1..4   ElevenLabs Sound Effects v3 (eleven_text_to_sound_v3), generated 2026-12-01 on the
+                   company account (Creator plan, paid: commercial use covered). Prompt: "A small pinch of dry
+                   powder snow falling a short distance onto soft snow, single soft puff, very close
+                   microphone, dry studio foley, no wind, no footsteps, no background", 0.5 s, influence 0.6.
+  snow_slump_1     ElevenLabs Sound Effects v3, same account. Prompt: "A handful of soft snow sliding off a
+                   ledge and landing in a snow pile, single muffled thump followed by a light sprinkle of
+                   snow, close dry foley recording, no wind, no footsteps, no background", 1 s, influence 0.6.
+  snow_slump_2..3  ElevenLabs Sound Effects v3, same account (one retry, the first prompt gave slides with
+                   no thud). Prompt: "A clump of soft snow dropping onto a snow pile, one single muffled soft
+                   thump right at the start, then a short light sprinkle of snow, close dry foley recording,
+                   no wind, no footsteps, no background", 0.8 s, influence 0.6.
+  bauble_pop_1..3  Body: CCP's own Resources/sounds/bubbles/Pop.mp3, Pop2.mp3, Pop3.mp3 (ours).
+                   Glass tink: Kenney "Interface Sounds" 1.0, glass_001.ogg, by Kenney (www.kenney.nl),
+                   licence CC0 1.0 (public domain, commercial use allowed), main partial 1917 Hz resampled
+                   to A6 / C#7 / E7. Glitter grains: the same pack, glass_002.ogg, glass_005.ogg, glass_006.ogg
+                   (CC0), an octave up, a few ms each.
+  tink             The glass tink layer of bauble_pop_1 alone (Kenney glass_001, CC0, tuned to A6).
+  gift_open        Paper: ElevenLabs Sound Effects v3, same account. Prompt: "A ribbon pulled loose and gift
+                   wrapping paper torn open in one quick motion, crisp, close dry foley, no voice, no
+                   background", 1 s, influence 0.6 (the tear of the fourth take).
+                   Lid: CCP's own Pop3.mp3.
+                   Bells: Freesound sound 877659 "Sleigh bells shaking 3" by ondrosik,
+                   https://freesound.org/s/877659/ , licence CC0 1.0 (public domain, commercial use
+                   allowed); the last shake and its ring-out, from the site's high-quality preview.
+
+Not used: anything BBC (non-commercial), anything CC BY-NC.
