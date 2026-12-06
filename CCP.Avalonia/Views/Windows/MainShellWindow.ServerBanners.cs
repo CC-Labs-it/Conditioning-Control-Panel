@@ -79,7 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_windowClosed) return;
             var make = AnnouncementClient;
             if (make == null) return;
-            var message = await make().GetMarqueeMessageAsync();
+            var message = await make().GetMarqueeMessageAsync(ConditioningControlPanel.Avalonia.BillboardServices.BoardService.Shared.OnMarquee);
             if (_windowClosed || message == null || message == CoreSettings.Current.MarqueeMessage) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
