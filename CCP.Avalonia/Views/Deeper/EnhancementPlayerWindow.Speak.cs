@@ -71,7 +71,10 @@ public partial class EnhancementPlayerWindow
         public double GetCurrentTimeSeconds() => _player._currentSec;
         public double GetDurationSeconds() => _player._durationSec;
         public bool IsPlaying => _valid && _player._isPlaying;
-        public PlaybackRect GetVideoRect() => PlaybackRect.Empty;
+        // WPF BrowserVideoTimeSource.cs:206: the video element mapped through the browser's screen rect.
+        public PlaybackRect GetVideoRect() => _player._isVideoMode
+            ? WebHostVideoTimeSource.ScreenRect(_player._videoBrowser, _player._videoRect[0], _player._videoRect[1], _player._videoRect[2], _player._videoRect[3])
+            : PlaybackRect.Empty;
         public void Seek(double seconds)
         {
             if (!_valid) return;
