@@ -87,18 +87,38 @@ namespace ConditioningControlPanel.Services
         /// <summary>The engine or a session is running: overlays are on screen.</summary>
         public static bool ShowRunning => _showRunning;
 
+        private static bool _lockdownRunning;
+
+        /// <summary>A Lockdown is running (LockdownService sets it with its own active flag).</summary>
+        public static bool LockdownRunning => _lockdownRunning;
+
+        /// <summary>
+        /// The show is on screen: engine, session or Lockdown, WHATEVER "Auto performance" says. The ONE
+        /// source of truth for "show running": <see cref="PanelQuiet"/> is this same value (owner call
+        /// 2026-12-02, ccp-bugs #1808). Re-read on <see cref="AmbientChanged"/>.
+        /// </summary>
+        public static bool ShowOnScreen => QuietRule(_showRunning, _lockdownRunning);
+
+        /// <summary>Called by LockdownService when a Lockdown starts and ends.</summary>
+        public static void SetLockdownRunning(bool running)
+        {
+            if (_lockdownRunning == running) return;
+            _lockdownRunning = running;
+            RaiseAmbientChanged();
+        }
+
         /// <summary>
         /// The overlay compositor records its frames on the UI dispatcher, the same thread that lays
         /// out and renders the panel, so every ambient loop in the panel is paid out of overlay frame
         /// time (tier-2 report on 7.3.2: effects drop frames only while the panel is up). While the
-        /// show runs the panel's ambient loops park on their static art. "Auto performance" off keeps
-        /// them (the user's opt-out); interaction motion is never touched.
+        /// show runs (engine, session or Lockdown) the panel's ambient loops (logo, fog, grain, embers,
+        /// dust) park on their static art, whatever "Auto performance" says (owner call 2026-12-02,
+        /// ccp-bugs #1808), and resume when it stops; interaction motion is never touched.
         /// </summary>
-        public static bool PanelQuiet =>
-            QuietRule(_showRunning, App.Settings?.Current?.AutoPerformanceMode ?? true);
+        public static bool PanelQuiet => ShowOnScreen;
 
-        /// <summary>The pure rule behind <see cref="PanelQuiet"/>.</summary>
-        public static bool QuietRule(bool showRunning, bool autoPerformance) => showRunning && autoPerformance;
+        /// <summary>The pure rule behind <see cref="ShowOnScreen"/> and <see cref="PanelQuiet"/>.</summary>
+        public static bool QuietRule(bool showRunning, bool lockdownRunning) => showRunning || lockdownRunning;
 
         /// <summary>
         /// The ambient gate moved (show started or stopped, motion level or a performance switch

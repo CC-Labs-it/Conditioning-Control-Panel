@@ -6,6 +6,8 @@ export {warmEntrance, clearEntrance} from './entrance.js';
 export {createPortal} from './portal.js';
 export {bindExpoMenus, bindExpoPreviewButton} from './controller-menu.js';
 export {bindExpoSoundUnlock} from './sound-unlock.js';
+// Below the phone floor the door shows a plain card instead of loading (floor.js, cold like this file).
+export {floorHere, markVisit, FLOOR_COPY} from './floor.js';
 // The pause card's Options view offers the look options outside a visit too (ui/options.js). Both files are plain.
 export {createCameraPreferences} from './camera-preferences.js';
 export {mountCameraOptions} from './camera-options.js';
