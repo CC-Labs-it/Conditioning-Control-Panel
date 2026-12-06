@@ -58,6 +58,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private Action? _refreshFloating;
         internal Action<Window> ApplyFloatingPassive { get; set; } = X11Overlay.SetPassive;
+        internal Func<Window, PixelRect[]?, bool, bool> FloatingInputRegionWriter { get; set; } =
+            (window, rects, sync) => X11Overlay.SetWindowInputRegion(window, rects, sync);
         internal Action<Window> DenyVideoMouseActivate { get; set; } = w => Win32Window.DenyMouseActivate(w);
         internal Action<Window, bool> MakeVideoNonActivating { get; set; } = (w, tool) => Win32Window.MakeNonActivating(w, tool);
         /// <summary>One screen's window: blurred fill + scrim, the clip, and the attention plane.</summary>
@@ -74,6 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly List<Window> _messages = new();
         private readonly List<Target> _targets = new();
         private readonly List<List<Target>> _attentionBatches = new();
+        private bool _attentionHoldArmed;
         private readonly List<(List<Target> Targets, AttentionToyButtonBinding Binding)> _toyBatches = new();
         private List<double> _spawnTimes = new();
         private MediaPlayer? _player;
@@ -649,19 +652,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (e.Key == Key.Escape && !VideoTakesEscape()) return;
                 var s = CoreSettings.Current;
                 var live = s.PanicKeyEnabled && PanicListenerLive();
+                var lockdown = LockdownService.Current;
+                var lockdownActive = lockdown?.IsActive == true;
                 var panicKey = HotkeyNames.Canonical(s.PanicKey);   // "Enter" prints as "Return"
-                if (MandatoryVideoScheduler.GraceKey(strict, e.Key.ToString(), s.PanicKeyEnabled, panicKey, live) is { } fromPanic
+                if (MandatoryVideoScheduler.GraceKey(strict, e.Key.ToString(), s.PanicKeyEnabled, panicKey, live, lockdownActive) is { } fromPanic
                     && TryGracePause(fromPanic))
                 {
                     e.Handled = true;
                     return;
                 }
                 switch (MandatoryVideoScheduler.KeyAction(strict, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt), s.PanicKeyEnabled, panicKey,
-                    s.PanicKeyEnabled && PanicListenerLive()))
+                    live, lockdownActive))
                 {
                     case VideoKeyAction.Dismiss: e.Handled = true; Scheduler.End(); break;
                     case VideoKeyAction.ForceStop: e.Handled = true; Scheduler.ForceCleanup(); break;
-                    case VideoKeyAction.Swallow: e.Handled = true; break;
+                    case VideoKeyAction.Swallow:
+                        e.Handled = true;
+                        if (lockdownActive && e.Key == Key.Escape)
+                        {
+                            try { lockdown?.NotifyEscapeAttempt(Services.Possession.EscapeKinds.SystemKey); }
+                            catch { }
+                        }
+                        break;
                 }
             }
             w.KeyDown += (_, e) => OnKey(e);
@@ -692,7 +704,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 else if (!_closing && _surfaces.Any(x => x.Window == w)) EndPrimary("window closed");
             };
             WireChaosTimerStacking(w);
-            var reveal = floating ? new FloatingVideoReveal(w, inst == null ? HoldRevealAudio : held => { inst.Held = held; ApplyInstanceVolume(inst); }) : null;
+            var reveal = floating ? new FloatingVideoReveal(w, inst == null ? HoldRevealAudio : held => { inst.Held = held; ApplyInstanceVolume(inst); }, animate: inst != null) { InputRegionWriter = FloatingInputRegionWriter } : null;
             if (!floating)
             {
                 w.Show();
@@ -1177,6 +1189,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             if (expired) _attentionBatches.RemoveAll(batch => !batch.Any(_targets.Contains));
             ReleaseToyBatches();
+            if (_targets.Count == 0) ReleaseAttentionHold();
         }
 
         private void ReleaseToyBatches()
@@ -1209,6 +1222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var o in batch) { _targets.Remove(o); if (o != t) o.Remove(); }
                 _attentionBatches.Remove(batch);
                 t.FadeOut();
+                if (_targets.Count == 0) ReleaseAttentionHold();
                 ReleaseToyBatches();
                 Log.Information("ATTENTION: Hit {Hits}/{Spawned}", Scheduler.AttentionHits, Scheduler.AttentionSpawned);
             }
@@ -1220,11 +1234,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 batch.Add(t);
                 _targets.Add(t);
             }
-            if (batch.Count > 0) _attentionBatches.Add(batch);
+            if (batch.Count > 0)
+            {
+                _attentionBatches.Add(batch);
+                _attentionHoldArmed = true;
+                Views.Windows.EmiDesk.EmiDeskService.Instance.Fire("attentionCheckShown");
+            }
             var binding = AttentionToyButtonBinding.Arm(CoreHaptics.Service,
                 () => batch.Any(t => _targets.Contains(t)),
                 () => Hit(batch.First(t => _targets.Contains(t))));
             if (binding != null) _toyBatches.Add((batch, binding));
+        }
+
+        private void ReleaseAttentionHold()
+        {
+            if (!_attentionHoldArmed) return;
+            _attentionHoldArmed = false;
+            Views.Windows.EmiDesk.EmiDeskService.Instance.LineEngine.ReleaseHold("attentionCheckShown");
         }
 
         internal static void PlayPop()
@@ -1419,6 +1445,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }, TimeSpan.FromMilliseconds(ms));
         });
 
+        internal void CloseMessages() { foreach (var w in _messages.ToList()) { try { w.Close(); } catch { } } _messages.Clear(); }
+
         // Tests supply an owner without replacing the headless application's lifetime.
         internal static Func<Window?> NoVideosOwner = () =>
             (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
@@ -1521,6 +1549,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _spawnTimes.Clear();
                 _attentionBatches.Clear();
                 _targets.Clear();
+                ReleaseAttentionHold();
                 ReleaseToyBatches();
                 // WPF VideoService.cs:7536-7580, 7731-7787: vmem has no native
                 // child window to detach. Never join Stop on the dispatcher.
