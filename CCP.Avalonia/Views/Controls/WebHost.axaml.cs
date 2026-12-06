@@ -369,19 +369,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         // Tokened: the inner message. Untokened: only what a frame may send (shortcut: a top-frame post before the
         // wrapper lands is held to the frame rule too; WebKitGTK has no main-frame document-start hook to close it).
+        // The engine may deliver the carrier JSON-quoted (as BrowserCard and BrowserMedia decode), so a string root is unwrapped first.
         private string? UnwrapTopFrame(string body)
         {
+            var text = body;
             try
             {
-                using var doc = System.Text.Json.JsonDocument.Parse(body);
-                var root = doc.RootElement;
+                using var outer = System.Text.Json.JsonDocument.Parse(body);
+                if (outer.RootElement.ValueKind == System.Text.Json.JsonValueKind.String) text = outer.RootElement.GetString()!;
+                using var inner = text == body ? null : System.Text.Json.JsonDocument.Parse(text);
+                var root = (inner ?? outer).RootElement;
                 if (root.ValueKind == System.Text.Json.JsonValueKind.Object
                     && root.TryGetProperty("ccpTop", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String)
                     return t.GetString() == TopFrameToken && root.TryGetProperty("m", out var m)
                         && m.ValueKind == System.Text.Json.JsonValueKind.String ? m.GetString() : null;
             }
             catch (System.Text.Json.JsonException) { }
-            return ConditioningControlPanel.Services.Browser.BrowserFrameRules.IsAllowedFromFrame(body) ? body : null;
+            return ConditioningControlPanel.Services.Browser.BrowserFrameRules.IsAllowedFromFrame(text) ? body : null;
         }
 
         /// <summary>The seam the engine's WebMessageReceived routes through (headless tests drive it).</summary>

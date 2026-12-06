@@ -113,7 +113,14 @@ public sealed class BrowserPopupTests
         host.OnWebMessage("{\"ccpTop\":\"stale\",\"m\":\"ccp_browser_fullscreen_off\"}");
         host.OnWebMessage("{\"type\":\"ccpMedia\",\"active\":true}");     // the frame rule's one exception
         host.OnWebMessage(System.Text.Json.JsonSerializer.Serialize(new { ccpTop = token, m = "{\"type\":\"fsExit\"}" }));
-        Assert.Equal(new[] { "{\"type\":\"ccpMedia\",\"active\":true}", "{\"type\":\"fsExit\"}" }, got);
+        // The engine can deliver the carrier as a JSON-quoted string (BrowserCard and BrowserMedia decode that shape).
+        var quoted = System.Text.Json.JsonSerializer.Serialize(System.Text.Json.JsonSerializer.Serialize(new { ccpTop = token, m = "{\"type\":\"ccpZoom\"}" }));
+        host.OnWebMessage(quoted);
+        host.OnWebMessage(System.Text.Json.JsonSerializer.Serialize("{\"ccpTop\":\"stale\",\"m\":\"{}\"}"));
+        host.OnWebMessage(System.Text.Json.JsonSerializer.Serialize("{\"type\":\"fsExit\"}"));
+        var quotedMedia = System.Text.Json.JsonSerializer.Serialize("{\"type\":\"ccpMedia\",\"active\":false}");
+        host.OnWebMessage(quotedMedia);
+        Assert.Equal(new[] { "{\"type\":\"ccpMedia\",\"active\":true}", "{\"type\":\"fsExit\"}", "{\"type\":\"ccpZoom\"}", quotedMedia }, got);
         host.OnNavigationCompleted(new Uri("https://example.org/next"));
         Assert.NotEqual(token, host.TopFrameToken);
     });
