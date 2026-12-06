@@ -29,6 +29,18 @@ public sealed class AchievementEngineTests : IDisposable
     private static bool OnDisk(string path, string id) =>
         new AchievementStore(path).Load().IsUnlocked(id);
 
+    [Fact]
+    public void AltTabTrackingSetsDirtyAndDoesNotSurviveRestart()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.TrackAltTab();
+        Assert.True(engine.Progress.AltTabPressedThisSession);
+        Assert.True(engine.IsDirty);
+        engine.Save();
+        var restarted = new AchievementEngine(new AchievementStore(MainPath));
+        Assert.False(restarted.Progress.AltTabPressedThisSession);
+    }
+
     // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
     [Fact]
     public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()
