@@ -1,7 +1,6 @@
 ﻿{
   Type: LayeredAudioWindow,
   WindowState: Normal,
-  Title: Audio Layers,
   WindowStartupLocation: CenterOwner,
   CanResize: true,
   Content: {
@@ -210,7 +209,9 @@
       },
       {
         Type: Button,
-        Content: Done,
+        Content: {
+          Type: TextBlock
+        },
         Padding: 16,8,16,8,
         Margin: 0,14,0,0,
         HorizontalAlignment: Right,
