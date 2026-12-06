@@ -957,9 +957,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_gracePaused || _playback == null || !Scheduler.IsPlaying) return;
             // WPF StartSafetyTimer (VideoService.cs:6838-6870): once the length is known, length + 5 s of
             // wall clock; the timer keeps running through a voice pause, so a held clip still ends.
-            if (!_safetyLengthArmed && _playback.Length > 0)
+            var runLength = _browser?.PlannedSeconds ?? (_playback.Length / 1000.0);
+            if (!_safetyLengthArmed && runLength > 0)
             {
-                SafetyDeadline.Arm(Now, _playback.Length / 1000.0);
+                SafetyDeadline.Arm(Now, runLength);
                 _safetyLengthArmed = true;
             }
             var enhanced = EnhancementOwnsLength(_playback.Length / 1000.0);
@@ -991,7 +992,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var remote = VideoSelectionRules.IsRemoteMediaPath(_source);
             // The played-time "overran" guard is the same length guillotine: the deadline above owns it then.
             var why = MandatoryVideoScheduler.Guard(Elapsed, played, framed,
-                _playback.HasVideo, enhanced ? double.PositiveInfinity : _playback.Length / 1000.0,
+                _playback.HasVideo, enhanced ? double.PositiveInfinity : runLength,
                 Stopwatch.GetElapsedTime(FrameTs).TotalSeconds, CoreSettings.Current.VideoMaxDurationSeconds, _capSpent,
                 _cutClock == null ? null : _cutClock.PlayedMs / 1000.0 + PlayedSkew, remote);
             if (why == null) return;
