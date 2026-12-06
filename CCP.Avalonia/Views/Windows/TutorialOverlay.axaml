@@ -31,6 +31,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.TutorialOverlay"
         Title="Tutorial"
         SystemDecorations="None"
@@ -216,7 +217,7 @@
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
                     <fx:IconGlyph x:Name="TxtIcon" Kind="Sparkle" Size="24" Foreground="{DynamicResource PinkBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="TxtTitle"
-                               Text="Welcome!"
+                               Text="{loc:Str login_welcome}"
                                Foreground="{DynamicResource PinkBrush}"
                                FontSize="18"
                                FontWeight="Bold"
@@ -287,15 +288,17 @@
 
                     <Button x:Name="BtnPrevious"
                             Grid.Column="3"
-                            Content="Previous"
                             Theme="{StaticResource TutorialOutlineButton}"
                             Margin="0,0,10,0"
-                            IsVisible="False"/>
+                            IsVisible="False">
+                        <TextBlock Text="{loc:Str btn_previous}"/>
+                    </Button>
 
                     <Button x:Name="BtnNext"
                             Grid.Column="4"
-                            Content="Next"
-                            Theme="{StaticResource TutorialPrimaryButton}"/>
+                            Theme="{StaticResource TutorialPrimaryButton}">
+                        <TextBlock Text="{loc:Str btn_next}"/>
+                    </Button>
                 </Grid>
             </Grid>
         </Border>

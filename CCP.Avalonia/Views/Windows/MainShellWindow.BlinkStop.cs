@@ -104,7 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF :243-249 MessageBox YesNo, then the calibration window.
                 if (!await Dialogs.MessageDialog.ConfirmAsync(this, "Recalibrate?",
                         "You blinked to stop everything. Recalibrate webcam tracking now?",
-                        okText: "Yes", cancelText: "No"))
+                        okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"), cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no")))
                     return;
                 await WebcamCalibrationWindow.ShowDialogWithRecalibrate(this);
             }

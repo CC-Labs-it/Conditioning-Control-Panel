@@ -14,6 +14,7 @@
      TextBlock rather than a string Content, per the access-key trap in CLAUDE.md. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.WebcamQuickRecalWindow"
         Title="Quick Recalibrate"
         Background="#000000"
@@ -68,7 +69,7 @@
                         Background="#FF69B4" Foreground="Black" BorderThickness="0"
                         FontWeight="Bold" Cursor="Hand"
                         HorizontalAlignment="Center">
-                    <TextBlock Text="Close"/>
+                    <TextBlock Text="{loc:Str btn_close}"/>
                 </Button>
             </StackPanel>
         </Border>

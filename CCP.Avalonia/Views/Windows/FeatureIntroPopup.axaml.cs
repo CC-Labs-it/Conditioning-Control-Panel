@@ -10,6 +10,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Localization;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -29,7 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public string? Footer { get; init; }
         /// <summary>Accent hex; falls back to app pink when unset or invalid.</summary>
         public string? Accent { get; init; }
-        public string DismissLabel { get; init; } = "Got it";
+        public string? DismissLabel { get; init; }
         /// <summary>Optional icon drawn after <see cref="DismissLabel"/> (the celebration's heart).</summary>
         public IconKind? DismissIcon { get; init; }
 
@@ -75,7 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// non-pink accent, so --render-all draws the busiest version of this window.</summary>
         internal FeatureIntroPopup() : this(FeatureIntros.All["one-account"]) { }
 
-        private FeatureIntroPopup(FeatureIntroContent content)
+        internal FeatureIntroPopup(FeatureIntroContent content)
         {
             AvaloniaXamlLoader.Load(this);
             ApplyContent(content);
@@ -277,14 +278,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             this.FindControl<IconGlyph>("RailGlyph")!.Emoji = content.Glyph;
             this.FindControl<IconGlyph>("TitleGlyph")!.Emoji = content.Glyph;
             txtRailTitle.Text = content.RailTitle;
-            btnDismiss.Content = content.DismissIcon is { } dismissIcon
-                ? new StackPanel
+            if (content.DismissIcon is { } dismissIcon)
+                btnDismiss.Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal, Spacing = 6,
-                    Children = { new TextBlock { Text = content.DismissLabel, VerticalAlignment = VerticalAlignment.Center },
+                    Children = { new TextBlock { Text = content.DismissLabel ?? Loc.Get("btn_got_it"), VerticalAlignment = VerticalAlignment.Center },
                                  new IconGlyph { Kind = dismissIcon, Variant = IconVariant.Filled, VerticalAlignment = VerticalAlignment.Center } },
-                }
-                : content.DismissLabel;
+                };
+            else if (content.DismissLabel != null)
+                btnDismiss.Content = new TextBlock { Text = content.DismissLabel };
 
             txtFooter.Text = content.Footer ?? "";
             txtFooter.IsVisible = !string.IsNullOrWhiteSpace(content.Footer);
