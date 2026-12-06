@@ -92,10 +92,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 if (_active || ct.IsCancellationRequested || !IsAvailable(mic.HasDevice, threshold, boost)) return false;
                 try { stream = _createStream(_spotter!); }
-                catch { return false; }
+                catch { Invalidate(); return false; }
                 _active = true;
             }
             var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool failed = false;
             IDisposable? capture = null;
             var filter = noiseSuppression ? new HighPassFilter(16000) : null;
             var vad = noiseSuppression ? _vadFactory(16000) : null;
@@ -131,13 +132,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
                             if (_decode(_spotter!, stream!, samples)) done.TrySetResult(true);
                         }
                     }
-                    catch { done.TrySetResult(false); }
+                    catch { failed = true; done.TrySetResult(false); }
                 });
                 lock (_gate) _listening = true;
                 try { ListeningChanged?.Invoke(this, true); } catch { }
                 return await done.Task.ConfigureAwait(false);
             }
-            catch { return false; }
+            catch { failed = true; return false; }
             finally
             {
                 done.TrySetResult(false);
@@ -149,9 +150,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     _active = false;
                     _listening = false;
                     if (_disposed) { _spotter?.Dispose(); _spotter = null; }
+                    else if (failed) Invalidate();
                 }
                 try { ListeningChanged?.Invoke(this, false); } catch { }
             }
+        }
+
+        // A session that cannot open or decode marks this model failed until ResetInitState, so the
+        // wake loop falls back to Vosk instead of retrying the spotter with no delay.
+        private void Invalidate()
+        {
+            _failedFingerprint = _fingerprint;
+            _fingerprint = null;
+            try { _spotter?.Dispose(); } catch { }
+            _spotter = null;
         }
 
         private static bool Decode(IDisposable engine, IDisposable stream, float[] samples)

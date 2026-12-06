@@ -273,7 +273,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 _wakeWaitCts?.Cancel();
-                for (int i = 0; i < 24 && (sp.IsListening || Platform.PulseMicSource.Wake?.IsListening == true); i++) await Task.Delay(25).ConfigureAwait(false);
+                for (int i = 0; i < 24 && Platform.PulseMicSource.CaptureBusy(sp); i++) await Task.Delay(25).ConfigureAwait(false);
                 if (allowCommands)
                 {
                     if (await VoiceCmds.TryHandleVoiceCommandAsync(cts.Token).ConfigureAwait(false)) return;

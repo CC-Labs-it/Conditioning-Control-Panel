@@ -150,6 +150,76 @@ public sealed class SherpaWakeCaptureTests
         finally { cancel.Cancel(); shell.RequestExit(); ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords = words; }
     });
 
+    private sealed class BrokenMic : ConditioningControlPanel.Services.Speech.IMicSource
+    {
+        public bool HasDevice => true;
+        public System.Collections.Generic.IReadOnlyList<ConditioningControlPanel.SpeechInputDevice> ListDevices() => Array.Empty<ConditioningControlPanel.SpeechInputDevice>();
+        public IDisposable Start(Action<byte[], int> feed) => throw new InvalidOperationException("no capture");
+    }
+
+    [Fact]
+    public System.Threading.Tasks.Task BrokenSessionFallsBackToVosk() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var root = Model();
+        var mic = new Mic();
+        int streams = 0;
+        using var kws = new SherpaWakeSpotter(root, (_, _, _) => new Handle(), _ => { streams++; throw new InvalidOperationException(); }, (_, _, _) => false);
+        using var speech = new ConditioningControlPanel.Services.Speech.SpeechEngine(mic, Array.Empty<string>());
+        using var cancel = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+        var called = false;
+        var words = ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords;
+        ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords = "hey bambi";
+        shell.WakeSpeechOverride = speech;
+        shell.WakeSpeechReadyOverride = () => true;
+        shell.WakeSpotterOverride = kws;
+        shell.WakeMicOverride = mic;
+        shell.WakeVoskOverride = (_, _) => { called = true; cancel.Cancel(); return System.Threading.Tasks.Task.FromResult<string?>(null); };
+        try { await shell.WakeLoopAsync(cancel.Token); Assert.True(called); Assert.Equal(1, streams); }
+        finally { cancel.Cancel(); shell.RequestExit(); ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords = words; Directory.Delete(root, true); }
+    });
+
+    [Fact]
+    public async System.Threading.Tasks.Task MicStartFailureMarksTheSpotterFailedUntilReset()
+    {
+        var root = Model();
+        var engine = new Handle();
+        int builds = 0;
+        using var kws = new SherpaWakeSpotter(root, (_, _, _) => { builds++; return engine; }, _ => new Handle(), (_, _, _) => false);
+        try
+        {
+            Assert.False(await kws.WaitForWakeAsync(new BrokenMic(), .15, 2, default));
+            Assert.False(kws.IsListening);
+            Assert.True(engine.Disposed);
+            Assert.False(kws.IsAvailable(true, .15, 2));
+            kws.ResetInitState();
+            Assert.True(kws.IsAvailable(true, .15, 2));
+            Assert.Equal(2, builds);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ListeningWakeSpotterCountsAsABusyCapture()
+    {
+        var root = Model();
+        var mic = new Mic();
+        var saved = PulseMicSource.Wake;
+        using var kws = new SherpaWakeSpotter(root, (_, _, _) => new Handle(), _ => new Handle(), (_, _, _) => false);
+        using var cancel = new System.Threading.CancellationTokenSource();
+        try
+        {
+            PulseMicSource.Wake = kws;
+            Assert.False(PulseMicSource.CaptureBusy(null));
+            var wait = kws.WaitForWakeAsync(mic, .15, 2, cancel.Token);
+            Assert.True(PulseMicSource.CaptureBusy(null));
+            cancel.Cancel();
+            await wait;
+            Assert.False(PulseMicSource.CaptureBusy(null));
+        }
+        finally { PulseMicSource.Wake = saved; Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async System.Threading.Tasks.Task CancellationClosesCaptureAndDropsListening()
     {

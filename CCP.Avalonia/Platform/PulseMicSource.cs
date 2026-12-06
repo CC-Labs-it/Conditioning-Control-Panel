@@ -21,7 +21,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static SpeechEngine? Speech { get; private set; }
 
         internal static IMicSource? Mic { get; private set; }
-        internal static SherpaWakeSpotter? Wake { get; private set; }
+        internal static SherpaWakeSpotter? Wake { get; set; }
+
+        /// <summary>True while this engine or the wake spotter holds the mic, so a new capture waits.</summary>
+        internal static bool CaptureBusy(SpeechEngine? speech) => speech?.IsListening == true || Wake?.IsListening == true;
         private readonly string? _sourceOverride;
 
         /// <param name="sourceOverride">Record from this Pulse source instead of the saved mic

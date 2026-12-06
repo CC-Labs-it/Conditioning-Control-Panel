@@ -97,7 +97,7 @@ internal sealed class SpeakPromptRuntime
         () => shell() is { } s && (s.WakeLoopArmed || s.PushToTalkArmed),
         () => shell()?.StopVoiceInput(),
         () => shell()?.RefreshVoiceInputModes(),
-        () => PulseMicSource.Speech?.IsListening == true,
+        () => PulseMicSource.CaptureBusy(PulseMicSource.Speech),
         (target, options, ct) => PulseMicSource.Speech?.RecognizePhraseAsync(target, options, ct) ?? Task.FromResult(PhraseResult.NotAvailable),
         () => PulseMicSource.Speech?.StopListening(),
         Views.Overlays.SpeakCueOverlay.ShowCue,
