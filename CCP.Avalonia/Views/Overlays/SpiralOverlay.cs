@@ -412,8 +412,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (Hosted.Count > 0 && Windows.Count == 0 && GentleVisuals.On)
             {
-                // Keep frames, timer and run so a re-show reverses the fade (see Refresh).
                 if (_hostFade != null) return;
+                // Retire pending refreshes now. Keep the stage available for a fresh show.
+                CancelPendingRefreshes();
                 var fade = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
                 foreach (var h in Hosted)
                 {
@@ -480,22 +481,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             SyncSuper();
         }
 
-        private static void ResetRun()
+        private static void CancelPendingRefreshes()
         {
             _wantedPath = null;
-            _pulseWeight = null;
-            // WPF OverlayService.cs:1562,1633,1731 retries outside the failed compositor route.
             _runId++;
-            if (FailedSources.ContainsKey(_framesKey)) _framesKey = "";
-            FailedSources.Clear();
             _reconcileTimer?.Stop();
             _reconcileTimer = null;
+            PayloadHold.Clear();
+        }
+
+        private static void ResetRun()
+        {
+            CancelPendingRefreshes();
+            _pulseWeight = null;
+            // WPF OverlayService.cs:1562,1633,1731 retries outside the failed compositor route.
+            if (FailedSources.ContainsKey(_framesKey)) _framesKey = "";
+            FailedSources.Clear();
             _layout = null;
             _sourcePath = null;
             _configuredPath = null;
             _randomizeAtStart = null;
             _repicked = false;
-            PayloadHold.Clear();
             QuestMinutes.Follow(false);
         }
 
