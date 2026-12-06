@@ -133,7 +133,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             timer.Tick += (_, _) =>
             {
                 StopVoicePanelHideTimer();
-                if (_windowClosed) return;
                 HideVoicePanel();
                 SetTakeoverActiveUi(Autonomy.IsEnabled);
             };
@@ -181,7 +180,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Puts the live voice panel away (Takeover OFF, or the verdict's dwell ending).</summary>
         private void HideVoicePanel()
         {
-            StopVoicePanelHideTimer();
             var panel = Named<Control>("BambiTakeoverTab")?.FindControl<Border>("VoiceLivePanel");
             if (panel != null) panel.IsVisible = false;
         }

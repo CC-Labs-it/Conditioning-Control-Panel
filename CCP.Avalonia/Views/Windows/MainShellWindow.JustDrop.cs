@@ -46,11 +46,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 var check = JustDropAvailabilityCheck;
                 if (check == null) return;
-                _justDropDelay?.Dispose();
                 _justDropDelay = DispatcherTimer.RunOnce(() =>
                 {
                     _justDropDelay = null;
-                    if (_windowClosed) return;
                     _ = Task.Run(async () =>
                     {
                         try { await check().ConfigureAwait(false); }

@@ -344,8 +344,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _profileBubbleOpenTimer?.Stop();
                 _profileBubbleCloseTimer?.Stop();
-                CloseProfileBubbleMenu();
-                UnsubscribeProfileBubbleWatchers();
                 ProgressionBank.Awarded -= awarded;
                 ProgressionBank.LevelUp -= levelUp;
                 Overlays.FlashOverlay.Displayed -= flashDisplayed;

@@ -271,9 +271,12 @@ public sealed class WindowLifetimeLeakTests
         return new WeakReference(win);
     }
 
-    private static MainShellWindow NewShell()
+    // The caller restores the returned settings provider in its finally.
+    private static MainShellWindow NewShell(out Func<SettingsService?>? oldSettings)
     {
         LifecycleTestPump.Setup();
+        oldSettings = CoreSettings.ServiceProvider;
+        UsePrivateSettings();
         var s = CoreSettings.Current;
         (s.Welcomed, s.HasAcceptedAgeVerification, s.AvatarEnabled, s.MotionLevel) = (true, true, false, MotionLevel.Off);
         return new MainShellWindow();
@@ -303,7 +306,7 @@ public sealed class WindowLifetimeLeakTests
     {
         var (prev, runner) = (LeashTaskHost.Runner, new FakeLeashRunner());
         LeashTaskHost.Runner = runner;
-        var shell = NewShell();
+        var shell = NewShell(out var oldSettings);
         try
         {
             shell.Show();
@@ -315,14 +318,14 @@ public sealed class WindowLifetimeLeakTests
             shell.CheckLeashGate();
             Assert.Equal((0, 0, 0), runner.Counts);
         }
-        finally { shell.Close(); LeashTaskHost.Runner = prev; }
+        finally { shell.Close(); LeashTaskHost.Runner = prev; CoreSettings.ServiceProvider = oldSettings; }
         return Task.CompletedTask;
     });
 
     [Fact]
     public Task MainShellWindowClosingStopsVoiceVerdictTimer() => AvaloniaTestDispatcher.RunAsync(() =>
     {
-        var shell = NewShell();
+        var shell = NewShell(out var oldSettings);
         DispatcherTimer? timer = null;
         try
         {
@@ -337,14 +340,14 @@ public sealed class WindowLifetimeLeakTests
             shell.ShowVoiceVerdict(new PhraseResult { Matched = true });
             Assert.Null(PrivateField<DispatcherTimer>(shell, "_voicePanelHideTimer"));
         }
-        finally { timer?.Stop(); shell.Close(); }
+        finally { timer?.Stop(); shell.Close(); CoreSettings.ServiceProvider = oldSettings; }
         return Task.CompletedTask;
     });
 
     [Fact]
     public Task MainShellWindowClosingStopsProfileBubbleTimers() => AvaloniaTestDispatcher.RunAsync(() =>
     {
-        var shell = NewShell();
+        var shell = NewShell(out var oldSettings);
         DispatcherTimer? openTimer = null, closeTimer = null;
         try
         {
@@ -360,7 +363,7 @@ public sealed class WindowLifetimeLeakTests
             Assert.False(openTimer.IsEnabled);
             Assert.False(closeTimer.IsEnabled);
         }
-        finally { openTimer?.Stop(); closeTimer?.Stop(); shell.Close(); }
+        finally { openTimer?.Stop(); closeTimer?.Stop(); shell.Close(); CoreSettings.ServiceProvider = oldSettings; }
         return Task.CompletedTask;
     });
 
@@ -399,16 +402,17 @@ public sealed class WindowLifetimeLeakTests
         var prev = MainShellWindow.JustDropAvailabilityCheck;
         var sentinel = new object();
         MainShellWindow.JustDropAvailabilityCheck = () => { GC.KeepAlive(sentinel); return Task.CompletedTask; };
-        var shell = NewShell();
+        var shell = NewShell(out var oldSettings);
         try { shell.Show(); Dispatcher.UIThread.RunJobs(); shell.Close(); }
-        finally { MainShellWindow.JustDropAvailabilityCheck = prev; }
+        finally { MainShellWindow.JustDropAvailabilityCheck = prev; CoreSettings.ServiceProvider = oldSettings; }
         return new WeakReference(sentinel);
     }
 
     [Fact]
     public Task MainShellWindowClosingDisposesInviteTicketDelays() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
-        var (prevIdentity, prevUid, api, shell) = (InviteApi.DefaultIdentity, CoreAccount.UnifiedUserId, new FakeInviteApi(), NewShell());
+        var (prevIdentity, prevUid, api) = (InviteApi.DefaultIdentity, CoreAccount.UnifiedUserId, new FakeInviteApi());
+        var shell = NewShell(out var oldSettings);
         try
         {
             InviteApi.DefaultIdentity = () => ("u_b6", "tok");
@@ -419,14 +423,28 @@ public sealed class WindowLifetimeLeakTests
             CoreAccount.UnifiedUserId = "u_b6_" + Guid.NewGuid().ToString("N");
             Dispatcher.UIThread.RunJobs();
             shell.OpenInvitesCard();
+            var first = shell.InvitesCardOpened;
+            shell.OpenInvitesCard();   // a second open replaces the first delay, it is not orphaned
+            Assert.True(first.IsCompleted);
             Assert.False(shell.InvitesCardOpened.IsCompleted);
+            CoreAccount.UnifiedUserId = "u_b6_" + Guid.NewGuid().ToString("N");   // its post runs after close
             shell.Close();
             Assert.True(shell.InvitesCardOpened.IsCompleted);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(PrivateField<IDisposable>(shell, "_inviteTicketIdentityDelay"));
+            shell.OpenInvitesCard();
+            Assert.Null(PrivateField<IDisposable>(shell, "_invitesCardDelay"));
             await shell.RefreshInviteTicketAsync();
             await Task.Delay(3200);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(0, api.Calls);
         }
-        finally { shell.Close(); InviteApi.DefaultIdentity = prevIdentity; CoreAccount.UnifiedUserId = prevUid; }
+        finally
+        {
+            shell.Close();
+            InviteApi.DefaultIdentity = prevIdentity;
+            CoreAccount.UnifiedUserId = prevUid;
+            CoreSettings.ServiceProvider = oldSettings;
+        }
     });
 }

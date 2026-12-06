@@ -66,7 +66,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _inviteTicketIdentityDelay = DispatcherTimer.RunOnce(() =>
             {
                 _inviteTicketIdentityDelay = null;
-                if (_windowClosed) return;
                 _ = RefreshInviteTicketAsync();
             }, TimeSpan.FromSeconds(3));
         });
@@ -79,14 +78,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (InviteApi.DefaultIdentity() == null) { ApplyInviteTicket(InviteMine.Unreachable); return; }
                 _inviteTicketReading = true;
                 var api = InviteTicketApi();
-                var mine = await Task.Run(() => api.MineAsync());
-                if (_windowClosed) return;
-                ApplyInviteTicket(mine);
+                ApplyInviteTicket(await Task.Run(() => api.MineAsync()));
             }
             catch (Exception ex)
             {
                 Log.Debug("[Invites] ticket refresh failed: {E}", ex.GetType().Name);
-                if (!_windowClosed) ApplyInviteTicket(InviteMine.Unreachable);
+                ApplyInviteTicket(InviteMine.Unreachable);
             }
             finally { _inviteTicketReading = false; }
         }
@@ -176,9 +173,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _invitesCardDelay = null;
                 try
                 {
-                    if (_windowClosed || InvitesCard is not { } card) return;
+                    if (InvitesCard is not { } card) return;
                     await card.RefreshAsync(force: true);
-                    if (!_windowClosed) card.BringIntoView();
+                    card.BringIntoView();
                 }
                 catch (Exception ex) { Log.Debug("[Invites] open invites card failed: {E}", ex.GetType().Name); }
                 finally { done.TrySetResult(); }
