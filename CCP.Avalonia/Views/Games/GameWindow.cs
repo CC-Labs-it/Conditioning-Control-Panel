@@ -343,6 +343,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             if (spec.Id == "goon")
             {
+                WireGoon();
                 Web.NavigationStarting += () => _goonEarlyReady = false;
                 Web.NavigationBeginning += () => { _goonNavigationConfirmed = false; IsReady = false; System.Threading.Interlocked.Increment(ref _goonInboxGeneration); };
                 Web.NavigationFinished += (url, ok) =>

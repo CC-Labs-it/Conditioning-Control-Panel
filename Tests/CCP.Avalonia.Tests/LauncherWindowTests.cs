@@ -695,7 +695,7 @@ public sealed class LauncherWindowTests
         // Rabbit Hole game hosts, then the intake tab.
         Assert.Empty(Tiles(launcher));
         Seat(launcher);
-        Assert.Equal(new[] { "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "intake" }, Tiles(launcher));
+        Assert.Equal(new[] { "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "goon", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));
@@ -743,24 +743,54 @@ public sealed class LauncherWindowTests
         CoreAccount.IsLoggedInProvider = () => true;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
+        double old = LauncherWindow.Instance!.Bounds.Height;
+        // Seven Games tiles are three rows at this width: seating them grows the window (WPF has the same tiles).
         var w = Seat(LauncherWindow.Instance!);
         var grid = w.FindControl<UniformGrid>("GamesGrid")!;
-        // One tile fits: the block sits centred (WPF FitTiles).
-        Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, grid.VerticalAlignment);
-        for (int i = 0; i < 8; i++) grid.Children.Add(new Border());
-        double old = w.Bounds.Height;
-        w.SeatGrid();
         double grown = w.Height;
         Assert.True(grown > old + 1, $"{old} -> {grown}");
         var wa = w.Screens.ScreenFromWindow(w)!;
         Assert.True(grown <= wa.WorkingArea.Height / wa.Scaling + 0.5);
         Assert.InRange(w.Position.Y, wa.WorkingArea.Y, wa.WorkingArea.Bottom - (int)Math.Ceiling(grown * wa.Scaling));
+        // Once: more overflow never grows it again, the block hangs from the top and scrolls.
+        for (int i = 0; i < 8; i++) grid.Children.Add(new Border());
+        Dispatcher.UIThread.RunJobs();
+        w.SeatGrid();
+        Assert.Equal(grown, w.Height);
         Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Top, grid.VerticalAlignment);
 
         w.Height = old;
         Dispatcher.UIThread.RunJobs();
         w.SeatGrid();
         Assert.Equal(old, w.Height);
+        // One tile fits: the block sits centred (WPF FitTiles).
+        while (grid.Children.Count > 1) grid.Children.RemoveAt(grid.Children.Count - 1);
+        w.SeatGrid();
+        Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, grid.VerticalAlignment);
+    });
+
+    /// <summary>WPF LauncherCatalogue.cs:330: the Goon door is the Games tile, always available and never
+    /// locked; its Play opens the Goon window. CanStartGame is also what lists the palette row (SettingsPaletteIndex.cs:940).</summary>
+    [Fact]
+    public void GoonTile_PlayOpensTheGoonGame() => Run(shell =>
+    {
+        CoreAccount.IsLoggedInProvider = () => true;
+        try
+        {
+            LauncherWindow.BackToLauncher(shell);
+            Dispatcher.UIThread.RunJobs();
+            var launcher = Seat(LauncherWindow.Instance!);
+            Assert.True(LauncherWindow.CanStartGame("goon"));
+            Assert.False(LauncherWindow.Destinations["goon"].Locked());
+            var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children.Single(c => Equals(c.Tag, "goon"));
+
+            ClickPlay(tile);
+            Dispatcher.UIThread.RunJobs();
+            var goon = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests("goon");
+            Assert.NotNull(goon);
+            Assert.EndsWith("/goon/index.html", goon!.PageUrl!.AbsolutePath);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Games.GameWindow.CloseAllForPanic(); }
     });
 
     private static void ClickPlay(Control tile) =>
