@@ -124,27 +124,36 @@ public class SyncReplyWhitelistAndSpendTests
             Assert.Null(s.PatreonPremiumValidUntil);
             Assert.Equal(0, whitelistCalls);
 
-            // True extends cached premium window to UtcNow + 25h and notifies on UI dispatch.
+            // True extends cached premium window to UtcNow + 25h and notifies, both on the guarded UI dispatch.
             now = now.AddSeconds(31);
             replyJson = """{"success":true,"patreon_is_whitelisted":true}""";
             Assert.True(await sync.PushAsync("wl-true"));
-            Assert.Equal(now.AddHours(25), s.PatreonPremiumValidUntil);
+            Assert.Null(s.PatreonPremiumValidUntil);
             Assert.Equal(0, whitelistCalls);
             foreach (var action in queue.ToArray()) action();
             queue.Clear();
+            Assert.Equal(now.AddHours(25), s.PatreonPremiumValidUntil);
             Assert.Equal(1, whitelistCalls);
 
-            // Never shortens an existing longer premium window (e.g. 14-day grace), and drops
-            // queued notification if the session resets before UI dispatch.
+            // Never shortens an existing longer premium window (e.g. 14-day grace).
             var longer = now.AddDays(14);
             s.PatreonPremiumValidUntil = longer;
             now = now.AddSeconds(31);
             Assert.True(await sync.PushAsync("wl-longer"));
+            foreach (var action in queue.ToArray()) action();
+            queue.Clear();
             Assert.Equal(longer, s.PatreonPremiumValidUntil);
+            Assert.Equal(2, whitelistCalls);
+
+            // A reply landing after the session reset (sign-out, account switch) neither extends nor notifies.
+            s.PatreonPremiumValidUntil = null;
+            now = now.AddSeconds(31);
+            Assert.True(await sync.PushAsync("wl-stale"));
             sync.Reset();
             foreach (var action in queue.ToArray()) action();
             queue.Clear();
-            Assert.Equal(1, whitelistCalls);
+            Assert.Null(s.PatreonPremiumValidUntil);
+            Assert.Equal(2, whitelistCalls);
         }
         finally
         {
