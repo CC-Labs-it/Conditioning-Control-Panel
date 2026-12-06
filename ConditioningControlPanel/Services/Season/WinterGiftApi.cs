@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -12,7 +13,7 @@ namespace ConditioningControlPanel.Services.Season;
 
 /// <summary>Today's gift as the server sees it. <see cref="On"/> false = the proxy flag is off (or
 /// the account is unknown there): the present stays hidden.</summary>
-public sealed record WinterGiftStatus(bool On, bool Open, bool Claimed, int Amount, string? Day, string? LastDay, long NextInMs)
+public sealed record WinterGiftStatus(bool On, bool Open, bool Claimed, int Amount, string? Day, string? LastDay, long NextInMs, YearOnePresent? YearOne = null)
 {
     public static readonly WinterGiftStatus Off = new(false, false, false, 0, null, null, 0);
 
@@ -21,7 +22,7 @@ public sealed record WinterGiftStatus(bool On, bool Open, bool Claimed, int Amou
 }
 
 /// <summary>What one claim came to. <see cref="Sp"/> is the server balance after the booking.</summary>
-public sealed record WinterGiftClaimOutcome(int? Sp, int Credited, string? Reason)
+public sealed record WinterGiftClaimOutcome(int? Sp, int Credited, string? Reason, YearOnePresent? YearOne = null)
 {
     public bool Ok => Reason == null;
     public static WinterGiftClaimOutcome Refused(string reason) => new(null, 0, reason);
@@ -67,7 +68,8 @@ public sealed class WinterGiftApi
             Amount: Math.Max(reply.Value<int?>("amount") ?? 0, 0),
             Day: reply.Value<string?>("day"),
             LastDay: reply.Value<string?>("to"),
-            NextInMs: Math.Max(reply.Value<long?>("nextInMs") ?? 0, 0));
+            NextInMs: Math.Max(reply.Value<long?>("nextInMs") ?? 0, 0),
+            YearOne: ParseYearOne(reply["year_one"]));
     }
 
     /// <summary>A claim reply: the receipt's balance and credit, or the server's reason.</summary>
@@ -75,9 +77,31 @@ public sealed class WinterGiftApi
     {
         if (reply == null) return WinterGiftClaimOutcome.Refused("unreachable");
         if (reply.Value<bool?>("ok") == true && reply["receipt"] is JObject r)
-            return new WinterGiftClaimOutcome(r.Value<int?>("sp"), Math.Max(r.Value<int?>("credited") ?? 0, 0), null);
+            return new WinterGiftClaimOutcome(r.Value<int?>("sp"), Math.Max(r.Value<int?>("credited") ?? 0, 0), null, ParseYearOne(reply["year_one"]));
         var reason = reply.Value<string?>("reason");
         return WinterGiftClaimOutcome.Refused(string.IsNullOrEmpty(reason) ? "bad" : reason!);
+    }
+
+    /// <summary>The anniversary gift on a reply (<c>year_one: { sparkles, prime_until, set, set_by, card }</c>, CCP-Server
+    /// year-one.js <c>view</c>), read only while its card is still OWED: a card the account has seen is never shown
+    /// again. Null on every ordinary day and against a server that does not send one.</summary>
+    public static YearOnePresent? ParseYearOne(JToken? t)
+    {
+        if (t is not JObject o || o["card"]?.ToString() != "owed") return null;
+        if (ReadUtc(o["set_by"]) is not DateTime setBy) return null;
+        int sparkles = o["sparkles"] is JValue { Type: JTokenType.Integer or JTokenType.Float } n ? (int)Math.Clamp((double)n, 0, 1_000_000) : 0;
+        bool set = o["set"] is JValue { Type: JTokenType.Boolean } b && (bool)b;
+        return new YearOnePresent(sparkles, ReadUtc(o["prime_until"]), set, setBy);
+    }
+
+    /// <summary>An ISO time off the wire as UTC (the JSON reader may already have made a date of it).</summary>
+    private static DateTime? ReadUtc(JToken? t)
+    {
+        if (t is not JValue v || v.Value == null) return null;
+        if (v.Value is DateTime d) return d.Kind == DateTimeKind.Local ? d.ToUniversalTime() : DateTime.SpecifyKind(d, DateTimeKind.Utc);
+        if (v.Value is DateTimeOffset dto) return dto.UtcDateTime;
+        return v.Value is string s && DateTime.TryParse(s, CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : null;
     }
 
     // ------------------------------------------------------------------ the wire
@@ -113,6 +137,17 @@ public sealed class WinterGiftApi
             if (outcome.Reason is not ("busy" or "unreachable")) break;
         }
         return (outcome, id.Value.UnifiedId);
+    }
+
+    /// <summary>Tells the server the Year One card was shown (<c>POST /v2/winter/gift/seen</c>), so no other device
+    /// offers it again. True when it landed; a miss is sent again with the next status that still says owed.</summary>
+    public async Task<bool> SeenAsync(CancellationToken ct = default)
+    {
+        (string UnifiedId, string Token)? id;
+        try { id = _identity(); } catch { id = null; }
+        if (id == null) return false;
+        var (_, reply) = await SendAsync("/v2/winter/gift/seen", id.Value, ct).ConfigureAwait(false);
+        return reply?.Value<bool?>("ok") == true;
     }
 
     private async Task<(int Status, JObject? Reply)> SendAsync(string path, (string UnifiedId, string Token) id, CancellationToken ct)

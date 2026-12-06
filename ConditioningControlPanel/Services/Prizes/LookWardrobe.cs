@@ -6,12 +6,12 @@ using ConditioningControlPanel.Services.PrizeCounter;
 namespace ConditioningControlPanel.Services.Prizes;
 
 /// <summary>One look on a Studio "Look" row: the shop's row id, its price, and whether this account owns and wears it.</summary>
-public sealed record LookChoice(string Id, string Slot, int Price, bool Owned, bool Worn)
+public sealed record LookChoice(string Id, string Slot, int Price, bool Owned, bool Worn, bool Gift = false)
 {
     /// <summary>The shop's own name key (<c>shop_item_fx_bubble_heart_name</c>).</summary>
-    public string NameKey => "shop_item_" + Id.Replace('.', '_') + "_name";
+    public string NameKey => "shop_item_" + Id.Replace('.', '_').Replace('-', '_') + "_name";
     /// <summary>The shop's one-line explanation (<c>shop_sheet_tip_fx_bubble_heart</c>).</summary>
-    public string TipKey => "shop_sheet_tip_" + Id.Replace('.', '_');
+    public string TipKey => "shop_sheet_tip_" + Id.Replace('.', '_').Replace('-', '_');
 }
 
 /// <summary>Who answers "owned, worn, wear it" for the wardrobe. One per build mode (see <see cref="LookWardrobe"/>).</summary>
@@ -119,6 +119,9 @@ public static class LookWardrobe
             .ToList();
         if (slot == WornLooks.Bubble)
             list.Insert(Math.Min(1, list.Count), new LookChoice(FreeBaubles, slot, 0, true, worn == FreeBaubles));
+        // a gift look is never listed locked: only an account that owns it sees it, after the sold ones
+        list.AddRange(ShopPreviewRules.Gifts.Where(e => e.Slot == slot && Owned(e.Id))
+            .Select(e => new LookChoice(e.Id, slot, 0, true, e.Id == worn, Gift: true)));
         return list;
     }
 
@@ -151,13 +154,13 @@ public static class LookWardrobe
             WornLooks.Raise(slot);
             return true;
         }
-        var e = Catalogue.FirstOrDefault(x => x.Id == itemId);
+        var e = Catalogue.FirstOrDefault(x => x.Id == itemId) ?? ShopPreviewRules.Gifts.FirstOrDefault(x => x.Id == itemId);
         if (e == null || e.Slot != slot || e.Special || !Owned(itemId)) return false;
         if (Worn(slot) == itemId) return true;
         bool hadBaubles = slot == WornLooks.Bubble && BaublesPicked;
         if (hadBaubles) SetBaubles(false);
         bool ok;
-        try { ok = Store.Equip(slot, e.Price == 0 ? null : itemId); } catch { ok = false; }
+        try { ok = Store.Equip(slot, e.Price == 0 && !e.Gift ? null : itemId); } catch { ok = false; }
         if (hadBaubles) WornLooks.Raise(slot);
         return ok;
     }
