@@ -290,6 +290,9 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     });
   });
   ENDING_STARS.forEach((e, i) => {
+    /* A star whose ending left the shop shows only once it is lit (data/prestige.js shownEnding; T&C 1.0.1). Its place
+       stays empty, so the other stars never move when one lights. */
+    if (!PD.shownEnding(e.id, p.lit)) return;
     const { x, y, R, room } = PTS[LANES.length * STEPS + i];
     NODES.push({ kind: 'end', id: e.id, e: i, x, y, R, room, icon: e.icon, name: e.name, fx: 'Perk: ' + e.perk,
       real: `An ending star. Finish a run on ${e.which} and it lights for good, with its perk in every later run.`, spin: i * 1.7, lit: -9, wake: -9, hop: 0 });

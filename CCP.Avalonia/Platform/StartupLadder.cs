@@ -30,6 +30,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static void Hold() => LauncherHolding = true;
         internal static void Release() => LauncherHolding = false;
         internal static bool ModalPending;
+        // WPF StartupPresenter.cs:123: literal, true only while a ladder modal is on screen.
+        internal static bool IsModalUp => _modalUp;
         internal static int PresentationGeneration { get; private set; }
 
         public static StartupInbox Inbox { get; } = new();

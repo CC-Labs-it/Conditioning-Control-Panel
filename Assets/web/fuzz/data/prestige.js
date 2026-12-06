@@ -136,13 +136,19 @@ export const ENDING_STARS = Object.freeze([
   ['bi_end', 'Bimbodoll', 'bubbles', 'The button starts as a bubble.', 'the Bambi theme ending'],
   ['dr_end', 'Unit Complete', 'robot', 'The ticker starts at rank 2.', 'the Drone theme ending'],
   ['si_end', 'The Debut', 'dress', 'Looks cost half.', 'the Sissy theme ending'],
-  ['go_end', 'Taken Over', 'sunrise', 'The Golden Button stays longer.', 'the Goon theme ending'],
+  ['go_end', 'Taken Over', 'sunrise', 'The Golden Button stays longer.', 'the EMI ending, open on every route'],
   ['lo_end', 'Lost Key', 'lock', 'The Toy Box opens more often.', 'the Locked theme ending'],
   ['ce_end', 'Redacted', 'ink', 'Censor bars pay when tapped.', 'the Censored theme ending'],
   ['in_end', 'Flatline', 'bug', 'Infection spreads faster.', 'the Infection theme ending'],
   ['outside', 'Go Outside', 'hat', 'Away pay +25%.', 'the ending where you log off'],
   ['onemore', 'Endless', 'infinity', 'Keep playing after an ending, at full pay.', 'any three different endings'],
 ].map(([id, name, icon, perk, which]) => Object.freeze({ id, name, icon, perk, which })));
+/** Ending stars whose ending left the shop on 2026-11-10 (sim/economy.js OFF_SHELF; tests/prestige-endings.test.mjs pins
+ *  the two lists together). Endless is not here: it still lights after any three different endings. The Sky shows these
+ *  only once lit, the Sticker Book's rule for retired stickers (T&C 1.0.1): a star nobody can reach is never a goal. */
+export const RETIRED_ENDING_STARS = Object.freeze(['drop', 'p_life', 'tr_end', 'si_end', 'lo_end', 'ce_end', 'in_end']);
+/** True when the Sky draws this ending star for a player whose lit stars are `lit` (life.prestige.lit). */
+export const shownEnding = (id, lit = {}) => !RETIRED_ENDING_STARS.includes(id) || !!lit?.[id];
 
 export const CORE = Object.freeze({
   id: 'core', name: 'Fully Conditioned', flav: 'The hidden ending.', cost: CORE_COST,
