@@ -1,5 +1,6 @@
 {
   "race_load_track_title": "Load a track", "race_filter_audio": "Audio", "race_err_no_audio": "audio playback is not available on this machine", "race_err_not_found": "Track file not found", "race_err_open": "the track would not open", "race_err_decode_timeout": "the track took too long to decode", "race_err_decode": "the track would not decode",
+  "chaos_last_breath_announce": "last breath x{0:0}",
   "chaos_no_focus_announce": "NO FOCUS TO DEFUSE",
   "chaos_unleashed_announce": "UNLEASHED",
   "mod_art_frame_surface_railChip": "Rail chip", "mod_art_frame_surface_railCard": "Rail launcher", "mod_art_frame_surface_playCard": "Play card header", "mod_art_frame_surface_playCardTall": "Play card header (tall)", "mod_art_frame_surface_loomStrip": "Loom strip", "mod_art_frame_surface_playHero": "Play hero banner", "mod_art_frame_surface_pageHeader": "Page header", "mod_art_frame_surface_intakeStrip": "Intake strip",
@@ -62,6 +63,8 @@
   "deeper_open_editor_failed_title": "Open Editor failed",
   "deeper_open_editor_failed_fmt": "Couldn't open Deeper Editor:\n\n{0}: {1}",
   "webcam_unnamed_device": "(unnamed device)",
+  "page_origin_moved": "Another app took CCP's saved local address, so CCP moved to a new one. Progress saved inside game pages may start fresh.",
+  "page_origin_unsaved": "CCP could not save its local address, so progress saved inside game pages will not carry over to the next start.",
   "rt_engine_intro": "Racing Thoughts needs its race engine. 124 MB, once.",
   "rt_engine_download": "Download",
   "rt_engine_cancel": "Cancel",
@@ -172,6 +175,9 @@
   "chaos_duo_demo": "a gold card. your toys learned to work together.",
   "Chaos_Ripple_Denied": "🌊 still water... gathering {0}",
   "Chaos_Ripple_Gathering": "gathering... {0}",
+  "chaos_ripple_offer": "THE RIPPLE: right-click near the bubbles",
+  "chaos_ripple_offer_sub": "right-click near the bubbles",
+  "chaos_ripple_offer_event": "a wave waits in your hand. right-click.",
   "Chaos_Ripple_Teach": "🌊 that's the ripple. it gathers back on its own",
   "Chaos_Ripple_Skips": "🌊 the stone skips - three waves",
   "Chaos_Ripple_Cast": "🌊 ripple",
@@ -7311,6 +7317,7 @@
   "emi_desk_hotkey_err_hook": "That key is already the {0} key ({1}). Pick another one, or rebind that first.",
   "emi_desk_hotkey_err_quickrecal": "Ctrl+Alt+G already opens Quick Recal. Pick another combination.",
   "emi_desk_hotkey_err_taken": "Windows would not give us {0}. Another app is holding it. Pick another combination.",
+  "emi_desk_hotkey_err_portal": "Could not register {0}. Check your desktop shortcut settings.",
   "emi_desk_mute_prompt_title": "EMI is out",
   "emi_desk_mute_prompt_body": "Mute the avatar while she is? Two voices at once gets noisy. Panic lines always come through.",
   "emi_desk_mute_prompt_mute": "Mute",
@@ -9601,6 +9608,7 @@
   "chaos_inescapable_unlock_tip": "a deeper door. she sells the key in the Toybox: finish {0} relentless descents, reach Devoted ({1} descents), then train it for ✦{2}.",
   "chaos_resistance_regrows": "resistance regrows",
   "she_wake_unavailable_tooltip": "The optional sherpa-onnx wake engine is not available in this version. The built-in recognizer is used.",
+  "she_wake_model_found_unavailable": "Wake model found. Reliable wake is unavailable in this version.",
   "she_wake_unavailable_status": "The optional wake engine is not available in this version. Using the built-in recognizer.",
   "she_wake_calibration_unavailable": "Wake word calibration is not available in this version.",
   "chaos_expiry_label": "FADED",
@@ -10203,5 +10211,7 @@
   "native_repair_title": "Conditioning Control Panel - startup failed",
   "native_repair_message": "Conditioning Control Panel could not load its graphics libraries, so it can't start.\n\nClose the app, delete this temporary folder, then launch again:\n\n{0}\n\nIt is rebuilt automatically. If that does not help, check whether antivirus quarantined the app's files.\n\nDetails: {1}",
   "brain_drain_capture_failed": "Brain Drain could not capture the screen. Please send a bug report.",
-  "avatar_companion_switch_greeting": "Hi. {0} is here now~"
+  "avatar_companion_switch_greeting": "Hi. {0} is here now~",
+  "title_please_wait": "Please Wait",
+  "msg_another_interaction_in_progress_0": "Another interaction is in progress ({0}).\n\nIf this seems stuck, click Yes to force reset and try again."
 }
