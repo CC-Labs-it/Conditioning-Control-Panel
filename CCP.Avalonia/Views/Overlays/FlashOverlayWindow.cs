@@ -99,7 +99,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Image? _redGhost, _cyanGhost;
         private Panel? _shards;
         internal FlashShatterState? Shatter { get; private set; }
+        private const double FadeAlphaEpsilon = 1.0 / 32.0;
         private double _alpha = 1;
+        private double _fadeAlpha = 1;
         internal double DisplayedAlpha { get; private set; } = 1;
         private void SetDisplayedAlpha(double alpha)
         {
@@ -107,6 +109,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             X11Overlay.SetOpacity(this, alpha);
         }
         private DispatcherTimer? _lifetimeTimer;
+        private DispatcherTimer? _fadeTimer;
+        private long _lastFadeTick, _lastFadeWall;
+        private int _opacityAtRun = -1, _fadeDurationAtRun = -1;
         private TimeSpan _fade;
         private long _expiresAt, _gazeExpiresAt;
         internal long ExpiresAt => _expiresAt;
@@ -135,6 +140,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         private void ScheduleExpiry()
         {
+            if (_closed || IsFadingOut) return;
             _lifetimeTimer?.Stop();
             var remaining = FlashOverlay.Clock.GetElapsedTime(FlashOverlay.Clock.GetTimestamp(), _expiresAt);
             _lifetimeTimer = new DispatcherTimer(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1), DispatcherPriority.Normal, (_, _) => Expire());
@@ -142,9 +148,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         internal void Expire()
         {
+            if (_closed || Exit != null || Shatter != null || DeckShatter != null) return;
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
+            if (IsFadingOut) return;
             IsFadingOut = true;
-            Fade(_alpha, 0, _fade, Close);
+            if (_fadeTimer == null) StartFadeClock();
         }
         private DispatcherTimer? _exitTimer;
         private long _lastExitTick;
@@ -213,10 +221,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (Exit != null || Shatter != null || DeckShatter != null) return;
             if (fromDisplayedAlpha) _alpha = DisplayedAlpha;
+            else SyncLiveSettings();
             Exit = exit;
             if (CreditMark != null) CreditMark.IsVisible = false; // WPF FlashLayer.cs:484: no credit during an exit.
             HideDodgeRing(); // WPF FlashLayer.cs:759: no dodge ring during an exit.
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
+            StopFadeClock();
             IsHitTestVisible = false;
             X11Overlay.SetClickThrough(this, true);
             GrowForExit();
@@ -256,6 +266,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 FlashShatter.TakeOverHangingRect(state, pend.PivotX, pend.PivotY, pend.Rope, pend.AngleRad, pend.MediaW, pend.MediaH);
             (x, y, fit) = (state.RectX, state.RectY, new Size(state.RectW / scale, state.RectH / scale));
             Shatter = state;
+            _lifetimeTimer?.Stop(); _lifetimeTimer = null;
+            StopFadeClock();
+            SyncLiveSettings();
             IsHitTestVisible = false;
             X11Overlay.SetClickThrough(this, true);
             // WPF draws across its full-screen compositor. Give this short-lived break the same room.
@@ -685,7 +698,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Content = _root;
             Closed += (_, _) =>
             {
-                _lifetimeTimer?.Stop(); _lifetimeTimer = null; _closed = true; _image.Source = null;
+                _lifetimeTimer?.Stop(); _lifetimeTimer = null; StopFadeClock(); _closed = true; _image.Source = null;
                 _gifTimer?.Stop(); _gifTimer = null;
                 if (_gifFrames is { } frames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
                 _gifFrames = null;
@@ -701,29 +714,77 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// </summary>
         public void Run(double alpha, TimeSpan fade, TimeSpan lifetime)
         {
-            _alpha = alpha;
-            SetDisplayedAlpha(0);
+            if (_closed || Exit != null || Shatter != null || DeckShatter != null) return;
+            var s = CoreSettings.Current;
+            _alpha = Math.Clamp(alpha, 0, 1);
             _fade = fade;
+            _opacityAtRun = s.FlashOpacity;
+            _fadeDurationAtRun = s.FadeDuration;
+            _fadeAlpha = 0;
+            IsFadingOut = false;
+            SetDisplayedAlpha(0);
             _expiresAt = FlashOverlay.Clock.GetTimestamp() + (long)(lifetime.TotalSeconds * FlashOverlay.Clock.TimestampFrequency);
-            Fade(0, alpha, fade);
+            StartFadeClock();
             ScheduleExpiry();
         }
 
-        /// <summary>WPF's heartbeat ramp - linear, alpha written in 1/32 steps (FADE_ALPHA_EPSILON) -
-        /// applied by the compositor through <see cref="X11Overlay.SetOpacity"/>.</summary>
-        private void Fade(double from, double to, TimeSpan fade, Action? done = null)
+        private void StartFadeClock()
         {
-            // WPF moves alpha by dt/fadeSeconds per frame, so a ramp takes |to-from| x fade:
-            // at Opacity 50% the fade is half as long, not a slower full-length one.
-            // WPF FlashService.cs:3199-3200,3254: Gentle visuals lengthen that rate to the gentle
-            // fade (never shorten it), on the way in and out (restack b79, from #3469).
-            var span = ConditioningControlPanel.Services.Safety.GentleVisuals.Fade(fade) * Math.Abs(to - from);
-            var steps = Math.Max(1, (int)Math.Ceiling(Math.Abs(to - from) * 32));
-            for (var i = 1; i <= steps; i++)
+            _fadeTimer?.Stop();
+            _lastFadeTick = FlashOverlay.Clock.GetTimestamp();
+            _lastFadeWall = System.Diagnostics.Stopwatch.GetTimestamp();
+            _fadeTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => FadeFrame(fromTimer: true));
+            _fadeTimer.Start();
+        }
+
+        private void StopFadeClock() { _fadeTimer?.Stop(); _fadeTimer = null; }
+
+        private void SyncLiveSettings()
+        {
+            if (_opacityAtRun < 0) return;
+            var s = CoreSettings.Current;
+            if (s.FlashOpacity != _opacityAtRun) { _opacityAtRun = s.FlashOpacity; _alpha = Math.Clamp(s.FlashOpacity / 100.0, 0, 1); }
+            if (s.FadeDuration != _fadeDurationAtRun) { _fadeDurationAtRun = s.FadeDuration; _fade = TimeSpan.FromSeconds(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent); }
+        }
+
+        /// <summary>WPF FlashService.cs:3496-3502: skip sub-epsilon opacity writes, always land exact target and 0.</summary>
+        internal static bool ShouldWriteAlpha(double last, double next, double target, double epsilon = FadeAlphaEpsilon) =>
+            !double.IsNaN(next) && (next <= 0.0 || Math.Abs(next - target) <= 1e-9 || Math.Abs(next - last) >= epsilon);
+
+        /// <summary>WPF FlashService.cs:3555-3647: one live fade step on real elapsed time, quantised to 1/32 steps.</summary>
+        internal void FadeFrame() => FadeFrame(fromTimer: false);
+
+        private void FadeFrame(bool fromTimer)
+        {
+            if (_closed || Exit != null || Shatter != null || DeckShatter != null) { StopFadeClock(); return; }
+            var now = FlashOverlay.Clock.GetTimestamp();
+            var wallNow = System.Diagnostics.Stopwatch.GetTimestamp();
+            var dt = FlashOverlay.Clock.GetElapsedTime(_lastFadeTick, now).TotalSeconds;
+            _lastFadeTick = now;
+            if (fromTimer && dt <= 0) dt = System.Diagnostics.Stopwatch.GetElapsedTime(_lastFadeWall, wallNow).TotalSeconds;
+            _lastFadeWall = wallNow;
+            // WPF Heartbeat_Render (FlashService.cs:3546): clamp after a stall so the ramp cannot jump.
+            dt = Math.Clamp(dt, 0, 0.1);
+
+            SyncLiveSettings();
+            if (!IsFadingOut && _expiresAt > 0 && now >= _expiresAt) { _lifetimeTimer?.Stop(); _lifetimeTimer = null; IsFadingOut = true; }
+
+            var target = IsFadingOut ? 0.0 : _alpha;
+            var fadeSeconds = ConditioningControlPanel.Services.Safety.GentleVisuals.Fade(_fade.TotalSeconds);
+            var step = fadeSeconds > 0 ? dt / fadeSeconds : 1.0;
+            var next = target > _fadeAlpha ? Math.Min(target, _fadeAlpha + step)
+                : target < _fadeAlpha ? Math.Max(target, _fadeAlpha - step) : _fadeAlpha;
+            if (next != _fadeAlpha)
             {
-                var v = from + (to - from) * i / steps;
-                var last = i == steps;
-                DispatcherTimer.RunOnce(() => { if (_closed || Exit != null || Shatter != null || DeckShatter != null) return; SetDisplayedAlpha(v); if (last) done?.Invoke(); }, span * i / steps + TimeSpan.FromMilliseconds(1));
+                _fadeAlpha = next;
+                if (ShouldWriteAlpha(DisplayedAlpha, _fadeAlpha, target)) SetDisplayedAlpha(_fadeAlpha);
+            }
+
+            if (IsFadingOut && _fadeAlpha <= 0)
+            {
+                if (DisplayedAlpha > 0) SetDisplayedAlpha(0);
+                StopFadeClock();
+                Close();
             }
         }
     }
