@@ -207,6 +207,50 @@ public sealed class SubliminalSolidHostTests
         }
     });
 
+    // WPF keeps the tint on the same host as the cards (OverlayService.RefreshPinkFilterOrder), so the chaos
+    // video restack never lifts a card over an "over" tint. Here RaiseLive must re-sort the tint like Seat does.
+    [Fact]
+    public void Raising_live_stages_keeps_an_over_tint_on_top() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.UnifiedOverlayHost);
+        var (configure, raise) = (SharedOverlayHost.Configure, SharedOverlayHost.Raise);
+        var (tintRaise, skip, query) = (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests,
+            ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride);
+        var order = new List<string>();
+        var host = new Window();
+        try
+        {
+            SharedOverlayHost.Configure = (w, _) => { w.Width = 300; w.Height = 200; return true; };
+            SharedOverlayHost.Raise = _ => { order.Add("card"); return true; };
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            PinkFilterOverlay.RaiseWindow = _ => { order.Add("tint"); return true; };
+            var screen = MultiMonitorResultTests.MakeScreen(1.0, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080), true);
+            ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ => new[] { screen };
+            (s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.UnifiedOverlayHost) = (true, false, false);
+            host.Show();
+            PinkFilterOverlay.Refresh(host);
+            Assert.Single(PinkFilterOverlay.Shown);
+            Assert.True(SubliminalOverlay.ShowHosted(new PixelRect(0, 0, 300, 200), "TEST", 0.8, TimeSpan.FromSeconds(1), (_, _) => { }));
+            order.Clear();
+
+            SharedOverlayHost.RaiseLive();
+
+            Assert.Equal(new[] { "card", "tint" }, order);
+        }
+        finally
+        {
+            SubliminalOverlay.CloseAll();
+            PinkFilterOverlay.CloseAll();
+            host.Close();
+            (s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.UnifiedOverlayHost) = saved;
+            (SharedOverlayHost.Configure, SharedOverlayHost.Raise) = (configure, raise);
+            (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests,
+                ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride) = (tintRaise, skip, query);
+        }
+    });
+
     // WPF ChaosWindowZ.cs:41-52, ChaosBubbleHostOverlay.cs:183: pin-off chaos run demotes the stage.
     [Fact]
     public void Free_desktop_chaos_run_keeps_the_stage_out_of_the_topmost_band() => AvaloniaTestDispatcher.Run(() =>

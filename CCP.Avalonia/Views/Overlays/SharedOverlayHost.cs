@@ -73,6 +73,7 @@ internal static class SharedOverlayHost
     {
         if (!Pinned) return;
         foreach (var stage in Stages.Values) Raise(stage.Window);
+        if (Stages.Count > 0 && !CoreSettings.Current.PinkFilterUnderEffects) PinkFilterOverlay.SyncOrder();   // as Seat: keep an "over" tint on top
     }
 
     internal static Lease? Acquire(PixelRect bounds)
