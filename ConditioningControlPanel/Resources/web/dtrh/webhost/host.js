@@ -41,6 +41,8 @@ import { routeRemote } from './remoteMedia.js';
 import { webhostConfig } from './config.js';
 import { sourceCredit } from '../shared/sourceCredit.js';
 import { createSfxRouter } from './sfxRouter.js';
+import { installPacks, packInit, packRunConfig } from './packApply.js';
+import { installPackSound, packSoundInit, packSoundMessage } from './packSound.js';
 
 /** Run-brain states during which the tube shows media cards (the mark is held only in these). */
 const RUN_STATES = new Set(['running', 'drafting']);
@@ -236,7 +238,11 @@ export function createWebHost({ deliver }) {
     const manifest = dbg.vhost.ok ? await cfg.manifest() : null;
     const manifestMsg = routeManifest(manifest);
     const s = normalizeSettings(meta.settings);
-    post({
+    // The niche pack (webhost/packs.js): its words and niches (packApply.js) and its voice and music
+    // (packSound.js) come up once, before init, and each may hand back a changed copy of init.
+    try { installPacks({ record, post }); } catch (e) { record('packs-failed', { error: String(e && e.message || e) }); }
+    try { installPackSound({ record, masterVolume: () => normalizeSettings(meta.settings).masterVolume }); } catch (e) { record('pack-sound-failed', { error: String(e && e.message || e) }); }
+    post(packSoundInit(packInit({
       type: 'init',
       protocol: 1,
       settings: { masterVolume: s.masterVolume },
@@ -246,7 +252,7 @@ export function createWebHost({ deliver }) {
       runSetup: buildRunSetup(meta),
       m2Test: false,
       // `plans` (Vault.PlanCatalog, the end card's price) is left out: the page shows a price only when present.
-    });
+    })));
     post(meta.snapshotMessage());
     post(manifestMsg);
     post({ type: 'loom-list', spirals: [] });   // no Spirals library in the browser yet
@@ -301,7 +307,7 @@ export function createWebHost({ deliver }) {
         try {
           const dealt = dealRun(meta, o.setup);
           if (dealt.rebroadcast) meta.rebroadcast();
-          post({ type: 'run-config', runConfig: dealt.runConfig });
+          post({ type: 'run-config', runConfig: packRunConfig(dealt.runConfig) });
           record('dealt', { difficulty: dealt.difficulty, scripted: dealt.scripted, durationSec: dealt.runConfig.durationSec });
         } catch (e) { record('request-run-failed', { error: String(e && e.message || e) }); }
         break;
@@ -339,6 +345,7 @@ export function createWebHost({ deliver }) {
         // counted in receive(). The sound router plays `sfx` from the recorded files, keeps the VN
         // hold from `vn-speaking` and counts `bark` (silent); it ignores every other type.
         sfxRouter.message(o);
+        try { packSoundMessage(o); } catch (e) { /* a pack sound fault never stops the game */ }
         break;
     }
   }
