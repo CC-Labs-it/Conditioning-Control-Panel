@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -9,6 +10,7 @@ using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -63,8 +65,13 @@ public class DevicesQuickRecalHintTests
     [InlineData("BtnPauseKey", Key.Escape)]
     public void KeyCaptureUpdatesQuickRecalBeforePolling(string buttonName, Key releaseKey) => AvaloniaTestDispatcher.Run(() =>
     {
+        // The capture handlers save: keep that write in a private file, not the shared settings.json.
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-quickrecal-rebind-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var service = new SettingsService(Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
         var settings = CoreSettings.Current;
-        var old = (settings.WebcamQuickRecalHotkeyEnabled, settings.PanicKeyEnabled, settings.PanicKey, settings.PauseKey);
         var shell = new MainShellWindow { QuickRecalWayland = false, RegisterChatHotkey = (_, _, _, _) => null };
         Registration? registration = null;
         shell.RegisterQuickRecal = (_, _) => registration = new Registration();
@@ -104,7 +111,9 @@ public class DevicesQuickRecalHintTests
         {
             shell.StopQuickRecalHotkey();
             shell.Close();
-            (settings.WebcamQuickRecalHotkeyEnabled, settings.PanicKeyEnabled, settings.PanicKey, settings.PauseKey) = old;
+            service.SealForReset();
+            CoreSettings.ServiceProvider = oldProvider;
+            Directory.Delete(dir, recursive: true);
         }
     });
 
