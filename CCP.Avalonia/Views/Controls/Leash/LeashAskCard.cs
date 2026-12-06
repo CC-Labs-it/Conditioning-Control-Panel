@@ -1,7 +1,7 @@
 // WPF Controls/Leash/LeashAskCard.cs:70-138 (layout), :141-240 (levels), :244-278 (answer).
 // WPF Controls/Leash/Explain/LeashExplainCard.cs:70-225 (grid), :232-246 (visible read clock).
 // WPF Controls/Leash/Explain/LeashExplainer.cs:278-282 (remember the answered intro).
-// Missing: drawn art, entrance, LeashFx motion and the avatar photo (the Denied cue is wired). WPF cut copy: Explain/LeashExplainCard.cs:91.
+// Missing: LeashFx chip pops and the avatar photo (the Denied cue and explainer art/entrance are wired). WPF cut copy: Explain/LeashExplainCard.cs:91.
 using System;
 using System.Threading.Tasks;
 using Avalonia;
@@ -217,11 +217,13 @@ public sealed class LeashAskCard : Border
     {
         var root = new StackPanel { Margin = new Thickness(0, 14, 0, 0), Tag = "leash-explain-card:leashed" };
         var grid = new UniformGrid { Columns = row ? 4 : 2, Rows = row ? 1 : 2 };
-        var art = new[] { IconKind.PersonAdd, IconKind.Link, IconKind.Eye, IconKind.Cut };
-        for (var i = 0; i < 4; i++) grid.Children.Add(Panel(i + 1, art[i], Loc.Get($"leash_explain_step{i + 1}_leashed"), i == 3));
+        var art = new LeashExplainArt();
+        var panels = new Border[4];
+        for (var i = 0; i < 4; i++) { panels[i] = Panel(i + 1, art.Scenes[i], Loc.Get($"leash_explain_step{i + 1}_leashed"), i == 3, row); grid.Children.Add(panels[i]); }
+        art.Attach(root, panels);
         root.Children.Add(grid);
         var see = string.IsNullOrWhiteSpace(name) ? Loc.Get("leash_explain_leashed_see_anon") : Loc.GetF("leash_explain_leashed_see", name.Trim());
-        var lines = new StackPanel { Margin = new Thickness(6, 8, 6, 0) };
+        var lines = new StackPanel { Margin = new Thickness(6, row ? 12 : 8, 6, 0) };
         lines.Children.Add(Bullet(IconKind.Eye, F.Lilac, see, "leash-explain-line:see"));
         // WPF LeashExplainCard.cs:91; on Wayland the reliable route is the own-card button.
         var cut = LeashHead.WaylandSession ? Loc.GetF("leash_explain_cut_wayland", Loc.Get("nav_tab_leash"))
@@ -230,14 +232,14 @@ public sealed class LeashAskCard : Border
         root.Children.Add(lines);
         return root;
     }
-    private static Border Panel(int number, IconKind art, string caption, bool safety)
+    private static Border Panel(int number, Control art, string caption, bool safety, bool row)
     {
         var body = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
-        body.Children.Add(new IconGlyph { Kind = art, Size = 40, Foreground = safety ? F.Mint : F.Lilac, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 4) });
+        body.Children.Add(new Viewbox { Child = art, Stretch = Stretch.Uniform, Height = row ? 80 : 58, Margin = new Thickness(0, row ? 8 : 6, 0, 0) });
         var cap = new TextBlock
         {
-            Text = caption, FontFamily = F.Display, FontWeight = FontWeight.SemiBold, FontSize = 12, Foreground = safety ? F.Mint : F.Text,
-            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 2, 4, 6), Tag = "leash-explain-caption",
+            Text = caption, FontFamily = F.Display, FontWeight = FontWeight.SemiBold, FontSize = row ? 13.5 : 12, Foreground = safety ? F.Mint : F.Text,
+            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 2, 4, row ? 10 : 6), Tag = "leash-explain-caption",
         };
         Grid.SetRow(cap, 1);
         body.Children.Add(cap);
@@ -256,7 +258,7 @@ public sealed class LeashAskCard : Border
         {
             Child = body, CornerRadius = new CornerRadius(14), Background = Glass,
             BorderBrush = safety ? new SolidColorBrush(Color.FromArgb(0x99, 0x5F, 0xFF, 0xD0)) : F.Line,
-            BorderThickness = new Thickness(safety ? 1.5 : 1), Margin = new Thickness(3), Tag = "leash-explain-panel:" + number,
+            BorderThickness = new Thickness(safety ? 1.5 : 1), Margin = new Thickness(row ? 4 : 3), Tag = "leash-explain-panel:" + number,
         };
     }
     private static Grid Bullet(IconKind kind, IBrush fg, string text, string tag)
