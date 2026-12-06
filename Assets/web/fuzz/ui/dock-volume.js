@@ -65,6 +65,40 @@ export function createHoverCard({ show, hide, setTimer = setTimeout, clearTimer 
   };
 }
 
+/* TOUCH (owner 2026-11-29 on his iPhone: "Keeping pressed on the bottom tags should open the volume for that feat, like in
+ * the desktop version"): on the phone cockpit's strip (#ck-pills) a press held HOLD_OPEN_MS without moving opens the same
+ * card above the pill; it stays open after the lift and a tap outside closes it. A plain tap stays the pill's own tap, a
+ * swipe stays the strip's scroll, and the release click after a hold is swallowed once. A pill with no sound gets
+ * nothing (its click then goes through as a tap). The cockpit's round toy tags are not pills and are never touched. */
+export const HOLD_OPEN_MS = 500;
+export const HOLD_OPEN_SLOP = 10;
+
+/** The hold rule, pure. open(id) shows the card and answers whether it had something to show. down/move/up feed it;
+ *  takeClick(id) answers whether the click that follows must be swallowed (once). */
+export function createPillHold({ open, setTimer = setTimeout, clearTimer = clearTimeout, ms = HOLD_OPEN_MS, slop = HOLD_OPEN_SLOP }) {
+  let press = null, swallow = null;
+  const stop = () => { if (press?.timer != null) clearTimer(press.timer); };
+  return {
+    down(id, x, y) {
+      stop(); swallow = null;
+      const p = { id, x, y, held: false, timer: null };
+      p.timer = setTimer(() => { p.timer = null; if (press === p) p.held = !!open(id); }, ms);
+      press = p;
+    },
+    move(x, y) { if (press && !press.held && Math.hypot(x - press.x, y - press.y) > slop) { stop(); press = null; } },
+    /** The finger lifted (or the press was cancelled): 'held' when the card opened, else 'tap'. */
+    up(cancelled = false) {
+      if (!press) return null;
+      stop();
+      const p = press; press = null;
+      if (p.held) { swallow = p.id; return 'held'; }
+      return cancelled ? null : 'tap';
+    },
+    takeClick(id) { if (swallow != null && swallow === id) { swallow = null; return true; } return false; },
+    get pressing() { return press?.id ?? null; },
+  };
+}
+
 /** Left/bottom for a card of size w x h above a tab rect, kept on screen and clear of the top-right controls. */
 export function placeCard(tab, { w, h }, { W, H, avoid = null, margin = 8 }) {
   const left = Math.round(Math.max(margin, Math.min(tab.left + tab.width / 2 - w / 2, W - w - margin)));
@@ -96,10 +130,16 @@ body.gentle #dock-vol { transform: none; }
 #dock-vol .dv-mute[aria-pressed=true] { background: var(--fill, #c1bdb6); }
 #dock-vol .dv-slider { width: 100%; min-width: 0; margin: 0; accent-color: var(--niche); touch-action: none; }
 #dock-vol .dv-val { min-width: 3.2em; text-align: right; font-size: 11px; color: var(--ink-soft); }
+/* the phone cockpit: a card for a thumb, held open above its pill; a held pill shows no iOS callout */
+html[data-phone-cockpit] #dock-vol { width: min(260px, calc(100vw - 16px)); touch-action: none; overscroll-behavior: contain; }
+html[data-phone-cockpit] #dock-vol .dv-mute { width: 44px; height: 44px; }
+html[data-phone-cockpit] #dock-vol .dv-slider { min-height: 44px; }
+html[data-phone-cockpit] #dock-vol .dv-card { font-size: 15px; }
+html[data-phone-cockpit] #ck-pills .dk-chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 `;
 
 /** Wires the hover card onto the dock strip. `mixer` is audio.mixer; returns { close, destroy }. */
-export function bindDockVolume({ doc, strip, mixer, avoid = () => null, owners = soundOwners }) {
+export function bindDockVolume({ doc, strip, mixer, avoid = () => null, owners = soundOwners, pills = () => null }) {
   const win = doc.defaultView;
   if (!strip || !win) return { close() {}, destroy() {} };
   if (!doc.getElementById('dock-vol-css')) {
@@ -114,7 +154,7 @@ export function bindDockVolume({ doc, strip, mixer, avoid = () => null, owners =
   const rowsEl = doc.createElement('div');
   card.append(head, rowsEl); host.append(card); doc.body.appendChild(host);
 
-  const chips = () => [...strip.querySelectorAll('.dk-chip')];
+  const chips = () => [...strip.querySelectorAll('.dk-chip'), ...(pills()?.querySelectorAll?.('.dk-chip') || [])];
   const chipOf = id => chips().find(c => c.dataset.fzOwner === id) || null;
   const shrunk = () => strip.dataset.fit === 'icon';
   const hoverable = ev => ev.pointerType === 'mouse' || ev.pointerType === 'pen';
@@ -222,8 +262,36 @@ export function bindDockVolume({ doc, strip, mixer, avoid = () => null, owners =
   strip.addEventListener('focusout', onBlur);
   host.addEventListener('pointerenter', ev => { if (hoverable(ev)) hover.enterCard(); });
   host.addEventListener('pointerleave', ev => { if (hoverable(ev)) hover.leaveCard(); });
-  const offMixer = mixer?.subscribe?.(() => { if (current) { if (!fill(current)) hover.close(); else place(); } });
-  const onResize = () => hover.close();
+  /* Touch: the cockpit strip's pills (see createPillHold). The card opened by a hold is closed by a tap outside it. */
+  let held = null;
+  const closeHeld = () => { if (held == null) return; held = null; hideCard(); };
+  const pillHold = createPillHold({
+    open(id) {
+      if (!sourcesFor(id).length) return false;   // a pill with no sound gets nothing
+      hover.close(); showCard(id);
+      if (current !== id) return false;
+      head.hidden = false; held = id; place();
+      return true;
+    },
+    setTimer: (fn, ms) => win.setTimeout(fn, ms), clearTimer: (t) => win.clearTimeout(t),
+  });
+  const pillOf = (t) => { const p = pills(), c = chipFrom(t); return p && c && p.contains(c) && c.dataset.fzOwner ? c : null; };
+  const onPillDown = (ev) => {
+    if (held != null && !host.contains(ev.target)) closeHeld();
+    if (ev.pointerType !== 'touch') return;
+    const c = pillOf(ev.target);
+    if (c) pillHold.down(c.dataset.fzOwner, ev.clientX, ev.clientY);
+  };
+  const onPillMove = (ev) => { if (ev.pointerType === 'touch') pillHold.move(ev.clientX, ev.clientY); };
+  const onPillUp = (ev) => { if (ev.pointerType === 'touch') pillHold.up(ev.type !== 'pointerup'); };
+  const onPillClick = (ev) => { const c = pillOf(ev.target); if (c && pillHold.takeClick(c.dataset.fzOwner)) { ev.stopPropagation(); ev.preventDefault(); } };
+  doc.addEventListener('pointerdown', onPillDown, true);
+  doc.addEventListener('pointermove', onPillMove, true);
+  doc.addEventListener('pointerup', onPillUp, true);
+  doc.addEventListener('pointercancel', onPillUp, true);
+  doc.addEventListener('click', onPillClick, true);
+  const offMixer = mixer?.subscribe?.(() => { if (current) { if (!fill(current)) hover.close(); else { if (held != null) head.hidden = false; place(); } } });
+  const onResize = () => { hover.close(); closeHeld(); };
   win.addEventListener('resize', onResize);
   win.addEventListener('blur', onResize);
   return {
@@ -231,6 +299,8 @@ export function bindDockVolume({ doc, strip, mixer, avoid = () => null, owners =
     destroy() {
       hover.close(); offMixer?.();
       doc.removeEventListener('pointerover', onOver, true); win.removeEventListener('pointerup', onUp, true);
+      doc.removeEventListener('pointerdown', onPillDown, true); doc.removeEventListener('pointermove', onPillMove, true);
+      doc.removeEventListener('pointerup', onPillUp, true); doc.removeEventListener('pointercancel', onPillUp, true); doc.removeEventListener('click', onPillClick, true);
       win.removeEventListener('resize', onResize); win.removeEventListener('blur', onResize); host.remove();
     },
   };

@@ -29,6 +29,22 @@ public class SuperBaseTests
     }
 
     [Fact]
+    public void The_Deck_is_blocked_by_Clickable_off_and_switching_it_on_clears_the_block()
+    {
+        // Owner 2026-12-01: a V2 switch that reads on while Clickable off keeps the Deck idle is unintuitive.
+        var s = new AppSettings { FlashClickable = false };
+        Assert.Equal(nameof(AppSettings.FlashClickable), SuperBase.BlockerFor(SuperEffect.FlickerDeck));
+        Assert.Equal(SuperEffect.FlickerDeck, SuperBase.EffectFor(nameof(AppSettings.FlashClickable)));
+        Assert.True(SuperBase.IsBlocked(SuperEffect.FlickerDeck, s));
+        Assert.False(SuperBase.IsBlocked(SuperEffect.InnerBloom, s));
+        SuperBase.Unblock(SuperEffect.FlickerDeck, s);
+        Assert.True(s.FlashClickable);
+        Assert.False(SuperBase.IsBlocked(SuperEffect.FlickerDeck, s));
+        foreach (var e in Enum.GetValues<SuperEffect>())
+            if (e != SuperEffect.FlickerDeck) Assert.Null(SuperBase.BlockerFor(e));
+    }
+
+    [Fact]
     public void Every_effect_has_its_own_base_and_unrelated_settings_map_to_none()
     {
         var all = Enum.GetValues<SuperEffect>();

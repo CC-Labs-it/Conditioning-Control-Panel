@@ -233,17 +233,14 @@ Object.assign(DEMOS, {
   wallpaper: (k) => {
     k.page('#2f6db5');
     const w = k.add(0, 0, 'width:240px;height:150px;background:#ffc4e2;overflow:hidden;clip-path:inset(0 100% 0 0);transition:clip-path .9s ease-in-out;');
-    w.appendChild(k.spiral({ r: 140, speed: .6 }));
+    const tints = ['#b03a7a', '#2f6d8a', '#4a3a7a', '#2f6d8a', '#b03a7a', '#4a3a7a'];
+    for (let i = 0; i < 6; i++) w.appendChild(k.pic(2 + (i % 3) * 79, 2 + Math.floor(i / 3) * 66, 76, 63, ' ', tints[i]));
     for (let i = 0; i < 3; i++) k.add(10, 10 + i * 32, 'width:20px;height:20px;background:#fff;border:1px solid #333;border-radius:3px;');
     k.add(0, 134, 'width:240px;height:16px;background:#1b2230;');
-    const pitch = k.ad(70, 58, 100, 24, 'Try CCP', true);
-    pitch.style.transition = 'opacity .4s';
-    const panic = k.btn({ w: 46, h: 20, x: 188, y: 108, label: 'Panic', css: 'background:#c62828;color:#fff;border:0;border-radius:4px;font:600 11px ' + basicsFont + ';' });
-    const f = k.finger(150, 120);
+    k.after(300, () => { w.style.clipPath = 'inset(0 0 0 0)'; });
     k.every(4600, () => {
-      w.style.clipPath = 'inset(0 100% 0 0)'; pitch.style.opacity = 0;
-      k.after(800, () => { w.style.clipPath = 'inset(0 0 0 0)'; pitch.style.opacity = 1; });
-      k.after(3400, () => f.tapEl(panic, () => k.press(panic)));
+      w.style.clipPath = 'inset(0 100% 0 0)';
+      k.after(800, () => { w.style.clipPath = 'inset(0 0 0 0)'; });
     });
   },
 

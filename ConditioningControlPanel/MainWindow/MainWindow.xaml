@@ -222,6 +222,16 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
 
+                    <!-- CC Labs Radio (owner 2026-12-01, handoff-1201/WINTER-BRIEF.md lane 2): mute, play/pause, next,
+                         now playing + playlist; the caret opens playlists, volume and tracks. Code-only control,
+                         owned by Services/Radio/. Year-round, not seasonal. -->
+                    <radio:RadioPill xmlns:radio="clr-namespace:ConditioningControlPanel.Services.Radio"
+                                     x:Name="RadioPill" x:FieldModifier="internal"/>
+
+                    <!-- Winter lane 5 (gift): the present button goes in here, right of the radio. -->
+                    <StackPanel x:Name="WinterTopBarSlot" x:FieldModifier="internal"
+                                Orientation="Horizontal" VerticalAlignment="Center"/>
+
                     <!-- Online media today (owner, 2026-10-19): a percent ring, shown only while the
                          media source includes online media. Click = Assets, hover when spent = a
                          card with the way back. Owned by MainWindow.OnlineMeter.cs. -->
@@ -1349,8 +1359,8 @@
                             </Style>
                         </ComboBox.ItemContainerStyle>
                     </ComboBox>
-                    <Button x:Name="BtnUpdateAvailable" Content="{loc:Str btn_v7_4_2_is_out}"
-                            Click="BtnUpdateAvailable_Click" ToolTip="{loc:Str tooltip_v7_4_2_terms_and_conditioning}"
+                    <Button x:Name="BtnUpdateAvailable" Content="{loc:Str btn_v7_4_5_is_out}"
+                            Click="BtnUpdateAvailable_Click" ToolTip="{loc:Str tooltip_v7_4_5_the_naughty_list}"
                             FontSize="11" FontWeight="Bold" Cursor="Hand">
                         <Button.Style>
                             <Style TargetType="Button">
