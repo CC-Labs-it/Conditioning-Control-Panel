@@ -1496,6 +1496,31 @@ public sealed class KeywordAudioRuntimeTests
         finally { shell.Close(); }
     });
 
+    [Fact] // WPF MainWindow.Awareness.cs:493: an entitlement refresh keeps the user's Keyboard source choice
+    public void EntitlementRefreshKeepsAUserDetachedKeyboardSource() => Run((_, s, _) =>
+    {
+        KeywordTriggerHead.KeyboardSupportedForTests = true;
+        KeywordTriggerHead.UseX11ForTests = true;
+        var shell = new MainShellWindow();
+        try
+        {
+            KeywordTriggerHead.Sync();
+            Assert.NotNull(X11PanicKey.KeywordPress);
+            KeywordTriggerHead.DetachKeyboard();
+            shell.RefreshEntitlementVeils(persist: true);   // tier, account or startup validation
+            shell.RefreshEntitlementVeils();
+            Assert.True(KeywordTriggerHead.Engine.IsActive);
+            Assert.Null(X11PanicKey.KeywordPress);
+        }
+        finally
+        {
+            shell.Close();
+            KeywordTriggerHead.Stop();
+            KeywordTriggerHead.KeyboardSupportedForTests = null;
+            KeywordTriggerHead.UseX11ForTests = false;
+        }
+    });
+
     [Fact]
     public void LaunchRearmsOnlyWhenRequestedAndWaitsForAccess() => Run((_, s, _) =>
     {
