@@ -575,7 +575,7 @@ public sealed partial class GameWindowTests
         {
             case WindowsWebView2EnvironmentRequestedEventArgs windows:
                 Assert.Equal(folder, windows.UserDataFolder);
-                Assert.Equal("--autoplay-policy=no-user-gesture-required --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
+                Assert.Equal(GameWindow.ChromiumCompositionArguments + " --autoplay-policy=no-user-gesture-required --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
                 break;
             case GtkWebViewEnvironmentRequestedEventArgs gtk:
                 Assert.Equal(folder, gtk.BaseDataDirectory);
@@ -594,7 +594,7 @@ public sealed partial class GameWindowTests
         {
             case WindowsWebView2EnvironmentRequestedEventArgs windows:
                 Assert.Null(windows.UserDataFolder);
-                Assert.Equal("--force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
+                Assert.Equal(GameWindow.ChromiumCompositionArguments + " --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
                 break;
             case GtkWebViewEnvironmentRequestedEventArgs gtk: Assert.Null(gtk.BaseDataDirectory); break;
             case LinuxWpeWebViewEnvironmentRequestedEventArgs wpe: Assert.Null(wpe.DataDirectory); break;
@@ -697,7 +697,7 @@ public sealed partial class GameWindowTests
         w.HandleMessage("{\"type\":\"ready\"}");
         w.HandleMessage("{\"type\":\"ready\"}");
         Assert.Equal(new[] { "pbp:settings", "pbp:identity", "pbp:media-state", "owned", "pbp:look" }, sent.Select(o => (string?)o["type"]));
-        Assert.Equal(false, (bool?)sent[0]["prizeCounter"]);
+        Assert.Null(sent[0]["prizeCounter"]);
         Assert.Equal(reduced, (bool)sent[0]["reducedMotion"]!);
         Assert.Equal(speed, (double)sent[0]["gentleIntroSpeed"]!);
     });
@@ -953,10 +953,47 @@ public sealed partial class GameWindowTests
         return w;
     }
 
+    // WPF CaucusHostService.cs:131,219,263: launch, ready and relaunch return steering to the page.
+    [Theory]
+    [InlineData("open")]
+    [InlineData("ready")]
+    [InlineData("reopen")]
+    public void ClassicRace_ReturnsKeyboardToPage(string path) => RunRace("rt.original.03", (_, _, _) =>
+    {
+        var race = new GameWindow(GameWindow.Games["raceclassic"]);
+        race.Web.Focusable = true;
+        race.Load(GameWindow.Server());
+        race.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            if (path != "open")
+            {
+                var other = new global::Avalonia.Controls.Button { Content = "Focus probe" };
+                var panel = new global::Avalonia.Controls.StackPanel();
+                race.Content = null;
+                panel.Children.Add(race.Web);
+                panel.Children.Add(other);
+                race.Content = panel;
+                Assert.True(other.Focus());
+                Assert.False(race.Web.IsFocused);
+                if (path == "ready") race.HandleMessage("{\"type\":\"ready\"}");
+                else Assert.Same(race, GameWindow.Launch("raceclassic"));
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.True(race.Web.IsFocused);
+            GameWindow.CloseAllForPanic();
+            race.HandleMessage("{\"type\":\"exit-done\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(race.IsVisible);
+        }
+        finally { race.Close(); }
+    });
+
     [Fact]
     public void ClassicDoor_OpensThe2DHostAndLauncherTile() => RunRace("rt.original.03", (launcher, _, _) =>
     {
-        launcher.BuildTiles();
+        launcher.SeatDoorPage(LauncherDoor.Games);   // declutter: the tiles live behind the Games door
         Assert.Contains(launcher.FindControl<global::Avalonia.Controls.Primitives.UniformGrid>("GamesGrid")!.Children,
             c => Equals(c.Tag, "raceclassic"));
         var w = Assert.IsType<GameWindow>(GameWindow.Launch("raceclassic"));
@@ -1034,12 +1071,16 @@ public sealed partial class GameWindowTests
     [Fact]
     public void Race_BootAndOnePayoutPerRun() => RunRace("rt.original.03", (_, xp, sparks) =>
     {
+        Directory.CreateDirectory(Path.Combine(CorePaths.EffectiveAssets, "images"));
+        File.WriteAllBytes(Path.Combine(CorePaths.EffectiveAssets, "images", "pic.png"), new byte[] { 1 });
         var w = OpenRetiredRace();
         Assert.Contains("dtrh/race.html", w.PageUrl!.AbsolutePath);
         var sent = new List<JObject>();
         w.Posted += json => sent.Add(JObject.Parse(json));
         w.HandleMessage("{\"type\":\"ready\"}");
         Assert.Equal(new[] { "init", "manifest", "loom-list" }, sent.Select(o => (string?)o["type"]));
+        // Root-relative, the shape dtrh/hostMedia.js counts as local (WebGL draws it), as GameWindow.Dtrh sends.
+        Assert.Equal("/ccp.assets/images/pic.png", (string?)sent[1]["images"]!.Single()["url"]);
         // WPF 7.2.3: the door is open, so init hands every track, not just the one owned.
         Assert.Equal(Enumerable.Range(0, ConditioningControlPanel.Services.Prizes.PrizeGrants.RacingTrackMax + 1), sent[0]["settings"]!["racingTracks"]!.Values<int>());
         Assert.False((bool)sent[0]["settings"]!["cloud"]!);
@@ -1068,7 +1109,7 @@ public sealed partial class GameWindowTests
     {
         var tracks = new HashSet<string> { "rt.original.03" };
         RacingAccess.IsGrantedProvider = tracks.Contains;
-        launcher.BuildTiles();
+        launcher.SeatDoorPage(LauncherDoor.Games);   // declutter: the tiles live behind the Games door
         var w = OpenRetiredRace();
         var sent = new List<JObject>();
         w.Posted += json => sent.Add(JObject.Parse(json));
@@ -1832,7 +1873,7 @@ public sealed partial class GameWindowTests
             // DtRH is a Basic door now (DtrhGate demands premium), so a lapse drops Basic too.
             CoreEntitlement.HasLabProvider = () => false;   // RunDtrh restores it
             CoreEntitlement.HasPremiumProvider = () => false;   // RunDtrh restores it
-            shell.ShowTab("play");
+            shell.ShowTab("playeyes");
             Dispatcher.UIThread.RunJobs();
             shell.Named<global::Avalonia.Controls.Control>("PlayTab")!
                 .FindControl<global::Avalonia.Controls.Button>("BtnPlayDtrh")!
@@ -1854,7 +1895,7 @@ public sealed partial class GameWindowTests
         CoreEntitlement.HasPremiumProvider = () => premium;
         CoreEntitlement.IsFreeTodayProvider = key => key == freeKey;
         shell.Show();
-        shell.ShowTab("play");
+        shell.ShowTab("playeyes");
         Dispatcher.UIThread.RunJobs();
         var play = shell.Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView>("PlayTab")!;
         var band = play.FindControl<global::Avalonia.Controls.Border>("PlayLockDtrh")!;

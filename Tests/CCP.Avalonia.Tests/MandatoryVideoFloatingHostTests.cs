@@ -19,7 +19,10 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Video;
+using ConditioningControlPanel.Services.Fyp.Online;
+using Avalonia.Threading;
 using Xunit;
+using IconKind = FluentIcons.Common.Symbol;
 
 namespace CCP.Avalonia.Tests;
 
@@ -95,7 +98,93 @@ public sealed class MandatoryVideoFloatingHostTests
             return Task.CompletedTask;
         });
 
+    private static int Sound() => MandatoryVideoScheduler.EffectiveVolume(CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
+    [Fact]
+    public Task Joined_blur_uses_its_own_frames_and_panic_releases_it() => Run((o, decoders) =>
+    {
+        Assert.True(o.TryFloatingTrigger(userInitiated: true));
+        Assert.True(o.TryFloatingTrigger(userInitiated: true));
+        var first = o.Floaters[0];
+        var second = o.Floaters[1];
+        using var frame = new global::Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(16, 90), new Vector(96, 96),
+            global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Opaque);
+        using (var pixels = frame.Lock())
+            for (var y = 0; y < pixels.Size.Height; y++)
+                for (var x = 0; x < pixels.Size.Width; x++)
+                    System.Runtime.InteropServices.Marshal.WriteInt32(pixels.Address + y * pixels.RowBytes + x * 4, unchecked((int)0xff112233));
+
+        MandatoryVideoOverlay.UpdateFloatingFill(first, frame, true);
+        Assert.True(first.Surface.Fill.IsVisible);
+        Assert.True(first.Surface.Scrim.IsVisible);
+        Assert.Same(first.Fill, first.Surface.Fill.Source);
+        Assert.False(second.Surface.Fill.IsVisible);
+        using (var pixels = first.Fill!.Lock())
+            Assert.Equal(unchecked((int)0xff112233), System.Runtime.InteropServices.Marshal.ReadInt32(pixels.Address));
+
+        MandatoryVideoOverlay.UpdateFloatingFill(second, frame, true);
+        Assert.NotSame(first.Fill, second.Fill);
+        MandatoryVideoOverlay.UpdateFloatingFill(first, frame, false);
+        Assert.Null(first.Fill);
+        Assert.Null(first.Surface.Fill.Source);
+        Assert.False(first.Surface.Scrim.IsVisible);
+        Assert.True(second.Surface.Fill.IsVisible);
+
+        var previous = CoreEngine.Video;
+        try
+        {
+            CoreEngine.Video = o.Scheduler;
+            PanicSurfaces.All.Single(x => x.Id == "engine").Stop(null);
+            Assert.Empty(o.Floaters);
+            Assert.Null(second.Fill);
+            Assert.Null(second.Surface.Fill.Source);
+            Assert.False(second.Surface.Window.IsVisible);
+            Assert.All(decoders, d => Assert.True(d.Stopped));
+        }
+        finally { CoreEngine.Video = previous; }
+    });
+
     private static List<Window> Up(MandatoryVideoOverlay o) => o.Windows.Where(w => w.IsVisible).ToList();
+
+    [Fact]
+    public async Task Joined_credit_test_does_not_change_global_scroller_index()
+    {
+        var paths = new[] { "/v/a.mp4", "/v/b.mp4", "/v/c.mp4", "/v/d.mp4", "/v/e.mp4" };
+        var before = paths.Select(ScrolllerItemIndex.MetaFor).ToArray();
+        await Joined_floating_credit_opens_its_own_link_and_panic_cancels_pending_open();
+        Assert.Equal(before, paths.Select(ScrolllerItemIndex.MetaFor).ToArray());
+    }
+
+    [Fact]
+    public Task Joined_floating_credit_opens_its_own_link_and_panic_cancels_pending_open() => Run((o, _) =>
+    {
+        var paths = new[] { "/v/a.mp4", "/v/b.mp4", "/v/c.mp4", "/v/d.mp4", "/v/e.mp4" };
+        o.CreditLookup = path => paths.Contains(path) ? new ScrolllerCacheMeta("clip", "joined_sub") : ScrolllerItemIndex.MetaFor(path);
+        var opener = MandatoryVideoOverlay.CreditOpener;
+        var previousVideo = CoreEngine.Video;
+        var opened = new List<string>();
+        try
+        {
+            MandatoryVideoOverlay.CreditOpener = link => { opened.Add(link); return true; };
+            CoreEngine.Video = o.Scheduler;
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            var button = Assert.IsType<Button>(((Panel)((Border)joined.Window.Content!).Child!).Children.Last());
+            Assert.True(button.IsHitTestVisible);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "https://scrolller.com/r/joined_sub" }, opened);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(opened);
+            Assert.True(joined.Closed);
+        }
+        finally
+        {
+            CoreEngine.Video = previousVideo;
+            MandatoryVideoOverlay.CreditOpener = opener;
+        }
+    });
 
     /// <summary>Timers wait for <see cref="FireLast"/>: the most recently armed one fires.</summary>
     private sealed class Clock : TimeProvider
@@ -490,20 +579,22 @@ public sealed class MandatoryVideoFloatingHostTests
         Assert.False(decoders[1].AudioOff, "then the newest takes the sound");
     });
 
-    // LibVLC volume is one process-wide session on Windows (WPF VideoService.FloatingInstances.cs:74-75): a joined
-    // window's own mute and its closing hold silence its audio track, never the shared volume the other window plays at.
+    // LibVLC volume is one process-wide session on Windows (WPF VideoService.FloatingInstances.cs:74-75): every window's
+    // mute button is the shared mute (WPF VideoService.Controls.cs:67,80,157) and a closing hold silences only its own track.
     [Fact]
-    public Task A_joined_windows_mute_and_close_silence_only_its_own_track() => Run((o, decoders) =>
+    public Task A_joined_windows_mute_is_shared_and_its_close_silences_only_its_own_track() => Run((o, decoders) =>
     {
         o.Scheduler.Trigger();
         o.Scheduler.Trigger();
         Assert.Same(decoders[2], decoders.Single(d => d.AudioOff != true));   // the newest has the sound
         var newest = o.Floaters[1];
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.True(newest.UserMuted);
-        Assert.True(decoders[2].AudioOff, "its own mute deselects its track");
+        Assert.True(o.UserMuted && o.PlayerVolume == 0, "a joined window's button mutes the shared volume");
+        Assert.All(o.Floaters, f => Assert.Equal(IconKind.SpeakerMute, f.Surface.Buttons.MuteGlyph.Kind));
+        Assert.False(decoders[2].AudioOff, "the audio focus stays a separate track-level switch");
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.False(decoders[2].AudioOff, "unmuted, the focus holder plays again");
+        Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "pressed again, the sound is back");
+        Assert.All(o.Floaters, f => Assert.Equal(IconKind.Speaker2, f.Surface.Buttons.MuteGlyph.Kind));
 
         var middle = o.Floaters[0].Window;   // the middle window takes the sound, then the newest closes
         middle.MouseDown(new Point(5, 5), MouseButton.Left);
@@ -511,6 +602,22 @@ public sealed class MandatoryVideoFloatingHostTests
         Assert.False(decoders[1].AudioOff);
         newest.Surface.Buttons.Close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(decoders[1].AudioOff, "a closing window's hold leaves the holder's sound alone");
+    });
+
+    // The run's window muted, then closed while a joined one plays: the mute stays (one shared volume) and the
+    // remaining window's button shows it and lifts it (WPF VideoService.Controls.cs:72-81, :157).
+    [Fact]
+    public Task A_global_mute_outlives_the_first_window_and_the_remaining_button_lifts_it() => Run((o, _) =>
+    {
+        o.Scheduler.Trigger();
+        o.ToggleUserMute();
+        o.OnNaturalVideoEnd();   // the first window goes: the joined one carries the run
+        var left = Assert.Single(o.Floaters);
+        Assert.True(o.UserMuted && o.PlayerVolume == 0);
+        Assert.Equal(IconKind.SpeakerMute, left.Surface.Buttons.MuteGlyph.Kind);
+        left.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "the remaining window restores the sound");
+        Assert.Equal(IconKind.Speaker2, left.Surface.Buttons.MuteGlyph.Kind);
     });
 
     // WPF VideoService.cs:6444-6456: a Resume card on every screen holding a floating window, kept when its host closes.

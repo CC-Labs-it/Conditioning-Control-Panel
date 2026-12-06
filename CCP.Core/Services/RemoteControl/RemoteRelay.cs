@@ -22,6 +22,15 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public sealed class RemoteRelay : IDisposable
     {
+        public sealed class IssuedCommandEventArgs : EventArgs
+        {
+            public string TargetUnifiedId { get; }
+            public string Action { get; }
+
+            public IssuedCommandEventArgs(string targetUnifiedId, string action) =>
+                (TargetUnifiedId, Action) = (targetUnifiedId, action);
+        }
+
         private const string RealBaseUrl = "https://codebambi-proxy.vercel.app";
         public const double PollIntervalSeconds = 5.0;          // WPF :53, under the 40/min poll cap
         public const double MaxBackoffSeconds = 60.0;           // WPF :400
@@ -95,6 +104,17 @@ namespace ConditioningControlPanel.Services
         public event EventHandler? ControllerConnectedChanged, ControllerIdleChanged, SessionEnded;
         /// <summary>Raised for every command that ran (WPF CommandReceived); refused ones are not.</summary>
         public event EventHandler<string>? CommandReceived;
+        public event EventHandler<IssuedCommandEventArgs>? CommandIssued;
+
+        public void ReportCommandIssued(string? targetUnifiedId, string? action)
+        {
+            if (string.IsNullOrWhiteSpace(targetUnifiedId)) return;
+            var self = _unifiedId();
+            if (!string.IsNullOrWhiteSpace(self) &&
+                string.Equals(targetUnifiedId.Trim(), self.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+            try { CommandIssued?.Invoke(this, new IssuedCommandEventArgs(targetUnifiedId.Trim(), action ?? "")); }
+            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] CommandIssued subscriber threw"); }
+        }
 
         /// <param name="execute">Runs one command on the UI thread; returns a refusal reason or null.</param>
         /// <param name="stopEffects">WPF StopAllRemoteEffects(force) / StopRemoteTriggeredEffects.</param>
@@ -395,6 +415,23 @@ namespace ConditioningControlPanel.Services
                 // WPF ReportCommandRefused: say so on the status push, never a silent "ok".
                 (_lastStatus, _lastReason) = ("fail", reason);
                 Log.Warning("[RemoteControl] {Action} not delivered: {Reason}", action, reason);
+                // WPF RemoteControlService.cs:1235-1244: send the refusal over the emote channel too.
+                // Do not start a notification for a command overtaken by a panic or controller leave.
+                if (gen.Leave == Volatile.Read(ref _leaveGeneration) && gen.Panic == RemoteCommands.PanicGeneration)
+                {
+                    var allowed = reason == "not while on a leash" || action == "play_hypnotube"
+                            && Helpers.HtUrlHelper.IsEligibleHtUrl(parameters?["url"]?.ToString())
+                        || action == "trigger_haptic" && reason == "no_device"
+                        || action is "start_session" or "resume_session" && reason == "panic"
+                        || action == "disable_strict_lock" && reason == "the Lockdown holds the strict lock"
+                        || action == "disable_panic";
+                    if (allowed)
+                    {
+                        var prefix = reason == "panic" || reason == "the Lockdown holds the strict lock"
+                            || action == "disable_panic" ? "Not allowed" : "Can't open that";
+                        _ = SendEmoteAsync($"{prefix}: {reason}", "🚫", "custom");
+                    }
+                }
                 return;
             }
             CommandReceived?.Invoke(this, action);
@@ -596,6 +633,7 @@ namespace ConditioningControlPanel.Services
             if (LockCardScheduler.Instance.IsRunning) list.Add("lock_card");
             if (CoreMindWipe.IsRunning) list.Add("mind_wipe");
             if (CoreBouncingText.IsRunning) list.Add("bounce_text");   // WPF RemoteControlService.cs:928-929
+            if (RemoteCommands.Wallpaper?.IsActive == true) list.Add("wallpaper");
             return list;
         }
 

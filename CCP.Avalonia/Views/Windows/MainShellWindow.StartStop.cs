@@ -141,6 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SpiralOverlay.Refresh(this);
                 CornerGifOverlay.Refresh(this);
                 EmiEngineStarted(systemInitiated); // WPF StartStop.cs:420-421
+                BrainDrainOverlay.Start(this);
                 StartConditioningTimeTracker();    // WPF StartEngine :423
                 UpdateStartButton();
                 if (!systemInitiated) _ = MaybePromptMandatoryVideoEnhancement(this, () => CoreEngine.IsRunning,   // WPF StartStop.cs:443
@@ -152,6 +153,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.StartStop.cs:365-367: Audio Only forces the existing layered bed.</summary>
         internal void OnEngineStarted()
         {
+            global::ConditioningControlPanel.Services.Super.SuperStageHost.Sync();
+            Possession.PossessionAvaloniaHead.Warden?.ResumeForEngineStart();
             var settings = CoreSettings.Current;
             Services.EngineCrashSentinel.Mark(
                 $"started {System.DateTime.Now:yyyy-MM-dd HH:mm:ss} | flash {settings.FlashFrequency}/min x{settings.SimultaneousImages}" +
@@ -162,10 +165,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.
         /// A running session is paused first, not ended (panic, tray Stop): WPF MainWindow.xaml.cs:1726.</summary>
-        internal static void StopEngine()
+        internal static void StopEngine(bool onlyIfRunning = false)
         {
             _engineGen++;
             _pendingUserEngineGen = null;
+            if (onlyIfRunning && !CoreEngine.IsRunning) return;
             App.Sessions?.Pause();
             CoreEngine.Stop();
         }
@@ -173,10 +177,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary><see cref="CoreEngine.StoppedHook"/>: the head half of StopEngineCore.</summary>
         internal void OnEngineStopped()
         {
+            global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
+            StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
             // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.
             App.Sessions?.Pause();
-            Named<Views.Tabs.SettingsTabView>("SettingsTab")?.StopBrowserEnhancement();
+            CloseDeeperEditorErrors();
+            if (Named<Views.Tabs.SettingsTabView>("SettingsTab") is { } settingsTab) { settingsTab.StopBrowserDiscovery(); settingsTab.StopBrowserEnhancement(); }
             // WPF StartStop.cs:577-580 ExitBrowserFullscreenForTeardown (#952): a topmost fullscreen browser
             // left up by a session's end hides the completion dialog behind it (#4423).
             ExitBrowserPopoutFullscreen();
