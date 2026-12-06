@@ -227,6 +227,8 @@ namespace ConditioningControlPanel
             FrameHost.Children.Add(BuildFrameTile(NoneKey, Loc.Get("profile_customize_none"), null));
             foreach (var item in items)
             {
+                // a gift is never for sale: it shows only to an account that holds it, never as a locked tile
+                if (item.Gift && !OwnsShopItem(item)) continue;
                 var image = CosmeticsCatalog.GetFrameImage(item.Id, 56);
                 if (image == null) continue;
                 var tile = BuildFrameTile(item.Id, Loc.Get(item.NameKey), image);

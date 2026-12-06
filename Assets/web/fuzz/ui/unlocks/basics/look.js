@@ -1,4 +1,5 @@
 import { mountConfetti } from './confetti.js';
+import { mountPassivePops } from '../../passive-pops.js';
 import { openButtonShop, buttonShopCss, buttonShopReady, grandfatherFaces, shopDoor, SIZE_ITEMS } from '../../button-shop.js';
 import { writeScore } from '../../emi-score.js';
 import { mountGameWave } from '../../live-wave.js';
@@ -153,6 +154,7 @@ export default {
         if (x == null) { const c = btnCenter(ctx); shoot(gain, c.x, c.y); } else shoot(gain, x, y);
       });
       if (fresh(ctx)) { const c = btnCenter(ctx); for (let i = 0; i < 3; i++) ctx.after(i * 90, () => shoot(ctx.rates().click, c.x, c.y)); }
+      mountPassivePops(ctx);   // faint pops from what earns on its own, only where tap pops exist (owner 2026-11-29)
       return {};
     },
   },
@@ -274,7 +276,7 @@ body { transition: background-color .6s, color .6s; }
 #count { display: none; }
 body.gentle #count { display: inline; }
 body.tb-hidecount #count:not([hidden]) { display: inline-block; }
-body.gentle #fz-roll, body.tb-hidecount #fz-roll, #counter:has(#count[hidden]) #fz-roll { display:none; }
+body.gentle #fz-roll, body.tb-hidecount #fz-roll, #counter[data-count-hidden] #fz-roll { display:none; }
 #fz-roll { display:inline-flex; align-items:baseline; white-space:nowrap; }
 #fz-roll > .d { display:inline-block; min-width:.62em; text-align:center; }
 `);
