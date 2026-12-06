@@ -686,7 +686,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// that refused leaves the launcher where it is.</summary>
         private bool LaunchGameWindow(string id)
         {
-            var game = Games.GameWindow.Launch(id);
+            var game = Games.GameWindow.Launch(id, duckMainWindow: false);
             HandoffGame(game, id);
             return game != null;
         }

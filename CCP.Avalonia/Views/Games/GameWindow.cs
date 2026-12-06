@@ -101,13 +101,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>WPF LauncherHost.LaunchGame -> each host's LaunchCore: one live window per game, focused
         /// rather than relaunched (a second click mid-match must never restart it). Null when refused.</summary>
-        internal static GameWindow? Launch(string id, Windows.MainShellWindow? panel = null)
+        internal static GameWindow? Launch(string id, Windows.MainShellWindow? panel = null, bool duckMainWindow = true)
         {
             id = ResolveDoor(id);   // one routing seam for the Racing Thoughts host
             if (!Games.TryGetValue(id, out var spec)) { Log.Warning("[Game] no game {Id}", id); return null; }
             if (spec.Id == JustDropId && !JustDropDoorOpen()) return null;
             return spec.Id == GlassroadId ? LaunchRacingThoughts() :
-                spec.Id == "raceclassic" ? (PassesGate(spec) ? LaunchWindow(spec, gated: true, panel: panel) : null) : LaunchWindow(spec, panel: panel);
+                spec.Id == "raceclassic" ? (PassesGate(spec) ? LaunchWindow(spec, gated: true, panel: panel) : null) : LaunchWindow(spec, panel: panel, duckMainWindow: duckMainWindow);
         }
 
         /// <summary>A friend's Racing Thoughts invite: the same race gate and window, plus the room to join
@@ -130,7 +130,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         private static GameWindow? LaunchWindow(Game spec, bool gated = false, string? room = null,
-            Windows.MainShellWindow? panel = null)
+            Windows.MainShellWindow? panel = null, bool duckMainWindow = true)
         {
             GameWindow? live;
             lock (Open) live = Open.FirstOrDefault(w => string.Equals(w.Spec.Id, spec.Id, StringComparison.OrdinalIgnoreCase)
@@ -186,6 +186,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (spec.Id == JustDropId) window.CenterJustDrop(panel ?? Windows.MainShellWindow.Current ?? (global::Avalonia.Visual)window);
                 else window.CenterDefaultFrame();
                 window.Show();
+                if (spec.Id == "goon") window.DuckGoonPanel(panel ?? Windows.MainShellWindow.Current, duckMainWindow);
                 // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
                 if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
                     window.AttachEligibleGameOwner(shell);
@@ -372,7 +373,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         HandleMessage("{\"type\":\"ready\"}");
                 };
                 Opened += (_, _) => StartGoonWatch();
-                Closed += (_, _) => { StopGoonWatch(); CloseGoonInbox(); };
+                Closing += (_, e) => { if (e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown) CancelGoonRestore(); };
+                Closed += (_, _) => { StopGoonWatch(); CloseGoonInbox(); RestoreGoonPanel(); };
             }
             if (spec.Id == PbpId) Opened += (_, _) => OpenPbp();
             if (spec.Id == FypId)
