@@ -13,7 +13,8 @@ const STARS = [[0.12, 0.16], [0.3, 0.08], [0.47, 0.22], [0.66, 0.12], [0.83, 0.2
 export function mountWindow(ctx) {
   const still = () => ctx.gentle || ctx.reduced;
   /* min false: it asks to open when there is room, like the theme screens (a saved hidden state still wins) */
-  const host = ctx.dock({ title: ctx.item.name, icon: ctx.item.emoji, width: WIN_W + PAD * 2 + 4, edge: 'left', min: false });
+  const host = ctx.dock({ title: ctx.item.name, icon: ctx.item.emoji, width: WIN_W + PAD * 2 + 4, edge: 'left', min: false,
+    phone: { kind: 'passive', aspect: (WIN_W + PAD * 2) / (WIN_H + PAD * 2), minW: 90 } });   // phone cockpit: it only looks, the sim pays
   const doc = host.ownerDocument;
   const W = WIN_W + PAD * 2, H = WIN_H + PAD * 2;
   const casing = ctx.el('div', `position:relative;width:${W}px;height:${H}px;margin:0 auto;pointer-events:auto;filter:drop-shadow(3px 4px 0 rgba(30,20,40,.18));`, null, host);

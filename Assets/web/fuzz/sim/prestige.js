@@ -101,6 +101,14 @@ export function canBuy(p, starId) {
   return { ok: true, reason: null };
 }
 
+/** The Renewal nudge (owner 2026-12-01): can this player buy at least one star (or the Core) right now? A player who
+ *  never renewed (no prestige) never can. */
+export function anyAffordable(p) {
+  if (!p) return false;
+  for (const id of Object.keys(STAR_BY_ID)) if (canBuy(p, id).ok) return true;
+  return canCore(p).ok;
+}
+
 export function buyStar(p, starId) {
   const c = canBuy(p, starId);
   if (!c.ok) return c;

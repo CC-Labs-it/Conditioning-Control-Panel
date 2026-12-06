@@ -14,9 +14,11 @@ export function readPreviewPreferences(storage) {
 export function writePreviewPreferences(storage, extras) {
   try { storage?.setItem(PREVIEW_PREFS_KEY, JSON.stringify({ windowLayouts: extras.windowLayouts, audioMix: extras.audioMix, buttonWardrobe:extras.buttonWardrobe, muted: extras.muted, masterVolume: extras.masterVolume })); } catch { /* browser storage may be unavailable */ }
 }
-export function windowPreferences(extras) {
-  const layouts = object(extras.windowLayouts);
-  extras.windowLayouts = layouts;
+/* key: 'windowLayouts' (every desktop and tablet), or 'phoneLayouts' on the phone shell (ui/phone-shell.js), so the two
+ * never overwrite each other. */
+export function windowPreferences(extras, key = 'windowLayouts') {
+  const layouts = object(extras[key]);
+  extras[key] = layouts;
   return {
     get(key, legacy = {}) { return object(layouts[key] || legacy); },
     set(key, value) { layouts[key] = { ...value }; },
