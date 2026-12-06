@@ -301,6 +301,16 @@ internal sealed class AchievementEngine
         if (Progress.GazePops >= AchievementRules.HandsFreeGazePops) TryUnlockExclusive("hands_free");
     }
 
+    /// <summary>WPF GamificationBridge.cs:79,441-469: Deeper editor save increments EnhancementsBuilt,
+    /// unlocks not_a_video_editor, and unlocks mad_scientist at 5+ rules.</summary>
+    public void TrackEnhancementSaved(int ruleCount)
+    {
+        Progress.EnhancementsBuilt++;
+        _isDirty = true;
+        TryUnlock("not_a_video_editor");
+        if (ruleCount >= AchievementRules.MadScientistRules) TryUnlock("mad_scientist");
+    }
+
     /// <summary>WPF AchievementService.TrackSkillPointsEarned:823: the lifetime Sparkles-earned stat.</summary>
     public void TrackSkillPointsEarned(int amount)
     {
