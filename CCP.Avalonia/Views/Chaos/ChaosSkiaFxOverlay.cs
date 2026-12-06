@@ -309,6 +309,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (!IsRendering) foreach (var host in _hosts) { try { host.Hide(); } catch { } }
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            if (_listeningForScreens) { Screens.Changed -= OnScreensChanged; _listeningForScreens = false; }
+            StopRendering(); _hideTimer.Stop();
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null; Fx.Clear();
+                foreach (var h in _hosts.ToArray()) if (!ReferenceEquals(h, this)) try { h.Close(); } catch { }
+            }
+            base.OnClosed(e);
+        }
+
         /// <summary>Records the layer into an immutable picture on the UI thread; the render thread replays it.</summary>
         private sealed class FxSurface : Control
         {
