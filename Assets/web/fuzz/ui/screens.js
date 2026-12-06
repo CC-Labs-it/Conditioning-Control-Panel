@@ -79,6 +79,8 @@ const CSS = `
 .scr-card button{min-height:36px;max-width:100%;padding:2px 8px;background:var(--niche-soft);color:var(--niche-ink);border:2px solid var(--niche-ink);font:700 12px/1.1 Arial,Helvetica,sans-serif;pointer-events:auto;cursor:pointer}
 .scr-card button:active{transform:translateY(1px)}
 .scr-small .scr-card b,.scr-small .scr-hint{display:none}
+body.phone-cockpit .dk[data-phone-state] .scr-tag{display:none}
+body.phone-cockpit .dk[data-phone-state] .scr-credit{right:3px;bottom:3px;padding:1px 5px;border-radius:4px;background:#0009;font:600 10px/1.2 Arial,Helvetica,sans-serif}
 `;
 
 const live = new Set();
@@ -319,7 +321,7 @@ export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible 
 
 /** A tab-controlled media object. handle reserves the feed's interior for its own gestures.
  * Old fractional positions migrate once into the shared layout preferences. */
-export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1, handle = false, niche = 'pretty', every = 0, first = 0, card = true, css = '', place = null, hint = false, key = 'spot', pays = true, edge = undefined, title = undefined, stillFallback = false, open = false } = {}) {
+export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1, handle = false, niche = 'pretty', every = 0, first = 0, card = true, css = '', place = null, hint = false, key = 'spot', pays = true, edge = undefined, title = undefined, stillFallback = false, open = false, phone = null } = {}) {
   ensureCss(ctx);
   const width = Math.round(Math.min(wide ? 300 : 220, Math.max(140, ctx.bounds().w - 24)) * scale);
   const size = { w: width, h: Math.round(width * ratio) };
@@ -329,7 +331,9 @@ export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1,
   let syncVisibility = () => {};
   // edge: the side a fresh object prefers; a saved layout always wins. title: its tab (default: the row's name).
   // open: show it at once on a phone too when there is free room (no room: a NEW tab); a saved layout still wins.
-  const host = ctx.dock({ width, layout: legacy, edge, title, ...(open ? { min: false } : {}), onMin: () => syncVisibility() });
+  // Phone cockpit (handoff-1129/tc-phone-cockpit): a picture frame is passive, just the picture and its credit, filling gaps.
+  const host = ctx.dock({ width, layout: legacy, edge, title, ...(open ? { min: false } : {}), onMin: () => syncVisibility(),
+    phone: phone || { kind: 'passive', role: 'frame', aspect: Math.round(1000 / ratio) / 1000, minW: 90 } });
   const el = ctx.el('div', '', null, host);
   el.className = handle ? 'scr handle' : 'scr';
   el.dataset.dockSurface = '';
@@ -350,13 +354,22 @@ export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1,
     },
     frame() { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: size.w, h: size.h }; },
   };
+  /* hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B point 3): the host's width comes from a
+     ResizeObserver (read in its callback, where layout is already done), so the half-second check reads no layout; the
+     page's bounds are cached by app.js. The callback only notes the width (writing there would start a resize loop);
+     the check applies it on its own beat, as before. Nothing is written while the size holds. */
+  let hostW = null;
+  const RO = el.ownerDocument.defaultView?.ResizeObserver;
+  const ro = RO ? new RO(() => { hostW = host.clientWidth; }) : null;
+  ro?.observe(host);
+  ctx.cleanup(() => ro?.disconnect());
   const resize = () => {
-    const w = host.clientWidth || width;
-    const h = Math.round(Math.min(w * ratio, Math.max(100, ctx.bounds().h - 130)));
+    const w = (hostW ?? host.clientWidth) || width, b = ctx.bounds();
+    const h = Math.round(Math.min(w * ratio, Math.max(100, b.h - 130)));
     if (size.w === w && size.h === h && el.style.height) return;
     size.w = w; size.h = h; el.style.height = `${h}px`;
     el.classList.toggle('scr-small', w < 150);
-    place?.({ ...size, rail: ctx.bounds().w >= 1100 });
+    place?.({ ...size, rail: b.w >= 1100 });
   };
   resize(); ctx.after(0, resize);
   ctx.every(500, resize);

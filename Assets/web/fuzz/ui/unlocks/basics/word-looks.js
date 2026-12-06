@@ -1,4 +1,5 @@
 import {paintCharged} from './charged-lettering.js';
+import {fixOn} from '../../perf.js';
 export const EDITOR_PRICE = 12000;
 export const wordPalettes = {
   theme: {name:'Mod colors'}, candy:{name:'Candy',a:'#ff89c6',b:'#bca3ff'},
@@ -91,4 +92,66 @@ export function paintWord(g,{text,x,y,size,slot,time,alpha,colors,style,face=wor
   }
   g.restore();
   return width;
+}
+
+/* ---- trail word sprites (hectic-run round, 2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane A) ----
+ * Tapping fast laid word rings whose every word was set in a font, measured, stroked and filled again on every frame
+ * of a canvas as big as the screen (about half of a mashing frame in mid game). A Bold word is the same picture from
+ * one frame to the next, so it is drawn once into a small sprite and stamped. The stroke and the fill sit in two cells
+ * of one sprite and are stamped one over the other at the word's alpha, as paintWord lays them, so a fading word and
+ * the Rounded face's dark rim come out as before. The sprite is drawn at the canvas's own scale and the word's full
+ * size; a ring's grow and turn scale and rotate the stamp. The looks that move inside the glyph (Neon flicker, Glossy
+ * bounce, Radiating, Electric) and Outline keep their live drawing, and a face whose font is still loading draws live
+ * until it is in, so no sprite keeps a stand-in font. Lever `heat-trailSprites=0` on a tune host (ui/perf.js). */
+const SPRITES = fixOn('trailSprites');
+const SPRITE_CAP = 96;
+const sprites = new Map();
+const readyFonts = new Set();
+function fontReady(doc, font) {
+  if (readyFonts.has(font)) return true;
+  let ok = false;
+  try { ok = doc.fonts?.check ? doc.fonts.check(font) : true; } catch { ok = false; }
+  if (ok) readyFonts.add(font);
+  return ok;
+}
+function wordSprite(doc, text, size, face, main, density) {
+  const key = text + '|' + size + '|' + face + '|' + main + '|' + density;
+  let s = sprites.get(key);
+  if (s) return s;
+  const font = '900 ' + size + 'px ' + face;
+  if (!fontReady(doc, font)) return null;
+  const canvas = doc.createElement('canvas'), sg = canvas.getContext('2d');
+  if (!sg) return null;
+  const rounded = face === roundedFace;
+  const rim = rounded ? '#382b40' : main, line = rounded ? Math.max(1.2, size * .13) : .55;
+  sg.font = font;
+  const width = sg.measureText(text).width, pad = line / 2 + 2;
+  const cw = Math.ceil((width + 2 * pad) * density), ch = Math.ceil((size * 1.4 + 2 * pad) * density);
+  canvas.width = cw * 2; canvas.height = ch;   // a resize resets the context: set it up after
+  sg.setTransform(density, 0, 0, density, 0, 0);
+  sg.font = font; sg.textAlign = 'center'; sg.textBaseline = 'middle'; sg.lineJoin = 'round';
+  sg.strokeStyle = rim; sg.lineWidth = line; sg.strokeText(text, cw / 2 / density, ch / 2 / density);
+  sg.fillStyle = main; sg.fillText(text, cw * 1.5 / density, ch / 2 / density);
+  if (sprites.size >= SPRITE_CAP) sprites.clear();
+  s = { canvas, cw, ch };
+  sprites.set(key, s);
+  return s;
+}
+
+/** Stamp a Bold trail word from its sprite, centred on (x, y) under the context's current transform, at `grow` times
+ *  its size. False when it cannot (another style, no page, the lever off, a font still loading): paint it live then. */
+export function stampWord(g, { text, x = 0, y = 0, size, slot, alpha, colors, style, face = wordFace(g), grow = 1 }) {
+  if (!SPRITES || style !== 'bold') return false;
+  const doc = g.canvas?.ownerDocument;
+  if (!doc?.createElement || typeof g.getTransform !== 'function') return false;
+  const m = g.getTransform(), density = Math.round(Math.hypot(m.a, m.b) * 4) / 4;
+  if (!(density > 0)) return false;
+  const s = wordSprite(doc, text, size, face, slot % 2 ? colors.b : colors.a, density);
+  if (!s) return false;
+  const w = s.cw / density * grow, h = s.ch / density * grow, left = x - w / 2, top = y - h / 2, was = g.globalAlpha;
+  g.globalAlpha = alpha;
+  g.drawImage(s.canvas, 0, 0, s.cw, s.ch, left, top, w, h);
+  g.drawImage(s.canvas, s.cw, 0, s.cw, s.ch, left, top, w, h);
+  g.globalAlpha = was;
+  return true;
 }
