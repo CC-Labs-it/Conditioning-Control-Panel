@@ -121,6 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     });
                     return true;
                 case "fire-payload":
+                    // WPF CaucusHostService.cs:333,392: audio only, video refused. Stricter than WPF: nothing new fires during the panic settle window.
                     if (!_raceExiting && !_closing)
                     {
                         try { FireDtrhPayload(o); }
