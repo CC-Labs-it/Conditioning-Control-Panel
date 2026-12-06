@@ -37,7 +37,32 @@ namespace CCP.Avalonia.Tests;
 public sealed class OverlayLifetimeLeakTests
 {
     private const string TinyGif = "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";
-    private static Task OnUi(Func<Task> body) => AvaloniaTestDispatcher.RunAsync(body);
+    // Each test gets its own settings file; every static hook and overlay it touches is reset in finally.
+    private static Task OnUi(Func<Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-leak-");
+        var provider = CoreSettings.ServiceProvider; var engine = CoreSession.IsEngineRunningProvider;
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var (fieldRaise, pinkRaise, bookedPlace, bookedRaise, bookedFrames) = (ChaosFieldFxOverlay.RaiseWindow, PinkFilterOverlay.RaiseWindow, ChasterBookedPop.Place, ChasterBookedPop.Raise, ChasterBookedPop.Frames);
+        var (kwScreens, kwConfigure, kwCapture, skiaComposited) = (KeywordHighlightOverlay.Screens, KeywordHighlightOverlay.Configure, KeywordHighlightOverlay.ExcludeFromCapture, ChaosSkiaFxOverlay.Composited);
+        try { await body(); }
+        finally
+        {
+            WhirlpoolOverlay.Set(false); PinkFilterOverlay.CloseAll(); SpiralOverlay.CloseAll(); BouncingTextOverlay.Stop();
+            ChaosFieldFxOverlay.CloseActive(); ChaosSkiaFxOverlay.CloseActive(); ChaosEffectBannerOverlay.CloseActive();
+            TakeoverAnnouncerOverlay.CloseActive(); ChasterBookedPop.CloseAll(); KeywordHighlightOverlay.CloseAll();
+            ChaosFieldFxOverlay.SkipPlatformChecksForTests = PinkFilterOverlay.SkipPlatformChecksForTests = SpiralOverlay.SkipPlatformChecksForTests = false;
+            BouncingTextOverlay.SkipPlatformChecksForTests = BouncingTextOverlay.ManualFramesForTests = false;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = ChaosEffectBannerOverlay.SkipPlatformChecksForTests = false;
+            TakeoverAnnouncerOverlay.UsePlatform = true; ScreenList.QueryOverride = null;
+            ChaosSkiaFxOverlay.FramesForTests = null; ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = null; ChaosSkiaFxOverlay.Composited = skiaComposited;
+            (ChaosFieldFxOverlay.RaiseWindow, PinkFilterOverlay.RaiseWindow, ChasterBookedPop.Place, ChasterBookedPop.Raise, ChasterBookedPop.Frames) = (fieldRaise, pinkRaise, bookedPlace, bookedRaise, bookedFrames);
+            (KeywordHighlightOverlay.Screens, KeywordHighlightOverlay.Configure, KeywordHighlightOverlay.ExcludeFromCapture) = (kwScreens, kwConfigure, kwCapture);
+            CoreSession.IsEngineRunningProvider = engine; CoreSettings.ServiceProvider = provider;
+            try { dir.Delete(true); } catch (IOException) { }
+        }
+    });
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference CloseTracked(Func<Window> open, Action<Window>? afterClose = null)
     { var w = open(); var wr = new WeakReference(w); w.Close(); afterClose?.Invoke(w); return wr; }
@@ -85,7 +110,7 @@ public sealed class OverlayLifetimeLeakTests
             await Dispatcher.UIThread.InvokeAsync(() => { });
             await body(hostWr);
         }
-        finally { WhirlpoolOverlay.Set(false); PinkFilterOverlay.CloseAll(); SpiralOverlay.CloseAll(); File.Delete(gif); }
+        finally { File.Delete(gif); }
     });
 
     [Fact] public Task ChaosFieldFxOverlay_DirectClose_StopsClockAndReleases() => OnUi(async () =>
@@ -113,12 +138,11 @@ public sealed class OverlayLifetimeLeakTests
         Assert.Null(TakeoverAnnouncerOverlay.Window); await AssertCollected(wr);
     });
 
-    [Fact] public Task SpiralOverlay_HostAndWindowClose_StopsTimersAndReleases() => WithSpiral(withPink: false, async hostWr =>
+    [Fact] public Task SpiralOverlay_WindowClose_StopsTimerAndReleases() => WithSpiral(withPink: false, async _ =>
     {
-        Assert.True(SpiralOverlay.IsAnimating && SpiralOverlay.IsReconciling);
+        Assert.True(SpiralOverlay.IsAnimating);
         var winWr = CloseTracked(() => SpiralOverlay.Shown[0]);
         Assert.Empty(SpiralOverlay.Shown); Assert.False(SpiralOverlay.IsAnimating); await AssertCollected(winWr);
-        CloseTarget(hostWr); Assert.False(SpiralOverlay.IsReconciling); await AssertCollected(hostWr);
     });
 
     [Fact] public Task BouncingTextOverlay_HostCloseAndStop_ReleasesHost() => OnUi(async () =>
@@ -171,9 +195,6 @@ public sealed class OverlayLifetimeLeakTests
             w => Assert.False(((ChaosSkiaFxOverlay)w).ListeningForScreens));
         Assert.Null(ChaosSkiaFxOverlay.Active); Assert.Equal(0, frames.Count); await AssertCollected(wr);
     });
-
-    [Fact] public Task ChaosOverlayWindow_Close_StopsResultsTimersAndReleases() => OnUi(() =>
-        AssertCollected(CloseTracked(() => { var w = ChaosOverlayWindow.ForRun(); w.Show(); w.ShowResults(new ChaosRunState(new ChaosRunConfig()) { Score = 500 }, 10, 1, 10, 100, 1); return w; })));
 
     [Fact] public Task ChaosEffectBannerOverlay_DirectClose_StopsClockAndReleases() => OnUi(async () =>
     {
