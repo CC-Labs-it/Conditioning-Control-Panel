@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using IFrameSource = ConditioningControlPanel.Avalonia.Controls.Fx.IFrameSource;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services.Compositor;
 using Serilog;
 using SkiaSharp;
@@ -71,8 +72,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         public static void ArmCursorGlow() => OnFx(w => w.Fx.ArmCursor());
 
-        /// <summary>WPF run-start prewarm: realize the idle surface without drawing or starting frames.</summary>
-        public static void EnsureCreated() => OnFx(_ => { });
+        private static bool UseSharedHost => CoreSettings.Current?.UnifiedOverlayHost == true;
+
+        /// <summary>WPF run-start prewarm (ChaosSkiaFxOverlay.cs:55-59): realize the idle surface and
+        /// hide it if visible, without hiding a shared stage window.</summary>
+        public static void EnsureCreated() => OnFx(w =>
+        {
+            if (w._shared.Count > 0) { foreach (var h in w._shared) h.Surface.IsVisible = false; return; }
+            foreach (var host in w._hosts) if (host.IsVisible) host.Hide();
+        });
 
         public static void DisarmCursorGlow() => OnUi(() => Active?.Fx.DisarmCursor());
 
@@ -87,15 +95,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _refused = false;
             var w = Active;
             Active = null;
-            _refused = false;   // a new run may use a newly available platform surface
             if (w == null) return;
             w.Screens.Changed -= w.OnScreensChanged;
             w._listeningForScreens = false;
             w.Fx.Clear();
             w.StopRendering();
             w._hideTimer.Stop();
-            foreach (var host in w._hosts)
-                try { host.Close(); } catch (Exception ex) { Log.Debug("ChaosSkiaFx close: {E}", ex.Message); }
+            w.ReleaseSharedHosts();
+            w.CloseLegacyHosts(keepSelf: false);
         });
 
         private static void OnUi(Action act)
@@ -113,6 +120,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 {
                     if (Active == null && Create() is { } w) Active = w;
                     if (Active == null) return;
+                    if (Active._desiredSharedHost != UseSharedHost && !Active.ReconcileScreens()) { CloseActive(); return; }
                     act(Active);
                     foreach (var host in Active._hosts)
                         if (host.IsVisible) X11Overlay.Raise(host);
@@ -124,7 +132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>The window, or null when the platform cannot host a transparent click-through overlay.</summary>
         private static ChaosSkiaFxOverlay? Create()
         {
-            if (_refused || !Composited())
+            if (_refused || (!UseSharedHost && !Composited()))
             {
                 Log.Debug("ChaosSkiaFx: no composited click-through overlay on this platform, so no chaos sparkle field");
                 return null;
@@ -132,8 +140,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             var w = new ChaosSkiaFxOverlay(live: true);
             if (!w.ReconcileScreens())
             {
-                foreach (var host in w._hosts) try { host.Close(); } catch { }
-                if (w._hosts.Count == 0) try { w.Close(); } catch { }
+                w.ReleaseSharedHosts();
+                w.CloseLegacyHosts(keepSelf: false);
                 return null;
             }
             w.Screens.Changed += w.OnScreensChanged;
@@ -166,13 +174,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private bool ReconcileScreens()
         {
             var primary = Screens.Primary ?? Screens.All.FirstOrDefault();
-            if (primary == null) return _hosts.Count > 0; // WPF keeps hosts while no screens are reported.
+            if (primary == null) return _shared.Count > 0 || _hosts.Count > 0; // WPF keeps hosts while no screens are reported.
             var screens = AvailableMonitorBounds();
-            if (screens.Count == 0) return _hosts.Count > 0;
+            if (screens.Count == 0) return _shared.Count > 0 || _hosts.Count > 0;
             var scale = MonitorScaleForTests ?? primary.Scaling;
             _scale = scale > 0 ? scale : 1;
             Fx.OnActivated();
-            bool visible = IsVisible;
+            bool visible = _shared.Count > 0 ? _shared.Any(h => h.Surface.IsVisible) : IsVisible;
+            _desiredSharedHost = UseSharedHost;
+            if (_desiredSharedHost && TryReconcileShared(screens, visible)) return true;
+
+            ReleaseSharedHosts();
+            if (!Composited()) return false;
             for (int i = 0; i < screens.Count; i++)
             {
                 var host = i < _hosts.Count ? _hosts[i] :
@@ -194,10 +207,77 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _hosts.RemoveAt(_hosts.Count - 1);
                 try { host.Close(); } catch { }
             }
+            RebindFrameSourceIfRendering();
             return true;
         }
 
+        // WPF ChaosSkiaFxOverlay.cs:45-51,156-165 + CompositorLayers.Fx (120): host on SharedOverlayHost per screen.
+        private bool TryReconcileShared(IReadOnlyList<PixelRect> screens, bool visible)
+        {
+            var reused = new List<HostedSurface>(_shared);
+            var next = new List<HostedSurface>(screens.Count);
+            var added = new List<HostedSurface>();
+            foreach (var bounds in screens)
+            {
+                var idx = reused.FindIndex(h => h.Bounds == bounds);
+                if (idx >= 0)
+                {
+                    var existing = reused[idx]; reused.RemoveAt(idx);
+                    existing.Surface.IsVisible = visible; existing.Surface.InvalidateVisual();
+                    next.Add(existing); continue;
+                }
+                var lease = SharedOverlayHost.Acquire(bounds);
+                if (lease == null) { foreach (var h in added) ReleaseSharedEntry(h); return false; }
+                var surface = new FxSurface(Fx, () => bounds) { ZIndex = CompositorLayers.Fx, IsVisible = visible };
+                lease.Canvas.Children.Add(surface);
+                var stage = TopLevel.GetTopLevel(lease.Canvas) as Window;
+                var entry = new HostedSurface(bounds, lease, surface, stage);
+                if (stage != null) stage.Closed += entry.OnStageClosed = (_, _) => OnHostedStageClosed(entry);
+                next.Add(entry); added.Add(entry);
+            }
+            foreach (var obsolete in reused) ReleaseSharedEntry(obsolete);
+            _shared.Clear(); _shared.AddRange(next);
+            CloseLegacyHosts(keepSelf: true);
+            RebindFrameSourceIfRendering();
+            return true;
+        }
+
+        private void OnHostedStageClosed(HostedSurface entry)
+        {
+            if (!_shared.Remove(entry)) return;
+            ReleaseSharedEntry(entry);
+            if (!ReferenceEquals(Active, this)) return;
+            if (_shared.Count == 0 && _hosts.Count == 0) { CloseActive(); return; }
+            RebindFrameSourceIfRendering();
+        }
+
+        private void ReleaseSharedHosts() { foreach (var e in _shared) ReleaseSharedEntry(e); _shared.Clear(); }
+
+        private static void ReleaseSharedEntry(HostedSurface e)
+        {
+            if (e.Stage != null && e.OnStageClosed != null) { e.Stage.Closed -= e.OnStageClosed; e.OnStageClosed = null; }
+            e.Lease.Canvas.Children.Remove(e.Surface);
+            e.Lease.Dispose();
+        }
+
+        private void CloseLegacyHosts(bool keepSelf)
+        {
+            var hadSelf = false;
+            foreach (var host in _hosts)
+            {
+                if (ReferenceEquals(host, this)) { hadSelf = true; if (keepSelf) { try { if (host.IsVisible) host.Hide(); } catch { } continue; } }
+                try { host.Close(); } catch (Exception ex) { Log.Debug("ChaosSkiaFx close: {E}", ex.Message); }
+            }
+            _hosts.Clear();
+            if (!keepSelf && !hadSelf) try { Close(); } catch (Exception ex) { Log.Debug("ChaosSkiaFx close: {E}", ex.Message); }
+        }
+
         // ---- instance ----
+
+        private sealed record HostedSurface(PixelRect Bounds, SharedOverlayHost.Lease Lease, FxSurface Surface, Window? Stage)
+        {
+            public EventHandler? OnStageClosed;
+        }
 
         internal readonly ChaosFxLayer Fx;
         private readonly DispatcherTimer _hideTimer;
@@ -208,6 +288,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private double _scale = 1;
         private PixelRect _stagePx;
         private readonly List<ChaosSkiaFxOverlay> _hosts = new();
+        private readonly List<HostedSurface> _shared = new();
+        private bool _desiredSharedHost;
         private bool _listeningForScreens;
 
         /// <summary>True while the frame loop is subscribed (tests).</summary>
@@ -244,7 +326,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             WindowStartupLocation = WindowStartupLocation.Manual;
 
             Fx = shared ?? new ChaosFxLayer(OnWake, stageScale: live ? () => (float)_scale : null, rng: live ? null : new Random(7));
-            Content = new FxSurface(this);
+            Content = new FxSurface(Fx, () => _stagePx);
             _onFrame = OnFrame;
             _hideTimer = new DispatcherTimer { Interval = HideGrace };
             _hideTimer.Tick += (_, _) => HideTick();
@@ -260,15 +342,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (Fx?.IsActive == true && ReferenceEquals(Active, this)) StartActivity();
         }
 
+        private IFrameSource ResolveFrameSource() =>
+            FramesForTests ?? (_shared.Count > 0 && _shared[0].Stage is { } stage ? TopLevelFrameSource.For(stage) : TopLevelFrameSource.For(this));
+
+        private void RebindFrameSourceIfRendering()
+        {
+            if (_frames == null || ResolveFrameSource() is not { } target || ReferenceEquals(_frames, target)) return;
+            _frames.Unsubscribe(_onFrame); _frames = target; _frames.Subscribe(_onFrame);
+        }
+
         private void StartActivity()
         {
             _hideTimer.Stop();
-            foreach (var host in _hosts)
+            if (_shared.Count > 0) foreach (var h in _shared) { h.Surface.IsVisible = true; h.Surface.InvalidateVisual(); }
+            else foreach (var host in _hosts)
                 if (!host.IsVisible)
                     try { host.Show(); } catch (Exception ex) { Log.Debug("ChaosSkiaFx show: {E}", ex.Message); }
             _idleFrames = 0;
             if (_frames != null) return;
-            _frames = FramesForTests ?? TopLevelFrameSource.For(this);
+            _frames = ResolveFrameSource();
             _last = TimeSpan.MinValue;
             _frames.Subscribe(_onFrame);
         }
@@ -294,7 +386,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (dt > 0.1f) dt = 0.1f;
 
             Fx.Update(TimeSpan.FromSeconds(dt));
-            foreach (var host in _hosts) (host.Content as Control)?.InvalidateVisual();
+            if (_shared.Count > 0) foreach (var h in _shared) h.Surface.InvalidateVisual();
+            else foreach (var host in _hosts) (host.Content as Control)?.InvalidateVisual();
 
             if (!Fx.IsActive)
             {
@@ -306,15 +399,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal void HideTick()
         {
             _hideTimer.Stop();
-            if (!IsRendering) foreach (var host in _hosts) { try { host.Hide(); } catch { } }
+            if (IsRendering) return;
+            if (_shared.Count > 0) foreach (var h in _shared) h.Surface.IsVisible = false;
+            else foreach (var host in _hosts) { try { host.Hide(); } catch { } }
         }
 
         /// <summary>Records the layer into an immutable picture on the UI thread; the render thread replays it.</summary>
         private sealed class FxSurface : Control
         {
-            private readonly ChaosSkiaFxOverlay _host;
+            private readonly ChaosFxLayer _fx;
+            private readonly Func<PixelRect> _stagePx;
 
-            public FxSurface(ChaosSkiaFxOverlay host) { _host = host; IsHitTestVisible = false; }
+            public FxSurface(ChaosFxLayer fx, Func<PixelRect> stagePx) { _fx = fx; _stagePx = stagePx; IsHitTestVisible = false; }
 
             public override void Render(DrawingContext context)
             {
@@ -322,7 +418,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (b.Width <= 0 || b.Height <= 0) return;
                 using var rec = new SKPictureRecorder();
                 var canvas = rec.BeginRecording(new SKRect(0, 0, (float)b.Width, (float)b.Height));
-                RenderMonitor(canvas, _host.Fx, _host._stagePx, b.Size);
+                RenderMonitor(canvas, _fx, _stagePx(), b.Size);
                 context.Custom(new PictureOp(rec.EndRecording(), b));
             }
         }

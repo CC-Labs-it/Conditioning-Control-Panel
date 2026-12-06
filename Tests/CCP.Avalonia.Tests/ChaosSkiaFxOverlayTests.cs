@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -13,6 +14,7 @@ using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services.Compositor;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
 
@@ -572,5 +574,153 @@ public sealed class ChaosSkiaFxOverlayTests
             CoreSettings.Current.ChaosSkiaFxEnabled = enabled;
         }
         return Task.CompletedTask;
+    });
+
+    private static Task RunSharedStageTest(Action<SteppedFrames, List<Window>> body) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var (enabled, unified, configure, composited) = (s.ChaosSkiaFxEnabled, s.UnifiedOverlayHost, SharedOverlayHost.Configure, ChaosSkiaFxOverlay.Composited);
+        var frames = new SteppedFrames(); var stages = new List<Window>();
+        try
+        {
+            ChaosSkiaFxOverlay.CloseActive(); SubliminalOverlay.CloseAll();
+            s.ChaosSkiaFxEnabled = true; ChaosSkiaFxOverlay.Composited = () => true;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = true; ChaosSkiaFxOverlay.FramesForTests = frames;
+            SharedOverlayHost.Configure = (w, r) => { stages.Add(w); w.Width = r.Width; w.Height = r.Height; return true; };
+            body(frames, stages);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown(); ChaosSkiaFxOverlay.CloseActive(); SubliminalOverlay.CloseAll();
+            SharedOverlayHost.Configure = configure; ChaosSkiaFxOverlay.Composited = composited;
+            ChaosSkiaFxOverlay.SkipPlatformChecksForTests = false;
+            ChaosSkiaFxOverlay.FramesForTests = null; ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = null;
+            (s.ChaosSkiaFxEnabled, s.UnifiedOverlayHost) = (enabled, unified);
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Safety path (chaos-stop-releases-fx-lease): stopping chaos or panic removes the FX child
+    /// and disposes its SharedOverlayHost lease without stranding the stage or closing another consumer.</summary>
+    [Fact]
+    public Task ChaosStopReleasesFxLease() => RunSharedStageTest((frames, stages) =>
+    {
+        var bounds = new PixelRect(0, 0, 200, 200);
+        CoreSettings.Current.UnifiedOverlayHost = true;
+        ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { bounds };
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        var stage = Assert.Single(stages);
+        var canvas = Assert.IsType<Grid>(stage.Content);
+        var fxChild = Assert.Single(canvas.Children);
+        Assert.True(stage.IsVisible && fxChild.IsVisible && !fxChild.IsHitTestVisible);
+        Assert.Equal(CompositorLayers.Fx, fxChild.ZIndex);
+        Assert.Empty(ChaosSkiaFxOverlay.Active!.Hosts);
+
+        ChaosRunHost.ForceShutdown();
+        Assert.Null(ChaosSkiaFxOverlay.Active); Assert.Empty(canvas.Children);
+        Assert.False(stage.IsVisible); Assert.Empty(frames.Subs);
+
+        stages.Clear();
+        Assert.True(SubliminalOverlay.ShowHosted(bounds, "TEST", 0.8, TimeSpan.FromSeconds(5), (_, _) => { }));
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        var shared = Assert.Single(stages);
+        var sharedCanvas = Assert.IsType<Grid>(shared.Content);
+        Assert.Equal(2, sharedCanvas.Children.Count);
+        var fxLayer = Assert.Single(sharedCanvas.Children, c => c.ZIndex == CompositorLayers.Fx);
+        var cardLayer = Assert.Single(sharedCanvas.Children, c => c.ZIndex == CompositorLayers.Subliminal);
+        Assert.True(fxLayer.ZIndex > cardLayer.ZIndex);
+
+        PanicSurfaces.All.Single(x => x.Id == "chaos-skia-fx").Stop(null);
+        Assert.Null(ChaosSkiaFxOverlay.Active); Assert.True(shared.IsVisible);
+        Assert.Same(cardLayer, Assert.Single(sharedCanvas.Children));
+        SubliminalOverlay.CloseAll();
+        Assert.False(shared.IsVisible);
+    });
+
+    /// <summary>SharedOverlayHost hosting when UnifiedOverlayHost is on: renders at CompositorLayers.Fx,
+    /// falls back when off or refused, handles mid-run flips, idle hide and external stage close.</summary>
+    [Fact]
+    public Task SharedHostRendersAtFxLayerAndFallsBackWhenUnifiedHostOffOrRefused() => RunSharedStageTest((frames, stages) =>
+    {
+        var s = CoreSettings.Current;
+        var screens = new[] { new PixelRect(0, 0, 200, 200), new PixelRect(200, 0, 200, 200) };
+        ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = screens;
+
+        s.UnifiedOverlayHost = false;
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        Assert.Empty(stages); Assert.Equal(2, ChaosSkiaFxOverlay.Active!.Hosts.Count);
+        ChaosSkiaFxOverlay.CloseActive();
+
+        s.UnifiedOverlayHost = true;
+        var accept = SharedOverlayHost.Configure;
+        SharedOverlayHost.Configure = (_, _) => false;
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        Assert.Empty(stages); Assert.Equal(2, ChaosSkiaFxOverlay.Active!.Hosts.Count);
+        ChaosSkiaFxOverlay.CloseActive();
+
+        SharedOverlayHost.Configure = accept;
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        var active = ChaosSkiaFxOverlay.Active!;
+        Assert.Empty(active.Hosts); Assert.False(active.IsVisible); Assert.Equal(2, stages.Count);
+        var fxSurface = Assert.Single(Assert.IsType<Grid>(stages[0].Content).Children);
+        Assert.Equal(CompositorLayers.Fx, fxSurface.ZIndex);
+        frames.Step(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs();
+        var shot = stages[0].CaptureRenderedFrame()!;
+        var px = new byte[4];
+        using (var fb = shot.Lock())
+            System.Runtime.InteropServices.Marshal.Copy(fb.Address + (shot.PixelSize.Height / 2) * fb.RowBytes + (shot.PixelSize.Width / 2) * 4, px, 0, 4);
+        Assert.True(px[3] > 200, $"no sparkle drawn on shared stage: alpha {px[3]}");
+
+        for (int i = 0; i < 60 && active.Fx.ParticleCount > 0; i++) frames.Step();
+        frames.Step(5); active.HideTick();
+        Assert.False(fxSurface.IsVisible); Assert.True(stages[0].IsVisible);
+
+        ChaosSkiaFxOverlay.ArmCursorGlow(); Assert.True(fxSurface.IsVisible);
+        s.UnifiedOverlayHost = false;
+        ChaosSkiaFxOverlay.MoveCursorGlowToPx(50, 50);
+        Assert.Equal(2, active.Hosts.Count); Assert.All(stages, st => Assert.False(st.IsVisible));
+        ChaosSkiaFxOverlay.DisarmCursorGlow(); Assert.False(active.Fx.CursorArmed);
+        ChaosSkiaFxOverlay.CloseActive();
+
+        stages.Clear(); s.UnifiedOverlayHost = true;
+        ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { screens[0] };
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        Assert.Single(stages).Close(); Assert.Null(ChaosSkiaFxOverlay.Active);
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        Assert.Equal(2, stages.Count); Assert.True(stages[1].IsVisible);
+    });
+
+    /// <summary>WPF ChaosSkiaFxOverlay.cs:55-59: EnsureCreated hides a visible legacy window and hides
+    /// a visible shared-host FX surface without hiding the shared stage window.</summary>
+    [Fact]
+    public Task EnsureCreatedHidesVisibleOverlayWithoutDroppingSharedStage() => RunSharedStageTest((_, stages) =>
+    {
+        var s = CoreSettings.Current;
+        ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { new PixelRect(0, 0, 200, 200) };
+
+        s.UnifiedOverlayHost = false;
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        var legacy = ChaosSkiaFxOverlay.Active!;
+        Assert.All(legacy.Hosts, h => Assert.True(h.IsVisible));
+        ChaosSkiaFxOverlay.EnsureCreated();
+        Assert.Same(legacy, ChaosSkiaFxOverlay.Active);
+        Assert.All(legacy.Hosts, h => Assert.False(h.IsVisible));
+        ChaosSkiaFxOverlay.CloseActive();
+
+        s.UnifiedOverlayHost = true;
+        ChaosSkiaFxOverlay.EnsureCreated();
+        var stage = Assert.Single(stages);
+        var fxChild = Assert.Single(Assert.IsType<Grid>(stage.Content).Children);
+        Assert.True(stage.IsVisible && !fxChild.IsVisible && !ChaosSkiaFxOverlay.Active!.IsRendering);
+        Assert.Equal(CompositorLayers.Fx, fxChild.ZIndex);
+
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        Assert.True(fxChild.IsVisible);
+        ChaosSkiaFxOverlay.EnsureCreated();
+        Assert.False(fxChild.IsVisible); Assert.True(stage.IsVisible);
     });
 }
