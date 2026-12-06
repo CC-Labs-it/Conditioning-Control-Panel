@@ -109,8 +109,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var s = CoreSettings.Current;
             // WPF MainWindow.xaml.cs:914: a Pause-key capture takes the press before the panic branch, so the
-            // Escape that unbinds Pause (the default panic key) is never also a panic.
-            if (!fromStopButton && (CapturingPanicKey || Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey)) return;
+            // Escape that unbinds Pause (the default panic key) is never also a panic. Lockdown comes first there
+            // (:932-937): a capture left waiting under Lockdown never holds back the leash panic below.
+            if (!fromStopButton && !LockdownActive && (CapturingPanicKey || Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey)) return;
             // WPF MainWindow.xaml.cs:888: Lockdown ignores every GLOBAL key, whatever LockdownDisablePanicKey
             // says. Only this listener layer: window and TextBox input (the secret phrase) are untouched.
             // Panic off is the same refusal. Both share Core VoicePanicReach.PanicKeyRuns with the voice
