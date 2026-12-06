@@ -89,5 +89,5 @@ export function createWheelMedia(ctx, dock, view) {
   ctx.on('pictures-added', fillMissing);
   ctx.cleanup(reset);
   refresh();
-  return { landed };
+  return { landed, get busy() { return !!effects.active; } };
 }

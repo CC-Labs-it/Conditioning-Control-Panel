@@ -4,34 +4,53 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.4.2 - Terms & Conditioning\n" +
+            "v7.4.5 - The Naughty List\n" +
             "\n" +
-            "a round of fixes on top of 7.4.1.\n" +
+            "a small hotfix for 7.4.4. the new fix comes first, and everything 7.4.4 and 7.4.3 brought is recapped under it for anyone who skipped them.\n" +
+            "\n" +
+            "NEW IN 7.4.5\n" +
+            "- opening EMI's present no longer ends in a stuttering noise: the winter sounds had a fast audio line of their own that tripped over itself, and they now play like every other sound in the app.\n" +
+            "\n" +
+            "FROM 7.4.4\n" +
+            "- the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again, and the frame rate under a busy show went from about 22 to about 72 on our test PC.\n" +
+            "- the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine.\n" +
+            "- a freeze in the app no longer holds up your mouse everywhere else.\n" +
+            "- the Graded Intake no longer says the mic is busy when the wake word was just letting go of it.\n" +
+            "- everything that listens to your voice works straight after install: the speech model comes with the installer now, so there is nothing to download and unpack by hand.\n" +
+            "- floating videos cost less while they move.\n" +
+            "- a running Lockdown now shows how to leave it, and the Dares cards stop saying the panic key ends one early.\n" +
+            "- Terms & Conditioning 1.0.1: the map stopped pointing somewhere you can no longer go.\n" +
+            "\n" +
+            "FROM 7.4.3, IN CASE YOU MISSED IT\n" +
+            "\n" +
+            "EMI is keeping a list this year, and she checks it every day you open the panel. sit still, stare at the snow, pop what she hangs in front of you, and there is a present waiting each day until the year runs out.\n" +
             "\n" +
             "TERMS & CONDITIONING\n" +
-            "- playing it in the app now pays Sparkles, for reaching an end and for stickers. it never did before, which was not in the contract either way.\n" +
-            "- a new sticker shows up as a small card in the corner instead of a pile of them at once.\n" +
-            "- saving your card as a GIF or a video is about three times faster and no longer hangs at the end, and the card says where the file went.\n" +
-            "- saying yes to Scrolller pictures inside the game now gives you pictures, even when your Library is set to My own assets. your Library setting stays as it was.\n" +
+            "- the game is 1.0 now, and the notepad on its main menu confesses what changed.\n" +
             "\n" +
-            "GETTING STARTED\n" +
-            "- three short cards show where pictures come from, how to add your own and how to switch things on. they are in the Inbox and in Help.\n" +
+            "BEING GOOD FOR EMI\n" +
+            "- EMI, in a hat like the logo, wraps a gift every day of the season and leaves it in the title bar with Sparkles inside, one a day while signed in. some days she is more generous than others.\n" +
+            "- a holiday card arrives once, carrying her thank-you for a year of doing as you were told.\n" +
+            "\n" +
+            "SNOW ON EVERYTHING\n" +
+            "- winter runs until 6 January, then packs itself up. snow settles on the buttons and tiles of the panel and launcher while you stare, frost creeps in from the corners and lights hang along the top.\n" +
+            "- a click knocks the snow off and frost wipes away where your pointer goes, so fidgeting shows.\n" +
+            "- a Baubles bubble skin is free for everyone: pick it on the Bubbles page beside Soap.\n" +
+            "- the Winter card in Settings switches the whole look, falling snow, heavier snow and winter sounds. falling snow holds still during a session or with Gentle visuals on.\n" +
+            "\n" +
+            "A RADIO TO KEEP YOU UNDER\n" +
+            "- a radio lives in the title bar all year: the game's lo-fi stations, a Mix of them all and, for now, Winter Holidays with new Christmas songs.\n" +
+            "- it starts on the station that fits your mod until you pick one, then remembers yours. it never starts itself, and pauses for a session and returns after.\n" +
+            "- songs outside the installer download on first play and stay on your PC, and Offline Mode keeps to the ones you have.\n" +
+            "- one mute button covers the radio and every winter sound, the launcher's speaker included.\n" +
             "\n" +
             "FIXES\n" +
-            "- Presets and sessions: with many presets the sessions list was squeezed down to one row. the presets now scroll in their own box and the list keeps its room.\n" +
-            "- Mandatory Video: the length values lost their first digit in the new font. they have it back.\n" +
-            "- other apps stay quiet for a whole floating video. the quiet used to lift after five minutes while the video was still playing.\n" +
-            "- opening the Blink Trainer or Settings > Devices no longer freezes the app while it looks for cameras.\n" +
-            "- Companion links: a pool you emptied stays empty, and a pool with one video may play it again.\n" +
-            "- a fresh install starts the Library on Both, so there is something to look at before you add your own files. it still asks first.\n" +
-            "- the question about online pictures says Scrolller, where the pictures come from, and no longer says Reddit.\n" +
-            "- six option rows lost a stray colon, and Bubble Pop's Speed row speaks your language.\n" +
-            "- chess: in a cup replay the losing king waits for the last move to land before it falls.\n" +
-            "- the installer closes a CCP that is running hidden instead of failing on it.\n" +
-            "\n" +
-            "UNDER THE HOOD\n" +
-            "- when stopping takes longer than a second, the log now says which step took the time. if the app froze on you after Stop, a bug report from this version tells us far more than before.\n" +
-            "\n" +
-            "this is a pre-release for testers. tell us what breaks.";
+            "- fullscreen web videos show on every content screen you picked again.\n" +
+            "- Wallpaper Save goes to the wallpapers folder in your CCP assets, and Dynamic says why it has nothing to save.\n" +
+            "- the in-app browser takes fullscreen, takeover and audio sync requests from the page itself only, never an ad or frame.\n" +
+            "- toy audio sync listens only to Hypnotube and BambiCloud, over public https, up to 1.5 GB.\n" +
+            "- EMI's desk bubble no longer buzzes under her greeting.\n" +
+            "- the app is about 300 MB smaller, and an update clears about 240 MB of old files earlier installs left behind.\n" +
+            "- the Mod Creator links to the full modding guide.";
     }
 }
