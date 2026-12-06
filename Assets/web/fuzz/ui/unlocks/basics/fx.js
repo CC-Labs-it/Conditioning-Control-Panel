@@ -6,7 +6,8 @@ import { brandText } from '../../../data/brand.js';
 import { THEME_PAGES } from '../../palette.js';
 import { drawSpiral, normalizeParams } from '../../../../arcademy/engine/loom/loomSpiral.js';
 import { spiralBus } from '../../../fx/spiral-bus.js';
-import { frameRect, LITE } from '../../perf.js';
+import { frameRect, LITE, fixOn } from '../../perf.js';
+import { seatOff } from '../../live-budget.js';
 
 export const docOf = (ctx) => ctx.button.el.ownerDocument;
 
@@ -53,6 +54,53 @@ export function spawn(ctx, css, text, parent = 'over') {
   return e;
 }
 
+/* ---- the tap pool (hectic-run round, 2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane A) ----
+ * A tap made up to ten new elements (the "+N" float, the contact sparks, the burst particles) and took them away again,
+ * about 80 inserts and 80 removals a second while mashing. Those come from a pool now: an element stays in its layer,
+ * hidden when idle, and the next one takes it back with a fresh animation. Caps, counts, timings and colours are the
+ * callers' own and unchanged. An idle element is only taken back while nothing but pooled elements stands after it in
+ * the layer, so a reused one never draws under a card or EMI that arrived since; the idle ones behind such a newcomer
+ * leave the page instead. Lever `heat-tapPool=0` on a tune host (ui/perf.js) gives a new element every time. */
+export const TAP_POOL = fixOn('tapPool');
+const poolHost = new WeakMap();   // pooled element -> its layer
+const poolIdle = new WeakMap();   // layer -> Set of its idle pooled elements
+
+/** A pooled element in `host`: an idle one from the end of the layer, else a new one from make() (which appends it).
+ *  Hand it back with poolGive when its animation ends. */
+export function poolTake(host, make) {
+  const idle = poolIdle.get(host);
+  if (idle?.size) {
+    for (let n = host.lastElementChild; n && poolHost.get(n) === host; n = n.previousElementSibling) {
+      if (idle.has(n)) { idle.delete(n); n.hidden = false; return n; }
+    }
+    for (const n of idle) n.remove();
+    idle.clear();
+  }
+  const n = make();
+  poolHost.set(n, host);
+  return n;
+}
+
+/** An element from poolTake is done: hidden in its layer for the next one (gone, if its layer let it go). */
+export function poolGive(n) {
+  const host = poolHost.get(n);
+  if (!host || n.parentNode !== host) { n.remove(); return; }
+  n.hidden = true;
+  let idle = poolIdle.get(host);
+  if (!idle) poolIdle.set(host, (idle = new Set()));
+  idle.add(n);
+}
+
+/** spawn() from the tap pool (TAP_POOL), with the same inline style a new one gets; `drop` hands it back. */
+export function spawnPooled(ctx, css, parent = 'over') {
+  if (!TAP_POOL) return spawn(ctx, css, null, parent);
+  const host = typeof parent === 'string' ? ctx.layer(parent) : parent;
+  const e = poolTake(host, () => spawn(ctx, css, null, host));
+  e.style.cssText = `position:absolute;left:0;top:0;pointer-events:none;${css}`;
+  return e;
+}
+export const drop = (e) => { if (TAP_POOL) poolGive(e); else e.remove(); };
+
 export function play(ctx, e, frames, opts) {
   const a = ctx.anim(e, frames, opts);
   a.onfinish = a.oncancel = () => e.remove();
@@ -80,10 +128,11 @@ export function burst(ctx, x, y, { color = 'var(--stamp)', n = 10, reach = 46, s
     const a = from + ((to - from) * (i + ctx.rng())) / count;
     const dist = reach * (0.6 + ctx.rng() * 0.6);
     const px = x + Math.cos(a) * dist, py = y + Math.sin(a) * dist;
-    const d = spawn(ctx, `width:${size}px;height:${size}px;background:${color};${round ? 'border-radius:50%;' : ''}will-change:transform;`);
+    const d = spawnPooled(ctx, `width:${size}px;height:${size}px;background:${color};${round ? 'border-radius:50%;' : ''}will-change:transform;`);
     live += 1;
     const anim = ctx.anim(d, [{ transform: `translate(${x}px,${y}px) scale(1)`, opacity: 1 }, { transform: `translate(${px}px,${py}px) scale(.4)`, opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.15,.7,.4,1)' });
-    anim.onfinish = anim.oncancel = () => { d.remove(); live -= 1; };
+    let done = false;   // finish then cancel would hand a pooled element back twice
+    anim.onfinish = anim.oncancel = () => { if (done) return; done = true; drop(d); live -= 1; };
   }
 }
 
@@ -173,7 +222,7 @@ export function spiralCanvas(ctx, css, parent, { px = 512, arms = 4, turns = 2, 
     ground: bg || 'clear',
     rates,
     liveMax,
-    visible: () => c.style.display !== 'none' && (!visible || visible()),
+    visible: () => c.style.display !== 'none' && !seatOff(c) && (!visible || visible()),   // phone budget: no seat, no paint
     paintStill: (at) => stillFrame(at),
   });
   const stillFrame = (at = 0) => {
@@ -188,7 +237,7 @@ export function spiralCanvas(ctx, css, parent, { px = 512, arms = 4, turns = 2, 
   stillFrame();
   ctx.frame((dt) => site.frame(dt));
   const turn = ctx.anim(c, [{ rotate: '0deg' }, { rotate: '360deg' }], { duration: turnMs, iterations: Infinity });
-  const hold = () => { if (ctx.gentle) turn.pause(); else if (turn.playState === 'paused' && !paused) turn.play(); };
+  const hold = () => { if (ctx.gentle || seatOff(c)) turn.pause(); else if (turn.playState === 'paused' && !paused) turn.play(); };
   let paused = false;
   ctx.on('pause', () => { paused = true; });
   ctx.on('resume', () => { paused = false; hold(); });

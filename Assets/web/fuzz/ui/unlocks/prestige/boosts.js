@@ -25,7 +25,8 @@ const sumPct = (p, list) => list.reduce((a, [id, v]) => a + (has(p, id) ? v : 0)
 const num = (v) => (Number.isFinite(v) ? v : 0);
 
 /* ---------- Pay ---------- */
-export const PAY_PCT = Object.freeze([['pay_2', 0.1], ['pay_3', 0.1], ['pay_5', 0.15], ['pay_6', 0.15], ['pay_8', 0.2], ['pay_9', 0.2]]);
+/* pay_3 is the Mood Ring (sim/moods.js MOOD_STAR): its old +10% moved into pay_2 (owner 2026-12-01). */
+export const PAY_PCT = Object.freeze([['pay_2', 0.2], ['pay_5', 0.15], ['pay_6', 0.15], ['pay_8', 0.2], ['pay_9', 0.2]]);
 /** Compound: +0.5% per unspent Stardust, up to +50%. */
 export const compoundPct = (p) => (has(p, 'pay_4') ? Math.min(0.5, 0.005 * Math.max(0, Math.floor(num(p.dust)))) : 0);
 /** Interest: +1% a minute of saving, up to +30%. */
