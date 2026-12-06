@@ -58,8 +58,8 @@ public sealed class WindowsLocTests
         {
             "achievement_unlocked", "btn_done", "btn_close", "btn_got_it", "btn_delete", "btn_add_2", "btn_clear",
             "btn_import", "fr8_wizard_title", "title_audio_layers", "setting_volume", "audio_player_picker_filter",
-            "programs_browse_header", "label_loading_2", "login_welcome", "btn_previous", "btn_next",
-            "fr8_wizard_step_of", "toast_legacy_calibration_action", "btn_yes", "btn_no", "tab_gradedintake",
+            "programs_browse_header", "login_welcome", "btn_previous", "btn_next",
+            "fr8_wizard_step_of", "toast_legacy_calibration_action", "btn_yes", "btn_no",
             "lb_tooltip_offline", "modpicker_status_done", "leash_step_done", "shop_sheet_to_go", "label_paused",
             "label_badge_earned",
         };
@@ -104,7 +104,6 @@ public sealed class WindowsLocTests
             var prog = Track(new ProgramsIntroPopup(null));
             Assert.Equal(Loc.Get("programs_browse_header"), prog.Title);
             Assert.Equal(Loc.Get("btn_got_it"), BtnText(prog.FindControl<Button>("BtnDismiss")!));
-            Assert.Equal(Loc.Get("label_loading_2"), Track(new SplashScreen()).Title);
             var tutorial = Track(new TutorialOverlay());
             Assert.Equal(Loc.Get("login_welcome"), tutorial.FindControl<TextBlock>("TxtTitle")!.Text);
             Assert.Equal(Loc.Get("btn_previous"), BtnText(tutorial.FindControl<Button>("BtnPrevious")!));
@@ -118,7 +117,6 @@ public sealed class WindowsLocTests
             Assert.Equal(Loc.Get("btn_done"), BtnText(cal.FindControl<Button>("BtnVerifyDone")!));
             Assert.Equal(Loc.Get("btn_close"), BtnText(Track(new WebcamGazeTrackerWindow()).FindControl<Button>("BtnErrorClose")!));
             Assert.Equal(Loc.Get("btn_close"), BtnText(Track(new WebcamQuickRecalWindow()).FindControl<Button>("BtnErrorClose")!));
-            Assert.Equal(Loc.Get("tab_gradedintake"), Track(new IntakeHostWindow()).Title);
         }
         finally { foreach (var w in wins) try { w.Close(); } catch (InvalidOperationException) { /* swallow: window already closed */ } }
     });

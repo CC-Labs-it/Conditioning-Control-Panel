@@ -286,7 +286,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                                  new IconGlyph { Kind = dismissIcon, Variant = IconVariant.Filled, VerticalAlignment = VerticalAlignment.Center } },
                 };
             else if (content.DismissLabel != null)
-                btnDismiss.Content = new TextBlock { Text = content.DismissLabel };
+                btnDismiss.Content = content.DismissLabel;
 
             txtFooter.Text = content.Footer ?? "";
             txtFooter.IsVisible = !string.IsNullOrWhiteSpace(content.Footer);

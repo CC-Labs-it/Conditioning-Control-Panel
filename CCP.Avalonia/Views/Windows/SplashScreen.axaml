@@ -24,9 +24,8 @@
      Title/status/hint text stays literal, exactly as in the original. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.SplashScreen"
-        Title="{loc:Str label_loading_2}"
+        Title="Loading..."
         Height="215" Width="400"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
