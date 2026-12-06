@@ -218,15 +218,10 @@ namespace ConditioningControlPanel.Services
             return randomize ? r.Next(1, max + 1) : max;
         }
 
-        /// <summary>WPF SetupAttention: spawn seconds in [3, 3 + max(1, dur-8)], sorted, at least 3 s apart
-        /// (a 0-length clip counts as 60 s).</summary>
-        public static List<double> AttentionSpawnTimes(int total, double durationSeconds, Random r)
-        {
-            var window = Math.Max(1, (durationSeconds > 0 ? durationSeconds : 60) - 8);
-            var t = Enumerable.Range(0, total).Select(_ => 3 + r.NextDouble() * window).OrderBy(x => x).ToList();
-            for (var i = 1; i < t.Count; i++) if (t[i] - t[i - 1] < 3) t[i] = t[i - 1] + 3;
-            return t;
-        }
+        /// <summary>WPF SetupAttention: fit each target's full lifespan before the clip ends.
+        /// An unknown duration uses the WPF 60 second fallback.</summary>
+        public static List<double> AttentionSpawnTimes(int total, double durationSeconds, Random r, double lifespanSeconds = 12) =>
+            Video.CoreAttentionSchedule.Plan(durationSeconds > 0 ? durationSeconds : 60, total, lifespanSeconds, r.NextDouble);
 
         /// <summary>WPF EndCurrentVideo: every spawn caught passes (1 in 10 passes is trolled into a
         /// replay); any miss fails; with no spawn there is no verdict.</summary>
@@ -267,10 +262,12 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF SetupStrictHandlers minus the grace pause. Strict: the panic key, Alt+F4 and the
         /// System key do nothing - but only while a global panic listener is live to stop the video
         /// (<paramref name="panicListenerLive"/>: panic enabled AND its listener bound). Without one, the panic key and Esc force-stop it:
-        /// strict must never trap the user behind a topmost full-screen window (LockCardWindow #875).
+        /// strict must never trap the user behind a topmost full-screen window outside Lockdown (LockCardWindow #875).
         /// Otherwise Esc dismisses (the run goes on) and the panic key force-stops.</summary>
-        public static VideoKeyAction KeyAction(bool strict, string key, bool alt, bool panicEnabled, string? panicKey, bool panicListenerLive = true)
+        public static VideoKeyAction KeyAction(bool strict, string key, bool alt, bool panicEnabled, string? panicKey, bool panicListenerLive = true, bool lockdownActive = false)
         {
+            if (strict && lockdownActive && (key == "Escape" || key == panicKey))
+                return VideoKeyAction.Swallow;
             if (strict && !panicListenerLive && (key == "Escape" || key == panicKey))
                 return VideoKeyAction.ForceStop;
             if (strict)
@@ -309,13 +306,13 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>WPF SetupStrictHandlers: whether this press first tries the grace pause, and if so
         /// whether it counts as the panic key (null = not a grace key). Strict: only Esc, only with a
-        /// panic key that is not Esc; never when the strict fall-open force-stop owns the key.
+        /// panic key that is not Esc; never during Lockdown or when the strict fall-open force-stop owns the key.
         /// Otherwise Esc (as the panic key when it is bound to Esc) and the panic key.</summary>
-        public static bool? GraceKey(bool strict, string key, bool panicEnabled, string? panicKey, bool panicListenerLive = true)
+        public static bool? GraceKey(bool strict, string key, bool panicEnabled, string? panicKey, bool panicListenerLive = true, bool lockdownActive = false)
         {
             var escIsPanic = Safety.PanicPolicy.EscapeIsThePanicKey(panicEnabled, panicKey);
             if (strict)
-                return panicListenerLive && key == "Escape" && panicEnabled && !escIsPanic ? false : null;
+                return !lockdownActive && panicListenerLive && key == "Escape" && panicEnabled && !escIsPanic ? false : null;
             if (key == "Escape") return escIsPanic;
             return panicEnabled && key == panicKey ? true : null;
         }
@@ -453,6 +450,11 @@ namespace ConditioningControlPanel.Services
             return Trigger(s.StrictLockEnabled, !string.IsNullOrEmpty(path) && System.IO.File.Exists(path) ? path : null,
                 silentIfEmpty: true, freezeBeforePreroll: !s.AttentionChecksEnabled);
         }
+
+        /// <summary>WPF VideoService.TryAddFloatingTestVideo (:882): while floating plays, Test adds/replaces without prompting.</summary>
+        public bool TryFloatingTestTrigger() =>
+            _playing && _host.IsFloating(IsStrict) && _host.IsFloating(CoreSettings.Current.StrictLockEnabled)
+            && _host.TryFloatingTrigger(userInitiated: true);
 
         /// <summary>WPF TriggerVideo -> PlayVideo for every other caller: pick a clip, stop the flash, and show it
         /// after the pre-roll. True also means accepted/held behind a cascade, the feed or a bubble-count round;
@@ -726,20 +728,21 @@ namespace ConditioningControlPanel.Services
         /// Pass/fail reach achievements (and the head's Chaster "attention" note) through
         /// <see cref="CoreProgression.TrackAttentionCheck"/> (the head's provider also takes the
         /// Trainer's -25 XP); the Chaster "video" note is the head's, it knows whether a frame showed.</summary>
-        public void Ended(bool renderedFrame = false)
+        public void Ended(bool renderedFrame = false, int cutShort = 0)
         {
             NaturalEnding = true;
-            try { EndedCore(renderedFrame); }
+            try { EndedCore(renderedFrame, cutShort); }
             finally { NaturalEnding = false; }
         }
 
-        private void EndedCore(bool renderedFrame)
+        private void EndedCore(bool renderedFrame, int cutShort)
         {
             if (!_playing) return;
             var s = CoreSettings.Current;
-            var verdict = Evaluate(s.AttentionChecksEnabled, AttentionSpawned, AttentionHits, _random.NextDouble());
+            var judged = Video.CoreAttentionSchedule.Judged(AttentionSpawned, cutShort);
+            var verdict = Evaluate(s.AttentionChecksEnabled, judged, AttentionHits, _random.NextDouble());
             if (verdict != AttentionVerdict.None)
-                Log.Information("Attention result: {Hits}/{Spawned} = {Verdict} (replays {Penalties})", AttentionHits, AttentionSpawned, verdict, Penalties);
+                Log.Information("Attention result: {Hits}/{Judged} ({Spawned} spawned, {CutShort} cut short) = {Verdict} (replays {Penalties})", AttentionHits, judged, AttentionSpawned, cutShort, verdict, Penalties);
             if (verdict is AttentionVerdict.Pass or AttentionVerdict.Troll)
             {
                 CoreProgression.AddXP(AttentionPassXp(Penalties), "Video");
