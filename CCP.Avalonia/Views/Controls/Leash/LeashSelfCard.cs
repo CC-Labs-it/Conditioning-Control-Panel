@@ -1,13 +1,16 @@
 // PORTED from WPF Controls/Leash/LeashSelfCard.cs. Own-card safety and settings slice.
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
@@ -23,6 +26,9 @@ public sealed class LeashSelfCard : Border
     private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#0B0716"));
     private readonly Func<ILeashService?> _service;
     private readonly StackPanel _body = new();
+    private readonly Canvas _sparks = new() { IsHitTestVisible = false, ClipToBounds = false, Tag = "leash-self-sparks" };
+    private BeatLoop? _sparkLoop;
+    internal Action? SparkOverride { get; set; }
     private MyLeash _me;
     private bool _preview;
 
@@ -36,14 +42,18 @@ public sealed class LeashSelfCard : Border
         _me = me;
         _service = service;
         Tag = "leash-self-card";
-        Background = new SolidColorBrush(Color.Parse("#24102F"));
+        Background = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Color.Parse("#361433"), 0), new GradientStop(Color.Parse("#1F1528"), 1) },
+        };
         BorderBrush = new SolidColorBrush(Color.Parse("#88FF5FB4"));
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(14);
         Padding = new Thickness(12);
         Margin = new Thickness(0, 4, 0, 6);
-        Child = _body;
-        // ponytail: help and LeashFx need the remaining drawer lane.
+        Child = new Grid { Children = { _body, _sparks } };
+        DetachedFromVisualTree += (_, _) => StopSparks();
         Render();
     }
 
@@ -53,13 +63,21 @@ public sealed class LeashSelfCard : Border
     {
         _body.Children.Clear();
         var who = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        who.Children.Add(Label(_me.Holder.Name + " " + Loc.Get("leash_self_holds"), 16, F.Text, "leash-self-title"));
-        who.Children.Add(Label(Loc.GetF("leash_self_day", _me.Day), 11, F.Pink, "leash-self-day"));
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        var avatar = F.Avatar(_me.Holder.Name, 40, null, _me.Holder.Look);
+        var title = new TextBlock { FontFamily = F.Display, FontSize = 16, Foreground = F.Text, TextTrimming = TextTrimming.CharacterEllipsis, Tag = "leash-self-title" };
+        title.Inlines!.Add(new Run(_me.Holder.Name) { Foreground = F.Gold, FontWeight = FontWeight.SemiBold });
+        title.Inlines.Add(new Run(" " + Loc.Get("leash_self_holds")));
+        who.Children.Add(title);
+        var day = Label(Loc.GetF("leash_self_day", _me.Day), 11, F.Pink, "leash-self-day");
+        day.FontFamily = F.Mono; day.Margin = new Thickness(6, 0, 0, 0);
+        who.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0), Children = { LeashSnapCard.Chain(44, 8), day } });
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var avatar = F.Avatar(_me.Holder.Name, 40, null, _me.Holder.Look, _me.Holder.AvatarUrl);
         avatar.Margin = new Thickness(0, 0, 10, 0);
         head.Children.Add(avatar);
         Grid.SetColumn(who, 1); head.Children.Add(who);
+        var help = LeashExplainWindow.HelpButton("self", () => TopLevel.GetTopLevel(this) as Window);
+        help.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(help, 2); head.Children.Add(help);
         _body.Children.Add(head);
 
         var cut = Button(Loc.Get("leash_cut"), "leash-cut", F.Mint, F.MintInk, IconKind.Cut);
@@ -69,7 +87,7 @@ public sealed class LeashSelfCard : Border
 
         var waiting = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Tag = "leash-self-waiting" };
         var pending = LeashUiRules.PendingGateCount(_me.Pending);
-        if (pending > 0) waiting.Children.Add(Label(Loc.GetF("leash_self_pending", pending), 12, F.Red));
+        if (pending > 0) waiting.Children.Add(Line(IconKind.Flash, Loc.GetF("leash_self_pending", pending), F.Red));
         if (_me.Assignment is { } a)
         {
             var key = a.Status switch { AssignStatus.Done => "leash_self_task_done", AssignStatus.Missed => "leash_self_task_missed", _ => "leash_self_task_open" };
@@ -77,7 +95,7 @@ public sealed class LeashSelfCard : Border
             // The task-size wording already lives in Core; no second rules copy in this head.
             var sizeKey = LeashUiRules.AssignSizeKey(a.Kind);
             var what = a.Kind == AssignKind.Video ? Loc.Get(sizeKey) : Loc.GetF(sizeKey, a.Size);
-            waiting.Children.Add(Label(Loc.GetF(key, what, _me.Holder.Name), 12, color, "leash-self-assignment"));
+            waiting.Children.Add(Line(IconKind.TaskList, Loc.GetF(key, what, _me.Holder.Name), color, "leash-self-assignment"));
             if (LeashAssignRule.OfferWatch(a))
             {
                 var running = LeashTaskHost.Runner?.RunningAid == a.Aid;
@@ -88,8 +106,8 @@ public sealed class LeashSelfCard : Border
                 waiting.Children.Add(watch);
             }
         }
-        if (_me.Pardons > 0) waiting.Children.Add(Label(Loc.GetF("leash_self_pardons", _me.Pardons), 12, F.Lilac));
-        if (waiting.Children.Count == 0) waiting.Children.Add(Label(Loc.Get("leash_self_clear"), 12, F.Muted));
+        if (_me.Pardons > 0) waiting.Children.Add(Line(IconKind.Cut, Loc.GetF("leash_self_pardons", _me.Pardons), F.Lilac));
+        if (waiting.Children.Count == 0) waiting.Children.Add(Line(IconKind.Heart, Loc.Get("leash_self_clear"), F.Muted));
         _body.Children.Add(waiting);
 
         _body.Children.Add(Caption(Loc.Get("leash_self_level")));
@@ -97,7 +115,9 @@ public sealed class LeashSelfCard : Border
             (int)_me.Intensity, "leash-level", i => _ = SetLevelAsync((LeashIntensity)i)));
         _body.Children.Add(new LeashLevelHelp(_me.Intensity, lines: true));
         var quiet = LeashUiRules.DndOn(_me.DndUntil, DateTimeOffset.UtcNow);
-        _body.Children.Add(Caption(quiet && _me.DndUntil is { } u ? Loc.GetF("leash_self_quiet_until", LeashUiRules.DndUntilText(u)) : Loc.Get("leash_self_quiet"), "leash-self-quiet"));
+        var quietCaption = Caption(quiet && _me.DndUntil is { } u ? Loc.GetF("leash_self_quiet_until", LeashUiRules.DndUntilText(u)) : Loc.Get("leash_self_quiet"), "leash-self-quiet");
+        if (quiet) quietCaption.Foreground = F.Lilac;
+        _body.Children.Add(quietCaption);
         _body.Children.Add(Segments(new[] { "leash_dnd_off", "leash_dnd_1h", "leash_dnd_4h", "leash_dnd_today" },
             quiet ? -1 : 0, "leash-dnd", i => _ = SetDndAsync(i switch { 1 => LeashDnd.OneHour, 2 => LeashDnd.FourHours, 3 => LeashDnd.Today, _ => LeashDnd.Off })));
         var cap = new LeashCapSlider(Loc.Get("leash_video_max"), _me.VideoMax, "leash-video-max") { Margin = new Thickness(2, 10, 2, 0) };
@@ -182,6 +202,7 @@ public sealed class LeashSelfCard : Border
 
     internal async Task CutAsync()
     {
+        try { if (SparkOverride is { } spark) spark(); else StartSparks(); } catch { }
         // The rail drawer's popup is not the shell window: route it through the shell's one cut path too.
         if ((TopLevel.GetTopLevel(this) as MainShellWindow ?? MainShellWindow.Current) is { } shell) await shell.CutLeashAsync();
         else
@@ -195,6 +216,50 @@ public sealed class LeashSelfCard : Border
             try { LeashHead.NoteCut(); } catch { }
             try { if (service != null) await service.CutAsync(); } catch { }
         }
+    }
+
+    private void StopSparks() { _sparkLoop?.Stop(); _sparkLoop = null; _sparks.Children.Clear(); }
+
+    private void StartSparks()
+    {
+        StopSparks();
+        var amount = F.FeedMotionAmount;
+        if (amount <= 0) return;
+        var particles = new List<(Ellipse Dot, double X, double Y, double Duration)>();
+        var rng = new Random();
+        for (var i = 0; i < (int)(14 * amount); i++)
+        {
+            var size = 3 + rng.NextDouble() * 4;
+            var angle = rng.NextDouble() * Math.PI * 2;
+            var distance = (32 + rng.NextDouble() * 80) * amount;
+            var dot = new Ellipse { Width = size, Height = size, Fill = i % 2 == 0 ? F.Mint : F.Lilac, RenderTransform = new TranslateTransform() };
+            Canvas.SetLeft(dot, Bounds.Width / 2 - size / 2); Canvas.SetTop(dot, 70 - size / 2);
+            _sparks.Children.Add(dot);
+            particles.Add((dot, Math.Cos(angle) * distance, Math.Sin(angle) * distance, 520 + rng.Next(320)));
+        }
+        if (TopLevel.GetTopLevel(this) == null) return;
+        _sparkLoop = new BeatLoop(this, seconds =>
+        {
+            foreach (var (dot, x, y, duration) in particles)
+            {
+                var p = Math.Clamp(seconds * 1000 / duration, 0, 1);
+                var q = 1 - (1 - p) * (1 - p);
+                var move = (TranslateTransform)dot.RenderTransform!;
+                move.X = x * q; move.Y = (y + 10) * q; dot.Opacity = 1 - p;
+            }
+            if (seconds >= 0.84) StopSparks();
+        });
+        _sparkLoop.OnParked = StopSparks;
+        _sparkLoop.Start();
+    }
+
+    private static Control Line(IconKind icon, string text, IBrush color, string? tag = null)
+    {
+        var glyph = new IconGlyph { Kind = icon, Size = 13, Foreground = color, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+        var label = Label(text, 12, color, tag); label.FontWeight = FontWeight.SemiBold;
+        var row = new DockPanel { Margin = new Thickness(2, 2, 0, 2) };
+        DockPanel.SetDock(glyph, Dock.Left); row.Children.Add(glyph); row.Children.Add(label);
+        return row;
     }
 
     internal async Task SetLevelAsync(LeashIntensity level)
