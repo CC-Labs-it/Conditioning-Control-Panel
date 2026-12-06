@@ -141,7 +141,8 @@ internal sealed class BrowserVideoSurface : IDisposable
     public void Dispose()
     {
         if (_closed) return;
-        Pause();
+        // WPF BubbleCountWindow.xaml.cs:1156-1158 and player.js teardown: drop src and load() so the decoder is freed now.
+        Control("window.ccpVideo?.stop();");
         _closed = true;
         _startup?.Stop();
         _startup = null;
@@ -154,7 +155,8 @@ internal sealed class BrowserVideoSurface : IDisposable
     }
     internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false) =>
         "(function(c){" + """
-        const send=m=>{m.session=c.id; const s=JSON.stringify(m);
+        let stopped=false;
+        const send=m=>{if(stopped) return; m.session=c.id; const s=JSON.stringify(m);
           if(typeof window.invokeCSharpAction==='function') window.invokeCSharpAction(s);
           else if(window.chrome?.webview) window.chrome.webview.postMessage(s);};
         document.body.style='margin:0;background:black;overflow:hidden';
@@ -166,6 +168,8 @@ internal sealed class BrowserVideoSurface : IDisposable
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') send({type:'error',code:v.error?.code||0});});};
         window.ccpVideo={
           pause:()=>{hostPaused=true; v.pause();},
+          // WPF player.js:244-256: silence first, so the pause and error churn of the unload reaches no host.
+          stop:()=>{stopped=hostPaused=true; clearInterval(watchdog); v.pause(); v.removeAttribute('src'); v.load();},
           resume:()=>{hostPaused=false; lastAdvance=startAt=performance.now(); play();},
           seek:ms=>{v.currentTime=Math.max(0,ms)/1000;},
           volume:value=>{v.volume=c.primary?Math.max(0,Math.min(1,value)):0; v.muted=v.volume===0;}
