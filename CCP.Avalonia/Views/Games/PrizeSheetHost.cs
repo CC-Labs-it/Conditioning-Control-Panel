@@ -86,7 +86,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 From = from, Tab = tab,
                 Ready = () => view.FocusPage(session),
                 DecorateInit = init => Decorate(view, init),
+                Other = m => OnStarFrame(view, session, m),
             };
+            SparkleFlightDirector.PageFliesOver ??= w => _counter != null && _view is { } v && ReferenceEquals(v.DoorWindow, w);
             counter.AddOnClosed(onClosed);
             Reload(view, session, FriendsHead.Identity()?.UnifiedId);
             // A door behind the user's other apps (EMI's options) comes forward, never left behind someone else's app.
@@ -109,6 +111,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             init["sheet"] = true;
             if (view.WalletAt() is { } at) init["walletAt"] = new JObject { ["x"] = at.X, ["y"] = at.Y };
+            // The host draws the stars' last leg over its bar (wallet-stars) and counts its chip itself (WPF :649).
+            if (view.HostFlies) init["walletFly"] = true;
+        }
+
+        /// <summary>WPF OnPageMessage (:542): the page's stars reached or left the wallet (<c>wallet-land</c>), or their
+        /// whole paths for the host to draw (<c>wallet-stars</c>).</summary>
+        private static void OnStarFrame(CounterSheetView view, int session, JObject m)
+        {
+            if (session != _session) return;
+            switch ((string?)m["type"])
+            {
+                case "wallet-land" when m["k"] is JValue { Type: JTokenType.Float or JTokenType.Integer } k:
+                    SparkleFlightDirector.PageLanded(view.DoorWindow, k.Value<double>());
+                    break;
+                case "wallet-stars" when view.HostFlies:
+                    SparkleFlightDirector.PageStars(view.DoorWindow, m, view.PageOrigin);
+                    break;
+                default:
+                    Log.Debug("PrizeCounter: sheet message '{Type}'", (string?)m["type"]);
+                    break;
+            }
         }
 
         /// <summary>The sheet asks to go (scrim, its door hid or closed, no room, a dead page). Queued, never inside

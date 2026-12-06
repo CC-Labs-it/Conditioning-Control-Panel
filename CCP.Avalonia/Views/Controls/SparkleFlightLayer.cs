@@ -38,7 +38,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private readonly List<Ring> _rings = new();
         private readonly List<Mote> _motes = new();
         private readonly Random _rng = new();
-        private double _skew;
+        private double _flyAt;
+        private double? _pinned;
 
         public SparkleFlightLayer()
         {
@@ -54,12 +55,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>Stars still in the air (tests).</summary>
         internal int StarsInAir => _stars.Count;
 
-        private double Now => _time.Elapsed.TotalMilliseconds + _skew;
+        private double Now => _pinned ?? _time.Elapsed.TotalMilliseconds;
 
         /// <summary>Flies <paramref name="paths"/>; <paramref name="landed"/> runs per star as it arrives (its index).</summary>
         public void Fly(IReadOnlyList<SparkleStarPath> paths, Action<int> landed)
         {
-            var t0 = Now;
+            var t0 = _flyAt = Now;
             for (var i = 0; i < paths.Count; i++)
             {
                 var path = paths[i];
@@ -72,7 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// star as it leaves, <paramref name="landed"/> as it lands (either may be null).</summary>
         public void Fly(SheetStarFlight flight, Action<int>? left, Action<int>? landed)
         {
-            var t0 = Now;
+            var t0 = _flyAt = Now;
             for (var i = 0; i < flight.Stars.Count; i++)
             {
                 var s = flight.Stars[i];
@@ -81,8 +82,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             Wake();
         }
 
-        /// <summary>Steps <paramref name="msAhead"/> ms later than now (tests and offscreen stills).</summary>
-        internal void FrameAt(double msAhead) { _skew = msAhead; Frame(); }
+        /// <summary>Pins the layer's clock <paramref name="msAfterFly"/> ms after the last flight started (tests and
+        /// offscreen stills: a slow headless render must not land the stars). It only ever moves forward.</summary>
+        internal void FrameAt(double msAfterFly) { _pinned = Math.Max(Now, _flyAt + msAfterFly); Frame(); }
 
         /// <summary>A landing: a gold ring and a few motes (a dozen for the last one).</summary>
         public void Ping(Point at, bool big)
