@@ -19,11 +19,21 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// The relay and confirmation delay are process-wide while these tests await responses.
+[Collection(RunsAloneCollection.Name)]
 public sealed class RemoteMoreSignalTests
 {
     private sealed class FakeRelay : HttpMessageHandler
     {
+        private readonly SemaphoreSlim _signalAdded = new(0);
         public readonly ConcurrentQueue<JObject> Signals = new();
+
+        public async Task WaitForSignals(int count)
+        {
+            while (Signals.Count < count)
+                Assert.True(await _signalAdded.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+
         public TaskCompletionSource<bool>? NextSignalGate;
         public TaskCompletionSource<bool>? NextArrivalGate;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -35,6 +45,7 @@ public sealed class RemoteMoreSignalTests
                 if (arrival != null) await arrival.Task.WaitAsync(ct);
                 Signals.Enqueue(JObject.Parse(await request.Content!.ReadAsStringAsync(ct)));
                 var gate = Interlocked.Exchange(ref NextSignalGate, null);
+                _signalAdded.Release();
                 if (gate != null) await gate.Task.WaitAsync(ct);
             }
             var body = path == "/v2/remote/start" ? "{\"code\":\"ABC123\"}"
@@ -62,11 +73,13 @@ public sealed class RemoteMoreSignalTests
         var oldAttention = MainShellWindow.RemoteJoinAttention;
         var oldSink = global::ConditioningControlPanel.Avalonia.Platform.OsNotifications.Sink;
         var pending = new List<(TimeSpan Duration, CancellationToken Token, TaskCompletionSource<bool> Completion)>();
+        var confirmationAdded = new SemaphoreSlim(0);
         RemoteControlTabView.MoreConfirmationDelay = (duration, token) =>
         {
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             token.Register(() => completion.TrySetCanceled(token));
             pending.Add((duration, token, completion));
+            confirmationAdded.Release();
             return completion.Task;
         };
         var fake = new FakeRelay();
@@ -76,6 +89,7 @@ public sealed class RemoteMoreSignalTests
         global::ConditioningControlPanel.Avalonia.Platform.OsNotifications.Sink = (_, _) => { };
         Window? host = null;
         MainShellWindow? shell = null;
+        TaskCompletionSource<bool>? heldSignal = null;
         try
         {
             var view = new RemoteControlTabView();
@@ -95,11 +109,16 @@ public sealed class RemoteMoreSignalTests
             var shellStatus = shell.Named<TextBlock>("TxtRemoteMoreStatus")!;
             var expected = string.Format(Loc.Get("remote_hud_sent"), Loc.Get("remote_hud_more"));
 
+            async Task WaitForConfirmation(int count)
+            {
+                while (pending.Count < count)
+                    Assert.True(await confirmationAdded.WaitAsync(TimeSpan.FromSeconds(10)));
+                Assert.Equal(count, pending.Count);
+            }
             async Task Click(Button button, int count)
             {
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitUntil(() => pending.Count >= count);
-                Assert.Equal(count, pending.Count);
+                await WaitForConfirmation(count);
                 Assert.Equal(TimeSpan.FromMilliseconds(1600), pending[count - 1].Duration);
             }
             async Task Clear(TextBlock status, int index)
@@ -111,17 +130,16 @@ public sealed class RemoteMoreSignalTests
 
             await Click(tabButton, 1);
             Assert.Equal(expected, tabStatus.Text);
-            var gate = fake.NextSignalGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var gate = heldSignal = fake.NextSignalGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var arrival = fake.NextArrivalGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = Task.Run(async () => { await Task.Delay(250); arrival.TrySetResult(true); });
             tabButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntil(() => fake.Signals.Count >= 2);
+            await fake.WaitForSignals(2);
             Assert.Equal(2, fake.Signals.Count);
             Assert.Equal(expected, tabStatus.Text); // the first confirmation stays until the next response
             Assert.False(pending[0].Token.IsCancellationRequested);
             gate.SetResult(true);
-            await WaitUntil(() => pending.Count >= 2);
-            Assert.Equal(2, pending.Count);
+            await WaitForConfirmation(2);
             Assert.Equal(TimeSpan.FromMilliseconds(1600), pending[1].Duration);
             Assert.True(pending[0].Token.IsCancellationRequested);
             Assert.Equal(expected, tabStatus.Text);
@@ -145,6 +163,7 @@ public sealed class RemoteMoreSignalTests
         }
         finally
         {
+            heldSignal?.TrySetResult(true);
             if (relay.IsActive) await relay.StopAsync();
             host?.Close();
             shell?.Close();
@@ -176,7 +195,7 @@ public sealed class RemoteMoreSignalTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(button.IsVisible);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntil(() => !fake.Signals.IsEmpty);
+            await fake.WaitForSignals(1);
             Assert.Single(fake.Signals);
             Assert.True(fake.Signals.TryPeek(out var signal));
             Assert.Equal("more", (string?)signal!["text"]);

@@ -9304,6 +9304,7 @@
   "chaos_camgirl_tip": "mancia +{0} oro",
   "native_repair_title": "Conditioning Control Panel - avvio non riuscito",
   "native_repair_message": "Conditioning Control Panel non può caricare le librerie grafiche e non può avviarsi.\n\nChiudi l'app, elimina questa cartella temporanea e riavvia:\n\n{0}\n\nLa cartella viene ricreata automaticamente. Se non basta, controlla se l'antivirus ha messo i file in quarantena.\n\nDettagli: {1}",
+  "bubble_avatar_pop_fallback": "Ooh, lascia che questa la scoppi io per te~",
   "title_please_wait": "Attendi",
   "msg_another_interaction_in_progress_0": "Un'altra interazione è in corso ({0}).\n\nSe sembra bloccata, fai clic su Sì per reimpostare e riprovare."
 }
