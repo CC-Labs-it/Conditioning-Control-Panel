@@ -596,6 +596,37 @@ public sealed class FriendNoticesTests
         return Task.CompletedTask;
     });
     [Fact]
+    public Task OpenDrawerUsesTheVisiblePanelWithoutClosingTheLauncher() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Platform();
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            var launcher = LauncherWindow.OpenFor(shell);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.IsVisible);
+            Assert.True(launcher.IsVisible);
+
+            FriendsLanding.OpenDrawerIn(shell, "u_on");
+            Dispatcher.UIThread.RunJobs();
+
+            var chip = shell.FindControl<FriendsRailChip>("FriendsChip")!;
+            Assert.True(chip.IsOpen);
+            Assert.Equal("u_on", chip.Drawer.OpenId);
+            launcher.FinishExit();
+            Assert.True(launcher.IsVisible);
+        }
+        finally
+        {
+            LauncherWindow.Instance?.Close();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task AClosedAnchorFallsBackWhenANoticeLeaves() => AvaloniaTestDispatcher.RunAsync(() => {
         Platform(); var anchor = new Window(); anchor.Show();
         try {
