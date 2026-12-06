@@ -555,6 +555,80 @@ public sealed class FypPanicLadderTests
         }
     });
 
+    // WPF FypHostService.cs:105,833,974 and ChaosWebViewHost.cs:970-1005: ghost mode suspends native
+    // main-window glue, holds it off across owner state changes, resumes on exit/refusal, and never re-links on panic close.
+    [Fact]
+    public void GhostModeSuspendsMainWindowOwnerAndPanicCloseLeavesNoStaleHook() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().WithInterFont()
+                .With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register)
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var old = (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror, GameWindow.FypGhostNow);
+        var oldOwner = (global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.HandleForTests,
+            global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.SetForTests);
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        (service.Current.PanicKeyEnabled, service.Current.PanicKey, service.Current.PanicOverridesAll) = (true, "F8", false);
+        string? refuse = null;
+        int linkCalls = 0, unlinkCalls = 0;
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        GameWindow.FypGhostNow = () => now;
+        GameWindow.FypGhostSupport = () => GameWindow.FypGhostRefusal(true, false, false);
+        GameWindow.FypGhostButtonConfigure = (_, _, passive) => passive;
+        GameWindow.FypGhostMirror = (_, _, _) => refuse == null ? (new Disposer(() => { }), null) : (null, refuse);
+        global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.HandleForTests = _ => new global::Avalonia.Platform.PlatformHandle(new IntPtr(42), "HWND");
+        global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.SetForTests = (_, target) => { if (target is null) unlinkCalls++; else linkCalls++; return true; };
+        var shell = new MainShellWindow();
+        var feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
+        void Ghost() => feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+        try
+        {
+            shell.Show(); feed.Show();
+            feed.AttachEligibleGameOwner(shell);
+            Assert.True(feed.JustDropOwnerLinked);
+            int linksBeforeGhost = linkCalls;
+
+            Ghost();
+            Assert.True(feed.IsFypGhosted);
+            Assert.False(feed.JustDropOwnerLinked);
+            shell.WindowState = WindowState.Minimized; shell.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs();
+            Assert.False(feed.JustDropOwnerLinked);
+            Assert.Equal(linksBeforeGhost, linkCalls);
+
+            shell.HandlePanicKeyPress(now.ToLocalTime());
+            Assert.False(feed.IsFypGhosted);
+            Assert.True(feed.JustDropOwnerLinked);
+            Assert.True(linkCalls > linksBeforeGhost);
+
+            refuse = "thumbnail-source-empty";
+            Ghost();
+            Assert.False(feed.IsFypGhosted);
+            Assert.True(feed.JustDropOwnerLinked);
+            refuse = null;
+
+            Ghost();
+            Assert.False(feed.JustDropOwnerLinked);
+            int linksBeforePanic = linkCalls;
+            GameWindow.CloseAllForPanic();
+            Assert.False(feed.IsVisible || feed.IsFypGhosted || feed.JustDropOwnerLinked);
+            Assert.Equal(linksBeforePanic, linkCalls);
+            int linksAfterClose = linkCalls, unlinksAfterClose = unlinkCalls;
+            shell.WindowState = WindowState.Minimized; shell.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs();
+            Assert.Equal((linksAfterClose, unlinksAfterClose), (linkCalls, unlinkCalls));
+        }
+        finally
+        {
+            feed.Close(); shell.Close(); Dispatcher.UIThread.RunJobs();
+            (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror, GameWindow.FypGhostNow) = old;
+            (global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.HandleForTests,
+                global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.SetForTests) = oldOwner;
+            CoreSettings.ServiceProvider = oldProvider;
+        }
+    });
+
     private sealed class TickDisposal(Action stop) : IDisposable
     {
         public void Dispose() => stop();
