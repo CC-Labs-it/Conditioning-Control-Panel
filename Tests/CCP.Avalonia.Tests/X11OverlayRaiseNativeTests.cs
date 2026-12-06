@@ -122,4 +122,44 @@ public sealed class X11OverlayRaiseNativeTests
             XDestroyWindow(d, client); XSync(d, false); XCloseDisplay(d);
         }
     }
+
+    // WPF OverlayService.cs:3221 ReassertOne (#497, #1016): every effect ends below the topmost video.
+    [Fact]
+    public void PinsOverrideRedirectAndManagedEffectsBelowManagedTopmostVideo()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && IntPtr.Size == 8 && Environment.GetEnvironmentVariable("CCP_TEST_REPARENTING_X11") == "1",
+            "Requires an isolated X11 display with a reparenting window manager.");
+        var d = XOpenDisplay(IntPtr.Zero); Assert.NotEqual(IntPtr.Zero, d);
+        var root = XDefaultRootWindow(d);
+        void MarkTopmost(IntPtr w) => XChangeProperty(d, w, XInternAtom(d, "_NET_WM_STATE", false), new IntPtr(4), 32, 0,
+            new[] { XInternAtom(d, "_NET_WM_STATE_ABOVE", false) }, 1);
+        var video = XCreateSimpleWindow(d, root, 0, 0, 120, 120, 0, 0, 0);
+        var managed = IntPtr.Zero; var unmanaged = IntPtr.Zero;
+        try
+        {
+            MarkTopmost(video); XMapWindow(d, video); XSync(d, false);
+            Assert.True(WaitFor(() => Parent(d, video) != root), "WM did not reparent the video");
+            var videoFrame = Frame(d, video, root);
+            // Tint and Brain Drain blur: managed topmost, mapped after the video so it starts above.
+            managed = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
+            MarkTopmost(managed); XMapWindow(d, managed); XSync(d, false);
+            Assert.True(WaitFor(() => Parent(d, managed) != root), "WM did not reparent the managed effect");
+            var managedFrame = Frame(d, managed, root);
+            Assert.True(WaitFor(() => RootIndex(d, root, managedFrame) > RootIndex(d, root, videoFrame)), "managed effect must start above the video");
+            // Spiral and corner GIF: override-redirect, never in _NET_CLIENT_LIST_STACKING.
+            unmanaged = MakeOverrideRedirect(d, root);
+            Assert.True(RootIndex(d, root, unmanaged) > RootIndex(d, root, videoFrame), "override-redirect effect must start above the video");
+
+            Assert.True(X11Overlay.StackBelowX11(unmanaged, video));
+            Assert.True(X11Overlay.StackBelowX11(managed, video));
+            Assert.True(WaitFor(() => RootIndex(d, root, unmanaged) < RootIndex(d, root, videoFrame)), "override-redirect effect stayed above the video");
+            Assert.True(WaitFor(() => RootIndex(d, root, managedFrame) < RootIndex(d, root, videoFrame)), "managed effect stayed above the video");
+        }
+        finally
+        {
+            if (unmanaged != IntPtr.Zero) XDestroyWindow(d, unmanaged);
+            if (managed != IntPtr.Zero) XDestroyWindow(d, managed);
+            XDestroyWindow(d, video); XSync(d, false); XCloseDisplay(d);
+        }
+    }
 }

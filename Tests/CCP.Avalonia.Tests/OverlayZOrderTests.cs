@@ -46,6 +46,31 @@ public class OverlayZOrderTests
         OverlayZOrder.Stop(); Assert.False(OverlayZOrder.Running);
         return Task.CompletedTask;
     });
+    // Review P1: the sweep pins through the root-level StackBelow (WPF ReassertOne), not the chaos
+    // tunnel RestackBelow that skips override-redirect effects and sends Above for managed ones.
+    // Review P2: corner GIFs come after Brain Drain so the blur never ends above them.
+    [Fact]
+    public Task SweepPinsThroughStackBelowAndKeepsCornerGifsLast() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var video = new Window(); var tint = new Window(); var spiral = new Window(); var blur = new Window(); var corner = new Window();
+        var stacked = new List<(Window, Window)>();
+        var previous = X11Overlay.StackBelowRequestedForTests;
+        try
+        {
+            video.Show(); tint.Show();
+            X11Overlay.StackBelowRequestedForTests = (w, a) => stacked.Add((w, a));
+            OverlayZOrder.Below(tint, video);
+            Assert.Equal(new[] { (tint, video) }, stacked);
+        }
+        finally { X11Overlay.StackBelowRequestedForTests = previous; video.Close(); tint.Close(); }
+        Assert.Equal(new[] { tint, spiral, blur, corner },
+            OverlayZOrder.Effects(new[] { tint }, new[] { spiral }, new[] { blur }, new[] { corner }));
+        return Task.CompletedTask;
+    });
+
     // WPF SessionEngine.cs:1762 starts the overlay sweep for a prescribed session too (OverlayService.cs:595).
     [Fact]
     public Task PrescribedSessionStartArmsTheSweepAndEngineStopDisarmsIt() => AvaloniaTestDispatcher.RunAsync(() =>

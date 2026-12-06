@@ -32,16 +32,23 @@ internal static class OverlayZOrder
     {
         var videos = MandatoryVideoOverlay.Instance.Windows;
         var bubbles = BubbleCountWindow.OpenWindows.Cast<Window>().ToArray();
-        var effects = PinkFilterOverlay.Shown.Cast<Window>()
-            .Concat(SpiralOverlay.Shown)
-            .Concat(CornerGifOverlay.ShownSlots.Select(CornerGifOverlay.WindowFor).OfType<Window>())
-            .Concat(BrainDrainOverlay.Active);
+        var effects = Effects(PinkFilterOverlay.Shown, SpiralOverlay.Shown, BrainDrainOverlay.Active,
+            CornerGifOverlay.ShownSlots.Select(CornerGifOverlay.WindowFor).OfType<Window>());
         Reconcile(effects, videos, bubbles, BubbleCountHost.Instance.Scheduler.HoldsEffects,
             DisplayChangeCoordinator.RenderQuiesced, Monitor,
             w => w.Screens.ScreenFromWindow(w)?.IsPrimary == true,
-            (w, a) => X11Overlay.RestackBelow(w, a), w => X11Overlay.Raise(w),
+            Below, w => X11Overlay.Raise(w),
             BrainDrainOverlay.SinkKeepClear, ref _hadAnchor);
     }
+
+    // WPF ReassertZOrder: pink, spiral and Brain Drain first, corner GIFs last so the blur never covers them.
+    internal static IEnumerable<Window> Effects(IEnumerable<Window> pink, IEnumerable<Window> spiral,
+        IEnumerable<Window> brainDrain, IEnumerable<Window> cornerGifs) =>
+        pink.Concat(spiral).Concat(brainDrain).Concat(cornerGifs);
+
+    // WPF OverlayService.cs:3221 ReassertOne: directly below the anchor, override-redirect or managed
+    // (root-level configure on X11, SetWindowPos on Windows).
+    internal static readonly Action<Window, Window> Below = (w, a) => X11Overlay.StackBelow(w, new[] { a });
 
     internal static void Reconcile(IEnumerable<Window> effects, IReadOnlyList<Window> videos,
         IReadOnlyList<Window> bubbles, bool holdsEffects, bool quiesced, Func<Window, int> monitor,

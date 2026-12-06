@@ -969,9 +969,16 @@ internal static class X11Overlay
             anchor ??= a;
         }
         if (anchor == null) return true;
+        StackBelowRequestedForTests?.Invoke(window, anchor);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd))
             return TryGet(anchor, OverlayBackend.Win32, out var anchorHwnd) && Win32Overlay.StackBelow(hwnd, anchorHwnd);
-        if (!TryGetXid(window, out var xid) || !TryGetXid(anchor, out var anchorXid)) return false;
+        return TryGetXid(window, out var xid) && TryGetXid(anchor, out var anchorXid) && StackBelowX11(xid, anchorXid);
+    }
+    internal static Action<Window, Window>? StackBelowRequestedForTests; // Headless call observation only.
+
+    // Native-handle entry point so a dedicated X11 test can drive override-redirect and managed windows.
+    internal static bool StackBelowX11(IntPtr xid, IntPtr anchorXid)
+    {
         lock (Gate)
         {
             if (!EnsureDisplay()) return false;
