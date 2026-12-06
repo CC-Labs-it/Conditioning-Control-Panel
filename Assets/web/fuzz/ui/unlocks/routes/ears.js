@@ -9,6 +9,7 @@ import { ROUTE_COPY } from './copy.js';
 import { mountGameWave } from '../../live-wave.js';
 import { mountMetronome } from './metronome.js';
 import { mountCountUp } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky): Count Up ending, spirals pay more
+import { pressStill } from '../../cockpit-rules.js';   // feedback round 1, item 3
 
 const LOOP = (name) => `assets/audio/ambient/${name}.ogg`;
 const binauralOn = (ctx) => ctx.has('a_bin') && ctx.switches.isOn('a_bin');
@@ -156,7 +157,7 @@ export default {
       mountCountUp(ctx);  // prestige hook: Count Up ending (tr_end)
       sp.el.style.zIndex = '0';
       ctx.after(2600, () => setLine(ctx, ROUTE_COPY.finally, 'font-size:22px;font-weight:700;color:#fff;text-shadow:0 1px 3px #000;', 2400));
-      ctx.on('tap', () => { sp.kick = Math.min(0.8, sp.kick + 0.08); });
+      ctx.on('tap', () => { if (!pressStill(ctx.world?.ownerDocument)) sp.kick = Math.min(0.8, sp.kick + 0.08); });
       return { off() { sp.dispose(); } };
     },
   },

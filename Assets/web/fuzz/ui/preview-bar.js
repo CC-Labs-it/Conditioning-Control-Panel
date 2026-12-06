@@ -64,6 +64,19 @@ const CSS = `
 #tc-preview-bar .pb-ends{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 300px}
 #tc-preview-bar .pb-note{color:#e8dcee;min-height:1.3em;margin:2px 0 0}
 #tc-preview-bar label{display:inline-flex;gap:4px;align-items:center;cursor:pointer}
+@media (pointer:coarse){
+  /* a phone: the chip lives in the empty top-left corner (never over a card or a checkbox) and the panel opens downward */
+  #tc-preview-bar{font-size:15px;max-width:calc(100vw - 16px);top:calc(env(safe-area-inset-top,0px) + 6px);bottom:auto;left:max(6px,env(safe-area-inset-left));
+    display:flex;flex-direction:column-reverse;align-items:flex-start}
+  #tc-preview-bar[hidden]{display:none}
+  #tc-preview-bar .pb-chip{min-height:34px;padding:4px 12px;font-size:13px;opacity:.7}
+  #tc-preview-bar .pb-b{min-height:40px;padding:6px 12px}
+  #tc-preview-bar select,#tc-preview-bar input[type=number],#tc-preview-bar input[type=text]{min-height:40px;font-size:16px}
+  #tc-preview-bar .pb-row{gap:6px;margin-bottom:8px}
+  /* the panel opens downward from the chip: never taller than the screen below it */
+  #tc-preview-bar .pb-panel{margin:6px 0 0;width:calc(100vw - 12px);max-height:calc(100dvh - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px) - 64px);
+    overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+}
 `;
 
 /**
