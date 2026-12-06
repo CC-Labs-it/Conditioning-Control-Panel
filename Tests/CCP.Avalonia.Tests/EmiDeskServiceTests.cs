@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
@@ -15,6 +16,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class EmiDeskServiceTests
 {
     [Fact]
@@ -24,6 +26,7 @@ public sealed class EmiDeskServiceTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
+        using var state = new EmiTestScope();
         var oldSettings = CoreSettings.ServiceProvider;
         var root = Directory.CreateTempSubdirectory("arcademy-farewell-").FullName;
         var settings = new SettingsService(Path.Combine(root, "settings.json"));
@@ -60,7 +63,14 @@ public sealed class EmiDeskServiceTests
         finally
         {
             GameWindow.CloseAllForPanic();
+            // A failed assert must not leave the farewell timer to dismiss a later test's desk.
+            const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+            (typeof(EmiDeskService).GetField("_farewellTimer", Private)!.GetValue(desk) as DispatcherTimer)?.Stop();
+            typeof(EmiDeskService).GetField("_farewellTimer", Private)!.SetValue(desk, null);
+            typeof(EmiDeskService).GetField("_farewellUntilUtc", Private)!.SetValue(desk, DateTime.MinValue);
+            desk.PanicSilence();
             desk.Window?.ShutDown();
+            Dispatcher.UIThread.RunJobs();
             desk.LineEngine = oldEngine;
             if (oldGame != null) GameWindow.Games["arcademy"] = oldGame; else GameWindow.Games.Remove("arcademy");
             GameWindow.Server = oldServer;
