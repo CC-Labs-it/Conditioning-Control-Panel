@@ -28,6 +28,7 @@ public sealed class WebcamTrackerTests
         public bool OpenResult = true;
         public int Opens, Reads;
         public Action? Opening;
+        public Action? Reading;
         public volatile bool Disposed;
         /// <summary>Set = the next Read blocks until <see cref="Released"/>, as a wedged driver does, and
         /// signals <see cref="Blocked"/> first. A flag, not a gate reset: a Read already past its counter
@@ -39,6 +40,7 @@ public sealed class WebcamTrackerTests
         {
             Interlocked.Increment(ref Reads);
             if (Wedge) { Blocked.Set(); Released.Wait(); }
+            Reading?.Invoke();
             bgr.Create(480, 640, MatType.CV_8UC3);
             bgr.SetTo(Scalar.All(0)); // no face in it: the detector says so and nothing fires
             Thread.Sleep(5);
@@ -325,6 +327,28 @@ public sealed class WebcamTrackerTests
         Assert.NotNull(eye);
         Assert.Equal(71, eye!.Contour.Length);
     }
+
+    [Fact]
+    public void CameraReadException_ReportsErrorAndReleasesSource() => WithConsent(true, () =>
+    {
+        var tracker = WebcamTracker.Instance;
+        var src = new FakeSource { Wedge = true, Reading = () => throw new IOException("Fake camera disconnected") };
+        WebcamTracker.SourceFactory = () => src;
+        try
+        {
+            Assert.True(tracker.StartAsync().GetAwaiter().GetResult(), tracker.LastError);
+            Assert.True(src.Blocked.Wait(TimeSpan.FromSeconds(20)));
+            src.Released.Set();
+
+            WaitFor(() => src.Disposed && tracker.State == WebcamTrackingState.Error);
+            Assert.False(tracker.IsRunning);
+            Assert.NotNull(tracker.LastError);
+        }
+        finally
+        {
+            src.Released.Set();
+        }
+    });
 
     [Fact]
     public void RevokingConsent_WhileRunning_ClosesTheCamera()
