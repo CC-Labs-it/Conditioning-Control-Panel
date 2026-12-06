@@ -131,6 +131,61 @@ function wallSlot(ctx, parent, hold = false) {
   };
 }
 
+/** The Wall of Frames itself (v_wall), built into `parent` (a layer name or an element). Wallpaper (ui/unlocks/basics/
+ * trunk.js) builds the same wall as the fake desktop's own wallpaper when the player has no Wall (T&C 1.0.1: the fake
+ * desktop used to cover the wall, so buying it took something away). Answers { host, off }: off stops its clocks and
+ * takes it off the page. */
+export function mountPictureWall(ctx, parent = 'back') {
+  const { w, h } = ctx.bounds();
+  ctx.css(WALL_CSS);
+  /* One cell larger than the page on every side, so the sway never shows an edge. */
+  const { cell, cols, rows } = wallGrid(w, h, HEAT.wallTiles);
+  const host = ctx.el('div', `position:absolute;inset:0;overflow:hidden;${onDark(ctx) ? 'opacity:.7;' : ''}`, null, parent);
+  const stops = [];
+  const grid = ctx.el('div', `position:absolute;left:${-Math.round(cell / 2)}px;top:${-Math.round(cell / 2)}px;width:${cols * cell}px;height:${rows * cell}px;--sw:${Math.round(cell * 0.32)}px;`, null, host);
+  grid.className = 'vw-sway';
+  const cells = [], movers = [];
+  /* A few tiles carry a clip or a gif when the source has one (else a picture). Few at once: each is a live decoder. */
+  const total = cols * rows, MOVERS = HEAT.wallMovers > 0 ? Math.round(HEAT.wallMovers) : 3;
+  const moverAt = new Set(Array.from({ length: MOVERS }, (_, i) => Math.floor(total * (i + 0.5) / MOVERS + cols / 2) % total));
+  /* Phone heat: only the wallKenBurns picture tiles nearest the middle keep their own drift. null: every tile drifts. */
+  const drift = HEAT.wallKenBurns > 0
+    ? new Set([...middleCells(cols, rows, cell, w, h, total)].filter((i) => !moverAt.has(i)).slice(0, HEAT.wallKenBurns)) : null;
+  let n = 0;
+  const niche = (base) => themeNiche(themeLists(ctx), base, ctx.rng);
+  const add = () => {
+    if (n >= total) return;
+    const c = ctx.el('div', `position:absolute;left:${(n % cols) * cell}px;top:${Math.floor(n / cols) * cell}px;width:${cell - 3}px;height:${cell - 3}px;box-sizing:border-box;border:3px solid var(--niche);background:var(--niche-soft);box-shadow:0 2px 5px rgba(0,0,0,.4);overflow:hidden;`, null, grid);
+    if (!ctx.gentle) ctx.anim(c, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220 });
+    if (moverAt.has(n)) {
+      const slot = mediaSlot(ctx, c, { kind: 'mixed', card: false });
+      slot.next(niche(NICHES.base));
+      movers.push(slot);
+    } else {
+      const slot = wallSlot(ctx, c, !!drift && !drift.has(n));
+      slot.next(niche(NICHES.base));
+      cells.push(slot);
+    }
+    n += 1;
+  };
+  const stop = ctx.every(ctx.gentle ? 400 : 190, () => { add(); if (n >= total) stop(); });
+  stops.push(stop);
+  /* Every tile turns over every few seconds, in a shuffled round so neighbours do not change together. */
+  let order = [], at = 0;
+  const turnOne = () => {
+    if (!cells.length) return;
+    if (at >= order.length) { order = cells.map((_, i) => i).sort(() => ctx.rng() - 0.5); at = 0; }
+    cells[order[at++]]?.next(niche(ctx.rng() < 0.5 ? NICHES.base : NICHES.second));
+  };
+  const turnMs = Math.max(110, Math.round(5200 / Math.max(1, total - MOVERS)), HEAT.wallTurns > 0 ? Math.round(1000 / HEAT.wallTurns) : 0);
+  stops.push(ctx.every(ctx.gentle ? 520 : turnMs, turnOne));
+  stops.push(ctx.every(ctx.gentle ? 16000 : 8500, () => { const m = movers[Math.floor(ctx.rng() * movers.length)]; if (m && !m.busy) m.next(niche(NICHES.base)); }));
+  stops.push(ctx.on('pictures', () => { for (const c of cells) c.next(niche(NICHES.base)); for (const m of movers) m.next(niche(NICHES.base)); }));
+  /* A plate in the page's own colour, so the page's ink always reads on it, whatever the theme did to both. */
+  ctx.css('#counter{background:color-mix(in srgb,var(--page) 88%,transparent);-webkit-background-clip:border-box;background-clip:border-box;color:var(--ink);padding:0 14px;border-radius:6px}#l-meters{background:color-mix(in srgb,var(--page) 80%,transparent);padding:0 8px;border-radius:4px}#more{background:color-mix(in srgb,var(--page) 80%,transparent);width:max-content;margin-left:auto;margin-right:auto;padding:0 8px;border-radius:4px}');
+  return { host, off() { for (const s of stops) s?.(); stops.length = 0; for (const m of movers) m.clear?.(); host.remove(); } };
+}
+
 const pickFav = (ctx, niche) => () => (shared.favs > 0 && ctx.rng() < Math.min(0.75, shared.favs * 0.25) ? NICHES.fav : (typeof niche === 'function' ? niche() : niche));
 
 function frame(ctx, { niche, every = 3400, first = 0, ratio = 1.15, scale = 1, hint = false }) {
@@ -181,51 +236,7 @@ export default {
    * it is the wallpaper the screens hang on. */
   v_wall: {
     mount(ctx) {
-      const { w, h } = ctx.bounds();
-      ctx.css(WALL_CSS);
-      /* One cell larger than the page on every side, so the sway never shows an edge. */
-      const { cell, cols, rows } = wallGrid(w, h, HEAT.wallTiles);
-      const host = ctx.el('div', `position:absolute;inset:0;overflow:hidden;${onDark(ctx) ? 'opacity:.7;' : ''}`, null, 'back');
-      const grid = ctx.el('div', `position:absolute;left:${-Math.round(cell / 2)}px;top:${-Math.round(cell / 2)}px;width:${cols * cell}px;height:${rows * cell}px;--sw:${Math.round(cell * 0.32)}px;`, null, host);
-      grid.className = 'vw-sway';
-      const cells = [], movers = [];
-      /* A few tiles carry a clip or a gif when the source has one (else a picture). Few at once: each is a live decoder. */
-      const total = cols * rows, MOVERS = HEAT.wallMovers > 0 ? Math.round(HEAT.wallMovers) : 3;
-      const moverAt = new Set(Array.from({ length: MOVERS }, (_, i) => Math.floor(total * (i + 0.5) / MOVERS + cols / 2) % total));
-      /* Phone heat: only the wallKenBurns picture tiles nearest the middle keep their own drift. null: every tile drifts. */
-      const drift = HEAT.wallKenBurns > 0
-        ? new Set([...middleCells(cols, rows, cell, w, h, total)].filter((i) => !moverAt.has(i)).slice(0, HEAT.wallKenBurns)) : null;
-      let n = 0;
-      const niche = (base) => themeNiche(themeLists(ctx), base, ctx.rng);
-      const add = () => {
-        if (n >= total) return;
-        const c = ctx.el('div', `position:absolute;left:${(n % cols) * cell}px;top:${Math.floor(n / cols) * cell}px;width:${cell - 3}px;height:${cell - 3}px;box-sizing:border-box;border:3px solid var(--niche);background:var(--niche-soft);box-shadow:0 2px 5px rgba(0,0,0,.4);overflow:hidden;`, null, grid);
-        if (!ctx.gentle) ctx.anim(c, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220 });
-        if (moverAt.has(n)) {
-          const slot = mediaSlot(ctx, c, { kind: 'mixed', card: false });
-          slot.next(niche(NICHES.base));
-          movers.push(slot);
-        } else {
-          const slot = wallSlot(ctx, c, !!drift && !drift.has(n));
-          slot.next(niche(NICHES.base));
-          cells.push(slot);
-        }
-        n += 1;
-      };
-      const stop = ctx.every(ctx.gentle ? 400 : 190, () => { add(); if (n >= total) stop(); });
-      /* Every tile turns over every few seconds, in a shuffled round so neighbours do not change together. */
-      let order = [], at = 0;
-      const turnOne = () => {
-        if (!cells.length) return;
-        if (at >= order.length) { order = cells.map((_, i) => i).sort(() => ctx.rng() - 0.5); at = 0; }
-        cells[order[at++]]?.next(niche(ctx.rng() < 0.5 ? NICHES.base : NICHES.second));
-      };
-      const turnMs = Math.max(110, Math.round(5200 / Math.max(1, total - MOVERS)), HEAT.wallTurns > 0 ? Math.round(1000 / HEAT.wallTurns) : 0);
-      ctx.every(ctx.gentle ? 520 : turnMs, turnOne);
-      ctx.every(ctx.gentle ? 16000 : 8500, () => { const m = movers[Math.floor(ctx.rng() * movers.length)]; if (m && !m.busy) m.next(niche(NICHES.base)); });
-      ctx.on('pictures', () => { for (const c of cells) c.next(niche(NICHES.base)); for (const m of movers) m.next(niche(NICHES.base)); });
-      /* A plate in the page's own colour, so the page's ink always reads on it, whatever the theme did to both. */
-      ctx.css('#counter{background:color-mix(in srgb,var(--page) 88%,transparent);-webkit-background-clip:border-box;background-clip:border-box;color:var(--ink);padding:0 14px;border-radius:6px}#l-meters{background:color-mix(in srgb,var(--page) 80%,transparent);padding:0 8px;border-radius:4px}#more{background:color-mix(in srgb,var(--page) 80%,transparent);width:max-content;margin-left:auto;margin-right:auto;padding:0 8px;border-radius:4px}');
+      mountPictureWall(ctx, 'back');
       return {};
     },
   },

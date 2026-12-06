@@ -32,7 +32,8 @@ import { openClause, clauseLines, skipsCard } from './clause.js';
 import { tally } from './adcard/model.js';
 import { noteAcceptedTerms } from './unlocks/fate/museum/terms.js';
 import { ridersOf } from '../data/folds.js';
-import { has as owns, asleep } from '../sim/economy.js';
+import { has as owns, asleep, fateOf } from '../sim/economy.js';
+import { FATE_AGAIN, asksAgain } from './fate-look.js';
 import { renewalAllowed } from './edition.js';
 import { handFor, copyHandFor } from './hands.js';
 import { createTapWindow, emiBell } from '../sim/tap-rate.js';
@@ -356,7 +357,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   /** Pause and suspend freeze every animation in the world, CSS ones included, and thaw only those they froze, or that were born frozen. */
   let frozen = [];
   const holdLate = (a) => { frozen.push(a); };
-  let worldWasInert = false, forkCard = null, clauseCard = null;
+  let worldWasInert = false, forkCard = null, clauseCard = null, fateAsk = null;
   function holdWorld(on) {
     if (on) {
       frozen = [el.world, el.cards].flatMap((h) => h.getAnimations?.({ subtree: true }) || []).filter((a) => a.playState === 'running');
@@ -376,7 +377,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   }
 
   /* ---- shop presses ---- */
-  function press(id, row) {
+  function press(id, row, again = false) {
     const it = engine.item(id);
     if (!it || engine.paused) return;
     const waiting = engine.purchaseHint(id);
@@ -393,6 +394,29 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     }
     if (it.kind === 'end' && id !== 'onemore') {
       cards.open({ title: it.name, body: `${it.what} ${it.line}`, front: true, buttons: [{ label: 'Yes', onPress: () => engine.buy(id) }, { label: 'Not yet' }] });
+      return;
+    }
+    /* T&C 1.0.1 (owner 2026-12-02): buying into a set whose ending the player already has asks first whether they want it
+     * again (ui/fate-look.js asksAgain). Back ("Pick another"), a tap outside and Escape cancel; Escape is still the pause,
+     * which takes the card down with it, so the card never holds panic, pause or the host's Escape. A first run has seen
+     * no ending and is never asked. */
+    if (!again && asksAgain(engine.life, it, fateOf(engine.run))) {
+      if (fateAsk && !fateAsk.closed) return;
+      const offs = [
+        engine.subscribe('pause', () => fateAsk?.close()),
+        engine.subscribe('ending', () => fateAsk?.close()),
+        engine.subscribe('suspend', ({ on }) => { if (on) fateAsk?.close(); }),
+      ];
+      const settle = () => { for (const off of offs) off(); fateAsk = null; };
+      fateAsk = cards.open({
+        title: FATE_AGAIN.title, body: FATE_AGAIN.body, front: true, dismiss: true, className: 'fate-ask',
+        buttons: [
+          { label: FATE_AGAIN.yes, onPress: () => { if (!engine.paused && !engine.suspended) press(id, row, true); } },
+          { label: FATE_AGAIN.back },
+        ],
+        onOpen: (dom) => dom.querySelector('.card-buttons button:last-child')?.focus({ preventScroll: true }),
+        onClose: settle,
+      });
       return;
     }
     /* The terms card (ui/clause.js): accept first, then the purchase lands exactly as before. */

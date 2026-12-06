@@ -197,10 +197,34 @@ namespace ConditioningControlPanel.Services.Season
                 var clip = Load(file);
                 if (clip == null) return;
                 if (!masterInGain) gain *= (float)Math.Clamp((App.Settings?.Current?.MasterVolume ?? 0) / 100.0, 0, 1);
-                Mix.Play(clip, gain, pan, rate, group, cap);
-                EnsureOutput();
+                PlayShot(file, gain);
             }
             catch (Exception ex) { Log.Debug(ex, "[Winter] cue {File} failed", file); }
+        }
+
+        /// <summary>THE STUTTER (owner 2026-12-02, speaker recording of a gift claim): this class's own output device
+        /// (60 ms over three 20 ms buffers) replayed its buffer ring, a 60 ms chunk about 14 times in a row, heard as
+        /// t-t-t-t. Every cue now plays through <c>App.Audio.PlayOneShot</c>, the path the pops and the star bells use,
+        /// with a sample gain; pan and pitch shift are given up for it. The device code below is no longer reached.</summary>
+        private static readonly List<AudioPlaybackHandle> Live = new();
+
+        private static void PlayShot(string file, float gain)
+        {
+            var audio = App.Audio;
+            if (audio == null) return;
+            var path = ModResourceResolver.ResolveAudioPath(Dir + file);
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            if (Safety.GentleVisuals.On) gain *= (float)Math.Pow(10, GentleDb / 20);
+            if (audio.PlayOneShot(path, Math.Clamp(gain, 0f, 1f), "winter") is not { } handle) return;
+            lock (Live) { Live.RemoveAll(h => h.IsFinished); Live.Add(handle); }
+        }
+
+        /// <summary>Mute, panic or a closed gate: every winter sound still ringing stops now.</summary>
+        private static void StopShots()
+        {
+            AudioPlaybackHandle[] live;
+            lock (Live) { live = Live.ToArray(); Live.Clear(); }
+            foreach (var h in live) { try { h.Stop(); } catch (Exception ex) { Log.Debug(ex, "[Winter] sound stop failed"); } }
         }
 
         private static string PickNew(string[] set, ref int last)
@@ -230,6 +254,7 @@ namespace ConditioningControlPanel.Services.Season
 
                 double gentle = Safety.GentleVisuals.On ? Math.Pow(10, GentleDb / 20) : 1;
                 Mix.MasterTarget = _audible ? (float)gentle : 0f;
+                if (!_audible || DateTime.UtcNow < _panicUntil) StopShots();
 
                 // Close the device when nothing may sound, or after a few quiet seconds. It is opened only by a cue.
                 if (_out != null)
@@ -321,6 +346,7 @@ namespace ConditioningControlPanel.Services.Season
             {
                 _panicUntil = DateTime.UtcNow.AddMinutes(1);
                 Mix.Silence();
+                StopShots();
                 ReleaseOutput("winter-sounds panic");
             }
             catch (Exception ex) { Log.Debug(ex, "[Winter] sound panic failed"); }
