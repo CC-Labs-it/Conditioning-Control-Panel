@@ -226,8 +226,10 @@ export function createIntro({ doc, root, scroller, fx, sfx, stars, poster, onSet
     const secs = qa('[data-rr]').filter(shown);
     const col = q('.rr-col');
     const oneColumn = !col || win.getComputedStyle(col).display === 'contents';
-    if (!oneColumn) return secs.sort((a, b) => (a.dataset.rr === 'poster') - (b.dataset.rr === 'poster'));
-    return secs.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    /* Renew (the Next run panel) is the last thing the card shows (owner 2026-12-01): after it the card is gone. */
+    const last = (a, b) => (a.dataset.rr === 'next') - (b.dataset.rr === 'next');
+    if (!oneColumn) return secs.sort((a, b) => (a.dataset.rr === 'poster') - (b.dataset.rr === 'poster')).sort(last);
+    return secs.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).sort(last);
   }
   const inView = (el) => {
     const r = el.getBoundingClientRect(), v = scroller.getBoundingClientRect();
@@ -273,6 +275,7 @@ export function createIntro({ doc, root, scroller, fx, sfx, stars, poster, onSet
     nums.length = 0;
     fx.replaceChildren();
     qa('[data-rr]').forEach((s) => { s.style.opacity = ''; });
+    root.style.opacity = '';
     queue = [];
     running = false;
     if (settle && !done) { done = true; poster?.start(0); onSettled?.(); }
@@ -289,6 +292,9 @@ export function createIntro({ doc, root, scroller, fx, sfx, stars, poster, onSet
       next = performance.now();
       // the sheet itself lands first
       drop(root, 0, { from: 'translateY(-50px) scale(1.03)', dur: 380, sound: ['thud', .2, .75], dustN: 12, big: 1.3, kn: 0 });
+      // the opener (ui/recap/recap.js) held the card at opacity 0 since its first paint; the drop's fade fills backwards
+      // from 0, so letting go in this same task shows nothing before the fall starts
+      root.style.opacity = '';
       next = performance.now() + 260;
       pump();
     },
