@@ -42,6 +42,7 @@ public sealed class WinterLayer : Control
     internal bool TimerRunning => _timer.IsRunning;
     internal bool IdleRunning => _idle.IsEnabled;
     internal TimeSpan IdleInterval => _idle.Interval;
+    internal int WalkCount { get; private set; }
     internal int FlakeCount { get { lock (_gate) return _fall.Count; } }
     internal int SplatDots { get { lock (_gate) return _splat.Drawn; } }
     internal float Density { get { lock (_gate) return _fall.Density; } }
@@ -162,16 +163,16 @@ public sealed class WinterLayer : Control
     private static float Ease(float cur, float target, float dt, double secs) { float d = (float)(dt / Math.Max(0.01, secs)); return target > cur ? Math.Min(target, cur + d) : Math.Max(target, cur - d); }
     private void StepLedges(double now, float dt, bool snap)
     {
-        bool due = _walkSoon || _lastWalk < 0 || now - _lastWalk >= (Quiet ? 4.0 : now < _settleUntil ? 0.25 : 1.2); // WPF WinterLayer.cs:35,158; WPF :422 counts a retry as unsettled only when it was re-measured
-        if (!due) foreach (var rt in _retry.Values) if (rt.Tries < MaxTries && now >= rt.At) { due = true; break; }
-        if (due) Discover(now, snap);
+        // WPF WinterLayer.cs:35,158,290-291: a retry is only acted on inside a regular walk (WPF :416-422) and never schedules one,
+        // so a retry left for an element that has gone cannot keep the layer walking every tick
+        if (_walkSoon || _lastWalk < 0 || now - _lastWalk >= (Quiet ? 4.0 : now < _settleUntil ? 0.25 : 1.2)) Discover(now, snap);
         // WPF SnowScene.cs:477-488 Still (WinterLayer.cs:271,329): stood down, every ledge jumps to its end state, no fades on the slow clock
         bool quiet = Quiet;
         lock (_gate) { _capsOn = true; foreach (var l in _ledges) { var b = l.Found && l.Key is Control c ? SnowEdges.BoundsIn(c, this) : default; bool ok = SnowEdges.HasArea(b); if (l.Key is Control kc) { bool vis = kc.IsEffectivelyVisible; if ((l.Found && !ok) || (!l.Found && vis && !l.SeenVisible)) _walkSoon = true; l.SeenVisible = vis; if (l.Found && ok) l.Fade = (float)Math.Clamp(OpacityOf(kc) / 0.6, 0, 1); } if (!l.Found || !ok) l.Shown = false; else { l.Shown = !l.Clip.IsEmpty && b.Top >= l.Clip.Top - 2 && b.Top <= l.Clip.Bottom; l.Place((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height); } float t = l.Shown && !l.Occluded ? 1f : 0f; if (quiet) { l.Alpha = t; l.SnapNext = false; l.DisposeOld(); } else { if (l.SnapNext && t > 0) { l.Alpha = 1f; l.SnapNext = false; } float d = dt > 0 ? dt / 0.25f : 1f; l.Alpha = t > l.Alpha ? Math.Min(t, l.Alpha + d) : Math.Max(t, l.Alpha - d); } if (l.Shown && dt > 0) { l.Relax(); l.Grow(dt); } } }
     }
     private void Discover(double now, bool snap)
     {
-        _walkSoon = false; long t0 = Stopwatch.GetTimestamp(); double budget = snap ? 80 : 30; bool unsettled = false; SnowEdges.Find(_root, this, _found);
+        _walkSoon = false; WalkCount++; long t0 = Stopwatch.GetTimestamp(); double budget = snap ? 80 : 30; bool unsettled = false; SnowEdges.Find(_root, this, _found);
         foreach (var f in _found) { var c = f.Element; bool have = _ground.TryGetValue(c, out var gr), due = have && _retry.TryGetValue(c, out var rt) && rt.Tries < MaxTries && now >= rt.At; if (!have || due || Math.Abs(gr.W - c.Bounds.Width) > 1.5 || Math.Abs(gr.H - c.Bounds.Height) > 1.5) { if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds < budget) MeasureInto(c, now); else if (!have) { _walkSoon = true; unsettled = true; } if (_retry.ContainsKey(c)) unsettled = true; } }
         lock (_gate) { int before = _ledges.Count, wasFound = 0, nowFound = 0; foreach (var l in _ledges) { if (l.Found) wasFound++; l.Found = false; } foreach (var f in _found) if (_ground.TryGetValue(f.Element, out var g)) Saw(f.Element, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, f.Element, f.Bounds), now, g.G, (float)f.Element.Bounds.Height, StableId(f.Element)); if (_ground.Count > 400) { _ground.Clear(); _retry.Clear(); } for (int i = _ledges.Count - 1; i >= 0; i--) { var l = _ledges[i]; if (now - l.LastSeen <= 30) { if (l.Found) nowFound++; continue; } if (l.StableId != null) { if (_mem.Count > 800) _mem.Clear(); _mem[l.StableId] = l.Snapshot(); } if (l.Key != null) _byKey.Remove(l.Key); l.DisposeCap(); _ledges.RemoveAt(i); } if (unsettled || nowFound != wasFound || _ledges.Count != before) _settleUntil = Math.Max(_settleUntil, now + 1.5); }
         _lastWalk = now;

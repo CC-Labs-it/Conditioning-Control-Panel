@@ -168,7 +168,7 @@ public sealed class WinterLayerTests
         Assert.True(layer.IdleRunning); Assert.Equal(TimeSpan.FromMilliseconds(250), layer.IdleInterval);
         using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) { surf.Canvas.Clear(SKColors.Transparent); layer.Draw(surf, surf.Canvas); Assert.True(AlphaSum(surf) > 0); }
         var fl = layer.Ledges.Single(l => ReferenceEquals(l.Key, fade)); var g0 = fl.GroundSrc; Assert.NotNull(g0); Assert.True(fl.Fade < 0.5f);
-        fade.Opacity = 1; now += 1.0; layer.Tick(0.033f); Assert.NotSame(g0, fl.GroundSrc); Assert.Equal(1f, fl.Fade);
+        fade.Opacity = 1; now += 1.2; layer.Tick(0.033f); // the due retry is re-measured on the next regular walk (WPF WinterLayer.cs:290,416) Assert.NotSame(g0, fl.GroundSrc); Assert.Equal(1f, fl.Fade);
         WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged(); Assert.True(layer.IdleRunning && !layer.TimerRunning); Assert.Equal(TimeSpan.FromMilliseconds(1000), layer.IdleInterval);
         // stood down a hidden edge's cap goes at once, never a 1 Hz fade (WPF SnowScene.cs:477-488 Still)
         var cardLedge = layer.Ledges.Single(l => ReferenceEquals(l.Key, card)); Assert.Equal(1f, cardLedge.Alpha);
@@ -206,6 +206,22 @@ public sealed class WinterLayerTests
         s.WinterLook = false; WinterSeason.RaiseChanged(); Settle(layer, ref now); Assert.Equal(0, layer.LedgeCount);
         s.WinterLook = true; WinterSeason.RaiseChanged(); Settle(layer, ref now);
         Assert.InRange(Built(), built - 0.001f, built + 0.05f);
+    });
+
+    [Fact]
+    public void PendingRetry_ForRemovedTile_DoesNotWalkEveryTick() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, false, false, false); WinterSeason.AllowAmbientLoopsProvider = () => true;
+        var fade = new Border { Name = "FadeTile", Width = 120, Height = 70, CornerRadius = new(18), Opacity = 0.06, Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(240, 60, 0, 0) };
+        var root = new Grid { Width = 640, Height = 360, Children = { fade } }; var win = scope.Show(root); double now = 10;
+        var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now; layer.Wake();
+        Assert.Equal(1, layer.LedgeCount); // measured while fading: a retry is pending
+        root.Children.Remove(fade); Dispatcher.UIThread.RunJobs();
+        for (int i = 0; i < 40; i++) { now += 0.1; layer.Tick(0.1f); } // past the settle window
+        // WPF WinterLayer.cs:290-291: calm walks come every 1.2 s; the stale retry never schedules one
+        int before = layer.WalkCount; for (int i = 0; i < 10; i++) { now += 0.25; layer.Tick(0.25f); }
+        Assert.InRange(layer.WalkCount - before, 1, 3);
     });
 
     private static void Settle(WinterLayer layer, ref double now) { for (int i = 0; i < 100 && (layer.TimerRunning || !layer.IdleRunning); i++) { now += 0.1; layer.Tick(0.1f); } }
