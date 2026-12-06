@@ -14,7 +14,7 @@ test('Auto-Scroll is an optional purchase after Swipe Feed and preserves its exi
   E.grant(s, 'd_scroll');
   assert.equal(E.has(s, 'd_autoscroll'), false);
   assert.equal(E.isOpen(s, upgrade), true);
-  assert.equal(E.price(s, 'd_autoscroll'), 6000);
+  assert.equal(E.price(s, 'd_autoscroll'), 6420);   // 6000 before the Bouncing Button rally's x1.07 (owner pick 2026-11-29)
   assert.equal(E.buy(s, 'd_autoscroll').ok, true);
   assert.equal(E.isOpen(s, upgrade), false);
 });
@@ -37,7 +37,8 @@ test('a bundle costs its rows together, is one purchase, and owns every row it b
   assert.ok(riders.length >= 2);
   const sum = [lead, ...riders].reduce((t, id) => t + BY_ID[id].cost, 0);
   const p = E.price(s, lead);
-  assert.ok(Math.abs(p - Math.round(sum * 1.5)) <= riders.length + 1, `${p} for ${sum}`);
+  /* PRICE_SCALE 1.5 times the rally's x1.07 retune of the plain shop (was sum * 1.5); the tolerance is unchanged. */
+  assert.ok(Math.abs(p - Math.round(sum * 1.5 * 1.07)) <= riders.length + 1, `${p} for ${sum}`);
   const buys = s.buys;
   const res = E.buy(s, lead);
   assert.equal(res.ok, true);
