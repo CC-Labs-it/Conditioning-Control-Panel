@@ -231,7 +231,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 ChkVideoCutRandomStart.IsChecked = s.VideoCutRandomStart;
                 ChkVideoCutRandomStart.IsEnabled = s.VideoMaxDurationSeconds > 0;
                 ChkReplayFailedCheck.IsChecked = s.MandatoryVideoReplayAfterFailedCheck;
-                ChkMiniGame.IsChecked = s.AttentionChecksEnabled;
+                // WPF VideoFeatureControl.xaml.cs:70-78: floating videos have no mini game, so it reads as off and
+                // its rows grey out while Floating is the pick. Only the view changes, never the saved setting.
+                ChkMiniGame.IsChecked = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MiniGameShownOn(s.AttentionChecksEnabled, s.MandatoryVideoFloating);
+                bool miniGameEditable = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MiniGameEditable(s.MandatoryVideoFloating);
+                // The parents carry the grey-out: SessionLock owns the toggle's own IsEnabled.
+                RowMiniGame.IsEnabled = SectionMiniGame.IsEnabled = miniGameEditable;
+                RowMiniGame.Opacity = SectionMiniGame.Opacity = miniGameEditable ? 1.0 : 0.5;
+                TxtMiniGameFloatNote.IsVisible = !miniGameEditable;
                 SliderTargets.Value = s.AttentionDensity;
                 TxtTargets.Text = s.AttentionDensity.ToString();
                 ChkRandomize.IsChecked = s.RandomizeAttentionTargets;
@@ -566,21 +573,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             }
         }
 
+        private static async Task<bool> ConfirmForTestAsync(Window owner, string title, string message)
+        {
+            var dialog = new MessageDialog(title, message, showCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+            TestErrors.Add(dialog);
+            try { return await dialog.ShowDialogSafe<bool?>(owner) == true; }
+            finally { TestErrors.Remove(dialog); }
+        }
+        private static void ForceResetVideoAndInteractions(ConditioningControlPanel.Services.MandatoryVideoScheduler video)
+        {
+            video.ForceCleanup();
+            Overlays.MandatoryVideoOverlay.Instance.CloseMessages();
+            if (ConditioningControlPanel.Services.LockdownService.Current?.IsActive != true && !CoreSettings.Current.BubbleCountStrictLock)
+                CoreEngine.BubbleCount?.ForceCleanup();
+            Windows.MainShellWindow.Current?.EndWebVideoTakeover();
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.ForceEnd("autonomy-force-end");
+            Windows.LockCardWindow.ForceResetInteractionQueue();
+        }
         private async Task TestVideoAsync()
         {
-            // WPF BtnTestVideo_Click -> TriggerVideo(userInitiated: true), after its stuck-video prompt.
-            // ponytail: WPF's second prompt ("another interaction is in progress") needs the interaction
-            // queue, which this head does not have.
+            // WPF VideoFeatureControl.xaml.cs:484-528: floating add/replace, stuck-video reset, then queue conflict reset.
             if (CoreEngine.Video is not { } video) return;
-            if (video.IsPlaying && video.Trigger(userInitiated: true)) return;
+            if (video.IsPlaying && video.TryFloatingTestTrigger()) return;
             if (video.IsPlaying)
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
-                if (!await Dialogs.MessageDialog.ConfirmAsync(owner, "Video Playing",
-                        "A video appears to be playing.\n\nIf you don't see a video, it may be stuck. Click Yes to force reset and try again.",
-                        okText: "Yes", cancelText: "No")) return;
+                if (!await ConfirmForTestAsync(owner, "Video Playing",
+                        "A video appears to be playing.\n\nIf you don't see a video, it may be stuck. Click Yes to force reset and try again.")) return;
                 Serilog.Log.Warning("User requested force reset of stuck video state");
-                video.ForceCleanup();
+                ForceResetVideoAndInteractions(video);
+            }
+            var active = Windows.LockCardWindow.ActiveInteractionName;
+            if ((active != null || Windows.LockCardWindow.HasPendingInteraction) && TopLevel.GetTopLevel(this) is Window promptOwner)
+            {
+                if (!await ConfirmForTestAsync(promptOwner, Loc.Get("title_please_wait"),
+                        Loc.GetF("msg_another_interaction_in_progress_0", active ?? Windows.LockCardWindow.FirstPendingInteractionName ?? "Interaction"))) return;
+                ForceResetVideoAndInteractions(video);
             }
             video.Trigger(userInitiated: true);
         }
