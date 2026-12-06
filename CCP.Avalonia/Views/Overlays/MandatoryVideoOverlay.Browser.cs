@@ -49,6 +49,7 @@ internal sealed partial class MandatoryVideoOverlay
         }
         _playback = _browser = new BrowserPlayback(this, views);
         PlayerVolume = EffectivePlayerVolume;
+        var blur = CoreSettings.Current.VideoBlurredBackgroundEnabled;
         for (var i = 0; i < views.Count; i++)
         {
             var (x, view) = (_surfaces[i], views[i]);
@@ -56,7 +57,7 @@ internal sealed partial class MandatoryVideoOverlay
             x.Picture.Children.Add(view.View);
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
-            view.Start(url!, i == 0, PlayerVolume);
+            view.Start(url!, i == 0, PlayerVolume, blur);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;

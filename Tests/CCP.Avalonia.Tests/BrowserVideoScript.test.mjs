@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const source = readFileSync(process.env.CCP_BROWSER_SCRIPT_SOURCE || new URL('../../CCP.Avalonia/Platform/BrowserVideoSurface.cs', import.meta.url), 'utf8');
 const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""'));
-function page(play = () => Promise.resolve(), primary = true, paused = false) {
+function page(play = () => Promise.resolve(), primary = true, paused = false, blurBackground = false, onDraw = null) {
   let now = 0, nextId = 0;
-  const timers = new Map(), messages = [], listeners = new Map();
-  const video = { paused: false, ended: false, currentTime: 0, play, pause() { this.paused = true; } };
+  const timers = new Map(), messages = [], listeners = new Map(), draws = [], fills = [];
+  const video = { paused: false, ended: false, currentTime: 0, readyState: 0, videoWidth: 0, videoHeight: 0, play, pause() { this.paused = true; } };
   const frames = new Map();
   let nextFrame = 0;
   const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener) => listeners.set(type, listener),
@@ -14,25 +14,29 @@ function page(play = () => Promise.resolve(), primary = true, paused = false) {
     requestAnimationFrame: f => { frames.set(++nextFrame, f); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id) };
   const element = () => {
     const el = { style: {}, dataset: {}, children: [], classes: new Set(), parentNode: null,
-      classList: { add: c => el.classes.add(c), toggle: (c, on) => on ? el.classes.add(c) : el.classes.delete(c) },
+      classList: { add: c => el.classes.add(c), remove: c => el.classes.delete(c), toggle: (c, on) => on ? el.classes.add(c) : el.classes.delete(c) },
       append: (...nodes) => nodes.forEach(n => { n.parentNode = el; el.children.push(n); }),
       remove() { if (el.parentNode) el.parentNode.children.splice(el.parentNode.children.indexOf(el), 1); el.parentNode = null; },
       closest: sel => { for (let n = el; n; n = n.parentNode) if (sel === '.attn' && n.className?.split(' ').includes('attn')) return n; return null; },
       getBoundingClientRect: () => ({ width: 200, height: 100 }) };
     return el;
   };
-  const body = Object.assign(element(), { replaceChildren() {} });
+  let canvas = null;
+  const ctx = { filter: '', fillStyle: '',
+    drawImage(src, x, y, w, h) { if (onDraw) onDraw(); draws.push({ src, x, y, w, h, filter: this.filter }); },
+    fillRect(x, y, w, h) { fills.push({ x, y, w, h, filter: this.filter, fillStyle: this.fillStyle }); } };
+  const body = Object.assign(element(), { replaceChildren(...nodes) { body.children.length = 0; body.append(...nodes); } });
   const schedule = (f, ms, repeat) => {
     const id = ++nextId;
     timers.set(id, { f, due: now + ms, period: repeat ? ms : 0 });
     return id;
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
-    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused },
-    { body, createElement: tag => tag === 'video' ? video : element() },
+    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, blurBackground },
+    { body, createElement: tag => tag === 'video' ? video : tag === 'canvas' ? (canvas = Object.assign(element(), { getContext: () => ctx })) : element() },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
-  return { video, messages, listeners, body, controls: window.ccpVideo,
+  return { video, canvas, draws, fills, messages, listeners, body, controls: window.ccpVideo,
     frame(ts) { const due = [...frames.values()]; frames.clear(); due.forEach(f => f(ts)); return due.length; },
     targets: () => body.children.find(n => n.id === 'attn').children, advance(ms) {
     const end = now + ms;
@@ -224,3 +228,51 @@ test('a page loaded under a host pause starts with attention frozen', () => {
   p.controls.attentionShow({ id: 'a' });
   assert.equal(p.frame(1000), 0);
 });
+
+test('blurred background stays hidden and never paints when disabled', () => {
+  const p = page(() => Promise.resolve(), true, false, false);
+  p.video.readyState = 4; p.video.videoWidth = 100; p.video.videoHeight = 200;
+  p.advance(1000);
+  assert.equal(p.body.classes.has('has-bg'), false);
+  assert.equal(p.draws.length, 0);
+});
+
+test('blurred background cover-fits the video into the tiny canvas, holds when paused, repaints on seek, and clears on error', () => {
+  const p = page(() => Promise.resolve(), true, false, true);
+  assert.equal(p.body.classes.has('has-bg'), true);
+  assert.equal(p.canvas?.id, 'bg');
+  assert.deepEqual([p.canvas.width, p.canvas.height], [96, 54]);
+  assert.equal(p.body.children[0], p.canvas);
+  assert.equal(p.body.children[1], p.video);
+  p.advance(320);
+  assert.equal(p.draws.length, 0);
+  p.video.readyState = 2; p.video.videoWidth = 100; p.video.videoHeight = 200; p.video.currentTime = 1;
+  p.advance(160);
+  assert.deepEqual(p.draws, [{ src: p.video, x: -6, y: -81, w: 108, h: 216, filter: 'blur(2px) brightness(0.7)' }]);
+  p.controls.pause();
+  p.advance(640);
+  assert.equal(p.draws.length, 1);
+  p.controls.seek(5000);
+  p.advance(160);
+  assert.equal(p.draws.length, 2);
+  p.advance(320);
+  assert.equal(p.draws.length, 2);
+  p.video.error = { code: 3 };
+  p.video.onerror();
+  assert.deepEqual(p.fills.at(-1), { x: 0, y: 0, w: 96, h: 54, filter: 'none', fillStyle: '#000' });
+  p.video.paused = false; p.video.currentTime = 6;
+  p.advance(640);
+  assert.equal(p.draws.length, 2);
+});
+
+test('blurred background paint failure falls back to black without failing playback', () => {
+  const p = page(() => Promise.resolve(), true, false, true, () => { throw new Error('tainted'); });
+  p.video.readyState = 4; p.video.videoWidth = 100; p.video.videoHeight = 200;
+  p.advance(160);
+  assert.equal(p.body.classes.has('has-bg'), false);
+  assert.deepEqual(p.fills.at(-1), { x: 0, y: 0, w: 96, h: 54, filter: 'none', fillStyle: '#000' });
+  assert.deepEqual(p.messages, []);
+  p.advance(640);
+  assert.equal(p.fills.length, 1);
+});
+
