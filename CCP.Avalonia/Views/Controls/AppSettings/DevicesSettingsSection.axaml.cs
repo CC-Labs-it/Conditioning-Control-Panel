@@ -104,7 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             SyncFromSettings();
             PopulateMicDevices();
-            PopulateWebcamDevices();
+            _ = PopulateWebcamDevices();
             PopulateWebcamMonitors();
             RefreshQuickRecalHint();
         }
@@ -138,7 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         }
 
         // A cloud restore or a factory reset swaps the instance; repaint from it, on the UI thread.
-        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(() => { SyncFromSettings(); PopulateWebcamDevices(); PopulateWebcamMonitors(); });
+        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(() => { SyncFromSettings(); _ = PopulateWebcamDevices(); PopulateWebcamMonitors(); });
 
         // =====================================================================================
         //  seed
@@ -429,11 +429,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         private bool _webcamDevicePopulating;   // Items.Clear()/SelectedItem raise SelectionChanged
 
-        /// <summary>WPF PopulateWebcamCombo (MainWindow.LabTab.cs:1372), over sysfs instead of DirectShow.
-        /// Selection matches the saved /dev/videoN number, since V4L2 numbers are not contiguous.</summary>
-        private int PopulateWebcamDevices()
+        private readonly WebcamScanCoordinator<(int Index, string Name)> _webcamScan = new();
+        internal Func<System.Collections.Generic.IReadOnlyList<(int Index, string Name)>> EnumerateWebcamDevices = Platform.V4l2Cameras.Enumerate;
+
+        // WPF MainWindow.LabTab.cs:1375: join a scan already running and fill once on the UI thread.
+        private Task<System.Collections.Generic.IReadOnlyList<(int Index, string Name)>> PopulateWebcamDevices()
         {
-            var devices = Platform.V4l2Cameras.Enumerate();
+            var scan = _webcamScan.Run(EnumerateWebcamDevices, out bool started);
+            if (started) _ = FillWebcamDevices(scan);
+            return scan;
+        }
+
+        private async Task FillWebcamDevices(Task<System.Collections.Generic.IReadOnlyList<(int Index, string Name)>> scan)
+        {
+            var devices = await scan;
             _webcamDevicePopulating = true;
             try
             {
@@ -442,7 +451,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     CmbWebcamDevice.Items.Add(new ComboBoxItem { Content = "(no cameras detected)", Tag = -1, IsEnabled = false });
                     CmbWebcamDevice.SelectedIndex = 0;
-                    return 0;
+                    return;
                 }
                 int saved = CoreSettings.Current.WebcamDeviceIndex, target = 0;
                 for (int i = 0; i < devices.Count; i++)
@@ -451,8 +460,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     if (devices[i].Index == saved) target = i;
                 }
                 CmbWebcamDevice.SelectedIndex = target;
-                return devices.Count;
             }
+            catch (Exception ex) { Log.Warning(ex, "Devices: filling the camera picker failed"); }
             finally { _webcamDevicePopulating = false; }
         }
 
@@ -470,14 +479,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         }
 
         /// <summary>WPF BtnWebcamDeviceRefresh_Click (MainWindow.LabTab.cs:1427): counts real devices, not items (#291).</summary>
-        private void BtnWebcamDeviceRefresh_Click(object? sender, RoutedEventArgs e)
+        private async void BtnWebcamDeviceRefresh_Click(object? sender, RoutedEventArgs e)
         {
-            int found = PopulateWebcamDevices();
+            int found = (await PopulateWebcamDevices()).Count;
             AppendWebcamDebugLog(found == 0 ? "Re-scanned cameras: none detected." : $"Re-scanned cameras: {found} found.");
         }
 
         private void RefreshWebcamStartLabel()
-            => BtnWebcamDebugStart.Content = Platform.WebcamTracker.Instance.IsRunning ? "Stop tracking" : "Start tracking";
+            => BtnWebcamDebugStart.Content = IsWebcamRunning() ? "Stop tracking" : "Start tracking";
 
         /// <summary>WPF BtnWebcamReviewPrivacy_Click: the consent dialog as review; Cancel changes nothing.</summary>
         private async void BtnWebcamReviewPrivacy_Click(object? sender, RoutedEventArgs e)
@@ -542,9 +551,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex) { Log.Warning(ex, "Webcam tracker test failed"); }
         }
 
-        /// <summary>WPF BtnWebcamDebugCalibrate_Click (MainWindow.LabTab.cs:754): consent when stale,
-        /// start tracking if off (left running, as WPF), then the 16-point window.</summary>
-        private async void BtnWebcamDebugCalibrate_Click(object? sender, RoutedEventArgs e)
+        internal Func<bool> IsWebcamRunning { get; set; } = () => Platform.WebcamTracker.Instance.IsRunning;
+        internal Func<Task> StopWebcamDebug { get; set; } = () => Platform.WebcamTracker.Instance.StopAsync();
+        internal Func<Window, Task<bool?>> ShowCalibration { get; set; } = WebcamCalibrationWindow.ShowDialogWithRecalibrate;
+        internal Task? WebcamCalibrateTask { get; private set; }
+
+        /// <summary>WPF MainWindow.LabTab.cs:766: stop an auto-started camera if calibration fails.</summary>
+        private void BtnWebcamDebugCalibrate_Click(object? sender, RoutedEventArgs e) =>
+            WebcamCalibrateTask = CalibrateAsync();
+
+        private async Task CalibrateAsync()
         {
             try
             {
@@ -556,14 +572,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     await new WebcamConsentDialog().ShowDialogSafe(owner);
                     if (!Services.Webcam.WebcamConsent.IsCurrent(CoreSettings.Current)) { AppendWebcamDebugLog("Consent declined."); return; }
                 }
-                if (!tracker.IsRunning)
+                var startedHere = false;
+                if (!IsWebcamRunning())
                 {
-                    if (!await tracker.StartAsync()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                    if (!await StartWebcamDebug()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                    startedHere = true;
                     RefreshWebcamStartLabel();
                 }
-                AppendWebcamDebugLog("Opening calibration window…");
-                var result = await WebcamCalibrationWindow.ShowDialogWithRecalibrate(owner);
-                AppendWebcamDebugLog(result == true ? "Calibration applied. Gaze classification should now be much more accurate." : "Calibration cancelled or failed.");
+                bool? result = null;
+                try
+                {
+                    AppendWebcamDebugLog("Opening calibration window…");
+                    result = await ShowCalibration(owner);
+                    AppendWebcamDebugLog(result == true ? "Calibration applied. Gaze classification should now be much more accurate." : "Calibration cancelled or failed.");
+                }
+                finally
+                {
+                    if (startedHere && result != true)
+                    {
+                        await StopWebcamDebug();
+                        RefreshWebcamStartLabel();
+                    }
+                }
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam calibrate failed"); }
         }

@@ -42,7 +42,7 @@ namespace ConditioningControlPanel.Services.Bark
         public static readonly HashSet<string> WhisperExemptTriggers = new(StringComparer.OrdinalIgnoreCase)
         {
             "PossessionEffect", "PossessionTripwire", "PossessionWarden", "PossessionRungChanged",
-            "PossessionTimerRestarted", "PossessionRemember", "EmergencyExitOpened", "EmergencyExitVerdict",
+            "PossessionTimerRestarted", "PossessionRemember", "LockdownConscript", "EmergencyExitOpened", "EmergencyExitVerdict",
         };
 
         // WPF AudioService._whisperBusyUntilTicks (:933-955): an audible whisper holds the floor.
@@ -86,6 +86,15 @@ namespace ConditioningControlPanel.Services.Bark
         private DateTime _globalLastFireUtc = DateTime.MinValue;
         private DateTime _safetyHoldUntilUtc = DateTime.MinValue;
         private DateTime _lastUserMessageUtc = DateTime.MinValue;
+
+        // WPF BarkState.cs:30-45: cumulative blinks and the current face-loss interval.
+        private long _blinkCount;
+        private DateTime? _faceLostSinceUtc;
+        public long BlinkCount => System.Threading.Interlocked.Read(ref _blinkCount);
+        public void RegisterBlink() => System.Threading.Interlocked.Increment(ref _blinkCount);
+        public void FaceLost() { lock (_gate) _faceLostSinceUtc ??= Now; }
+        public void FaceFound() { lock (_gate) _faceLostSinceUtc = null; }
+        public double FaceLostSeconds { get { lock (_gate) return _faceLostSinceUtc is { } since ? (Now - since).TotalSeconds : 0; } }
 
         // WPF BarkState's rolling mod-switch and avatar-click windows, the counters a source on this head feeds.
         private readonly List<DateTime> _modSwitches = new(), _avatarClicks = new();
@@ -262,7 +271,8 @@ namespace ConditioningControlPanel.Services.Bark
                 pool = ResolvePool(winner);
                 (var fire, idx, var reason) = EvaluateGate(winner, pool, false);
                 LogDecision("Idle", winner, pool, fire, idx, reason);
-                if (!fire || Speak == null) return false;
+                // WPF BarkService.cs:1196 (DecideLocked :1165): a dry run commits even with no mouth, as Raise.
+                if (!fire || (!DryRun && Speak == null)) return false;
                 CommitFire(winner, idx, pool);
             }
             return !DryRun && SpeakLine(winner, pool[idx], ctx);
@@ -321,12 +331,21 @@ namespace ConditioningControlPanel.Services.Bark
                 case "achievements_all_unlocked":
                 case "all_skills_unlocked":
                     try { return LiveField?.Invoke(field.ToLowerInvariant()) ?? false; } catch { return false; }
+                case "blink_count": return (double)BlinkCount;
+                case "face_lost_sec": return FaceLostSeconds;
                 case "session_running": return CoreSession.IsSessionRunning;
                 case "mod_switches_60s": return ModSwitchesWithin(RapidModSwitchWindow);
                 case "clicks_60s": return AvatarClicksWithin(RapidClickWindow);
-                // ponytail: session_elapsed_sec, phase_*, blink_count, face_lost_sec, pauses/refocus, setup_idle_sec,
-                // days_away and instant_relaunch are read only by triggers with no source here (session engine,
-                // webcam, SessionSetupReady, SessionStarted); they land with those sources.
+                // WPF :1428-1482: the session reads are live, never the fire's context (the head's runner).
+                case "session_elapsed_sec":
+                case "session_phase_index":
+                case "session_planned_min":
+                case "pauses_this_session":
+                case "phase_name":
+                case "phase_is_deepener":
+                    try { return LiveField?.Invoke(field.ToLowerInvariant()); } catch { return null; }
+                // ponytail: refocus, setup_idle_sec, days_away and instant_relaunch are read only by
+                // triggers with no source here (SessionSetupReady, SessionRefocused); they land with those sources.
                 case "master_volume": return (double)s.MasterVolume;
                 case "mute": return s.MasterVolume == 0;
                 case "player_level": return (double)s.PlayerLevel;
@@ -448,7 +467,7 @@ namespace ConditioningControlPanel.Services.Bark
                 try
                 {
                     if (WindowAwarenessService.V2OwnsReactionsProvider?.Invoke() == true)
-                        AwarenessArbiter?.RecordExternalLine(ReactionSource.Bark);
+                        (AwarenessArbiter ?? AwarenessV2Routing.Arbiter)?.RecordExternalLine(ReactionSource.Bark);
                 }
                 catch (Exception ex) { Log.Debug(ex, "BarkEngine: arbiter report failed"); }
             }
