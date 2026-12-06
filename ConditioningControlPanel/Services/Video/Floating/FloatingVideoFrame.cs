@@ -510,6 +510,7 @@ namespace ConditioningControlPanel.Services.Video.Floating
             private bool SyncMotion(bool moveIfClamped, bool startBounds = false)
             {
                 if (_detached || _bounds == null || _hwnd == IntPtr.Zero) return false;
+                _movedX = int.MinValue;   // the window may have been placed elsewhere: the next step moves for real
                 if (!IsWindow(_hwnd) || !GetWindowRect(_hwnd, out var r)) return false;
                 int w = r.Right - r.Left, h = r.Bottom - r.Top;
                 if (w <= 0 || h <= 0) return false;
@@ -556,10 +557,25 @@ namespace ConditioningControlPanel.Services.Video.Floating
                 try
                 {
                     if (_hwnd == IntPtr.Zero || !IsWindow(_hwnd)) return;
-                    SetWindowPos(_hwnd, IntPtr.Zero, (int)Math.Round(x), (int)Math.Round(y), 0, 0,
+                    int ix = (int)Math.Round(x), iy = (int)Math.Round(y);
+                    SetWindowPos(_hwnd, IntPtr.Zero, ix, iy, 0, 0,
                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                    _movedX = ix; _movedY = iy;
                 }
                 catch (Exception ex) { Diag.Swallowed(ex); }
+            }
+
+            // ccp-bugs #1808: the per-frame step called SetWindowPos (a synchronous
+            // WM_WINDOWPOSCHANGING / WM_WINDOWPOSCHANGED round on the UI thread, plus the WebView2
+            // child moving with it) even when the rounded position had not changed: the last frames
+            // of a slow fling, a held window under a still hand. Those are skipped now; a resync
+            // forgets the last spot, so a window the service placed elsewhere is always moved for real.
+            private int _movedX = int.MinValue, _movedY = int.MinValue;
+
+            private void MoveToIfMoved(double x, double y)
+            {
+                if (FloatingVideoMoveRule.SameSpot(x, y, _movedX, _movedY)) return;
+                MoveTo(x, y);
             }
 
             // ---- clock ----
@@ -598,7 +614,7 @@ namespace ConditioningControlPanel.Services.Video.Floating
                 {
                     // A button-up the hook never delivered must not leave the window stuck to the hand.
                     if (_motion.Held && (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) != 0 ? VK_RBUTTON : VK_LBUTTON) & 0x8000) == 0) Release();
-                    if (_motion.Step(dt)) MoveTo(_motion.X, _motion.Y);
+                    if (_motion.Step(dt)) MoveToIfMoved(_motion.X, _motion.Y);
                 }
 
                 _lit = FloatingFrameLook.Approach(_lit, _audioLit, dt);

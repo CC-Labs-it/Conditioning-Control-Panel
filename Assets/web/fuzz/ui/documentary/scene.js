@@ -5,7 +5,7 @@ import { createMuseumProps } from './props.js';
 import { createMuseumMaterials } from './materials.js';
 import { trackPoint, trackYaw, trackPitch, trackPosition, trackStyle } from './track.js';
 import { subscriberPlan } from '../ads.js';
-import { STORY_ART_SLOTS, isDocumentaryArtSlot } from './model.js';
+import { STORY_ART_SLOTS, hasDocumentaryArt, isDocumentaryArtSlot } from './model.js';
 import { createProjectorEffects } from './projector-effects.js';
 
 const UNIT = 180;
@@ -137,7 +137,7 @@ export function createScene(ctx, root, manifest, media, { lite = false, autoProj
     if (detail) element(doc, 'p', 'td-exposition-detail', card, detail);
     element(doc, 'span', 'td-exposition-number', card, 'MUSEUM COLLECTION');
     if (cardSlot && !cardSlot.startsWith('b-')) cardFigure(card, cardSlot);
-    if (slot) {
+    if (slot && hasDocumentaryArt(slot)) {
       const image = element(doc, 'img', 'td-art-image', face);
       image.dataset.artSlot=slot;
       image.alt = ''; image.hidden = true; image.decoding = 'async';
