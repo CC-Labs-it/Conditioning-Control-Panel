@@ -121,6 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 CoreMods.ModChanged -= OnModChanged;
                 PrizeGrants.GrantsChanged -= OnGrantsChanged;
                 UnhookEngine();
+                UnhookPanel();
             };
             // WPF OnIsVisibleChanged -> OnShown / OnHidden.
             PropertyChanged += (_, e) =>
@@ -200,10 +201,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             // Also on a reused link: an X-to-tray may have happened since the last handoff.
             panel.ClearTrayHide();
-            if (!ReferenceEquals(_panel, panel)) { _panel = panel; panel.Closed += (_, _) => Close(); }
+            if (!ReferenceEquals(_panel, panel)) { UnhookPanel(); _panel = panel; panel.Closed += OnPanelClosed; }
             HookEngine();
             return this;
         }
+
+        private void UnhookPanel()
+        {
+            if (_panel != null) _panel.Closed -= OnPanelClosed;
+            _panel = null;
+        }
+
+        private void OnPanelClosed(object? sender, EventArgs e) => Close();
 
         /// <summary>WPF App.Boot: the surface this run opened with (decided in App, Core LauncherBoot.Decide).</summary>
         internal static BootDecision Boot { get; set; } = BootDecision.PanelFirst;
