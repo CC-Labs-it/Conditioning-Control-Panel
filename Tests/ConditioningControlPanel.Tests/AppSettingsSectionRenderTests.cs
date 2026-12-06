@@ -131,6 +131,27 @@ public class AppSettingsSectionRenderTests
     }
 
     [Fact]
+    public void LoadSettingsSeedsThePerformanceSectionBeforeAnySaveReadsItBack()
+    {
+        // ccp-bugs #1760: with "start engine on launch", MainWindow_Loaded calls StartEngine ->
+        // SaveSettings before the section's own Loaded handler has seeded it, and SaveSettings read
+        // ChkAutoPerformance's XAML default (on) back into the settings at every launch. LoadSettings
+        // runs in the MainWindow constructor, so seeding the section there closes the gap.
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir.FullName, "ConditioningControlPanel", "MainWindow")))
+            dir = dir.Parent;
+        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
+        var src = System.IO.File.ReadAllText(System.IO.Path.Combine(dir!.FullName,
+            "ConditioningControlPanel", "MainWindow", "MainWindow.Settings.cs"));
+
+        var load = src.IndexOf("private void LoadSettings()", StringComparison.Ordinal);
+        var save = src.IndexOf("private void SaveSettings()", StringComparison.Ordinal);
+        Assert.True(load >= 0 && save > load, "LoadSettings / SaveSettings not found in order");
+        var seed = src.IndexOf("SectionPerformance?.SyncFromSettings()", load, StringComparison.Ordinal);
+        Assert.True(seed > load && seed < save, "LoadSettings must seed Settings > Performance (SyncFromSettings)");
+    }
+
+    [Fact]
     public void DevicesSectionOwnsTheSingleWebcamAndMicAndPanicEditors()
     {
         // R-1 retired: the webcam engine bar is no longer detached out of the Lab tab, and the
