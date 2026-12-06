@@ -72,6 +72,7 @@ public sealed partial class GameWindowTests
             (GoonAvatarCache.OwnDiscordProvider, ProfilePrivacyPanel.PushPrivacy, CoreDiscord.ServiceProvider, DiscordRichPresenceService.Sandboxed) = oldHooks;
             (s.GoonShareAvatar, s.GoonShareDiscordDm, s.GoonRichPresence, s.GoonSeenSharePrompt, s.GoonLastOpponentJson) = oldPrefs;
             GoonAvatarCache.Delete(GoonAvatarCache.OwnFile);
+            File.Delete(Path.Combine(GoonAvatarCache.Dir, "own.tag"));
         }
     });
 
@@ -198,17 +199,44 @@ public sealed partial class GameWindowTests
         }
     });
 
+    // Offline answers an error card without a request; the same setup online does reach the endpoint.
     [Fact]
-    public async Task GoonDiscord_PeerCardOfflineFetchesNothing()
+    public void GoonDiscord_PeerCardOfflineFetchesNothing() => Run((_, _) =>
     {
         var s = CoreSettings.Current;
-        var old = (s.OfflineMode, s.UnifiedId, s.AuthToken, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity);
+        var old = (s.OfflineMode, s.UnifiedId, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultBaseUrl);
+        var oldSecrets = (CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider);
+        var secrets = new Dictionary<string, string?>();
+        (CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = (key => secrets.GetValueOrDefault(key), (key, value) => secrets[key] = value);
+        using var server = new CCP.Tests.Shared.FakeServer();
+        server.Handle = c => CCP.Tests.Shared.FakeServer.Send(c, System.Text.Encoding.UTF8.GetBytes("{\"name\":\"Rival\",\"avatar_reason\":\"none\"}"));
         try
         {
             (s.OfflineMode, s.UnifiedId, s.AuthToken) = (true, "u1", "tok");
             ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity = ConditioningControlPanel.Avalonia.Platform.FriendsHead.Identity;
-            Assert.Null(await GameWindow.GoonPeerCardFetch("ROOM", "t", "guest"));
+            ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultBaseUrl = () => server.Prefix.TrimEnd('/');
+            var w = new GameWindow(GoonDiscordSpec); w.Load(GameWindow.Server()); w.Show();
+            var cards = new List<JObject>(); w.Posted += json => { var f = JObject.Parse(json); if ((string?)f["type"] == "peer-card") cards.Add(f); };
+            void Ask(int n)
+            {
+                w.HandleMessage("{\"type\":\"peer-card-req\",\"code\":\"ROOM\",\"token\":\"t\",\"role\":\"guest\"}");
+                for (var i = 0; i < 800 && cards.Count < n; i++) { System.Threading.Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
+            }
+
+            Ask(1);
+            Assert.Equal("error", (string?)Assert.Single(cards)["reason"]);
+            Assert.Empty(server.Requests);
+
+            s.OfflineMode = false;
+            Ask(2);
+            Assert.Equal("/v2/goon/peercard", Assert.Single(server.Requests).Path);
+            Assert.Equal("Rival", (string?)cards[1]["name"]);
+            w.Close();
         }
-        finally { (s.OfflineMode, s.UnifiedId, s.AuthToken, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity) = old; }
-    }
+        finally
+        {
+            (s.OfflineMode, s.UnifiedId, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultIdentity, ConditioningControlPanel.Services.Lobby.LobbyWire.DefaultBaseUrl) = old;
+            (CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = oldSecrets;
+        }
+    });
 }
