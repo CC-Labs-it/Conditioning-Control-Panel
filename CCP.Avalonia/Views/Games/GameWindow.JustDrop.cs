@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -6,8 +7,11 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Services.Haptics;
 using ConditioningControlPanel.Services.JustDrop;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -30,6 +34,65 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     {
         internal const string JustDropId = "justdrop";
         private WindowState _justDropWindowedState = WindowState.Normal;
+        private PixelPoint _justDropPosition;
+        private double _justDropWidth, _justDropHeight;
+        private double _justDropWindowedWidth, _justDropWindowedHeight;
+        private bool _justDropHasFrame, _justDropChangingFrame;
+
+        private void CaptureJustDropFrame()
+        {
+            if (_justDropChangingFrame || !IsVisible || WindowState != WindowState.Normal || Width <= 0 || Height <= 0) return;
+            _justDropPosition = Position;
+            _justDropWidth = Width;
+            _justDropHeight = Height;
+            _justDropHasFrame = true;
+        }
+
+        private void CenterJustDrop(Visual source)
+        {
+            var screens = ScreenList.Enumerate(source);
+            var window = source as Window ?? this;
+            var position = window.Position;
+            global::Avalonia.Platform.Screen? screen = null;
+            // WPF TargetScreen :447-464 uses the monitor containing most of the HWND.
+            // Use the native window query when available; injected screens use the same overlap rule.
+            if (ScreenList.QueryOverride == null && window.IsVisible)
+            {
+                try { screen = window.Screens.ScreenFromWindow(window); }
+                catch (Exception ex) { Log.Debug(ex, "[Game] justdrop: screen lookup failed"); }
+            }
+            if (screen == null || !screens.Contains(screen))
+            {
+                var size = window.FrameSize ?? window.ClientSize;
+                var scaling = window.RenderScaling > 0 ? window.RenderScaling : 1;
+                double right = position.X + Math.Max(0, size.Width * scaling);
+                double bottom = position.Y + Math.Max(0, size.Height * scaling);
+                screen = screens.Select(s =>
+                {
+                    var b = s.Bounds;
+                    double overlap = Math.Max(0, Math.Min(right, b.Right) - Math.Max(position.X, b.X))
+                        * Math.Max(0, Math.Min(bottom, b.Bottom) - Math.Max(position.Y, b.Y));
+                    double dx = Math.Max(0, Math.Max(b.X - right, position.X - b.Right));
+                    double dy = Math.Max(0, Math.Max(b.Y - bottom, position.Y - b.Bottom));
+                    return (Screen: s, Overlap: overlap, Distance: dx * dx + dy * dy);
+                }).OrderByDescending(x => x.Overlap).ThenBy(x => x.Distance)
+                  .ThenByDescending(x => x.Screen.IsPrimary).Select(x => x.Screen).FirstOrDefault();
+            }
+            if (screen == null) return;
+            var scale = screen.Scaling > 0 ? screen.Scaling : 1;
+            if (_justDropWindowedWidth <= 0 || _justDropWindowedHeight <= 0)
+            {
+                var primary = screens.FirstOrDefault(s => s.IsPrimary) ?? screen;
+                var primaryScale = primary.Scaling > 0 ? primary.Scaling : 1;
+                _justDropWindowedWidth = primary.Bounds.Width * .85 / primaryScale;
+                _justDropWindowedHeight = primary.Bounds.Height * .85 / primaryScale;
+            }
+            Width = Math.Min(_justDropWindowedWidth, screen.Bounds.Width / scale);
+            Height = Math.Min(_justDropWindowedHeight, screen.Bounds.Height / scale);
+            Position = new PixelPoint(screen.Bounds.X + (int)((screen.Bounds.Width - Width * scale) / 2),
+                screen.Bounds.Y + (int)((screen.Bounds.Height - Height * scale) / 2));
+            WindowStartupLocation = WindowStartupLocation.Manual;
+        }
 
         // WPF JustDropHostService.cs:132-135: audio starts and the live clock survives occlusion.
         internal const string JustDropBrowserArguments = "--autoplay-policy=no-user-gesture-required "
@@ -71,6 +134,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF Launch(ShopPath) (:75-158): windowed, the panel stays where it is (this is browsing).</summary>
+        private bool _justDropCapsHeld;   // a valid caps-request sent before the first navigation completed
+
         private void LoadJustDrop()
         {
             var nextPath = Spec.Query ?? JustDropHandoff.ShopPath;
@@ -88,7 +153,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 if (JustDropHandoff.IsSite(uri)) _ = Web.InvokeScriptAsync(JustDropEscapeScript);
             };
+            Web.NavigationStarting += () => _justDropCapsHeld = false;
+            Web.NavigationFinished += (url, ok) =>
+            {
+                var held = _justDropCapsHeld;
+                _justDropCapsHeld = false;
+                if (held && ok && !_closing && JustDropHandoff.IsSite(url)) HandleJustDropHostAsk("caps-request", null);
+            };
             BuildJustDropChrome();
+            WatchJustDropToys();
             Web.Navigate(PageUrl);
             Log.Information("[Game] justdrop: launched (shop)");   // never the url: it names the account
         }
@@ -143,56 +216,176 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }, RoutingStrategies.Tunnel);
         }
 
+        internal Action? JustDropActivatePanelForTests;
+        internal static Action<GameWindow>? JustDropFocusPageForTests;
+
+        // WPF ChaosWebViewHost.FocusWeb (:877-883): Activate, then hand the keyboard to the page.
+        private void FocusJustDropPage()
+        {
+            Activate();
+            JustDropFocusPageForTests?.Invoke(this);
+            Web.FocusPage();
+        }
+
         internal static GameWindow? LaunchJustDropReplay(string code, Windows.MainShellWindow shell)
         {
             if (string.IsNullOrWhiteSpace(code)) return null;
             lock (Open)
             {
                 var live = Open.Find(w => w.Spec.Id == JustDropId);
-                if (live is not null) { live.Activate(); return live; }
+                if (live is not null) { live.FocusJustDropPage(); return live; }
             }
             var window = new GameWindow(Games[JustDropId] with { Query = JustDropHandoff.ReplayPath(code) });
             window.LoadJustDrop();
             var state = shell.WindowState;
             bool duck = shell.IsVisible && state != global::Avalonia.Controls.WindowState.Minimized;
+            window.CenterJustDrop(shell);
             window.SetJustDropFullscreen(true);
             window.Closed += (_, _) =>
             {
                 if (duck && shell.IsVisible && shell.WindowState == global::Avalonia.Controls.WindowState.Minimized)
-                    shell.WindowState = state;
+                {
+                    shell.WindowState = state == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+                    if (window.JustDropActivatePanelForTests is { } activate) activate();
+                    else shell.Activate();
+                }
             };
             window.Show();
-            if (duck) { shell.WindowState = global::Avalonia.Controls.WindowState.Minimized; window.Activate(); }
+            if (duck) { shell.WindowState = global::Avalonia.Controls.WindowState.Minimized; window.FocusJustDropPage(); }
             // WPF ChaosWebViewHost.cs:919-972: ownership attaches after the duck, so a minimized panel
             // leaves the replay unowned until it comes back (GameWindow.JustDropOwner.cs).
             window.AttachJustDropOwner(shell);
             return window;
         }
 
-        // WPF ChaosWebViewHost.cs:746-756,768-776: capture on each entry, restore on every exit.
-        // Native bounds restoration remains the window platform's job; replay starts from Normal.
+        // WPF ChaosWebViewHost.cs:713-785: preserve the last normal frame, including maximized state.
         private void SetJustDropFullscreen(bool fullscreen)
         {
             if (fullscreen)
             {
                 if (WindowState == WindowState.FullScreen) return;
-                _justDropWindowedState = WindowState == WindowState.Maximized
-                    ? WindowState.Maximized : WindowState.Normal;
+                _justDropWindowedState = WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+                CaptureJustDropFrame();
+                // WPF SetFullscreen :600-606 saves size only for a visible normal frame.
+                if (IsVisible && WindowState == WindowState.Normal && _justDropHasFrame)
+                {
+                    _justDropWindowedWidth = _justDropWidth;
+                    _justDropWindowedHeight = _justDropHeight;
+                }
                 WindowState = WindowState.FullScreen;
             }
-            else if (WindowState == WindowState.FullScreen) WindowState = _justDropWindowedState;
+            else if (WindowState == WindowState.FullScreen)
+            {
+                var screens = ScreenList.Enumerate(this);
+                bool reachable = _justDropHasFrame && screens.Any(s =>
+                    _justDropPosition.X < s.Bounds.Right && _justDropPosition.Y < s.Bounds.Bottom &&
+                    _justDropPosition.X + _justDropWidth * s.Scaling > s.Bounds.X &&
+                    _justDropPosition.Y + _justDropHeight * s.Scaling > s.Bounds.Y);
+                _justDropChangingFrame = true;
+                try
+                {
+                    WindowState = WindowState.Normal;
+                    if (reachable)
+                    {
+                        Width = _justDropWidth; Height = _justDropHeight; Position = _justDropPosition;
+                        if (_justDropWindowedState == WindowState.Maximized) WindowState = WindowState.Maximized;
+                    }
+                    else CenterJustDrop(this);
+                }
+                finally { _justDropChangingFrame = false; }
+                CaptureJustDropFrame();
+            }
         }
 
-        /// <summary>WPF OnPageMessage (:227): the raw envelope to Core, so the source/version checks stay in one place.</summary>
+        private EventHandler<bool>? _justDropToyWatch;
+
+        /// <summary><c>haptics-changed</c> while the window is up; a toy that leaves also stops ours
+        /// (WPF JustDropHostService.WatchToys, commits 58c5f96b0b / 580f972720).</summary>
+        private void WatchJustDropToys()
+        {
+            var haptics = CoreHaptics.Service;
+            if (haptics == null || _justDropToyWatch != null) return;
+            _justDropToyWatch = (_, connected) =>
+            {
+                if (!connected) JustDropHapticDirector.Stop();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_closing) return;
+                    Post(JustDropBridge.Envelope("haptics-changed",
+                        new { haptics = connected && JustDropHapticDirector.Ready }));
+                });
+            };
+            haptics.ConnectionChanged += _justDropToyWatch;
+        }
+
+        private void StopJustDropHaptics()
+        {
+            JustDropHapticDirector.Stop();
+            try
+            {
+                if (_justDropToyWatch != null && CoreHaptics.Service != null)
+                    CoreHaptics.Service.ConnectionChanged -= _justDropToyWatch;
+            }
+            catch { }
+            _justDropToyWatch = null;
+        }
+
+        /// <summary>WPF OnPageMessage: caps-request, haptic and assets-request are taken only from the live site
+        /// in the v1 justdrop envelope; session-exit/complete stop haptics; everything else goes to Core JustDropService.</summary>
         private void HandleJustDrop(JObject o)
         {
-            if ((string?)o["type"] == "ccp-host-escape")
+            var type = (string?)o["type"];
+            if (type == "ccp-host-escape")
             {
                 SetJustDropFullscreen(false);
                 return;
             }
-            try { JustDropService.HandleWebMessage(o.ToString(Formatting.None)); }
+            try
+            {
+                switch (type)
+                {
+                    case "caps-request":
+                    case "haptic":
+                    case "assets-request":
+                        if (!JustDropBridge.IsSiteSource(Web.CurrentUrl?.AbsoluteUri) || !JustDropBridge.IsPageEnvelope(o))
+                        {
+                            Log.Debug("[Game] justdrop: '{Type}' refused (not the site's envelope)", type);
+                            return;
+                        }
+                        HandleJustDropHostAsk(type, o["payload"] as JObject);
+                        return;
+                    case "session-exit":
+                    case "session-complete":
+                        JustDropHapticDirector.Stop();
+                        break;
+                }
+                JustDropService.HandleWebMessage(o.ToString(Formatting.None));
+            }
             catch (Exception ex) { Log.Warning(ex, "[Game] justdrop: message handling failed"); }
+        }
+
+        private void HandleJustDropHostAsk(string type, JObject? payload)
+        {
+            if (_closing) return;
+            switch (type)
+            {
+                case "haptic":
+                    if (JustDropBridge.ParseHaptic(payload) is { } h) JustDropHapticDirector.OnHaptic(h);
+                    break;
+                case "caps-request":
+                    var s = CoreSettings.Service?.Current;
+                    // shortcut: local asset counts come from JustDropAssetHost in s19-justdrop-host-b; report 0/0 until then.
+                    Post(JustDropBridge.Caps(JustDropHapticDirector.Ready, CoreHaptics.Service?.IsConnected == true,
+                        images: 0, videos: 0,
+                        JustDropBridge.EffectiveMediaSource(s?.MediaSource, s?.HasRemoteMediaConsent ?? false)));
+                    break;
+                case "assets-request":
+                    if (JustDropBridge.ParseAssets(payload) is not { } ask) return;
+                    // shortcut: asset serving lands in s19-justdrop-host-b; answer with an empty list so the page never hangs.
+                    var kind = ask.Video ? "video" : "image";
+                    Post(JustDropBridge.Envelope("assets", new { kind, items = Array.Empty<object>() }));
+                    break;
+            }
         }
     }
 }
