@@ -241,7 +241,7 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
       color: COLORS.wakeText, bg: COLORS.wakeBg, ring: COLORS.wakeRing, radius: RADII.pill, padX: 14, letterSpacing: 0.04 }));
 
     // ---- announcer (above the line of sight) ----
-    const AW = px(300);
+    const AW = px(460);   // wide enough for the longest stage name at banner size with its letter spacing (wave 10: it was cut)
     const artBox = px(70);
     const annH = PAD + artBox + Math.round(T('banner') * 1.35) + Math.round(T('body') * 1.3) + Math.round(T('small') * 1.4) + PAD;
     P.announce = createPanel(panelOpts({ name: 'xr-hud-announce', width: AW, height: annH }));

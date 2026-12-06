@@ -581,6 +581,9 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, fog: false }));
       line.scale.z = RAY_LEN;
       line.frustumCulled = false;
+      // Drawn after every overlay panel (HUD 20, voice cards to 32, the picker 40), so the HUD's chips never hide
+      // the laser (the owner, wave 10); it still tests depth, so the world's solid things cover it as before.
+      line.renderOrder = 45;
       c.add(line);
       p.line = line;
     });

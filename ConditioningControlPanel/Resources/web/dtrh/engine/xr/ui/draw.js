@@ -72,8 +72,11 @@ export function fitText(ctx, text, px, weight, maxW, minScale = 0.8) {
 export function drawText(ctx, text, x, y, { px, weight = 700, color = '#fff', align = 'left',
   glow = null, glowBlur = 0, shadow = 'rgba(0, 0, 0, 0.8)', alpha = 1, maxW = 0, letterSpacing = 0 } = {}) {
   if (!text || alpha <= 0) return;
-  const fit = fitText(ctx, text, px, weight, maxW);
   ctx.save();
+  // Measured WITH its letter spacing, so a spaced line (the stage banner) is fitted to its box instead of running
+  // past it and being cut by the canvas edge (the owner, wave 10).
+  if (letterSpacing && 'letterSpacing' in ctx) ctx.letterSpacing = `${Math.round(letterSpacing * px)}px`;
+  const fit = fitText(ctx, text, px, weight, maxW);
   ctx.globalAlpha = alpha;
   ctx.font = fontOf(fit.px, weight);
   ctx.textAlign = align;
