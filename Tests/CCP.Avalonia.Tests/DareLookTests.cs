@@ -195,6 +195,66 @@ public class DareLookTests
         finally { (s.MotionLevel, s.GentleVisuals) = saved; w.Close(); }
     });
 
+    // WPF DareLook.cs:1080: BackEase amplitude 0.45*k on the stamp's scale, a linear fade. At t=0.566 the
+    // WPF curve bottoms out near 0.869; Avalonia's BackEaseOut (amplitude 1) would read about 0.59 there.
+    [Fact]
+    public void StampLandsWithTheWpfBounce() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var saved = (s.MotionLevel, s.GentleVisuals);
+        var clock = new StepClock();
+        var w = new Window { Width = 400, Height = 300 };
+        w.SetValue(StepClock.Property, clock.Instance);
+        try
+        {
+            s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            s.GentleVisuals = false;
+            w.Show();
+            var stamp = DareLook.Stamp("ON", grey: false);
+            var rest = stamp.Opacity;
+            w.Content = stamp;
+            double Scale() => ((ScaleTransform)((TransformGroup)stamp.RenderTransform!).Children[0]).ScaleX;
+            clock.Step(0);
+            clock.Step(DareLook.StampLandMs * 0.566);
+            Assert.Equal(2.2 - 1.2 * BackOut(0.45, 0.566), Scale(), 2);
+            Assert.Equal(rest * 0.566, stamp.Opacity, 2);
+            clock.Step(1000);
+            Assert.Equal(1, Scale(), 3);
+            Assert.Equal(rest, stamp.Opacity, 3);
+        }
+        finally { (s.MotionLevel, s.GentleVisuals) = saved; w.Close(); }
+    });
+
+    // WPF DareLook.cs:1157: BackEase amplitude 0.35*k; Reduced (k=0.5) rises 6 px and overshoots
+    // about 0.1 px at t=0.722, where amplitude 1 would overshoot about 1.1 px. The fade is linear.
+    [Fact]
+    public void ReducedCardEntryKeepsTheHalvedWpfBounce() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var saved = (s.MotionLevel, s.GentleVisuals);
+        var clock = new StepClock();
+        var w = new Window();
+        w.SetValue(StepClock.Property, clock.Instance);
+        try
+        {
+            s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Reduced;
+            s.GentleVisuals = false;
+            DareLook.Shell(w, 400, "dares-probe");
+            w.Show();
+            var card = (Border)w.Content!;
+            double Y() => card.RenderTransform?.Value.M32 ?? 0;
+            clock.Step(0);
+            clock.Step(220 * 0.722);
+            Assert.Equal(6 * (1 - BackOut(0.35 * 0.5, 0.722)), Y(), 2);
+            Assert.Equal(0.722, card.Opacity, 2);
+        }
+        finally { (s.MotionLevel, s.GentleVisuals) = saved; w.Close(); }
+    });
+
+    private static double BackOut(double a, double t) { var p = 1 - t; return 1 - (p * p * p - a * p * Math.Sin(Math.PI * p)); }
+
     private sealed class StepClock
     {
         private const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
