@@ -103,7 +103,6 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal string SessionId => _id;
     internal bool StartupArmed => _startup?.IsEnabled == true;
     private void Fail(bool mediaFailure = false) => FailWithMessage(mediaFailure, null);
-    private void OnProcessFailed() { ProcessFailed = true; Fail(); }
     private void FailWithMessage(bool mediaFailure, JsonElement? message) {
         if (_closed || _failed) return;
         _failed = true;
