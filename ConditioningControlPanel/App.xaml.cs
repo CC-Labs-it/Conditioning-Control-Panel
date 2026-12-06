@@ -3639,6 +3639,8 @@ namespace ConditioningControlPanel
             // Initialize lockdown service (ephemeral — not persisted). Recover from a
             // prior run that was killed mid-lockdown so the panic key isn't stuck off.
             LockdownService.PanicKeyUiSync = () => MainWindowRef?.SyncNoPanicState();
+            // Panel chrome stands down while a lockdown runs (7.4.4, ccp-bugs #1808).
+            LockdownService.RunningChanged = MotionFx.SetLockdownRunning;
             LockdownService.RecoverIfNeeded();
             // A Remote Control session the app died in: the controller's spiral / pink / strict lock
             // values go back to the wearer's own. After Lockdown's recovery, which can put a

@@ -96,9 +96,13 @@ public class PanelQuietTests
     {
         var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "MotionFx.cs"));
         Assert.Contains("public static bool ShowOnScreen => QuietRule(_showRunning, _lockdownRunning);", src);
-        var lockdown = File.ReadAllText(Path.Combine(AppDir(), "Services", "Haptics", "LockdownService.cs"));
-        Assert.Contains("MotionFx.SetLockdownRunning(true)", lockdown);
-        Assert.Contains("MotionFx.SetLockdownRunning(false)", lockdown);
+        // LockdownService lives in Core on the Linux line: it raises RunningChanged at start and end,
+        // and the WPF head points that seam at MotionFx.SetLockdownRunning.
+        var lockdown = SourceRoots.ReadProductFile("Services", "Haptics", "LockdownService.cs");
+        Assert.Contains("RaiseRunningChanged(true)", lockdown);
+        Assert.Contains("RaiseRunningChanged(false)", lockdown);
+        var app = File.ReadAllText(Path.Combine(AppDir(), "App.xaml.cs"));
+        Assert.Contains("LockdownService.RunningChanged = MotionFx.SetLockdownRunning;", app);
         var winter = File.ReadAllText(Path.Combine(AppDir(), "Services", "Season", "WinterLayer.cs"));
         Assert.Contains("MotionFx.ShowOnScreen", winter);
     }
