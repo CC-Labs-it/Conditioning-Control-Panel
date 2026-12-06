@@ -21,6 +21,23 @@
  *   xr.addRayTarget(t)    t = { object3D, onRay(evt) }; returns a remove function
  *   xr.speedScale         live fall speed multiplier in the headset (thumbsticks tune it)
  *
+ * Added in VR wave 9 (lane H; additive, nothing above changed):
+ *
+ *   xr.haptic(hand, intensity01, ms)   hand 'left' | 'right' | 'both'; one rate-limited pulse
+ *                         (engine/xr/hands/haptics.js: at most about 25 a second per hand, a stronger
+ *                         pulse cuts in, intensity 0 stops); does nothing without a session, without
+ *                         an actuator or with ?off=haptics. Returns the number of hands that buzzed.
+ *   xr.on('button', fn)   fn({ hand, name, pressed, pointerId, ray }), edge events only, name one of
+ *                         'grip' | 'a' | 'b' | 'stick' (a / b are the lower / upper face buttons, so X
+ *                         and Y on the left hand report as 'a' and 'b'); ray is that controller's world
+ *                         ray. The trigger stays the select ray below. A stick press also opens and
+ *                         closes the option picker (engine/xr/hands/picker.js); while it is open the
+ *                         sticks step the picker and the fall speed is left alone.
+ *   xr.hands              { left, right }: a Group each in the rig following that controller's grip
+ *                         pose, hidden and at the origin while untracked, userData.speed in m/s
+ *                         (userData.tracked, userData.ray as well).
+ *   ray events also carry hand ('left' | 'right' | null) beside pointerId.
+ *
  * Ray events: every frame each controller (or hand) ray is cast at the visible
  * ray targets, nearest first; the nearest gets onRay({ phase: 'hover', uv,
  * point, distance, pointerId }) and 'leave' when the ray moves off it. On a
@@ -38,6 +55,9 @@
  * ==========================================================================*/
 import * as THREE from 'three';
 import { createDomPointer } from './domPointer.js';
+import { createHands } from './hands/index.js';
+import * as uiKit from './ui/index.js';
+import * as switches from './switches.js';
 
 // The fall's own pace is 3.5 units a second calm to 16 hot (engine/director.js), far under the old tunnel's 26,
 // whose 0.2..1.5 range and 0.6 default made this game crawl at about 2 a second with steps too small to feel.
@@ -54,7 +74,7 @@ const HEAD_LAG = 0.25;               // s, time constant of headLocked easing af
 const SCREEN_DEPTH = 5;              // m along a ray: the point mapped onto the flat screen (about the tube radius)
 
 // ---- the contract object ------------------------------------------------------
-const listeners = { start: new Set(), end: new Set(), frame: new Set() };
+const listeners = { start: new Set(), end: new Set(), frame: new Set(), button: new Set() };
 const targets = new Set();
 let core = null;
 
@@ -68,6 +88,18 @@ headLocked.name = 'xr-head-locked';
 const rigLocked = new THREE.Group();
 rigLocked.name = 'xr-rig-locked';
 rig.add(head, headLocked, rigLocked);
+// the hands (wave 9): empty Groups that follow each controller's grip pose while a session presents
+function makeHand(side) {
+  const g = new THREE.Group();
+  g.name = `xr-hand-${side}`;
+  g.visible = false;
+  g.userData.speed = 0;
+  g.userData.tracked = false;
+  g.userData.ray = null;
+  rig.add(g);
+  return g;
+}
+const hands = { left: makeHand('left'), right: makeHand('right') };
 
 export const xr = {
   offered: false,
@@ -91,6 +123,12 @@ export const xr = {
     };
   },
   speedScale: SPEED_DEFAULT,
+  // ---- wave 9 (lane H), additive ----
+  hands,
+  haptic(hand, intensity01, ms) {
+    if (!core || !core.presenting || typeof core.haptic !== 'function') return 0;
+    try { return core.haptic(hand, intensity01, ms); } catch (err) { noteError(window.__dtrhVR, err); return 0; }
+  },
 };
 
 function emit(event, arg) {
@@ -351,6 +389,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       point: hit ? hit.point.clone() : null,
       distance: hit ? hit.distance : null,
       pointerId: p.i,
+      hand: p.hand || null,
     };
     try { return t.onRay(evt) === true; } catch (err) { note(err); return false; }
   }
@@ -362,12 +401,15 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       i, c, connected: false, line: null, ray: new THREE.Ray(),
       cam: new THREE.PerspectiveCamera(50, 1, 0.01, camera.far),
       sx: -1, sy: -1, hover: null, captor: null, pressed: false, payload: null,
+      src: null, hand: null,
     };
     p.payload = { ray: p.ray, pointerCam: p.cam, pointerId: i };
     p.cam.updateProjectionMatrix();
     c.addEventListener('connected', (e) => {
       p.connected = true;
       const src = e.data;
+      p.src = src || null;
+      p.hand = src && (src.handedness === 'left' || src.handedness === 'right') ? src.handedness : null;
       if (!src || src.targetRayMode !== 'tracked-pointer' || p.line) return;
       const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
       const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, fog: false }));
@@ -381,6 +423,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       if (p.hover) { callRay(p.hover, 'leave', null, p); p.hover = null; }
       dom.away(i);
       p.connected = false;
+      if (handsCore) handsCore.forget(p.hand);
+      p.src = null; p.hand = null;
       if (p.line) { c.remove(p.line); p.line.geometry.dispose(); p.line.material.dispose(); p.line = null; }
     });
     c.addEventListener('selectstart', () => { try { pressPointer(p); } catch (err) { note(err); } });
@@ -419,6 +463,10 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   }
 
   const pointers = [0, 1].map(makePointer);
+
+  // ---- hands (wave 9): buttons, grip poses, haptics, the option picker ----
+  const handsCore = createHands({ THREE, renderer, xr, pointers, kit: uiKit, switches, note,
+    emit: (e) => emit('button', e) });
 
   function updatePointers() {
     if (!pointers[primary].connected) {
@@ -517,12 +565,20 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   function pollSticks(dt) {
     const session = renderer.xr.getSession();
     if (!session) return;
+    const claimed = handsCore.stickClaimed();   // the option picker owns the sticks while it is open
     for (const src of session.inputSources) {
       const gp = src.gamepad;
       if (!gp || !gp.axes || !gp.axes.length) continue;
       const y = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
       const key = src.handedness || 'none';
       const st = sticks[key] || (sticks[key] = { dir: 0, t: 0 });
+      if (claimed) {
+        // no speed change while the picker is open, and a stick still pushed when it closes must come
+        // back to the middle before it changes the speed again (no repeat, no fresh step)
+        st.dir = y <= -STICK_OFF ? 1 : (y >= STICK_OFF ? -1 : 0);
+        st.t = Infinity;
+        continue;
+      }
       let dir = st.dir;
       if (y <= -STICK_ON) dir = 1;          // push forward = faster
       else if (y >= STICK_ON) dir = -1;     // pull back = slower
@@ -595,6 +651,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       p.pressed = false;
     }
     dom.releaseAll();
+    try { handsCore.end(); } catch (err) { note(err); }
     nav.mount(null);
     rig.visible = false;
     fadeMesh.visible = false; vigMesh.visible = false; hudMesh.visible = false;
@@ -616,6 +673,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     const dt = Math.min(rawDt || 0, 0.05);
     drainRaf(time);
     stepFade(dt);
+    try { handsCore.poll(dt); } catch (err) { note(err); }   // button edges and the picker, before the speed stick
     pollSticks(dt);
 
     // comfort ring strength follows the speed actually travelled (the spike's formula)
@@ -669,6 +727,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     emit('frame', dt);
     rig.updateMatrixWorld(true);   // panels the frame listeners moved, before the rays look at them
     updatePointers();
+    try { handsCore.track(dt, performance.now()); } catch (err) { note(err); }
   }
 
   function forget(t) {
@@ -700,6 +759,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     afterNav,
     forget,
     dispose,
+    haptic: (hand, intensity01, ms) => handsCore.haptic(hand, intensity01, ms),
+    hands: handsCore,
   };
   return core;
 }
