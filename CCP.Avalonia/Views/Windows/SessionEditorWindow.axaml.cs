@@ -5,13 +5,16 @@ using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -93,6 +96,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _session = existingSession ?? new TimelineSession();
 
             // Handlers live here rather than in markup, per the porting convention.
+            AddHandler(PointerPressedEvent, Window_PreviewPointerPressed, RoutingStrategies.Tunnel);
             PointerPressed += Window_PointerPressed;
             BtnHelp.Click += (_, _) => BtnHelp_Click();
             BtnMinimize.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -159,6 +163,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         #region Window Chrome
+
+        private void Window_PreviewPointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            // Dismiss on the editor surface and let the press reach its intended control.
+            if (SettingsPopup.IsOpen && e.Source is Visual source && TopLevel.GetTopLevel(source) == this
+                && source.FindAncestorOfType<OverlayPopupHost>(includeSelf: true) is null)
+                SettingsPopup.IsOpen = false;
+        }
 
         private void Window_PointerPressed(object? sender, PointerPressedEventArgs e)
         {

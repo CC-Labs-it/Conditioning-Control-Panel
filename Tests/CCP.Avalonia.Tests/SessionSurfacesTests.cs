@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using IconKind = FluentIcons.Common.Symbol;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
@@ -118,6 +119,45 @@ public sealed class SessionSurfacesTests
         Assert.Equal(session.Name, editor.FindControl<TextBox>("TxtSessionName")!.Text);
         editor.Close();
         host.Close();
+    });
+
+    [Fact]
+    public Task SessionEditorCloseClickDismissesFeatureSettingsAndClosesEditor() => Run(() =>
+    {
+        var session = new TimelineSession();
+        var feature = session.AddStartEvent("flash", 5);
+        var editor = new SessionEditorWindow(session);
+        try
+        {
+            editor.Show();
+            HeadlessInput.RenderLiveTree(editor);
+            var canvas = editor.FindControl<Canvas>("CanvasTimeline") ?? throw new InvalidOperationException();
+            var icon = canvas.Children.OfType<Border>().Single(child => Equals(child.Tag, feature.Id));
+            Click(icon, MouseButton.Right);
+            HeadlessInput.RenderLiveTree(editor);
+            var popup = editor.FindControl<global::Avalonia.Controls.Primitives.Popup>("SettingsPopup")
+                ?? throw new InvalidOperationException();
+            Assert.True(popup.IsOpen);
+
+            var close = editor.FindControl<Button>("BtnClose") ?? throw new InvalidOperationException();
+            Click(close, MouseButton.Left);
+            Assert.False(popup.IsOpen);
+            Assert.False(editor.IsVisible);
+        }
+        finally
+        {
+            if (editor.IsVisible)
+                editor.Close();
+        }
+
+        void Click(Control control, MouseButton button)
+        {
+            var point = control.TranslatePoint(control.Bounds.Center - control.Bounds.Position, editor)
+                ?? throw new InvalidOperationException();
+            editor.MouseMove(point);
+            editor.MouseDown(point, button);
+            editor.MouseUp(point, button);
+        }
     });
 
     [Fact]
