@@ -176,6 +176,8 @@ public sealed partial class GameWindowTests
         var init = sent.Single(o => (string?)o["type"] == "init");
         Assert.Equal("acct-1", (string?)init["identity"]!["unifiedId"]);
         Assert.Equal(("kart", "glassroad"), ((string?)init["tab"], (string?)init["from"]));
+        Assert.NotNull(init["goes"]);
+        Assert.Empty((JArray)init["goes"]!);
         Assert.Equal("Prize Counter", (string?)init["lexicon"]!["shop_title"]);
         Assert.Equal(new[] { "profile" }, ((JArray)init["wears"]!).Values<string>()); Assert.False((bool)init["reducedMotion"]!);
         Assert.DoesNotContain("tok", init.ToString());
@@ -195,6 +197,26 @@ public sealed partial class GameWindowTests
         sent.Clear(); w.HandleMessage("{\"type\":\"ready\"}");
         var again = sent.Single(o => (string?)o["type"] == "init");
         Assert.Equal(("chess", "glassroad", true), ((string?)again["tab"], (string?)again["from"], (bool)again["reducedMotion"]!));
+    });
+
+    [Fact]
+    public void PrizeCounter_GoRefusesGameDoorAndQueuesProfile() => RunCounter((_, _, sent) =>
+    {
+        var w = OpenCounter(sent);
+        w.HandleMessage("{\"type\":\"go\",\"place\":\"profile\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.IsVisible);
+        w.CloseFor("back");
+        var reasons = new List<string>();
+        w = GameWindow.LaunchPrizeCounter("launcher", onClosed: reasons.Add)!;
+        w.HandleMessage("{\"type\":\"go\",\"place\":\"unknown\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.IsVisible);
+        w.HandleMessage("{\"type\":\"go\",\"place\":\"profile\"}");
+        Assert.True(w.IsVisible);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(w.IsVisible);
+        Assert.Equal(new[] { "back" }, reasons);
     });
 
     [Fact]
