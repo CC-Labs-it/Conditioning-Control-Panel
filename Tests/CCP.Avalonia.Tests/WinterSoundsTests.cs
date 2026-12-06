@@ -64,14 +64,14 @@ public sealed class WinterSoundsTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class Output(WinterSoundsMixer mix) : WinterSounds.IOutput
+    private sealed class Output(WinterSoundsMixer mix, ManualResetEventSlim? block = null) : WinterSounds.IOutput
     {
         public WinterSoundsMixer Mix { get; } = mix;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Failed => false;
         public void Play() => Started.SetResult();
-        public void Dispose() => Closed.SetResult();
+        public void Dispose() { Closed.TrySetResult(); block?.Wait(); }
     }
 
     [Theory]
@@ -111,7 +111,7 @@ public sealed class WinterSoundsTests
                 // WPF WinterSounds.cs:262: a show does not mute the cue, it only stops the device being held.
                 await pending.Started.Task.WaitAsync(wait);
                 sounds.Refresh();
-                Assert.True(pending.Closed.Task.IsCompleted);
+                await pending.Closed.Task.WaitAsync(wait);
                 return;
             }
             if (stop == "idle")
@@ -123,7 +123,7 @@ public sealed class WinterSoundsTests
                 sounds.Refresh();
                 clock.Now += TimeSpan.FromSeconds(3);
                 sounds.Refresh();
-                Assert.True(pending.Closed.Task.IsCompleted);
+                await pending.Closed.Task.WaitAsync(wait);
                 return;
             }
             try
@@ -139,6 +139,31 @@ public sealed class WinterSoundsTests
             Assert.False(pending.Started.Task.IsCompleted);
         }
         finally { CoreSession.IsEngineRunningProvider = oldEngine; }
+    }
+
+    [Theory]
+    [InlineData("panic")]
+    [InlineData("mute")]
+    public async Task StopReturnsWhileTheOutputCloseHangs(string stop)
+    {
+        // WPF WaveOutTeardown.Release: a libvlc Stop that hangs must not hold the UI thread or _gate.
+        using var sc = new Scope(new DateTime(2026, 12, 20));
+        var wait = TimeSpan.FromSeconds(5);
+        using var hang = new ManualResetEventSlim();
+        var opened = new TaskCompletionSource<Output>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var sounds = new WinterSounds(mix => { var o = new Output(mix, hang); opened.SetResult(o); return o; },
+            _ => new WinterClip([[1, 1, 1, 1]]), new Clock());
+        try
+        {
+            SeasonCues.RaiseGiftOpened();
+            var output = await opened.Task.WaitAsync(wait);
+            await output.Started.Task.WaitAsync(wait);
+            Action act = stop == "panic" ? WinterSeason.RaisePanic : () => WinterAudio.Muted = true;
+            Assert.True(Task.Run(act).Wait(TimeSpan.FromSeconds(2)), stop + " blocked on the output close");
+            await output.Closed.Task.WaitAsync(wait);
+        }
+        // Before sounds.Dispose, so a stop still blocked inside _gate cannot deadlock the test.
+        finally { hang.Set(); }
     }
 
     [Fact]

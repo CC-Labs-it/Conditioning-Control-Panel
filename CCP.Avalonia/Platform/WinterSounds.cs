@@ -109,7 +109,12 @@ internal sealed class WinterSounds : IDisposable
                 // Panic, mute and exit invalidate preparation before it can start playback.
                 if (generation != _generation) return;
                 if (!Audible) { ReleaseOutput(); return; }
-                candidate.Play();
+            }
+            // libvlc Play outside _gate: a slow start must not block a cue, mute or panic on the UI thread.
+            candidate.Play();
+            lock (_gate)
+            {
+                if (generation != _generation) return;
                 _output = candidate;
                 _opening = false;
                 candidate = null;
@@ -138,14 +143,20 @@ internal sealed class WinterSounds : IDisposable
         }
     }
     private void Stop() { lock (_gate) if (!_disposed) ReleaseOutput(); }
+    // WPF WaveOutTeardown.Release: silence now, stop and free the device off this thread and outside _gate.
     private void ReleaseOutput()
+    {
+        if (DetachOutput() is { } output) ThreadPool.QueueUserWorkItem(_ => DisposeOutput(output));
+    }
+    private IOutput? DetachOutput()
     {
         _generation++;
         _mix.Silence();
         _opening = false;
         _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        DisposeOutput(_output);
+        var output = _output;
         _output = null;
+        return output;
     }
     private static void DisposeOutput(IOutput? output)
     {
@@ -153,12 +164,14 @@ internal sealed class WinterSounds : IDisposable
         catch (Exception ex) { Log.Debug(ex, "[Winter] sound output close failed"); }
     }
 
+    // Exit: synchronous, so the player is gone before libvlc shuts down. ArmExitBackstop covers a hang.
     public void Dispose()
     {
+        IOutput? output;
         lock (_gate)
         {
             if (_disposed) return;
-            ReleaseOutput();
+            output = DetachOutput();
             _disposed = true;
             _timer.Dispose();
             SeasonCues.SnowKnocked -= SnowKnocked;
@@ -168,6 +181,7 @@ internal sealed class WinterSounds : IDisposable
             WinterSeason.Panic -= Stop;
             WinterAudio.MutedChanged -= MutedChanged;
         }
+        DisposeOutput(output);
     }
 
     internal static WinterClip? LoadClip(string file)
@@ -215,8 +229,12 @@ internal sealed class WinterSounds : IDisposable
             try { _player = new MediaPlayer(_media); }
             catch { _media.Dispose(); base.Dispose(true); throw; }
             LibVlcAudio.PreparePreferredDevice(_player);
+            // Set from libvlc's events, so Refresh never queries the native player under _gate.
+            _player.EncounteredError += (_, _) => _failed = true;
+            _player.EndReached += (_, _) => _failed = true;
         }
-        public bool Failed => _player.State is VLCState.Error or VLCState.Ended;
+        private volatile bool _failed;
+        public bool Failed => _failed;
         public void Play() { if (!_player.Play()) throw new InvalidOperationException("Winter playback refused"); }
         public override bool Open(out ulong size) { size = ulong.MaxValue; return true; }
         public override bool Seek(ulong offset) => false;
