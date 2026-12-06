@@ -70,15 +70,19 @@ namespace ConditioningControlPanel.Avalonia
                 }
             }
             // WPF logs to a file under UserData/logs (App.xaml.cs:1967, LogPipeline.cs); stderr stays for CI and kc.
-            // ponytail: WPF's path redaction, flight recorder and per-run naming come with the bug-report port.
+            // ponytail: WPF's path redaction and per-run naming come with the bug-report port.
             // The bug report attaches the current log file (#3811): WPF names it session-*.log, this head
             // ccp-avalonia-*.log, so the file sink reports what it opened, rollovers included.
             var reportLog = new ReportLogFile();
             ConditioningControlPanel.Services.BugReportService.SessionLogFile = () => reportLog.CurrentFile;
-            Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Is(
-                Views.Windows.TabSwitchTiming.Enabled ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information)
-                .WriteTo.Sink(new StderrSink())
+            // WPF LogPipeline.cs:96-146: Debug reaches only the flight recorder ring; stderr and the file keep their floor.
+            var floor = Views.Windows.TabSwitchTiming.Enabled ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information;
+            var recorder = Platform.FlightRecorder.Install(System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs"));
+            Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Debug()
+                .WriteTo.Sink(recorder)
+                .WriteTo.Sink(new StderrSink(), restrictedToMinimumLevel: floor)
                 .WriteTo.File(System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs", "ccp-avalonia-.log"),
+                    restrictedToMinimumLevel: floor,
                     rollingInterval: Serilog.RollingInterval.Day, retainedFileCountLimit: 14,
                     fileSizeLimitBytes: 10_000_000, rollOnFileSizeLimit: true,
                     flushToDiskInterval: TimeSpan.FromSeconds(1), hooks: reportLog)

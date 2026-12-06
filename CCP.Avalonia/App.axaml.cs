@@ -811,6 +811,7 @@ namespace ConditioningControlPanel.Avalonia
         /// thread, blocking, and skipped once the dispatcher is shutting down (WPF HasShutdownStarted).
         /// </summary>
         private static volatile bool _exiting;
+        internal static bool IsExiting => _exiting;
 
         /// <summary>
         /// Hard guard on top of WPF's rules: a sandboxed profile (CCP_USERDATA_DIR, i.e. tests and
