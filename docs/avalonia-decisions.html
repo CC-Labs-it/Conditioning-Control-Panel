@@ -1809,10 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
-<h2 id="2026-12-06-bouncing-text-screens-changed">2026-12-06: Running bouncing text rebuilds when the screens change (feat-monitor-target-picker; worker)</h2>
+<h2 id="2026-12-06-bouncing-text-screens-changed">2026-12-06: Running bouncing text rebuilds when the screens change (feat-monitor-target-picker; oracle 2026-12-06)</h2>
 <ul>
 <li>Decision: while bouncing text runs, a <code>Screens.Changed</code> on its host rebuilds it for the new screens (<code>BouncingTextOverlay.OnScreensChanged</code>, through the existing <code>Restart</code>), keeping a mandatory-video pause. The pink filter already does this (<code>PinkFilterOverlay.OnScreensChanged</code>).</li>
 <li>Why: WPF only rebuilds on a monitor target change (<code>Features/MonitorTargetPicker.xaml.cs:144-159</code>); a hotplug leaves its windows on the old geometry (<code>App.xaml.cs:945-949</code> only clears the screen cache). Here the windows are override-redirect X windows sized to the old screens, so a plug or unplug would leave text off screen.</li>
+<li>Side effect: if a hotplug briefly reports no screens, the restart ends the text instead of bringing it back. Panic still wins: Stop unsubscribes before closing and Restart returns when not running.</li>
 <li>Alternatives: WPF behaviour (no refresh until the next start).</li>
 </ul>
 </body>
