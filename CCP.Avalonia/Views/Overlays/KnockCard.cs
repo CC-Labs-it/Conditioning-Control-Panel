@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -39,7 +40,7 @@ internal sealed class KnockCard : Window
     // WPF's card Margin bottom 12 (:155) as stack spacing: a transparent margin inside this window would take
     // clicks over the panel (no per-pixel click-through here), so the gap lives between windows instead.
     private const double Gap = 12;
-    private static readonly IBrush Ground = new SolidColorBrush(Color.FromRgb(0x22, 0x16, 0x41));
+    private static readonly IBrush Ground = new ImmutableSolidColorBrush(Color.FromRgb(0x22, 0x16, 0x41));
     private static readonly List<KnockCard> Open = new();
 
     /// <summary>The server's clock (WPF ServerClock.UtcNow); tests step it.</summary>

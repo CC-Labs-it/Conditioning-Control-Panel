@@ -22,8 +22,11 @@ using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime;
 using ConditioningControlPanel.Avalonia.Views.Controls.Invites;
 using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
+using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Chaster;
 using ConditioningControlPanel.Services.Super;
 using ConditioningControlPanel.Services.UI;
 using Xunit;
@@ -35,7 +38,10 @@ public sealed class StaticBrushThreadTests
 {
     internal sealed record CollectedResources(List<IBrush> Brushes, List<IPen> Pens, List<Drawing> Drawings, List<Geometry> Geometries);
 
-    internal static CollectedResources CollectStaticResourcesOffDispatcher(params Type[] types)
+    internal static CollectedResources CollectStaticResourcesOffDispatcher(params Type[] types) =>
+        CollectStaticResourcesOffDispatcher(types, null);
+
+    internal static CollectedResources CollectStaticResourcesOffDispatcher(Type[] types, Action<List<IBrush>, List<IPen>>? extra)
     {
         var brushes = new List<IBrush>();
         var pens = new List<IPen>();
@@ -50,6 +56,7 @@ public sealed class StaticBrushThreadTests
                 foreach (var type in types)
                     foreach (var field in type.GetFields(flags))
                         Harvest(field.GetValue(null), brushes, pens, drawings, geometries);
+                extra?.Invoke(brushes, pens);
             }
             catch (Exception ex) { failure = ex; }
         }) { IsBackground = true, Name = "StaticBrushOffDispatcherProbe" };
@@ -198,6 +205,70 @@ public sealed class StaticBrushThreadTests
                 new DailyQuestCard { Width = 280, Height = 160 },
                 strip,
             };
+        });
+    }
+
+    [Fact]
+    public void PartD_FeaturesAndOverlays_StaticBrushesReadOffDispatcherThenRenderedOnDispatcher()
+    {
+        AvaloniaTestDispatcher.Run(ShellTestPlatform.Ensure);
+        var bubbleLayer = typeof(BubbleOverlayWindow).GetNestedType("Layer", BindingFlags.NonPublic);
+        var cursorDrawing = typeof(GazeDebugCursor).GetNestedType("CursorDrawing", BindingFlags.NonPublic);
+        Assert.NotNull(bubbleLayer);
+        Assert.NotNull(cursorDrawing);
+
+        var collected = CollectStaticResourcesOffDispatcher(
+            new[]
+            {
+                typeof(FlashFeatureControl),
+                typeof(BubbleOverlayWindow),
+                bubbleLayer!,
+                typeof(ChasterBookedPop.PopStage),
+                cursorDrawing!,
+                typeof(KnockCard),
+                typeof(SpeakCueOverlay),
+            },
+            (brushes, pens) =>
+            {
+                var tintPaint = typeof(BubbleOverlayWindow).GetMethod("TintPaint", BindingFlags.Static | BindingFlags.NonPublic);
+                Assert.NotNull(tintPaint);
+                var (tintFill, tintPen) = ((IBrush, IPen))tintPaint!.Invoke(null, new object[] { 0xFFAA55CCu })!;
+                brushes.Add(tintFill);
+                pens.Add(tintPen);
+            });
+
+        Assert.Equal(23, collected.Brushes.Count);
+        Assert.Equal(6, collected.Pens.Count);
+        Assert.Empty(collected.Drawings);
+
+        RenderCollectedOnDispatcher(collected, () =>
+        {
+            var stage = new ChasterBookedPop.PopStage(BookedPopLayout.For(MotionLevel.Off), 0);
+            stage.Paint("+3:00", BookedFlashPlan.AddColour, "attention");
+            return new Control[]
+            {
+                FlashFeatureControl.NewV2Badge(default),
+                stage,
+            };
+        });
+
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            var cue = new SpeakCueOverlay();
+            cue.Show();
+            try { HeadlessRendering.RenderLiveTree(cue); }
+            finally { cue.Close(); }
+
+            var cursor = new GazeDebugCursor(null, _ => { });
+            cursor.Show();
+            try
+            {
+                Assert.Equal(Color.FromRgb(0xFF, 0x69, 0xB4), cursor.BloomColor);
+                cursor.SetLocked(true);
+                Assert.Equal(Color.FromRgb(0xFF, 0xD0, 0x80), cursor.BloomColor);
+                HeadlessRendering.RenderLiveTree(cursor);
+            }
+            finally { cursor.Close(); }
         });
     }
 }
