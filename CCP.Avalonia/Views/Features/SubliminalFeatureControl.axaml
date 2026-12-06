@@ -155,7 +155,7 @@
 
                             <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
                             <Grid Height="34" Background="Transparent"
-                                  ToolTip.Tip="{loc:Str tooltip_subliminal_font_any_installed}">
+                                  ToolTip.Tip="Any font installed on Windows. Applies to the next subliminal.">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="90"/>
                                     <ColumnDefinition Width="*"/>

@@ -152,13 +152,13 @@
 
                             <!-- Trigger Bubbles: a share of bubbles fire a Chaos effect when popped. The egg
                                  hint stays VISIBLE (code-behind rewrites it with the active persona's name). -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_trigger_bubbles}">
+                            <Grid Height="34" Background="Transparent" ToolTip.Tip="Some bubbles fire an effect when popped (flash, video, overlays…)">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="{loc:Str setting_trigger_bubbles}" FontSize="13" FontWeight="SemiBold"
+                                    <TextBlock Text="Trigger Bubbles" FontSize="13" FontWeight="SemiBold"
                                                Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="TxtTriggerEggHint"
                                                Text="careful — Bambi loves these…"
