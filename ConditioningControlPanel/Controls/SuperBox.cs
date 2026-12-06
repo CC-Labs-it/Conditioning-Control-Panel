@@ -299,7 +299,7 @@ namespace ConditioningControlPanel.Controls
                 TierGate.DemandPremium(SuperNames.Name(effect));
                 return;
             }
-            SuperAccess.Set(effect, !SuperAccess.IsSwitchedOn(effect));
+            SuperAccess.Set(effect, !SuperAccess.IsShownOn(effect));
             Refresh();
         }
 
@@ -454,7 +454,7 @@ namespace ConditioningControlPanel.Controls
             bool baseOn = SuperAccess.IsBaseOn(effect);
 
             Paint(lit: unlocked);
-            StarLit = unlocked && SuperAccess.IsSwitchedOn(effect);
+            StarLit = unlocked && SuperAccess.IsShownOn(effect);
             _starGlyph.Foreground = StarLit ? StarOn : StarOff;
             _starGlyph.Text = StarLit ? StarOnGlyph : StarOffGlyph;
             System.Windows.Automation.AutomationProperties.SetName(_star, name);

@@ -14,6 +14,18 @@ export const STORY_ART_SLOTS = Object.freeze([
   'outside-daylight', 'conversation-chairs',
 ]);
 
+/** The art files that ship in assets/documentary/art. An exhibit whose slot is not here keeps its drawn card and asks
+ *  for no picture (lane FULL follow-up, 2026-11-30: b-nametag-frame and eight other slots never had a file, so every
+ *  Museum visit logged a 404). Pinned against the folder by tests/phone-full.test.mjs. */
+export const DOCUMENTARY_ART_FILES = Object.freeze([
+  'b-booth', 'b-usernames', 'conversation-chairs', 'floorboard-warning', 'intro-subject', 'l-patent',
+  'outside-daylight', 'pump-documentary', 'reflex-cheetah', 'reflex-shrimp', 'subject-habitat', 'subject-spreadsheet',
+]);
+
+export function hasDocumentaryArt(slot) {
+  return DOCUMENTARY_ART_FILES.includes(slot);
+}
+
 export function isDocumentaryArtSlot(slot) {
   return typeof slot === 'string' && (/^[blfws]-[a-z-]+$/.test(slot) || STORY_ART_SLOTS.includes(slot));
 }
