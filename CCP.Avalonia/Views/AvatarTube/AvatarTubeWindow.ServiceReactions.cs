@@ -133,17 +133,6 @@ public partial class AvatarTubeWindow
         });
     }
 
-    // WPF AvatarTubeWindow.Speech.cs:2346-2371: random enabled phrase in category with override or event audio.
-    private void GiggleFromCategory(string category)
-    {
-        if (Services.Safety.PanicAftermath.TriggersSilenced()) return;
-        var phrases = Dialogs.CompanionPhraseEditorDialog.LoadPhrases()
-            .Where(p => p.Category == category && p.IsEnabled).ToArray();
-        if (phrases.Length == 0) return;
-        var phrase = phrases[_random.Next(phrases.Length)];
-        Giggle(phrase.Text, phraseAudioPath: phrase.AudioFilePath ?? CompanionEventAudio.Resolve(phrase.Text));
-    }
-
     // WPF AvatarTubeWindow.Reactions.cs:472-482: acknowledge 1 in 10 subliminals.
     private void OnTubeSubliminalDisplayed() => PostServiceReaction(() =>
     {
