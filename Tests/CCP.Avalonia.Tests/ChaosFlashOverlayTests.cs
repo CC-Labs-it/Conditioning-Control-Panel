@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Headless;
 using ConditioningControlPanel.Avalonia.Platform;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -80,6 +81,78 @@ public sealed class ChaosFlashOverlayTests
                 ChaosRunHost.RaiseOverlayWindow = w => X11Overlay.Raise(w);
                 ChaosRunHost.RaiseBubbles = () => BubbleOverlay.RaiseAll(ChaosRunHost.RaiseOverlayWindow);
                 CoreSettings.Current.ChaosPinOnTop = pin;
+                Directory.Delete(dir, true);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task WashRespectsFreeDesktopAndRepinsOutsideRun()
+    {
+        var gif = WriteGif(out var dir);
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            Setup();
+            var pin = CoreSettings.Current.ChaosPinOnTop;
+            var schedule = ChaosFlashOverlay.Schedule;
+            var configure = ChaosFlashOverlay.ConfigureWindow;
+            var oldRaise = X11Overlay.RaiseRequestedForTests;
+            var spawning = typeof(ChaosRunHost).GetField("_spawning", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            var wasSpawning = (bool)spawning.GetValue(null)!;
+            var bands = new List<bool>();
+            var raises = new List<global::Avalonia.Controls.TopLevel>();
+            try
+            {
+                ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+                ChaosFlashOverlay.Schedule = (_, _) => { };
+                ChaosFlashOverlay.ConfigureWindow = (_, _, _, topmost) => { bands.Add(topmost); return true; };
+                X11Overlay.RaiseRequestedForTests = raises.Add;
+                CoreSettings.Current.ChaosPinOnTop = false;
+                spawning.SetValue(null, true);
+                await ChaosFlashOverlay.ShowPath(TwoScreens, gif, 600, .1);
+                Assert.Equal(new[] { false, false }, bands);
+                Assert.False(Assert.Single(ChaosFlashOverlay.Shown).Topmost);
+                Assert.Empty(raises);
+                bands.Clear();
+                ChaosFlashOverlay.RaiseActive();
+                Assert.Equal(new[] { false }, bands);
+                Assert.Empty(raises);
+                bands.Clear();
+                spawning.SetValue(null, false);
+                await ChaosFlashOverlay.ShowPath(TwoScreens, gif, 600, .1);
+                Assert.Equal(new[] { true }, bands);
+                Assert.True(Assert.Single(ChaosFlashOverlay.Shown).Topmost);
+                Assert.Single(raises);
+                bands.Clear(); raises.Clear();
+                spawning.SetValue(null, true);
+                CoreSettings.Current.ChaosPinOnTop = true;
+                await ChaosFlashOverlay.ShowPath(TwoScreens, gif, 600, .1);
+                Assert.Equal(new[] { true }, bands);
+                Assert.True(Assert.Single(ChaosFlashOverlay.Shown).Topmost);
+                Assert.Single(raises);
+                // A dashboard wash whose pick is still running when an unpinned run starts follows the run (WPF :74).
+                ChaosFlashOverlay.CloseActive();
+                bands.Clear(); raises.Clear();
+                CoreSettings.Current.ChaosPinOnTop = false;
+                spawning.SetValue(null, false);
+                using var picking = new System.Threading.ManualResetEventSlim();
+                var delayed = ChaosFlashOverlay.ShowPick(TwoScreens, () => { picking.Wait(5000); return (gif, false); }, 600, .1);
+                spawning.SetValue(null, true);
+                picking.Set();
+                await delayed;
+                Assert.Equal(new[] { false, false }, bands);
+                Assert.False(Assert.Single(ChaosFlashOverlay.Shown).Topmost);
+                Assert.Empty(raises);
+            }
+            finally
+            {
+                ChaosFlashOverlay.CloseActive();
+                ChaosFlashOverlay.SkipPlatformChecksForTests = false;
+                ChaosFlashOverlay.Schedule = schedule;
+                ChaosFlashOverlay.ConfigureWindow = configure;
+                X11Overlay.RaiseRequestedForTests = oldRaise;
+                CoreSettings.Current.ChaosPinOnTop = pin;
+                spawning.SetValue(null, wasSpawning);
                 Directory.Delete(dir, true);
             }
         });
@@ -160,6 +233,7 @@ public sealed class ChaosFlashOverlayTests
             {
                 X11Overlay.RaiseRequestedForTests = w =>
                 {
+                    if (!ChaosFlashOverlay.Shown.Any(flash => ReferenceEquals(flash, w))) return;
                     Assert.True(Assert.IsAssignableFrom<global::Avalonia.Controls.Window>(w).IsVisible);
                     raised.Add(w);
                 };
@@ -180,6 +254,11 @@ public sealed class ChaosFlashOverlayTests
                 hide();
                 Assert.False(window.IsVisible);
                 steps.Clear();
+                // Other overlays can request a raise while the async decode yields to the dispatcher.
+                var unrelated = new Window();
+                try { unrelated.Show(); X11Overlay.Raise(unrelated); }
+                finally { unrelated.Close(); }
+                Assert.Single(raised);
                 await ChaosFlashOverlay.ShowPath(TwoScreens, path, 600, .1);
                 Assert.Same(window, Assert.Single(ChaosFlashOverlay.Shown));
                 Assert.Equal(2, raised.Count); // retained window raised again after Show
@@ -258,6 +337,27 @@ public sealed class ChaosFlashOverlayTests
     }
 
     [Fact]
+    public Task RemoteUrlNeverReachesTheFileDecoder() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        if (!OperatingSystem.IsLinux()) return Task.CompletedTask;
+        // On Linux this URL is also a valid relative file name. A file probe would decode it.
+        var host = Guid.NewGuid().ToString("N") + ".invalid";
+        var dir = Path.Combine("https:", host);
+        var file = Path.Combine(dir, "poster.gif");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllBytes(file, Convert.FromBase64String(TinyGif));
+            var (frames, _) = ChaosFlashOverlay.Decode($"https://{host}/poster.gif", 640, false);
+            try { Assert.Empty(frames); }
+            finally { foreach (var frame in frames) frame.Dispose(); }
+        }
+        finally { Directory.Delete(dir, true); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void StageIncludesNegativeOriginsAndVerticalOffsets()
     {
         Assert.Equal(new PixelRect(-1600, -200, 3520, 1280),
@@ -309,6 +409,59 @@ public sealed class ChaosFlashOverlayTests
         });
     }
 
+    // WPF EffectPayloadFiring.cs:58-59: a popped braindrain bubble (Chaos, or the dashboard glitch trigger)
+    // opens the wash through the shared payload host; panic takes it down.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.3)]
+    public async Task BraindrainPayloadOpensTheWashAndPanicClosesIt(double? opacity)
+    {
+        var gif = WriteGif(out var dir);
+        Directory.CreateDirectory(Path.Combine(dir, "images"));
+        File.Move(gif, Path.Combine(dir, "images", "tiny.gif"));
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            Setup();
+            var oldAssets = CorePaths.EffectiveAssetsProvider;
+            var oldQuery = ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride;
+            var schedule = ChaosFlashOverlay.Schedule;
+            var dual = CoreSettings.Current.DualMonitorEnabled;
+            var lifetimeField = typeof(Application).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Single(f => typeof(IApplicationLifetime).IsAssignableFrom(f.FieldType));
+            var oldLifetime = Application.Current!.ApplicationLifetime;
+            var main = new Window();
+            try
+            {
+                CorePaths.EffectiveAssetsProvider = () => dir;
+                ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ =>
+                    TwoScreens.Select((b, i) => MultiMonitorResultTests.MakeScreen(1, b, b, i == 0)).ToArray();
+                ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+                ChaosFlashOverlay.Schedule = (_, _) => { };
+                CoreSettings.Current.DualMonitorEnabled = false;
+                lifetimeField.SetValue(Application.Current, new ClassicDesktopStyleApplicationLifetime { MainWindow = main });
+                var before = ChaosFlashOverlay.LastShow;
+                BubblePayloadHost.Fire(new ConditioningControlPanel.Services.Chaos.OverlayPayload("braindrain", opacity));
+                Assert.NotSame(before, ChaosFlashOverlay.LastShow);
+                await ChaosFlashOverlay.LastShow!;
+                Assert.NotNull(Assert.Single(ChaosFlashOverlay.Shown).Spiral.Source);
+                PanicSurfaces.StopAll("braindrain payload test");
+                Assert.Empty(ChaosFlashOverlay.Shown);
+            }
+            finally
+            {
+                lifetimeField.SetValue(Application.Current, oldLifetime);
+                main.Close();
+                ChaosFlashOverlay.CloseActive();
+                ChaosFlashOverlay.SkipPlatformChecksForTests = false;
+                ChaosFlashOverlay.Schedule = schedule;
+                CoreSettings.Current.DualMonitorEnabled = dual;
+                CorePaths.EffectiveAssetsProvider = oldAssets;
+                ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = oldQuery;
+                Directory.Delete(dir, true);
+            }
+        });
+    }
+
     [Fact]
     public async Task PanicOrphansAnInFlightDecode()
     {
@@ -353,9 +506,12 @@ public sealed class ChaosFlashOverlayTests
         try
         {
             var (frames, delay) = SpiralOverlay.Decode(gif, 0, maxFrames: 2);   // 3 frames x 30 ms -> every 2nd
-            Assert.Equal(2, frames.Count);
-            Assert.Equal(TimeSpan.FromMilliseconds(60), delay);
-            foreach (var f in frames) f.Dispose();
+            try
+            {
+                Assert.Equal(2, frames.Count);
+                Assert.Equal(TimeSpan.FromMilliseconds(60), delay);
+            }
+            finally { foreach (var f in frames) f.Dispose(); }
         }
         finally { Directory.Delete(dir, true); }
     });

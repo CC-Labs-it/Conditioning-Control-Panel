@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -12,7 +15,56 @@ namespace CCP.Avalonia.Tests;
 public sealed class SubliminalSolidHostTests
 {
     [Fact]
-    public System.Threading.Tasks.Task Hosted_card_fades_holds_and_retires() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public void Hosted_card_fades_holds_and_retires() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var configure = SharedOverlayHost.Configure;
+        var settingsProvider = ConditioningControlPanel.CoreSettings.ServiceProvider;
+        ConditioningControlPanel.CoreSettings.ServiceProvider = null;
+        Window? stage = null;
+        SharedOverlayHost.Configure = (w, _) => { stage = w; w.Width = 300; w.Height = 200; return true; };
+        var scheduled = new List<(TimeSpan At, Action Fire)>();
+        void Advance(TimeSpan at)
+        {
+            foreach (var item in scheduled.Where(item => item.At <= at).OrderBy(item => item.At).ToArray())
+            {
+                scheduled.Remove(item);
+                item.Fire();
+            }
+        }
+        try
+        {
+            var hold = TimeSpan.FromMilliseconds(500);
+            var fade = SubliminalOverlayWindow.FadeDuration;
+            Assert.Equal(TimeSpan.FromMilliseconds(50), fade);
+            var steps = Math.Max(3, (int)Math.Ceiling(fade.TotalMilliseconds / 17));
+            Assert.True(SubliminalOverlay.ShowHosted(new PixelRect(0, 0, 300, 200), "TEST", 0.8, hold,
+                (fire, at) => scheduled.Add((at, fire))));
+            var canvas = Assert.IsType<Grid>(stage!.Content);
+            var card = Assert.Single(canvas.Children);
+            Assert.Equal(0, card.Opacity);
+            Advance(fade / steps);
+            Assert.Equal(0.8 / steps, card.Opacity, 3);
+            Advance(fade);
+            Assert.Equal(0.8, card.Opacity, 3);
+            Advance(fade + hold);
+            Assert.Same(card, Assert.Single(canvas.Children));
+            Assert.Equal(0.8, card.Opacity, 3);
+            Advance(fade + hold + fade / steps);
+            Assert.Equal(0.8 * (1 - 1.0 / steps), card.Opacity, 3);
+            Advance(fade + hold + fade);
+            Assert.Empty(canvas.Children);
+        }
+        finally
+        {
+            SubliminalOverlay.CloseAll();
+            SharedOverlayHost.Configure = configure;
+            ConditioningControlPanel.CoreSettings.ServiceProvider = settingsProvider;
+        }
+    });
+
+    [Fact]
+    public Task Hosted_card_uses_dispatcher_timers() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();
         var configure = SharedOverlayHost.Configure;
@@ -24,9 +76,14 @@ public sealed class SubliminalSolidHostTests
             var canvas = Assert.IsType<Grid>(stage!.Content);
             var card = Assert.Single(canvas.Children);
             Assert.Equal(0, card.Opacity);
-            await System.Threading.Tasks.Task.Delay(150);
-            Assert.Equal(0.8, card.Opacity, 3);
-            await System.Threading.Tasks.Task.Delay(650);
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            card.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == Visual.OpacityProperty && Math.Abs(card.Opacity - 0.8) < 0.0001)
+                    reached.TrySetResult();
+            };
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await LifecycleTestPump.UntilAsync(() => !canvas.Children.Contains(card), "Hosted card did not retire.");
             Assert.Empty(canvas.Children);
         }
         finally { SubliminalOverlay.CloseAll(); SharedOverlayHost.Configure = configure; }
@@ -88,5 +145,85 @@ public sealed class SubliminalSolidHostTests
             Assert.False(SubliminalOverlay.ShowHosted(bounds, "TEST", 0.8, TimeSpan.FromSeconds(1)));
         }
         finally { SubliminalOverlay.CloseAll(); SharedOverlayHost.Configure = configure; SharedOverlayHost.Raise = raise; }
+    });
+    [Fact]
+    public void Pinned_chaos_tick_does_not_re_raise_the_hosted_card() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var configure = SharedOverlayHost.Configure;
+        var raise = SharedOverlayHost.Raise;
+        var bubbles = ChaosRunHost.RaiseBubbles;
+        var overlayRaise = ChaosRunHost.RaiseOverlayWindow;
+        var flash = new FlashOverlayWindow();
+        var spawning = typeof(ChaosRunHost).GetField("_spawning", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var oldSpawning = spawning.GetValue(null);
+        var pin = ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop;
+        var order = new List<string>();
+        SharedOverlayHost.Configure = (w, _) => { w.Width = 300; w.Height = 200; return true; };
+        SharedOverlayHost.Raise = _ => { order.Add("card"); return true; };
+        ChaosRunHost.RaiseBubbles = () => order.Add("bubbles");
+        ChaosRunHost.RaiseOverlayWindow = w => { if (ReferenceEquals(w, flash)) order.Add("flash"); };
+        try
+        {
+            flash.Show(); FlashOverlay.Active.Add((flash, new PixelRect(0, 0, 100, 100)));
+            Assert.True(SubliminalOverlay.ShowHosted(new PixelRect(0, 0, 300, 200), "TEST", 0.8, TimeSpan.FromSeconds(1), (_, _) => { }));
+            order.Clear();
+            spawning.SetValue(null, true);
+            ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = true;
+            ChaosRunHost.KeepChromeTopmost();
+            // WPF ChaosModeService.cs:788-806 never raises ChaosBubbleHostOverlay: BringAllToFront skips
+            // host-borne bubbles (BubbleService.cs:5551, :3584), so the tick lifts chrome, bubbles and
+            // flashes over a live card. The card host is raised only on show (SubliminalService.cs:829).
+            Assert.Equal(new[] { "bubbles", "flash" }, order);
+        }
+        finally
+        {
+            SubliminalOverlay.CloseAll();
+            FlashOverlay.Active.RemoveAll(x => ReferenceEquals(x.Window, flash)); flash.Close();
+            ChaosRunHost.RaiseOverlayWindow = overlayRaise;
+            SharedOverlayHost.Configure = configure;
+            SharedOverlayHost.Raise = raise;
+            ChaosRunHost.RaiseBubbles = bubbles;
+            spawning.SetValue(null, oldSpawning);
+            ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = pin;
+        }
+    });
+
+    // WPF ChaosWindowZ.cs:41-52, ChaosBubbleHostOverlay.cs:183: pin-off chaos run demotes the stage.
+    [Fact]
+    public void Free_desktop_chaos_run_keeps_the_stage_out_of_the_topmost_band() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var configure = SharedOverlayHost.Configure;
+        var raise = SharedOverlayHost.Raise;
+        var active = typeof(ChaosRunHost).GetField("_active", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var oldActive = active.GetValue(null);
+        var pin = ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop;
+        Window? stage = null; var raised = 0;
+        SharedOverlayHost.Configure = (w, _) => { stage = w; w.Width = 300; w.Height = 200; return true; };
+        SharedOverlayHost.Raise = _ => { raised++; return true; };
+        try
+        {
+            active.SetValue(null, true);
+            ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = false;
+            var lease = SharedOverlayHost.Acquire(new PixelRect(0, 0, 300, 200))!;
+            Assert.False(stage!.Topmost);
+            lease.Raise();
+            Assert.Equal(0, raised);
+            lease.Dispose();
+            ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = true;
+            lease = SharedOverlayHost.Acquire(new PixelRect(0, 0, 300, 200))!;
+            Assert.True(stage!.Topmost);
+            lease.Raise();
+            Assert.Equal(1, raised);
+            lease.Dispose();
+        }
+        finally
+        {
+            active.SetValue(null, oldActive);
+            ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = pin;
+            SharedOverlayHost.Configure = configure;
+            SharedOverlayHost.Raise = raise;
+        }
     });
 }

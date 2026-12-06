@@ -30,6 +30,7 @@
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <StyleInclude Source="avares://CCP.Avalonia/Theme/InputMenus.axaml"/>
     <!-- WPF Inputs.xaml implicit chrome; local/keyed themes retain precedence. -->
     <Style Selector="TextBox">
       <Setter Property="Theme" Value="{StaticResource InputTextBoxTheme}"/>
@@ -45,6 +46,12 @@
       <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
       <Setter Property="BorderThickness" Value="{Binding BorderThickness, RelativeSource={RelativeSource TemplatedParent}}"/>
     </Style>
+    <!-- Transparent inputs retain their host background through hover and focus. -->
+    <Style Selector="TextBox.transparent /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
     <!-- Inputs.xaml:218 and 394. Local Theme and ItemContainerTheme still win. -->
     <Style Selector="CheckBox">
       <Setter Property="Theme" Value="{StaticResource InputCheckBoxTheme}"/>
@@ -55,6 +62,16 @@
     <!-- Inputs.xaml:42 implicit ComboBox (and its ComboBoxItem rows). Local Theme still wins. -->
     <Style Selector="ComboBox">
       <Setter Property="Theme" Value="{StaticResource InputComboBoxTheme}"/>
+    </Style>
+    <!-- Inputs.xaml:441 and 695. Context-menu separators use the keyed WPF inset. -->
+    <Style Selector="ContextMenu">
+      <Setter Property="Theme" Value="{StaticResource InputContextMenuTheme}"/>
+    </Style>
+    <Style Selector="Separator">
+      <Setter Property="Theme" Value="{StaticResource InputStandaloneSeparatorTheme}"/>
+    </Style>
+    <Style Selector="Menu Separator, ContextMenu Separator">
+      <Setter Property="Theme" Value="{StaticResource InputSeparatorTheme}"/>
     </Style>
     <!-- Icon size ramp + semantic icon brushes (Controls/Icons, fluent icons 2026-10-10). -->
     <StyleInclude Source="avares://CCP.Avalonia/Theme/Icons.axaml"/>

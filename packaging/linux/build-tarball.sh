@@ -8,7 +8,7 @@
 #     empty: built by packaging/linux/vlc/build.sh when missing, accepted once vlc/check.sh passes on it
 #            (check.sh stamps <runtime>.checked with the sha256 it passed; no stamp or a different file = re-check).
 # Layout: ConditioningControlPanel/{CCP.Avalonia, conditioning-control-panel.sh, LICENSE, Resources/Models/vosk/<model>,
-#         lib/{libvlc.so.5,libvlccore.so.9,vlc/plugins}, VLC-NOTICES.txt, SOURCES.txt,
+#         lib/{libvlc.so.5,libvlccore.so.9,vlc/plugins}, VLC-NOTICES.txt, SOURCES.txt, THIRD-PARTY-NOTICES.txt,
 #         share/{applications,icons/hicolor/*/apps,metainfo}/<app-id>.*}  (share/ maps onto /usr/share or /app/share)
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -50,6 +50,59 @@ cp -r "$model" "$pub/Resources/Models/vosk/"
 cp -r "$root/packaging/linux/share" "$pub/"
 cp "$root/LICENSE" "$pub/"
 cp "$root/packaging/linux/RT-ENGINE-NOTICES.txt" "$pub/"
+py=
+for c in python3 python; do "$c" -c 'import tarfile' >/dev/null 2>&1 && { py=$c; break; }; done   # Windows: python3 may be the Store stub
+[ -n "$py" ] || { echo "build-tarball: python3 is required to pack the tarball" >&2; exit 1; }
+# Notices for the bundled natives: the hand-written part, then the resolved package versions and the exact
+# upstream licence files from the restored packages. A package that moves or drops its file fails the build.
+"$py" - "$root/CCP.Avalonia/obj/project.assets.json" "$root/packaging/linux/THIRD-PARTY-NOTICES.txt" "$pub/THIRD-PARTY-NOTICES.txt" <<'PY'
+import json, os, sys
+assets, head, out = sys.argv[1:4]
+a = json.load(open(assets, encoding="utf-8"))
+roots = list(a["packageFolders"])
+pkgs = {k.split("/")[0].lower(): k.split("/")[1] for k in a["libraries"]}
+for fw in a["project"]["frameworks"].values():
+    for d in fw.get("downloadDependencies", []):
+        pkgs[d["name"].lower()] = d["version"].strip("[]").split(",")[0].strip()
+# A Linux SDK carries its own linux-x64 apphost pack, so restore lists no download for it (a Windows SDK does).
+# Then the apphost comes from <dotnet root>/packs at the runtime pack's version; prove that folder exists.
+HOST, RUNTIME = "microsoft.netcore.app.host.linux-x64", "microsoft.netcore.app.runtime.linux-x64"
+if HOST not in pkgs and RUNTIME in pkgs:
+    import shutil
+    exe = shutil.which("dotnet")
+    for base in filter(None, [os.environ.get("DOTNET_ROOT"), exe and os.path.dirname(os.path.realpath(exe))]):
+        if os.path.isdir(os.path.join(base, "packs", "Microsoft.NETCore.App.Host.linux-x64", pkgs[RUNTIME])):
+            pkgs[HOST] = pkgs[RUNTIME] + " (.NET SDK pack)"
+            break
+LISTED = ["microsoft.netcore.app.runtime.linux-x64", "microsoft.netcore.app.host.linux-x64", "skiasharp",
+          "skiasharp.nativeassets.linux", "harfbuzzsharp", "harfbuzzsharp.nativeassets.linux", "microsoft.ml.onnxruntime",
+          "opencvsharp4", "opencvsharp4.official.runtime.linux-x64", "vosk", "libvlcsharp", "avalonia",
+          "avalonia.controls.webview"]
+FILES = [("microsoft.netcore.app.runtime.linux-x64", ["LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"]),
+         ("skiasharp.nativeassets.linux", ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]),
+         ("harfbuzzsharp.nativeassets.linux", ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]),
+         ("microsoft.ml.onnxruntime", ["LICENSE", "ThirdPartyNotices.txt"])]
+def find(pkg, name):
+    for r in roots:
+        f = os.path.join(r, pkg, pkgs[pkg], name)
+        if os.path.isfile(f):
+            return f
+    sys.exit(f"build-tarball: {pkg} {pkgs.get(pkg)} has no {name} in {roots}")
+rule = "=" * 70
+with open(out, "w", encoding="utf-8", newline="\n") as o:
+    o.write(open(head, encoding="utf-8").read().rstrip() + f"\n\n\n{rule}\nPackage versions in this build\n{rule}\n\n")
+    for p in LISTED:
+        if p not in pkgs:
+            sys.exit(f"build-tarball: {p} is not in {assets}; update packaging/linux/THIRD-PARTY-NOTICES.txt")
+        o.write(f"{p} {pkgs[p]}\n")
+    seen = {}
+    for pkg, names in FILES:
+        for n in names:
+            text = open(find(pkg, n), encoding="utf-8-sig").read().replace("\r\n", "\n")
+            o.write(f"\n\n{rule}\n{pkg} {pkgs[pkg]}: {n}\n{rule}\n\n")
+            o.write(f"Identical to {seen[text]} above.\n" if text in seen else text.rstrip() + "\n")
+            seen.setdefault(text, f"{pkg} {pkgs[pkg]}: {n}")
+PY
 # libVLC loads in-process from lib/ (LibVlcNative), never through LD_LIBRARY_PATH. Sources: LGPL-2.1 s6, owner decision D2.
 test ! -e "$pub/lib"
 tar -xzf "$vlcrt" -C "$pub"
@@ -78,9 +131,6 @@ tar=$out/ConditioningControlPanel-$ver-linux-x64.tar.gz
 # Reproducible: sorted names, fixed owner and mtime, no gzip timestamp. Modes are set here, not read from disk:
 # a build on NTFS (Git Bash) has no exec bits, and the beta-1 tarball shipped a 0644 CCP.Avalonia
 # ("Permission denied"). Executables (apphost, createdump, *.sh) and dirs 0755, everything else 0644.
-py=
-for c in python3 python; do "$c" -c 'import tarfile' >/dev/null 2>&1 && { py=$c; break; }; done   # Windows: python3 may be the Store stub
-[ -n "$py" ] || { echo "build-tarball: python3 is required to pack the tarball" >&2; exit 1; }
 "$py" - "$pub" "$tar" <<'PY'
 import gzip, os, sys, tarfile
 pub, out = sys.argv[1], sys.argv[2]

@@ -127,8 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF ApplyDoorArt (:825): points the medallions at the active mod's art. The paths
         /// (nav/door_*.png) are the mod compatibility surface. A null resolve leaves the authored
         /// Source alone. Social's XAML placeholder (the Lobby picture under a shade) gives way to the
-        /// shipped or modded nav/door_social.png, and the shade goes with it. ponytail: WPF's
-        /// per-mod embedded twins (nav/mods/&lt;mod-id&gt;/, polish wave 11) are lane wire-shell-nav-rail-b-next.</summary>
+        /// shipped or modded nav/door_social.png, and the shade goes with it.</summary>
         internal void ApplyDoorArt()
         {
             try
@@ -139,6 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (img == null) continue;
                     var art = Helpers.ModArt.TryLoad($"nav/door_{key}.png", NavDoorArtDecodeWidth);
                     if (art != null) img.Source = art;
+                    else if (key == "social") img.Source = Helpers.ModArt.TryLoadBuiltIn("skills/hive_mind.png", NavDoorArtDecodeWidth);
                     if (key == "social" && Named<Border>("ShadeDoorSocial") is { } shade) shade.IsVisible = art == null;
                 }
                 var glow = AmbientFxCanvas.Env.GlowColor;
@@ -251,17 +251,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
 
+        // WPF hooks every rail door's press (:532); a stand-in seat over a covered door routes it here too.
+        internal void RouteDoorPress(Control door, PointerPressedEventArgs e)
+        {
+            if (_navSectionRows.Exists(r => r.Button == door)) NavDoorPossessionReroute(door, e);
+        }
+
         // WPF NavDoor_PossessionReroute: the press stands if the hook fails or its door is not live.
         private void NavDoorPossessionReroute(object? sender, PointerPressedEventArgs e)
         {
             if (sender is not Button { Tag: string from } button ||
                 e.GetCurrentPoint(button).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            if (string.Equals(from, "lockdown", StringComparison.OrdinalIgnoreCase)) return;
             var hook = PossessionReroute;
             if (hook == null) return;
             string? to;
             try { to = hook(from); }
             catch (Exception ex) { Log.Warning(ex, "Possession rail hook failed; press stands"); return; }
-            if (string.IsNullOrWhiteSpace(to) || string.Equals(to, "webapp", StringComparison.OrdinalIgnoreCase)) return;
+            if (string.IsNullOrWhiteSpace(to) || string.Equals(to, "webapp", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(to, "lockdown", StringComparison.OrdinalIgnoreCase)) return;
             foreach (var row in _navSectionRows)
             {
                 if (row.Button.Tag is not string tag || !string.Equals(tag, to, StringComparison.OrdinalIgnoreCase)) continue;
@@ -288,8 +296,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Warning("OpenNavSection: no section {Section}", section);
                 return;
             }
-            ShowTab(section == NavSections.Settings ? "appsettings" : NavLastTabFor(section));
+            // Declutter wave 2 (WPF :584): Play's remembered tab still naming the old Games pill =
+            // this user came for the games, and the landing says where they went.
+            _playCameForGames = section == NavSections.Play
+                && NavSections.CameForGames(RememberedTab(CoreSettings.Current.NavLastTabBySection, section));
+            // WPF NavRailRules.TargetTab: Home is the way back from the hidden Premium page.
+            var tab = section == NavSections.Home ? NavSections.DefaultTab(section)!
+                : section == NavSections.Settings ? "appsettings" : NavLastTabFor(section);
+            try { ShowTab(tab); }
+            finally { _playCameForGames = false; }
         }
+
+        /// <summary>The raw remembered tab of a section (NavLastTabFor drops old keys; this does not).</summary>
+        private static string? RememberedTab(string? json, string section) =>
+            NavStripTable.ParseLastTabs(json).TryGetValue(section, out var tab) ? tab : null;
 
         /// <summary>WPF RegisterSectionShortcuts (:589): Ctrl+1..7 jump to the rail's sections.
         /// Window KeyBindings, so they fire only while this window has focus.</summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Data;
@@ -9,8 +10,10 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -27,8 +30,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// default over the user's file.</summary>
         private bool _isLoading = true;
 
-        public RemoteControlTabView()
+        private readonly Func<Bitmap?> _loadFeatureArt;
+
+        public RemoteControlTabView() : this(() => Helpers.ModArt.TryLoad("features/remote_control.png", 800)) { }
+
+        internal RemoteControlTabView(Func<Bitmap?> loadFeatureArt)
         {
+            _loadFeatureArt = loadFeatureArt;
             InitializeComponent(); // generated: loads the XAML AND fills the x:Name fields
 
             // The emote slots are AppSettings.RemoteEmotePresets, which is in Core - the same five
@@ -56,10 +64,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 ShowSession(r.SessionCode);
                 UpdateRemoteStatus(r.ControllerConnected, idle: !r.IsActive);
                 CoreMods.ModChanged += OnModChanged;
-                ApplyFeatureArt();
+                QueueFeatureArt();
             };
             DetachedFromVisualTree += (_, _) =>
             {
+                CancelMoreConfirmation();
                 r.ControllerConnectedChanged -= connected;
                 r.CommandReceived -= received;
                 r.SessionEnded -= ended;
@@ -70,9 +79,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>The one relay client (WPF App.RemoteControl). Commands run through Core's gate and table.
         /// Tests swap in a fake-relay client before opening the shell.</summary>
-        internal static Lazy<RemoteRelay> Relay = new(() => App.WireRemoteQuestProgress(new RemoteRelay(
+        internal static Lazy<RemoteRelay> Relay = NewRelay();
+
+        internal static Lazy<RemoteRelay> NewRelay() => new(() => Platform.ChasterHead.WireRemoteNotes(App.WireRemoteQuestProgress(new RemoteRelay(
             () => CoreSettings.Current.AuthToken, () => CoreAccount.UnifiedUserId, CoreReleaseContent.AppVersion,
-            RemoteCommands.Execute, RemoteCommands.StopEffects)));
+            ExecuteRemoteCommand, RemoteCommands.StopEffects))));
+
+        /// <summary>WPF RemoteControlService.cs:1586/:1597: pause and stop run on the shell.
+        /// Other commands retain the Core table and its explicit refusals.</summary>
+        internal static string? ExecuteRemoteCommand(string action, Newtonsoft.Json.Linq.JObject? parameters)
+        {
+            if (action == "stop_session") { Windows.MainShellWindow.StopSessionFromRemote(); return null; }
+            if (action == "pause_session")
+            {
+                // WPF RemoteControlService.cs:1586 -> MainWindow.RemoteControl.cs:1341, no XP dialog.
+                if (Windows.MainShellWindow.RemoteCommandOwner is not { } owner) return RemoteCommands.NotOnThisBuild;
+                owner.PauseSessionFromRemote();
+                return null;
+            }
+            // WPF RemoteControlService.cs:1023-1029,1653-1656: panic ends even a wearer-started session.
+            if (action == "trigger_panic")
+            {
+                try { Windows.MainShellWindow.StopSessionFromRemote(); }
+                catch (Exception ex) { Serilog.Log.Error(ex, "[RemoteControl] Remote panic: session stop failed"); }
+            }
+            return Platform.ChasterHead.ExecuteRemote(action, parameters);
+        }
 
         private readonly ObservableCollection<string> _log = new();
 
@@ -196,6 +228,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF UpdateRemoteStatus; <paramref name="idle"/> is the no-session line the markup starts with.</summary>
         private void UpdateRemoteStatus(bool connected, bool idle = false)
         {
+            BtnRemoteMore.IsVisible = connected && !idle;
+            if (!connected || idle) CancelMoreConfirmation();
             RemoteStatusDot.Fill = idle ? Grey : connected ? Green : Orange;
             BindKey(TxtRemoteStatus, idle ? "label_remote_idle" : connected ? "label_controller_connected" : "label_waiting_for_controller");
             TxtRemoteStatus.Foreground = connected ? Green : Grey;
@@ -214,6 +248,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             await Relay.Value.StopAsync();
             ShowSession(null);
+        }
+
+        private CancellationTokenSource? _moreLifetime, _moreConfirmation;
+        internal static readonly TimeSpan MoreConfirmationDuration = TimeSpan.FromMilliseconds(1600); // WPF RemoteHudRules.cs:22
+        internal static Func<TimeSpan, CancellationToken, Task> MoreConfirmationDelay = (duration, token) => Task.Delay(duration, token);
+
+        private void CancelMoreConfirmation()
+        {
+            _moreLifetime?.Cancel();
+            _moreLifetime?.Dispose();
+            _moreLifetime = null;
+            _moreConfirmation?.Cancel();
+            _moreConfirmation?.Dispose();
+            _moreConfirmation = null;
+            TxtRemoteMoreStatusTab.Text = "";
+        }
+
+        private CancellationToken RestartMoreConfirmation()
+        {
+            _moreConfirmation?.Cancel();
+            _moreConfirmation?.Dispose();
+            _moreConfirmation = new CancellationTokenSource();
+            return _moreConfirmation.Token;
+        }
+
+        // WPF RemoteHudWindow.cs:446: More is a signal, independent of emote debounce.
+        private async void BtnRemoteMore_Click(object? sender, RoutedEventArgs e)
+        {
+            _moreLifetime ??= new CancellationTokenSource();
+            await SendMoreAndReportAsync(TxtRemoteMoreStatusTab, _moreLifetime.Token, RestartMoreConfirmation);
+        }
+
+        internal static async Task SendMoreAndReportAsync(TextBlock status, CancellationToken lifetime, Func<CancellationToken> restart)
+        {
+            var sent = await Relay.Value.SendMoreSignalAsync();
+            if (lifetime.IsCancellationRequested) return;
+            var token = restart();
+            status.Text = sent
+                ? string.Format(Loc.Get("remote_hud_sent"), Loc.Get("remote_hud_more"))
+                : Loc.Get("remote_hud_not_sent");
+            try { await MoreConfirmationDelay(MoreConfirmationDuration, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            if (!token.IsCancellationRequested) status.Text = "";
         }
 
         private async void BtnStopRemote_Click(object? sender, RoutedEventArgs e) => await StopRemoteControl();
@@ -405,14 +482,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.UpdateDirectoryListingStatus(r.IsActive, r.DirectoryOptedIn, r.ControllerConnected);
         }
 
-        private void OnModChanged(object? sender, ModPackage? mod) => Dispatcher.UIThread.Post(ApplyFeatureArt);
+        private void OnModChanged(object? sender, ModPackage? mod)
+        {
+            var panicGeneration = RemoteCommands.PanicGeneration;
+            Dispatcher.UIThread.Post(() =>
+            {
+                QueueFeatureArt(force: true);
+                var relay = Relay.Value;
+                if (panicGeneration == RemoteCommands.PanicGeneration && relay.SessionCode is { } code)
+                    ImgRemoteQrCode.Source = QrCode(RemoteRelay.PairingUrl(code, relay.ConnectPin));
+            });
+        }
+
+        private int _artRequest;
+        private string? _artMod;
+        private long _artModRevision;
+        private bool _artQueued;
+        internal Task FeatureArtReady { get; private set; } = Task.CompletedTask;
+
+        private void QueueFeatureArt(bool force = false)
+        {
+            var mod = CoreMods.ActiveModId;
+            var revision = CoreMods.ModRevision;
+            if (!force && _artQueued && _artMod == mod && _artModRevision == revision) return;
+            _artQueued = true;
+            _artMod = mod;
+            _artModRevision = revision;
+            FeatureArtReady = ApplyFeatureArtAsync(++_artRequest);
+        }
 
         /// <summary>WPF ApplyFeatureArt: features/remote_control.png (a mod's own first) into the hero plate
         /// and the side plate (WPF mirrors ImgRemoteControlFeature into both). A null answer leaves the
-        /// authored plates, as WPF's resolver does.</summary>
-        private void ApplyFeatureArt()
+        /// authored plates, as WPF's resolver does. WPF shares an already decoded source, so disk access and
+        /// decode stay off the UI thread, capped at WPF's 800px, and the brush is kept across detach/attach.
+        /// A late mod load never overwrites a newer choice.</summary>
+        private async Task ApplyFeatureArtAsync(int request)
         {
-            if (Helpers.ModArt.TryLoad("features/remote_control.png") is not { } art) return;
+            var art = await Task.Run(_loadFeatureArt);
+            if (request != _artRequest) { art?.Dispose(); return; }
+            if (art == null) return;
             HeroArtPlate.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right };
             SideArtPlate.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
             SideArtSizer.Source = art;

@@ -219,6 +219,10 @@ public sealed class WebcamCalibrationTests
             WebcamTracker.SourceFactory = () => new BlankSource();
             WebcamCalibrationData.DeleteIfExists();
             tracker.Calibration = sentinel;
+            // The bubble test scores LastPreLockGaze when the tracker has one. These tests feed the gaze
+            // handlers directly, so a point an earlier test emitted on the shared Instance (the drift hook
+            // test, #4289) must not stand in for the aim here.
+            ClearPreLockGaze(tracker);
             if (start) Assert.True(tracker.Start(), tracker.LastError);
             body(tracker, sentinel);
         }
@@ -229,10 +233,15 @@ public sealed class WebcamCalibrationTests
             Dispatcher.UIThread.RunJobs(); // close windows even when a body assertion throws
             WebcamCalibrationData.DeleteIfExists();
             tracker.Calibration = oldCal;
+            ClearPreLockGaze(tracker);
             (s.WebcamConsentGiven, s.WebcamConsentVersion, s.WebcamCalibrated, s.WebcamCalibrationMode, WebcamTracker.SourceFactory,
                 s.MasterVolume, CoreAudio.PlayOneShotProvider) = old;
         }
     });
+
+    private static void ClearPreLockGaze(WebcamTracker tracker) =>
+        typeof(WebcamTracker).GetField("_lastPreLockGaze", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(tracker, null);
 
     private static WebcamCalibrationWindow OpenAndContinue()
     {
@@ -307,6 +316,41 @@ public sealed class WebcamCalibrationTests
         Assert.True(CoreSettings.Current.WebcamCalibrated);
         win.FindControl<Button>("BtnVerifyDone")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(win.IsVisible);
+    });
+
+    [Fact]
+    public void SavingCalibrationDismissesTheLegacyNotice() => WithTracker(start: true, (_, _) =>
+    {
+        var notices = global::ConditioningControlPanel.Avalonia.App.Notifications;
+        var oldRemove = notices.RemoveLater;
+        var dismissed = CoreSettings.Current.DismissedNotificationKeys;
+        var hadDismissal = dismissed.Remove(WebcamCalibrationWindow.LegacyNoticeKey);
+        var host = new StackPanel();
+        try
+        {
+            notices.RemoveLater = (remove, _) => remove();
+            notices.AttachHost(host);
+            notices.ShowSticky(WebcamCalibrationWindow.LegacyNoticeKey, "legacy");
+            bool LegacyVisible() => host.Children.OfType<Border>().Any(b => b.Child is Grid g &&
+                g.Children.OfType<TextBlock>().Any(t => t.Text == "legacy"));
+            Assert.True(LegacyVisible());
+            var win = OpenAndContinue();
+            try
+            {
+                var verify = win.FindControl<Border>("VerifyPanel")!;
+                Assert.True(Gaze(win, () => verify.IsVisible), win.FindControl<TextBlock>("TxtErrorDetail")!.Text);
+                Assert.False(LegacyVisible());
+                Assert.DoesNotContain(WebcamCalibrationWindow.LegacyNoticeKey, CoreSettings.Current.DismissedNotificationKeys);
+            }
+            finally { win.Close(); }
+        }
+        finally
+        {
+            notices.Dismiss(WebcamCalibrationWindow.LegacyNoticeKey);
+            notices.RemoveLater = oldRemove;
+            notices.AttachHost(new StackPanel());
+            if (hadDismissal) dismissed.Add(WebcamCalibrationWindow.LegacyNoticeKey);
+        }
     });
 
     [Theory]

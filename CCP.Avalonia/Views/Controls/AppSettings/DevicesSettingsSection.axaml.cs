@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -59,7 +60,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             TxtSpeechWakeWords.LostFocus += TxtSpeechWakeWords_LostFocus;
             CmbMicDevice.SelectionChanged += CmbMicDevice_SelectionChanged;
             BtnMicRefresh.Click += BtnMicRefresh_Click;
+            ChkWebcamDebugCursor.IsCheckedChanged += ChkWebcamDebugCursor_Changed;
             BtnChatShortcutDevices.Click += BtnChatShortcut_Click;
+            BtnCameraShortcutDevices.Click += BtnCameraShortcut_Click;
             BtnPanicKey.Click += BtnPanicKey_Click;
             BtnPauseKey.Click += BtnPauseKey_Click;
             BtnWebcamRevokeConsent.Click += BtnWebcamRevokeConsent_Click;
@@ -80,11 +83,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
+            LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
             Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamStatus;
             SubscribeWebcamDiagnostics(true);
             RefreshWebcamStatus();
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             OnSectionShown();
+            _loading = true;
+            ChkWebcamDebugCursor.IsChecked = Overlays.GazeDebugCursor.Active != null;
+            _loading = false;
+            if (Overlays.GazeDebugCursor.Active is { } cursor) cursor.Closed += CursorClosed;
             _lockdown = LockdownService.Current;
             if (_lockdown != null) { _lockdown.LockdownActivated += OnLockdownChanged; _lockdown.LockdownDeactivated += OnLockdownChanged; }
             ApplyLockdownHold();
@@ -96,9 +104,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             SyncFromSettings();
             PopulateMicDevices();
-            PopulateWebcamDevices();
+            _ = PopulateWebcamDevices();
             PopulateWebcamMonitors();
+            RefreshQuickRecalHint();
         }
+
+        private void RefreshQuickRecalHint()
+        {
+            var text = Loc.Get("tooltip_devices_quick_recal");
+            var hint = Loc.GetF("webcam_quick_recal_hotkey_hint", "Ctrl+Alt+G", MainShellWindow.CameraShortcutChord);
+            ToolTip.SetTip(BtnWebcamDebugQuickRecal, text + "\n\n" + hint);
+        }
+
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RefreshQuickRecalHint);
 
         private LockdownService? _lockdown;
         private void OnLockdownChanged() => Dispatcher.UIThread.Post(ApplyLockdownHold);
@@ -110,15 +128,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
             SubscribeWebcamDiagnostics(false);
+            if (Overlays.GazeDebugCursor.Active is { } cursor) cursor.Closed -= CursorClosed;
             if (_lockdown != null) { _lockdown.LockdownActivated -= OnLockdownChanged; _lockdown.LockdownDeactivated -= OnLockdownChanged; _lockdown = null; }
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
             base.OnDetachedFromVisualTree(e);
         }
 
         // A cloud restore or a factory reset swaps the instance; repaint from it, on the UI thread.
-        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(() => { SyncFromSettings(); PopulateWebcamDevices(); PopulateWebcamMonitors(); });
+        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(() => { SyncFromSettings(); _ = PopulateWebcamDevices(); PopulateWebcamMonitors(); });
 
         // =====================================================================================
         //  seed
@@ -126,6 +146,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         internal void SyncFromSettings()
         {
+            // WPF MainWindow.SessionIO.cs:1381 RefreshCameraShortcutLabel: the row reports the saved combo.
+            TxtCameraShortcutLabelDevices.Text = MainShellWindow.CameraShortcutChord;
             _loading = true;
             try
             {
@@ -151,6 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // blink-recal seed at :296).
                 ChkBlinkRecalWebcamBar.IsChecked = s.BlinkRecalibrateShortcutEnabled;
                 ChkWebcamDriftCorrection.IsChecked = s.WebcamAutoDriftCorrection;
+                RefreshDriftAvailability();
                 ChkRestrictGazeToCalScreen.IsChecked = s.RestrictGazeContentToCalibratedScreen;
 
                 // Safety (MainWindow.Settings.cs:77/78). ChkNoPanic is the INVERSE of the enable.
@@ -264,8 +287,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         ///
         /// Quick Recal and Tracker Test are live over the tracker's gaze feed.
         /// The camera picker is live over <see cref="Platform.V4l2Cameras"/>.
-        /// <para>ponytail: the debug cursor stays disabled until its overlay is ported.
-        /// The status pill follows the real tracker's state transitions.</para>
+        /// <para>The status pill follows the real tracker's state transitions.</para>
         /// </summary>
         private void RefreshWebcamAvailability()
         {
@@ -279,17 +301,55 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CmbWebcamDevice.IsEnabled = has;
             BtnWebcamDeviceRefresh.IsEnabled = has;
             CmbWebcamMonitor.IsEnabled = has;
-            ChkWebcamDebugCursor.IsEnabled = false;
-            ToolTip.SetShowOnDisabled(ChkWebcamDebugCursor, true);
-            ToolTip.SetTip(ChkWebcamDebugCursor, "Not available on this build yet (needs the gaze cursor overlay).");
+            ChkWebcamDebugCursor.IsEnabled = has;
             if (!has)
                 AppendWebcamDebugLog("No webcam tracking engine on this build — camera controls are unavailable.");
             RefreshWebcamStartLabel();
             RefreshWebcamStatus();
         }
 
+        private void RefreshDriftAvailability()
+        {
+            ChkWebcamDriftCorrection.IsEnabled = Platform.GazeDriftMouseHook.Available();
+            TxtDriftUnavailable.IsVisible = !ChkWebcamDriftCorrection.IsEnabled;
+            if (!ChkWebcamDriftCorrection.IsEnabled) ToolTip.SetTip(DriftChip, null);
+        }
+
+        // WPF MainWindow.LabTab.cs:1298-1312.
+        private void ChkWebcamDebugCursor_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            if (ChkWebcamDebugCursor.IsChecked == true)
+            {
+                Overlays.GazeDebugCursor.ShowCursor();
+                if (Overlays.GazeDebugCursor.Active is { } cursor)
+                    cursor.Closed += CursorClosed;
+                else
+                {
+                    _loading = true;
+                    ChkWebcamDebugCursor.IsChecked = false;
+                    _loading = false;
+                    AppendWebcamDebugLog(Loc.Get("set2_cursor_unavailable"));
+                    return;
+                }
+                AppendWebcamDebugLog(Loc.Get("set2_cursor_enabled"));
+            }
+            else
+            {
+                Overlays.GazeDebugCursor.CloseActive();
+                AppendWebcamDebugLog(Loc.Get("set2_cursor_hidden"));
+            }
+        }
+
+        private void CursorClosed(object? sender, EventArgs e)
+        {
+            if (sender is Window cursor) cursor.Closed -= CursorClosed;
+            ChkWebcamDebugCursor.IsChecked = false;
+        }
+
         internal void RefreshWebcamStatus()
         {
+            RefreshDriftAvailability();
             var state = Platform.WebcamTracker.Instance.State;
             Helpers.WebcamStatusPresentation.Paint(this, "LabTrackerDot", "TxtWebcamDebugStatus", state);
             var key = WebcamStatus.IsLive(state) ? "SuccessGreenBrush" : "PanelAccentBrush";
@@ -369,11 +429,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         private bool _webcamDevicePopulating;   // Items.Clear()/SelectedItem raise SelectionChanged
 
-        /// <summary>WPF PopulateWebcamCombo (MainWindow.LabTab.cs:1372), over sysfs instead of DirectShow.
-        /// Selection matches the saved /dev/videoN number, since V4L2 numbers are not contiguous.</summary>
-        private int PopulateWebcamDevices()
+        private readonly WebcamScanCoordinator<(int Index, string Name)> _webcamScan = new();
+        internal Func<System.Collections.Generic.IReadOnlyList<(int Index, string Name)>> EnumerateWebcamDevices = Platform.V4l2Cameras.Enumerate;
+
+        // WPF MainWindow.LabTab.cs:1375: join a scan already running and fill once on the UI thread.
+        private Task<System.Collections.Generic.IReadOnlyList<(int Index, string Name)>> PopulateWebcamDevices()
         {
-            var devices = Platform.V4l2Cameras.Enumerate();
+            var scan = _webcamScan.Run(EnumerateWebcamDevices, out bool started);
+            if (started) _ = FillWebcamDevices(scan);
+            return scan;
+        }
+
+        private async Task FillWebcamDevices(Task<System.Collections.Generic.IReadOnlyList<(int Index, string Name)>> scan)
+        {
+            var devices = await scan;
             _webcamDevicePopulating = true;
             try
             {
@@ -382,7 +451,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     CmbWebcamDevice.Items.Add(new ComboBoxItem { Content = "(no cameras detected)", Tag = -1, IsEnabled = false });
                     CmbWebcamDevice.SelectedIndex = 0;
-                    return 0;
+                    return;
                 }
                 int saved = CoreSettings.Current.WebcamDeviceIndex, target = 0;
                 for (int i = 0; i < devices.Count; i++)
@@ -391,8 +460,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     if (devices[i].Index == saved) target = i;
                 }
                 CmbWebcamDevice.SelectedIndex = target;
-                return devices.Count;
             }
+            catch (Exception ex) { Log.Warning(ex, "Devices: filling the camera picker failed"); }
             finally { _webcamDevicePopulating = false; }
         }
 
@@ -410,14 +479,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         }
 
         /// <summary>WPF BtnWebcamDeviceRefresh_Click (MainWindow.LabTab.cs:1427): counts real devices, not items (#291).</summary>
-        private void BtnWebcamDeviceRefresh_Click(object? sender, RoutedEventArgs e)
+        private async void BtnWebcamDeviceRefresh_Click(object? sender, RoutedEventArgs e)
         {
-            int found = PopulateWebcamDevices();
+            int found = (await PopulateWebcamDevices()).Count;
             AppendWebcamDebugLog(found == 0 ? "Re-scanned cameras: none detected." : $"Re-scanned cameras: {found} found.");
         }
 
         private void RefreshWebcamStartLabel()
-            => BtnWebcamDebugStart.Content = Platform.WebcamTracker.Instance.IsRunning ? "Stop tracking" : "Start tracking";
+            => BtnWebcamDebugStart.Content = IsWebcamRunning() ? "Stop tracking" : "Start tracking";
 
         /// <summary>WPF BtnWebcamReviewPrivacy_Click: the consent dialog as review; Cancel changes nothing.</summary>
         private async void BtnWebcamReviewPrivacy_Click(object? sender, RoutedEventArgs e)
@@ -431,9 +500,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex) { Log.Warning(ex, "Webcam review privacy dialog failed"); }
         }
 
+        // Keep the click's task observable so tests can wait for the actual start to finish.
+        internal Task? WebcamDebugStartTask { get; private set; }
+        internal Func<Task<bool>> StartWebcamDebug { get; set; } = () => Platform.WebcamTracker.Instance.StartAsync();
+
         /// <summary>WPF BtnWebcamDebugStart_Click (MainWindow.LabTab.cs:495): stop if running; else
         /// consent when stale, then start off the UI thread and log the outcome.</summary>
-        private async void BtnWebcamDebugStart_Click(object? sender, RoutedEventArgs e)
+        private void BtnWebcamDebugStart_Click(object? sender, RoutedEventArgs e) =>
+            WebcamDebugStartTask = StartWebcamDebugAsync();
+
+        private async Task StartWebcamDebugAsync()
         {
             try
             {
@@ -456,9 +532,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 ResetDebugCounters();
                 AppendWebcamDebugLog("Starting webcam (camera open + model load can take a few seconds)…");
                 BtnWebcamDebugStart.IsEnabled = false;
-                bool started = await tracker.StartAsync();
-                BtnWebcamDebugStart.IsEnabled = true;
-                RefreshWebcamStartLabel();
+                bool started;
+                try { started = await StartWebcamDebug(); }
+                finally { BtnWebcamDebugStart.IsEnabled = true; RefreshWebcamStartLabel(); }
                 AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. {tracker.LastError}");
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam debug start failed"); }
@@ -475,9 +551,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex) { Log.Warning(ex, "Webcam tracker test failed"); }
         }
 
-        /// <summary>WPF BtnWebcamDebugCalibrate_Click (MainWindow.LabTab.cs:754): consent when stale,
-        /// start tracking if off (left running, as WPF), then the 16-point window.</summary>
-        private async void BtnWebcamDebugCalibrate_Click(object? sender, RoutedEventArgs e)
+        internal Func<bool> IsWebcamRunning { get; set; } = () => Platform.WebcamTracker.Instance.IsRunning;
+        internal Func<Task> StopWebcamDebug { get; set; } = () => Platform.WebcamTracker.Instance.StopAsync();
+        internal Func<Window, Task<bool?>> ShowCalibration { get; set; } = WebcamCalibrationWindow.ShowDialogWithRecalibrate;
+        internal Task? WebcamCalibrateTask { get; private set; }
+
+        /// <summary>WPF MainWindow.LabTab.cs:766: stop an auto-started camera if calibration fails.</summary>
+        private void BtnWebcamDebugCalibrate_Click(object? sender, RoutedEventArgs e) =>
+            WebcamCalibrateTask = CalibrateAsync();
+
+        private async Task CalibrateAsync()
         {
             try
             {
@@ -489,14 +572,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     await new WebcamConsentDialog().ShowDialogSafe(owner);
                     if (!Services.Webcam.WebcamConsent.IsCurrent(CoreSettings.Current)) { AppendWebcamDebugLog("Consent declined."); return; }
                 }
-                if (!tracker.IsRunning)
+                var startedHere = false;
+                if (!IsWebcamRunning())
                 {
-                    if (!await tracker.StartAsync()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                    if (!await StartWebcamDebug()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                    startedHere = true;
                     RefreshWebcamStartLabel();
                 }
-                AppendWebcamDebugLog("Opening calibration window…");
-                var result = await WebcamCalibrationWindow.ShowDialogWithRecalibrate(owner);
-                AppendWebcamDebugLog(result == true ? "Calibration applied. Gaze classification should now be much more accurate." : "Calibration cancelled or failed.");
+                bool? result = null;
+                try
+                {
+                    AppendWebcamDebugLog("Opening calibration window…");
+                    result = await ShowCalibration(owner);
+                    AppendWebcamDebugLog(result == true ? "Calibration applied. Gaze classification should now be much more accurate." : "Calibration cancelled or failed.");
+                }
+                finally
+                {
+                    if (startedHere && result != true)
+                    {
+                        await StopWebcamDebug();
+                        RefreshWebcamStartLabel();
+                    }
+                }
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam calibrate failed"); }
         }
@@ -564,7 +661,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// refused — it would keep three of the dialog's four promises and claim all four.</para>
         ///
         /// <para>WPF also refreshes three blink-trainer rows; here the Blink Trainer page re-reads
-        /// consent whenever it is shown, and the debug cursor does not exist on this head.</para>
+        /// consent whenever it is shown.</para>
         /// </summary>
         private async void BtnWebcamRevokeConsent_Click(object? sender, RoutedEventArgs e)
         {
@@ -585,6 +682,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 if (!ok) return;
 
                 CoreWebcam.RevokeConsent();
+                Overlays.GazeDebugCursor.CloseActive();
+                ChkWebcamDebugCursor.IsChecked = false;
                 RefreshWebcamStartLabel();
                 AppendWebcamDebugLog("Consent revoked. Calibration deleted; webcam features disabled.");
             }
@@ -606,11 +705,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (_loading) return;
             bool v = ChkWebcamDriftCorrection.IsChecked == true;
             CoreSettings.Current.WebcamAutoDriftCorrection = v;
+            RefreshDriftAvailability();
             // WPF's handler has no Save because MainWindow's settings sweep picks the flag up
             // later; this head has no sweep, so the write would sit in memory. Same call the
             // Performance section makes for the same reason.
             CoreSettings.Save();
-            AppendWebcamDebugLog(v
+            AppendWebcamDebugLog(!ChkWebcamDriftCorrection.IsEnabled ? LocalizationManager.Instance.Get("webcam_drift_unavailable") : v
                 ? "Auto drift correction enabled — clicks near your gaze will fine-tune calibration."
                 : "Auto drift correction disabled.");
         }
@@ -848,11 +948,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// Awaited, not fire-and-forget: Avalonia's ShowDialog is async, and writing the setting
         /// before the answer lands would store whatever the previous combo was.
         ///
-        /// <para><b>ChatShortcutGlobal is stored but not registered.</b> The checkbox's "activate
-        /// from any app" half is GlobalHotkeyService, a Win32 RegisterHotKey that stays in the WPF
-        /// head. Storing the user's choice is still right - it is one settings file across both
-        /// heads, and WPF honours it - and the IN-WINDOW binding this method applies works on this
-        /// head either way, which is exactly what WPF falls back to when the flag is off.</para>
         /// </summary>
         private async void BtnChatShortcut_Click(object? sender, RoutedEventArgs e)
         {
@@ -884,6 +979,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
                 AvatarTubeWindow.ApplyChatShortcutTo(owner);
                 AvatarTubeWindow.ApplyChatShortcutTo(AvatarTubeWindow.Live);
+                if (owner is ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow shell) shell.ApplyChatHotkey();
                 RefreshChatShortcutLabel();
                 Log.Information("Chat shortcut rebound to {Combo}", AvatarTubeWindow.FormatChatShortcut());
             }
@@ -893,13 +989,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
         }
 
-        // ponytail: BtnCameraShortcutDevices stays inert, and NOT for the reason the old note gave.
-        // SerializeModifiers shipped with the tube, so the capture half would work - but the combo
-        // it stores drives MainWindow.ToggleWebcamFromHotkey (MainWindow.SessionIO.cs:1485), which
-        // toggles WebcamTrackingService. This head now has a tracker (Platform/WebcamTracker, and
-        // CoreWebcam.IsAvailable is seeded true), but no global hotkey listener calls it, so a rebind
-        // here would let the user configure a key that cannot fire - and the row's own label would then
-        // report a binding that does nothing. The label is left at its XAML literal for the same reason.
-        // Unblocks with a global-hotkey route to WebcamTracker (ToggleWebcamFromHotkey).
+        /// <summary>WPF MainWindow.SessionIO.cs:1403 BtnCameraShortcut_Click, shared with the Companion pill.</summary>
+        private async void BtnCameraShortcut_Click(object? sender, RoutedEventArgs e)
+        {
+            if (TopLevel.GetTopLevel(this) is MainShellWindow shell) await shell.RebindCameraShortcutAsync();
+        }
     }
 }

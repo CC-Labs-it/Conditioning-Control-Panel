@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
@@ -64,6 +65,77 @@ public sealed class IntakePassNudgeTests
     });
 
     private static string Week => IntakePassService.CurrentWeekKey();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task EmergencyExitStandsDownWithoutSpendingTheLaunchSlot(bool quiet) => Run(() =>
+    {
+        if (quiet) StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
+        var opened = new List<AnnouncementPopup>();
+        using var sub = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) =>
+        {
+            if (w is AnnouncementPopup popup) opened.Add(popup);
+        });
+        using var lockdown = new LockdownService();
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            EmergencyExitWindow.Open(null, lockdown);
+            Assert.NotNull(EmergencyExitWindow.Current);
+            shell.CheckIntakePassNudge();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(opened);
+            Assert.Empty(StartupLadder.Inbox.Items);
+
+            EmergencyExitWindow.Current!.Close();
+            Assert.Null(EmergencyExitWindow.Current);
+            shell.CheckIntakePassNudge();
+            Dispatcher.UIThread.RunJobs();
+            if (quiet) Assert.Single(StartupLadder.Inbox.Items);
+            else Assert.Single(opened);
+        }
+        finally
+        {
+            EmergencyExitWindow.Current?.Close();
+            lockdown.Deactivate();
+            foreach (var popup in opened) popup.Close();
+            shell.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("breakoutdemo")]
+    [InlineData("race")]
+    public Task OpenGameKeepsTheNudgeAndItsSlotUntilClose(string id) => Run(() =>
+    {
+        StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
+        var opened = new List<AnnouncementPopup>();
+        using var sub = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => { if (w is AnnouncementPopup p) opened.Add(p); });
+        var shell = new MainShellWindow();
+        var game = new GameWindow(GameWindow.Games[id]);
+        try
+        {
+            shell.Show();
+            game.Show();
+            Assert.True(GameWindow.IsAnyOpen());
+            shell.CheckIntakePassNudge();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(StartupLadder.Inbox.Items);
+            Assert.Empty(opened);
+
+            game.Close();
+            Assert.False(GameWindow.IsAnyOpen());
+            shell.CheckIntakePassNudge();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("intake-pass:" + Week, Assert.Single(StartupLadder.Inbox.Items).Key);
+        }
+        finally { game.Close(); shell.Close(); }
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public Task QuietLaunchParksTheNudgeAndDismissStampsTheWeek() => Run(() =>

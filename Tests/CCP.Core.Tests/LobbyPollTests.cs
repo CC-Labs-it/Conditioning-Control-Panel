@@ -77,6 +77,41 @@ public sealed class LobbyPollTests {
         await round; Assert.Equal(LobbySnapshot.Empty, lobby.Snapshot);
         lobby.Dispose(); timer.Fire(); await lobby.RefreshAsync(); Assert.Equal(1, changed);
     }
+    [Fact]
+    public async Task RaceRoomsJoinTheRoundAndAnsweringRaceKeepsTheRoundOk() {
+        var timer = new Timer(); var raceCalls = 0;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => throw new Exception(), () => throw new Exception(),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), false)),
+            () => { raceCalls++; return Task.FromResult(new RaceOpenReply(new[] { new RaceOpenRoom("room1", "threshold", "Host", 4, 1, 3, false, null, false) }, true)); });
+        await lobby.RefreshAsync();
+        Assert.Equal(1, raceCalls);
+        Assert.True(lobby.LastRoundOk);
+        var row = Assert.Single(lobby.Snapshot.Open);
+        Assert.Equal(LobbyGame.Race, row.Game); Assert.Equal("room1", row.Key);
+        using var faulty = new LobbyPoll(new Timer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), false)),
+            () => throw new Exception());
+        await faulty.RefreshAsync();
+        Assert.False(faulty.LastRoundOk); Assert.True(faulty.Snapshot.IsEmpty);
+    }
+    [Fact]
+    public async Task RaceRidesTheSameRoundAndAloneKeepsTheRoundOk() {
+        // WPF LobbyService.RunAsync (LobbyService.cs:110-118): one round, ok = chess || remote || race.
+        var timer = new Timer(); var raceOk = true;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), false)),
+            () => raceOk ? Task.FromResult(new RaceOpenReply(new[] { new RaceOpenRoom("abcdefghijkl", "keep", "Host", 8, 2, 3, false, null, false) }, true))
+                : throw new Exception());
+        await lobby.RefreshAsync();
+        var row = Assert.Single(lobby.Snapshot.Open);
+        Assert.Equal(LobbyGame.Race, row.Game); Assert.Equal("abcdefghijkl", row.Key);
+        Assert.True(lobby.LastRoundOk); Assert.Equal(LobbyPollPlan.Base, timer.Interval);
+        raceOk = false; await lobby.RefreshAsync();
+        Assert.Empty(lobby.Snapshot.Open); Assert.False(lobby.LastRoundOk);
+    }
     private sealed class DirectoryHandler : HttpMessageHandler {
         public bool Fail;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) {

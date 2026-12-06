@@ -49,6 +49,7 @@ public sealed class LeashGateCardTests
         (s.Welcomed, s.HasAcceptedAgeVerification, s.WhatMovedCardShown, s.LauncherSoundEnabled) = (true, true, 1, false);
         var (oldIn, oldLab) = (CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider);
         var (oldSvc, oldDue, oldPresent) = (LeashHead.Service, MainShellWindow.LeashGateDueProvider, MainShellWindow.PresentLeashGateProvider);
+        var oldSelfCut = LeashHead.SelfCut;   // a cut in the body notes it (WPF LeashSurfaces._iCut)
         (CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider) = (() => true, () => true);
         var svc = new LeashService(new LeashHeadTests.NoLeashWire(), () => "u_me");
         if (punished) svc.ApplyBlock(LeashHeadTests.BlockWithPunishment());
@@ -73,6 +74,8 @@ public sealed class LeashGateCardTests
         }
         finally
         {
+            ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashAskWindow.CloseCurrent();   // an ask or snap the body left up
+            LeashHead.SelfCut = oldSelfCut;
             LauncherWindow.Instance?.Close();
             (CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider) = (oldIn, oldLab);
             (LeashHead.Service, MainShellWindow.LeashGateDueProvider, MainShellWindow.PresentLeashGateProvider) = (oldSvc, oldDue, oldPresent);
@@ -96,6 +99,16 @@ public sealed class LeashGateCardTests
         b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
     }
+
+    [Fact]
+    public void GateHelp_OpensLeashedExplainer() => Run(true, (shell, launcher, _) =>
+    {
+        PressTile(launcher);
+        Click(Find(shell, "leash-help:gate"));
+        var explainer = Assert.Single(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashExplainWindow>());
+        Assert.True(explainer.IsVisible);
+        explainer.Close();
+    });
 
     [Theory]
     [InlineData("tutorial")]

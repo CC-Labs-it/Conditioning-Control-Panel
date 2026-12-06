@@ -1,19 +1,24 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel;
 using Xunit;
 using M = ConditioningControlPanel.Avalonia.Views.Chaos.ChaosPopTextMotion;
+using IconKind = FluentIcons.Common.Symbol;
 
 namespace CCP.Avalonia.Tests;
 
@@ -43,11 +48,13 @@ public sealed class ChaosPopTextTests
             var prepare = ChaosPopText.Prepare;
             var canShow = ChaosPopText.PlatformCanShow;
             bool announcer = CoreSettings.Current.ChaosAnnouncerEnabled;
+            bool tasted = ChaosMeta.State.FirstTimesAwarded.Contains(ChaosFirstTimes.Taste);
+            ChaosMeta.State.FirstTimesAwarded.Add(ChaosFirstTimes.Taste); // this test isolates existing payouts
             ChaosPopText.Prepare = (w, r) => { w.Position = r.Position; return true; };
             ChaosPopText.PlatformCanShow = () => true;
             try
             {
-                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
                 ChaosRunHost.Overlay!.FinishCountdown();
                 ChaosRunHost.StopTimerForTests();
                 CoreSettings.Current.ChaosAnnouncerEnabled = enabled;
@@ -94,6 +101,266 @@ public sealed class ChaosPopTextTests
                 ChaosPopText.Prepare = prepare;
                 ChaosPopText.PlatformCanShow = canShow;
                 CoreSettings.Current.ChaosAnnouncerEnabled = announcer;
+                if (!tasted) ChaosMeta.State.FirstTimesAwarded.Remove(ChaosFirstTimes.Taste);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    // WPF BubbleService :4864 and ChaosModeService :1898: rot applies the penalty even with text off.
+    [Theory]
+    [InlineData("en", true, 5, 2, "FADED", "💨 flash faded… streak halved to x2")]
+    [InlineData("en", false, 1, 0, "FADED", "💨 flash faded away")]
+    [InlineData("de", true, 5, 2, "VERBLASST", "💨 Blitz verblasst… Serie halbiert auf x2")]
+    [InlineData("de", false, 1, 0, "VERBLASST", "💨 Blitz ist verblasst")]
+    public async Task Treat_expiry_delivers_faded_at_its_centre_and_docks_combo(string language, bool enabled, int combo, int expected, string word, string feed)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var prepare = ChaosPopText.Prepare;
+            var canShow = ChaosPopText.PlatformCanShow;
+            var hook = ChaosRunHost.PopText;
+            bool announcer = CoreSettings.Current.ChaosAnnouncerEnabled;
+            string previousLanguage = LocalizationManager.Instance.CurrentLanguage;
+            LocalizationManager.Instance.SetLanguage(language);
+            ChaosPopText.Prepare = (w, r) => { w.Position = r.Position; return true; };
+            ChaosPopText.PlatformCanShow = () => true;
+            ChaosRunHost.PopText = ChaosPopText.Show;
+            try
+            {
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                CoreSettings.Current.ChaosAnnouncerEnabled = enabled;
+                ChaosRunHost.State!.Combo = combo;
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "flash", SizePx = 100, TreatLifeMs = 64 });
+                BubbleOverlay.Field.Step();
+                BubbleOverlay.Field.Step();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(b.Popping);
+                Assert.Equal(expected, ChaosRunHost.State.Combo);
+                Assert.Equal(feed, ChaosRunHost.State.RecentEvents[0]);
+                var icon = Assert.Single(IconText.Split(ChaosRunHost.State.RecentEvents[0]).Icons);
+                Assert.Equal("💨", icon);
+                Assert.True(IconMap.TryGet(icon, out var mapped));
+                Assert.Equal(IconKind.WeatherSqualls, mapped.Kind);
+                if (enabled)
+                {
+                    var w = Assert.Single(ChaosPopText.Pool.All);
+                    Assert.Equal(word, w.LabelText);
+                    var (r, g, blue) = M.Lift(0xB8, 0xB8, 0xD0);
+                    Assert.Equal(Color.FromRgb(r, g, blue), ((ISolidColorBrush)w.LabelFill).Color);
+                    var k = w.Screens.Primary?.Scaling is > 0 and var scale ? scale : 1.0;
+                    Assert.Equal(new PixelPoint((int)Math.Round((b.CenterX - 140) * k),
+                        (int)Math.Round((b.CenterY - 44) * k)), w.Position);
+                }
+                else Assert.Empty(ChaosPopText.Pool.All);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosPopText.ShutdownPool();
+                ChaosPopText.Prepare = prepare;
+                ChaosPopText.PlatformCanShow = canShow;
+                ChaosRunHost.PopText = hook;
+                CoreSettings.Current.ChaosAnnouncerEnabled = announcer;
+                LocalizationManager.Instance.SetLanguage(previousLanguage);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Expired_prisms_and_lucky_bubbles_use_localized_payload_names()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var loc = LocalizationManager.Instance;
+            var previousLanguage = loc.CurrentLanguage;
+            var hook = ChaosRunHost.PopText;
+            try
+            {
+                loc.SetLanguage("de");
+                ChaosRunHost.PopText = null;
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var cases = new (EffectPayload Payload, bool Golden, string Name)[]
+                {
+                    (new FlashPayload(), false, "Blitz"),
+                    (new SubliminalPayload(), false, "Subliminal"),
+                    (new OverlayPayload("pink_filter"), false, "Pinkfilter"),
+                    (new OverlayPayload("spiral"), false, "Spirale"),
+                    (new OverlayPayload("braindrain"), false, "Brain Drain"),
+                    (new GifCascadePayload(), false, "GIF-Kaskade"),
+                    (new FlashPayload(), true, "Glücksblase")
+                };
+                foreach (var (payload, golden, name) in cases)
+                {
+                    ChaosRunHost.State!.Combo = 1;
+                    BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = golden ? "golden" : "prism", IsPrism = !golden, Payload = payload, IsGolden = golden, SizePx = 100, TreatLifeMs = 32 });
+                    BubbleOverlay.Field.Step();
+                    Assert.Equal($"💨 {name} ist verblasst", ChaosRunHost.State.RecentEvents[0]);
+                }
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosRunHost.PopText = hook;
+                loc.SetLanguage(previousLanguage);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    // WPF ChaosPopText.cs:80-93: teardown follows pending displays and leaves no windows.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Teardown_invalidates_a_pop_queued_before_dispatch(bool panic)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var prepare = ChaosPopText.Prepare;
+            var canShow = ChaosPopText.PlatformCanShow;
+            var hook = ChaosRunHost.PopText;
+            bool announcer = CoreSettings.Current.ChaosAnnouncerEnabled;
+            bool tasted = ChaosMeta.State.FirstTimesAwarded.Contains(ChaosFirstTimes.Taste);
+            ChaosMeta.State.FirstTimesAwarded.Add(ChaosFirstTimes.Taste);
+            int prepared = 0;
+            ChaosPopText.Prepare = (w, r) => { prepared++; w.Position = r.Position; return true; };
+            ChaosPopText.PlatformCanShow = () => true;
+            ChaosRunHost.PopText = ChaosPopText.Show;
+            try
+            {
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                CoreSettings.Current.ChaosAnnouncerEnabled = true;
+                ChaosRunHost.State!.ShowPopScores = false;
+                ChaosRunHost.State.Focus = 100;
+                ChaosPopText.Show(400, 300, "existing", Colors.Red);
+                Dispatcher.UIThread.RunJobs();
+                var existing = Assert.Single(ChaosPopText.Pool.All);
+                Assert.True(existing.IsVisible);
+                Assert.Equal(1, prepared);
+
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                {
+                    VariantId = "flash", SizePx = 100, Payload = new FlashPayload()
+                });
+                BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+                Assert.True(b.Popping);
+                // No dispatcher drain between the real pop and teardown.
+                if (panic) ChaosRunHost.ForceShutdown(); else ChaosPopText.ShutdownPool();
+                Assert.False(existing.IsVisible);
+                Assert.Empty(ChaosPopText.Pool.All);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(ChaosPopText.Pool.All);
+                Assert.Equal(1, prepared); // the queued word never even prepares a window
+
+                // A later run can still display text after the invalidated generation.
+                ChaosPopText.Show(400, 300, "fresh", Colors.Red);
+                Dispatcher.UIThread.RunJobs();
+                var fresh = Assert.Single(ChaosPopText.Pool.All);
+                Assert.True(fresh.IsVisible);
+                Assert.Equal("FRESH", fresh.LabelText);
+                Assert.Equal(2, prepared);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosPopText.ShutdownPool();
+                Dispatcher.UIThread.RunJobs();
+                ChaosRunHost.PopText = hook;
+                ChaosPopText.Prepare = prepare;
+                ChaosPopText.PlatformCanShow = canShow;
+                CoreSettings.Current.ChaosAnnouncerEnabled = announcer;
+                if (!tasted) ChaosMeta.State.FirstTimesAwarded.Remove(ChaosFirstTimes.Taste);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    // WPF ChaosModeService.cs:1844/:2002 and :208-225. Repeating the action pays once.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task First_bubble_bonus_banks_once_and_toasts_at_the_hand(bool snap, bool enabled)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var meta = ChaosMeta.State;
+            string id = snap ? ChaosFirstTimes.Snap : ChaosFirstTimes.Taste;
+            bool awarded = meta.FirstTimesAwarded.Remove(id);
+            int sparks = meta.Sparks;
+            bool announcer = CoreSettings.Current.ChaosAnnouncerEnabled;
+            var prepare = ChaosPopText.Prepare;
+            var canShow = ChaosPopText.PlatformCanShow;
+            var hook = ChaosRunHost.PopText;
+            ChaosRunHost.PopText = ChaosPopText.Show;
+            ChaosPopText.Prepare = (w, r) => { w.Position = r.Position; return true; };
+            ChaosPopText.PlatformCanShow = () => true;
+            try
+            {
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                CoreSettings.Current.ChaosAnnouncerEnabled = enabled;
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                {
+                    VariantId = snap ? "pink" : "flash", Tint = 0xFF00C8FF, SizePx = 200,
+                    IsLive = snap, FuseMs = 5000, Payload = new FlashPayload()
+                });
+                var t = DateTime.UnixEpoch;
+                BubbleOverlay.Field.Clock = () => t = t.AddMilliseconds(32);
+                BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+                if (snap)
+                    for (int i = 0; i < 40 && !b.Popping; i++) BubbleOverlay.Field.Step();
+                Assert.True(b.Popping);
+                Dispatcher.UIThread.RunJobs();
+                int amount = ChaosFirstTimes.Amounts[id];
+                string text = $"+{amount} {ChaosGlyphs.Drops} {ChaosFirstTimes.Labels[id]}";
+                Assert.Contains(text, ChaosRunHost.State!.RecentEvents);
+                Assert.True(ChaosFirstTimes.IsAwarded(id));
+                Assert.Equal(sparks + amount, meta.Sparks);
+                int paid = meta.Sparks;
+                if (snap) ChaosRunHost.OnDefused(b); else ChaosRunHost.OnBubblePopped(b);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(paid, meta.Sparks);
+                var words = ChaosPopText.Pool.All.Where(w => w.LabelText == text.ToUpperInvariant()).ToArray();
+                if (enabled)
+                {
+                    var w = Assert.Single(words);
+                    Assert.True(w.IsVisible);
+                    var k = w.Screens.Primary?.Scaling is > 0 and var scale ? scale : 1.0;
+                    Assert.Equal(new PixelPoint((int)Math.Round((b.CenterX - 140) * k),
+                        (int)Math.Round((b.CenterY - 30 - 44) * k)), w.Position);
+                    var (r, g, blue) = M.Lift(0xC8, 0xA8, 0xFF);
+                    Assert.Equal(Color.FromRgb(r, g, blue), ((ISolidColorBrush)w.LabelFill).Color);
+                }
+                else Assert.Empty(words);
+                ChaosRunHost.ForceShutdown();
+                Assert.Empty(ChaosPopText.Pool.All);
+                Assert.False(ChaosFirstTimes.TryAward(id));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(ChaosPopText.Pool.All);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                BubbleOverlay.Field.Clock = () => DateTime.UtcNow;
+                ChaosRunHost.PopText = hook;
+                ChaosPopText.Prepare = prepare;
+                ChaosPopText.PlatformCanShow = canShow;
+                CoreSettings.Current.ChaosAnnouncerEnabled = announcer;
+                meta.Sparks = sparks;
+                if (awarded) meta.FirstTimesAwarded.Add(id); else meta.FirstTimesAwarded.Remove(id);
             }
             return Task.CompletedTask;
         });
@@ -117,7 +384,7 @@ public sealed class ChaosPopTextTests
             ChaosPopText.PlatformCanShow = () => true;
             try
             {
-                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
                 ChaosRunHost.Overlay!.FinishCountdown();
                 ChaosRunHost.StopTimerForTests();
                 ChaosRunHost.State!.ShowPopScores = scores;
@@ -227,6 +494,16 @@ public sealed class ChaosPopTextTests
             Setup();
             var prepare = ChaosPopText.Prepare;
             var canShow = ChaosPopText.PlatformCanShow;
+            var raise = ChaosPopText.RaiseWindow;
+            var previousVideo = CoreEngine.Video;
+            var video = new MandatoryVideoScheduler(null!);
+            var playing = typeof(MandatoryVideoScheduler).GetField("_playing", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            playing.SetValue(video, true);
+            CoreEngine.Video = video;
+            bool pinned = CoreSettings.Current.ChaosPinOnTop;
+            var raised = new List<Window>();
+            ChaosPopText.RaiseWindow = w => raised.Add(w);
+            CoreSettings.Current.ChaosPinOnTop = true;
             bool announcer = CoreSettings.Current.ChaosAnnouncerEnabled;
             var clock = BeatLoop.Time;
             var time = new SteppedTime();
@@ -260,6 +537,7 @@ public sealed class ChaosPopTextTests
                 Assert.Equal(Color.FromRgb(71, 215, 255), ((ISolidColorBrush)w.LabelFill).Color);
                 Assert.Equal(0, w.Alpha);
                 Assert.Equal(1, prepared);
+                Assert.Empty(raised);   // first map is unchanged
 
                 time.Advance(TimeSpan.FromMilliseconds(200));
                 BeatLoop.StepAll();
@@ -273,16 +551,48 @@ public sealed class ChaosPopTextTests
                 ChaosPopText.Show(800, 300, "gold", Colors.Gold);   // reused, moved, not re-prepared
                 Dispatcher.UIThread.RunJobs();
                 Assert.Same(w, Assert.Single(ChaosPopText.Pool.All));
+                Assert.Same(w, Assert.Single(raised));
                 Assert.Equal(6, w.RiseY, 6);   // restarts at the bottom, not where the last word ended
                 Assert.True(w.IsVisible);
                 Assert.Equal(1, prepared);
                 var k = w.Screens.Primary?.Scaling is > 0 and var s ? s : 1.0;
                 Assert.Equal((int)Math.Round((800 - 140) * k), w.Position.X);
+
+                w.Frame(490);
+                playing.SetValue(video, false);
+                raised.Clear();
+                ChaosPopText.Show(800, 300, "gold", Colors.Gold);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(w, Assert.Single(ChaosPopText.Pool.All));
+                Assert.True(w.IsVisible);
+                Assert.Empty(raised);   // pinned but video idle
+
+                w.Frame(490);
+                CoreEngine.Video = null;
+                ChaosPopText.Show(800, 300, "gold", Colors.Gold);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(w, Assert.Single(ChaosPopText.Pool.All));
+                Assert.True(w.IsVisible);
+                Assert.Empty(raised);   // no scheduler
+
+                w.Frame(490);
+                playing.SetValue(video, true);
+                CoreEngine.Video = video;
+                CoreSettings.Current.ChaosPinOnTop = false;
+                raised.Clear();
+                ChaosPopText.Show(800, 300, "gold", Colors.Gold);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(w, Assert.Single(ChaosPopText.Pool.All));
+                Assert.True(w.IsVisible);
+                Assert.Empty(raised);
             }
             finally
             {
                 ChaosPopText.ShutdownPool();
                 ChaosPopText.Prepare = prepare;
+                ChaosPopText.RaiseWindow = raise;
+                CoreEngine.Video = previousVideo;
+                CoreSettings.Current.ChaosPinOnTop = pinned;
                 BeatLoop.Time = clock;
                 ChaosPopText.PlatformCanShow = canShow;
                 CoreSettings.Current.ChaosAnnouncerEnabled = announcer;
@@ -301,7 +611,7 @@ public sealed class ChaosPopTextTests
             {
                 foreach (var panic in new[] { false, true })
                 {
-                    ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                    ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
                     ChaosRunHost.Overlay!.FinishCountdown();
                     var w = new ChaosPopText();
                     Assert.Same(w, ChaosPopText.Pool.Acquire(() => w));

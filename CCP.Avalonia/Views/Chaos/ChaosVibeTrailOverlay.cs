@@ -26,30 +26,54 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// <see cref="X11Overlay.SetClickThrough"/>; a platform that refuses click-through or
     /// per-pixel transparency gets no trail rather than a full-screen block (PinkFilterOverlay.Accept).</para>
     ///
-    /// <para>ponytail: nothing calls <see cref="Start"/> yet - the VibePopping vibe window (WPF
-    /// ChaosModeService.cs:2709/:2946) and EnsureCreated at run start (:455) need the bubble field,
-    /// which <see cref="ChaosRunHost"/> does not have. Teardown and panic already close it.</para>
     /// </summary>
     internal sealed class ChaosVibeTrailOverlay : Window
     {
         private static ChaosVibeTrailOverlay? _active;
+        internal static Action<ChaosVibeTrailOverlay>? BeforePrewarmForTests;
+        internal static bool SkipPlatformChecksForTests;
         private static bool _refused;   // the platform said no once: later vibes don't rebuild and re-warn
         internal static ChaosVibeTrailOverlay? Active => _active;
 
-        /// <summary>Create the (hidden) trail window ahead of time at run start (WPF :33).</summary>
-        public static void EnsureCreated() => Dispatcher.UIThread.Post(() =>
+        /// <summary>Create the (hidden) trail window ahead of time at run start and realise it once with a
+        /// show-and-hide (WPF :33-50), so the first buzz does not pay for the native window. Inline on the UI
+        /// thread (run start is there), so a panic close right after it cannot be undone by a queued create.</summary>
+        public static void EnsureCreated()
         {
-            try { _active ??= new ChaosVibeTrailOverlay(); }
-            catch (Exception ex) { Log.Debug("ChaosVibeTrail.EnsureCreated: {E}", ex.Message); }
-        });
+            if (Dispatcher.UIThread.CheckAccess()) Create();
+            else Dispatcher.UIThread.Post(Create);
+        }
 
-        /// <summary>The vibe started: show the glow + trail and follow the pointer (WPF :57).</summary>
-        public static void Start() => Dispatcher.UIThread.Post(() =>
+        private static void Create()
+        {
+            try
+            {
+                if (_active != null || _refused) return;
+                var w = _active = new ChaosVibeTrailOverlay();
+                BeforePrewarmForTests?.Invoke(w);
+                // The sample drawing must not flash during the show-and-hide prewarm.
+                w.Opacity = 0;
+                try { w.Show(); }
+                finally { w.Hide(); w.Opacity = 1; }
+            }
+            catch (Exception ex) { Log.Debug("ChaosVibeTrail.EnsureCreated: {E}", ex.Message); }
+        }
+
+        /// <summary>The vibe started: show the glow + trail and follow the pointer (WPF :57). Inline on the
+        /// UI thread (the toy press is there), so a panic close right after it cannot be undone by a queued
+        /// Start (#3506); posted otherwise.</summary>
+        public static void Start()
+        {
+            if (Dispatcher.UIThread.CheckAccess()) StartNow();
+            else Dispatcher.UIThread.Post(StartNow);
+        }
+
+        private static void StartNow()
         {
             try
             {
                 if (_refused) return;
-                if (!X11Overlay.IsAvailable) { Log.Debug("ChaosVibeTrail: no X11 display, no trail"); return; }
+                if (!SkipPlatformChecksForTests && !X11Overlay.IsAvailable) { Log.Debug("ChaosVibeTrail: no X11 display, no trail"); return; }
                 _active ??= new ChaosVibeTrailOverlay();
                 var w = _active;
                 if (!w.IsVisible)
@@ -60,15 +84,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     {
                         Log.Warning("ChaosVibeTrail: no click-through or no per-pixel transparency here, so no trail - it would cover the desktop");
                         _refused = true;
-                        CloseNow();
+                        CloseWindow();
                         return;
                     }
                 }
-                X11Overlay.Raise(w);   // un-hiding doesn't re-stack (WPF ChaosWindowZ.RaiseAboveVideo)
+                if (!CoreSettings.Current.ChaosPinOnTop) w.Topmost = false;
+                else if (CoreEngine.Video?.IsPlaying == true) X11Overlay.Raise(w);   // WPF ChaosWindowZ.RaiseAboveVideo
                 w.BeginFollow();
             }
             catch (Exception ex) { Log.Debug("ChaosVibeTrail.Start: {E}", ex.Message); }
-        });
+        }
 
         /// <summary>The vibe ended: stop following and hide; the window stays for the next buzz (WPF :82).</summary>
         public static void Stop() => Dispatcher.UIThread.Post(() => { try { _active?.EndFollow(); } catch { } });
@@ -85,6 +110,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         private static void CloseNow()
+        {
+            _refused = false;   // retry after run teardown, even if refusal closed the window
+            CloseWindow();
+        }
+
+        private static void CloseWindow()
         {
             var w = _active;
             _active = null;

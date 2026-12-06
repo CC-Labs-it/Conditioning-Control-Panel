@@ -42,13 +42,9 @@
 //   heads call). Session/preset drops go to PresetsTabView; .ccpmod to HandleModDropAsync
 //   (MainShellWindow.ModCatalogue.cs). Play/Edit reuse Deeper; enhancements use MainShellWindow.DeeperImport.cs.
 //
-//   The two global hotkeys - ApplyGlobalChatHotkey, ApplyGlobalCameraHotkey, ApplyCameraShortcutTo,
-//   ParseModifiers, FormatCameraShortcut, RefreshChatShortcutLabel, RefreshCameraShortcutLabel,
-//   BtnChatShortcut_Click, BtnCameraShortcut_Click, ToggleCameraCommand, OpenAvatarChat_Executed,
-//   BringToForegroundAndOpenChat, _cameraCommandBound. RoutedUICommand and ModifierKeys are WPF
-//   types, and a DESKTOP-WIDE hotkey is a Win32 RegisterHotKey - the bucket-E problem CLAUDE.md
-//   describes, not a port. ToggleCameraCommand is additionally a camera control: see the refusal
-//   already recorded for the two device pills in MainShellWindow.LabTab.cs.
+//   The camera shortcut (global hotkey, in-window chord, capture dialog rebind, both labels) lives in
+//   MainShellWindow.CameraHotkey.cs. ToggleCameraCommand, OpenAvatarChat_Executed and _cameraCommandBound
+//   are WPF RoutedUICommand plumbing with no twin here.
 //
 //   RefreshImagesList / RefreshVideosList - the assets tab's lists, blocked with the asset tree in
 //   MainShellWindow.Assets.cs.
@@ -75,6 +71,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
+        /// <summary>WPF MainWindow.DeeperTab.cs:610-616, 662-669: the Player and Editor launch
+        /// failures each name their window, the exception type and its message.</summary>
+        internal static (string Title, string Message) DroppedMediaError(bool play, Exception ex) =>
+            (Loc.Get(play ? "media_drop_player_error_title" : "media_drop_editor_error_title"),
+             Loc.GetF(play ? "media_drop_player_error_fmt" : "media_drop_editor_error_fmt", ex.GetType().Name, ex.Message));
+
         private AssetImportService? _assetImportService;
 
         internal static string[] DroppedPaths(DragEventArgs e) =>
@@ -84,6 +86,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void SetDropOverlay(bool visible)
         {
             if (Named<Border>("GlobalDropOverlay") is { } overlay) overlay.IsVisible = visible;
+            if (visible)
+            {
+                if (LeashBrowser is { } browser) browser.IsVisible = false;
+            }
+            else RestoreBrowser();
         }
 
         /// <summary>WPF Window_DragEnter (SessionIO.cs:1072): an unrecognised drop is accepted
@@ -147,7 +154,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     // WPF MainWindow.DeeperTab.cs:610-616, 662-669: report launch failures.
                     Log.Error(ex, "Failed to open dropped media in Deeper");
-                    await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("dlg_media_drop_title"), ex.Message);
+                    var error = DroppedMediaError(choice == Dialogs.MediaDropChoice.Play, ex);
+                    await Dialogs.MessageDialog.ShowAsync(this, error.Title, error.Message);
                 }
                 return;
             }
@@ -214,6 +222,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _assetImportService ??= new AssetImportService();
                 var result = await Task.Run(() => _assetImportService.ImportAsync(paths));
+                // WPF MainWindow.SessionIO.cs:1814-1818 (RefreshVideosPath): the dealt video queue
+                // must see the new files. Pack decrypts stay: a clip may be playing (WPF does not sweep here).
+                if (result.VideosImported > 0) Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
                 ShowTab("assets");
                 Log.Information("Asset import complete: {Summary}", result.GetSummary());
                 await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_import_complete"), result.GetSummary());

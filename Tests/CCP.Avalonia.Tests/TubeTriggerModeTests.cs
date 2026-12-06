@@ -18,6 +18,128 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class TubeTriggerModeTests
 {
+    [Fact]
+    public void TriggerBareUrlBecomesClickableAfterTyping() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = CoreSettings.Current;
+        var saved = (settings.TriggerModeEnabled, settings.TriggerIntervalSeconds, settings.CustomTriggers,
+            settings.AvatarMuted, settings.AvatarTubeDetached, settings.AvatarEnabled);
+        var previousNavigate = CompanionLinkLauncher.Navigate;
+        var loops = new List<Action>();
+        var delays = new List<Action>();
+        AvatarTubeWindow? tube = null;
+        try
+        {
+            PanicAftermath.EndQuiet();
+            settings.TriggerModeEnabled = true;
+            settings.TriggerIntervalSeconds = 45;
+            settings.CustomTriggers = new() { "Watch https://example.com/my-video-123.html now" };
+            settings.AvatarMuted = false;
+            settings.AvatarTubeDetached = true;
+            settings.AvatarEnabled = true;
+            tube = new AvatarTubeWindow(null);
+            tube.SpeechClock = new Stepped();
+            tube.TriggerLoopScheduler = (_, tick) => { loops.Add(tick); return () => { }; };
+            tube.SpeechDelayScheduler = (_, fire) => { delays.Add(fire); return () => { }; };
+            tube.Show();
+            Dispatcher.UIThread.RunJobs();
+            loops[0]();
+            delays[^1]();
+            var text = tube.FindControl<TextBlock>("TxtSpeech")!;
+            loops[^1]();
+            Assert.Equal("W", text.Text);
+            for (var i = 1; i < settings.CustomTriggers[0].Length; i++) loops[^1]();
+            var link = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.SafeHyperlinkButton>(
+                Assert.Single(text.Inlines!.OfType<InlineUIContainer>()).Child);
+            Assert.Equal("My Video", Assert.IsType<TextBlock>(link.Content).Text);
+            Assert.Equal(new[] { "Watch ", " now" }, text.Inlines.OfType<Run>().Select(r => r.Text));
+            string? opened = null;
+            CompanionLinkLauncher.Navigate = url => { opened = url; return Task.FromResult<bool?>(true); };
+            typeof(Button).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(link, null);
+            Assert.Equal("https://example.com/my-video-123.html", opened);
+        }
+        finally
+        {
+            CompanionLinkLauncher.Navigate = previousNavigate;
+            tube?.Close();
+            (settings.TriggerModeEnabled, settings.TriggerIntervalSeconds, settings.CustomTriggers,
+                settings.AvatarMuted, settings.AvatarTubeDetached, settings.AvatarEnabled) = saved;
+            PanicAftermath.EndQuiet();
+        }
+    });
+
+    [Theory]
+    [InlineData("https://hypnotube.com/video/bambis-naughty-tiktok-collection-117314.html", "Bambi's Naughty TikTok Collection")]
+    [InlineData("https://bambicloud.com/playlist/ff15f538-6e6b-433c-b68b-b4af5ee5d14d", "IQ Programming")]
+    [InlineData("https://example.com/active-mod-loop", "A Mod's Own Title")]
+    [InlineData("HTTPS://EXAMPLE.COM/ACTIVE-MOD-LOOP", "A Mod's Own Title")]
+    public void TriggerBareUrlUsesCanonicalTitle(string url, string expected) => AvaloniaTestDispatcher.Run(() =>
+    {
+        // Startup binds a mod service to settings and installs process-wide hooks. Keep both private to this test.
+        var snapshot = ProcessStateSnapshot.Take();
+        var resources = Application.Current!.Resources;
+        var keys = new[] { "FxMistColor", "FxMistBrush", "FxParticleColor", "FxParticleBrush",
+            "FxGlowColor", "FxGlowBrush", "FxFlashTintColor", "FxFlashTintBrush" };
+        var palette = keys.ToDictionary(k => k, k => (resources.ContainsKey(k), resources.ContainsKey(k) ? resources[k] : null));
+        ConditioningControlPanel.Services.SettingsService? isolatedSettings = null;
+        try
+        {
+            isolatedSettings = new ConditioningControlPanel.Services.SettingsService();
+            CoreSettings.ServiceProvider = () => isolatedSettings;
+            if (CoreMods.Service is null) global::ConditioningControlPanel.Avalonia.App.StartMods();
+            var settings = CoreSettings.Current;
+            var saved = (settings.TriggerModeEnabled, settings.TriggerIntervalSeconds, settings.CustomTriggers,
+                settings.AvatarMuted, settings.AvatarTubeDetached, settings.AvatarEnabled, settings.VideoLinksByMod);
+            var loops = new List<Action>();
+            var delays = new List<Action>();
+            AvatarTubeWindow? tube = null;
+            try
+            {
+                PanicAftermath.EndQuiet();
+                settings.TriggerModeEnabled = true;
+                settings.TriggerIntervalSeconds = 45;
+                settings.CustomTriggers = new() { "Watch " + url };
+                settings.AvatarMuted = false;
+                settings.AvatarTubeDetached = true;
+                settings.AvatarEnabled = true;
+                settings.VideoLinksByMod = new Dictionary<string, Dictionary<string, string>>
+                {
+                    [CoreMods.Service!.ActiveModId] = new() { ["A Mod's Own Title"] = "https://example.com/active-mod-loop" }
+                };
+                tube = new AvatarTubeWindow(null);
+                tube.SpeechClock = new Stepped();
+                tube.TriggerLoopScheduler = (_, tick) => { loops.Add(tick); return () => { }; };
+                tube.SpeechDelayScheduler = (_, fire) => { delays.Add(fire); return () => { }; };
+                tube.Show();
+                Dispatcher.UIThread.RunJobs();
+                loops[0]();
+                delays[^1]();
+                for (var i = 0; i < settings.CustomTriggers[0].Length; i++) loops[^1]();
+                var text = tube.FindControl<TextBlock>("TxtSpeech")!;
+                var link = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.SafeHyperlinkButton>(
+                    Assert.Single(text.Inlines!.OfType<InlineUIContainer>()).Child);
+                Assert.Equal(expected, Assert.IsType<TextBlock>(link.Content).Text);
+            }
+            finally
+            {
+                tube?.Close();
+                (settings.TriggerModeEnabled, settings.TriggerIntervalSeconds, settings.CustomTriggers,
+                    settings.AvatarMuted, settings.AvatarTubeDetached, settings.AvatarEnabled, settings.VideoLinksByMod) = saved;
+                PanicAftermath.EndQuiet();
+            }
+        }
+        finally
+        {
+            isolatedSettings?.SealForReset();
+            snapshot.Restore();
+            foreach (var key in keys)
+            {
+                if (palette[key].Item1) resources[key] = palette[key].Item2!;
+                else resources.Remove(key);
+            }
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -131,13 +253,14 @@ public sealed class TubeTriggerModeTests
             for (var i = 1; i < "Before Watch [Local](file:///tmp/a) after".Length; i++) linkedTyping.Tick();
             Assert.True(linkedTyping.Stopped());
             var link = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.SafeHyperlinkButton>(Assert.Single(text.Inlines!.OfType<InlineUIContainer>()).Child);
-            Assert.Equal("Watch", link.Content);
-            Assert.Equal(new[] { "Before ", " ", "Local", " after" }, text.Inlines!.OfType<Run>().Select(r => r.Text));
+            Assert.Equal("Watch", Assert.IsType<TextBlock>(link.Content).Text);
+            // WPF BuildLinkedInlines collapses a non-web markdown link to its label inside the plain text.
+            Assert.Equal(new[] { "Before ", " Local after" }, text.Inlines!.OfType<Run>().Select(r => r.Text));
             var previousNavigate = CompanionLinkLauncher.Navigate;
             string? opened = null;
             try
             {
-                CompanionLinkLauncher.Navigate = url => { opened = url; return true; };
+                CompanionLinkLauncher.Navigate = url => { opened = url; return Task.FromResult<bool?>(true); };
                 typeof(Button).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(link, null);
                 Assert.Equal("https://example.com/", opened); // fail-proof: a label without navigation fails
             }
@@ -178,6 +301,66 @@ public sealed class TubeTriggerModeTests
             (s.AvatarTubeDetached, s.AvatarEnabled) = (detached, enabled);
             CoreAudio.PlayStoppableProvider = provider;
             (s.TriggerModeEnabled, s.TriggerIntervalSeconds, s.CustomTriggers, s.AvatarMuted) = (on, interval, triggers, muted);
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF ShowTriggerBubbleImmediate never closes the chat log, and KillAllAudio's Subliminal.Stop
+    // cuts a trigger whisper even with the subliminal scheduler idle (restack b196, from #3928).
+    [Fact]
+    public Task TriggerKeepsAnOpenHistoryAndPanicCutsItsWhisper() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        PanicAftermath.EndQuiet();
+        var s = CoreSettings.Current;
+        var saved = (s.TriggerModeEnabled, s.TriggerIntervalSeconds, s.CustomTriggers, s.AvatarMuted,
+            s.AvatarTubeDetached, s.AvatarEnabled, s.SubAudioEnabled, s.SubAudioMuted, s.AudioDuckingEnabled);
+        var provider = CoreAudio.PlayStoppableProvider;
+        var (played, stopped) = (0, 0);
+        CoreAudio.PlayStoppableProvider = (_, _, tag, _, _) =>
+        {
+            if (tag != "whisper") return static () => { };
+            played++;
+            return () => stopped++;
+        };
+        (s.SubAudioEnabled, s.SubAudioMuted, s.AudioDuckingEnabled) = (true, false, false);
+        (s.TriggerModeEnabled, s.TriggerIntervalSeconds, s.CustomTriggers, s.AvatarMuted) = (true, 45, new List<string> { "freeze" }, false);
+        (s.AvatarTubeDetached, s.AvatarEnabled) = (true, true);
+        var tube = new AvatarTubeWindow(null);
+        var loops = new List<Action>();
+        var delays = new List<Action>();
+        tube.TriggerLoopScheduler = (_, tick) => { loops.Add(tick); return () => { }; };
+        tube.SpeechDelayScheduler = (_, fire) => { delays.Add(fire); return () => { }; };
+        tube.SpeechClock = new Stepped();
+        try
+        {
+            tube.Show();
+            Dispatcher.UIThread.RunJobs();
+            tube.ShowChatHistory();
+            delays[0]();     // the first tick, 2 s after start
+            delays[^1]();    // the 0.6 s lead-in: whisper, bubble, typing
+            Dispatcher.UIThread.RunJobs();
+            var history = tube.FindControl<Grid>("ChatHistoryView")!;
+            var bubble = tube.FindControl<Border>("SpeechBubble")!;
+            var scroller = tube.FindControl<ScrollViewer>("SpeechScroller")!;
+            // Fail-proof: the old path closed the log and shrank the bubble to the single-line width.
+            Assert.Equal((true, true, false, AvatarTubeWindow.SpeechBubbleHistoryWidth, 1),
+                (history.IsVisible, bubble.IsVisible, scroller.IsVisible, bubble.MaxWidth, played));
+            tube.PanicSilence();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, stopped);   // fail-proof: without the cut the whisper plays on after panic
+        }
+        finally
+        {
+            tube.Close();
+            PanicAftermath.EndQuiet();
+            global::ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalWhisperShow.StopAll();
+            CoreAudio.PlayStoppableProvider = provider;
+            (s.TriggerModeEnabled, s.TriggerIntervalSeconds, s.CustomTriggers, s.AvatarMuted,
+                s.AvatarTubeDetached, s.AvatarEnabled, s.SubAudioEnabled, s.SubAudioMuted, s.AudioDuckingEnabled) = saved;
         }
         return Task.CompletedTask;
     });

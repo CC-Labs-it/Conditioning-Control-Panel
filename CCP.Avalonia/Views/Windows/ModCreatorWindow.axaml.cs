@@ -68,7 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// answers "the built-in default" on a head with no mod layer, so the ctor touches no disk.
     ///
     /// Preview playback is stoppable through CoreAudio. UI Art uses the existing image slots, and text
-    /// Barks are a ported partial. Mantras, Event Audio, Portraits, Emotes and Art Framing remain deferred.
+    /// Barks, Mantras, Event Audio and Animated Emotes are ported partials. Portraits and the Art Framing editor remain deferred.
     /// </summary>
     public partial class ModCreatorWindow : Window
     {
@@ -259,6 +259,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _contentScroll = this.FindControl<ScrollViewer>("ContentScroll")!;
             _txtStatus = this.FindControl<TextBlock>("TxtStatus")!;
 
+            HookResizeEdges();
             this.FindControl<Border>("TitleBar")!.PointerPressed += TitleBar_PointerPressed;
             this.FindControl<Button>("BtnHelp")!.Click += (_, _) => BtnHelp_Click();
             this.FindControl<Button>("BtnMinimize")!.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -278,6 +279,47 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Opened += (_, _) => LaunchTutorial();
             }
+        }
+
+        // WPF WindowChrome uses a six-pixel resize border.
+        internal static WindowEdge? ResizeEdgeAt(Point p, Size size)
+        {
+            const double border = 6;
+            bool left = p.X < border, right = p.X >= size.Width - border;
+            bool top = p.Y < border, bottom = p.Y >= size.Height - border;
+            if (left && top) return WindowEdge.NorthWest;
+            if (right && top) return WindowEdge.NorthEast;
+            if (left && bottom) return WindowEdge.SouthWest;
+            if (right && bottom) return WindowEdge.SouthEast;
+            if (left) return WindowEdge.West;
+            if (right) return WindowEdge.East;
+            if (top) return WindowEdge.North;
+            if (bottom) return WindowEdge.South;
+            return null;
+        }
+
+        internal WindowEdge? LastResizeEdge { get; private set; }
+        private WindowEdge? _resizeCursorEdge;
+
+        private WindowEdge? ResizeEdgeFor(PointerEventArgs e) =>
+            WindowState == WindowState.Normal && CanResize ? ResizeEdgeAt(e.GetPosition(this), Bounds.Size) : null;
+
+        private void HookResizeEdges()
+        {
+            AddHandler(PointerMovedEvent, (_, e) =>
+            {
+                var edge = ResizeEdgeFor(e);
+                if (edge == _resizeCursorEdge) return;
+                _resizeCursorEdge = edge;
+                Cursor = edge is { } value ? new Cursor(MainShellWindow.CursorFor(value)) : null;
+            }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            AddHandler(PointerPressedEvent, (_, e) =>
+            {
+                if (ResizeEdgeFor(e) is not { } edge || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+                LastResizeEdge = edge;
+                e.Handled = true;
+                BeginResizeDrag(edge, e);
+            }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
         }
 
         // ─── Title Bar ──────────────────────────────────────────
@@ -356,7 +398,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var btn = new Button
                 {
-                    Content = label,
+                    Content = key switch { "eventaudio" => Loc.Get("mod_event_title"), "mantras" => Loc.Get("pl6_mantra_title"), _ => label },
                     Tag = key,
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Padding = new Thickness(13, 9, 13, 9),
@@ -423,17 +465,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BuildReplacementsSection();
 
             // The nine newer content types are one partial-class file per panel in the WPF head
-            // and one port layer each here. Their sidebar entries stay, so each gets a panel
-            // saying so rather than a button that does nothing.
+            // and one port layer each here. Deferred panels keep their sidebar entries.
             BuildUiArtSection();
             BuildPoolsSection();
             BuildPersonalitiesSection();
             BuildAdvancedSection();
             BuildBarksSection();
-            BuildDeferredSection("mantras", "Mantras", "ModCreatorWindow.Mantras.cs");
-            BuildDeferredSection("eventaudio", "Event Audio", "ModCreatorWindow.EventAudio.cs");
+            BuildMantrasSection();
+            BuildEventAudioSection();
             BuildDeferredSection("portraits", "Portraits", "ModCreatorWindow.Portraits.cs");
-            BuildDeferredSection("emotes", "Animated Emotes", "ModCreatorWindow.Emotes.cs");
+            BuildEmotesSection();
         }
 
         /// <summary>
@@ -452,19 +493,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         // ─── Side-file seams ─────────────────────────────────────
-        // Barks is wired below. Remaining panel partials (Mantras/EventAudio/Portraits/Emotes) join
-        // when each is ported. In the WPF head these three aggregate hooks let export write each
+        // Barks, Mantras, Event Audio and Emotes are wired below. The remaining panel partial (Portraits) joins
+        // when it is ported. In the WPF head these three aggregate hooks let export write each
         // panel's side files into the .ccpmod resources tree, let load repopulate the panels from
         // an extracted tree, and let reset clear them.
-        private void WriteSideFilesTo(string resourcesDir) => WriteBarksTo(resourcesDir);
-        private void LoadSideFilesFrom(string resourcesDir) => LoadBarksFrom(resourcesDir);
-        private void ClearSideFileState() => ClearBarksSection();
+        private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join(", ", badBarkConditions))); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), string.Join("\n", skipped)); }
+        private void LoadSideFilesFrom(string resourcesDir) { LoadBarksFrom(resourcesDir); _ = LoadMantrasFrom(resourcesDir); LoadEventAudioFrom(resourcesDir); LoadEmotesFrom(resourcesDir); LoadPortraitsFrom(resourcesDir); }
+        private void ClearSideFileState() { ClearBarksSection(); ClearMantrasSection(); ClearEventAudioSection(); ClearEmotesSection(); ClearPortraitsSection(); }
 
         private void ApplyPanelSectionsToManifest(ModManifest manifest)
         {
             ApplyPoolsToManifest(manifest);
             ApplyPersonalitiesToManifest(manifest);
             ApplyAdvancedToManifest(manifest);
+            manifest.ArtFraming = ModArtFramingRules.BuildManifestSection(_artFraming, _imageSlots);
         }
 
         private void PopulatePanelSectionsFromManifest(ModManifest manifest)
@@ -472,6 +514,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PopulatePoolsFromManifest(manifest);
             PopulatePersonalitiesFromManifest(manifest);
             PopulateAdvancedFromManifest(manifest);
+            PopulateArtFramingFromManifest(manifest);
         }
 
         private void ClearPanelSections()
@@ -479,6 +522,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ClearPoolsSection();
             ClearPersonalitiesSection();
             ClearAdvancedSection();
+            _artFraming.Clear();
         }
 
         private Border CreateSectionPanel(string key)
@@ -1853,13 +1897,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             clearBtn.Click += (_, _) => ClearImageSlot(resourceKey);
             borderHolder.Children.Add(clearBtn);
 
-            // ponytail: the DECISION is already portable - WPF's SlotIsFramable is one line,
-            // ModArtFramingRegistry.FramableBindingsFor(resourceKey).Any(), and that registry is in
-            // Core (CCP.Core/Services/ModArtFraming.cs). What is missing is where the affordance
-            // LEADS: ConditioningControlPanel/Windows/ModCreatorWindow.ArtFraming.cs is a
-            // drag-a-preview cropping editor, ~400 lines of WPF, a redraw and not a move. A "Frame"
-            // button with nothing behind it is worse than no button, so nothing is added here until
-            // that panel is ported.
+            if (ModArtFramingRegistry.FramableBindingsFor(resourceKey).Any())
+                borderHolder.Children.Add(CreateFrameButton(resourceKey));
 
             var border = new Border
             {
@@ -1963,6 +2002,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     parts.Hint.Opacity = 0;
                 }
 
+                UpdateFrameButton(key);
                 UpdateStatusBar();
             }
             catch { /* invalid image file */ }
@@ -1985,19 +2025,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Path.GetFileName(filePath), ModImageSlotRules.FormatSize(size)), okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
         }
 
-        /// <summary>
-        /// WPF drops the crop stored for a slot whose image just changed or was cleared - left
-        /// behind, it silently re-attaches to whatever the author picks next, and to a manifest that
-        /// no longer ships the file it was measured against.
-        ///
-        /// <para>ponytail: correctly empty TODAY rather than blocked. The framing dictionary lives in
-        /// ConditioningControlPanel/Windows/ModCreatorWindow.ArtFraming.cs and there is no port of it
-        /// here, so nothing in this window holds a crop to drop - ApplyPanelSectionsToManifest never
-        /// writes ModManifest.ArtFraming either. The body arrives with that panel; the call sites
-        /// (SetImageSlot, ClearImageSlot) are already in the WPF places.</para>
-        /// </summary>
-        private void DropArtFraming(string key) { }
-
         private void ClearImageSlot(string key)
         {
             if (!_imageControls.ContainsKey(key)) return;
@@ -2018,6 +2045,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 parts.Hint.Opacity = 0.2;
             }
 
+            UpdateFrameButton(key);
             UpdateStatusBar();
         }
 
@@ -2531,7 +2559,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
 
                 // Barks / mantras / event audio / portraits / emotes.
-                WriteSideFilesTo(resourcesDir);
+                await WriteSideFilesTo(resourcesDir);
 
                 // Create ZIP
                 if (File.Exists(savePath)) File.Delete(savePath!);
@@ -2540,7 +2568,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Cleanup temp
                 try { Directory.Delete(tempDir, recursive: true); } catch { }
 
-                _txtStatus.Text = Loc.GetF("mod_exported_filename", Path.GetFileName(savePath!));
+                _txtStatus.Text = BarkExportStatus(Loc.GetF("mod_exported_filename", Path.GetFileName(savePath!)));
                 await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"),
                     Loc.GetF("msg_mod_exported_successfully", savePath!));
             }

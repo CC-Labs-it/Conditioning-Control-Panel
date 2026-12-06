@@ -23,24 +23,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     /// The For You feed's host (WPF Services/Fyp/FypHostService.cs): <c>fyp/index.html</c> on the app's origin,
     /// the library through the asset gate every game uses, the rules in Core <see cref="FypRules"/> (shared
     /// with WPF). BRIGHT LINE: batches and probes go straight to the provider, media only when RemoteAllowed.
-    /// <para>ponytail: not on this head yet - native ghost mode and EMI's fypOpened/fypClosed moment bus.</para>
+    /// <para>Ghost mode: GameWindow.FypGhost.cs (X11 with a compositor, Windows via a DWM mirror; others refuse as WPF does).</para>
     /// </summary>
     internal sealed partial class GameWindow
     {
         internal const string FypId = "fyp";
 
-        // WPF FeedOwnsTheScreen. Ghost mode is unavailable on this head, so every visible feed counts.
+        // WPF FeedOwnsTheScreen (BubbleCountService.cs:225): a visible feed that is not a ghost.
         internal static bool IsForYouOnScreen()
         {
-            lock (Open) return Open.Any(w => w.Spec.Id == FypId && w.IsVisible);
+            lock (Open) return Open.Any(w => w.Spec.Id == FypId && w.IsVisible && !w._fypGhosted);
+        }
+
+        internal static Func<DateTime> FypUtcNow = () => DateTime.UtcNow;
+        private static DateTime? _fypOpenedUtc;
+
+        private static void OpenFypVisit()
+        {
+            try { Windows.EmiDesk.EmiTargets.Moment("fypOpened", null); } catch { }
+            _fypOpenedUtc = FypUtcNow();
+        }
+
+        private static void CloseFypVisit()
+        {
+            if (_fypOpenedUtc is not DateTime opened) return;
+            _fypOpenedUtc = null;
+            int minutes = Math.Max(0, (int)(FypUtcNow() - opened).TotalMinutes);
+            try { Windows.EmiDesk.EmiTargets.Moment("fypClosed", new { minutes }); } catch { }
         }
 
         private FypMetaStore? _fypMeta;
+        internal const string FypStrikesClearedMarker = "fyp_strikes_cleared_1703";
         private bool _fypHooked;
         private bool _fypFileMenuHooked;
         internal ContextMenu? FypFileMenu { get; private set; }
         private int _fypRemoteInFlight;   // 0/1 via Interlocked
         private readonly HashSet<string> _fypProbesInFlight = new(StringComparer.OrdinalIgnoreCase);
+
+        // WPF FypHostService.cs:73,318-321: each new feed starts with no remote ids. UI thread only.
+        private readonly HashSet<string> _fypRemoteSentIds = new(StringComparer.Ordinal);
 
         /// <summary>Test seams: the remote batch and the sub probe (default: the Core coordinator).</summary>
         internal Func<CancellationToken, Task<FypOnlineCoordinator.FeedBatch>>? FypFetchOverride;
@@ -62,7 +83,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             try
             {
+                // WPF PostInit (:170): the page rebooted under the ghost, so give the window back.
+                ExitFypGhost();
                 _fypMeta ??= new FypMetaStore();
+                // ccp-bugs#1703: beta 2 struck linked clips its server refused (404); clear those false strikes once.
+                var marker = Path.Combine(CorePaths.UserData, FypStrikesClearedMarker);
+                if (!File.Exists(marker))
+                {
+                    _fypMeta.ClearStrikes();
+                    try { Directory.CreateDirectory(CorePaths.UserData); File.WriteAllText(marker, ""); }
+                    catch (Exception ex) { Log.Debug("[Game] fyp strike marker: {E}", ex.Message); }
+                }
                 if (!_fypHooked)
                 {
                     _fypHooked = true;
@@ -120,7 +151,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // Warning so it lands in bug reports (the "black tiles" class, #562).
                     var id = (string?)o["id"];
                     Log.Warning("[FYP] media-error for {Id}: code={Code} {Message}", id, (int?)o["code"] ?? 0, (string?)o["message"] ?? "");
-                    if (!FypRules.IsRemoteId(id)) _fypMeta?.RecordFailure(id);
+                    // ccp-bugs#1703: a file this server refuses (404) is not a decode failure; striking it hid the clip for good.
+                    if (!FypRules.IsRemoteId(id) && id != null && _server?.ResolveFile(WebAssetServer.AssetPath(id)) != null)
+                        _fypMeta?.RecordFailure(id);
                     return true;
                 }
                 case "clip-viewed":
@@ -173,8 +206,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var open = new MenuItem { Header = Loc.Get("fyp_menu_open_file") };
             open.Click += (_, _) => { if (File.Exists(path)) ExternalOpener.Open(path); };
             var reveal = new MenuItem { Header = Loc.Get("fyp_menu_show_in_folder") };
-            // ponytail: the cross-platform opener reveals the containing folder, without selection.
-            reveal.Click += (_, _) => { if (File.Exists(path)) ExternalOpener.Open(Path.GetDirectoryName(path)); };
+            // WPF FypFileMenu.cs:28: select the file, or open its folder if it has gone.
+            reveal.Click += (_, _) => FypLastReveal = Task.Run(() => ExternalOpener.Reveal(path));
             var menu = new ContextMenu { Placement = PlacementMode.Pointer, ItemsSource = new[] { open, reveal } };
             FypFileMenu = menu;
             menu.Open(Web);
@@ -186,15 +219,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
+        /// <summary>The last file reveal started (tests await it).</summary>
+        internal Task? FypLastReveal { get; private set; }
+
         private void ApplyFypSetting(string? key, JToken? value)
         {
             var s = CoreSettings.Current;
             switch (FypRules.ApplySetting(s, key, value))
             {
-                case FypRules.SettingEffect.GhostOn:
-                    // WPF EnterGhost's refusal (:864-866): the toggle snaps back off, then the page says why.
-                    Post(new { type = "clickThrough", on = false });
-                    Post(new { type = "ghost-unavailable", reason = "unsupported" });
+                case FypRules.SettingEffect.GhostOn: EnterFypGhost(); break;
+                case FypRules.SettingEffect.GhostOff: ExitFypGhost(); break;
+                case FypRules.SettingEffect.OpacityChanged:   // WPF :294: the live ghost follows the slider
+                    if (_fypGhosted) SetFypGhostAlpha(ClampFypGhostOpacity(s.FypWindowOpacity));
                     break;
                 case FypRules.SettingEffect.EyeControlOn:
                     FypEyeTask = EnableFypEyes();
@@ -233,7 +269,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (_closing) return;   // feed closed while fetching
-                    foreach (var frame in FypRules.BatchFrames(batch)) Post(frame);
+                    // WPF FypHostService.cs:349-354: repeated cached ids must not reset the dry backoff.
+                    int newToPage = ScrolllerReuse.CountNewToPage(_fypRemoteSentIds, (batch.Entries ?? new()).Select(e => e.Id));
+                    foreach (var frame in FypRules.BatchFrames(batch, newToPage)) Post(frame);
                 });
             }
             catch (Exception ex) { Log.Warning("[Game] fyp: remote batch failed: {E}", ex.Message); }

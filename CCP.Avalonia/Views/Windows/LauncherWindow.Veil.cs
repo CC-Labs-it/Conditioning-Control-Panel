@@ -80,8 +80,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Bind(LockdownService.Current);
                 var on = MainShellWindow.LockdownActive;
+                RefreshUpdateChip();
                 var rising = on && !LockdownVeil.IsVisible;
                 LockdownVeil.IsVisible = on;
+                if (on) { CancelLobbyClaim(); _lobbyDrop?.Close(); }
                 if (rising) LockdownVeil.Focus();   // nothing under the veil keeps focus
                 if (on && IsVisible && WindowState != WindowState.Minimized && AmbientFxCanvas.Env.AllowAmbientLoops)
                 {

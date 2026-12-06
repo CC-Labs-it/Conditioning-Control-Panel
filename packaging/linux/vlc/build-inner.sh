@@ -44,13 +44,13 @@ exec pkg-config "$@"
 EOF
 chmod +x /build/pkg-config
 export CPREFIX=$cprefix
-# avformat: its demux ships (flv); 3.0.24 avcommon.h also needs it for LIBAVFORMAT_VERSION_MICRO.
+# avformat = the demux plugin for .flv; 3.0.24 avcommon.h also needs it for avcodec to build.
 config=(--prefix="$prefix" --with-contrib="$cprefix" PKG_CONFIG=/build/pkg-config
     BUILDCC="gcc -std=gnu99"
     --disable-vlc --disable-lua --disable-qt --disable-skins2 --disable-ncurses --disable-dbus
     --disable-nls --disable-xcb --disable-wayland --disable-libgcrypt --disable-sout --disable-vlm
     --disable-postproc --disable-a52 --disable-update-check
-    --enable-avcodec --enable-swscale --enable-mpg123 --enable-vorbis --enable-opus --enable-flac
+    --enable-avcodec --enable-avformat --enable-swscale --enable-mpg123 --enable-vorbis --enable-opus --enable-flac
     --enable-vpx --enable-dav1d --enable-soxr --enable-ogg --enable-mkv --enable-dvbpsi --enable-pulse --enable-alsa)
 ../configure "${config[@]}"
 make -j"$jobs" --no-print-directory
@@ -76,8 +76,7 @@ test -s "$rt/lib/vlc/plugins/plugins.dat"
 cp "$src/COPYING.LIB" "$rt/lib/vlc/licenses/VLC-COPYING.LIB"
 cp "$src/AUTHORS" "$rt/lib/vlc/licenses/VLC-AUTHORS"
 for d in "$src"/contrib/native/*/; do
-    # COPYRIGHT: libgsm's only licence text.
-    for f in "$d"COPYING* "$d"COPYRIGHT* "$d"LICENSE* "$d"LICENCE* "$d"LGPL*; do
+    for f in "$d"COPYING* "$d"LICENSE* "$d"LICENCE* "$d"LGPL*; do
         [ -f "$f" ] && install -D -m644 "$f" "$rt/lib/vlc/licenses/$(basename "$d")/$(basename "$f")"
     done
 done

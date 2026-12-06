@@ -124,11 +124,12 @@ public sealed partial class GameWindowTests
             var w = GameWindow.Launch(GameWindow.PbpId)!;
             w.PbpOsAnimations = () => Task.FromResult(true);
             var frames = new List<JObject>();
+            FinishEquip(w.PbpLocalProbe);
             w.Posted += json => frames.Add(JObject.Parse(json));
             w.HandleMessage("{\"type\":\"ready\"}");
             FinishEquip(w.PbpEquipPending);
-            Assert.Equal("owned", (string?)frames[2]["type"]);
-            Assert.Equal(2, frames[2]["grants"]!.Count());
+            Assert.Equal("owned", (string?)frames[3]["type"]);   // after settings, identity and the media state
+            Assert.Equal(2, frames[3]["grants"]!.Count());
             var adopted = status == 200 && reply != "{bad";
             Assert.Equal(adopted ? "prime.banner.arena" : null, PbpLookRules.Read(CoreSettings.Current.ChessLook).Look.Banner);
             Assert.Equal(adopted ? null : local.Set, PbpLookRules.Read(CoreSettings.Current.ChessLook).Look.Set);
@@ -149,6 +150,7 @@ public sealed partial class GameWindowTests
                 ["updatedAt"] = status == 404 ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 100000 : 0 } }.ToString();
             w = GameWindow.Launch(GameWindow.PbpId)!;
             w.PbpOsAnimations = () => Task.FromResult(true);
+            FinishEquip(w.PbpLocalProbe);
             w.Posted += json => frames.Add(JObject.Parse(json));
             w.HandleMessage("{\"type\":\"ready\"}");
             FinishEquip(w.PbpEquipPending);

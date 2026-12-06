@@ -43,6 +43,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitializeComponent();
 
             _dailyCards = new[] { DailyCard0, DailyCard1, DailyCard2 };
+            InitQuestDoors();
             InitDepth();
             RoadmapScrollContainer.TemplateApplied += (_, _) => _rescanParticles = true; // QuestsTabView.Fx.cs
 
@@ -65,7 +66,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // ---- SUB-TABS (view-only, ported for real) --------------------------------
 
         private void OnJournalModChanged(object? sender, Models.ModPackage mod) =>
-            global::Avalonia.Threading.Dispatcher.UIThread.Post(ApplyBimboJournalModVisibility);
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                ApplyBimboJournalModVisibility();
+                RepaintQuestIfVisible();
+            });
 
         internal void ApplyBimboJournalModVisibility()
         {

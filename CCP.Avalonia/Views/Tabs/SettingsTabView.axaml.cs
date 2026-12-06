@@ -62,6 +62,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             AttachedToVisualTree += (_, _) => NotifyShellVisibility();
             PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) { NotifyShellVisibility(); SyncFoldArrowBreath(); } };
 
+            // WPF SettingsTabView.xaml.cs:60-61,424-435: the Flashes and Bubble Pop tiles wear the v2 pill
+            // while a v2 prize of their family is owned (same reads as the favourites rail).
+            AttachedToVisualTree += (_, _) => { Platform.PrizeOwnership.Changed += RefreshV2Badges; RefreshV2Badges(); };
+            DetachedFromVisualTree += (_, _) => Platform.PrizeOwnership.Changed -= RefreshV2Badges;
             WireStubs();
             InitializeClickChoice();
             InitFavoritesDrawer();
@@ -73,6 +77,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // ------------------------------------------------------------------------------
         // The real ports.
         // ------------------------------------------------------------------------------
+
+        internal void RefreshV2Badges() => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            CardFlash.ShowV2Badge = Platform.PrizeOwnership.FlashV2Owned();
+            CardBubblePop.ShowV2Badge = Platform.PrizeOwnership.BubbleV2Owned();
+        });
 
         private void NotifyShellVisibility()
         {
@@ -208,6 +218,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             RbHypnoTube.Click += BrowserSiteToggle_Click;
             BtnReloadBrowser.Click += BtnReloadBrowser_Click;
             BrowserWebHost.NavigationCompleted += url => Shell?.OnBrowserNavigationCompleted(url);
+            // WPF BrowserService.cs:337 always-on media reporter, and its messages (MainWindow.Browser.cs:1127).
+            BrowserWebHost.NavigationFinished += (_, ok) => { if (ok) BrowserWebHost.InvokeScriptAsync(Windows.MainShellWindow.BrowserMediaReporterScript); };
+            BrowserWebHost.WebMessage += body => Shell?.OnBrowserMediaMessage(body);
             InitializeDashboardDecoration();
             BtnWebcamTracking.Click += BtnWebcamTracking_Click;
             BtnMuteBrowser.Click += BtnMuteBrowser_Click;
@@ -473,7 +486,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             AppInfoPopup?.Close();
             var popup = new Features.FeaturePopupWindow(new Features.AppInfoFeatureControl(),
                 ConditioningControlPanel.Localization.Loc.Get("label_app_info"), glyph: IconKind.Info);
-            popup.Closed += (_, _) => { if (ReferenceEquals(AppInfoPopup, popup)) AppInfoPopup = null; };
+            var shell = Shell;
+            popup.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(AppInfoPopup, popup)) AppInfoPopup = null;
+                try
+                {
+                    if (shell?.WindowState == WindowState.Minimized) shell.WindowState = WindowState.Normal;
+                    shell?.Activate();
+                }
+                catch { /* window may be shutting down */ }
+            };
             AppInfoPopup = popup;
             if (TopLevel.GetTopLevel(this) is Window { IsVisible: true } owner) popup.Show(owner);
             else popup.Show();

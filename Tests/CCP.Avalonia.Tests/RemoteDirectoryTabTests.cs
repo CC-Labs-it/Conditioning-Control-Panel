@@ -56,7 +56,7 @@ public sealed class RemoteDirectoryTabTests
     private static void EnsureAvalonia()
     {
         if (Application.Current is not null) return;
-        AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+        global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
             .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
     }
@@ -66,6 +66,46 @@ public sealed class RemoteDirectoryTabTests
         box.IsChecked = !(box.IsChecked ?? false);
         box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
+
+    [Fact]
+    public Task ModChangeRedrawsSessionQrAndPendingRedrawStopsOnPanicOrEnd() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureAvalonia();
+        var oldRelay = RemoteControlTabView.Relay;
+        using var relay = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null, _ => { }, new FakeRelay()) { AutoPoll = false };
+        RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
+        Window? host = null;
+        try
+        {
+            Assert.NotNull(await relay.StartAsync("light"));
+            var view = new RemoteControlTabView();
+            host = new Window { Content = view };
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var qr = view.FindControl<Image>("ImgRemoteQrCode")!;
+            var initial = qr.Source;
+            Assert.NotNull(initial);
+            var mod = new ConditioningControlPanel.Models.ModPackage(new ConditioningControlPanel.Models.ModManifest { Id = "qr-test" }, null, false);
+            CoreMods.RaiseModChanged(null, mod);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotSame(initial, qr.Source);
+            var repainted = qr.Source;
+            CoreMods.RaiseModChanged(null, mod);
+            PanicSurfaces.All.First(x => x.Id == "remote-haptics").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(repainted, qr.Source);
+            CoreMods.RaiseModChanged(null, mod);
+            relay.EndSessionNow();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(qr.Source);
+        }
+        finally
+        {
+            host?.Close();
+            relay.EndSessionNow();
+            RemoteControlTabView.Relay = oldRelay;
+        }
+    });
 
     [Fact]
     public Task Opt_in_form_caps_tags_counts_the_status_lists_the_session_and_remembers_only_when_asked() => AvaloniaTestDispatcher.RunAsync(async () =>
@@ -86,6 +126,9 @@ public sealed class RemoteDirectoryTabTests
             host = new Window { Width = 1200, Height = 900, Content = view };
             host.Show();
             Dispatcher.UIThread.RunJobs();
+
+            // UI jobs do not wait for the worker decode. Readiness includes assigning the brush.
+            await view.FeatureArtReady.WaitAsync(TimeSpan.FromSeconds(30));
 
             // Both blocks are on the page, as on WPF; the hero plate carries remote_control.png.
             Assert.True(view.FindControl<Border>("EmotePickerPanel")!.IsVisible);
@@ -406,16 +449,18 @@ public sealed class RemoteDirectoryTabTests
 
             tube.ShowEmoteFeedback("good girl", isPending: true);
             Dispatcher.UIThread.RunJobs();
+            while (tube.TypewriterFrame is { } pendingFrame) pendingFrame();
             Assert.Equal("Sending...", speech.Text);
             Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
             // Up one second longer than a preset line of the same text (WPF ShowEmoteFeedback).
             var timer = (DispatcherTimer)typeof(AvatarTubeWindow).GetField("_speechTimer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(tube)!;
-            Assert.Equal(TimeSpan.FromSeconds(Math.Clamp(CoreSettings.Current.BubbleDurationSeconds, 1.0, 10.0) + 1), timer.Interval);
+            Assert.Equal(TimeSpan.FromSeconds(Math.Clamp(CoreSettings.Current.BubbleDurationSeconds, 1.0, 10.0) + 1.75), timer.Interval);
 
             var longText = new string('x', 50);
             tube.ShowEmoteFeedback(longText, isPending: false);
             Dispatcher.UIThread.RunJobs();
+            while (tube.TypewriterFrame is { } sentFrame) sentFrame();
             Assert.Equal($"Sent: \"{new string('x', 40)}...\"", speech.Text);
 
             // An AI bubble owns the surface: the feedback stays out of its way.

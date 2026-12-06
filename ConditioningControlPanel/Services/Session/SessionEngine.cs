@@ -331,6 +331,9 @@ namespace ConditioningControlPanel.Services
             // (ElapsedTime property returns Zero when not running)
             var finalElapsedTime = ElapsedTime;
 
+            // Freeze hunt (#1747 #1748 #1760 #1721): one line with each step's ms when the stop is slow.
+            var trace = Diagnostics.StopTrace.Begin("session stop");
+
             HangContext.Leave("session:" + (_currentSession?.Name ?? "?"));
             _isRunning = false;
             // Hand phrase-pool custody back to the user. Cleared here rather than at the end of
@@ -357,7 +360,12 @@ namespace ConditioningControlPanel.Services
             // ccp-bugs #1464: _isRunning is already false, so a teardown step that throws must not
             // skip SessionStopped below - that is what resets every session clock and stops the
             // engine. Each step is guarded on its own.
-            void Step(string name, Action step) => SessionClockRules.RunStep(step, ex => ReportStepFailure("stop:" + name, ex));
+            void Step(string name, Action step)
+            {
+                SessionClockRules.RunStep(step, ex => ReportStepFailure("stop:" + name, ex));
+                trace.Mark(name);
+            }
+            trace.Mark("timers");
 
             // Close corner GIF
             // CloseCornerGif also hands the corner back to any standalone slot that stood down
@@ -391,12 +399,14 @@ namespace ConditioningControlPanel.Services
             // Restore original settings
             Step("restore-settings", RestoreSettings);
 
-            // Fire events
-            SessionStopped?.Invoke(this, EventArgs.Empty);
+            // Fire events. Each handler is timed by name (the panel's handler stops the engine, which
+            // writes its own line); Each is exactly a plain Invoke, a throw still propagates.
+            trace.Each(SessionStopped, d => ((EventHandler)d)(this, EventArgs.Empty));
             App.Friends?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Session);
 
             // Update Discord presence back to idle
             App.DiscordRpc?.SetIdleActivity();
+            trace.Mark("friends + discord");
 
             // Track abandoned session if not completed
             if (!completed && !suppressAbandonTracking)
@@ -432,6 +442,9 @@ namespace ConditioningControlPanel.Services
                     !_sessionStartPanicKey, // No panic = panic key was disabled at session start
                     _sessionStartStrictLock
                 );
+
+                // Dares: a finished session of a difficulty (CONTRACT "Counting", session).
+                Dares.DareTaps.RaiseSessionFinished(_currentSession.Difficulty);
 
                 try
                 {
@@ -481,14 +494,17 @@ namespace ConditioningControlPanel.Services
             // Finalize media log AFTER XP is settled so the persisted log records the actual award.
             // Aborted sessions still get a log (xpForLog == 0) so the post-session dialog shows
             // what played even when the user cut things short.
+            trace.Mark("xp + completion");
             try { App.SessionLog?.EndSession(completed, finalElapsedTime, xpForLog); }
             catch (Exception ex) { App.Logger?.Error(ex, "SessionLog.EndSession failed"); }
+            trace.Mark("session log");
 
             // One line for the whole session; the first failure of each step is in crash.log.
             if (_stepFailures.Any)
                 App.Logger?.Warning("Session steps failed this session (first of each in crash.log): {Counts}", _stepFailures.Summary());
 
             _currentSession = null;
+            trace.Finish();
         }
 
         /// <summary>
@@ -1954,7 +1970,10 @@ namespace ConditioningControlPanel.Services
                 // Bug #625: a degenerate (0x0) image makes the scale below divide by zero, and
                 // assigning the resulting NaN/Infinity to Window.Width/Height throws deep inside WPF
                 // layout. Bail out loudly instead of handing WPF non-finite geometry.
-                if (!CornerGifMedia.TryGetPixelSize(gifUri, out var gifWidth, out var gifHeight)
+                var cornerUiClock = System.Diagnostics.Stopwatch.StartNew();
+                bool cornerSizeRead = CornerGifMedia.TryGetPixelSize(gifUri, out var gifWidth, out var gifHeight);
+                long cornerHeaderMs = cornerUiClock.ElapsedMilliseconds;
+                if (!cornerSizeRead
                     || gifWidth <= 0 || gifHeight <= 0)
                 {
                     App.Logger?.Warning("Corner GIF has unreadable or degenerate size {W}x{H} ({Path}) - skipping overlay",
@@ -2061,7 +2080,8 @@ namespace ConditioningControlPanel.Services
                 // CornerGifMedia decodes ONCE, OFF the UI thread, downscaled to the pixels this
                 // overlay actually occupies and capped for frames and bytes - the same discipline
                 // #572 gave the fullscreen spiral (OverlayService.DecodeGifFrames).
-                CornerGifMedia.Attach(imageElement, gifUri, windowWidth, windowHeight, dpiScale);
+                CornerGifMedia.Attach(imageElement, gifUri, windowWidth, windowHeight, dpiScale,
+                    diagTag: "SessionEngine: corner GIF frames");
 
                 _cornerGifImage = imageElement;
                 _cornerGifWindow.Content = imageElement;
@@ -2087,6 +2107,7 @@ namespace ConditioningControlPanel.Services
                 {
                     using (VideoDiag.UiScope("SessionEngine.ShowCornerGif(layered Show)"))
                     {
+                        cornerUiClock.Restart();
                         _cornerGifWindow.Show();
                     }
                 }
@@ -2098,6 +2119,12 @@ namespace ConditioningControlPanel.Services
                     CloseCornerGif();
                     throw;
                 }
+                // ccp-bugs #1577 ("during session" too): the same facts line as the standalone slots.
+                long cornerShowMs = cornerUiClock.ElapsedMilliseconds;
+                long cornerBytes = -1;
+                try { if (gifUri.IsFile) cornerBytes = new System.IO.FileInfo(gifUri.LocalPath).Length; } catch { }
+                App.Logger?.Information("SessionEngine: corner GIF {Facts}",
+                    CornerGifMedia.DescribeSource(gifWidth, gifHeight, cornerBytes, cornerHeaderMs, cornerShowMs, App.CompositorEnabled));
 
                 _sessionCornerGifActive = true;
                 // From here on this session OWES the user's own slots a handback: they stand

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -17,15 +18,23 @@ public partial class MainShellWindow
 {
     private IDisposable? _cameraHotkeyRegistration;
     private (bool Global, ChordMods Mods, string Key)? _cameraHotkeyBinding;
+    private PortalCameraHotkey? _portalCameraHotkey;
     private bool _cameraHotkeyBusy, _cameraKeyHooked;
     internal Func<Window, ChordMods, string, Action, IDisposable?> RegisterCameraHotkey = RegisterCameraHotkeyNative;
+    internal Func<bool> CameraHotkeyWayland = static () => OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+    internal Func<ChordMods, string, Action, PortalCameraHotkey> RegisterPortalCamera = (mods, key, pressed) =>
+    {
+        var portal = new PortalCameraHotkey(pressed);
+        _ = portal.BindAsync(mods, key, Loc.Get("set2_palette_camera_shortcut"));
+        return portal;
+    };
     // WPF MainWindow.BlinkTrainer.cs:337-338: persisted consent alone does not finish the dialog.
     internal Func<Window, Task<bool>> ShowCameraConsent = async owner =>
     {
         var dialog = new WebcamConsentDialog();
         return await dialog.ShowDialogSafe<bool?>(owner) == true && dialog.ConsentGiven;
     };
-    internal bool CameraHotkeyArmed => _cameraHotkeyRegistration != null;
+    internal bool CameraHotkeyArmed => _cameraHotkeyRegistration != null || _portalCameraHotkey?.IsBound == true;
     private static IDisposable? RegisterCameraHotkeyNative(Window owner, ChordMods mods, string key, Action pressed)
         => OperatingSystem.IsWindows() ? Win32QuickRecalHotkey.RegisterCamera(owner, mods, key, pressed)
             : X11SummonChord.Register("camera", mods, key, pressed);
@@ -48,13 +57,68 @@ public partial class MainShellWindow
         _cameraHotkeyBinding = binding;
         _cameraHotkeyRegistration?.Dispose();
         _cameraHotkeyRegistration = null;
+        _portalCameraHotkey?.Dispose();
+        _portalCameraHotkey = null;
         if (_quickRecalClosed || !binding.Item1) return;
+        if (CameraHotkeyWayland())
+        {
+            PortalCameraHotkey? portal = null;
+            portal = RegisterPortalCamera(mods, key, () => Dispatcher.UIThread.Post(async () =>
+            {
+                var current = CameraChord();
+                if (!ReferenceEquals(_portalCameraHotkey, portal) || portal?.IsBound != true
+                    || CoreSettings.Current?.CompanionPrompt?.CameraShortcutGlobal == false
+                    || current != (mods, key)) return;
+                await ToggleWebcamFromHotkeyAsync();
+            }));
+            _portalCameraHotkey = portal;
+            return;
+        }
         try
         {
             _cameraHotkeyRegistration = RegisterCameraHotkey(this, mods, key,
                 () => Dispatcher.UIThread.Post(async () => await ToggleWebcamFromHotkeyAsync()));
         }
         catch (Exception ex) { Log.Warning(ex, "Camera hotkey registration failed"); }
+    }
+    /// <summary>WPF MainWindow.SessionIO.cs:1403 BtnCameraShortcut_Click: the chat capture dialog
+    /// edits the camera combo, saves it, re-arms the hotkey and repaints both labels. One handler
+    /// serves the Companion pill and the Settings Devices row, as in WPF.</summary>
+    internal async Task RebindCameraShortcutAsync()
+    {
+        try
+        {
+            // Avalonia refuses a hidden owner; the shell can sit loaded-but-hidden in the tray.
+            if (!IsVisible) return;
+            var prompt = CoreSettings.Current?.CompanionPrompt;
+            if (prompt == null) return;
+            var dlg = new ChatShortcutCaptureDialog { GlobalHotkey = prompt.CameraShortcutGlobal };
+            if (!await dlg.ShowDialogSafe<bool>(this)) return;
+            if (dlg.ResetToDefault)
+            {
+                prompt.CameraShortcutKey = "K";
+                prompt.CameraShortcutModifiers = "Control,Alt";
+            }
+            else
+            {
+                prompt.CameraShortcutKey = dlg.CapturedKey.ToString();
+                // "Windows", not Avalonia's "Meta", so the file still parses on the WPF head.
+                prompt.CameraShortcutModifiers = AvatarTube.AvatarTubeWindow.SerializeModifiers(dlg.CapturedModifiers);
+            }
+            prompt.CameraShortcutGlobal = dlg.GlobalHotkey;
+            CoreSettings.Save();
+            // Only a desktop run that armed the chords re-arms them (StartQuickRecalHotkey); render/tests never grab keys.
+            if (_quickRecalBindingWatch != null) ApplyCameraHotkey();
+            RefreshCameraShortcutLabels();
+        }
+        catch (Exception ex) { Log.Warning(ex, "Camera shortcut rebind failed"); }
+    }
+    /// <summary>WPF MainWindow.SessionIO.cs:1381 RefreshCameraShortcutLabel: both pills read the saved combo.</summary>
+    internal void RefreshCameraShortcutLabels()
+    {
+        foreach (var label in global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<TextBlock>()
+                     .Where(t => t.Name is "TxtCameraShortcutLabel" or "TxtCameraShortcutLabelDevices"))
+            label.Text = CameraShortcutChord;
     }
     private void HookCameraShortcutKey()
     {

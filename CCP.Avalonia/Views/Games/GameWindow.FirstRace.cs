@@ -1,4 +1,4 @@
-// B2 section 4: Linux first race card. The fetch and owned Chromium host arrive in separate lanes.
+// B2 section 4: Linux first race card and the owned shell launch (LinuxRaceHost).
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -77,15 +77,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var progress = new Progress<double>(value =>
             {
                 if (_raceFetch == cancel && !cancel.IsCancellationRequested && !_closing)
-                    RaceStatus.Text = Loc.GetF("rt_engine_progress", (int)Math.Clamp(value, 0, 100));
+                    RaceStatus.Text = double.IsNaN(value) ? Loc.Get("rt_engine_downloading") : Loc.GetF("rt_engine_progress", (int)Math.Clamp(value, 0, 100));
             });
             try
             {
                 var result = await fetch.FetchAsync(progress, cancel.Token);
                 if (_raceFetch != cancel || cancel.IsCancellationRequested || _closing) return;
+                if (result == RaceEngineFetchResult.Installed)
+                {
+                    // The card is a shown window; the shell needs its own unshown session so closing the card
+                    // does not dispose the newly launched process. The first queued invite rides the launch URL
+                    // (as LaunchWindow does) and stays queued here until the shell is known to run.
+                    var session = new GameWindow(Spec);
+                    if (session.StartRaceShell(_raceRooms.TryPeek(out var first) ? first : null) == true)
+                    {
+                        if (first != null) _raceRooms.Dequeue();
+                        while (_raceRooms.TryDequeue(out var room)) session.HandoffRaceRoom(room);
+                        Close();
+                        return;
+                    }
+                }
                 RaceStatus.Text = Loc.Get(result switch
                 {
-                    RaceEngineFetchResult.Installed => "rt_engine_start_failed", // owned host is a separate lane
+                    RaceEngineFetchResult.Installed => "rt_engine_start_failed",
                     RaceEngineFetchResult.Network => "rt_engine_network",
                     RaceEngineFetchResult.Checksum => "rt_engine_checksum",
                     RaceEngineFetchResult.Storage => "rt_engine_storage",
@@ -100,6 +114,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (_raceFetch == cancel) { _raceFetch = null; if (!_closing) RaceDownload.IsEnabled = true; }
                 cancel.Dispose();
             }
+        }
+
+        /// <summary>B2 (#3702) step 3: the race runs in the owned Electron shell (LinuxRaceHost). This window is never
+        /// shown and keeps the whole Glassroad session; Post and the page frames travel by the shell's pipe.</summary>
+        internal LinuxRaceHost? RaceShell { get; private set; }
+        internal static Func<GameWindow, Uri, LinuxRaceHost?> LaunchRaceShell = LinuxRaceHost.TryLaunch;
+        private string? _shellRoom;
+        /// <summary>True = the shell runs; null = no engine or shell installed; false = installed and did not start.</summary>
+        private bool? StartRaceShell(string? room)
+        {
+            var server = Server();
+            var url = new Uri(server.Url(Spec.Page, RaceQuery(Spec, room)));
+            LinuxRaceHost? shell;
+            try { shell = LaunchRaceShell(this, url); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Glassroad: race shell did not start"); return false; }
+            if (shell == null) return null;
+            (RaceShell, PageUrl, _shellRoom, _server) = (shell, url, room, server);
+            Closed += (_, _) => { GameActivity.Unregister(this); shell.Dispose(); };
+            // The shell owns the visible window, so this session never raises Opened.
+            GameActivity.Register(this);
+            lock (Open) Open.Add(this);   // what Opened does for a shown window
+            OpenGlassroad();
+            return true;
+        }
+        /// <summary>The shell died before loading a page: close this session and show the card saying so.</summary>
+        internal void RaceShellFailed()
+        {
+            var pending = _raceRooms.ToArray();   // Close clears the queue; invites not yet joined go to the card
+            Close();
+            var card = new GameWindow(Spec);
+            card.ShowRaceCard(_shellRoom, failed: true);
+            foreach (var room in pending) card.HandoffRaceRoom(room);
+            card.Show();
+        }
+        private void ShowRaceCard(string? room, bool failed)
+        {
+            ShowRaceCard();
+            if (failed) RaceStatus.Text = Loc.Get("rt_engine_start_failed");
+            HandoffRaceRoom(room);   // joins once the in-app page is ready (Play race slower)
         }
 
         private void CancelRaceFetch()

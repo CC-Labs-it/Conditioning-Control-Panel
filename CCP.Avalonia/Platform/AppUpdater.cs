@@ -41,7 +41,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try { if (top?.Clipboard is { } c) await c.SetTextAsync(url); } catch { }
         };
 
-        internal static UpdateInfo? Latest { get; private set; }
+        private static UpdateInfo? _latest;
+        internal static event Action? LatestChanged;
+        internal static UpdateInfo? Latest
+        {
+            get => _latest;
+            set { _latest = value; LatestChanged?.Invoke(); }
+        }
+        // The launcher chip's offer and the startup offer are one offer a run (#4511).
+        internal static bool _offered;
         private static bool _busy;
         private static bool _offering;
 
@@ -80,6 +88,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         // ---- check (WPF UpdateService.CheckForUpdatesAsync :303 / CheckGitHubReleasesAsync :1261) ----
 
+        // Test seam: Windows CI runs from the build output, not an Inno install.
+        internal static Func<bool> Installed = () => !OperatingSystem.IsWindows()
+            || ReleaseFeed.InnoInstallDirOf(Environment.ProcessPath) is not null || RegistryInstallPath() is not null;
+
         internal static async Task<UpdateInfo?> CheckAsync(bool force)
         {
             if (CoreSettings.Current.OfflineMode)
@@ -88,7 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 return null;
             }
             // Only installed users can self-update on Windows (UpdateService.cs:316); Linux notifies.
-            if (OperatingSystem.IsWindows() && ReleaseFeed.InnoInstallDirOf(Environment.ProcessPath) is null && RegistryInstallPath() is null)
+            if (!Installed())
             {
                 Log.Information("App not installed via installer (running from source/dev), skipping update check");
                 return null;
@@ -124,7 +136,51 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return info;
         }
 
-        private static async Task<UpdateInfo?> FetchLatestAsync(string api)
+        /// <summary>A beta install also takes pre-releases (the build's CcpReleaseChannel, CCP.Avalonia.csproj).</summary>
+        internal static Func<bool> BetaInstall = () => string.Equals(typeof(AppUpdater).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "CcpReleaseChannel")?.Value, "beta", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The page "Download" opens off Windows: the offered release's own page (ccp-bugs #1627).</summary>
+        internal static string? LinuxPage { get; private set; }
+
+        private static Task<UpdateInfo?> FetchLatestAsync(string api) =>
+            OperatingSystem.IsWindows() ? FetchWindowsAsync(api) : FetchLinuxAsync(api);
+
+        /// <summary>
+        /// ccp-bugs #1627: /releases/latest is the Windows installer, so off Windows the newest
+        /// release that carries the linux-x64 tarball is offered instead, and nothing when none is
+        /// newer than this build. Pre-releases count only on a beta install.
+        /// </summary>
+        private static async Task<UpdateInfo?> FetchLinuxAsync(string api)
+        {
+            LinuxPage = null;
+            try
+            {
+                using var client = Client(TimeSpan.FromSeconds(15));
+                var response = await client.GetStringAsync($"{api}/releases?per_page=50");
+                var beta = BetaInstall();
+                var pick = ReleaseFeed.PickLinuxRelease(response, includePrereleases: beta);
+                if (!Version.TryParse(CoreReleaseContent.AppVersion, out var current)) current = new Version(1, 0, 0);
+                Log.Information("Linux release check: newest Linux release={Latest} ({Tag}), current={Current}, beta={Beta}",
+                    pick?.Version, pick?.Tag, current, beta);
+                if (pick is null || pick.Version <= current) return null;
+                LinuxPage = pick.PageUrl;
+                return new UpdateInfo
+                {
+                    Version = pick.Version.ToString(), ReleaseDate = DateTime.Now, IsNewer = true, IsGitHubFallback = true,
+                    ReleaseNotes = pick.Notes, FileSizeBytes = pick.Size,
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "GitHub releases API check failed");
+                return null;
+            }
+        }
+
+        private static async Task<UpdateInfo?> FetchWindowsAsync(string api)
         {
             try
             {
@@ -159,28 +215,38 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// WPF CheckForUpdatesInBackgroundAsync (:4858): report a previous install that did not take
         /// (reads WPF's own update_attempt/update_result markers), light the pill, then offer the
         /// notification dialog once (App.xaml.cs:4903). WPF queues it last on its StartupLadder;
-        /// this head has no ladder, so it waits until the age gate is accepted and the first-run
-        /// wizard / age-gate modals are closed. A skipped version never gets here (CheckAsync).
+        /// the failed-update report and available update use the ladder at priorities 10 and 80.
+        /// A skipped version never gets here (CheckAsync).
         /// </summary>
         internal static async Task StartupAsync(MainShellWindow shell)
         {
+            var closed = false;
+            shell.Closed += (_, _) => closed = true;
             try
             {
                 await Task.Delay(500);
                 var outcome = ReleaseFeed.ConsumePendingUpdateOutcome(UserData, CoreReleaseContent.AppVersion);
                 if (outcome is { Succeeded: false })
-                    UpdateFailedDialog.ShowFor(shell, Loc.Get("title_update_failed"),
-                        Loc.GetF("msg_update_install_failed", outcome.Version, CoreReleaseContent.AppVersion));
+                {
+                    var title = Loc.Get("title_update_failed");
+                    var message = Loc.GetF("msg_update_install_failed", outcome.Version, CoreReleaseContent.AppVersion);
+                    // WPF StartupPresenter.cs:401 reads IsLoaded, true in the tray: a hidden panel still gets the report.
+                    StartupLadder.EnqueueModal("failed-update-report", 10, () => new UpdateFailedDialog(title, message) { Topmost = true }
+                        .ShowDialogSafe(shell), () => UpdateFailedDialog.ShowFor(shell, title, message));
+                }
+                _ = QueueBrowserResetNoticeAsync(shell, () => closed);
 
                 var info = await CheckAsync(force: false);
                 if (info?.IsNewer != true) return;
                 shell.ShowUpdatePill(info.Version);
 
-                var closed = false;
-                shell.Closed += (_, _) => closed = true;
-                while (!closed && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible || StartupModalOpen()))
+                while (!closed && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
                     await Task.Delay(500);
-                if (!closed && !_busy) await OfferAsync(shell, info);
+                if (!closed) StartupLadder.EnqueueModal("update-available", 80, async () =>
+                {
+                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
+                        await OfferAsync(shell, info);
+                });
             }
             catch (Exception ex)
             {
@@ -188,13 +254,66 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
-        private static bool StartupModalOpen() =>
-            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
-                .Any(w => w is FirstRunWizard or MessageDialog && w.IsVisible) == true;
+        internal const string BrowserResetAcknowledged = "browser-reset.ack.json";
+        internal static MessageDialog? BrowserResetDialog { get; private set; }
+
+        // Test seam: the old WPF browser profile only exists on Windows.
+        internal static bool OnWindows = OperatingSystem.IsWindows();
+
+        // WPF BrowserService.cs:125-132 keeps the old profile per user; checking it on each Windows launch covers
+        // machine installs, an installer run by another account, and a profile this head already created.
+        internal static bool NeedsBrowserResetNotice(string userData, bool windows) =>
+            windows && Directory.Exists(Path.Combine(userData, "browser_data"))
+            && !File.Exists(Path.Combine(userData, BrowserResetAcknowledged));
+
+        // A silent upgrade skips the installer's notice page. It goes on the ladder between the failed-update
+        // report (10) and the update offer (80); the ladder parks it for a game or the launcher hold.
+        private static async Task QueueBrowserResetNoticeAsync(MainShellWindow shell, Func<bool> closed)
+        {
+            try
+            {
+                if (!NeedsBrowserResetNotice(UserData, OnWindows)) return;
+                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                    await Task.Delay(500);
+                if (!closed()) StartupLadder.EnqueueModal("browser-reset-notice", 20, async () =>
+                {
+                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                        await ShowBrowserResetNoticeAsync(shell, UserData);
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Browser reset notice could not be queued");
+            }
+        }
+
+        // WPF's updater runs setup /SILENT (UpdateService.cs:914, ReleaseFeed.cs:432), skipping the installer page; owed until OK.
+        internal static async Task ShowBrowserResetNoticeAsync(Window owner, string userData)
+        {
+            if (!NeedsBrowserResetNotice(userData, OnWindows))
+                return;
+            var notice = Loc.Get("installer_avalonia_upgrade_notice").Split(new[] { "\n\n" }, 2, StringSplitOptions.None);
+            var dialog = BrowserResetDialog = new MessageDialog(notice[0], notice.Length > 1 ? notice[1] : notice[0], false);
+            try
+            {
+                if (await dialog.ShowDialogSafe<bool?>(owner) == true)
+                    File.WriteAllText(Path.Combine(userData, BrowserResetAcknowledged), "{}");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Browser reset notice failed");
+            }
+            finally
+            {
+                BrowserResetDialog = null;
+            }
+        }
 
         /// <summary>The notification dialog: Install (Windows) / Download (elsewhere), or Later = quiet for 24h.</summary>
-        private static async Task OfferAsync(Window owner, UpdateInfo info)
+        internal static async Task OfferAsync(Window owner, UpdateInfo info)
         {
+            if (_busy) return;
+            _offered = true;
             _busy = _offering = true;
             try
             {
@@ -265,7 +384,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             if (!OperatingSystem.IsWindows())
             {
-                await OpenUrl(owner, ReleaseLinks.ReleasesPageUrl);
+                // The offered Linux release's page; never /releases/latest, the Windows build (ccp-bugs #1627).
+                await OpenUrl(owner, LinuxPage ?? ReleaseLinks.ReleasesListUrl);
                 return;
             }
             if (Latest is { } info) await DownloadAndRunAsync(owner, info);
@@ -396,7 +516,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 return false;
             }
             Log.Information("Exiting for silent update (helper will install + relaunch)");
-            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                App.RequestDesktopShutdown(desktop);
             return true;
         }
 

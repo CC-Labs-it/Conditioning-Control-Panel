@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +14,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
 
 namespace ConditioningControlPanel.Avalonia.Views.Tabs;
@@ -25,6 +27,7 @@ public partial class PresetsTabView
     private Control? _sheenHost;
     private Window? _fxWindow;
     private CancellationTokenSource? _entranceCancellation;
+    private readonly Dictionary<Control, CancellationTokenSource> _rowEntrances = new();
 
     private void InitializeFocalFx()
     {
@@ -83,6 +86,9 @@ public partial class PresetsTabView
     {
         DetachCardSheen();
         DetachRowSweep();
+        // The data half (chips, rack, detail title) is QueuePresetsModRefresh's: one coalesced pass, deferred
+        // while the tab is hidden (WPF UiUpdates.cs:252-259). Here only the sheen and the sweep re-attach.
+        if (VisualRoot is null) return;
         RefreshCardSheen();
     });
 
@@ -91,14 +97,20 @@ public partial class PresetsTabView
         base.OnPropertyChanged(change);
         if (change.Property != IsVisibleProperty) return;
         // WPF OnPresetsTabVisibilityChanged: DATA BEFORE FX. A session drafted while the tab was hidden
-        // joins the rack, "Recent" re-sorts on the files' new dates, and the shelf repaints - all
+        // joins the rack and "Recent" re-sorts on the files' new dates - all
         // before the stagger animates them in. The shell snaps tabs (no outgoing re-show), so WPF's
         // IsIncomingTab guard has nothing to filter here.
+        // Keep prior receipts while the shell refreshes asynchronously (WPF MainWindow.Takeaway.cs:72-84).
         if (IsVisible && SessionRackPanel != null)
         {
             SyncCustomSessionsFromDisk();
-            RepaintSessionRack();
-            SeedTakeaway();
+            if (_presetsModDirty && IsEffectivelyVisible)
+            {
+                _presetsModDirty = false;
+                RefreshPresetsModVisuals(refreshRack: true);
+            }
+            else RepaintSessionRack();
+            Shell?.RefreshTakeawayShelf(); // WPF TabFxPresetsQuestsAchievements.cs:286, before StaggerPresetCards.
         }
         if (IsVisible && _fxWindow != null) StaggerZones();
         else { CancelEntrances(); DetachRowSweep(); }
@@ -162,14 +174,23 @@ public partial class PresetsTabView
         scale.ScaleX = scale.ScaleY = target;
     }
 
-    private static void LiftSessionRow(Control row, bool on)
+    private void LiftSessionRow(Control row, bool on)
     {
         var slide = CardTransforms(row)?.Children.OfType<TranslateTransform>().FirstOrDefault();
         if (slide == null) return;
-        slide.Transitions = Env.AllowTransitions ? new Transitions
+        // WPF replaces the row's entrance animation from its current position, leaving the fade
+        // and the other rows alone. Clearing the old animation/transition first would snap to its base.
+        var current = slide.Y;
+        if (_rowEntrances.Remove(row, out var entrance)) entrance.Cancel();
+        slide.Transitions = null;
+        if (Env.AllowTransitions)
         {
-            new DoubleTransition { Property = TranslateTransform.YProperty, Duration = TimeSpan.FromMilliseconds(150), Easing = new QuadraticEaseOut() },
-        } : null;
+            slide.Y = current;
+            slide.Transitions = new Transitions
+            {
+                new DoubleTransition { Property = TranslateTransform.YProperty, Duration = TimeSpan.FromMilliseconds(150), Easing = new QuadraticEaseOut() },
+            };
+        }
         slide.Y = on ? -2 : 0; // no scale: full-width rows must not grow beyond their viewport
     }
 
@@ -204,10 +225,26 @@ public partial class PresetsTabView
                 if (CardTransforms(card) == null) continue;
                 var delay = TimeSpan.FromMilliseconds(40 * Math.Min(index++, 6));
                 _ = EnterAsync(card, delay, 220, OpacityProperty, 0, 1, _entranceCancellation.Token);
-                _ = EnterAsync(card, delay, 260, TranslateTransform.YProperty, 10, 0, _entranceCancellation.Token);
+                if (ReferenceEquals(zone, SessionRackPanel))
+                    _ = EnterRowAsync(card, delay, _entranceCancellation.Token);
+                else
+                    _ = EnterAsync(card, delay, 260, TranslateTransform.YProperty, 10, 0, _entranceCancellation.Token);
             }
         }
     }
+
+    private async Task EnterRowAsync(Control row, TimeSpan delay, CancellationToken cancellation)
+    {
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        _rowEntrances[row] = run;
+        try { await EnterAsync(row, delay, 260, TranslateTransform.YProperty, 10, 0, run.Token); }
+        finally
+        {
+            if (_rowEntrances.TryGetValue(row, out var current) && ReferenceEquals(current, run))
+                _rowEntrances.Remove(row);
+        }
+    }
+
     private static async Task EnterAsync(Control card, TimeSpan delay, int ms, AvaloniaProperty property,
                                          double from, double to, CancellationToken cancellation)
     {

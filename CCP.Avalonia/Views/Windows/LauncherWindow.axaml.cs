@@ -36,19 +36,48 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                               panel => panel.ShowTab("gradedintake")),
                 // WPF BreakoutHostService.LaunchDemo: free, no account; Play opens it via LaunchGameWindow.
                 ["breakoutdemo"] = (() => false, _ => Games.GameWindow.Launch("breakoutdemo")),
+                // Declutter 2026-11-15: ONE Breakout card, the full game for whoever holds it and the demo for
+                // everyone else (LaunchIdFor); never locked, never an account ask.
+                ["breakout"] = (() => false, _ => Games.GameWindow.Launch(LaunchIdFor("breakout"))),
                 // WPF PieceByPieceHostService.Launch: free, no account (LauncherCards RequiresAccount: false).
                 [Games.GameWindow.PbpId] = (() => false, _ => Games.GameWindow.Launch(Games.GameWindow.PbpId)),
                 // WPF 7.2 LauncherCatalogue: always revealed, Prime padlock; Launch paints the refusal.
                 ["race"] = (Games.GameWindow.GlassroadLocked, _ => Games.GameWindow.Launch("race")),
+                ["raceclassic"] = (() => !ConditioningControlPanel.Services.Race.RacingAccess.CanLaunch, _ => Games.GameWindow.Launch("raceclassic")),
                 // WPF LauncherCatalogue :241: Basic (or the daily-free drop); GameWindow.Launch runs DemandPremium.
                 [Games.GameWindow.DtrhId] = (Games.GameWindow.DtrhLocked, _ => Games.GameWindow.Launch(Games.GameWindow.DtrhId)),
+                // The Tools door (WPF LauncherCatalogue.BuildTools): two panel tabs, the Mod Manager, two windows.
+                ["deepereditor"] = (() => false, panel => panel.ShowTab("deeper")),
+                ["sessioneditor"] = (() => false, panel => panel.ShowTab("presets")),
+                ["modcreator"] = (() => false, panel => panel.OpenModManagerFromLauncher()),
+                [Games.GameWindow.JustDropId] = (() => false, _ => Games.GameWindow.Launch(Games.GameWindow.JustDropId)),
+                ["loom"] = (() => false, _ => Games.GameWindow.Launch("loom")),
             };
+
+        /// <summary>The window a card opens: the one Breakout card plays the full game when the account holds
+        /// it, else the free demo (WPF: <c>FullAllowed ? LaunchFull() : LaunchDemo()</c>), so it never refuses.</summary>
+        internal static string LaunchIdFor(string id) =>
+            string.Equals(id, "breakout", StringComparison.OrdinalIgnoreCase) && !BreakoutFull() ? "breakoutdemo" : id;
+
+        /// <summary>A gate that cannot be read (no account, no tier) plays the demo, never a refusal.</summary>
+        private static bool BreakoutFull()
+        {
+            try
+            {
+                return Games.GameWindow.Games.ContainsKey("breakout") && CoreAccount.IsLoggedIn
+                    && ConditioningControlPanel.Services.TierGate.RequiresLab(Loc.Get("launcher_game_breakout_title")).Allowed;
+            }
+            catch (Exception ex) { Log.Debug(ex, "[Launcher] breakout gate probe failed"); return false; }
+        }
 
         /// <summary>WPF LauncherCatalogue.Find(id)?.Available: a game.* palette row is listed only
         /// when this head can start it (seeded as SettingsPaletteIndex.GameAvailableProvider).</summary>
         internal static bool CanStartGame(string id) => Destinations.ContainsKey(id);
 
         internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(c => Destinations.ContainsKey(c.Id));
+
+        /// <summary>Every card this head can open, behind either door (WPF LauncherCatalogue.All.Where(Available)).</summary>
+        internal static IEnumerable<LauncherCard> OpenableCards => LauncherCards.Every.Where(Available);
 
         /// <summary>WPF LauncherEntry.IsRevealed: no card on this head has a reveal probe (null = always revealed).
         /// Since 7.2 the race tile wears the Prime padlock instead of a mystery face (LauncherCatalogue.cs:238).</summary>
@@ -58,6 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>The panel that sent us here, else the app's main window.</summary>
         private MainShellWindow? _panel;
+        private MainShellWindow? _engineSource;
         private MainShellWindow? Panel => _panel ?? MainShellWindow.Current;
 
         /// <summary>The launcher, if it has been built this run.</summary>
@@ -72,6 +102,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public LauncherWindow()
         {
             InitializeComponent();
+            // A page swap shows the scroller with no layout yet: seat the tiles once it has a height.
+            GamesScroller.SizeChanged += (_, _) => SeatGrid();
             AddHandler(DragDrop.DragOverEvent, Launcher_DragOver);
             AddHandler(DragDrop.DropEvent, Launcher_Drop);
             GamesColumn.SizeChanged += (_, _) => SeatGrid();
@@ -83,19 +115,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (ReferenceEquals(_window, this)) _window = null;
                 _statusTimer.Stop();
+                StopLobby();
+                CancelLobbyClaim();
+                _lobby?.Dispose();
                 CoreMods.ModChanged -= OnModChanged;
                 PrizeGrants.GrantsChanged -= OnGrantsChanged;
+                UnhookEngine();
             };
             // WPF OnIsVisibleChanged -> OnShown / OnHidden.
             PropertyChanged += (_, e) =>
             {
                 if (e.Property != IsVisibleProperty) return;
                 if (IsVisible) OnShown();
-                else _statusTimer.Stop();
+                else { _statusTimer.Stop(); StopLobby(); }
             };
             BuildTiles();
+            HookUpdateChip();
             HookVeil();
             HookFx();
+            HookPress(PanelCta);
+            HookPress(SpChip);
             HookLinks();
             PaintSoundButton();
         }
@@ -105,12 +144,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
+                // The panel asked for a door (ShowDoor): open on its page; the doors play their entrance.
+                if (TakePendingDoor() is { } asked) _door = asked;
+                _doorsEnter = true;
                 BuildTiles();
+                StartEntrance();
                 RefreshAccount();
+                RefreshSpReadout(countUp: true);
                 RefreshMod();
                 RefreshStatus();
                 RefreshStats();
+                HookEngine();
                 _statusTimer.Start();
+                StartLobby();
             }
             catch (Exception ex) { Log.Warning(ex, "[Launcher] OnShown failed"); }
         }
@@ -119,6 +165,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static LauncherWindow Open()
         {
             var w = _window ??= new LauncherWindow();
+            if (!w.IsVisible && PeekPendingDoor() is { } asked) w._door = asked;
             w.BuildTiles();
             w.SkipToPanel.IsChecked = CoreSettings.Current.LauncherSkipToPanel;
             if (!w.IsVisible) w.Show();
@@ -151,7 +198,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The launcher goes with its panel: hidden, it would keep a trayless process alive UI-less.</summary>
         private LauncherWindow Link(MainShellWindow panel)
         {
+            // Also on a reused link: an X-to-tray may have happened since the last handoff.
+            panel.ClearTrayHide();
             if (!ReferenceEquals(_panel, panel)) { _panel = panel; panel.Closed += (_, _) => Close(); }
+            HookEngine();
             return this;
         }
 
@@ -180,15 +230,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
-        /// <summary>WPF LauncherHost.LaunchGame for the cards this head can open; false = no such card here.</summary>
+        /// <summary>WPF LauncherHost.LaunchGame (:335) for the cards this head can open; false = no such card here,
+        /// the sign-in ask, or a gate that refused (the companion's open action reads it).</summary>
         internal static bool LaunchGame(MainShellWindow panel, string id)
         {
             var card = VisibleCards.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
             if (card == null) return false;
             // The sign-in ask is owned by the launcher, so only then does it come on screen.
             var w = card.RequiresAccount && !CoreAccount.IsLoggedIn ? OpenFor(panel) : (_window ??= new LauncherWindow()).Link(panel);
-            w.Play(card);
-            return true;
+            return w.Play(card);
         }
 
         /// <summary>WPF LauncherHost.OpenPanel without a launcher instance in hand.</summary>
@@ -253,13 +303,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF LauncherHost.OpenPanel: the launcher hides, the panel comes up, then <paramref name="then"/>.</summary>
         internal void OpenPanel(Action<MainShellWindow>? then = null)
         {
+            if (MainShellWindow.LockdownActive) return;
             var panel = Panel;
             if (panel == null) { Log.Warning("[Launcher] OpenPanel with no main window"); return; }
             AfterExitBeat(() =>
             {
-                Hide();
-                panel.ShowFromLauncher();
-                Platform.StartupLadder.Release();
+                if (MainShellWindow.LockdownActive) return;
+                // WPF LauncherHost.cs:266 releases on panel open; a throw while showing must not
+                // leave passive offers parked in the inbox for the rest of the run.
+                try { Hide(); panel.ShowFromLauncher(); }
+                finally { Platform.StartupLadder.Release(); }
                 try { then?.Invoke(panel); }
                 catch (Exception ex) { Log.Debug(ex, "[Launcher] step after OpenPanel failed"); }
             });
@@ -281,7 +334,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF hides behind the panel's tray icon. With no tray host (a bare Linux
                     // desktop) a hidden launcher over a hidden panel has no way back: minimize.
                     if (panel is { IsVisible: false } && !panel.TrayIconConfirmed()) WindowState = WindowState.Minimized;
-                    else Hide();
+                    else
+                    {
+                        // A later registration denial must bring this launcher back (no icon left).
+                        if (panel is { IsVisible: false }) panel.MarkLauncherHiddenToTray();
+                        Hide();
+                    }
                     break;
                 case LauncherCloseOutcome.Exit:
                     panel!.RequestExit();
@@ -303,7 +361,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void TitleBar_PointerPressed(object? sender, PointerPressedEventArgs e)
         {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2)
+            {
+                WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+                e.Handled = true;
+            }
+            else
+            {
+                if (WindowState == WindowState.Maximized)
+                {
+                    var point = this.PointToScreen(e.GetPosition(this));
+                    double scale = RenderScaling;
+                    WindowState = WindowState.Normal;
+                    Position = new PixelPoint(point.X - LauncherPlacement.ToPx(Width / 2, scale),
+                        point.Y - LauncherPlacement.ToPx(15, scale));
+                }
+                try { BeginMoveDrag(e); } catch (InvalidOperationException) { }
+            }
         }
 
         private void BtnMinimize_Click(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -319,20 +394,48 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!MainShellWindow.LockdownActive) OpenPanel(p => p.ShowTab("appsettings"));
         }
 
+        /// <summary>WPF WalletChip_Click (LauncherWindow.xaml.cs:250): the wallet opens the Prize Counter over the
+        /// launcher, the same door as the panel's SparkleWallet. The counter is its own window; the launcher stays.</summary>
+        private void WalletChip_Click(object? sender, RoutedEventArgs e)
+        {
+            try { Games.GameWindow.LaunchPrizeCounter(from: "launcher"); }
+            catch (Exception ex) { Log.Warning(ex, "[Launcher] Prize Counter failed to open"); }
+        }
+
         private void SignIn_Click(object? sender, RoutedEventArgs e) { if (!MainShellWindow.LockdownActive) OpenSignIn(); }
 
         /// <summary>WPF StopLink_Click.</summary>
         private void StopLink_Click(object? sender, RoutedEventArgs e)
         {
-            // ponytail: no LockdownVeil on this head yet; this refusal stands in for it.
             if (MainShellWindow.RefuseStopUnderLockdown()) return;
             try { MainShellWindow.StopEngine(); }
             catch (Exception ex) { Log.Warning(ex, "[Launcher] StopEngine failed"); }
             RefreshStatus();
         }
 
-        /// <summary>WPF RefreshStatus: running since HH:mm + Stop, or idle; the CTA reads Open or Launch.
-        /// ponytail: WPF also refreshes at once on EngineStopped; here the 1 s tick catches it.</summary>
+        // WPF LauncherWindow.xaml.cs:410-428: hook on show, detach on close, marshal a stop to the UI.
+        private void HookEngine()
+        {
+            var panel = Panel;
+            if (ReferenceEquals(panel, _engineSource)) return;
+            UnhookEngine();
+            _engineSource = panel;
+            if (_engineSource != null) _engineSource.EngineStopped += OnEngineStopped;
+        }
+
+        private void UnhookEngine()
+        {
+            if (_engineSource != null) _engineSource.EngineStopped -= OnEngineStopped;
+            _engineSource = null;
+        }
+
+        private void OnEngineStopped(object? sender, EventArgs e)
+        {
+            if (Dispatcher.UIThread.CheckAccess()) RefreshStatus();
+            else Dispatcher.UIThread.Post(RefreshStatus);
+        }
+
+        /// <summary>WPF RefreshStatus: running since HH:mm + Stop, or idle; the CTA reads Open or Launch.</summary>
         private bool? _ctaRunning;
 
         internal void RefreshStatus()
@@ -382,13 +485,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Debug(ex, "[Launcher] RefreshAccount failed"); }
         }
 
-        /// <summary>WPF RefreshSpReadout: the chip's Sparkle Points while signed in.
-        /// ponytail: WPF odometers the number up; it snaps here until the launcher-fx slice.</summary>
-        private void RefreshSpReadout()
+        // WPF LauncherWindow.Choreo.cs:610: count from zero on show, then from the last target.
+        private double _spShown = double.NaN;
+        private Tween _spTween;
+
+        private void RefreshSpReadout(bool countUp = false)
         {
             int sp = CoreSettings.Current.SkillPoints;
             SpChip.IsVisible = sp >= 0 && CoreAccount.IsLoggedIn;
-            if (SpChip.IsVisible) SpReadout.Text = sp.ToString("N0");
+            if (!SpChip.IsVisible) { _spTween.On = false; _spShown = double.NaN; return; }
+            double from = countUp || double.IsNaN(_spShown) ? 0 : _spShown;
+            if (!countUp && from == sp && !double.IsNaN(_spShown)) return;
+            _spShown = sp;
+            if (!global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions || Math.Abs(sp - from) < 0.5 || !FxLive)
+            {
+                _spTween.On = false;
+                SpReadout.Text = sp.ToString("N0");
+                return;
+            }
+            _spTween.Go(from, sp, countUp ? 0.9 : 0.6);
+            SpReadout.Text = from.ToString("N0");
+            EnsureFxClock();
+        }
+
+        private void StopSpTween()
+        {
+            if (!_spTween.On) return;
+            _spTween.On = false;
+            SpReadout.Text = _spShown.ToString("N0");
         }
 
         /// <summary>WPF TierBadge_MouseEnter/Leave: the big copy in a popup under the badge.
@@ -453,11 +577,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var now = LauncherCards.All.Where(c => Destinations.ContainsKey(c.Id))
-                    .Select(c => new KeyValuePair<string, bool>(c.Id, Revealed(c.Id)));
+                var now = OpenableCards.Select(c => new KeyValuePair<string, bool>(c.Id, Revealed(c.Id)));
                 if (!LauncherTileRefresh.ShouldRebuild(trigger, IsVisible, _revealedAtBuild, now)) return;
                 Log.Information("[Launcher] {Trigger} redrawing tiles", trigger);
                 BuildTiles();
+                StartEntrance();
             }
             catch (Exception ex) { Log.Warning(ex, "[Launcher] tile refresh on {Trigger} failed", trigger); }
         }
@@ -465,7 +589,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF ModPill_Click: installed mods in stock order, the active one ticked, then Manage mods.</summary>
         private void ModPill_Click(object? sender, RoutedEventArgs e)
         {
-            // ponytail: no LockdownVeil on this head yet; this refusal stands in for it.
             if (MainShellWindow.LockdownActive) return;
             try
             {
@@ -509,11 +632,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "[Launcher] mod switch to {Id} failed", modId); }
         }
 
-        /// <summary>WPF LauncherHost.LaunchGame for the destinations this head has.</summary>
-        internal void Play(LauncherCard card)
+        /// <summary>WPF LauncherHost.LaunchGame for the destinations this head has. False like WPF :335-375:
+        /// the sign-in ask or a game whose gate refused; the leash gate and a panel tab count as handled.</summary>
+        internal bool Play(LauncherCard card)
         {
-            if (!Destinations.TryGetValue(card.Id, out var dest)) return;
-            bool game = Games.GameWindow.Games.ContainsKey(card.Id);
+            if (!Destinations.TryGetValue(card.Id, out var dest)) return false;
+            var launchId = LaunchIdFor(card.Id);
+            bool game = Games.GameWindow.Games.ContainsKey(launchId);
             bool needsAccount = card.RequiresAccount && !CoreAccount.IsLoggedIn;
             // A panel tab that is locked still opens (its own gate paints the refusal), as WPF's does; a
             // game's gate runs in GameWindow.Launch. A pending leash punishment sends the tile to the gate
@@ -524,30 +649,44 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (step == LauncherGameStep.SignIn)
             {
                 OpenSignIn();
-                return;
+                return false;
             }
             if (step == LauncherGameStep.Leash)
             {
                 Log.Information("[Launcher] {Id} waits: a leash punishment is pending", card.Id);
                 OpenPanel(p => p.PresentLeashGateFromLauncher());
-                return;
+                return true;
             }
-            if (game) { LaunchGameWindow(card.Id); return; }
+            if (game)
+            {
+                if (!LaunchGameWindow(launchId)) return false;
+                NoteLaunched(card);
+                return true;
+            }
             OpenPanel(dest.Open);
+            NoteLaunched(card);
+            return true;
         }
 
         /// <summary>WPF LauncherHost.LaunchGame (:335): the game opens, then the launcher hides behind it;
         /// the return poll brings the launcher back when the game closes and the panel is not up. A gate
         /// that refused leaves the launcher where it is.</summary>
-        private void LaunchGameWindow(string id)
+        private bool LaunchGameWindow(string id)
         {
             var game = Games.GameWindow.Launch(id);
+            HandoffGame(game, id);
+            return game != null;
+        }
+
+        private void HandoffGame(Window? game, string id)
+        {
             if (game == null) return;
             AfterExitBeat(() =>
             {
-                if (!game.IsVisible) return;
+                bool shell = (game as Games.GameWindow)?.RaceShell?.IsAlive == true;   // the Linux race shell: its session window is never shown
+                if (!game.IsVisible && !shell) return;
                 Hide();
-                game.Activate();
+                if (!shell) game.Activate();
             });
             game.Closed += (_, _) =>
             {
@@ -578,6 +717,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             FriendsChip.UpdatePill();
             RefreshStats();
             BuildTiles();
+            StartEntrance();
         }
 
         internal void BuildTiles()
@@ -587,9 +727,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             GamesGrid.Children.Clear();
             _artDrifts.Clear();
             _revealedAtBuild.Clear();
-            foreach (var card in LauncherCards.All.Where(c => Destinations.ContainsKey(c.Id)))
+            // The reveal record covers every card, shown or not, so a change behind a closed door still
+            // repaints the page when it next opens.
+            foreach (var card in OpenableCards)
                 _revealedAtBuild[card.Id] = Revealed(card.Id);
-            foreach (var card in VisibleCards) GamesGrid.Children.Add(CreateTile(card));
+            // Only the open door's page is tiled; the doors themselves leave the grid empty.
+            foreach (var card in PageCards()) GamesGrid.Children.Add(CreateTile(card));
+            ApplyDoorView();
             SeatGrid();   // the wander timer keeps running and picks from the new tiles; the CTA sheen is untouched
         }
 
@@ -669,7 +813,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var artHost = new Panel { RenderTransform = artSlide, Margin = new Thickness(-7) };
             Image? artImage = null;
             var plate = new Panel { ClipToBounds = true, MinHeight = LauncherGridLayout.MinArtHeight, Background = new SolidColorBrush(hue, 0.35) };
-            if (ModArt.TryLoad(card.ArtPath, 640) is { } art)
+            // WPF LauncherWindow.Tiles.cs:104-115: the Breakout demo has a built-in vector cover.
+            IImage? art = ModArt.TryLoad(card.ArtPath, 640);
+            art ??= card.Id switch
+            {
+                "breakoutdemo" or "breakout" => BreakoutCardArt.Demo,
+                _ => null,
+            };
+            if (art != null)
                 artHost.Children.Add(artImage = new Image { Source = art, Stretch = Stretch.UniformToFill });
             else
                 artHost.Children.Add(new TextBlock
@@ -700,7 +851,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 new SolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x08)), 10));
             if (card.IsNew) plate.Children.Add(Pill("exclusives_badge_new", null, Res("AccentGradientBrush"), Brushes.White,
                 needsAccount || locked ? 40 : 10));
-            plate.Children.Add(ShortcutButton(tile, card.Id));
+            if (LauncherDoorRules.OffersShortcut(card.Door)) plate.Children.Add(ShortcutButton(tile, card.Id));
             body.Children.Add(plate);
 
             // --- title, blurb, play: fixed heights so every title sits on the same line ---
@@ -725,7 +876,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 TextTrimming = TextTrimming.CharacterEllipsis, Height = LauncherGridLayout.BlurbHeight,
             });
             var play = PlayButton(hue, locked, needsAccount);
-            // ponytail: no LockdownVeil on this head yet (WPF's swallows every tile click); this refusal stands in for it.
+            HookPress(play);
             play.Click += (_, _) => { if (!MainShellWindow.LockdownActive) Play(card); };
             text.Children.Add(play);
             body.Children.Add(text);
