@@ -30,10 +30,20 @@ namespace ConditioningControlPanel
         /// <summary>Head cleanup on every Stop, including point-fired bursts while idle.</summary>
         public static volatile Action? StopProvider;
 
+        /// <summary>Clock seam for schedule tests; production uses <see cref="TimeProvider.System"/>.</summary>
+        internal static TimeProvider Clock = TimeProvider.System;
+
+        /// <summary>How often a switched-off scheduler looks again (WPF FlashScheduleRule.DisabledRecheck).</summary>
+        public static readonly TimeSpan DisabledRecheck = TimeSpan.FromSeconds(5);
+
+        /// <summary>Shortest gap between two ambient flashes (WPF FlashScheduleRule.MinIntervalSeconds).</summary>
+        public const double MinIntervalSeconds = 3;
+
         private static readonly object Gate = new();
         private static readonly Random Rng = new();
-        private static Timer? _timer;
+        private static ITimer? _timer;
         private static volatile bool _isRunning;
+        private static bool _waitingForEnable;   // scheduler is on the switched-off recheck (#1377)
 
         public static bool IsRunning => _isRunning;
 
@@ -45,8 +55,15 @@ namespace ConditioningControlPanel
         {
             var baseInterval = 3600.0 / Math.Max(1, frequency);
             var variance = baseInterval * 0.3;
-            return Math.Max(3, baseInterval + (roll * variance * 2 - variance));
+            return Math.Max(MinIntervalSeconds, baseInterval + (roll * variance * 2 - variance));
         }
+
+        /// <summary>
+        /// WPF <c>FlashScheduleRule.IntervalSeconds</c> (#1377): when flashes are switched off,
+        /// keep a slow <see cref="DisabledRecheck"/> tick instead of disarming the scheduler.
+        /// </summary>
+        public static double NextIntervalSeconds(bool enabled, int frequency, double roll)
+            => enabled ? NextIntervalSeconds(frequency, roll) : DisabledRecheck.TotalSeconds;
 
         /// <summary>
         /// WPF <c>SchedulerTimer_Tick</c> + <c>TriggerFlash</c> guards: a tick fires only while
@@ -60,11 +77,16 @@ namespace ConditioningControlPanel
         {
             lock (Gate)
             {
-                // Already running: re-arm anyway, so a tick that saw the feature disabled (and so did
-                // not re-arm) cannot leave a started schedule dead.
-                if (_isRunning) { ArmLocked(); return; }
+                if (_isRunning)
+                {
+                    // #1377 (WPF FlashService.cs:525-531): the flash switch calls Start() on a
+                    // service the engine already started with flashes off. Re-arm now instead of
+                    // waiting out the disabled recheck; leave an already-enabled countdown alone.
+                    if (_waitingForEnable && CoreSettings.Current.FlashEnabled) ArmLocked();
+                    return;
+                }
                 _isRunning = true;
-                _timer ??= new Timer(OnTick, null, Timeout.Infinite, Timeout.Infinite);
+                _timer ??= Clock.CreateTimer(OnTick, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 ArmLocked();
             }
             try { StartProvider?.Invoke(); }
@@ -77,12 +99,16 @@ namespace ConditioningControlPanel
         public static void Stop()
         {
             bool wasRunning;
+            ITimer? timer;
             lock (Gate)
             {
                 wasRunning = _isRunning;
                 _isRunning = false;
-                try { _timer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+                _waitingForEnable = false;
+                timer = _timer;
+                _timer = null;
             }
+            try { timer?.Dispose(); } catch { }
             try { StopProvider?.Invoke(); }
             catch (Exception ex) { Log.Warning(ex, "Flash stop provider failed"); }
             CoreDiscord.Service?.SetIdleActivity(); // WPF FlashService.Stop:580 (even when already stopped)
@@ -97,8 +123,14 @@ namespace ConditioningControlPanel
 
         private static void ArmLocked()
         {
-            if (!_isRunning || !CoreSettings.Current.FlashEnabled) return;
-            var seconds = NextIntervalSeconds(CoreSettings.Current.FlashFrequency, Rng.NextDouble());
+            if (!_isRunning) return;
+            var enabled = CoreSettings.Current.FlashEnabled;
+            // #1377 (WPF FlashService.cs:915-935): switched off is a slow recheck, never a dead end.
+            if (!enabled && !_waitingForEnable)
+                Log.Debug("Flash schedule: flashes disabled in settings, rechecking every {Seconds}s",
+                    DisabledRecheck.TotalSeconds);
+            _waitingForEnable = !enabled;
+            var seconds = NextIntervalSeconds(enabled, CoreSettings.Current.FlashFrequency, Rng.NextDouble());
             try { _timer?.Change(TimeSpan.FromSeconds(seconds), Timeout.InfiniteTimeSpan); } catch { }
         }
 
