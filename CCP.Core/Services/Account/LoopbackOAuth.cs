@@ -8,7 +8,6 @@ using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
-using System.Threading.Channels;
 using System.Web;
 using ConditioningControlPanel.Models;
 
@@ -25,7 +24,6 @@ namespace ConditioningControlPanel.Services
         private readonly int _port;
         private readonly HttpListener? _http;
         private readonly List<TcpListener> _tcp = new();
-        private readonly Channel<(NameValueCollection Query, TcpClient Client)> _callbacks = Channel.CreateUnbounded<(NameValueCollection, TcpClient)>();
 
         public string CallbackUrl { get; }
 
@@ -56,7 +54,6 @@ namespace ConditioningControlPanel.Services
                 Bind(IPAddress.Loopback);
                 try { Bind(IPAddress.IPv6Loopback); }
                 catch (SocketException e) when (e.SocketErrorCode != SocketError.AddressAlreadyInUse) { } // no IPv6 on this host
-                foreach (var listener in _tcp) _ = AcceptLoopAsync(listener);
             }
             catch (Exception ex) when (ex is HttpListenerException or SocketException)
             {
@@ -76,9 +73,7 @@ namespace ConditioningControlPanel.Services
         public void Dispose()
         {
             try { _http?.Stop(); _http?.Close(); } catch { }
-            _callbacks.Writer.TryComplete();
             foreach (var l in _tcp) try { l.Stop(); } catch { }
-            while (_callbacks.Reader.TryRead(out var pending)) pending.Client.Dispose();
         }
 
         /// <summary>
@@ -105,7 +100,7 @@ namespace ConditioningControlPanel.Services
             return query;
         }
 
-        internal async Task<(NameValueCollection, Func<string, Task>)> NextCallbackAsync()
+        private async Task<(NameValueCollection, Func<string, Task>)> NextCallbackAsync()
         {
             if (_http != null)
             {
@@ -121,29 +116,27 @@ namespace ConditioningControlPanel.Services
                 });
             }
 
-            var (query, client) = await _callbacks.Reader.ReadAsync();
-            return (query, async html =>
-            {
-                try { await WriteAsync(client.GetStream(), "200 OK", html); }
-                finally { client.Dispose(); }
-            });
+            var callback = new TaskCompletionSource<(NameValueCollection, Func<string, Task>)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            foreach (var listener in _tcp)
+                _ = AcceptLoopAsync(listener, callback);
+            return await callback.Task;
         }
 
-        private async Task AcceptLoopAsync(TcpListener listener)
+        private async Task AcceptLoopAsync(TcpListener listener, TaskCompletionSource<(NameValueCollection, Func<string, Task>)> callback)
         {
             try
             {
-                while (true)
-                    _ = HandleAsync(await listener.AcceptTcpClientAsync()); // a silent pre-connect must not block
+                while (!callback.Task.IsCompleted)
+                    _ = HandleAsync(await listener.AcceptTcpClientAsync(), callback); // concurrent: a silent pre-connect must not block
             }
-            catch (Exception ex) { _callbacks.Writer.TryComplete(ex); } // listener stopped
+            catch (Exception ex) { callback.TrySetException(ex); } // listener stopped
         }
 
         /// <summary>
         /// Minimal HTTP/1.1 GET, matching what HttpListener did for this prefix: wrong Host is 400,
         /// a path outside /callback/ is 404, and neither ends the wait.
         /// </summary>
-        private async Task HandleAsync(TcpClient client)
+        private async Task HandleAsync(TcpClient client, TaskCompletionSource<(NameValueCollection, Func<string, Task>)> callback)
         {
             try
             {
@@ -169,7 +162,7 @@ namespace ConditioningControlPanel.Services
                 }
 
                 var query = HttpUtility.ParseQueryString(new Uri("http://localhost" + target).Query);
-                if (!_callbacks.Writer.TryWrite((query, client)))
+                if (!callback.TrySetResult((query, async html => { try { await WriteAsync(stream, "200 OK", html); } finally { client.Dispose(); } })))
                     client.Dispose();
             }
             catch (Exception) { client.Dispose(); } // a broken connection is not the callback; keep waiting

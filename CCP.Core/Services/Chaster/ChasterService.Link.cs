@@ -1,5 +1,6 @@
 using System;
 using System.Net;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -46,29 +47,30 @@ public sealed partial class ChasterService
         _linkCancelled = false;
         var state = ChasterClient.NewState();
         var verifier = ChasterClient.NewVerifier();
+        using var listener = new HttpListener();
         try
         {
-            // Keep the accepted connection independent of the listening socket: stopping a
-            // Windows HttpListener can reset its callback response while the browser reads it.
-            using var listener = new LoopbackOAuth(LoopbackPort, useHttpListener: false);
+            listener.Prefixes.Add($"http://localhost:{LoopbackPort}/callback/");
+            listener.Start();
             openBrowser(ChasterClient.AuthorizeUrl(state, ChasterClient.Challenge(verifier)));
 
             string? error, code;
             while (true)
             {
-                var contextTask = listener.NextCallbackAsync();
+                var contextTask = listener.GetContextAsync();
                 // Observe a fault from a listener torn down under the wait, so it never surfaces
                 // as an unobserved task exception on the finalizer thread.
                 _ = contextTask.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                 var done = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
                 if (done != contextTask) return _linkCancelled ? LinkOutcome.Cancelled : LinkOutcome.TimedOut;
 
-                var (query, respond) = await contextTask.ConfigureAwait(false);
+                var context = await contextTask.ConfigureAwait(false);
+                var query = context.Request.QueryString;
                 error = query["error"];
                 code = query["code"];
                 var stateOk = System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
                     System.Text.Encoding.UTF8.GetBytes(state), System.Text.Encoding.UTF8.GetBytes(query["state"] ?? ""));
-                await RespondAsync(respond, stateOk && string.IsNullOrEmpty(error) && !string.IsNullOrEmpty(code)).ConfigureAwait(false);
+                await RespondAsync(context, stateOk && string.IsNullOrEmpty(error) && !string.IsNullOrEmpty(code)).ConfigureAwait(false);
                 // A knock with the wrong state is a stale tab from an earlier try, or some other
                 // program on this machine. It gets the "not linked" page and the wait goes on;
                 // it must not be able to end a real attempt.
@@ -97,7 +99,7 @@ public sealed partial class ChasterService
         {
             return LinkOutcome.Cancelled;
         }
-        catch (Exception ex) when (ex is HttpListenerException or InvalidOperationException or System.IO.IOException)
+        catch (Exception ex) when (ex is HttpListenerException or InvalidOperationException)
         {
             // Port taken, or the listener was refused. Nothing to clean up but the flag.
             Diag.Swallowed(ex, "chaster link listener failed");
@@ -110,7 +112,7 @@ public sealed partial class ChasterService
         }
     }
 
-    private static async Task RespondAsync(Func<string, Task> respond, bool ok)
+    private static Task RespondAsync(HttpListenerContext context, bool ok)
     {
         var title = ok ? "Linked" : "Not linked";
         var line = ok ? "You can close this tab and go back to the app." : "Nothing was linked. Close this tab and try again from the app.";
@@ -119,11 +121,21 @@ public sealed partial class ChasterService
             + "h1{color:" + (ok ? "#ff69b4" : "#ff4444") + "}p{color:#888}</style></head><body><div><h1>" + title + "</h1><p>" + line + "</p></div></body></html>";
         try
         {
-            await respond(html).ConfigureAwait(false);
+            var bytes = Encoding.UTF8.GetBytes(html);
+            // This one-shot listener is disposed next. HTTP.sys must finish the response and
+            // disconnect gracefully, rather than aborting a pooled keep-alive connection.
+            context.Response.KeepAlive = false;
+            context.Response.ContentType = "text/html; charset=utf-8";
+            context.Response.ContentLength64 = bytes.Length;
+            // A refusal returns straight into listener disposal. Finish the response first,
+            // or Windows http.sys can reset the browser's still-open connection.
+            context.Response.KeepAlive = false;
+            context.Response.Close(bytes, willBlock: true);
         }
         catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or System.IO.IOException)
         {
             Diag.Swallowed(ex, "browser closed before the link page was written");
         }
+        return Task.CompletedTask;
     }
 }

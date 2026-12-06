@@ -185,6 +185,51 @@ public sealed class ChaosEStimOverlayTests
         }
     });
 
+    // WPF ChaosModeService.cs:745-761: over a playing video the game layer raise lifts a live bolt;
+    // the chrome-only raise (no video) leaves it alone.
+    [Fact]
+    public void Video_game_layer_raise_lifts_a_live_bolt() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var (canShow, raise) = (ChaosEStimOverlay.CanShow, ChaosEStimOverlay.RaiseWindow);
+        var (chrome, overlay, bubbles) = (ChaosRunHost.RaiseChromeWindow, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseBubbles);
+        var spawning = typeof(ChaosRunHost).GetField("_spawning", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var wasSpawning = (bool)spawning.GetValue(null)!;
+        var settings = new SettingsService();
+        settings.Current.ChaosPinOnTop = true;
+        CoreSettings.ServiceProvider = () => settings;
+        var raised = new System.Collections.Generic.List<global::Avalonia.Controls.Window>();
+        ChaosEStimOverlay.SkipPlatformChecksForTests = true;
+        ChaosEStimOverlay.CanShow = () => true;
+        ChaosEStimOverlay.RaiseWindow = raised.Add;
+        ChaosRunHost.RaiseChromeWindow = ChaosRunHost.RaiseOverlayWindow = _ => { };
+        ChaosRunHost.RaiseBubbles = () => { };
+        try
+        {
+            ChaosEStimOverlay.Strike(new[] { (new PixelPoint(0, 0), new PixelPoint(100, 100)) });
+            var bolt = ChaosEStimOverlay.Active!;
+            spawning.SetValue(null, true);
+            raised.Clear();
+            ChaosRunHost.KeepChromeTopmost();
+            Assert.Empty(raised);
+            ChaosRunHost.RaiseGameLayerAboveVideo();
+            Assert.Same(bolt, Assert.Single(raised));
+        }
+        finally
+        {
+            spawning.SetValue(null, wasSpawning);
+            ChaosEStimOverlay.CloseActive();
+            (ChaosEStimOverlay.CanShow, ChaosEStimOverlay.RaiseWindow) = (canShow, raise);
+            (ChaosRunHost.RaiseChromeWindow, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseBubbles) = (chrome, overlay, bubbles);
+            ChaosEStimOverlay.SkipPlatformChecksForTests = false;
+            CoreSettings.ServiceProvider = oldProvider;
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -234,6 +279,69 @@ public sealed class ChaosEStimOverlayTests
             ChaosEStimOverlay.CanShow = canShow;
             ChaosEStimOverlay.RaiseWindow = raise;
             ChaosEStimOverlay.SkipPlatformChecksForTests = false;
+            CoreSettings.ServiceProvider = oldProvider;
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Halo_pinning_controls_preparation_birth_arm_and_raise(bool pinned) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var oldProvider = CoreSettings.ServiceProvider;
+        var canShow = ChaosEStimOverlay.CanShow;
+        var click = ChaosEStimOverlay.SetClickThrough;
+        var redirect = ChaosEStimOverlay.SetOverrideRedirect;
+        var raise = ChaosEStimOverlay.RaiseWindow;
+        var skip = ChaosEStimOverlay.SkipPlatformChecksForTests;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        settings.Current.ChaosPinOnTop = pinned;
+        ChaosEStimOverlay.CanShow = () => true;
+        ChaosEStimOverlay.SkipPlatformChecksForTests = false;
+        ChaosEStimOverlay.SetClickThrough = (_, _) => true;
+        var bands = new System.Collections.Generic.List<bool>();
+        ChaosEStimOverlay.SetOverrideRedirect = (window, _, _, topmost) =>
+        {
+            if (window is ChaosEStimGlow) { bands.Add(topmost); Assert.Equal(window.Topmost, topmost); }
+            return true;
+        };
+        var raised = new System.Collections.Generic.List<global::Avalonia.Controls.Window>();
+        ChaosEStimOverlay.RaiseWindow = w => raised.Add(w);
+        try
+        {
+            ChaosEStimOverlay.EnsureCreated();
+            var halo = ChaosEStimGlow.Active!;
+            Assert.NotNull(halo);
+            Assert.Equal(pinned, halo.Topmost);
+            Assert.Equal(new[] { pinned }, bands);
+            ChaosEStimOverlay.Arm();
+            Assert.Equal(pinned, halo.Topmost);
+            Assert.Equal(pinned ? 1 : 0, raised.Count);
+            if (pinned) Assert.Same(halo, raised[0]);
+            raised.Clear();
+            ChaosEStimOverlay.RaiseActive();
+            Assert.Equal(pinned ? 1 : 0, raised.Count);
+            if (pinned) Assert.Same(halo, raised[0]);
+            settings.Current.ChaosPinOnTop = false;
+            halo.Topmost = true;
+            raised.Clear();
+            ChaosEStimOverlay.RaiseActive();
+            Assert.False(halo.Topmost);
+            Assert.Empty(raised);
+            halo.Topmost = true;
+            ChaosEStimOverlay.Arm();
+            Assert.False(halo.Topmost);
+            Assert.Empty(raised);
+        }
+        finally
+        {
+            ChaosEStimOverlay.CloseActive();
+            ChaosEStimOverlay.CanShow = canShow;
+            ChaosEStimOverlay.SetClickThrough = click;
+            ChaosEStimOverlay.SetOverrideRedirect = redirect;
+            ChaosEStimOverlay.RaiseWindow = raise;
+            ChaosEStimOverlay.SkipPlatformChecksForTests = skip;
             CoreSettings.ServiceProvider = oldProvider;
         }
     });

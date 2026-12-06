@@ -20,7 +20,7 @@ public class EmiDeskAliveTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var desk = new EmiDeskWindow { AliveWaylandOverride = false };
+        var desk = new EmiDeskWindow();
         try
         {
             desk.Show(); Dispatcher.UIThread.RunJobs();
