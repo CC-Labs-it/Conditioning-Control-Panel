@@ -1,4 +1,5 @@
 {
+  "race_load_track_title": "Carregar uma faixa", "race_filter_audio": "Áudio", "race_err_no_audio": "A reprodução de áudio não está disponível neste computador", "race_err_not_found": "Arquivo de faixa não encontrado", "race_err_open": "Não foi possível abrir a faixa", "race_err_decode_timeout": "A decodificação da faixa demorou demais", "race_err_decode": "Não foi possível decodificar a faixa",
   "chaos_no_focus_announce": "SEM FOCO PARA DESARMAR",
   "chaos_unleashed_announce": "LIBERADA",
   "mod_art_frame_surface_railChip": "Bloco lateral", "mod_art_frame_surface_railCard": "Atalho lateral", "mod_art_frame_surface_playCard": "Cabeçalho do cartão", "mod_art_frame_surface_playCardTall": "Cabeçalho do cartão (alto)", "mod_art_frame_surface_loomStrip": "Faixa Loom", "mod_art_frame_surface_playHero": "Banner principal de jogo", "mod_art_frame_surface_pageHeader": "Cabeçalho da página", "mod_art_frame_surface_intakeStrip": "Faixa de entrada",

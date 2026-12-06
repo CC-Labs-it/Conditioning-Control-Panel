@@ -297,7 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // Before Load/Show can create the native environment (WPF Pbp host :200-215).
             if (spec.Id == PbpId) Web.EnvironmentRequested += ConfigurePbpEnvironment;
             Web.EnvironmentRequested += ConfigureHostedPageMotion;
-            Title = spec.Id == "loom" ? "The Loom" : Loc.Get(spec.TitleKey);
+            Title = Loc.Get(spec.TitleKey);
             Width = 1280;
             Height = 800;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;

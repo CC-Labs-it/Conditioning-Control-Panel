@@ -1,4 +1,5 @@
 {
+  "race_load_track_title": "Cargar una pista", "race_filter_audio": "Audio", "race_err_no_audio": "La reproducción de audio no está disponible en este equipo", "race_err_not_found": "Archivo de pista no encontrado", "race_err_open": "No se pudo abrir la pista", "race_err_decode_timeout": "La pista tardó demasiado en decodificarse", "race_err_decode": "No se pudo decodificar la pista",
   "chaos_no_focus_announce": "SIN FOCO PARA DESACTIVAR",
   "chaos_unleashed_announce": "DESATADA",
   "mod_art_frame_surface_railChip": "Ficha lateral", "mod_art_frame_surface_railCard": "Lanzador lateral", "mod_art_frame_surface_playCard": "Cabecera de tarjeta", "mod_art_frame_surface_playCardTall": "Cabecera de tarjeta (alta)", "mod_art_frame_surface_loomStrip": "Franja de Loom", "mod_art_frame_surface_playHero": "Banner principal de juego", "mod_art_frame_surface_pageHeader": "Cabecera de página", "mod_art_frame_surface_intakeStrip": "Franja de ingreso",

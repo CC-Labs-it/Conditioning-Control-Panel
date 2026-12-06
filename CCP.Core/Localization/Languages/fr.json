@@ -1,4 +1,5 @@
 {
+  "race_load_track_title": "Charger une piste", "race_filter_audio": "Audio", "race_err_no_audio": "La lecture audio n'est pas disponible sur cette machine", "race_err_not_found": "Fichier de piste introuvable", "race_err_open": "Impossible d'ouvrir la piste", "race_err_decode_timeout": "Le décodage de la piste a pris trop de temps", "race_err_decode": "Impossible de décoder la piste",
   "chaos_no_focus_announce": "PAS ASSEZ DE FOCUS POUR DÉSAMORCER",
   "chaos_unleashed_announce": "DÉCHAÎNÉE",
   "mod_art_frame_surface_railChip": "Vignette latérale", "mod_art_frame_surface_railCard": "Lanceur latéral", "mod_art_frame_surface_playCard": "En-tête de carte", "mod_art_frame_surface_playCardTall": "En-tête de carte (haut)", "mod_art_frame_surface_loomStrip": "Bande Loom", "mod_art_frame_surface_playHero": "Bannière principale de jeu", "mod_art_frame_surface_pageHeader": "En-tête de page", "mod_art_frame_surface_intakeStrip": "Bande d’admission",
