@@ -7,6 +7,8 @@ import { ROUTE_COPY } from './copy.js';
 import { sellAllJoke, SELL_ALL_AD } from '../../sell-all.js';
 import { buttonEndingTake, isButtonFinaleReview } from '../../adcard/button-ending.js';
 import { createSponsorCard } from '../../sponsor-card.js';
+import { PHONE_SHELL } from '../../perf.js';
+import { popupPace, popupWaitMs } from '../../cockpit-rules.js';   // feedback round 2, item C: the ad cards come half as often on a phone
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one ad strip drawn
 
 const FONT = 'Arial,Helvetica,sans-serif';
@@ -173,7 +175,7 @@ export default {
         ctx.after(30000, () => shut(false));
       };
       ctx.after(800, pop);
-      ctx.every(35000, pop);
+      ctx.every(popupWaitMs(35000, popupPace('o_popup', PHONE_SHELL)), pop);   // item C
       return {};
     },
   },
@@ -225,7 +227,7 @@ export default {
         });
       };
       ctx.after(1500, play);
-      ctx.every(60000, play);
+      ctx.every(popupWaitMs(60000, popupPace('o_skip', PHONE_SHELL)), play);   // item C
       return {};
     },
   },
@@ -282,7 +284,7 @@ export default {
         });
       };
       ctx.after(1000, read);
-      ctx.every(24000, read);
+      ctx.every(popupWaitMs(24000, popupPace('o_emi', PHONE_SHELL)), read);   // item C
       ctx.cleanup(() => { if (showing) release('emi', 'low'); });
       return {};
     },

@@ -526,6 +526,8 @@ namespace ConditioningControlPanel.Views.Deeper
                 // into evil.com).
                 BrowserPreview.CoreWebView2.NavigationStarting -= OnBrowserNavigationStarting;
                 BrowserPreview.CoreWebView2.NavigationStarting += OnBrowserNavigationStarting;
+                BrowserPreview.CoreWebView2.NewWindowRequested -= OnBrowserNewWindowRequested;
+                BrowserPreview.CoreWebView2.NewWindowRequested += OnBrowserNewWindowRequested;
 
                 // One-time wiring: dblclick exit-fullscreen script + the
                 // ContainsFullScreenElementChanged subscription. InitializeBrowserAsync
@@ -665,6 +667,15 @@ namespace ConditioningControlPanel.Views.Deeper
         private static bool IsAllowedPreviewHost(Uri uri)
         {
             return UrlSafety.HostMatches(uri, DeeperConfig.PreviewHostAllowlist);
+        }
+
+        // A popup (window.open, target=_blank, an ad) would otherwise open a stock WebView2
+        // window that NavigationStarting never sees, outside the preview host allowlist.
+        // The preview has no use for popups, so every one is swallowed.
+        private static void OnBrowserNewWindowRequested(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            e.Handled = true;
+            App.Logger?.Debug("DeeperEditor: blocked preview popup to {Host}", Services.Logging.UrlLog.Host(e.Uri));
         }
 
         private void OnBrowserNavigationStarting(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs e)
@@ -5303,7 +5314,10 @@ namespace ConditioningControlPanel.Views.Deeper
                 try
                 {
                     if (BrowserPreview?.CoreWebView2 != null)
+                    {
                         BrowserPreview.CoreWebView2.NavigationStarting -= OnBrowserNavigationStarting;
+                        BrowserPreview.CoreWebView2.NewWindowRequested -= OnBrowserNewWindowRequested;
+                    }
                 }
                 catch (Exception ex) { Diag.Swallowed(ex); }
                 try { BrowserPreview?.Dispose(); } catch (Exception ex) { Diag.Swallowed(ex); }
