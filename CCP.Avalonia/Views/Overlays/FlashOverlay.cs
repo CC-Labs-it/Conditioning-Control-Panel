@@ -65,12 +65,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             new(ConditioningControlPanel.Services.ContentPackStore.ImageType);
         // WPF FlashService.cs:1674: notify at display, after loading and the pre-display wait.
         internal static event Action? Displayed;
-        internal static event Action<int>? DareImagesDisplayed;
-        internal static void NoteDareImages(int count)
-        {
-            try { DareImagesDisplayed?.Invoke(count); }
-            catch (Exception ex) { Log.Debug("Dares flash count failed: {E}", ex.Message); }
-        }
         /// <summary>WPF FlashService.LastDisplayedImagePaths.Count for the latest Displayed batch.</summary>
         internal static int LastDisplayedCount { get; private set; } = 1;
         internal static event Action? Clicked;
@@ -350,7 +344,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             // WPF FlashService.cs:1674: FlashDisplayed once per batch, right after its spawns are queued.
             if (flashes.Count > 0) Platform.BarkHead.Engine?.Raise("FlashDisplayed");
-            NoteDareImages(flashes.Count);
             if (flashes.Count > 0)   // WPF RemoteControlService.Screen.cs:117-120: online when any picture came from Scrolller
                 ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Flash(flashes.Any(f => ConditioningControlPanel.Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(f.Path)));
             var refused = false;

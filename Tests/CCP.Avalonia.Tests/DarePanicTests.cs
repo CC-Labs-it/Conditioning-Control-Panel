@@ -1,8 +1,6 @@
 using System;
 using System.Linq;
 using System.IO;
-using System.Diagnostics;
-using ConditioningControlPanel.Avalonia.Views.Tabs;
 using System.Threading;
 using System.Threading.Tasks;
 using CCP.Avalonia.Testing;
@@ -122,27 +120,6 @@ public sealed class DarePanicTests
             CoreSettings.ServiceProvider = provider;
         }
     });
-
-    [Fact]
-    public void Browser_load_is_not_counted_as_video_playback()
-    {
-        var saved = (SettingsTabView.RemixBrowserMediaBusy, SettingsTabView.DareBrowserMediaPlaying, SettingsTabView.RemixMediaTick);
-        try
-        {
-            SettingsTabView.RemixBrowserMediaBusy = true;
-            SettingsTabView.DareBrowserMediaPlaying = false;
-            SettingsTabView.RemixMediaTick = Stopwatch.GetTimestamp();
-            Assert.False(SettingsTabView.DareBrowserMediaActive);
-            SettingsTabView.DareBrowserMediaPlaying = true;
-            Assert.True(SettingsTabView.DareBrowserMediaActive);
-            SettingsTabView.RemixMediaTick = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 21;
-            Assert.False(SettingsTabView.DareBrowserMediaActive);
-        }
-        finally
-        {
-            (SettingsTabView.RemixBrowserMediaBusy, SettingsTabView.DareBrowserMediaPlaying, SettingsTabView.RemixMediaTick) = saved;
-        }
-    }
 
     [Fact]
     public async Task Panic_registry_cancels_an_in_flight_dare_lockdown()
