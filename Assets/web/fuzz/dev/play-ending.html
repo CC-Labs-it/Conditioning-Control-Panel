@@ -58,7 +58,7 @@ const demoReel = qs.get('reel') === 'demo' && ['localhost','127.0.0.1'].includes
 const bubble = endId === 'bi_end';
 if (bubble) note.hidden = true;
 const previewQuery = new URLSearchParams({ buy: buy.join(',') });
-for (const key of ['pictures', 'lite', 'herd']) {
+for (const key of ['pictures', 'lite', 'herd', 'expo-base']) {   // expo-base: a local web pack folder (dev/expo-light)
   if (qs.has(key)) previewQuery.set(key, qs.get(key));
 }
 if (bubble) previewQuery.set('pictures', demoReel ? 'none' : 'scrolller');

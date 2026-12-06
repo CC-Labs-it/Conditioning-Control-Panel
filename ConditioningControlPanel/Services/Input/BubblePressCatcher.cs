@@ -23,6 +23,7 @@ namespace ConditioningControlPanel.Services;
 internal static class BubblePressCatcher
 {
     private static NativeLayeredWindow? s_win;
+    private static volatile int s_ownerThread;
     private static volatile bool s_gotDown;
     private static long s_shownAt;
 
@@ -38,10 +39,13 @@ internal static class BubblePressCatcher
     /// <summary>The patch's handle while it exists (tests).</summary>
     internal static IntPtr Handle => s_win?.Handle ?? IntPtr.Zero;
 
-    /// <summary>UI thread: make the patch (hidden). Idempotent.</summary>
+    /// <summary>Make the patch (hidden) on the calling thread, which must pump messages: since
+    /// ccp-bugs #1808 that is the ambient mouse hook's own thread, so the hook callback moves a
+    /// window of its own thread and never waits on the UI thread. Idempotent per thread; a patch
+    /// left by another thread is dropped (Windows destroys it when that thread ends).</summary>
     public static void EnsureCreated()
     {
-        if (s_win != null && s_win.Handle != IntPtr.Zero) return;
+        if (s_win != null && s_win.Handle != IntPtr.Zero && s_ownerThread == Environment.CurrentManagedThreadId) return;
         try
         {
             var win = new NativeLayeredWindow(0, 0, 0, clickThrough: false);
@@ -49,13 +53,16 @@ internal static class BubblePressCatcher
             win.SetAlpha(1);
             win.Message = OnMessage;
             s_win = win;
+            s_ownerThread = Environment.CurrentManagedThreadId;
         }
         catch (Exception ex) { App.Logger?.Debug("Bubble press catcher: {E}", ex.Message); }
     }
 
-    /// <summary>UI thread: take the patch away for good.</summary>
+    /// <summary>Take the patch away for good, from the thread that made it. Another thread's call
+    /// is a no-op: a newer hook thread may already own a fresh patch.</summary>
     public static void Destroy()
     {
+        if (s_ownerThread != Environment.CurrentManagedThreadId) return;
         var win = s_win;
         s_win = null;
         try { win?.Dispose(); } catch { /* best effort */ }

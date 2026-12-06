@@ -7,7 +7,7 @@
 
 import { CONFIG } from '../../../data/config.js';
 import { docOf, play, rings, sfx, spawn } from './fx.js';
-import { frameRect } from '../../perf.js';
+import { fixOn, frameRect } from '../../perf.js';
 
 const GOLD = '#f6cf3a', GOLD_DEEP = '#d9a10f', GOLD_INK = '#3a2a00', STAMP = '#d42f86';
 const SIZE = 84;
@@ -194,6 +194,9 @@ const CSS = `
 .fz-gold .shade { position: absolute; left: 17px; top: 21px; width: 58px; height: 56px; border-radius: 50%; background: rgba(40, 26, 0, .3); filter: blur(6px); }
 .fz-gold .face { position: absolute; inset: 0; }
 .fz-gold .star { position: absolute; inset: 0; }
+.fz-gold .star.llama { display: grid; place-items: center; }
+.fz-gold .star.llama .lp-drop { display: none; }
+.fz-gold .star.llama svg { width: 76%; height: 76%; filter: drop-shadow(0 0 4px #fff6c8) drop-shadow(0 0 1px #fff); }
 .fz-gold.wink .star { animation: fzGoldWink .5s ease-in-out 2; }
 @keyframes fzGoldWink { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12, .3); } }
 .fz-boil > i { position: absolute; inset: 0; background: ${STAR} center / contain no-repeat; opacity: 0; }
@@ -246,20 +249,31 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
   }
 
   /* ---- 2. the look ---- */
-  function makeButton() {
+  /** llama: the face is the pen's llama drawn in gold (ui/llama-drops.js, the golden llama); the button, its path, its
+   *  shade and its catch stay the star's. */
+  function makeButton({ llama = null } = {}) {
     const b = ctx.el('button', '', null, 'over');
     b.type = 'button';
     b.className = 'fz-gold';
     b.setAttribute('aria-label', 'Golden Button');
+    // round seven: a thing to catch now is drawn whole while it is on screen: the live budget never holds its star's loops
+    b.setAttribute('data-seat-free', '');
     const shade = doc.createElement('span'); shade.className = 'shade';
     const face = doc.createElement('span'); face.className = 'face';
     const star = doc.createElement('span'); star.className = 'star';
-    lastStar = Math.floor(Math.random() * STARS.length);
-    boil(star, STARS[lastStar]);
+    if (llama) {
+      star.className = 'star llama';
+      star.innerHTML = llama;
+      b.dataset.llama = '';
+    } else {
+      lastStar = Math.floor(Math.random() * STARS.length);
+      boil(star, STARS[lastStar]);
+    }
     face.appendChild(star);
     b.append(shade, face);
     b.fzFace = face;
     b.fzSpin = Math.random() * 360;
+    b.fzLlama = !!llama;
     return b;
   }
 
@@ -316,7 +330,9 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
     const bob = calm(ctx) ? 0 : Math.sin(t * Math.PI * 0.9) * 6;
     const leaving = left < 3 ? Math.max(0.78, 0.78 + 0.22 * (left / 3)) : 1;
     b.style.transform = `translate(${x}px,${y + bob}px) scale(${leaving.toFixed(3)})`;
-    if (!calm(ctx)) b.fzFace.style.transform = `rotate(${(b.fzSpin + (t / TURN_S) * 360).toFixed(2)}deg)`;
+    /* the llama stands up: it rocks a little instead of turning over */
+    if (!calm(ctx)) b.fzFace.style.transform = b.fzLlama ? `rotate(${(Math.sin(t * Math.PI * 0.9) * 8).toFixed(2)}deg)`
+      : `rotate(${(b.fzSpin + (t / TURN_S) * 360).toFixed(2)}deg)`;
   }
 
   let moteAt = 0;
@@ -418,10 +434,16 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
 
   /* ---- 5. per-prize looks ---- */
   let ring = null, deepRing = null, veil = null, chip = null, lastSpark = 0, lastFloat = 0, chipLevel = 0;
+  /* Hectic-run round (lever layerFit): the Deep veil is as big as the screen and sits at opacity 0 between Deeps, so it is
+   * off the page then. It comes back one frame before its fade in starts, and leaves once its .9 s fade out has run
+   * (real time, the CSS transition does not follow the game clock). */
+  const veilFit = fixOn('layerFit'), VEIL_OUT_MS = 1000;
+  const realNow = () => docOf(ctx).defaultView?.performance?.now?.() ?? Date.now();
+  let veilOffAt = 0;
   function ensure() {
     if (!ring) { ring = ctx.el('div', 'display:none;', null, 'over'); ring.className = 'fz-gold-ring'; }
     if (!deepRing) { deepRing = ctx.el('div', 'display:none;width:30px;height:30px;', null, 'over'); deepRing.className = 'fz-gold-ring'; }
-    if (!veil) { veil = ctx.el('div', '', null, 'over'); veil.className = 'fz-gold-veil'; }
+    if (!veil) { veil = ctx.el('div', '', null, 'over'); veil.className = 'fz-gold-veil'; if (veilFit) veil.hidden = true; }
     if (!chip) { chip = ctx.el('div', 'display:none;', null, 'over'); chip.className = 'fz-gold-combo'; }
   }
   /** Free buy: a gold ticket flies to the shop and sticks for a moment. */
@@ -468,7 +490,8 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
     } else if (ring.style.display !== 'none') ring.style.display = 'none';
     const c = counterCenter();
     if (deepLeft > 0) {
-      veil.classList.add('on');
+      if (veil.hidden) veil.hidden = false;   // shown at 0 this frame: the fade in starts on the next
+      else veil.classList.add('on');
       if (c) {
         deepRing.style.display = 'block';
         deepRing.style.transform = `translate(${c.r.right + 8}px,${c.y - 15}px)`;
@@ -484,7 +507,8 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
         if (f) f.textContent = `+${fmt(perSecond)}`;
       }
     } else {
-      veil.classList.remove('on');
+      if (veil.classList.contains('on')) { veil.classList.remove('on'); veilOffAt = realNow() + VEIL_OUT_MS; }
+      else if (veilFit && !veil.hidden && realNow() >= veilOffAt) veil.hidden = true;
       if (deepRing.style.display !== 'none') deepRing.style.display = 'none';
     }
     /* ---- 6. the combo chip: two buffs at once show what they make together ---- */
