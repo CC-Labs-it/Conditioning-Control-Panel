@@ -50,6 +50,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var gen = Volatile.Read(ref _gen);
             Dispatcher.UIThread.Post(() => { if (Volatile.Read(ref _gen) == gen) DrawNow(text); });
         };
+        /// <summary>The card's rested twin (Afterglow runs alone): no card, the show still counts.</summary>
+        internal static Action<string> DrawRested = _ =>
+        {
+            var gen = Volatile.Read(ref _gen);
+            Dispatcher.UIThread.Post(() => { if (Volatile.Read(ref _gen) == gen) SubliminalOverlay.Rested(); });
+        };
         /// <summary>The AI command's card (WPF FlashSubliminalCustom) may carry its own opacity.</summary>
         internal static Action<string, int?> DrawWithOpacity = (text, opacity) =>
             PostOneShot(() => { if (opacity == null) DrawNow(text); else Present(text, opacity); });
@@ -88,14 +94,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action<string, int?, int?> DrawWithDuration = (text, opacity, duration) =>
             PostOneShot(() => Present(text, opacity, duration));
 
-        private static void Present(string text, int? opacity, int? duration = null)
+        /// <summary>WPF FlashSubliminalCustom fadeInMs/fadeOutMs (SubliminalService.cs:311): a card with its own fades.</summary>
+        internal static Action<string, int?, int?, int?, int?> DrawWithFades = (text, opacity, duration, fadeIn, fadeOut) =>
+            PostOneShot(() => Present(text, opacity, duration, fadeIn, fadeOut));
+
+        private static void Present(string text, int? opacity, int? duration = null, int? fadeIn = null, int? fadeOut = null)
         {
             if ((global::Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow is { } host)
-                SubliminalOverlay.Show(host, text, opacity, duration);
+                SubliminalOverlay.Show(host, text, opacity, duration, fadeIn, fadeOut);
         }
 
         internal static Action<int, Action> After = (ms, then) => Task.Delay(ms).ContinueWith(_ => then());
         internal static Func<double> Roll = () => { lock (Rng) return Rng.NextDouble(); };
+
+        /// <summary>EMI Desk moments; a test swaps it.</summary>
+        internal static Action<string> EmiMoment = moment => Windows.EmiDesk.EmiDeskService.Instance.Fire(moment, null);
+
+        /// <summary>Core's run-state hook (WPF SubliminalService.OnRunStateChanged :134): starting fires the
+        /// EMI Desk moment (MOMENTS 4.B, :138); stopping tears down every card and the whisper.</summary>
+        internal static void RunStateChanged(bool running)
+        {
+            if (running)
+            {
+                try { EmiMoment("subliminalsStarted"); } catch (Exception ex) { Log.Debug("Subliminal: EMI moment failed: {E}", ex.Message); }
+                return;
+            }
+            StopAll();
+            Dispatcher.UIThread.Post(SubliminalOverlay.CloseAll);
+        }
 
         /// <summary>WPF TearDownSurfaces: silence the whisper and retire every pending card/Reset.</summary>
         internal static void StopAll()
@@ -124,21 +150,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF FlashPhrase: Core's ambient scheduler calls this for every show.</summary>
         public static void Phrase(string text)
         {
-            if (Whisper(text))
+            // Super Afterglow: the word leaves a ghost, and while Afterglow runs alone the card rests
+            // (WPF FlashAmbient -> FlashPhrase); the whisper, the haptic and the XP still follow the word.
+            bool rest = AfterglowLineOverlay.RestsCard();
+            AfterglowLineOverlay.WordShown(text);
+            if (Whisper(text, rest))
             {
                 if (SubliminalWhisper.IsFreezePhrase(text)) ScheduleReset();
                 CoreProgression.AddXP(20, "Subliminal");
             }
             else
             {
-                HapticThenDraw(text);
+                HapticThenDraw(text, rest ? () => DrawRested(text) : null);
                 CoreProgression.AddXP(10, "Subliminal");
             }
         }
 
         /// <summary>WPF FlashSubliminalCustom for the AI command: trim, cap, remove tags, then
         /// haptic anticipation and a silent card (10 XP), even when the ambient scheduler is off.</summary>
-        internal static void Custom(string text, int? opacity = null, int? durationMs = null, bool suppressHaptic = false)
+        internal static void Custom(string text, int? opacity = null, int? durationMs = null, bool suppressHaptic = false,
+            int? fadeInMs = null, int? fadeOutMs = null)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
             text = text.Trim();
@@ -152,7 +183,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 lock (OneShotGate)
                 {
                     if (!ReferenceEquals(owner, Volatile.Read(ref _oneShotOwner))) return;
-                    if (durationMs.HasValue) DrawWithDuration(phrase, opacity, durationMs); else DrawWithOpacity(phrase, opacity);
+                    if (fadeInMs.HasValue || fadeOutMs.HasValue) DrawWithFades(phrase, opacity, durationMs, fadeInMs, fadeOutMs);
+                    else if (durationMs.HasValue) DrawWithDuration(phrase, opacity, durationMs); else DrawWithOpacity(phrase, opacity);
                 }
             };
             if (suppressHaptic) draw(); else HapticThenDraw(phrase, draw);
@@ -205,14 +237,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>Duck, play the phrase's linked clip, then draw the card. False (nothing played) when
         /// there is no clip or whispers are muted: the caller then draws the card straight away.</summary>
-        internal static bool Whisper(string text)
+        internal static bool Whisper(string text, bool restCard = false)
         {
             var entry = Volatile.Read(ref _gen);   // a Stop after this drops this whisper and its card
             if (!PlayLinkedClip(text)) return false;
             Later(SubliminalWhisper.HapticLeadMs, () =>
             {
                 _ = CoreHaptics.Service?.TriggerSubliminalPatternAsync(text);
-                Later(SubliminalWhisper.VisualAfterHapticMs, () => Draw(text), entry);
+                Later(SubliminalWhisper.VisualAfterHapticMs, () => { if (restCard) DrawRested(text); else Draw(text); }, entry);
             }, entry);
             return true;
         }

@@ -11,6 +11,12 @@ internal sealed partial class EmiDeskService
     private DispatcherTimer? _greetingTimer;
     private DispatcherTimer? _emptyLibraryTimer;
     internal Action<string> EmptyLibraryMoment;
+    internal Action<string, object?>? SummonMoment;
+    private void FireSummonMoment(string id, object? context = null)
+    {
+        if (SummonMoment != null) SummonMoment(id, context);
+        else Fire(id, context);
+    }
     private string _summonVia = "rail";
     private bool _summonTouring;
     private DateTime _outSinceUtc;
@@ -99,6 +105,11 @@ internal sealed partial class EmiDeskService
         try { ArmVoiceHold("avatarSpeaking"); }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] avatar hold arm failed"); }
     }
+    internal void NoteAwarenessReaction()
+    {
+        try { ArmVoiceHold("awarenessReaction"); }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] awareness hold arm failed"); }
+    }
     private void ArmVoiceHold(string momentId)
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => ArmVoiceHold(momentId)); return; }
@@ -147,7 +158,11 @@ internal sealed partial class EmiDeskService
         var moment = !LineEngine.EverSpent("firstContact") ? "firstContact"
             : !LineEngine.EverSpent("desktopFirstBoot") ? "desktopFirstBoot" : "summoned";
         ScheduleEmptyLibraryBeat();
-        Fire(moment, new { via = _summonVia, minutes = Math.Max(0, (int)(UtcNow() - _outSinceUtc).TotalMinutes), touring = _summonTouring });
+        // WPF :913-933 submits the verdict first; the engine arbitrates it with the greeting.
+        var mute = _pendingMuteMoment;
+        _pendingMuteMoment = null;
+        if (mute != null) FireSummonMoment(mute);
+        FireSummonMoment(moment, new { via = _summonVia, minutes = Math.Max(0, (int)(UtcNow() - _outSinceUtc).TotalMinutes), touring = _summonTouring });
     }
     private void ScheduleEmptyLibraryBeat()
     {
@@ -175,6 +190,11 @@ internal sealed partial class EmiDeskService
     }
     internal void PanicSilence()
     {
+        _window?.CloseGlassForPanic();
+        ++_summonGen;
+        _pendingMuteMoment = null;
+        EmiMutePromptWindow.Cancel();
+        if (IsOut && _window?.IsVisible != true) { IsOut = false; RaiseOutChanged(); }
         CancelGreeting();
         CancelEmptyLibraryBeat();
         _window?.CancelAsk();

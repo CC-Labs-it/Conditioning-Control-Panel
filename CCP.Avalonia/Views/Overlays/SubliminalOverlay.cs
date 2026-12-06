@@ -39,7 +39,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var previous = _drawingOwner;
             try { _drawingOwner = owner; draw(); } finally { _drawingOwner = previous; }
         }
-        internal static void CloseOwned(object owner) { if (ReferenceEquals(_visibleOwner, owner)) CloseAll(); }
+        // A retired one-shot only blanks the cards (WPF BlankCards); the Afterglow line stays.
+        internal static void CloseOwned(object owner) { if (ReferenceEquals(_visibleOwner, owner)) { ClearCards(); ReleaseHosts(); } }
         // WPF SubliminalService.cs:609-629: notify only after the delayed show is admitted.
         internal static event Action? Displayed;
         private static bool _warnedUnavailable;
@@ -52,7 +53,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             solidMode && !stealsFocus && liveVideoWindows == 0;
 
         internal static bool ShowHosted(PixelRect bounds, string text, double alpha, TimeSpan hold,
-            Action<Action, TimeSpan>? schedule = null)
+            Action<Action, TimeSpan>? schedule = null, TimeSpan? fadeIn = null, TimeSpan? fadeOut = null)
         {
             schedule ??= (action, delay) => DispatcherTimer.RunOnce(action, delay);
             if (!Hosts.TryGetValue(bounds, out var lease))
@@ -63,7 +64,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             var card = SubliminalOverlayWindow.Build(text, CoreSettings.Current);
             card.Opacity = 0;
-            card.ZIndex = 1200; // WPF: above hosted image flashes
+            // WPF: legacy host above hosted image flashes (1000); the compositor's SubliminalLayer sits under SpiralLayer.
+            card.ZIndex = CoreSettings.Current.UnifiedOverlayHost ? Services.Compositor.CompositorLayers.Subliminal : 1200;
             lease.Canvas.Children.Add(card);
             HostedCards.Add(card);
             lease.Raise();
@@ -82,19 +84,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }, at);
             // Gentle Visuals scales the fade here as on the classic path (FadeDuration/Ramp) and WPF
             // SubliminalService.cs:636-637, which scales it before choosing host or classic.
-            var fade = SubliminalOverlayWindow.FadeDuration;
-            var steps = Math.Max(3, (int)Math.Ceiling(fade.TotalMilliseconds / 17));
-            for (var i = 1; i <= steps; i++)
-            {
-                Step(alpha * i / steps, fade * i / steps);
-                Step(alpha * (1 - (double)i / steps), fade + hold + fade * i / steps);
-            }
+            // WPF SubliminalService.cs:843-863: a custom card carries its own fade in and fade out.
+            var fade = fadeIn ?? SubliminalOverlayWindow.FadeDuration;
+            var fadeOutSpan = fadeOut ?? SubliminalOverlayWindow.FadeDuration;
+            var steps = SubliminalOverlayWindow.FadeSteps(fade);
+            for (var i = 1; i <= steps; i++) Step(alpha * i / steps, fade * i / steps);
+            var outSteps = SubliminalOverlayWindow.FadeSteps(fadeOutSpan);
+            for (var i = 1; i <= outSteps; i++) Step(alpha * (1 - (double)i / outSteps), fade + hold + fadeOutSpan * i / outSteps);
             schedule(() =>
             {
                 retire();
                 RetireHosted.Remove(retire);
                 if (!CoreSubliminal.IsRunning && RetireHosted.Count == 0) ReleaseHosts();
-            }, fade + hold + fade);
+            }, fade + hold + fadeOutSpan);
             return true;
         }
 
@@ -121,6 +123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (w.IsVisible && w.IsFlashing && w.Content is Grid grid) AddText(rects, grid);
             foreach (var card in HostedCards)
                 if (card.Opacity > 0.01) AddText(rects, card);
+            rects.AddRange(AfterglowLineOverlay.ActiveTextRects());   // the Afterglow line is drawn text too
             return rects;
         }
 
@@ -141,8 +144,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>Draw one card for <paramref name="text"/> on every targeted screen; <paramref name="opacity"/>
-        /// (percent) overrides the setting, as WPF FlashSubliminalCustom's does.</summary>
-        public static void Show(Visual host, string text, int? opacity = null, int? durationMs = null)
+        /// (percent) overrides the setting, as WPF FlashSubliminalCustom's does, and so do
+        /// <paramref name="fadeInMs"/> and <paramref name="fadeOutMs"/> (WPF SubliminalService.cs:634-637).</summary>
+        public static void Show(Visual host, string text, int? opacity = null, int? durationMs = null,
+            int? fadeInMs = null, int? fadeOutMs = null)
         {
             if (!X11Overlay.IsAvailable)
             {
@@ -159,17 +164,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
             var hold = Hold(s.SubliminalDuration, durationMs);
             var alpha = SubliminalCard.Alpha(opacity ?? s.SubliminalOpacity);
+            var (fadeIn, fadeOut) = (SubliminalOverlayWindow.Fade(fadeInMs), SubliminalOverlayWindow.Fade(fadeOutMs));
             bool barkRaised = false;
             foreach (var i in PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary))
             {
-                if (UseSolidHost(s.SubliminalSolidMode, s.SubliminalStealsFocus, MandatoryVideoOverlay.Instance.Windows.Count) &&
-                    ShowHosted(screens[i].Bounds, text, alpha, hold))
+                // WPF SubliminalService.cs:659 UsesCompositorCard: the unified host takes every non-focus card.
+                if (UseSolidHost(s.SubliminalSolidMode || s.UnifiedOverlayHost, s.SubliminalStealsFocus, MandatoryVideoOverlay.Instance.Windows.Count) &&
+                    ShowHosted(screens[i].Bounds, text, alpha, hold, null, fadeIn, fadeOut))
                 {
                     // WPF raises the bark and Displayed on every path; Present (which does it) is skipped here.
                     if (!barkRaised)
                     {
                         Platform.BarkHead.Engine?.Raise("SubliminalDisplayed");
                         Displayed?.Invoke();
+                        ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Word();
                     }
                     barkRaised = true;
                     continue;
@@ -184,7 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 Present(w, raiseBark: !barkRaised);
                 barkRaised = true;
-                w.Run(alpha, hold);
+                w.Run(alpha, hold, fadeIn, fadeOut);
             }
         }
 
@@ -231,6 +239,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 Platform.BarkHead.Engine?.Raise("SubliminalDisplayed");
                 Displayed?.Invoke();
+                ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Word();
             }
             if (stealsFocus)
             {
@@ -246,11 +255,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action<Window> StackOverVideo = card =>
             X11Overlay.SlotAboveVideo(card, MandatoryVideoOverlay.Instance.Windows);
 
-        /// <summary>Take every card off screen now (WPF <c>TearDownSurfaces</c> on Stop).</summary>
+        /// <summary>Take every card off screen now (WPF <c>TearDownSurfaces</c> on Stop); every Afterglow ghost goes with them.</summary>
         public static void CloseAll()
         {
             ClearCards();
             ReleaseHosts();
+            AfterglowLineOverlay.StopAll();
+        }
+
+        /// <summary>WPF ShowSubliminalVisuals with restCard: Afterglow runs alone and the word is up as its
+        /// ghost, so no card is drawn; the show still counts (bark, Displayed, the remote screen feed).</summary>
+        internal static void Rested()
+        {
+            Platform.BarkHead.Engine?.Raise("SubliminalDisplayed");
+            Displayed?.Invoke();
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Word();
         }
     }
 
@@ -316,15 +335,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// close. Compositor-side alpha (<see cref="X11Overlay.SetOpacity"/>), so the card renders once.</summary>
         internal bool IsFlashing { get; set; }
 
-        public void Run(double alpha, TimeSpan hold)
+        public void Run(double alpha, TimeSpan hold, TimeSpan? fadeIn = null, TimeSpan? fadeOut = null)
         {
-            var fade = FadeDuration;
+            var fade = fadeIn ?? FadeDuration;
+            var fadeOutSpan = fadeOut ?? FadeDuration;
             var closed = false;
             Closed += (_, _) => closed = true;   // a newer card may have closed this one already
             // The envelope starts at the card's first frame, not at Show(): mapping and the first
             // full-screen paint take time a 100 ms hold cannot spare. A backstop from Show() caps the
             // lifetime anyway, so a late first frame shortens the card instead of stranding it.
-            DispatcherTimer.RunOnce(() => { if (!closed) Close(); }, MaxLifetime(hold, fade));
+            DispatcherTimer.RunOnce(() => { if (!closed) Close(); }, MaxLifetime(hold, fade + fadeOutSpan));
             RequestFrame(this, _ =>
             {
                 if (closed) return;
@@ -332,8 +352,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // video slot after the first frame, while the card is still transparent.
                 SubliminalOverlay.StackOverVideo(this);
                 Ramp(0, alpha, TimeSpan.Zero, fade, () => closed);
-                Ramp(alpha, 0, fade + hold, fade, () => closed);
-                DispatcherTimer.RunOnce(() => { if (!closed) Close(); }, fade + hold + fade + TimeSpan.FromMilliseconds(1));
+                Ramp(alpha, 0, fade + hold, fadeOutSpan, () => closed);
+                DispatcherTimer.RunOnce(() => { if (!closed) Close(); }, fade + hold + fadeOutSpan + TimeSpan.FromMilliseconds(1));
             });
         }
 
@@ -341,14 +361,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action<TopLevel, Action<TimeSpan>> RequestFrame = (t, a) => t.RequestAnimationFrame(a);
 
         /// <summary>Show() to forced close: the whole envelope plus 100 ms of first-frame slack.</summary>
-        internal static TimeSpan FadeDuration => TimeSpan.FromMilliseconds(GentleVisuals.FadeMs(SubliminalCard.DefaultFadeMs));
+        internal static TimeSpan FadeDuration => Fade(null);
 
-        internal static TimeSpan MaxLifetime(TimeSpan hold) => MaxLifetime(hold, FadeDuration);
-        private static TimeSpan MaxLifetime(TimeSpan hold, TimeSpan fade) => hold + fade * 2 + TimeSpan.FromMilliseconds(100);
+        /// <summary>A card's fade: the caller's own, else 50 ms, then Gentle Visuals (WPF SubliminalService.cs:634-637).</summary>
+        internal static TimeSpan Fade(int? ms) => TimeSpan.FromMilliseconds(GentleVisuals.FadeMs(SubliminalCard.FadeMs(ms)));
+        internal static int FadeSteps(TimeSpan fade) => Math.Max(3, (int)Math.Ceiling(fade.TotalMilliseconds / 17));
+
+        internal static TimeSpan MaxLifetime(TimeSpan hold) => MaxLifetime(hold, FadeDuration * 2);
+        private static TimeSpan MaxLifetime(TimeSpan hold, TimeSpan fades) => hold + fades + TimeSpan.FromMilliseconds(100);
 
         private void Ramp(double from, double to, TimeSpan start, TimeSpan span, Func<bool> closed)
         {
-            var steps = Math.Max(3, (int)Math.Ceiling(span.TotalMilliseconds / 17));
+            var steps = FadeSteps(span);
             for (var i = 1; i <= steps; i++)
             {
                 var v = from + (to - from) * i / steps;

@@ -1,3 +1,4 @@
+using ConditioningControlPanel.Services.Audio;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -60,12 +61,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>The app's ducker: WASAPI sessions, WPF's journal under <paramref name="userData"/>, after the launch recovery.</summary>
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-        internal static WindowsDucker ForApp(string userData) => new(body =>
+        internal static WindowsDucker ForApp(string userData) => ForApp(userData, body =>
             {
                 using var scope = WasapiSessions.Collect();
                 return body(scope.Sessions);
-            }, ProcessName, userData,
-            () => CoreSettings.Current?.ExcludeBambiCloudFromDucking ?? true, Environment.ProcessId, DuckRecovery.LaunchRecovery);
+            }, ProcessName);
+
+        /// <summary>The app's policy over any sessions. WPF AudioService.cs:1030-1031: a browser video session's
+        /// sound comes out of WebView2 and is the app's own, so it is never ducked whatever the setting.</summary>
+        internal static WindowsDucker ForApp(string? userData, Func<Func<IReadOnlyList<DuckSession>, int>, int> sweep, Func<int, string> nameOf) =>
+            new(sweep, nameOf, userData, () => (CoreSettings.Current?.ExcludeBambiCloudFromDucking ?? true) || BrowserVideoSurface.SessionActive,
+                Environment.ProcessId, DuckRecovery.LaunchRecovery);
 
         internal long Generation { get { lock (_lock) return _generation; } }
         internal bool IsDucked { get { lock (_lock) return _ducked; } }
@@ -292,11 +298,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (Volatile.Read(ref _depth) == 0) Enqueue(() => HandBack(retry: true));
         }
 
-        private void WatchdogTick()
+        internal Func<bool> DuckOwnerAlive { get; set; } = () => Views.Overlays.MandatoryVideoOverlay.Instance.HoldsAudioDuck;
+
+        private bool OwnerAlive()
+        {
+            try { return DuckOwnerAlive(); }
+            catch (Exception ex) { Log.Debug("[Ducking] Owner check failed: {E}", ex.Message); return false; }
+        }
+
+        internal void WatchdogTick()
         {
             lock (_lock)
             {
-                if (!_ducked) { _watchdog?.Dispose(); _watchdog = null; return; }
+                var step = DuckWatchdogRule.Decide(_ducked, OwnerAlive());
+                if (step == DuckWatchdogStep.Retire) { _watchdog?.Dispose(); _watchdog = null; return; }
+                if (step == DuckWatchdogStep.Rearm) return;
                 Log.Warning("[Ducking] Watchdog fired after {Ms}ms - force-unducking to prevent stuck volume", WatchdogMs);
                 _ducked = false;
                 _count = 0;
