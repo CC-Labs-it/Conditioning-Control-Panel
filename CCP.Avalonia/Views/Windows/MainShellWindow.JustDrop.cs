@@ -24,6 +24,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static Func<Task>? JustDropAvailabilityCheck;
 
         private bool _justDropDoorHooked;
+        private IDisposable? _justDropDelay;
 
         /// <summary>WPF :39 InitializeJustDropDoor: paint, subscribe once, kick the one delayed check.</summary>
         private void InitializeJustDropDoor()
@@ -35,16 +36,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!_justDropDoorHooked)
                 {
                     JustDropService.AvailabilityChanged += OnJustDropAvailabilityChanged;
-                    Closed += (_, _) => JustDropService.AvailabilityChanged -= OnJustDropAvailabilityChanged;
+                    Closed += (_, _) =>
+                    {
+                        JustDropService.AvailabilityChanged -= OnJustDropAvailabilityChanged;
+                        _justDropDelay?.Dispose();
+                        _justDropDelay = null;
+                    };
                     _justDropDoorHooked = true;
                 }
                 var check = JustDropAvailabilityCheck;
                 if (check == null) return;
-                DispatcherTimer.RunOnce(() => _ = Task.Run(async () =>
+                _justDropDelay?.Dispose();
+                _justDropDelay = DispatcherTimer.RunOnce(() =>
                 {
-                    try { await check().ConfigureAwait(false); }
-                    catch (Exception ex) { Log.Debug("JustDrop: availability kickoff failed: {E}", ex.Message); }
-                }), JustDropCheckDelay);
+                    _justDropDelay = null;
+                    if (_windowClosed) return;
+                    _ = Task.Run(async () =>
+                    {
+                        try { await check().ConfigureAwait(false); }
+                        catch (Exception ex) { Log.Debug("JustDrop: availability kickoff failed: {E}", ex.Message); }
+                    });
+                }, JustDropCheckDelay);
             }
             catch (Exception ex) { Log.Warning(ex, "InitializeJustDropDoor failed; the door stays hidden"); }
         }

@@ -342,6 +342,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (engine != null) engine.Unlocked += unlocked;
             Closed += (_, _) =>
             {
+                _profileBubbleOpenTimer?.Stop();
+                _profileBubbleCloseTimer?.Stop();
+                CloseProfileBubbleMenu();
+                UnsubscribeProfileBubbleWatchers();
                 ProgressionBank.Awarded -= awarded;
                 ProgressionBank.LevelUp -= levelUp;
                 Overlays.FlashOverlay.Displayed -= flashDisplayed;

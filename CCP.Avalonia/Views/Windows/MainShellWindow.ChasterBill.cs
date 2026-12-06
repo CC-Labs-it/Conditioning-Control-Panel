@@ -75,17 +75,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 countdown.Text = Loc.GetF("chaster_bill_closing", left);
                 var finished = false;
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                void OnWindowClosed(object? sender, EventArgs e)
+                {
+                    if (finished) return;
+                    finished = true;
+                    timer.Stop();
+                    Closed -= OnWindowClosed;
+                }
                 void Finish()
                 {
                     if (finished) return;
                     finished = true;
                     timer.Stop();
+                    Closed -= OnWindowClosed;
                     try { root.Children.Remove(overlay); } catch (Exception ex) { Serilog.Log.Debug("[Chaster] bill remove: {E}", ex.Message); }
                     continueExit();   // always: the exit must never be lost behind the bill
                 }
+                Closed += OnWindowClosed;
                 overlay.PointerReleased += (_, _) => Finish();
                 void Tick()
                 {
+                    if (finished) return;
                     left--;
                     if (left <= 0) Finish();
                     else countdown.Text = Loc.GetF("chaster_bill_closing", left);

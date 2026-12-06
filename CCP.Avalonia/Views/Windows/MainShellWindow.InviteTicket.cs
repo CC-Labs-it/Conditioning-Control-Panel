@@ -20,6 +20,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MainShellWindow
     {
         private DispatcherTimer? _inviteTicketFirst, _inviteTicketRefresh, _inviteTicketWobble;
+        private IDisposable? _inviteTicketIdentityDelay, _invitesCardDelay;
+        private TaskCompletionSource? _invitesCardDone;
         private bool _inviteTicketReading, _inviteTicketShown;
         private readonly Random _inviteTicketRng = new();
 
@@ -48,6 +50,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 CoreAccount.UnifiedIdentityChanged -= OnInviteTicketIdentityChanged;
                 _inviteTicketFirst?.Stop(); _inviteTicketRefresh?.Stop(); _inviteTicketWobble?.Stop();
+                _inviteTicketIdentityDelay?.Dispose(); _inviteTicketIdentityDelay = null;
+                _invitesCardDelay?.Dispose(); _invitesCardDelay = null;
+                _invitesCardDone?.TrySetResult(); _invitesCardDone = null;
                 InvitePanel.CancelExpiry(); // no end-of-week one-shot outlives the shell
             };
         }
@@ -55,24 +60,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>A different account: hide at once, read again once the new identity has settled.</summary>
         private void OnInviteTicketIdentityChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
         {
+            if (_windowClosed) return;
             ApplyInviteTicket(InviteMine.Unreachable);
-            DispatcherTimer.RunOnce(() => _ = RefreshInviteTicketAsync(), TimeSpan.FromSeconds(3));
+            _inviteTicketIdentityDelay?.Dispose();
+            _inviteTicketIdentityDelay = DispatcherTimer.RunOnce(() =>
+            {
+                _inviteTicketIdentityDelay = null;
+                if (_windowClosed) return;
+                _ = RefreshInviteTicketAsync();
+            }, TimeSpan.FromSeconds(3));
         });
 
         internal async Task RefreshInviteTicketAsync()
         {
-            if (_inviteTicketReading) return;
+            if (_windowClosed || _inviteTicketReading) return;
             try
             {
                 if (InviteApi.DefaultIdentity() == null) { ApplyInviteTicket(InviteMine.Unreachable); return; }
                 _inviteTicketReading = true;
                 var api = InviteTicketApi();
-                ApplyInviteTicket(await Task.Run(() => api.MineAsync()));
+                var mine = await Task.Run(() => api.MineAsync());
+                if (_windowClosed) return;
+                ApplyInviteTicket(mine);
             }
             catch (Exception ex)
             {
                 Log.Debug("[Invites] ticket refresh failed: {E}", ex.GetType().Name);
-                ApplyInviteTicket(InviteMine.Unreachable);
+                if (!_windowClosed) ApplyInviteTicket(InviteMine.Unreachable);
             }
             finally { _inviteTicketReading = false; }
         }
@@ -150,17 +164,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// Refused under Lockdown (no veil on this head yet).</summary>
         internal void OpenInvitesCard()
         {
-            if (LockdownActive) return;
+            if (_windowClosed || LockdownActive) return;
             OpenAppSettingsSection("account");
+            _invitesCardDelay?.Dispose();
+            _invitesCardDone?.TrySetResult();
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _invitesCardDone = done;
             InvitesCardOpened = done.Task;
-            DispatcherTimer.RunOnce(async () =>
+            _invitesCardDelay = DispatcherTimer.RunOnce(async () =>
             {
+                _invitesCardDelay = null;
                 try
                 {
-                    if (InvitesCard is not { } card) return;
+                    if (_windowClosed || InvitesCard is not { } card) return;
                     await card.RefreshAsync(force: true);
-                    card.BringIntoView();
+                    if (!_windowClosed) card.BringIntoView();
                 }
                 catch (Exception ex) { Log.Debug("[Invites] open invites card failed: {E}", ex.GetType().Name); }
                 finally { done.TrySetResult(); }

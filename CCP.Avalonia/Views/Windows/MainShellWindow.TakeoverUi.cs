@@ -68,6 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private global::Avalonia.Threading.DispatcherTimer? _voicePanelHideTimer;
+        private bool _voicePanelCloseHooked;
 
         /// <summary>WPF OnVoicePromptStarted: a spoken mantra is about to listen - the phrase, a reset
         /// readout and the LISTENING status in her accent. Raised only by SpokenMantra, i.e. a real prompt.</summary>
@@ -75,7 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var tab = Named<Control>("BambiTakeoverTab");
             if (tab == null) return;
-            _voicePanelHideTimer?.Stop();
+            StopVoicePanelHideTimer();
             if (tab.FindControl<TextBlock>("TxtVoicePromptPhrase") is { } p) p.Text = $"“ {phrase} ”";
             ShowVoiceHeard("");
             if (tab.FindControl<Border>("VoiceVerdictChip") is { } chip) chip.IsVisible = false;
@@ -107,6 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF OnVoicePromptFinished: the verdict chip, held 2.6 s, then the resting state.</summary>
         internal void ShowVoiceVerdict(ConditioningControlPanel.Services.Speech.PhraseResult r)
         {
+            if (_windowClosed) return;
             var tab = Named<Control>("BambiTakeoverTab");
             if (tab == null) return;
             if (tab.FindControl<Border>("VoiceVerdictChip") is { } chip && tab.FindControl<TextBlock>("TxtVoiceVerdict") is { } txt)
@@ -121,15 +123,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 chip.IsVisible = true;
             }
             SetVoiceLevel(0);
-            _voicePanelHideTimer?.Stop();
-            _voicePanelHideTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.6) };
-            _voicePanelHideTimer.Tick += (_, _) =>
+            if (!_voicePanelCloseHooked)
             {
-                _voicePanelHideTimer?.Stop();
+                _voicePanelCloseHooked = true;
+                Closed += (_, _) => StopVoicePanelHideTimer();
+            }
+            StopVoicePanelHideTimer();
+            var timer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.6) };
+            timer.Tick += (_, _) =>
+            {
+                StopVoicePanelHideTimer();
+                if (_windowClosed) return;
                 HideVoicePanel();
                 SetTakeoverActiveUi(Autonomy.IsEnabled);
             };
-            _voicePanelHideTimer.Start();
+            _voicePanelHideTimer = timer;
+            timer.Start();
+        }
+
+        private void StopVoicePanelHideTimer()
+        {
+            _voicePanelHideTimer?.Stop();
+            _voicePanelHideTimer = null;
         }
 
         /// <summary>WPF MainWindow.Autonomy.cs SpeechModelIsTheProblem: speech is unavailable and the
@@ -166,6 +181,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Puts the live voice panel away (Takeover OFF, or the verdict's dwell ending).</summary>
         private void HideVoicePanel()
         {
+            StopVoicePanelHideTimer();
             var panel = Named<Control>("BambiTakeoverTab")?.FindControl<Border>("VoiceLivePanel");
             if (panel != null) panel.IsVisible = false;
         }
