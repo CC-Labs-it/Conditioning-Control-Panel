@@ -2057,8 +2057,33 @@ namespace ConditioningControlPanel
         }
 
         /// <summary>
+        /// TUBE GLASS: NEON (2026-12-02) - the original tube art, free for everyone. Only the
+        /// player's pick governs it; a mod that draws its own tube still wins, like midnight.
+        /// </summary>
+        private static bool NeonGlassWanted()
+        {
+            try
+            {
+                if (Services.ModResourceResolver.HasModOverride("tube.png")
+                    || Services.ModResourceResolver.HasModOverride("tube2.png")) return false;
+                return App.Settings?.Current?.TubeNeonGlass == true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Which glass to try first, as the file-name suffix (<c>_midnight</c>, <c>_neon</c>) or
+        /// null for the standard pane. Midnight is checked first because it is the bought one; the
+        /// Companion tab keeps the two exclusive, so this order only matters for a hand-edited
+        /// settings file. Pure, so the tests can pin it.
+        /// </summary>
+        internal static string? TubeGlassSuffix(bool midnightWanted, bool neonWanted) =>
+            midnightWanted ? "_midnight" : neonWanted ? "_neon" : null;
+
+        /// <summary>
         /// Switch between tube.png and tube2.png — and, when the midnight glass is bought and
-        /// switched on, between their <c>*_midnight.png</c> siblings instead.
+        /// switched on (or the free neon glass is picked), between their <c>*_midnight.png</c> /
+        /// <c>*_neon.png</c> siblings instead.
         ///
         /// <para>The midnight pair is resolved through the SAME chain as the standard one, and a
         /// miss falls silently back to standard: the art may lag the code, and a player whose
@@ -2078,11 +2103,12 @@ namespace ConditioningControlPanel
                 var tubeName = useAlternative ? "tube2.png" : "tube.png";
 
                 System.Windows.Media.ImageSource? art = null;
-                if (MidnightGlassWanted())
+                var glass = TubeGlassSuffix(MidnightGlassWanted(), NeonGlassWanted());
+                if (glass != null)
                 {
-                    var midnightName = useAlternative ? "tube2_midnight.png" : "tube_midnight.png";
-                    art = Services.ModResourceResolver.ResolveImage(midnightName);
-                    if (art != null) tubeName = midnightName;
+                    var glassName = (useAlternative ? "tube2" : "tube") + glass + ".png";
+                    art = Services.ModResourceResolver.ResolveImage(glassName);
+                    if (art != null) tubeName = glassName;
                 }
 
                 art ??= Services.ModResourceResolver.ResolveImage(tubeName);

@@ -20,17 +20,23 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Current application version - UPDATE THIS WHEN BUMPING VERSION
         /// </summary>
-        public const string AppVersion = "7.4.5";
+        public const string AppVersion = "7.4.6";
 
         /// <summary>
         /// Patch notes for the current version - UPDATE THIS WHEN BUMPING VERSION
         /// These are shown in the update dialog and can be used when GitHub release notes are unavailable.
         /// </summary>
-        public const string CurrentPatchNotes = @"v7.4.5 - The Naughty List
+        public const string CurrentPatchNotes = @"v7.4.6 - The Naughty List
 
-a small hotfix for 7.4.4. the new fix comes first, and everything 7.4.4 and 7.4.3 brought is recapped under it for anyone who skipped them.
+a small patch for 7.4.5 with three fixes and an old look for your companion. the new things come first, and everything 7.4.5, 7.4.4 and 7.4.3 brought is recapped under them for anyone who skipped those.
 
-NEW IN 7.4.5
+NEW IN 7.4.6
+- the Whirlpool's spirals are drawn close to the size they fill on your screen instead of being blown up from a small picture, so a pool that has grown big stays crisp on a 1440p or 4K monitor. the work is shared over your PC's cores, and a slower PC quietly settles on a smaller size so the show keeps its pace.
+- Neon Tube is back as a free pick on the Companion tab, under Midnight Glass: the original tube with its neon pipes and pink rim, for anyone who missed it. it is off until you switch it on, and only one glass is worn at a time.
+- Mandatory Videos: ""Loop short videos"" and ""Fill the minimum with other videos"" now say they only work full screen, and they grey out while Floating is picked, because a floating video plays once.
+- if the start-up video you chose has been moved or deleted, Settings now says it was not found and asks you to pick it again, and the Inbox gets one note with a door to that setting. a random video still plays so the start is never empty.
+
+FROM 7.4.5
 - opening EMI's present no longer ends in a stuttering noise: the winter sounds had a fast audio line of their own that tripped over itself, and they now play like every other sound in the app.
 
 FROM 7.4.4

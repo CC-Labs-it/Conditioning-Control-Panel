@@ -125,25 +125,42 @@ public sealed class LoomSpiral
 {
     private const double Tau = Math.PI * 2;
     public readonly int Size;
+    /// <summary>How many cores share the work (rows are split between them). 1 = the calling thread
+    /// only. Every pixel is worked out on its own, so the picture is the same for any count.</summary>
+    public readonly int Threads;
     private readonly float[] _r, _th, _acc;
     private readonly float[] _t1 = new float[513], _t2 = new float[513];
+    private const int Band = 16;   // rows per piece of work
 
-    public LoomSpiral(int size)
+    public LoomSpiral(int size, int threads = 1)
     {
         Size = Math.Max(16, size);
+        Threads = Math.Max(1, threads);
         int n = Size * Size;
         _r = new float[n]; _th = new float[n]; _acc = new float[n * 4];
         double c = Size / 2.0;
-        for (int y = 0, i = 0; y < Size; y++)
-            for (int x = 0; x < Size; x++, i++)
-            {
-                double px = (x + 0.5 - c) / c, py = (y + 0.5 - c) / c;
-                _r[i] = (float)Math.Sqrt(px * px + py * py);
-                _th[i] = (float)Math.Atan2(py, px);
-            }
+        Rows((y0, y1) =>
+        {
+            for (int y = y0; y < y1; y++)
+                for (int x = 0, i = y * Size; x < Size; x++, i++)
+                {
+                    double px = (x + 0.5 - c) / c, py = (y + 0.5 - c) / c;
+                    _r[i] = (float)Math.Sqrt(px * px + py * py);
+                    _th[i] = (float)Math.Atan2(py, px);
+                }
+        });
     }
 
-    public void Clear() => Array.Clear(_acc);
+    /// <summary>Run <paramref name="rows"/> over the picture in bands of rows, on <see cref="Threads"/> cores.</summary>
+    private void Rows(Action<int, int> rows)
+    {
+        if (Threads <= 1) { rows(0, Size); return; }
+        int bands = (Size + Band - 1) / Band;
+        System.Threading.Tasks.Parallel.For(0, bands, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Threads },
+            b => rows(b * Band, Math.Min(Size, (b + 1) * Band)));
+    }
+
+    public void Clear() => Rows((y0, y1) => Array.Clear(_acc, y0 * Size * 4, (y1 - y0) * Size * 4));
 
     private static double Frac(double v) => v - Math.Floor(v);
     private static double Smooth(double a, double b, double x)
@@ -246,21 +263,43 @@ public sealed class LoomSpiral
         double px = 2.0 / Size, zoom = 1 + q.PulseAmp * Math.Sin(Tau * phase * q.PulseCycles);
         double rot1 = q.Layer.Direction * turn * q.Layer.SpeedMul, rot2 = q.Layer2.Direction * turn * q.Layer2.SpeedMul;
         float w = (float)weight;
-        for (int i = 0, j = 0; i < _r.Length; i++, j += 4)
+        Rows((y0, y1) =>
         {
-            double r = _r[i] / zoom;
-            if (r >= 1) continue;
-            double th = _th[i];
-            double wob = q.WobAmp > 0.001 ? q.WobAmp * Math.Sin(Tau * (q.WobFreq * r + phase * q.WobCycles)) : 0;
-            double a = LayerAt(q.Layer, _t1, r, th, wob, rot1, q.Glow, px, out float cr, out float cg, out float cb);
-            float pr = (float)(cr * a), pg = (float)(cg * a), pb = (float)(cb * a), pa = (float)a;
-            if (q.Layer2On)
+            for (int i = y0 * Size, j = i * 4, end = y1 * Size; i < end; i++, j += 4)
             {
-                float a2 = (float)(LayerAt(q.Layer2, _t2, r, th, wob, rot2, q.Glow, px, out float r2, out float g2, out float b2) * 0.85);
-                pr = pr * (1 - a2) + r2 * a2; pg = pg * (1 - a2) + g2 * a2; pb = pb * (1 - a2) + b2 * a2; pa = pa * (1 - a2) + a2;
+                double r = _r[i] / zoom;
+                if (r >= 1) continue;
+                double th = _th[i];
+                double wob = q.WobAmp > 0.001 ? q.WobAmp * Math.Sin(Tau * (q.WobFreq * r + phase * q.WobCycles)) : 0;
+                double a = LayerAt(q.Layer, _t1, r, th, wob, rot1, q.Glow, px, out float cr, out float cg, out float cb);
+                float pr = (float)(cr * a), pg = (float)(cg * a), pb = (float)(cb * a), pa = (float)a;
+                if (q.Layer2On)
+                {
+                    float a2 = (float)(LayerAt(q.Layer2, _t2, r, th, wob, rot2, q.Glow, px, out float r2, out float g2, out float b2) * 0.85);
+                    pr = pr * (1 - a2) + r2 * a2; pg = pg * (1 - a2) + g2 * a2; pb = pb * (1 - a2) + b2 * a2; pa = pa * (1 - a2) + a2;
+                }
+                _acc[j] += pr * w; _acc[j + 1] += pg * w; _acc[j + 2] += pb * w; _acc[j + 3] += pa * w;
             }
-            _acc[j] += pr * w; _acc[j + 1] += pg * w; _acc[j + 2] += pb * w; _acc[j + 3] += pa * w;
-        }
+        });
+    }
+
+    /// <summary>Write the picture as premultiplied BGRA bytes (the compositor's cheap stretch format), each
+    /// pixel scaled by <paramref name="fade"/> (one byte a pixel, 255 = as drawn; null = none). Gives the
+    /// same bytes as <see cref="CopyTo"/>, then the fade (<c>v * f / 255</c>), then a red/blue swap.</summary>
+    public void CopyToBgra(byte[] bgra, byte[]? fade)
+    {
+        int n = Math.Min(bgra.Length, _acc.Length) / 4;
+        Rows((y0, y1) =>
+        {
+            for (int c = y0 * Size, q = c * 4, end = Math.Min(n, y1 * Size); c < end; c++, q += 4)
+            {
+                int f = fade == null ? 255 : fade[c];
+                byte r = (byte)(Math.Clamp(_acc[q], 0f, 1f) * 255f + 0.5f), g = (byte)(Math.Clamp(_acc[q + 1], 0f, 1f) * 255f + 0.5f);
+                byte b = (byte)(Math.Clamp(_acc[q + 2], 0f, 1f) * 255f + 0.5f), a = (byte)(Math.Clamp(_acc[q + 3], 0f, 1f) * 255f + 0.5f);
+                if (f != 255) { r = (byte)(r * f / 255); g = (byte)(g * f / 255); b = (byte)(b * f / 255); a = (byte)(a * f / 255); }
+                bgra[q] = b; bgra[q + 1] = g; bgra[q + 2] = r; bgra[q + 3] = a;
+            }
+        });
     }
 
     /// <summary>Write the picture as premultiplied RGBA bytes (Size x Size x 4).</summary>
