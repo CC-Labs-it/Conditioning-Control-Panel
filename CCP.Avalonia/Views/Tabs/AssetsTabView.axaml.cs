@@ -86,6 +86,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Inform = (title, msg) => MessageDialog.ShowAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg);
             IsVisibleChanged(this);
             InitializePackCardFx();
+            Unloaded += (_, _) => StopPackPreviews();
             BtnPickAssetsFolder.Click += BtnPickAssetsFolder_Click;
             InitializeRemoteMediaPicker();   // AssetsTabView.MediaPicker.cs; re-syncs on every show
         }
@@ -98,8 +99,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     view.StopMediaLogPulse(resetOpacity: true);
                     view.DetachPackCardSheen();
+                    view.StopPackPreviewRotation();
                 }
-                if (e.Property == IsVisibleProperty && view.IsVisible) view.PaintAssetsFolder();
+                if (e.Property == IsVisibleProperty && view.IsVisible) { view.PaintAssetsFolder(); view.ResumePackPreviewRotationIfLoaded(); }
             };
 
         // ---- LIBRARY > FOLDERS (WPF AssetsTabView.xaml.cs:25-68, nav rework 7e50c9381) ----------
@@ -818,17 +820,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     }
 
     /// <summary>One card in the (hidden) content-packs strip.</summary>
-    public sealed class PackCardViewModel
+    public sealed class PackCardViewModel : INotifyPropertyChanged
     {
+        private bool _isDownloaded, _isDownloading;
+        private IImage? _previewImage;
+        private IReadOnlyList<IImage> _previewImages = Array.Empty<IImage>();
+        private int _currentPreviewIndex;
+
+        public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public string Description { get; set; } = "";
         public string SizeDisplay { get; set; } = "";
         public int ImageCount { get; set; }
         public int VideoCount { get; set; }
-        public bool IsDownloaded { get; set; }
+        public bool IsDownloaded { get => _isDownloaded; set { if (_isDownloaded == value) return; _isDownloaded = value; Raise(nameof(IsDownloaded)); Raise(nameof(ShowExternalButtons)); Raise(nameof(DownloadButtonText)); } }
         public bool IsExternal { get; set; }
-        public bool IsDownloading { get; set; }
+        public bool IsDownloading { get => _isDownloading; set { if (_isDownloading == value) return; _isDownloading = value; Raise(nameof(IsDownloading)); Raise(nameof(IsNotDownloading)); } }
         public double DownloadProgress { get; set; }
+        public List<string> PreviewUrls { get; set; } = new();
 
         /// <summary>WPF used a MultiBinding with StringFormat "{0} images, {1} videos"; Avalonia has
         /// no MultiBinding StringFormat, and the string was hardcoded English there too.</summary>
@@ -839,13 +848,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public string DownloadButtonText => IsDownloaded ? "Uninstall" : "Install";
         public string ActivateButtonText => "Deactivate";
 
-        // IImage, not a URL string: Avalonia will not convert one, and pack:// is WPF-only. Null
-        // until the pack service (and its image cache) moves to Core - the "No Preview" branch
-        // is what draws meanwhile, which is also the honest state for a pack with no preview.
-        public IImage? CurrentPreviewImage => null;
-        public IImage? PreviewImage => null;
-        public bool HasPreviewImages => false;
-        public bool HasAnyPreview => false;
+        // WPF Models/ContentPack.cs:19-56: dynamic previews override static fallback.
+        public IImage? PreviewImage { get => _previewImage; set { if (ReferenceEquals(_previewImage, value)) return; _previewImage = value; Raise(nameof(PreviewImage)); Raise(nameof(HasAnyPreview)); } }
+        public IReadOnlyList<IImage> PreviewImages { get => _previewImages; set { _previewImages = value ?? Array.Empty<IImage>(); _currentPreviewIndex = 0; Raise(nameof(PreviewImages)); Raise(nameof(CurrentPreviewIndex)); Raise(nameof(CurrentPreviewImage)); Raise(nameof(HasPreviewImages)); Raise(nameof(HasAnyPreview)); } }
+        public int CurrentPreviewIndex { get => _currentPreviewIndex; set { if (_currentPreviewIndex == value) return; _currentPreviewIndex = value; Raise(nameof(CurrentPreviewIndex)); Raise(nameof(CurrentPreviewImage)); } }
+        public IImage? CurrentPreviewImage => _previewImages.Count > 0 && _currentPreviewIndex >= 0 && _currentPreviewIndex < _previewImages.Count ? _previewImages[_currentPreviewIndex] : null;
+        public bool HasPreviewImages => _previewImages.Count > 0;
+        public bool HasAnyPreview => _previewImages.Count > 0 || _previewImage != null;
+        public void AdvancePreviewImage() { if (_previewImages.Count > 0) CurrentPreviewIndex = (_currentPreviewIndex + 1) % _previewImages.Count; }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
     /// <summary>One tile in the thumbnail grid (WPF Models/AssetFileItem, with an Avalonia bitmap).</summary>
