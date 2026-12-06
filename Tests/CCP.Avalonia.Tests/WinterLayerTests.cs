@@ -33,6 +33,7 @@ public sealed class WinterLayerTests
         try { Assert.InRange(layer.Clock(), 0, 2); WinterSeason.Clock = () => new DateTime(2026, 12, 20); WinterSeason.RaiseChanged(); layer.Tick(0.033f); Assert.Equal(0, gusts); }
         finally { SeasonCues.Gust -= onGust; }
         Assert.True(layer.IsVisible && layer.TimerRunning && layer.FlakeCount > 0 && layer.Density == 1f);
+        double now = 100; layer.Clock = () => now; // past the show's settle window
         var shell = new MainShellWindow(); var launcher = new LauncherWindow();
         try { Assert.Single(shell.FindControl<Grid>("RootGrid")!.Children.OfType<WinterLayer>()); Assert.Single(launcher.FindControl<Panel>("RootGrid")!.Children.OfType<WinterLayer>()); }
         finally { shell.Close(); launcher.Close(); Dispatcher.UIThread.RunJobs(); }
@@ -93,7 +94,7 @@ public sealed class WinterLayerTests
     public void SnowfallOff_FadesOutOver1400ms_ThenClears() => AvaloniaTestDispatcher.Run(() =>
     {
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
-        var (_, layer) = ShowLayer(scope);
+        var (_, layer) = ShowLayer(scope); layer.Clock = () => 100; // past the show's settle window
         for (int i = 0; i < 60; i++) layer.Tick(0.033f);
         CoreSettings.Current.GentleVisuals = true; WinterSeason.RaiseChanged();
         Assert.True(layer.IsVisible && layer.TimerRunning && layer.FlakeCount > 0);
@@ -159,17 +160,51 @@ public sealed class WinterLayerTests
         var root = new Grid { Width = 640, Height = 360, Children = { card, fade } }; var win = scope.Show(root); double now = 10;
         var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now;
         s.WinterLook = true; WinterSeason.RaiseChanged(); layer.Tick(0.033f);
+        // WPF WinterLayer.cs:314,331: the caps fade in together on the 33 ms clock, never in 250 ms steps
+        Assert.True(layer.IsVisible && layer.TimerRunning && !layer.IdleRunning && layer.FlakeCount == 0 && layer.LedgeCount == 2);
+        Settle(layer, ref now);
         Assert.True(layer.IsVisible && !layer.TimerRunning && layer.FlakeCount == 0 && layer.LedgeCount == 2);
-        // calm caps keep following layout on the WPF idle clock (250 ms, 1000 ms stood down)
+        // calm caps keep following layout on the WPF idle clock (250 ms, 1000 ms stood down: WPF WinterLayer.cs:156-168)
         Assert.True(layer.IdleRunning); Assert.Equal(TimeSpan.FromMilliseconds(250), layer.IdleInterval);
         using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) { surf.Canvas.Clear(SKColors.Transparent); layer.Draw(surf, surf.Canvas); Assert.True(AlphaSum(surf) > 0); }
         var fl = layer.Ledges.Single(l => ReferenceEquals(l.Key, fade)); var g0 = fl.GroundSrc; Assert.NotNull(g0); Assert.True(fl.Fade < 0.5f);
         fade.Opacity = 1; now += 1.0; layer.Tick(0.033f); Assert.NotSame(g0, fl.GroundSrc); Assert.Equal(1f, fl.Fade);
         WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged(); Assert.True(layer.IdleRunning && !layer.TimerRunning); Assert.Equal(TimeSpan.FromMilliseconds(1000), layer.IdleInterval);
         WinterSeason.AllowAmbientLoopsProvider = () => true; WinterSeason.RaiseChanged(); Assert.Equal(TimeSpan.FromMilliseconds(250), layer.IdleInterval);
-        Dispatcher.UIThread.Post(() => layer.Wake(show: true)); WinterSeason.RaisePanic(); Assert.Equal(0, layer.LedgeCount); Assert.False(layer.IdleRunning);
-        Dispatcher.UIThread.RunJobs(); Assert.Equal(0, layer.LedgeCount); Assert.False(layer.IdleRunning);
+        // WPF WinterLayer.cs:128-139: panic hides the caps and stops the clocks; the ledges keep their snow
+        Dispatcher.UIThread.Post(() => layer.Wake(show: true)); WinterSeason.RaisePanic(); Assert.False(layer.IsVisible || layer.IdleRunning || layer.TimerRunning);
+        Dispatcher.UIThread.RunJobs(); Assert.False(layer.IsVisible || layer.IdleRunning || layer.TimerRunning); Assert.Equal(2, layer.LedgeCount);
+        now += 21; layer.Wake(); Assert.True(layer.IsVisible && layer.TimerRunning);
+        Settle(layer, ref now); Assert.True(layer.IdleRunning && !layer.TimerRunning && layer.LedgeCount == 2);
+        // season off: the caps fade out together over 0.6 s, then the layer parks
+        s.WinterLook = false; WinterSeason.RaiseChanged(); Assert.True(layer.IsVisible && layer.TimerRunning);
+        Settle(layer, ref now); Assert.False(layer.IsVisible || layer.TimerRunning || layer.IdleRunning); Assert.Equal(0, layer.LedgeCount);
     });
+
+    [Fact]
+    public void BuiltUpSnow_SurvivesHideMinimisePanicAndSeasonOff() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, false, false, false); WinterSeason.AllowAmbientLoopsProvider = () => true;
+        var card = new Border { Name = "FeatureCard", Width = 140, Height = 80, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(40, 60, 0, 0) };
+        var root = new Grid { Width = 640, Height = 360, Children = { card } }; var win = scope.Show(root); double now = 10;
+        var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now; layer.Wake(); Settle(layer, ref now);
+        float Built() => layer.Ledges.Single(l => ReferenceEquals(l.Key, card)).Coverage();
+        var cl = layer.Ledges.Single(l => ReferenceEquals(l.Key, card)); for (int i = 0; i < cl.H.Length; i++) cl.H[i] *= 0.1f; // a bare edge
+        float first = Built(); now += 10; layer.Tick(10f); float built = Built(); Assert.InRange(built, first + 0.05f, 0.9f); // part built up
+        win.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs(); win.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs(); layer.Tick(0f);
+        Assert.Equal(built, Built(), 3);
+        win.Hide(); Dispatcher.UIThread.RunJobs(); win.Show(); Dispatcher.UIThread.RunJobs(); layer.Tick(0f);
+        Assert.Equal(built, Built(), 3);
+        // panic and season off keep it too; the caps fade back in on the frame clock, so the edge builds a little more meanwhile
+        WinterSeason.RaisePanic(); Assert.Equal(built, Built(), 3); now += 21; layer.Wake(); Settle(layer, ref now);
+        Assert.InRange(Built(), built - 0.001f, built + 0.05f); built = Built();
+        s.WinterLook = false; WinterSeason.RaiseChanged(); Settle(layer, ref now); Assert.Equal(0, layer.LedgeCount);
+        s.WinterLook = true; WinterSeason.RaiseChanged(); Settle(layer, ref now);
+        Assert.InRange(Built(), built - 0.001f, built + 0.05f);
+    });
+
+    private static void Settle(WinterLayer layer, ref double now) { for (int i = 0; i < 100 && (layer.TimerRunning || !layer.IdleRunning); i++) { now += 0.1; layer.Tick(0.1f); } }
 
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }
 }
