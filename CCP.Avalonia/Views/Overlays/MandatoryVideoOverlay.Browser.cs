@@ -42,7 +42,7 @@ internal sealed partial class MandatoryVideoOverlay
     /// <summary>WPF StartBrowserVideoPlayback (VideoService.Browser.cs:110): false leaves nothing to undo.</summary>
     private bool TryStartBrowser(string path)
     {
-        if (!BrowserFits() || _surfaces.Count == 0 || !BrowserVideoSurface.TryAcquire(this, path)) return false;
+        if (!BrowserFits() || HasCredit(_source, CreditLookup) || _surfaces.Count == 0 || !BrowserVideoSurface.TryAcquire(this, path)) return false;
         var url = BrowserVideoSurface.Map(path);
         var views = new List<BrowserVideoSurface>();
         foreach (var _ in _surfaces)
@@ -220,6 +220,7 @@ internal sealed partial class MandatoryVideoOverlay
             return;
         }
         if (mediaFailure) BrowserUnsafeVideoCache.Add(_path, "mandatory video media error");
+        else if (view.ProcessFailed) BrowserVideoSurface.RecordProcessFailure();
         else BrowserVideoSurface.StoodDown = true;
         var action = VideoSurfaceHealth.DecideBrowserFailure(true, _forceLibVlc, playback.Started, _strict, mediaFailure);
         if (action == VideoSurfaceHealth.BrowserFailureAction.Ignore) return;

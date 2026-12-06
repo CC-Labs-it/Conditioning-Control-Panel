@@ -383,5 +383,82 @@
   "sig": "6396ec2a",
   "a": 4524.464128,
   "b": 1938.063643
+ },
+ {
+  "id": "profile.frame.year-one",
+  "t": 0,
+  "level": "full",
+  "gentle": false,
+  "d": 1,
+  "n": 91,
+  "sig": "c4e59c5c",
+  "a": 26077.697061,
+  "b": 3515.009628
+ },
+ {
+  "id": "profile.frame.year-one",
+  "t": 2.37,
+  "level": "full",
+  "gentle": false,
+  "d": 1,
+  "n": 91,
+  "sig": "c4e59c5c",
+  "a": 26611.303207,
+  "b": 3533.367946
+ },
+ {
+  "id": "profile.frame.year-one",
+  "t": 7.9,
+  "level": "full",
+  "gentle": false,
+  "d": 2,
+  "n": 122,
+  "sig": "d6505d03",
+  "a": 44813.639623,
+  "b": 6106.155037
+ },
+ {
+  "id": "profile.frame.year-one",
+  "t": 1.1,
+  "level": "full",
+  "gentle": false,
+  "d": 0,
+  "n": 30,
+  "sig": "1ef63f1d",
+  "a": 3185.630284,
+  "b": 423.238406
+ },
+ {
+  "id": "profile.frame.year-one",
+  "t": 3.3,
+  "level": "less",
+  "gentle": false,
+  "d": 1,
+  "n": 91,
+  "sig": "c4e59c5c",
+  "a": 26459.831113,
+  "b": 3518.316957
+ },
+ {
+  "id": "profile.frame.year-one",
+  "t": 5,
+  "level": "off",
+  "gentle": false,
+  "d": 1,
+  "n": 91,
+  "sig": "c4e59c5c",
+  "a": 26077.697061,
+  "b": 3515.009628
+ },
+ {
+  "id": "profile.frame.year-one",
+  "t": 4.4,
+  "level": "full",
+  "gentle": true,
+  "d": 1,
+  "n": 91,
+  "sig": "c4e59c5c",
+  "a": 26576.69389,
+  "b": 3530.689341
  }
 ]
