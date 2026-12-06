@@ -96,6 +96,18 @@ internal static class BarkHead
         if (BrainDrainPlayer.Instance is { } brainDrain)
             Wire<EventHandler>(h => brainDrain.Triggered += h, h => brainDrain.Triggered -= h,
                 (_, _) => e.Raise("BrainDrainTriggered")); // WPF BarkService.cs:749-751
+        var keywords = KeywordTriggerHead.Engine;   // WPF BarkService.cs:757-761
+        Wire<Action<KeywordTrigger>>(h => keywords.TriggerFired += h, h => keywords.TriggerFired -= h,
+            kt => e.Raise("KeywordTriggerFired", c => c.Set("keyword", kt?.Keyword ?? "").Set("kw_effect", kt?.VisualEffect.ToString() ?? "")));
+        Wire<Action<string, int, int>>(h => Views.Windows.LockCardWindow.ReactionCompleted += h,
+            h => Views.Windows.LockCardWindow.ReactionCompleted -= h,
+            (phrase, mistakes, repeats) => _ = LockCardReactionAsync(e, phrase, mistakes, repeats, Random.Shared.Next(2) == 0));
+        // WPF BarkService.cs:720-725: only the completed round reaches the companion.
+        if (CoreEngine.BubbleCount is { } game)
+        {
+            Wire<Action>(h => game.GameCompleted += h, h => game.GameCompleted -= h, () => e.Raise("BubbleCountCompleted"));
+            Wire<Action>(h => game.GameFailed += h, h => game.GameFailed -= h, () => e.Raise("BubbleCountFailed"));
+        }
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Popped += h, h => Views.Overlays.BubbleOverlay.Popped -= h, () => e.Raise("BubblePopped"));
         // WPF AttachSessionEngine (BarkService.cs:956-1003, MainWindow.Presets.cs:1627). Stopped fuses WPF's
         // SessionStopped and SessionCompleted, which WPF raises in that order (SessionEngine.cs:395, :438).
@@ -120,6 +132,22 @@ internal static class BarkHead
         }
     }
 
+    // WPF BarkService.cs:1315-1368: one coin flip, with pool fallback when AI is silent.
+    internal static async System.Threading.Tasks.Task LockCardReactionAsync(BarkEngine e, string phrase, int mistakes, int repeats, bool heads)
+    {
+        if (ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
+        var tube = TubeProvider();
+        var generation = tube?.LockReactionGeneration ?? 0;
+        if (heads && tube != null && CoreSettings.Current.AiChatEnabled
+            && (tube.LockReactionRequest != null || App.Ai?.IsAvailable == true))
+        {
+            if (e.DryRun) return;
+            if (await tube.PlayLockCardAiReactionAsync(phrase, mistakes, repeats, generation)) return;
+            if (generation != tube.LockReactionGeneration || !ReferenceEquals(tube, TubeProvider())
+                || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
+        }
+        e.Raise("LockCardCompleted", c => c.Set("phrase", phrase ?? "").Set("mistakes", mistakes).Set("repeats", repeats), guaranteed: true);
+    }
     // WPF BarkState.cs:139-143: the last announced phase, kept after the session ends, cleared on the next start.
     private static string _phaseName = "";
     private static bool PhaseIsDeepener => _phaseName.Contains("deep", StringComparison.OrdinalIgnoreCase);
@@ -131,6 +159,7 @@ internal static class BarkHead
     /// <summary>Drops the engine and detaches sources (tests; the seams are the caller's to restore).</summary>
     internal static void Stop()
     {
+        AvatarAwarenessSpeaker.ForegroundTitle = null;
         EmiBarkBridge.DeskFire = null;
         EmiBarkBridge.VideoTitleProbe = null;
         WindowAwarenessService.V2OwnsReactionsProvider = null;
@@ -200,10 +229,11 @@ internal static class BarkHead
     }
 
     /// <summary>WPF App.xaml.cs:3086 and the App.* reads of the moved AwarenessRouting.cs. The observer lane
-    /// attaches the arbiter; until then IsActive is false and nothing here speaks. The speaker's foreground
-    /// title stays unseeded: the observer hands it currentAppId, as WPF App.xaml.cs:3124.</summary>
+    /// attaches the arbiter; until then IsActive is false and nothing here speaks.</summary>
     internal static void SeedAwarenessMouth(BarkEngine e)
     {
+        AvatarAwarenessSpeaker.ForegroundTitle = () => OperatingSystem.IsWindows()
+            ? Win32Windows.ReadAwarenessForeground().Title : X11ActiveWindow.ReadForeground().Title;
         WindowAwarenessService.V2OwnsReactionsProvider = () => AwarenessV2Routing.IsActive;
         AvatarAwarenessSpeaker.RaiseBark = e.RaiseAwarenessBark;
         AvatarAwarenessSpeaker.DeliverLine = (line, doubleBounce) =>
