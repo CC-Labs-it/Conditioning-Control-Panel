@@ -23,9 +23,8 @@
        Click="X_Click"                          -> wired in the constructor
        Opacity fade in/out (DoubleAnimation)    -> dropped, see the code-behind note.
 
-     Every string here is hardcoded English in the WPF original too — the card's text comes from
-     TutorialStep, not from the resource dictionary — so there is no {loc:Str} and no key has been
-     invented for one. No Content string carries an underscore, so the access-key trap does not
+     The card's text comes from TutorialStep, as in WPF. The chrome buttons and fallback title use
+     {loc:Str} keys although WPF hardcodes them in English. No Content string carries an underscore, so the access-key trap does not
      bite the XAML buttons; the follow-up buttons, whose text comes from step data, get a TextBlock
      in code-behind for exactly that reason. -->
 <Window xmlns="https://github.com/avaloniaui"

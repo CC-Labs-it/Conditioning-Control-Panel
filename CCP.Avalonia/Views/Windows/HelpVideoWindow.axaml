@@ -21,7 +21,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.HelpVideoWindow"
-        Title="{loc:Str title_help}"
+        Title="Help"
         Width="480"
         SizeToContent="Height"
         MinWidth="480"
@@ -79,7 +79,7 @@
                     <!-- Title -->
                     <TextBlock Grid.Column="1"
                                x:Name="TxtTitle"
-                               Text="{loc:Str title_help}"
+                               Text="Help"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource PinkBrush}"
                                FontSize="15"

@@ -163,8 +163,8 @@ public sealed class WindowsLocTests
         var files = Directory.GetFiles(dir, "*.json");
         Assert.Equal(10, files.Length);
         var dicts = files.ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => JObject.Parse(File.ReadAllText(f)));
-        var newKeys = new[] { "splash_starting_up", "splash_please_wait", "splash_still_loading", "splash_almost_there", "tutorial_visit_support", "tutorial_skip", "tutorial_skip_step", "btn_finish", "title_announcement", "btn_download_mod", "pink_rush_remaining", "title_command_palette", "title_the_descent", "title_help" };
-        var allKeys = newKeys.Concat(new[] { "mod_art_title", "mod_emote_title", "leash_pick", "mod_barks_remove", "label_no_file", "mod_event_preview", "btn_browse", "btn_add_phrase", "btn_add_trigger", "btn_add_2", "modmgr_label_personality", "setting_slut_mode_personality", "setting_knowledge_base", "setting_output_rules" });
+        var newKeys = new[] { "tutorial_visit_support", "tutorial_skip", "tutorial_skip_step", "btn_finish", "title_announcement", "btn_download_mod", "mod_creator_add_phrase", "pink_rush_remaining", "title_command_palette" };
+        var allKeys = newKeys.Concat(new[] { "mod_art_title", "mod_emote_title", "leash_pick", "mod_barks_remove", "label_no_file", "mod_event_preview", "btn_browse", "btn_add_trigger", "btn_add_2", "modmgr_label_personality", "setting_slut_mode_personality", "setting_knowledge_base", "setting_output_rules" });
         foreach (var k in allKeys)
         {
             Assert.All(dicts, p => Assert.True(p.Value[k] != null, $"Missing '{k}' in {p.Key}.json"));
@@ -182,11 +182,11 @@ public sealed class WindowsLocTests
         try
         {
             loc.SetLanguage("de"); Dispatcher.UIThread.RunJobs();
-            Assert.All(new[] { ("Starting up...", "splash_starting_up"), ("Finish", "btn_finish"), ("Help", "title_help"), ("Browse", "btn_browse") }, p => Assert.NotEqual(p.Item1, Loc.Get(p.Item2)));
+            Assert.All(new[] { ("Finish", "btn_finish"), ("Browse", "btn_browse") }, p => Assert.NotEqual(p.Item1, Loc.Get(p.Item2)));
+            // WPF keeps the splash and The Descent title as English literals.
             var splash = Track(new SplashScreen());
-            Assert.Equal((Loc.Get("splash_starting_up"), Loc.Get("splash_please_wait")), (splash.FindControl<TextBlock>("TxtStatus")!.Text, splash.FindControl<TextBlock>("TxtHint")!.Text));
-            splash.ReassureTick(); Assert.Equal(Loc.Get("splash_still_loading"), splash.FindControl<TextBlock>("TxtHint")!.Text);
-            splash.ReassureTick(); Assert.Equal(Loc.Get("splash_almost_there"), splash.FindControl<TextBlock>("TxtHint")!.Text);
+            Assert.Equal("Starting up...", splash.FindControl<TextBlock>("TxtStatus")!.Text);
+            splash.ReassureTick(); Assert.Equal("Still loading... the app is fine and will open on its own.", splash.FindControl<TextBlock>("TxtHint")!.Text);
             var tut = Track(new TutorialOverlay());
             Assert.All(new[] { ("BtnSupport", "tutorial_visit_support"), ("BtnSkip", "tutorial_skip"), ("BtnSkipStep", "tutorial_skip_step") }, p => Assert.Equal(Loc.Get(p.Item2), BtnText(tut.FindControl<Button>(p.Item1)!)));
             (CoreTutorial.IsActiveProvider, CoreTutorial.CurrentStepProvider, CoreTutorial.CurrentStepIndexProvider, CoreTutorial.TotalStepsProvider) =
@@ -200,12 +200,10 @@ public sealed class WindowsLocTests
             var rushText = Track(new PinkRushPopup(DateTime.Now.AddSeconds(45.9))).FindControl<TextBlock>("TxtCountdown")!.Text!;
             Assert.Matches(Loc.GetF("pink_rush_remaining", @"\d+").Replace("(", @"\(").Replace(")", @"\)"), rushText);
             Assert.DoesNotContain("remaining", rushText);
-            Assert.Equal((Loc.Get("title_command_palette"), Loc.Get("title_the_descent")), (Track(new SettingsPaletteWindow()).Title, Track(new DescentFuseWindow()).Title));
-            var help = Track(new HelpVideoWindow(new HelpContent()));
-            Assert.Equal((Loc.Get("title_help"), Loc.Get("title_help")), (help.Title, help.FindControl<TextBlock>("TxtTitle")!.Text));
+            Assert.Equal((Loc.Get("title_command_palette"), "The Descent"), (Track(new SettingsPaletteWindow()).Title, Track(new DescentFuseWindow()).Title));
             var mc = Track(new ModCreatorWindow());
             var btns = mc.GetLogicalDescendants().OfType<Button>().ToList();
-            Assert.All(new[] { "mod_art_title", "mod_emote_title", "leash_pick", "btn_browse", "btn_add_phrase", "btn_add_trigger", "btn_add_2" }, k => Assert.Contains(Loc.Get(k), btns.Select(BtnText)));
+            Assert.All(new[] { "mod_art_title", "mod_emote_title", "leash_pick", "btn_browse", "mod_creator_add_phrase", "btn_add_trigger", "btn_add_2" }, k => Assert.Contains(Loc.Get(k), btns.Select(BtnText)));
             Assert.Contains(btns, b => AutomationProperties.GetName(b) == Loc.Get("mod_event_preview"));
             Assert.Contains(mc.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == Loc.Get("label_no_file"));
             btns.First(b => BtnText(b) == "+ Add Custom Avatar Set").RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

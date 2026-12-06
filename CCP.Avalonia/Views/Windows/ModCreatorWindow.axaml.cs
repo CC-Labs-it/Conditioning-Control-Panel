@@ -1623,7 +1623,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                 var addBtn = new Button
                 {
-                    Content = Loc.Get("btn_add_phrase"),
+                    Content = Loc.Get("mod_creator_add_phrase"),
                     Theme = (ControlTheme)this.FindResource("SecondaryButton")!,
                     Padding = new Thickness(10, 4, 10, 4),
                     HorizontalAlignment = HorizontalAlignment.Left,

@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Rendering.Composition;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using ConditioningControlPanel.Localization;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -261,10 +260,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             switch (_reassureStage)
             {
                 case 1:
-                    _txtHint.Text = Loc.Get("splash_still_loading");
+                    _txtHint.Text = "Still loading... the app is fine and will open on its own.";
                     break;
                 case 2:
-                    _txtHint.Text = Loc.Get("splash_almost_there");
+                    _txtHint.Text = "Almost there. Large libraries can take a minute to warm up.";
                     _reassureTimer?.Stop();
                     break;
             }
