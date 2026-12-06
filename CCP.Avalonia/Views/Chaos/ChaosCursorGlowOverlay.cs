@@ -60,6 +60,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal bool Tracking => _timer?.IsEnabled == true;
         internal double HaloScale => _scale.ScaleX;
 
+        /// <summary>Create the parked (hidden) halo window ahead of time at run start (WPF ChaosCursorGlowOverlay.EnsureCreated).</summary>
+        public static void EnsureCreated() => OnUi(() => EnsureWindow());
+
         /// <summary>Show the halo and start following the cursor. Safe from any thread.</summary>
         public static void Arm() => OnUi(() =>
         {
@@ -72,23 +75,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _active?.StopTracking();
                 return;
             }
-            if (_active == null)
-            {
-                if (_refused) return;
-                var w = new ChaosCursorGlowOverlay();
-                w.Park();
-                w.Show();   // no window handle before Show, so click-through comes after
-                if (!MakeClickThrough(w))
-                {
-                    Log.Warning("ChaosCursorGlow: platform cannot make the halo click-through/transparent, so it is not shown");
-                    _refused = true;
-                    w.Close();
-                    return;
-                }
-                _active = w;
-            }
-            _active.StartTracking(pointer.At);
+            EnsureWindow()?.StartTracking(pointer.At);
         });
+
+        private static ChaosCursorGlowOverlay? EnsureWindow()
+        {
+            if (_active != null) return _active;
+            if (_refused) return null;
+            var w = new ChaosCursorGlowOverlay();
+            w.Park();
+            w.Show();   // no window handle before Show, so click-through comes after
+            if (!MakeClickThrough(w))
+            {
+                Log.Warning("ChaosCursorGlow: platform cannot make the halo click-through/transparent, so it is not shown");
+                _refused = true;
+                w.Close();
+                return null;
+            }
+            return _active = w;
+        }
 
         /// <summary>Hide the halo (the whistle was answered or cancelled) and stop tracking.</summary>
         public static void Disarm() => OnUi(() => _active?.StopTracking());
