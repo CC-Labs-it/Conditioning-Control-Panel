@@ -1,8 +1,11 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Deeper;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Models.Deeper;
 using Newtonsoft.Json;
 using Xunit;
 
@@ -10,6 +13,29 @@ namespace CCP.Avalonia.Tests;
 
 public class EnhancementPlayerWindowStateTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClosingDeeperWindowDoesNotActivateMinimizedOwner(bool editor) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var owner = new Window();
+        owner.Show();
+        Window child = editor
+            ? new DeeperEditorWindow(new Enhancement(), null)
+            : new EnhancementPlayerWindow(null, null);
+        child.Show(owner);
+        // Headless Show posts Activated at Input priority; drain it so only close-time activations count.
+        Dispatcher.UIThread.RunJobs();
+        owner.WindowState = WindowState.Minimized;
+        var activations = 0;
+        owner.Activated += (_, _) => activations++;
+        child.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(WindowState.Minimized, owner.WindowState);
+        Assert.Equal(0, activations);
+        owner.Close();
+    });
+
     [Fact]
     public void PlayerRestoresAndSavesSize() => AvaloniaTestDispatcher.Run(() =>
     {
