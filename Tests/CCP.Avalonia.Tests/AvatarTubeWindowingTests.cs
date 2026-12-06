@@ -524,6 +524,36 @@ public sealed class AvatarTubeWindowingTests
     });
 
     [Fact]
+    public Task PlayNoteClip_BlocksLinesPostedBehindItAndAfterItsBubbleEnds() => RunNoteClip((_, tube, clip, state) =>
+    {
+        int spoken = 0;
+        // Both posted off the UI thread: the priority line passes the caller-side check and meets the latch on the UI thread.
+        Task.Run(() =>
+        {
+            Assert.True(tube.PlayNoteClip(clip));
+            tube.GigglePriority("posted behind", playSound: false, aiGenerated: false, onSpoken: () => spoken++);
+        }).GetAwaiter().GetResult();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, spoken);
+        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+
+        // The caption bubble can end before the clip does; the clip still owns the bubble slot.
+        tube.EndSpeechBubble();
+        tube.ShowEmoteFeedback("hello", isPending: true);
+        tube.ShowFlashVoice("flash line");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+
+        state().Finish!();
+        Dispatcher.UIThread.RunJobs();
+        tube.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(tube.PlayNoteClip(clip));
+        Assert.Equal(1, state().Started);
+    });
+
+    [Fact]
     public Task PlayNoteClip_PanicStopsInProgressAndQueuedNoteClip() => RunNoteClip((_, tube, clip, state) =>
     {
         Assert.True(tube.PlayNoteClip(clip));
@@ -570,7 +600,9 @@ public sealed class AvatarTubeWindowingTests
                 .With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var service = new SettingsService();
+        var settingsDir = Path.Combine(Path.GetTempPath(), "ccp-tube-windowing-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(settingsDir);
+        var service = new SettingsService(Path.Combine(settingsDir, "settings.json"));
         CoreSettings.ServiceProvider = () => service;
         CoreSettings.Current.AvatarTubeDetached = detached;
         CoreSettings.Current.AvatarTubeLeft = 123;
@@ -591,9 +623,8 @@ public sealed class AvatarTubeWindowingTests
             tube?.Close();
             main.Close();
             Dispatcher.UIThread.RunJobs();
-            CoreSettings.Current.AvatarTubeScale = 1.0;
-            service.SaveImmediate();
             CoreSettings.ServiceProvider = null;
+            try { Directory.Delete(settingsDir, recursive: true); } catch { }
         }
         return Task.CompletedTask;
     });
