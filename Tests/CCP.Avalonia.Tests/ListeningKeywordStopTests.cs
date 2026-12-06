@@ -37,8 +37,21 @@ public sealed class ListeningKeywordStopTests
         cooldowns.LastGlobal = DateTime.MinValue;
         var stopped = 0;
         var played = 0;
+        // Trunk rules the PR predates: keyword audio waits for a running engine or session, a panic quiet
+        // left by another test holds every keyword, and the shared engine's cooldown clock is per instance.
+        var engineRunning = CoreSession.IsEngineRunningProvider;
+        var sessionRunning = CoreSession.IsSessionRunningProvider;
+        var singletonClock = KeywordTriggerHead.Engine.Now;
+        var now = new DateTime(2026, 11, 1, 12, 0, 0);
+        var saved = (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider, CoreAudio.PlayStoppableProvider,
+            s.KeywordTriggers, s.KeywordTriggersEnabled, s.KeywordTriggerIgnoreOwnFocus, s.KeywordTriggerAppScope,
+            s.KeywordGlobalCooldownSeconds, s.KeywordPerKeywordCooldownSeconds, s.AwarenessLoopProtectionEnabled);
         try
         {
+            CoreSession.IsEngineRunningProvider = () => true;
+            CoreSession.IsSessionRunningProvider = () => false;
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            KeywordTriggerHead.Engine.Now = () => now;
             CoreEntitlement.HasPremiumProvider = () => true;
             CoreEntitlement.IsFreeTodayProvider = _ => false;
             s.KeywordTriggersEnabled = true;
@@ -57,7 +70,7 @@ public sealed class ListeningKeywordStopTests
             Assert.True(engine.IsActive);
             CoreEntitlement.HasPremiumProvider = () => false; // stopping is never entitlement-gated
             Assert.Contains("keyword_off", shell.VoiceCmds.Available.Select(i => i.Name));
-            Assert.Equal(KeywordTriggerHead.KeyboardAvailable(), shell.VoiceCmds.Available.Any(i => i.Name == "keyword_on"));
+            Assert.DoesNotContain("keyword_on", shell.VoiceCmds.Available.Select(i => i.Name));
             Assert.True(shell.VoiceCmds.TryHandleInlineCommand("hey bambi keyword triggers off", new[] { "hey bambi" }));
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             Assert.False(engine.IsActive);
@@ -77,9 +90,17 @@ public sealed class ListeningKeywordStopTests
             var panel = (global::Avalonia.Controls.Panel)row.Parent!;
             var text = (global::Avalonia.Controls.TextBlock)panel.Children[panel.Children.IndexOf(row) + 1];
             var phrases = string.Concat(text.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Select(r => r.Text));
-            Assert.Equal(KeywordTriggerHead.KeyboardAvailable(), phrases.Contains("trigger words on"));
+            Assert.DoesNotContain("trigger words on", phrases);
             Assert.Contains("trigger words off", phrases);
         }
-        finally { KeywordTriggerHead.Stop(); cooldowns.LastGlobal = lastGlobal; shell.Close(); File.Delete(file); }
+        finally
+        {
+            KeywordTriggerHead.Stop(); cooldowns.LastGlobal = lastGlobal; shell.Close(); File.Delete(file);
+            KeywordTriggerHead.Engine.Now = singletonClock;
+            CoreSession.IsEngineRunningProvider = engineRunning; CoreSession.IsSessionRunningProvider = sessionRunning;
+            (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider, CoreAudio.PlayStoppableProvider,
+                s.KeywordTriggers, s.KeywordTriggersEnabled, s.KeywordTriggerIgnoreOwnFocus, s.KeywordTriggerAppScope,
+                s.KeywordGlobalCooldownSeconds, s.KeywordPerKeywordCooldownSeconds, s.AwarenessLoopProtectionEnabled) = saved;
+        }
     });
 }

@@ -1,14 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
@@ -48,6 +53,53 @@ public sealed partial class AccountSeedTests
     }
 
     [Fact]
+    public async Task TrainerCard_ArtAndPatreon()
+    {
+        var settings = CoreSettings.Current;
+        var old = (settings.PatreonTier, settings.OfflineMode, CoreAccount.IsWhitelistedProvider);
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var tab = new DiscordTabView();
+                T F<T>(string name) where T : Control => tab.FindControl<T>(name)!;
+                foreach (var name in new[] { "ImgStatXp", "ImgStatBubbles", "ImgStatVideos", "ImgStatGifs", "ImgStatLockCards", "ImgStatAchievements" })
+                    Assert.NotNull(F<Image>(name).Source);
+                settings.PatreonTier = 2;
+                tab.DisplayOwnProfile();
+                Assert.True(F<Image>("ProfilePatreonBadge").IsVisible);
+                Assert.NotNull(F<Image>("ProfilePatreonTierBadge").Source);
+                Assert.True(F<Border>("ProfilePatreonTierBanner").IsVisible);
+                Assert.NotNull(F<Image>("ImgPatreonTierBanner").Source);
+                settings.PatreonTier = 3;
+                tab.DisplayOwnProfile();
+                Assert.NotNull(F<Image>("ImgPatreonTierBanner").Source);
+                settings.PatreonTier = 0;
+                CoreAccount.IsWhitelistedProvider = () => true;
+                tab.DisplayOwnProfile();
+                Assert.False(F<Image>("ProfilePatreonBadge").IsVisible);
+                Assert.True(F<Image>("ProfilePatreonTierBadge").IsVisible);
+                Assert.True(F<Border>("ProfilePatreonTierBanner").IsVisible);
+                settings.OfflineMode = true;
+                tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = "other", IsPatreon = false, PatreonTier = 2 });
+                Assert.False(F<Image>("ProfilePatreonBadge").IsVisible);
+                Assert.False(F<Image>("ProfilePatreonTierBadge").IsVisible);
+                Assert.False(F<Border>("ProfilePatreonTierBanner").IsVisible);
+                tab.ShowAchievements(new[] { "plastic_initiation", "not_a_real_id" }, "");
+                F<Expander>("ProfileAllAchievementsExpander").IsExpanded = true;
+                var tile = Assert.Single((IEnumerable<ProfileAchievementTile>)F<ItemsControl>("ProfileAchievementGrid").ItemsSource!);
+                Assert.NotNull(tile.Image);
+                return Task.CompletedTask;
+            });
+        }
+        finally { (settings.PatreonTier, settings.OfflineMode, CoreAccount.IsWhitelistedProvider) = old; }
+    }
+
+    [Fact]
     public async Task TrainerCard_OwnCard_LookedUpCard_Unknown_Offline_GetsOnly()
     {
         var s = CoreSettings.Current;
@@ -62,7 +114,7 @@ public sealed partial class AccountSeedTests
             await AvaloniaTestDispatcher.RunAsync(async () =>
             {
                 if (global::Avalonia.Application.Current is null)
-                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                         .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                         .SetupWithoutStarting();
                 LocalizationManager.Instance.SetLanguage("en");
@@ -96,6 +148,7 @@ public sealed partial class AccountSeedTests
                 Assert.Contains("GET /user/lookup?display_name=Nyx", wire.Seen);
                 Assert.Equal("Offline", Text("TxtProfileViewerOnline"));      // the lookup's fresh presence
                 Assert.True(F<Border>("StaffBadge").IsVisible && F<Border>("WhitelistBadge").IsVisible);
+                F<Expander>("ProfileAllAchievementsExpander").IsExpanded = true;
                 var tiles = ((IEnumerable<ProfileAchievementTile>)F<ItemsControl>("ProfileAchievementGrid").ItemsSource!).ToList();
                 Assert.Equal(new[] { "plastic_initiation", "dumb_bimbo" }, tiles.Select(t => t.Id));
 
@@ -137,8 +190,10 @@ public sealed partial class AccountSeedTests
         }
     }
 
-    [Fact]
-    public async Task LeaderboardRowDoubleClick_OpensThatTrainersCard()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(750)]
+    public async Task LeaderboardRowDoubleClick_OpensThatTrainersCard(int renderDelayMs)
     {
         var s = CoreSettings.Current;
         var old = (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId);
@@ -150,7 +205,7 @@ public sealed partial class AccountSeedTests
             await AvaloniaTestDispatcher.RunAsync(async () =>
             {
                 if (global::Avalonia.Application.Current is null)
-                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                         .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                         .SetupWithoutStarting();
                 var w = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
@@ -158,21 +213,34 @@ public sealed partial class AccountSeedTests
                 w.ShowTab("leaderboard");
                 var board = w.Named<LeaderboardTabView>("LeaderboardTab")!;
                 await board.RefreshLeaderboardAsync();
+                // Pointer input uses the compositor's last scene, not the newly arranged row bounds.
+                // Land the entrance and await that scene before sampling the double-click target.
+                w.CompleteTabTransition();
                 Dispatcher.UIThread.RunJobs();
+                using var frame = w.CaptureRenderedFrame(); // settle layout and the hit-test tree before taking row coordinates
                 int BoardGets() => wire.Seen.Count(r => r.Contains("/v3/leaderboard"));
                 var boardTabGets = BoardGets();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                w.UpdateLayout();
                 var list = board.FindControl<ListBox>("LstLeaderboard")!;
+                w.CaptureRenderedFrame()?.Dispose();
                 var row = list.GetRealizedContainers().First(c => c.DataContext is LeaderboardRow);
+                var name = ((LeaderboardRow)row.DataContext!).DisplayName;
                 var at = row.TranslatePoint(new Point(40, row.Bounds.Height / 2), w)!.Value;
-                for (var i = 0; i < 2; i++)
-                {
-                    w.MouseDown(at, global::Avalonia.Input.MouseButton.Left);
-                    w.MouseUp(at, global::Avalonia.Input.MouseButton.Left);
-                }
+                w.MouseDown(at, global::Avalonia.Input.MouseButton.Left);
+                w.MouseUp(at, global::Avalonia.Input.MouseButton.Left);
+                Assert.False(w.ProfilePage!.IsEffectivelyVisible);
+                Assert.DoesNotContain(wire.Seen, r => r.Contains("/user/lookup"));
+                await Task.Delay(renderDelayMs); // emulate a slow render between clicks
+                // Headless stamps input with the wall clock, so a >500 ms stall between two real clicks (CI load)
+                // counts them as two singles. The second press carries ClickCount 2 itself (AssetsTabTests precedent).
+                var hit = (global::Avalonia.Interactivity.Interactive)w.InputHitTest(at)!;
+                hit.RaiseEvent(new PointerPressedEventArgs(hit, new global::Avalonia.Input.Pointer(global::Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true), w, at, 0,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 2));
+                w.MouseUp(at, global::Avalonia.Input.MouseButton.Left);
                 for (var i = 0; i < 50 && !wire.Seen.Any(r => r.Contains("/user/lookup")); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
 
                 var card = w.ProfilePage!;
-                var name = ((LeaderboardRow)row.DataContext!).DisplayName;
                 Assert.True(card.IsEffectivelyVisible);                          // the Profile tab is up
                 Assert.Equal(name, card.FindControl<TextBox>("TxtProfileSearch")!.Text);
                 Assert.Equal(name, card.FindControl<TextBlock>("TxtProfileViewerName")!.Text);
@@ -198,6 +266,56 @@ public sealed partial class AccountSeedTests
         {
             (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId) = old;
         }
+    }
+
+    [Fact]
+    public async Task Logout_ClearsCardAndDropsPendingRequests()
+    {
+        var s = CoreSettings.Current;
+        var old = (s.OfflineMode, LeaderboardTabView.NewClient);
+        var wire = new CardWire();
+        try
+        {
+            s.OfflineMode = false;
+            LeaderboardTabView.NewClient = () => new LeaderboardClient(wire);
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var w = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+                var card = w.ProfilePage!;
+                await card.OpenProfileAsync("Nyx");
+                Assert.True(card.FindControl<Grid>("ProfileCardWrapper")!.IsVisible);
+                await w.LogoutAsync();
+                Assert.False(card.FindControl<Grid>("ProfileCardWrapper")!.IsVisible);
+                Assert.True(card.FindControl<Border>("NoProfileSelected")!.IsVisible);
+                w.Close();
+
+                // A board search that finishes after logout must not show a card.
+                wire.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var w2 = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+                var pending = w2.ProfilePage!.OpenProfileAsync("Nyx");
+                await w2.LogoutAsync();
+                wire.Gate.SetResult();
+                await pending;
+                Assert.False(w2.ProfilePage.FindControl<Grid>("ProfileCardWrapper")!.IsVisible);
+                w2.Close();
+
+                // A lookup for a displayed row must not restore badges after logout.
+                wire.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var w3 = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+                w3.ProfilePage!.DisplayProfileEntry(new LeaderboardRow { DisplayName = "Nyx" });
+                await w3.LogoutAsync();
+                wire.Gate.SetResult();
+                for (var i = 0; i < 20; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+                Assert.False(w3.ProfilePage.FindControl<Border>("StaffBadge")!.IsVisible);
+                Assert.Null(w3.ProfilePage.FindControl<ItemsControl>("ProfileAchievementGrid")!.ItemsSource);
+                w3.Close();
+            });
+        }
+        finally { (s.OfflineMode, LeaderboardTabView.NewClient) = old; }
     }
 
     [Fact]

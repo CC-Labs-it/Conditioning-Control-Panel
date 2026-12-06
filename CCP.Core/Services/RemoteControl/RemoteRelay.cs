@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Linq;
+using ConditioningControlPanel.Models;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -17,11 +19,18 @@ namespace ConditioningControlPanel.Services
     /// /v2/remote/*, the PIN, the 429 backoff, the 401/404 endings, the controller connect/idle state
     /// and the 120 s idle auto-disconnect. Commands go through <see cref="RemoteCommandGate"/> first and
     /// then to the executor on the UI thread (<see cref="CoreDispatch.Invoke"/>).
-    /// ponytail: session list/progress in the status push are not here yet;
-    /// add them with the tab parts that use them.
     /// </summary>
     public sealed class RemoteRelay : IDisposable
     {
+        public sealed class IssuedCommandEventArgs : EventArgs
+        {
+            public string TargetUnifiedId { get; }
+            public string Action { get; }
+
+            public IssuedCommandEventArgs(string targetUnifiedId, string action) =>
+                (TargetUnifiedId, Action) = (targetUnifiedId, action);
+        }
+
         private const string RealBaseUrl = "https://codebambi-proxy.vercel.app";
         public const double PollIntervalSeconds = 5.0;          // WPF :53, under the 40/min poll cap
         public const double MaxBackoffSeconds = 60.0;           // WPF :400
@@ -47,7 +56,7 @@ namespace ConditioningControlPanel.Services
         private readonly string? _baseUrl;
         private readonly Func<string?> _token, _unifiedId;
         private readonly Func<string, JObject?, string?> _execute;
-        private readonly Action<bool> _stopEffects;
+        private readonly Action<bool, bool> _stopEffects;
         private CancellationTokenSource? _loop;
         private int _pollBusy, _consecutiveFailures;
         private DateTime? _idleSince;
@@ -57,6 +66,7 @@ namespace ConditioningControlPanel.Services
         private string? _lastReason;
         private bool _pollBackedOff;
         private DateTime _lastControllerCommand = DateTime.MinValue;
+        private string? _lastPushedScreenKey;
         public const double HotPollSeconds = 1.0, HotWindowSeconds = 60.0, ConnectedHeartbeatSeconds = 5.0;   // WPF Screen.cs (d39969827)
 
         /// <summary>WPF PollBaseSeconds: 1 s while a connected controller sent a command in the last minute or
@@ -70,12 +80,22 @@ namespace ConditioningControlPanel.Services
         /// <summary>False in tests: they drive <see cref="PollOnceAsync"/> themselves.</summary>
         internal bool AutoPoll = true;
 
+        public Func<IEnumerable<Session>>? SessionsProvider { get; set; }
+        public Func<SessionRunner?>? SessionRunnerProvider { get; set; }
+        /// <summary>The head resumes a session and returns a refusal, if any.</summary>
+        public Func<Func<bool>, string?>? ResumeSession { get; set; }
+
         public bool IsActive { get; private set; }
+        /// <summary>WPF RemoteControlService.cs:377: session end starts Chaster RemoteGrace.</summary>
+        public DateTime? LastEndedUtc { get; private set; }
         public string? SessionCode { get; private set; }
         public string? ConnectPin { get; private set; }
         public string? Tier { get; private set; }
         public bool ControllerConnected { get; private set; }
         public bool ControllerIdle { get; private set; }
+        /// <summary>WPF RemoteControlService.V2: the controller's typed name and connect time, for the HUD.</summary>
+        public string? ControllerName { get; private set; }
+        public DateTime? ControllerConnectedSinceUtc { get; private set; }
         public bool LastStartFailedAuth { get; private set; }
         /// <summary>False when no relay is reachable by rule (a sandbox without a loopback override).</summary>
         public bool HasRelay => _baseUrl != null;
@@ -84,11 +104,28 @@ namespace ConditioningControlPanel.Services
         public event EventHandler? ControllerConnectedChanged, ControllerIdleChanged, SessionEnded;
         /// <summary>Raised for every command that ran (WPF CommandReceived); refused ones are not.</summary>
         public event EventHandler<string>? CommandReceived;
+        public event EventHandler<IssuedCommandEventArgs>? CommandIssued;
+
+        public void ReportCommandIssued(string? targetUnifiedId, string? action)
+        {
+            if (string.IsNullOrWhiteSpace(targetUnifiedId)) return;
+            var self = _unifiedId();
+            if (!string.IsNullOrWhiteSpace(self) &&
+                string.Equals(targetUnifiedId.Trim(), self.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+            try { CommandIssued?.Invoke(this, new IssuedCommandEventArgs(targetUnifiedId.Trim(), action ?? "")); }
+            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] CommandIssued subscriber threw"); }
+        }
 
         /// <param name="execute">Runs one command on the UI thread; returns a refusal reason or null.</param>
         /// <param name="stopEffects">WPF StopAllRemoteEffects(force) / StopRemoteTriggeredEffects.</param>
         public RemoteRelay(Func<string?> token, Func<string?> unifiedId, string appVersion,
             Func<string, JObject?, string?> execute, Action<bool> stopEffects, HttpMessageHandler? handler = null)
+            : this(token, unifiedId, appVersion, execute, (force, _) => stopEffects(force), handler) { }
+
+        /// <param name="stopEffects">(force, leashCut): WPF StopAllRemoteEffects(cause); a leash cut keeps the
+        /// full teardown over a local run (RemoteEndRule.LeavesLocalRun).</param>
+        public RemoteRelay(Func<string?> token, Func<string?> unifiedId, string appVersion,
+            Func<string, JObject?, string?> execute, Action<bool, bool> stopEffects, HttpMessageHandler? handler = null)
         {
             (_token, _unifiedId, _execute, _stopEffects) = (token, unifiedId, execute, stopEffects);
             _baseUrl = handler != null ? RealBaseUrl : ResolveBaseUrl(
@@ -100,13 +137,18 @@ namespace ConditioningControlPanel.Services
             _http.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{appVersion}");
         }
 
+        /// <summary>Head-provided merged-account recovery, as in WPF AuthPostAsync (RemoteControlService.cs:129); the Avalonia head seeds it in Platform/MergedAccountRecoveryHead.Seed.</summary>
+        public static volatile Func<HttpResponseMessage, Task<bool>>? MergedRecovery;
+
         private async Task<HttpResponseMessage> PostAsync(string path, object body)
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, _baseUrl + path)
             { Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json") };
             var token = _token();
             if (!string.IsNullOrEmpty(token)) req.Headers.Add("X-Auth-Token", token);
-            return await _http.SendAsync(req).ConfigureAwait(false);
+            var response = await _http.SendAsync(req).ConfigureAwait(false);
+            if (MergedRecovery is { } recover) await recover(response).ConfigureAwait(false);
+            return response;
         }
 
         /// <summary>WPF StartSessionAsync: the new session code, or null (logged; see <see cref="LastStartFailedAuth"/>).</summary>
@@ -132,6 +174,7 @@ namespace ConditioningControlPanel.Services
                 (SessionCode, ConnectPin, Tier, IsActive) = (code, pin, tier, true);
                 // The wearer's own values, handed back at every end (owner 2026-10-22, RemoteWearer).
                 Remote.RemoteWearer.Take();
+                Remote.RemoteScreenFeed.Open();   // WPF AttachScreenFeeds
                 (_consecutiveFailures, PollInterval, _lastStatusPush, _statusBackoffUntil) = (0, PollIntervalSeconds, DateTime.MinValue, DateTime.MinValue);
                 if (AutoPoll) StartLoop();
                 Log.Information("[RemoteControl] Session started: {Code}, tier: {Tier}", code, tier);
@@ -170,7 +213,7 @@ namespace ConditioningControlPanel.Services
         {
             if (!IsActive) return;
             var uid = _unifiedId();
-            Cleanup();
+            Cleanup(leashCut: true);
             Log.Information("[RemoteControl] Session ended locally (leash cut)");
             if (string.IsNullOrEmpty(uid)) return;
             _ = Task.Run(async () =>
@@ -181,14 +224,17 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>WPF CleanupSession: everything the controller started stops; the subject's own run stays.</summary>
-        private void Cleanup()
+        private void Cleanup(bool leashCut = false)
         {
             if (!IsActive) return;
+            Interlocked.Increment(ref _leaveGeneration); // cancel commands delayed past session end
             _loop?.Cancel();
             _loop = null;
             (IsActive, SessionCode, ConnectPin, Tier, ControllerIdle, _idleSince, _autoDisconnected) = (false, null, null, null, false, null, false);
+            LastEndedUtc = Now();
             (_pollBackedOff, _lastControllerCommand) = (false, DateTime.MinValue);
-            (_lastOptInTags, _lastOptInStatus) = (null, null);
+            (_lastOptInTags, _lastOptInStatus, _lastPushedScreenKey) = (null, null, null);
+            Remote.RemoteScreenFeed.Close();   // WPF DetachScreenFeeds
             Interlocked.Increment(ref _sessionGeneration);   // an opt-in still in flight must not list the next session
             // StopAsync and the poll loop land here off the UI thread, and the stops close windows: run
             // them on the UI like ControllerLeft, posted if a stalled UI cancels the Invoke.
@@ -196,11 +242,14 @@ namespace ConditioningControlPanel.Services
             // session's snapshot and its recovery file go.
             void StopEffects()
             {
-                try { _stopEffects(false); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+                try { _stopEffects(false, leashCut); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+                if (!RemoteCommands.LeavesLocalRun(false, leashCut)) RemoteCommands.ResetAutonomy();   // WPF StopAllRemoteEffects: the session end and a leash cut reset autonomy, a leave does not
                 Remote.RemoteWearer.Drop();
+                RemoteCommands.ResetEasy();   // WPF ResetV2SessionState
             }
             var (done, _) = CoreDispatch.Invoke(() => { StopEffects(); return 0; }, TimeSpan.FromSeconds(10));
             if (!done) CoreDispatch.Post(StopEffects);
+            (ControllerName, ControllerConnectedSinceUtc) = (null, null);
             if (ControllerConnected) { ControllerConnected = false; ControllerConnectedChanged?.Invoke(this, EventArgs.Empty); }
             SessionEnded?.Invoke(this, EventArgs.Empty);
         }
@@ -232,7 +281,8 @@ namespace ConditioningControlPanel.Services
                 _consecutiveFailures = 0;
                 _pollBackedOff = false;
                 var changed = ApplyControllerState(result["controller_connected"]?.Value<bool>() ?? false,
-                                                   result["controller_idle"]?.Value<bool>() ?? false);
+                                                   result["controller_idle"]?.Value<bool>() ?? false,
+                                                   Remote.RemoteControllerName.Sanitize(result["controller_name"]?.Type == JTokenType.String ? result["controller_name"]!.ToString() : null));
 
                 string? lastId = null, lastAction = null;
                 // Fetched before a panic or a leave: never runs after it, however late its dispatch lands.
@@ -246,8 +296,10 @@ namespace ConditioningControlPanel.Services
                 }
 
                 var heartbeat = ControllerConnected ? ConnectedHeartbeatSeconds : StatusPushIntervalSeconds;
-                if (lastId != null || changed || (Now() - _lastStatusPush).TotalSeconds >= heartbeat)
-                    await SendStatusAsync(lastId, lastAction).ConfigureAwait(false);
+                // WPF RemoteControlService.cs:671: also push when the live preview moved, at most once a second.
+                var screen = ControllerConnected ? Remote.RemoteScreenFeed.BuildSafe() : null;
+                if (lastId != null || changed || (Now() - _lastStatusPush).TotalSeconds >= heartbeat || ScreenWantsPush(screen))
+                    await SendStatusAsync(lastId, lastAction, screen).ConfigureAwait(false);
                 if (!_pollBackedOff) PollInterval = PollBase;
             }
             catch (Exception ex)
@@ -259,7 +311,7 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>WPF's connect/idle block (RemoteControlService.cs:537-625). True when connected changed.</summary>
-        private bool ApplyControllerState(bool serverConnected, bool idle)
+        private bool ApplyControllerState(bool serverConnected, bool idle, string? name)
         {
             var connected = serverConnected;
             if (connected && _autoDisconnected)
@@ -269,10 +321,12 @@ namespace ConditioningControlPanel.Services
             }
             if (!serverConnected) _autoDisconnected = false;
 
+            ControllerName = connected ? name : null;   // WPF RemoteControlService.cs:565
             var changed = connected != ControllerConnected;
             if (changed)
             {
                 ControllerConnected = connected;
+                ControllerConnectedSinceUtc = connected ? Now() : null;
                 if (!connected) { ControllerLeft(); LastRepublish = RepublishDirectoryIfOptedInAsync(); }
                 ControllerConnectedChanged?.Invoke(this, EventArgs.Empty);
             }
@@ -285,7 +339,7 @@ namespace ConditioningControlPanel.Services
             if (ControllerConnected && idle && _idleSince is { } since && (Now() - since).TotalSeconds >= IdleAutoDisconnectSeconds)
             {
                 Log.Information("[RemoteControl] Controller idle for {Seconds:F0}s - auto-disconnecting", (Now() - since).TotalSeconds);
-                (_autoDisconnected, ControllerConnected, ControllerIdle) = (true, false, false);
+                (_autoDisconnected, ControllerConnected, ControllerIdle, ControllerName, ControllerConnectedSinceUtc) = (true, false, false, null, null);
                 ControllerLeft();
                 LastRepublish = RepublishDirectoryIfOptedInAsync();
                 ControllerConnectedChanged?.Invoke(this, EventArgs.Empty);
@@ -311,12 +365,26 @@ namespace ConditioningControlPanel.Services
             if (!done) CoreDispatch.Post(ReleaseOnLeave);
         }
 
+        /// <summary>WPF ReleaseHoldingsForExit (RemoteControlService.V2.cs:261, main bafe52cfc): the app exits with a
+        /// controller connected, so hand back what it holds BEFORE the final save, or the save keeps its strict
+        /// lock as the wearer's own. Also refuses a command already queued (the leave generation). Idempotent.</summary>
+        public void ReleaseHoldingsForExit()
+        {
+            if (!IsActive) return;
+            _loop?.Cancel();
+            Interlocked.Increment(ref _leaveGeneration);
+            Remote.RemoteWearer.HandBackAllButStrict();
+            Remote.RemoteWearer.ReleaseSafetyState();
+            Remote.RemoteWearer.Drop();
+            Log.Information("[RemoteControl] Exit with a controller connected: its holdings handed back");
+        }
+
         private void ReleaseOnLeave()
         {
             RemoteCommands.RemoteHaptics.Stop();
             Remote.RemoteWearer.ReleaseSafetyState();
             if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
-                try { _stopEffects(false); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+                try { _stopEffects(false, false); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
         }
 
         private int _leaveGeneration;
@@ -335,7 +403,9 @@ namespace ConditioningControlPanel.Services
                 {
                     if (gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
                     if (gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
-                    try { return _execute(action, parameters); }
+                    try { return action == "resume_session" && ResumeSession is { } resume
+                        ? resume(() => gen.Leave == Volatile.Read(ref _leaveGeneration)
+                            && gen.Panic == RemoteCommands.PanicGeneration) : _execute(action, parameters); }
                     catch (Exception ex) { Log.Error(ex, "[RemoteControl] Error executing command: {Action}", action); return "error"; }
                 }, TimeSpan.FromSeconds(10));
                 reason = done ? refused : "timed out";
@@ -345,9 +415,54 @@ namespace ConditioningControlPanel.Services
                 // WPF ReportCommandRefused: say so on the status push, never a silent "ok".
                 (_lastStatus, _lastReason) = ("fail", reason);
                 Log.Warning("[RemoteControl] {Action} not delivered: {Reason}", action, reason);
+                // WPF RemoteControlService.cs:1235-1244: send the refusal over the emote channel too.
+                // Do not start a notification for a command overtaken by a panic or controller leave.
+                if (gen.Leave == Volatile.Read(ref _leaveGeneration) && gen.Panic == RemoteCommands.PanicGeneration)
+                {
+                    var allowed = reason == "not while on a leash" || action == "play_hypnotube"
+                            && Helpers.HtUrlHelper.IsEligibleHtUrl(parameters?["url"]?.ToString())
+                        || action == "trigger_haptic" && reason == "no_device"
+                        || action is "start_session" or "resume_session" && reason == "panic"
+                        || action == "disable_strict_lock" && reason == "the Lockdown holds the strict lock"
+                        || action == "disable_panic";
+                    if (allowed)
+                    {
+                        var prefix = reason == "panic" || reason == "the Lockdown holds the strict lock"
+                            || action == "disable_panic" ? "Not allowed" : "Can't open that";
+                        _ = SendEmoteAsync($"{prefix}: {reason}", "🚫", "custom");
+                    }
+                }
                 return;
             }
             CommandReceived?.Invoke(this, action);
+        }
+
+        /// <summary>Send the wearer's More, Easy or Stop signal (WPF RemoteControlService.V2.cs:45).
+        /// Easy and Stop act locally before the network request; no emote debounce.
+        /// Stop is never more permissive than the panic key (RemoteHudRules.LocalPanicAllowed): the forced stop
+        /// (session, engine, Chaster hold) runs only when the key would; under Lockdown or with the key off it
+        /// stops remote haptics only; other shared effects lack ownership tracking. WPF RemoteControlService.V2.cs:53 forces unconditionally; this head gates it.</summary>
+        public async Task<bool> SendSignalAsync(string kind)
+        {
+            kind = (kind ?? "").Trim().ToLowerInvariant();
+            if (!IsActive || kind is not ("more" or "easy" or "stop")) return false;
+            Action? local = kind == "easy" ? RemoteCommands.ApplyEasy
+                : kind == "stop" ? () => { if (Safety.VoicePanicReach.PanicKeyRuns(LockdownService.Current?.IsActive == true, CoreSettings.Current.PanicKeyEnabled)) _stopEffects(true, false);
+                    else { RemoteCommands.StopHaptics(); var visuals = Remote.RemoteWearer.HandBackAllButStrict(); Remote.RemoteWearer.ReleaseSafetyState(); if (visuals > 0) try { RemoteCommands.RefreshOverlays?.Invoke(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] overlay restore failed"); } } }
+                : null;
+            if (local != null)
+            {
+                var (done, _) = CoreDispatch.Invoke(() => { local(); return 0; }, TimeSpan.FromSeconds(10));
+                if (!done) CoreDispatch.Post(local);
+            }
+            var uid = _unifiedId();
+            if (string.IsNullOrEmpty(uid)) return false;
+            try
+            {
+                using var response = await PostAsync("/v2/remote/emote", new { unified_id = uid, text = kind, icon = "", kind = "signal" }).ConfigureAwait(false);
+                return response.IsSuccessStatusCode;
+            }
+            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Signal failed"); return false; }
         }
 
         public const int EmoteDebounceMs = 300;   // WPF RemoteControlService.cs:434
@@ -387,6 +502,10 @@ namespace ConditioningControlPanel.Services
             }
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Emote send error"); return (false, ex.Message, null); }
         }
+
+        /// <summary>WPF RemoteControlService.V2.cs:45: send More on the signal channel.
+        /// Signals bypass the emote debounce so a preceding emote cannot swallow them.</summary>
+        public Task<bool> SendMoreSignalAsync() => SendSignalAsync("more");
 
         /// <summary>WPF PushStatusNowAsync: a settings change (share avatar) reaches the controller now,
         /// not at the next ~15 s push. No-op without a session.</summary>
@@ -446,25 +565,53 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Directory re-publish after disconnect failed"); }
         }
 
-        private async Task SendStatusAsync(string? lastId, string? lastAction)
+        /// <summary>WPF ScreenWantsPush: the preview moved since the last push and the 1 s gap has passed.</summary>
+        private bool ScreenWantsPush(JObject? screen) => screen != null
+            && Remote.RemoteScreenState.ChangeKey(screen) != _lastPushedScreenKey && (Now() - _lastStatusPush).TotalSeconds >= 1.0;
+
+        private async Task SendStatusAsync(string? lastId, string? lastAction, JObject? screen = null)
         {
             if (Now() < _statusBackoffUntil) return;
+            screen ??= Remote.RemoteScreenFeed.BuildSafe();
             var s = CoreSettings.Current;
+            var (_, sessionStatus) = CoreDispatch.Invoke(() =>
+            {
+                var sessions = SessionsProvider?.Invoke().Where(x => x.IsAvailable)
+                    .Select(x => new { id = x.Id, name = x.GetModeAwareName(), icon = x.Icon, duration_minutes = x.DurationMinutes, difficulty = x.Difficulty.ToString() }).ToArray();
+                var runner = SessionRunnerProvider?.Invoke();
+                var session = runner?.CurrentSession;
+                object? progress = null;
+                if (runner?.IsRunning == true && session != null)
+                {
+                    var i = runner.CurrentPhaseIndex;
+                    progress = new { name = session.GetModeAwareName(), icon = session.Icon, elapsed_seconds = (int)runner.Elapsed.TotalSeconds, total_seconds = session.DurationMinutes * 60, is_paused = runner.IsPaused, current_phase = session.Phases != null && i >= 0 && i < session.Phases.Count ? session.GetModeAwarePhaseName(session.Phases[i]) : "" };
+                }
+                return (Sessions: sessions, Progress: progress);
+            }, TimeSpan.FromSeconds(10));
             var body = new
             {
                 unified_id = _unifiedId(),
                 active_services = ActiveServices(s),
                 level = s.PlayerLevel,
                 last_executed = lastId == null ? null : new { id = lastId, action = lastAction, status = _lastStatus, reason = _lastReason, at = Now().ToString("o") },
-                available_sessions = (object?)null,
-                session_info = (object?)null,
+                available_sessions = sessionStatus.Sessions,
+                session_info = sessionStatus.Progress,
                 share_avatar = s.RemoteShareAvatar,
+                // Only advertise features this head actually implements.
+                caps = CoreEngine.StartBrainDrain != null
+                    ? new[] { "haptic_pattern", "haptic_level", "signal", "screen", "brain_drain" }
+                    : new[] { "haptic_pattern", "haptic_level", "signal", "screen" },
+                screen,   // WPF v2 live preview (RemoteControlService.cs:728-742)
             };
             try
             {
                 using var resp = await PostAsync("/v2/remote/status", body).ConfigureAwait(false);
                 if ((int)resp.StatusCode == 429) _statusBackoffUntil = Now().AddSeconds(StatusBackoffSeconds);
-                else if (resp.IsSuccessStatusCode) _lastStatusPush = Now();
+                else if (resp.IsSuccessStatusCode)
+                {
+                    _lastStatusPush = Now();
+                    if (screen != null) _lastPushedScreenKey = Remote.RemoteScreenState.ChangeKey(screen);
+                }
             }
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Status update error"); }
         }
@@ -473,13 +620,20 @@ namespace ConditioningControlPanel.Services
         private static List<string> ActiveServices(Models.AppSettings s)
         {
             var list = new List<string>();
+            if (s.PinkFilterEnabled) list.Add("pink_filter");
+            if (s.SpiralEnabled) list.Add("spiral");
             if (s.StrictLockEnabled) list.Add("strict_lock");
             if (CoreHaptics.Service?.IsConnected == true) list.Add("haptics");   // WPF 7b22ece8c: trigger_haptic will land
             if (!s.PanicKeyEnabled) list.Add("no_panic");
+            if (RemoteCommands.AutonomyRunning?.Invoke() == true) list.Add("autonomy");
             if (CoreEngine.IsRunning) list.Add("session");
             if (CoreFlash.IsRunning) list.Add("flash_loop");
+            if (CoreEngine.Video?.IsRunning == true) list.Add("video_loop");
             if (CoreSubliminal.IsRunning) list.Add("subliminal_loop");
             if (LockCardScheduler.Instance.IsRunning) list.Add("lock_card");
+            if (CoreMindWipe.IsRunning) list.Add("mind_wipe");
+            if (CoreBouncingText.IsRunning) list.Add("bounce_text");   // WPF RemoteControlService.cs:928-929
+            if (RemoteCommands.Wallpaper?.IsActive == true) list.Add("wallpaper");
             return list;
         }
 

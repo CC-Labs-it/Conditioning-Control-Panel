@@ -52,6 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             public List<Bitmap> Frames = new();
             public DispatcherTimer? Timer;
             public int Index;
+            public PixelRect Bounds;
         }
 
         private sealed record Pending(CornerGifOverlaySetting Setting, long DueMs, int Defers);
@@ -65,11 +66,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static Visual? _host;
         private static DispatcherTimer? _pump;
         private static bool _refused;
+        private static int _sessionOpacity;
+        private static CornerPosition _sessionPosition;
 
         internal static Task? LastDecode { get; private set; }
         internal static IReadOnlyCollection<int> ShownSlots => Windows.Keys;
         /// <summary>The session's slot: outside the standalone range, never in settings.</summary>
         internal const int SessionSlot = 99;
+        private static bool EngineRunning => CoreEngine.IsRunning || App.Sessions?.IsRunning == true;
         private static bool Standalone(int slot) => slot != SessionSlot;
 
         /// <summary>A STANDALONE slot is up, queued or decoding (WPF CornerGifService.HasActiveOverlays).</summary>
@@ -88,12 +92,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF App.xaml.cs:480: the <see cref="CoreCornerGif"/> surface seam, on the UI thread.</summary>
         internal static void Seed(Func<Visual?> host)
         {
-            CoreCornerGif.RefreshHandler = index => Dispatcher.UIThread.Post(() =>
+            // Session startup reads StandaloneActive immediately after refreshing on the UI thread.
+            CoreCornerGif.RefreshHandler = index => OnUi(() =>
             {
                 if (host() is { } h) Refresh(h, index);
             });
             CoreCornerGif.SessionShowHandler = setting => OnUi(() => { if (host() is { } h) ShowSession(h, setting); });
             CoreCornerGif.SessionCloseHandler = handBack => OnUi(() => CloseSession(handBack ? host() : null));
+            CoreCornerGif.SessionOpacityHandler = opacity => OnUi(() => SetSessionOpacity(opacity));
+            CoreCornerGif.SessionPositionHandler = position => OnUi(() => SetSessionPosition(position));
             CoreCornerGif.StandaloneActiveProvider = () => HasActiveOverlays;
             CoreCornerGif.SpiralOverlayActiveProvider = () => SpiralOverlay.IsShowing;
         }
@@ -104,12 +111,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             else Dispatcher.UIThread.Post(act);
         }
 
+        /// <summary>The host window closed: forget it, or this static keeps the closed shell alive
+        /// (StartEngine refreshes the slots with the shell as host; ShellMemoryTests).</summary>
+        internal static void ReleaseHost(Visual host)
+        {
+            if (ReferenceEquals(_host, host)) _host = null;
+        }
+
         /// <summary>WPF SessionEngine.ShowCornerGif: replaces whatever the session slot shows.</summary>
         internal static void ShowSession(Visual host, CornerGifOverlaySetting setting)
         {
             _host = host;
+            _sessionOpacity = Math.Clamp(setting.Opacity, 1, 100);
+            _sessionPosition = setting.Position;
             CloseSlot(SessionSlot);
             QueueShow(SessionSlot, setting);
+        }
+
+        // WPF SessionEngine.cs:2389: update the existing surface, preserving its animation.
+        // A decode in flight uses the latest value when its window is realized.
+        private static void SetSessionOpacity(int opacity)
+        {
+            _sessionOpacity = opacity;
+            if (Windows.TryGetValue(SessionSlot, out var shown))
+                shown.Window.Spiral.Opacity = Math.Clamp(opacity / 100.0, 0, 1);
+        }
+
+        // WPF SessionEngine.cs:2328: move the existing window and preserve the animation.
+        private static PixelRect SessionBounds(PixelRect bounds)
+        {
+            if (_host is not { } host) return bounds;
+            var screens = ScreenList.Enumerate(host);
+            var screen = screens.FirstOrDefault(s => s.IsPrimary) ?? screens.FirstOrDefault();
+            if (screen is null) return bounds;
+            var area = screen.Bounds;
+            int x = _sessionPosition is CornerPosition.TopRight or CornerPosition.BottomRight ? area.Right - bounds.Width : area.X;
+            int y = _sessionPosition is CornerPosition.BottomLeft or CornerPosition.BottomRight ? area.Bottom - bounds.Height : area.Y;
+            return new PixelRect(x, y, bounds.Width, bounds.Height);
+        }
+
+        private static void SetSessionPosition(CornerPosition position)
+        {
+            _sessionPosition = position;
+            if (Windows.TryGetValue(SessionSlot, out var shown))
+            {
+                shown.Bounds = SessionBounds(shown.Bounds);
+                shown.Window.Position = shown.Bounds.Position;
+            }
         }
 
         /// <summary>WPF SessionEngine.CloseCornerGif: a non-null host is the handback, which
@@ -142,7 +190,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     var o = overlays[i];
                     if (o is not { Enabled: true }) continue;
-                    if (!CornerGifPlanner.AllowStandaloneCornerGif(o.Enabled, SessionActive)) continue;
+                    if (!CornerGifPlanner.AllowStandaloneCornerGif(o.Enabled, SessionActive, EngineRunning)) continue;
                     if (queued >= CornerGifPlanner.MaxOverlays)
                     {
                         Log.Warning("CornerGif: more than {Max} enabled corner-GIF slots - ignoring the rest", CornerGifPlanner.MaxOverlays);
@@ -156,7 +204,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             CloseSlot(index);
             if (overlays == null || index >= overlays.Count || index >= CornerGifPlanner.MaxOverlays) return;
-            if (overlays[index] is { Enabled: true } setting && CornerGifPlanner.AllowStandaloneCornerGif(true, SessionActive))
+            if (overlays[index] is { Enabled: true } setting && CornerGifPlanner.AllowStandaloneCornerGif(true, SessionActive, EngineRunning))
                 QueueShow(index, setting);
         }
 
@@ -249,6 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void Realize(int index, CornerGifOverlaySetting setting)
         {
             if (_host is not { } host) return;
+            if (Standalone(index) && !CornerGifPlanner.AllowStandaloneCornerGif(setting.Enabled, SessionActive, EngineRunning)) return;
             if (!SkipPlatformChecksForTests && (_refused || !X11Overlay.IsAvailable || !X11Overlay.IsCompositing))
             {
                 Log.Debug("CornerGif: no composited click-through overlay on this platform, so no corner GIF");
@@ -275,7 +324,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 index == SessionSlot ? 0 : CornerGifPlanner.CountEarlierSlotsInCorner(CoreSettings.Current.CornerGifOverlays, index, setting.Position));
             if (place is not { } p)
             {
-                Log.Warning("CornerGif: unreadable or degenerate GIF {W}x{H} ({Path}) for slot {Index} - skipping overlay", srcW, srcH, path, index);
+                Log.Warning("CornerGif: unreadable or degenerate GIF {W}x{H} ({Path}) for slot {Index} - skipping overlay", srcW, srcH, CornerGifPlanner.LogWhere(path), index);
                 return;
             }
             var bounds = new PixelRect(screen.Bounds.X + (int)Math.Round(p.Left * scale), screen.Bounds.Y + (int)Math.Round(p.Top * scale),
@@ -291,16 +340,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var (frames, delay) = await Task.Run(() => SpiralOverlay.Decode(path, Math.Max(bounds.Width, bounds.Height)));
             if (Seq.GetValueOrDefault(index) != seq || frames.Count == 0)
             {
-                if (frames.Count == 0) Log.Warning("CornerGif: no frames decoded from {Path}", path);
+                if (frames.Count == 0) Log.Warning("CornerGif: no frames decoded from {Path}", CornerGifPlanner.LogWhere(path));
                 foreach (var f in frames) f.Dispose();
                 if (Seq.GetValueOrDefault(index) == seq) { Decoding.Remove(index); SyncSentinel(); }
                 return;
             }
             Decoding.Remove(index);
+            if (index == SessionSlot) bounds = SessionBounds(bounds);
             var w = new SpiralOverlayWindow();
             w.Spiral.Stretch = global::Avalonia.Media.Stretch.Uniform;
             w.Spiral.Source = frames[0];
-            w.Spiral.Opacity = opacity;
+            w.Spiral.Opacity = index == SessionSlot ? Math.Clamp(_sessionOpacity / 100.0, 0, 1) : opacity;
             if (!X11Overlay.SetClickThrough(w, true) | !X11Overlay.SetOverrideRedirect(w, bounds) && !SkipPlatformChecksForTests)
             {
                 Log.Warning("CornerGif: the platform refused a click-through topmost overlay window, so no corner GIF");
@@ -310,7 +360,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 SyncSentinel();
                 return;
             }
-            var shown = new Shown { Window = w, Frames = frames };
+            var shown = new Shown { Window = w, Frames = frames, Bounds = bounds };
             Windows[index] = shown;   // tracked BEFORE Show, so a throwing Show stays reachable (#709)
             try { w.Show(); }
             catch (Exception ex)
@@ -327,7 +377,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 shown.Timer.Start();
             }
             SyncSentinel();
-            Log.Information("CornerGif: overlay {Index} shown ({Path}, {W}x{H}px, {Opacity:P0})", index, path, bounds.Width, bounds.Height, opacity);
+            Log.Information("CornerGif: overlay {Index} shown ({Path}, {W}x{H}px, {Opacity:P0})", index, CornerGifPlanner.LogWhere(path), bounds.Width, bounds.Height, opacity);
         }
 
         /// <summary>One animation frame. Allocation-free.</summary>

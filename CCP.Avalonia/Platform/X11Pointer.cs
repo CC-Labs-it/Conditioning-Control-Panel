@@ -13,8 +13,8 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// WPF hook returned false and let it through. A grab would swallow it, which is why this is not one.
 ///
 /// <para>Only X11/XWayland surfaces report: under Wayland the pointer over a native Wayland window is
-/// invisible to X clients, so click-away there only sees clicks on X windows. Null when there is no
-/// X display at all (headless, Windows, macOS). One owned connection, opened lazily, UI thread only.</para>
+/// invisible to X clients, so click-away there only sees clicks on X windows. Windows uses Win32 pointer polling; null when no
+/// desktop pointer is available (headless or macOS). One owned connection, opened lazily, UI thread only.</para>
 /// </summary>
 internal static class X11Pointer
 {
@@ -33,8 +33,21 @@ internal static class X11Pointer
     private static IntPtr _display, _root;
     private static byte _esc;
 
-    public static (PixelPoint At, bool Pressed, bool Escape)? Read()
+    // Windows polls Win32 (physical pixels, like the X root); the out overload stays X11-only.
+    public static (PixelPoint At, bool Pressed, bool Escape)? Read() =>
+        OperatingSystem.IsWindows() ? Win32Pointer.Read() : Read(out _);
+
+    // Left button only, as WPF's VK_LBUTTON reads where a right click means something else (Rabbit Caller aim).
+    public static (PixelPoint At, bool Pressed, bool Escape)? ReadLeft() =>
+        OperatingSystem.IsWindows() ? Win32Pointer.Read(leftOnly: true) : Read(out _, leftOnly: true);
+
+    internal static bool ButtonDown(uint mask, bool leftOnly) => (mask & (leftOnly ? Button1Mask : Button1Mask | Button3Mask)) != 0;
+
+    // On XWayland, a root child confirms an X surface has pointer focus. Coordinates alone
+    // can remain at the last position after the pointer enters a native Wayland surface.
+    public static (PixelPoint At, bool Pressed, bool Escape)? Read(out bool overWindow, bool leftOnly = false)
     {
+        overWindow = false;
         try
         {
             if (!_tried)
@@ -47,15 +60,16 @@ internal static class X11Pointer
                 _esc = XKeysymToKeycode(_display, (IntPtr)XK_Escape);
             }
             if (_display == IntPtr.Zero) return null;
-            if (!XQueryPointer(_display, _root, out _, out _, out int x, out int y, out _, out _, out uint mask))
+            if (!XQueryPointer(_display, _root, out _, out var child, out int x, out int y, out _, out _, out uint mask))
                 return null;
+            overWindow = child != IntPtr.Zero;
             // Privacy: the keymap is every key held right now. It lives only in this stack buffer,
             // only the Escape bit leaves it, and it is wiped before anything else runs.
             Span<byte> keys = stackalloc byte[32];
             XQueryKeymap(_display, ref MemoryMarshal.GetReference(keys));
             bool esc = _esc != 0 && (keys[_esc >> 3] & (1 << (_esc & 7))) != 0;
             keys.Clear();
-            return (new PixelPoint(x, y), (mask & (Button1Mask | Button3Mask)) != 0, esc);
+            return (new PixelPoint(x, y), ButtonDown(mask, leftOnly), esc);
         }
         catch (Exception ex)
         {

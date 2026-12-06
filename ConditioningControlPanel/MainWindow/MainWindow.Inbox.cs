@@ -26,6 +26,14 @@ namespace ConditioningControlPanel
         /// </summary>
         private void InitializeInboxBadge()
         {
+            // Dares offers and debts reach the player through the same presenter (Controls/Dares/DaresLanding).
+            try
+            {
+                Controls.Dares.DaresLanding.Start();
+                Closed += (_, _) => Controls.Dares.DaresLanding.Stop();
+            }
+            catch (Exception ex) { App.Logger?.Debug("Dares landing init: {E}", ex.Message); }
+
             try
             {
                 var startup = App.StartupLadder;
@@ -162,6 +170,7 @@ namespace ConditioningControlPanel
                 var dirty = NoteDailyGiftUse(settings);
                 dirty |= MaybePostLapseRow(settings);
                 dirty |= MaybePostRelockRow(settings);
+                dirty |= MaybePostPassEndsRow(settings);
                 dirty |= MaybePostMemberHello(settings);
                 if (dirty) App.Settings?.Save();
                 MaybeCheckPostCode(settings);
@@ -169,19 +178,48 @@ namespace ConditioningControlPanel
             catch (Exception ex) { App.Logger?.Warning(ex, "[Inbox] conversion rows failed"); }
         }
 
+        /// <summary>A prepaid pass (a redeemed code) never renews, so its holder gets one row a day for
+        /// its last three days (owner, 2026-11-11). Not a lapse row: nothing has closed yet. True when
+        /// a stamp changed.</summary>
+        private bool MaybePostPassEndsRow(Models.AppSettings settings)
+        {
+            // Never from memory alone: the server must have answered this run.
+            if (!Services.EntitlementTierSync.ServerAnsweredThisRun) return false;
+            var days = Services.Startup.Conversion.ProfileExtras.PassEndingDays(settings.PassEndsUtc, settings.ServerPaidUntil, DateTime.UtcNow);
+            if (days == 0) return false;
+            const string rowKey = Services.Startup.Conversion.ConversionRules.KeyPassEnds;
+            var today = Services.Startup.Conversion.ConversionRules.DayStamp(DateTime.Now);
+            if (!Services.Startup.Conversion.ConversionRules.Owed(settings.InboxStamps, rowKey, today)) return false;
+            Services.Startup.Conversion.ConversionRules.Stamp(settings.InboxStamps, rowKey, today);
+
+            var title = days <= 1 ? Loc.Get("pass_ends_one") : Loc.GetF("pass_ends_days", days);
+            var body = Loc.Get("pass_ends_body");
+            PresentOrInbox(new Services.Startup.InboxItem
+            {
+                Key = "conv:" + rowKey,
+                Glyph = "\u23F3",
+                Title = title,
+                Summary = body,
+                Open = () => InboxNoticeCard.Present(this, title, body, Loc.Get("pass_ends_action"),
+                    () => { Helpers.BrowserLauncher.OpenUrlOrPrompt("https://app.cclabs.app/crypto"); }),
+            });
+            return true;
+        }
+
         /// <summary>The lapse rows (proposals 4a, 4b): 7 / 3 / 1 days before the grace end once the
-        /// server has reported a lower tier, then one closed row. A dead Patreon grant gets the
+        /// server has reported a lower tier, then one closed row. Since a confirmed reading ends the
+        /// grace, the warnings only show for a window a running session held open (owner, 2026-11-01:
+        /// no advance warning). A dead Patreon grant gets the
         /// Reconnect copy instead, never a lapse row. True when a stamp changed.</summary>
         private bool MaybePostLapseRow(Models.AppSettings settings)
         {
             // Never from memory alone: the server must have answered this run (it may have just cleared the reading).
             if (!Services.EntitlementTierSync.ServerAnsweredThisRun) return false;
-            var reading = Services.Startup.Conversion.ConversionRules.DecideLapse(settings.PatreonTier, settings.ServerTierSeen,
-                settings.PatreonPremiumValidUntil, settings.PatreonLabValidUntil, DateTime.UtcNow, liveCoversIt: false);
+            var reading = Services.Startup.Conversion.ConversionRules.DecideLapseFor(settings, DateTime.UtcNow);
             if (reading.Row == Services.Startup.Conversion.LapseRow.None || LiveCovers(reading.Tier)) return false;
             var stamps = settings.InboxStamps;
 
-            if (App.Patreon?.GrantLooksDead == true || Services.TierGate.ReconnectIsTheAnswer())
+            if (Services.EntitlementTierRule.ClosedTierNow(settings, DateTime.UtcNow) == null && (App.Patreon?.GrantLooksDead == true || Services.TierGate.ReconnectIsTheAnswer()))
             {
                 var today = Services.Startup.Conversion.ConversionRules.DayStamp(DateTime.Now);
                 const string reconnectKey = Services.Startup.Conversion.ConversionRules.KeyLapseReconnect;

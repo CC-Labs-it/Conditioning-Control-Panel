@@ -29,6 +29,7 @@ public sealed class WelcomeBackLogoTests
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
     }
@@ -48,6 +49,7 @@ public sealed class WelcomeBackLogoTests
             {
                 WelcomeBackOffer.ResetForTests();
                 WelcomeBackOffer.Present = c => { shown.Add(c); return Task.CompletedTask; };
+                WelcomeBackOffer.NewBackup = WelcomeBackRestoreTests.NoBackupClient; // never the real proxy
             }
 
             // Not a fresh device: never armed.

@@ -5,7 +5,7 @@
 // The mic opens only under WPF's conditions: VoiceInputRules.ModesToRun (consent + an armed mode +
 // premium or the "voice" free day + an available engine), re-read at every reconcile.
 // ponytail: no sherpa KWS spotter (the Vosk wake grammar is WPF's fallback path). Intents with no
-// seam here (shake, deeper, session pause/resume, video pause/resume) are left out of the grammar.
+// seam here are left out of the grammar.
 
 using System;
 using System.Linq;
@@ -127,6 +127,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             "bubbles_off" when CoreBubbles.StopAction != null => CoreBubbles.Stop,
             "video_on" when CoreEngine.Video != null => () => CoreEngine.Video?.Trigger(),
             "video_off" when CoreEngine.Video != null => () => CoreEngine.Video?.Stop(),
+            "video_pause" when CoreEngine.Video == MandatoryVideoOverlay.Instance.Scheduler => MandatoryVideoOverlay.Instance.PausePrimary,
+            "video_resume" when CoreEngine.Video == MandatoryVideoOverlay.Instance.Scheduler => MandatoryVideoOverlay.Instance.PlayPrimary,
+            "deeper" when CoreEngine.StartBrainDrain != null => () => CoreEngine.StartBrainDrain?.Invoke(),
+            "shake_once" => () => Deeper.ScreenShake.Shake(60, 1200),
+            "pause" => PauseSessionFromRemote,
+            "resume" => ResumeSessionFromRemote,
             "flash_once" when CoreFlash.ShowProvider != null => () => CoreFlash.ShowProvider?.Invoke(),
             "subliminals_on" when CoreSubliminal.ShowProvider != null => CoreSubliminal.Start,
             "subliminals_off" when CoreSubliminal.ShowProvider != null => CoreSubliminal.Stop,
@@ -140,46 +146,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             "wipe_once" when CoreMindWipe.TriggerOnceProvider != null => CoreMindWipe.TriggerOnce,
             "quiz_once" when CoreEngine.PopQuiz != null => () => CoreEngine.PopQuiz?.Show(),
             "count_once" when CoreEngine.BubbleCount != null => () => CoreEngine.BubbleCount?.Trigger(forceTest: true),
-            // WPF AutonomyService.VoiceCommandHost.cs:95-96: start/stop the runtime
-            // without changing the saved Awareness switch; Stop also cuts the clip.
-            "keyword_on" when Platform.KeywordTriggerHead.KeyboardAvailable() => Platform.KeywordTriggerHead.Start,
+            // WPF AutonomyService.VoiceCommandHost.cs:96 -> KeywordTriggerService.cs:193.
+            // Stop the runtime and its clip, leaving the saved Awareness switch alone.
             "keyword_off" => Platform.KeywordTriggerHead.Stop,
+            // WPF VoiceCommandHost.cs:95: start the runtime (idempotent, behind awareness access) and give
+            // back the key source keyword_off took; the saved Awareness switch never changes.
+            "keyword_on" when Platform.KeywordTriggerHead.HasKeyboardInput => () =>
+            {
+                Platform.KeywordTriggerHead.Start();
+                Platform.KeywordTriggerHead.AttachKeyboard();
+            },
             "mantra" => () => { }, // Core returns this intent to the existing spoken-mantra funnel.
-            "mute" => () => ApplyVoiceMute(true),
-            "unmute" => () => ApplyVoiceMute(false),
-            "louder" => () => SetVoiceMasterVolume(CoreSettings.Current.MasterVolume + 15),
-            "quieter" => () => SetVoiceMasterVolume(CoreSettings.Current.MasterVolume - 15),
             "lock_once" when CoreLockCard.ShowHandler != null => () => CoreLockCard.Show(),
             "freeze_once" when CoreSubliminal.BambiFreezeProvider != null => CoreSubliminal.TriggerBambiFreeze,
-            "takeover_on" => () => Autonomy.Start(),
+            "takeover_on" => () => StartAutonomyFromUser(),
             "takeover_off" => () => Autonomy.Stop(),
+            "mute" => () => ApplyVoiceMute(true),
+            "unmute" => () => ApplyVoiceMute(false),
+            "louder" => () => AdjustMasterVolume(15),
+            "quieter" => () => AdjustMasterVolume(-15),
             "stop_listening" => StopVoiceInput,
             _ => null,
         };
 
-        // WPF MainWindow.Patreon.cs:2233 ApplyVoiceMute / :2286 AdjustMasterVolume. Keep the last audible
-        // volume across repeated mutes; unmute without a prior mute uses WPF's 70% fallback.
-        private int _voicePreMuteVolume;
-
-        private void ApplyVoiceMute(bool muted)
-        {
-            var s = CoreSettings.Current;
-            if (muted && s.MasterVolume > 0) _voicePreMuteVolume = s.MasterVolume;
-            s.SubAudioEnabled = !muted;
-            s.AvatarMuted = muted;
-            if (muted) _avatarTubeWindow?.StopVoiceLineAudio();
-            SetVoiceMasterVolume(muted ? 0 : _voicePreMuteVolume > 0 ? _voicePreMuteVolume : 70);
-            SyncHero();   // WPF SyncQuickControlsUI -> CompanionRoom?.SyncHero() (MainWindow.Patreon.cs:2209)
-        }
-
-        private void SetVoiceMasterVolume(int value)
-        {
-            CoreSettings.Current.MasterVolume = Math.Clamp(value, 0, 100);
-            CoreSettings.Save();
-            Platform.LayeredAudio.Instance?.SetMasterVolumeLive();
-            MandatoryVideoOverlay.Instance.UpdateVolume();
-            Controls.AppSettings.AudioSettingsBinder.RaiseChanged();
-        }
+        // Mute, unmute, louder and quieter run MainShellWindow.Patreon.cs ApplyVoiceMute / AdjustMasterVolume
+        // (WPF MainWindow.Patreon.cs:2233 / :2286, Core VoiceAudioState keeps the pre-mute volume and the 70% fallback).
 
         /// <summary>WPF TriggerPanicFromRemote: the spoken safe word. Hard rule 6 (owner, 2026-10-22, WPF
         /// 769373c28): it reaches exactly as far as the panic key (Core VoicePanicReach). Under Lockdown or
@@ -238,6 +229,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex) { Log.Warning(ex, "RefreshVoiceInputModes failed"); }
         }
+
+        /// <summary>True while the user has the wake word or push-to-talk armed: the mic Graded Intake
+        /// borrows (IntakeMicBorrow, WPF AutonomyService.UserDrivenVoiceArmed).</summary>
+        internal bool UserDrivenVoiceArmed => _wakeLoopCts != null || _pttArmed;
 
         /// <summary>WPF StopVoiceInput (privacy pill, "stop listening", a voice lock card taking the mic):
         /// cut any capture and stand both modes down until the next reconcile.</summary>
@@ -397,6 +392,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             });
         }
 
+        // A recognized wake can be queued while Stop or window teardown cancels the loop.
+        internal void PostWakeWordHeard(string? heard, CancellationToken loopCt) =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!loopCt.IsCancellationRequested && !_windowClosed) OnWakeWordHeard(heard);
+            });
+
         private void StopWakeLoop()
         {
             try { _wakeWaitCts?.Cancel(); _wakeLoopCts?.Cancel(); } catch { }
@@ -443,7 +445,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (loopCt.IsCancellationRequested) break;
                     if (string.IsNullOrWhiteSpace(heard)) continue;
                     Log.Information("Wake word heard ({Chars} chars of transcript)", heard.Length);
-                    Dispatcher.UIThread.Post(() => OnWakeWordHeard(heard));
+                    PostWakeWordHeard(heard, loopCt);
                     await Task.Delay(400, loopCt).ConfigureAwait(false);   // let the prompt claim the mic
                 }
             }

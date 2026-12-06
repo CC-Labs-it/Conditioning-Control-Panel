@@ -22,9 +22,39 @@ namespace CCP.Avalonia.Tests;
 /// wake loop opens the mic only when armed + consented + entitled, Stop / revoke / lapse close it,
 /// panic aborts the capture in flight but leaves the loop armed, and the spoken safe word reaches exactly
 /// as far as the panic key (hard rule 6, owner 2026-10-22: refused under Lockdown, whole once it ends). Fed by Vosk's test.wav through a fake mic, never a
-/// real microphone. The WAV says "one zero zero zero one", which the user sets as the wake phrase.</summary>
+/// real microphone. The WAV says "one zero zero zero one", which the user sets as the wake phrase.
+/// Runs alone: its tests switch process-wide state (LockdownService.Current, the panic key, the mic seam)
+/// and then yield the shared UI thread. Any parallel class whose job runs in that gap and closes, minimizes or stops
+/// its own shell trips this test's Lockdown wire (and a refused close leaves that shell open). Wave 2 Linux shard 4 counted 2.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class VoiceCommandsTests
 {
+    [Fact]
+    public Task DeviceReopenCancelsWakeWaitAndRespectsRevokedConsent() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            CoreSettings.Current.MicConsentGiven = true;
+            CoreSettings.Current.SpeechWakeWordEnabled = true;
+            CoreEntitlement.HasPremiumProvider = () => true;
+            CoreEntitlement.IsFreeTodayProvider = _ => false;
+            CoreSpeech.IsAvailableProvider = () => true;
+            var shell = new MainShellWindow();
+            using var wait = new CancellationTokenSource();
+            typeof(MainShellWindow).GetField("_wakeWaitCts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(shell, wait);
+            shell.ReopenVoiceInput();
+            Assert.True(wait.IsCancellationRequested);
+            Assert.True(shell.WakeLoopArmed);
+            CoreSettings.Current.MicConsentGiven = false;
+            shell.ReopenVoiceInput();
+            Assert.False(shell.WakeLoopArmed);
+            shell.RequestExit();
+            return Task.CompletedTask;
+        });
+
     private const string WavPhrase = "one zero zero zero one";
 
     [Fact]
@@ -97,7 +127,7 @@ public sealed class VoiceCommandsTests
 
     /// <summary>"what can I say" and the tab's list name only what this head can run.</summary>
     [Fact]
-    public Task HelpAndTheTabNameOnlyRunnableCommands() => Run(async (shell, mic, engine) =>
+    public Task HelpAndTheTabNameOnlyRunnableCommands() => RunUi(async shell =>
     {
         var help = shell.VoiceCmds.HelpLine();
         Assert.Contains("take over", help);
@@ -109,8 +139,11 @@ public sealed class VoiceCommandsTests
             .OfType<ConditioningControlPanel.Avalonia.Controls.IconLabel>().Where(t => t.Tag is string g && g.StartsWith("voice:")).ToList();
         Assert.True(rows.Single(t => t.Text!.Contains("Spiral")).IsVisible);
         Assert.True(rows.Single(t => t.Text!.Contains("Takeover")).IsVisible);
-        var toys = rows.Single(t => t.Text!.Contains("Quick toys"));   // freeze runs here only if its seam is seeded
-        Assert.Equal(shell.VoiceCmds.Available.Any(i => i.Name is "freeze_once" or "wipe_once" or "quiz_once" or "count_once"), toys.IsVisible);
+        // WPF SheListeningTabView.xaml:536-540 groups freeze, shake and count. Shake now runs
+        // even when the optional freeze/count seams are absent.
+        var toys = rows.Single(t => t.Text!.Contains("Quick toys"));
+        Assert.Contains(shell.VoiceCmds.Available, i => i.Name == "shake_once");
+        Assert.True(toys.IsVisible);
         // fluent-icons design ref: hearts Filled + pink, pause Filled.
         var heart = (ConditioningControlPanel.Avalonia.Controls.IconGlyph)rows.Single(t => t.Text!.Contains("Pink filter")).Children[0];
         Assert.Equal(FluentIcons.Common.IconVariant.Filled, heart.Variant);
@@ -140,8 +173,10 @@ public sealed class VoiceCommandsTests
         await Until(() => mic.Starts > starts && engine.IsListening, 10);   // the wake loop listens again
     });
 
+    // A silent room: with the WAV, the live wake loop wakes on it and the command listen can match a
+    // Lockdown-guarded intent ("one [unk]" -> pause), whose refusal is a second "stop" escape below.
     [Fact]
-    public Task TheSpokenSafeWordReachesAsFarAsThePanicKeyUnderLockdown() => Run(async (shell, mic, engine) =>
+    public Task TheSpokenSafeWordReachesAsFarAsThePanicKeyUnderLockdown() => Run(new byte[32000], async (shell, mic, engine) =>
     {
         var s = CoreSettings.Current;
         s.AutonomyConsentGiven = true;
@@ -151,14 +186,14 @@ public sealed class VoiceCommandsTests
         {
             Assert.True(shell.SetAutonomyEnabled(true));
             ld.Activate(TimeSpan.FromMinutes(30));
-            var escapes = 0;
-            ld.EscapeAttempted += _ => escapes++;
+            var escapes = new System.Collections.Generic.List<string>();
+            ld.EscapeAttempted += a => escapes.Add(a.Kind);
             var wake = new[] { "hey bambi" };
 
             Assert.True(shell.VoiceCmds.TryHandleInlineCommand("hey bambi stop taking over", wake));
             Dispatcher.UIThread.RunJobs();
             Assert.True(shell.Autonomy.IsEnabled);       // refused (#514) ...
-            Assert.Equal(1, escapes);                    // ... and it trips the escape wire
+            Assert.Equal(new[] { ConditioningControlPanel.Services.Possession.EscapeKinds.Stop }, escapes);   // ... and trips the wire once
 
             // Hard rule 6 (owner 2026-10-22, supersedes the 2026-09-30 "voice panic stays unguarded"):
             // the spoken safe word is never more permissive than the panic key, which Lockdown ignores.
@@ -302,7 +337,8 @@ public sealed class VoiceCommandsTests
                     + (voiced ? ",\"promptAudio\":\"prompt.mp3\"" : "") + "}]}");
                 if (voiced) System.IO.File.WriteAllBytes(System.IO.Path.Combine(audio, "prompt.mp3"), new byte[16]);
                 shotId += "-2";                              // a fresh mod id reloads the set
-                Assert.True(shell.Autonomy.CanPerform(AutonomyActionType.SpokenMantra));
+                // The tube, the speech engine and the mod reload can settle late on a loaded CI runner (wave 3 run 2, Linux shard 4).
+                await Until(() => { Dispatcher.UIThread.RunJobs(); return shell.Autonomy.CanPerform(AutonomyActionType.SpokenMantra); }, 10);
                 Assert.True(shell.SetAutonomyEnabled(true));
                 Dispatcher.UIThread.RunJobs();
                 CoreProgression.AddXPProvider = (amount, _) => { lock (xp) xp.Add(amount); };
@@ -316,6 +352,17 @@ public sealed class VoiceCommandsTests
                 (s.AutonomyModeEnabled, s.AutonomyConsentGiven) = (false, false);
                 System.IO.Directory.Delete(dir, true);
             }
+        });
+
+    // The help row is UI state; no recognition or microphone is exercised by this test.
+    private static Task RunUi(Func<MainShellWindow, Task> body) =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            AmbientBeatLoopsTests.Setup();
+            var shell = new MainShellWindow();
+            shell.Show();
+            try { await body(shell); }
+            finally { shell.RequestExit(); }
         });
 
     private static Task Run(Func<MainShellWindow, WavMic, SpeechEngine, Task> body) => Run(null, body);

@@ -34,7 +34,7 @@
          ================================================================ -->
 
     <UserControl.Resources>
-        <!-- ponytail: local copy of PerformanceSettingsSection.xaml:SettingChip, hoist when a second view needs it -->
+        <!-- SettingChip stays local: the hover border brush is specific to this section. -->
         <ControlTheme x:Key="SettingChip" TargetType="Border">
             <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
@@ -66,6 +66,22 @@
                 </StackPanel>
                 <TextBlock Text="{loc:Str set2_section_performance_hint}" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,0,0,8"/>
+
+                <!-- Motion (accessibility). The three items ARE the enum ordinals - never reorder. -->
+                <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
+                      ToolTip.Tip="{loc:Str tooltip_motion_level}">
+                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                               Text="{loc:Str setting_motion_level}"
+                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <ComboBox Grid.Column="1" x:Name="CmbMotionLevel"
+                              Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
+                              Width="110" MinHeight="28" VerticalAlignment="Center" SelectedIndex="0"
+                              SelectionChanged="CmbMotionLevel_SelectionChanged">
+                        <ComboBoxItem Content="{loc:Str label_motion_full}"/>
+                        <ComboBoxItem Content="{loc:Str label_motion_reduced}"/>
+                        <ComboBoxItem Content="{loc:Str label_motion_off}"/>
+                    </ComboBox>
+                </Grid>
 
                 <!-- Four related switches = one 2-column chip grid (contract). Every
                      description became its chip's ToolTip; not one loc key changed. -->
@@ -125,19 +141,99 @@
                     </Border>
                 </Grid>
 
-                <!-- Motion (accessibility). The three items ARE the enum ordinals — never reorder. -->
+                <!-- Pending rows 116-118: keep the global promise out of the UI until every
+                     dependent surface follows it. Keep the controls wired for regression coverage. -->
+                <StackPanel x:Name="PnlGentlePending" IsVisible="False">
+                    <!-- Gentle visuals (photosensitivity, 2026-10-14): one switch; its two choices show
+                         only while it is on. Item lists are filled from GentleVisuals.FadeChoices /
+                         SpeedChoices in code so the steps live in one place. -->
+                    <Grid MinHeight="34" Margin="0,2,0,0" ToolTip.Tip="{loc:Str tooltip_gentle_visuals}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                                   Text="{loc:Str setting_gentle_visuals}"
+                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkGentleVisuals"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
+                                  IsCheckedChanged="ChkGentleVisuals_Changed"/>
+                    </Grid>
+                    <StackPanel x:Name="PnlGentleChoices" IsVisible="False" Margin="14,0,0,0">
+                        <Grid MinHeight="34" Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                                       Text="{loc:Str setting_gentle_fade}"
+                                       Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                            <ComboBox Grid.Column="1" x:Name="CmbGentleFade"
+                                      Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
+                                      Width="110" MinHeight="28" VerticalAlignment="Center"
+                                      SelectionChanged="CmbGentle_SelectionChanged"/>
+                        </Grid>
+                        <Grid MinHeight="34" Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                                       Text="{loc:Str setting_gentle_speed}"
+                                       Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                            <ComboBox Grid.Column="1" x:Name="CmbGentleSpeed"
+                                      Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
+                                      Width="110" MinHeight="28" VerticalAlignment="Center"
+                                      SelectionChanged="CmbGentle_SelectionChanged"/>
+                        </Grid>
+                    </StackPanel>
+
+                </StackPanel>
+
+                <!-- Accessibility (WPF 91938be4d0, a light-sensitivity ask): "Limit pink filter to", off
+                     by default; the slider shows only while it is on. The limit is applied where the
+                     tint and the Super fog are painted (PinkFilterOverlay.Paint, SteamOverlay), so no
+                     preset, session, mod or ramp can paint past it. Range from Core Looks/PinkComfort. -->
+                <TextBlock Text="{loc:Str set2_accessibility_header}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextLightBrush}" Margin="0,10,0,0"/>
                 <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
-                      ToolTip.Tip="{loc:Str tooltip_motion_level}">
+                      ToolTip.Tip="{loc:Str tooltip_pink_comfort_limit}">
                     <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_motion_level}"
+                               Text="{loc:Str setting_pink_comfort_limit}"
                                Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
-                    <ComboBox Grid.Column="1" x:Name="CmbMotionLevel"
+                    <CheckBox Grid.Column="1" x:Name="ChkPinkComfortLimit"
+                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
+                              IsCheckedChanged="ChkPinkComfortLimit_Changed"/>
+                </Grid>
+                <Grid x:Name="PnlPinkComfortLimit" IsVisible="False" MinHeight="34" Margin="14,0,0,0"
+                      ColumnDefinitions="*,160,Auto" ToolTip.Tip="{loc:Str tooltip_pink_comfort_limit}">
+                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                               Text="{loc:Str setting_pink_comfort_max}"
+                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <Slider Grid.Column="1" x:Name="SliderPinkComfortLimit"
+                            Minimum="5" Maximum="50" Value="10" SmallChange="1" LargeChange="5"
+                            IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"
+                            ValueChanged="SliderPinkComfortLimit_Changed"/>
+                    <TextBlock Grid.Column="2" x:Name="TxtPinkComfortLimit" Text="10%" MinWidth="44"
+                               HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0"
+                               Foreground="{DynamicResource PinkBrush}" FontSize="12.5" FontWeight="Bold"/>
+                </Grid>
+
+                <!-- Lighter effects (Avalonia head only, lane perf 2026-11-06; WPF has no software tier).
+                     Item order IS the LighterEffectsMode ordinal (Auto=0, On=1, Off=2) - never reorder.
+                     Auto takes WPF's Performance-mode FX tier when Skia draws on the CPU (no GPU). -->
+                <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
+                      ToolTip.Tip="{loc:Str tooltip_lighter_effects}">
+                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                               Text="{loc:Str setting_lighter_effects}"
+                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <ComboBox Grid.Column="1" x:Name="CmbLighterEffects"
                               Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
                               Width="110" MinHeight="28" VerticalAlignment="Center" SelectedIndex="0"
-                              SelectionChanged="CmbMotionLevel_SelectionChanged">
-                        <ComboBoxItem Content="{loc:Str label_motion_full}"/>
-                        <ComboBoxItem Content="{loc:Str label_motion_reduced}"/>
-                        <ComboBoxItem Content="{loc:Str label_motion_off}"/>
+                              SelectionChanged="CmbLighterEffects_SelectionChanged">
+                        <ComboBoxItem Content="{loc:Str label_lighter_effects_auto}"/>
+                        <ComboBoxItem Content="{loc:Str label_lighter_effects_on}"/>
+                        <ComboBoxItem Content="{loc:Str label_lighter_effects_off}"/>
                     </ComboBox>
                 </Grid>
 

@@ -21,7 +21,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// PORTED from ConditioningControlPanel/Windows/WebcamQuickRecalWindow.xaml.cs over
     /// Platform/WebcamTracker (OnGazeMove / Calibration / SetRuntimeOffset); the median maths is
     /// Core GazeEngine.MedianAfterSaccadeSettle, which WPF also calls. Deviations: DialogResult
-    /// becomes Close(x) (ShowDialog&lt;bool?&gt;); the hotkey hint is hidden (below).
+    /// becomes Close(x) (ShowDialog&lt;bool?&gt;); the hotkey hint requires both global chords to be armed.
     /// </summary>
     public partial class WebcamQuickRecalWindow : Window
     {
@@ -32,6 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly List<(double X, double Y)> _samples = new();
         private bool _collecting, _cancelled, _completedOk, _offsetParked;
         private static readonly HashSet<WebcamQuickRecalWindow> Active = new();
+        internal static bool IsShowing => Active.Count != 0;
 
         internal static void CloseAllForPanic()
         {
@@ -44,6 +45,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly TextBlock _txtStatus, _txtHotkeyHint, _txtErrorDetail;
         private readonly Border _errorPanel;
 
+        /// <summary>Set by the shell while its global Quick Recal and camera chords are armed.</summary>
+        internal static Func<string?> HotkeyHint = () => null;
+
         public WebcamQuickRecalWindow()
         {
             AvaloniaXamlLoader.Load(this);
@@ -54,10 +58,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;
 
-            // ponytail: the full localized hint also teaches the camera start/stop chord, which
-            // is not ported. Keep it hidden until both shortcuts work on this head; Windows Quick
-            // Recal is now armed by MainShellWindow.QuickRecal, but Linux/Wayland still need a lane.
-            _txtHotkeyHint.IsVisible = false;
+            // WPF QuickRecalHotkeyHint quotes both webcam chords; hidden while either is not armed here.
+            var hint = HotkeyHint();
+            _txtHotkeyHint.Text = hint ?? "";
+            _txtHotkeyHint.IsVisible = hint != null;
             // WPF openers call App.ApplyCalibrationScreenPlacement: the dot must sit on the calibrated monitor.
             WebcamCalibrationWindow.PlaceOnCalibratedScreen(this);
 
@@ -137,8 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ShowError($"Didn't capture enough gaze samples ({_samples.Count}). Make sure your face is visible and try again.");
                 return;
             }
-            var (mx, my) = GazeEngine.MedianAfterSaccadeSettle(_samples, dropFirst: 10);
-            double dx = Bounds.Width / 2.0 - mx, dy = Bounds.Height / 2.0 - my;
+            var (dx, dy) = OffsetFor(Bounds.Size, _samples);
             Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);
             Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1} from {N} samples", dx, dy, _samples.Count);
 
@@ -147,6 +150,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtStatus.Text = $"Done. Cursor nudged by ({dx:F0}, {dy:F0}) px.";
             await Task.Delay(FinishHoldMs);
             Close(true);
+        }
+
+        /// <summary>WPF WebcamQuickRecalWindow.xaml.cs:168-176: target the displayed dot at the
+        /// current window's DIP center, even when saved monitor dimensions are stale.</summary>
+        internal static (double Dx, double Dy) OffsetFor(global::Avalonia.Size window, IReadOnlyList<(double X, double Y)> samples)
+        {
+            var (mx, my) = GazeEngine.MedianAfterSaccadeSettle(samples, dropFirst: 10);
+            return (window.Width / 2.0 - mx, window.Height / 2.0 - my);
         }
 
         /// <summary>CalibrationSoundService.Play: master volume on the ^1.5 curve, silence when missing.</summary>

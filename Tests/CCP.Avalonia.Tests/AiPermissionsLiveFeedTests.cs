@@ -169,6 +169,253 @@ public sealed class AiPermissionsLiveFeedTests
         return Task.CompletedTask;
     });
 
+    // WPF MainWindow.UiUpdates.cs:915-928. A provider event must repaint both verdicts,
+    // preserve the stored choice, and leave per-effect permissions intact.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task EffectiveEffectsChoiceFollowsLiveTierWithoutSaving(bool savedChoice, bool subscribeStar) => Run(_ =>
+    {
+        WithFakeSubscriptions((patreon, substar) =>
+        {
+            var lab = true;
+            CoreAccount.HasLabAccessProvider = () => lab;
+            var prompt = CoreSettings.Current.CompanionPrompt;
+            var (oldEffects, oldFlash) = (prompt.AllowAiToControlEffects, prompt.AllowAiFlash);
+            Window? window = null;
+            try
+            {
+                prompt.AllowAiToControlEffects = savedChoice;
+                prompt.AllowAiFlash = true;
+                var grid = new AiPermissionsGrid();
+                window = new Window { Content = grid };
+                window.Show();
+                foreach (var allowed in new[] { false, true, false, true })
+                {
+                    lab = allowed;
+                    (subscribeStar ? substar : patreon).NotifyEntitlementRaised(
+                        allowed ? PatreonTier.Level2 : PatreonTier.None);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(savedChoice && allowed, grid.FindControl<CheckBox>("ChkCapEffects")!.IsChecked);
+                    Assert.Equal(savedChoice && allowed, grid.FindControl<Border>("EffectPermsPanel")!.IsVisible);
+                    Assert.Equal(savedChoice, prompt.AllowAiToControlEffects);
+                    Assert.True(prompt.AllowAiFlash);
+                }
+            }
+            finally
+            {
+                try { window?.Close(); }
+                finally { (prompt.AllowAiToControlEffects, prompt.AllowAiFlash) = (oldEffects, oldFlash); }
+            }
+        });
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TierTheoryRestoresPermissionsBeforeSavingProfile(bool flash) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Assert.Equal(TestUserDataProfile.Root, CorePaths.UserData);
+        var baseline = new SettingsService();
+        baseline.Current.CompanionPrompt.AllowAiToControlEffects = false;
+        baseline.Current.CompanionPrompt.AllowAiFlash = false;
+        baseline.SaveImmediate();
+
+        await EffectiveEffectsChoiceFollowsLiveTierWithoutSaving(true, false);
+
+        var reloaded = new SettingsService();
+        if (flash) Assert.False(reloaded.Current.CompanionPrompt.AllowAiFlash);
+        else Assert.False(reloaded.Current.CompanionPrompt.AllowAiToControlEffects);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FakeSubscriptionsRestoreStateAfterFailure(bool failDuringSetup) => Run(_ =>
+    {
+        var get = CoreSecrets.RetrieveProvider;
+        var set = CoreSecrets.StoreProvider;
+        var lab = CoreAccount.HasLabAccessProvider;
+        var entitlement = CoreEntitlement.HasLabProvider;
+        var oldPatreon = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon;
+        var oldSubstar = ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar;
+        Assert.Throws<InvalidOperationException>(() => WithFakeSubscriptions(
+            (_, _) =>
+            {
+                CoreAccount.HasLabAccessProvider = () => true;
+                throw new InvalidOperationException("test body");
+            },
+            () => { if (failDuringSetup) throw new InvalidOperationException("setup"); }));
+        Assert.Same(get, CoreSecrets.RetrieveProvider);
+        Assert.Same(set, CoreSecrets.StoreProvider);
+        Assert.Same(lab, CoreAccount.HasLabAccessProvider);
+        Assert.Same(entitlement, CoreEntitlement.HasLabProvider);
+        Assert.Same(oldPatreon, ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon);
+        Assert.Same(oldSubstar, ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar);
+        return Task.CompletedTask;
+    });
+
+    // Install only the event sources used by this test. Seed also replaces account delegates and
+    // rewires IntakePass, so calling it here would leave unrelated process state behind.
+    private static void WithFakeSubscriptions(Action<ProviderSubscription, ProviderSubscription> body, Action? afterFirstInstall = null)
+    {
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var type = typeof(ConditioningControlPanel.Avalonia.Platform.AccountSeed);
+        var patreonProperty = type.GetProperty("Patreon", flags)!;
+        var substarProperty = type.GetProperty("SubscribeStar", flags)!;
+        var oldPatreon = patreonProperty.GetValue(null);
+        var oldSubstar = substarProperty.GetValue(null);
+        var oldGet = CoreSecrets.RetrieveProvider;
+        var oldSet = CoreSecrets.StoreProvider;
+        var oldLab = CoreAccount.HasLabAccessProvider;
+        var oldEntitlement = CoreEntitlement.HasLabProvider;
+        ProviderSubscription? patreon = null, substar = null;
+        try
+        {
+            CoreSecrets.RetrieveProvider = _ => null;
+            CoreSecrets.StoreProvider = (_, _) => { };
+            CoreEntitlement.HasLabProvider = () => CoreAccount.HasLabAccess;
+            patreon = new ProviderSubscription("patreon", () => new AppSettings());
+            substar = new ProviderSubscription("substar", () => new AppSettings());
+            patreonProperty.SetValue(null, patreon);
+            afterFirstInstall?.Invoke();
+            substarProperty.SetValue(null, substar);
+            body(patreon, substar);
+        }
+        finally
+        {
+            patreonProperty.SetValue(null, oldPatreon);
+            substarProperty.SetValue(null, oldSubstar);
+            CoreSecrets.RetrieveProvider = oldGet;
+            CoreSecrets.StoreProvider = oldSet;
+            CoreAccount.HasLabAccessProvider = oldLab;
+            CoreEntitlement.HasLabProvider = oldEntitlement;
+            patreon?.Dispose();
+            substar?.Dispose();
+        }
+    }
+
+    [Fact]
+    public Task TierChangesRepaintEffectiveEffectsWithoutChangingSavedChoice() => Run(service =>
+    {
+        var restore = ProcessStateSnapshot.CaptureAccountSeed();
+        Window? window = null;
+        try
+        {
+            CoreSecrets.RetrieveProvider = _ => null;
+            CoreSecrets.StoreProvider = (_, _) => { };
+            Assert.True(ConditioningControlPanel.Avalonia.Platform.AccountSeed.Seed(p => new ProviderSubscription(p)));
+            bool lab = false;
+            CoreAccount.HasLabAccessProvider = () => lab;
+            service.Current.CompanionPrompt.AllowAiToControlEffects = true;
+            var grid = new AiPermissionsGrid();
+            window = new Window { Content = grid };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var toggle = grid.FindControl<CheckBox>("ChkCapEffects")!;
+            var panel = grid.FindControl<Control>("EffectPermsPanel")!;
+            Assert.False(toggle.IsChecked);
+            Assert.False(panel.IsVisible);
+            lab = true;
+            ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon!.NotifyEntitlementRaised(PatreonTier.Level2);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(toggle.IsChecked);
+            Assert.True(panel.IsVisible);
+            lab = false;
+            ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar!.NotifyEntitlementRaised(PatreonTier.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(toggle.IsChecked);
+            Assert.False(panel.IsVisible);
+            Assert.True(service.Current.CompanionPrompt.AllowAiToControlEffects);
+        }
+        finally
+        {
+            try { window?.Close(); }
+            finally { restore(); }
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task CachedLabLogoutRepaintsPermissionsWithoutTierChanged() => Run(async service =>
+    {
+        var restore = ProcessStateSnapshot.CaptureAccountSeed();
+        var oldSync = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync;
+        var oldUser = CoreAccount.UnifiedUserId;
+        var oldClearFailed = ConditioningControlPanel.Avalonia.Platform.SecretStore.ClearFailed;
+        var achievements = typeof(App).GetProperty("Achievements", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var oldAchievements = achievements.GetValue(null);
+        MainShellWindow? shell = null;
+        ProviderSubscription? patreon = null, substar = null;
+        int changes = 0;
+        EventHandler<PatreonTier> tierChanged = (_, _) => changes++;
+        try
+        {
+            CoreSecrets.RetrieveProvider = _ => null;
+            CoreSecrets.StoreProvider = (_, _) => { };
+            ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync = null;
+            achievements.SetValue(null, null);
+            var s = service.Current;
+            s.AwarenessModeEnabled = false;
+            s.Welcomed = true;
+            s.HasAcceptedAgeVerification = true;
+            foreach (var key in FeatureIntros.All.Keys)
+                if (!s.SeenFeatureIntros.Contains(key)) s.SeenFeatureIntros.Add(key);
+            s.UnifiedId = CoreAccount.UnifiedUserId = "test-account";
+            s.PatreonTier = 2;
+            s.PatreonPremiumValidUntil = s.PatreonLabValidUntil = DateTime.UtcNow.AddDays(3);
+            s.CompanionPrompt.AllowAiToControlEffects = true;
+            Assert.True(ConditioningControlPanel.Avalonia.Platform.AccountSeed.Seed(p => new ProviderSubscription(p, () => s)));
+            patreon = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon!;
+            substar = ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar!;
+            Assert.Equal(PatreonTier.None, patreon.CurrentTier);
+            Assert.Equal(PatreonTier.None, substar.CurrentTier);
+            Assert.True(CoreAccount.HasLabAccess);
+            patreon.TierChanged += tierChanged;
+            substar.TierChanged += tierChanged;
+            shell = new MainShellWindow();
+            shell.Show();
+            shell.ShowTab("permissions");
+            Dispatcher.UIThread.RunJobs();
+            var grid = shell.GetVisualDescendants().OfType<AiPermissionsGrid>().Single();
+            var toggle = grid.FindControl<CheckBox>("ChkCapEffects")!;
+            var panel = grid.FindControl<Control>("EffectPermsPanel")!;
+            var band = grid.FindControl<Grid>("EffectsLockBand")!;
+            Assert.True(toggle.IsChecked);
+            Assert.True(panel.IsVisible);
+            Assert.False(band.IsVisible);
+
+            await shell.LogoutAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, changes);
+            Assert.False(CoreAccount.HasLabAccess);
+            Assert.False(toggle.IsChecked);
+            Assert.False(panel.IsVisible);
+            Assert.True(band.IsVisible);
+            Assert.True(s.CompanionPrompt.AllowAiToControlEffects);
+        }
+        finally
+        {
+            try
+            {
+                if (patreon != null) patreon.TierChanged -= tierChanged;
+                if (substar != null) substar.TierChanged -= tierChanged;
+                shell?.Close();
+            }
+            finally
+            {
+                achievements.SetValue(null, oldAchievements);
+                ConditioningControlPanel.Avalonia.Platform.SecretStore.ClearFailed = oldClearFailed;
+                ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync = oldSync;
+                CoreAccount.UnifiedUserId = oldUser;
+                restore();
+            }
+        }
+    });
+
     [Fact]
     public Task LockBandCtaOpensSettingsAccountAsWpfDoes() => Run(_ =>
     {
@@ -263,7 +510,8 @@ public sealed class AiPermissionsLiveFeedTests
     private static Task Run(Func<SettingsService, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+            AppBuilder.Configure<App>().WithInterFont().With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var old = CoreSettings.ServiceProvider;
         var settings = new SettingsService();

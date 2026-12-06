@@ -16,6 +16,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
 
 public partial class AvatarTubeWindow
 {
+    private bool _rosterAvatarSwitchPending;
     private int _avatarSwitchGeneration;
     private bool _avatarSetsClosed;
     private Action _cancelAvatarSwitch = static () => { };
@@ -91,14 +92,15 @@ public partial class AvatarTubeWindow
         return others ? null : only;
     }
 
-    internal int[] PickableAvatarSets() => SingleEmoteSet() is int only ? new[] { only } : SupportedAvatarSets();
+    internal int[] PickableAvatarSets() => SingleEmoteSet() is int only ? new[] { only }
+        : _portrait != null ? Enumerable.Range(1, _portrait.Manifest.Skins.Count).ToArray() : SupportedAvatarSets();
 
     private int ResolveStartAvatarSet()
     {
         var s = CoreSettings.Current;
         var sets = PickableAvatarSets();
         int set = ModAvatarLooks.StoredFor(s.ModAvatarSet, CoreMods.ActiveModId, sets) ?? s.SelectedAvatarSet;
-        if (CoreMods.ActiveModPackage?.Manifest.CustomAvatarSets?.Any(c => c.SetNumber == set) != true)
+        if (_portrait == null && CoreMods.ActiveModPackage?.Manifest.CustomAvatarSets?.Any(c => c.SetNumber == set) != true)
             set = Math.Clamp(set, 1, 7);
         return sets.Contains(set) || sets.Length == 0 ? set : sets[^1];
     }
@@ -129,6 +131,18 @@ public partial class AvatarTubeWindow
         CoreSettings.Save();
         // WPF notifies as soon as the user picks; coupling waits until the fade settles.
         BarkHead.Engine?.Raise("AvatarChanged");
+        FadeAvatarSwitch(() =>
+        {
+            if (_portrait == null && CompanionForAvatarSet(setNumber) is { } companion) CoreModsHooks.SwitchCompanion?.Invoke(companion);
+            ApplyAvatarSet();
+            UpdateNavigationArrows();
+        });
+        return true;
+    }
+
+    // WPF AvatarTubeWindow.Avatar.cs:477-497: paint between two 200 ms opacity fades.
+    private void FadeAvatarSwitch(Action paint)
+    {
         int generation = _avatarSwitchGeneration;
         _avatarBorder.Transitions ??= new Transitions
         {
@@ -139,26 +153,33 @@ public partial class AvatarTubeWindow
         {
             if (_avatarSetsClosed || generation != _avatarSwitchGeneration) return;
             _cancelAvatarSwitch = static () => { };
-            if (CompanionForAvatarSet(setNumber) is { } companion) CoreModsHooks.SwitchCompanion?.Invoke(companion);
-            ApplyAvatarSet();
-            UpdateNavigationArrows();
+            _rosterAvatarSwitchPending = false;
+            paint();
             _avatarBorder.Opacity = 1;
         });
-        return true;
     }
 
-    private void CancelAvatarSwitch()
+    private void CancelAvatarSwitch(bool finishRoster = false)
     {
+        bool settle = finishRoster && _rosterAvatarSwitchPending && !_avatarSetsClosed;
+        _rosterAvatarSwitchPending = false;
         ++_avatarSwitchGeneration;
         _cancelAvatarSwitch();
         _cancelAvatarSwitch = static () => { };
+        _avatarBorder.Transitions = null; // cancellation restores visibility immediately, including panic
         _avatarBorder.Opacity = 1;
+        if (settle)
+        {
+            ApplyAvatarSet();
+            UpdateNavigationArrows();
+        }
     }
 
     private void OnTubeModChanged(object? sender, ModPackage mod) => RunOnAvatar(() =>
     {
         if (_avatarSetsClosed) return;
         CancelAvatarSwitch();
+        LoadPortrait();
         var s = CoreSettings.Current;
         var sets = PickableAvatarSets();
         var only = SingleEmoteSet();

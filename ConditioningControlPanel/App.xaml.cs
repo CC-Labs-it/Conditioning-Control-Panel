@@ -41,6 +41,7 @@ namespace ConditioningControlPanel
         [STAThread]
         public static void Main(string[] args)
         {
+            PerfBench.SinceMain.Start(); // first line of Main, shared benchmark definition
             var app = new App();
             app.InitializeComponent();
             app.Run();
@@ -280,6 +281,13 @@ namespace ConditioningControlPanel
             // The UI-thread seam. Core code that must touch the UI thread (a settings serialize
             // racing an edit, a mod collection mutation) hops through here instead of reaching for
             // System.Windows.Application.Current.Dispatcher, which Core cannot name.
+            Services.Awareness.AwarenessObserver.EntitlementProvider = () =>
+                Patreon?.HasPremiumAccess == true || DailyFree?.IsFreeToday("awareness") == true;
+            Services.Awareness.AwarenessObserver.PostToUi = action =>
+            {
+                var dispatcher = Current?.Dispatcher;
+                if (dispatcher != null && !dispatcher.HasShutdownStarted) dispatcher.BeginInvoke(action);
+            };
             CoreDispatch.PostProvider = action =>
             {
                 var d = Current?.Dispatcher;
@@ -329,6 +337,10 @@ namespace ConditioningControlPanel
             // The settings model now lives in Core; Core code reads the live instance through
             // this. Settings is created later in OnStartup; the delegate reads it lazily.
             CoreSettings.ServiceProvider = () => Settings;
+            // Core stop paths (Lockdown end) time their steps with the head's StopTrace (7.4.2 freeze hunt).
+            Services.Diagnostics.CoreStopTrace.BeginProvider = Services.Diagnostics.StopTrace.Begin;
+            // Web page audio into the recent-sounds ring (#1540 / #1549): the gate is in Core, the ring writer here.
+            Services.Fyp.Online.ScrolllerWebGate.AttachHook = Services.Audio.WebAudioWatch.Attach;
             // The browser video gate's rules live in Core; the WebView2 engine half stays here.
             // Touching Instance also kicks off the shared environment build on first use, so a
             // later video finds IsAvailable already settled. A file the page cannot serve (outside
@@ -405,6 +417,8 @@ namespace ConditioningControlPanel
             // stamps) that need a version string or the installed build's notes and nothing else.
             CoreReleaseContent.AppVersionProvider = () => Services.UpdateService.AppVersion;
             CoreReleaseContent.PatchNotesProvider = () => Services.UpdateService.CurrentPatchNotes;
+            // Core PlayerLook reads other players' looks against the ids this head can draw.
+            Services.PlayerLook.KnownIdsProvider = () => (Services.CosmeticsCatalog.AllAvatarIds(), Services.ShopCosmetics.FrameIds());
             // EmiLineEngine lives in Core; the two ask probes it used to read off App land here.
             Services.EmiDesk.EmiLineEngine.AskSituationProbe = () => EmiDesk?.AskSituationOk() == true;
             Services.EmiDesk.EmiLineEngine.EffectFeasibleProbe = Services.EmiDesk.EmiOffers.EffectFeasible;
@@ -493,8 +507,13 @@ namespace ConditioningControlPanel
             CoreQuests.TrackProgramVerifierProvider = (category, amount) => Programs?.TrackVerifier(category, amount);
             CoreQuests.PlayCompletionEffectsProvider = () =>
             {
-                // Play Windows notification sound
-                SystemSounds.Exclamation.Play();
+                // Play Windows notification sound. The perk opt-out drops the popup and its clip in
+                // MainWindow.Quests.cs; this ding has to go with them or it plays with nothing to explain it.
+                if (!PerkNotificationsSuppressed)
+                {
+                    SystemSounds.Exclamation.Play();
+                    Services.Audio.EngineOffAudioLog.Note("system:quest", "Exclamation");
+                }
 
                 // Quest completion posts its OWN event kind, so the Haptics tab's "Quest complete"
                 // routing row (enable / intensity / pattern / target toy) is what decides how this
@@ -535,8 +554,21 @@ namespace ConditioningControlPanel
             // pick and the enable toggle; this head owns the flash surface and the whisper. Both
             // are lambdas, not eager reads - Subliminal is constructed in OnStartup, long after
             // this ctor runs, and until then the scheduler simply draws nothing.
-            CoreSubliminal.ShowProvider = text => Subliminal?.FlashPhrase(text);
+            // The ambient tick: the card may rest under Afterglow (FlashAmbient asks AfterglowRestsCard).
+            CoreSubliminal.ShowProvider = text => Subliminal?.FlashAmbient(text);
             CoreSubliminal.RunStateChanged = running => Subliminal?.OnRunStateChanged(running);
+            Services.Super.SuperStepAside.LevelProvider = () => MotionFx.Level;
+            // Super access is Core's: this head says which weekly try runs and wires the tier events.
+            Services.Super.SuperAccess.TryingProvider = () => Services.Super.SuperPreview.Trying;
+            Services.Super.SuperStageWpf.Seed();
+            Services.Super.SuperAccess.TierEventsHook = raiseAll =>
+            {
+                if (Patreon == null) return false;
+                Patreon.TierChanged += (_, _) => raiseAll();
+                if (SubscribeStar != null) SubscribeStar.TierChanged += (_, _) => raiseAll();
+                UnifiedIdentityChanged += (_, _) => raiseAll();
+                return true;
+            };
 
             // The engine-running flag, for the feature cards that only live-apply while a session
             // is up. The engine stays here; the flag is the whole seam.
@@ -765,8 +797,8 @@ namespace ConditioningControlPanel
         private static void SeedAskSeams()
         {
             Services.Companion.Asks.CompanionAskService.BrainProvider = () => Brain;
-            Services.Companion.Asks.CompanionAskService.ShowCardSurface = card =>
-                AvatarWindow?.RunOnAvatar(() => AvatarWindow?.ShowAskCard(card));
+            Services.Companion.Asks.CompanionAskService.ShowCardSurface = (card, unprompted) =>
+                AvatarWindow?.RunOnAvatar(() => AvatarWindow?.ShowAskCard(card, unprompted));
             Services.Companion.Asks.CompanionAskService.SaySurface = text =>
             {
                 var avatar = AvatarWindow;
@@ -784,6 +816,10 @@ namespace ConditioningControlPanel
                 if (BrowserMedia?.IsPlaying == true || BrowserMedia?.IsTakeover == true) return true;
                 if (Lockdown?.IsActive == true) return true;
                 if (Mantra?.IsActive == true) return true;
+                // A Deeper audio session and a running Takeover action own the user too (ccp-bugs #1569:
+                // ask cards fired over a Deeper session).
+                if (DeeperHost?.IsRunning == true) return true;
+                if (Autonomy?.IsActionInProgress == true) return true;
                 if (RemoteControl?.ControllerConnected == true) return true;
                 return Current?.Windows.OfType<Window>().Any(w => w.IsVisible && w is LockCardWindow) == true;
             };
@@ -892,12 +928,16 @@ namespace ConditioningControlPanel
         {
             try
             {
+                // Switched off by the owner (2026-11-07): no "Media without the download" card.
+                if (!Services.Startup.PopupSwitches.RemoteMediaOffer) return;
                 var settings = Settings?.Current;
                 if (settings == null) return;
 
                 // Already pointed at the remote pool - the dead end is a different problem
                 // (no niches selected, no network) and a "try online media" card would be noise.
-                if (!string.Equals(settings.MediaSource, "local", StringComparison.OrdinalIgnoreCase))
+                // UsesRemoteMedia, not the source: a fresh install sits on "mixed" before anyone
+                // said yes, which is still a local-only library and still needs the offer.
+                if (settings.UsesRemoteMedia)
                     return;
 
                 var dispatcher = Current?.Dispatcher;
@@ -976,7 +1016,7 @@ namespace ConditioningControlPanel
 
         /// <summary>
         /// Cleans up stale temp files from previous sessions (crash recovery).
-        /// Deletes ccp_temp_* and haptic_video_* files from both the assets temp dir and system temp.
+        /// Deletes ccp_temp_*, haptic_video_* and ccp_collage_* files from both the assets temp dir and system temp.
         /// </summary>
         public static void CleanupStaleTempFiles()
         {
@@ -1008,6 +1048,14 @@ namespace ConditioningControlPanel
                 try
                 {
                     foreach (var file in Directory.GetFiles(dir, "ccp_temp_*"))
+                    {
+                        try { File.Delete(file); deleted++; }
+                        catch (Exception ex) { Diag.Swallowed(ex); }
+                    }
+                    // A composed wallpaper left by a crash. The restore of the user's own runs from the
+                    // settings breadcrumb, so this file has nothing left to do. ccp_original_wallpaper
+                    // stays: that breadcrumb can still need it.
+                    foreach (var file in Directory.GetFiles(dir, "ccp_collage_*"))
                     {
                         try { File.Delete(file); deleted++; }
                         catch (Exception ex) { Diag.Swallowed(ex); }
@@ -1167,6 +1215,14 @@ namespace ConditioningControlPanel
         public static Services.Leash.ILeashService? Leash { get; private set; }
         private static Services.Leash.LeashService? _leashService;
 
+        /// <summary>DARES (2026-11-18, Services/Dares/CONTRACT.md): bets between friends. Null until startup
+        /// builds it (after Lockdown) and after exit; every caller guards with <c>App.Dares?.</c>. Under DEBUG
+        /// <c>CCP_DARES_PREVIEW=1</c> it is the local preview (no network).</summary>
+        public static Services.Dares.IDaresService? Dares { get; private set; }
+        private static Services.Dares.DaresService? _daresService;
+        private static Services.Dares.PreviewDaresService? _daresPreview;
+        private static Services.Dares.DareMeterHooks? _dareHooks;
+
         /// <summary>Starts and tracks the leash gate's tasks (lock cards, sessions, bubbles, a watch).</summary>
         public static Services.Leash.LeashTaskRunner? LeashRunner { get; private set; }
         private static Services.Leash.AppLeashTaskHost? _leashTaskHost;
@@ -1283,6 +1339,7 @@ namespace ConditioningControlPanel
         public static ModService Mods { get; private set; } = null!;
         public static BugReportService BugReport { get; private set; } = null!;
         public static WallpaperService? Wallpaper { get; private set; }
+        public static DynamicWallpaperService? DynamicWallpaper { get; private set; }
         public static WebcamTrackingService Webcam { get; private set; } = null!;
         public static NotificationService Notifications { get; private set; } = null!;
         public static AttentionCheckService AttentionCheck { get; private set; } = null!;
@@ -1339,18 +1396,35 @@ namespace ConditioningControlPanel
         /// startup-order accident can never silently mute the app.
         /// </summary>
         public static bool PerkNotificationsSuppressed
-            => Settings?.Current?.SuppressPerkNotifications == true;
+            => !Models.PerkEffectsRules.ShowsCards(Settings?.Current?.PerkEffects ?? Models.PerkEffectsMode.Full);
+
+        /// <summary>
+        /// False only when Perk effects is Off (owner, 2026-11-05): no Pink Rush screen wash, no
+        /// lucky gold glow, no lucky or Sparkle Boost sparkles. Same null-safe, read-at-raise-time
+        /// contract as <see cref="PerkNotificationsSuppressed"/>; payouts never read it.
+        /// </summary>
+        public static bool PerkEffectsShown
+            => Models.PerkEffectsRules.ShowsVisuals(Settings?.Current?.PerkEffects ?? Models.PerkEffectsMode.Full);
 
         /// <summary>
         /// Whether a conditioning session is currently running. Set by MainWindow.
         /// </summary>
-        public static bool IsSessionRunning { get; set; }
+        public static bool IsSessionRunning
+        {
+            get => _isSessionRunning;
+            set { _isSessionRunning = value; Services.MotionFx.SetShowRunning(_isSessionRunning || _isEngineRunning); }
+        }
+        private static bool _isSessionRunning, _isEngineRunning;
 
         /// <summary>
         /// Whether the main engine is running (toggle-driven services should start/stop live).
         /// True for both plain engine runs and AI sessions. Set by MainWindow.StartEngine/StopEngine.
         /// </summary>
-        public static bool IsEngineRunning { get; set; }
+        public static bool IsEngineRunning
+        {
+            get => _isEngineRunning;
+            set { _isEngineRunning = value; Services.MotionFx.SetShowRunning(_isSessionRunning || _isEngineRunning); }
+        }
 
         /// <summary>
         /// Direct reference to the MainWindow instance. Use this instead of
@@ -1424,6 +1498,8 @@ namespace ConditioningControlPanel
         private static DateTime _screenCacheTime = DateTime.MinValue;
         private static readonly TimeSpan ScreenCacheDuration = TimeSpan.FromSeconds(5);
         private static readonly object _screenCacheLock = new();
+        // The 5 s re-enumeration logs only when the monitor list changes (it filled the flight recorder, 7.4.2).
+        private static readonly Services.Diagnostics.LogOnChange _screenListLog = new();
 
         /// <summary>
         /// Gets all screens with caching to reduce expensive Win32 calls.
@@ -1440,9 +1516,10 @@ namespace ConditioningControlPanel
                     {
                         _cachedScreens = System.Windows.Forms.Screen.AllScreens;
                         _screenCacheTime = DateTime.Now;
-                        Logger?.Debug("Screen enumeration: {Count} monitors detected: {Names}",
-                            _cachedScreens.Length,
-                            string.Join(", ", _cachedScreens.Select(s => $"{s.DeviceName} ({s.Bounds.Width}x{s.Bounds.Height})")));
+                        var screenNames = string.Join(", ", _cachedScreens.Select(s => $"{s.DeviceName} ({s.Bounds.Width}x{s.Bounds.Height})"));
+                        if (_screenListLog.Changed(screenNames))
+                            Logger?.Debug("Screen enumeration: {Count} monitors detected: {Names}",
+                                _cachedScreens.Length, screenNames);
                     }
                     catch (Exception ex)
                     {
@@ -1818,6 +1895,27 @@ namespace ConditioningControlPanel
         /// </summary>
         public static bool IsUpdateDialogActive { get; set; } = false;
 
+        /// <summary>The update this launch's background check found, or null. The launcher's
+        /// "Update ready" chip reads it (ccp-bugs #1580): players who go straight into a game never
+        /// reach the panel, where the startup-ladder dialog waits.</summary>
+        public static AppUpdateInfo? PendingUpdate { get; private set; }
+
+        /// <summary>Raised on the UI thread when <see cref="PendingUpdate"/> changes.</summary>
+        public static event Action? PendingUpdateChanged;
+
+        /// <summary>True once the update dialog has been shown this launch (launcher chip or the
+        /// ladder), so the queued ladder copy never asks a second time.</summary>
+        private static bool _updateOffered;
+
+        /// <summary>The launcher chip's door: the SAME in-app dialog and updater the ladder shows,
+        /// never a browser URL. No-op while a dialog or install is already running.</summary>
+        public static void OfferPendingUpdate(Window owner)
+        {
+            var info = PendingUpdate;
+            if (info == null || IsUpdateDialogActive || _isCheckingForUpdates || Current is not App app) return;
+            app.ShowUpdateNotification(info, owner);
+        }
+
         /// <summary>
         /// Flag to prevent concurrent update checks
         /// </summary>
@@ -1829,48 +1927,63 @@ namespace ConditioningControlPanel
         /// </summary>
         public static void KillAllAudio()
         {
+            var trace = Services.Diagnostics.StopTrace.Begin("kill all audio");   // freeze hunt (StopTrace)
             // The audio player first and on its own: the pass below is one try/catch, and the
             // player's own files are the loudest thing a panic can leave running.
             StopAudioPlaylist();
+            trace.Mark("audio playlist");
             // A Goon toy cue is a sound-alike: a panic or stop-all never leaves it running (ccp-bugs #1429).
             try { Services.GoonGame.GoonToyDirector.Stop(); } catch { }
             // The one-shot clip (the companion's Audio effect, a Deeper play-audio action). Only a
             // session pause stopped it before, so a panic with the engine off let it play out.
             try { Audio?.StopSound(); } catch { }
+            // Super Lights Down: no fade after a panic exit, in any mode.
+            try { Services.Super.LightsDownService.Panic(); } catch { }
+            trace.Mark("toys + clip + lights down");
 
             try
             {
                 // Stop subliminal whispers
                 Subliminal?.Stop();
+                trace.Mark("subliminals");
 
                 // Stop flash sounds and images
                 Flash?.Stop();
+                trace.Mark("flash");
 
                 // Stop mind wipe audio
                 MindWipe?.Stop();
+                trace.Mark("mind wipe");
 
                 // Stop brain drain audio
                 BrainDrain?.Stop();
+                trace.Mark("brain drain");
 
                 // Stop video audio (closes video windows)
                 Video?.Stop();
+                trace.Mark("video");
 
                 // Stop bubble pop sounds and visuals
                 Bubbles?.Stop();
+                trace.Mark("bubbles");
 
                 // Stop bubble count game
                 BubbleCount?.Stop();
+                trace.Mark("bubble count");
 
                 // Stop bouncing text overlay
                 BouncingText?.Stop();
+                trace.Mark("bouncing text");
 
                 // Stop all visual overlays (spiral, pink filter, etc.)
                 Overlay?.Stop();
+                trace.Mark("overlays");
 
                 // Stop lock card and pop quiz if active. Kill-everything path (panic + exit), so the
                 // card on screen goes too — see LockCardService.Stop(dismissOpenCards).
                 LockCard?.Stop(dismissOpenCards: true);
                 PopQuiz?.Stop();
+                trace.Mark("lock card + pop quiz");
 
                 // Stop mantra lab audio
                 Mantra?.Dispose();
@@ -1878,18 +1991,25 @@ namespace ConditioningControlPanel
                 // Stop the ambient mantra chant loop — and clear its persisted flag, so panic ENDS
                 // the chant instead of pausing it until the next launch (#685).
                 MantraChant?.StopAndDisarm();
+                trace.Mark("mantra");
 
                 // Stop autonomy mode
                 Autonomy?.Stop();
+                trace.Mark("autonomy");
 
-                // Restore wallpaper
+                // Restore wallpaper. The collage first: Deactivate refuses while it runs, and every
+                // stop-everything gesture funnels through here (panic included), "Run with CCP" or not.
+                Wallpaper?.StopCollage();
                 Wallpaper?.Deactivate();
+                trace.Mark("wallpaper");
 
                 // Stop avatar voice lines
                 AvatarWindow?.StopVoiceLineAudio();
+                trace.Mark("avatar voice");
 
                 // Reset audio ducking - CRITICAL for clean exit
                 Audio?.ForceUnduck();
+                trace.Mark("unduck");
 
                 Logger?.Debug("KillAllAudio: All audio and effects stopped");
             }
@@ -1897,6 +2017,7 @@ namespace ConditioningControlPanel
             {
                 Logger?.Error(ex, "Error in KillAllAudio");
             }
+            trace.Finish();
         }
 
         // HANG HUNT stress driver — see the `--stress` call site in OnStartup. Runs entirely on the UI
@@ -1992,6 +2113,18 @@ namespace ConditioningControlPanel
 #endif
         protected override void OnStartup(StartupEventArgs e)
         {
+            var perfIndex = Array.IndexOf(e.Args, "--perf-bench");
+            var perfBench = perfIndex >= 0;
+            if (perfBench)
+            {
+                if (perfIndex + 1 >= e.Args.Length || e.Args[perfIndex + 1].StartsWith("--")
+                    || !Path.IsPathRooted(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")))
+                {
+                    Console.Error.WriteLine("usage: --perf-bench <out.json> [--perf-bench-tabs A,B] (needs an absolute CCP_USERDATA_DIR sandbox)");
+                    PerfBench.Exit(2);
+                }
+                IsUnattendedRig = true;
+            }
 #if DEBUG
             if (e.Args.Contains("--first-show-preview"))
             {
@@ -2044,7 +2177,7 @@ namespace ConditioningControlPanel
             // one click marked it "Not Responding". On a dedicated thread it stays
             // responsive and animating for the whole load. Null if creation failed;
             // every use below is ?. so startup proceeds splash-less in that case.
-            _splash = SplashScreen.ShowOnOwnThread();
+            _splash = perfBench ? null : SplashScreen.ShowOnOwnThread();
             var splash = _splash;
             splash?.SetProgress(0.0, "Starting...");
 
@@ -2383,6 +2516,7 @@ namespace ConditioningControlPanel
             // the 100-line app-log tail, and a hard power reset can roll a buffered write back.
             // Its own file + WriteThrough per line survives both. See VideoDiag.
             Services.VideoDiag.Start(Dispatcher);
+            Services.Diagnostics.RenderFailureReport.WarmAdapters();
 
             splash?.SetProgress(0.1, "Initializing...");
 
@@ -2392,6 +2526,7 @@ namespace ConditioningControlPanel
             DispatcherUnhandledException += (s, args) =>
             {
                 LogCrashDetails("DISPATCHER", args.Exception);
+                if (perfBench) PerfBench.Exit(1); // unattended benchmark must never wait on an error dialog
 
                 // GDI / desktop-heap quota exhaustion while WPF shows a layered window
                 // (heavy effect load, esp. many full-screen subliminal/flash surfaces on a
@@ -2521,6 +2656,7 @@ namespace ConditioningControlPanel
 
             // Initialize services
             Settings = new SettingsService();
+            if (perfBench) PerfBench.PrepareSettings(Settings.Current);
 
             // THE STARTUP LADDER. Built here, before a single service that might want to interrupt
             // and long before MainWindow exists, because MainWindow's constructor is the first
@@ -2528,6 +2664,7 @@ namespace ConditioningControlPanel
             // allowed to open - the failed-update report, the wizard, What's New, the season
             // recap, the mod picker, the enhance nudge, the update dialog - now asks this.
             StartupLadder = new Services.Startup.StartupPresenter(Current?.Dispatcher ?? System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            if (perfBench) StartupLadder.Hold(); // no modal startup cards on an unattended runner
 
             // One-shot settings migrations. Must run before anything reads
             // the migrated fields (Flash UI, GazeFocusService, etc.).
@@ -2637,6 +2774,8 @@ namespace ConditioningControlPanel
                     Services.FxTheme.ApplyForActiveMod();
                     foreach (Window w in Current.Windows)
                         Services.WindowChromeHelper.ApplyDarkTitleBar(w);
+                    // {companion} and the other vocab tokens name the new mod's words.
+                    Localization.LocalizationManager.Instance.NotifyVocabChanged();
                 }
                 if (Current?.Dispatcher?.CheckAccess() == true) Recolor();
                 else Current?.Dispatcher?.Invoke(Recolor);
@@ -2673,6 +2812,7 @@ namespace ConditioningControlPanel
             Video = new VideoService();
             Services.Fyp.FypAssetManifest.DurationProvider = p => Video?.MetadataCache?.TryGetDuration(p);   // the manifest moved to Core
             Video.PreloadLibVLC(); // Pre-load LibVLC in background for faster first video
+            Services.Super.LightsDownService.Attach(Video); // Super add-on; idle until a video starts with it on
 
             // Same idea for the hybrid browser engine: building the shared WebView2 environment can
             // take seconds on a cold start, and a first video that pays for it spends that time
@@ -2824,6 +2964,21 @@ namespace ConditioningControlPanel
                 }
             });
             Services.Prizes.PrizeGrants.Attach(Ownership);
+            // Rain's wardrobe reaches the Prize Counter (its Open counter door and price badges).
+            Services.PrizeCounter.PrizeCounterHostService.WireRainWardrobe();
+            // Worn looks: new bubbles (and later fog, words, the Deck card) ask it what is on.
+            Services.Prizes.WornLooks.Wire();
+            // Outside the preview the looks come from the account (owned = grants, worn = /v2/equip family looks).
+            Services.Prizes.AccountLookStore.Wire();
+            // Core relay (port): the counter relay reaches the look store through this seam.
+            Services.PrizeCounter.PrizeCounterRelay.LooksProvider = Services.Prizes.AccountLookStore.ForRelay;
+#if DEBUG
+            // CCP_SHOP_PREVIEW=1: the counter answers from a local preview file and feeds the worn looks.
+            Services.PrizeCounter.ShopPreviewBackend.Wire();
+            // Core relay (port): the preview answers through the relay's DEBUG seam.
+            Services.PrizeCounter.PrizeCounterRelay.PreviewOn = () => Services.PrizeCounter.ShopPreviewBackend.Enabled;
+            Services.PrizeCounter.PrizeCounterRelay.PreviewHandle = (op, body, idem) => Services.PrizeCounter.ShopPreviewBackend.Shared.Handle(op, body, idem);
+#endif
             // Buying a v2 prize from the options panel instead of the Back Room (owner decision,
             // 2026-09-19). Pure constructor: the counter is read only when a "Get it" row is put on
             // screen. The relay is the room's own, so a reply applies its prizes block.
@@ -2846,7 +3001,7 @@ namespace ConditioningControlPanel
                     var same = string.Equals(Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId,
                         account, StringComparison.Ordinal);
                     if (!Services.Prizes.V2WalletAdoption.Decide(same, fromBuy, sp, s.SkillPoints, out var next)) return;
-                    s.SkillPoints = next;
+                    Services.Prizes.SparklesLedger.Write(s, next, fromBuy ? Services.Prizes.SparkleSource.CounterBuy : Services.Prizes.SparkleSource.Synced);
                     Settings.Save();
                 })));
             // Sparkles by place (B1). Pure constructor: nothing is sent until a game host claims.
@@ -3001,6 +3156,23 @@ namespace ConditioningControlPanel
             // Core service since awareness-observer; the head supplies the user32 title read and the
             // v2 hooks it used to call directly. No privacy filter: unchanged legacy behaviour.
             WindowAwarenessService.V2OwnsReactionsProvider = () => Services.Awareness.AwarenessV2Routing.IsActive;
+            // The awareness mouth moved to Core; these are the App.* reads it used to make.
+            Services.Awareness.AvatarAwarenessSpeaker.RaiseBark = frame => Bark?.RaiseAwarenessBark(frame) ?? false;
+            Services.Awareness.AvatarAwarenessSpeaker.DeliverLine = (line, doubleBounce) =>
+            {
+                var dispatcher = Current?.Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted) return false;
+                var avatar = AvatarWindow;
+                if (avatar == null) return false;
+                avatar.SpeakAwarenessLine(line, doubleBounce);
+                return true;
+            };
+            Services.Awareness.AvatarAwarenessSpeaker.CompanionBusy = window => AvatarWindow?.IsCompanionBusy(window) ?? false;
+            Services.Awareness.AvatarAwarenessSpeaker.LineSpoken = () => Bark?.NotifyExternalLineSpoken();
+            Services.Awareness.AvatarAwarenessSpeaker.MuteKeywordEcho = (line, ms) => KeywordTriggers?.MuteKeywordEcho(line, ms);
+            Services.Awareness.AvatarAwarenessSpeaker.ForegroundTitle = ReadForegroundWindowTitle;
+            Services.Awareness.BrainAwarenessLineSource.BrainProvider = () => Brain;
+            Services.Awareness.BrainAwarenessLineSource.AiProvider = () => Ai;
             WindowAwarenessService.V2Lifecycle = start => { if (start) Awareness?.Start(); else Awareness?.Stop(); };
             WindowAwareness = new WindowAwarenessService(ReadForegroundWindowTitle);
 
@@ -3043,11 +3215,12 @@ namespace ConditioningControlPanel
                     lineSource: new Services.Awareness.BrainAwarenessLineSource(),
                     memory: awarenessMemory);
 
+                var awarenessAppState = new Services.Awareness.AppStateProbe();
                 Awareness = new Services.Awareness.AwarenessObserver(
-                    awarenessLedger,
-                    awarenessScorer,
-                    arbiter,
-                    awarenessMemory);
+                    awarenessLedger, awarenessScorer, arbiter, awarenessMemory, null,
+                    new Services.Awareness.Win32ForegroundProbe(), new Services.Awareness.Win32InputProbe(),
+                    new Services.Awareness.WasapiMicrophoneProbe(), new Services.Awareness.SmtcMediaWatcher(),
+                    awarenessAppState, null, attachAppState: awarenessAppState.Attach);
                 observerRef = Awareness;
 
                 // The trust surface's seam: the privacy panel renders the real last frame and erases
@@ -3137,6 +3310,10 @@ namespace ConditioningControlPanel
             {
                 _friendsService = Services.Friends.FriendsServiceApp.CreateForApp();
                 Friends = _friendsService;
+#if DEBUG
+                // CCP_DARES_PREVIEW=1: three fake friends stand in while the real list is empty or signed out.
+                if (Services.Dares.PreviewDaresService.Enabled) Friends = new Services.Dares.PreviewFriendsService(_friendsService);
+#endif
                 try { FriendsFeed = Services.Friends.FriendsFeed.CreateForApp(_friendsService, () => Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId); } catch (Exception exFeed) { Logger?.Debug("Friends feed failed to start: {E}", exFeed.Message); }
                 ProfileSync.ProfileLoaded += (_, _) => _friendsService?.Kick();
                 _friendsService.Start(new Services.Friends.FriendsServiceApp.Timer());
@@ -3483,6 +3660,36 @@ namespace ConditioningControlPanel
             // LastActiveDuration is set in Deactivate before the event fires.
             Lockdown.LockdownDeactivated += () => { try { Quests?.TrackLockdownCompleted(Lockdown.LastActiveDuration); } catch (Exception ex) { Diag.Swallowed(ex); } };
 
+            // DARES: after Lockdown (a Lockdown debt runs the real one, and a serve cut short by a crash
+            // is reported from its own file here). Its own poll; the meter hooks wake only for a counting bet.
+            try
+            {
+                Services.Dares.DareMeter dareMeter;
+#if DEBUG
+                if (Services.Dares.PreviewDaresService.Enabled)
+                {
+                    _daresPreview = Services.Dares.PreviewDaresService.CreateForApp(out dareMeter);
+                    Dares = _daresPreview;
+                    _daresPreview.Changed += () => _dareHooks?.Wake();
+                    _daresPreview.CameraProbe = () => _dareHooks?.CameraState ?? Services.Dares.DareCameraState.Idle;
+                    _daresPreview.Start();
+                }
+                else
+#endif
+                {
+                    _daresService = Services.Dares.DaresService.CreateForApp(out dareMeter);
+                    Dares = _daresService;
+                    _daresService.BetsRead += () => _dareHooks?.Wake();
+                    _daresService.CameraProbe = () => _dareHooks?.CameraState ?? Services.Dares.DareCameraState.Idle;
+                    if (ProfileSync != null) ProfileSync.ProfileLoaded += (_, _) => _daresService?.Kick();
+                    _daresService.Start();
+                }
+                _dareHooks = new Services.Dares.DareMeterHooks(dareMeter);
+                _dareHooks.Attach();
+                _dareHooks.Wake();
+            }
+            catch (Exception ex) { Logger?.Warning("Dares failed to start: {E}", ex.Message); }
+
             // Initialize mantra lab service
             Mantra = new MantraService();
 
@@ -3513,6 +3720,9 @@ namespace ConditioningControlPanel
 
             // Initialize wallpaper override service
             Wallpaper = new WallpaperService();
+
+            // Dynamic (moving) wallpaper: inert until Studio > Wallpaper > Dynamic has something to run.
+            DynamicWallpaper = new DynamicWallpaperService();
 
             // Initialize Patreon (validate subscription in background)
             // Then load cloud profile if authenticated
@@ -3615,6 +3825,16 @@ namespace ConditioningControlPanel
             // Same problem hits anywhere code does `Application.Current.MainWindow as MainWindow`
             // — popups, feature controls, etc. Expose a stable static reference.
             MainWindowRef = mainWindow;
+
+            if (perfBench)
+            {
+                // Real services and shell; bypass only splash/launcher routing and modal onboarding.
+                var tabsIndex = Array.IndexOf(e.Args, "--perf-bench-tabs");
+                var tabs = tabsIndex >= 0 && tabsIndex + 1 < e.Args.Length
+                    ? e.Args[tabsIndex + 1].Split(',') : PerfBench.TabPanels;
+                _ = PerfBench.Run(mainWindow, e.Args[perfIndex + 1], tabs);
+                return;
+            }
 
             // Boot surface. Decided here and not earlier because the first-run wizard rides the
             // panel's constructor: ShouldRunAndClaim latched Welcomed = true a moment ago, so the
@@ -3837,7 +4057,7 @@ namespace ConditioningControlPanel
 #endif
             if (e.Args.Contains("--dtrh"))
             {
-                var dtrhGate = Services.TierGate.RequiresLab("Down the Rabbit Hole", "dtrh");
+                var dtrhGate = Services.TierGate.RequiresPremium("Down the Rabbit Hole", "dtrh");
                 if (dtrhGate.Allowed) Services.Chaos.DtrhHostService.Launch();
                 else Logger?.Information("--dtrh ignored: {Reason}", dtrhGate.Reason);
             }
@@ -3845,7 +4065,7 @@ namespace ConditioningControlPanel
             // Racing Thoughts (the kart run on the descent's media), dev shortcut: `--race` opens
             // the race window straight away. NOT the same door as `--dtrh` any more: the race has
             // no tier door since 2026-09-17 (owner's call - open testing on both surfaces) while
-            // the descent above is still tier 2. This arg asks exactly what BtnStartRace_Click
+            // the descent above still asks for Basic. This arg asks exactly what BtnStartRace_Click
             // asks, which is the only thing that keeps a dev shortcut honest about the product.
             //
             // The race-06/race-07 stack arrived a day later with a PURCHASE door (RacingAccess.CanLaunch)
@@ -5342,6 +5562,11 @@ namespace ConditioningControlPanel
                     // First, show the update button immediately (this always works)
                     await Application.Current.Dispatcher.InvokeAsync(() =>
                     {
+                        // The launcher's chip lights from this (#1580).
+                        PendingUpdate = updateInfo;
+                        try { PendingUpdateChanged?.Invoke(); }
+                        catch (Exception chipEx) { Logger?.Warning(chipEx, "Failed to light the launcher update chip"); }
+
                         try
                         {
                             var mainWindow = Application.Current.MainWindow as MainWindow;
@@ -5373,6 +5598,13 @@ namespace ConditioningControlPanel
                     {
                         try
                         {
+                            // Already answered from the launcher's chip: never ask twice in one launch.
+                            if (_updateOffered)
+                            {
+                                Logger?.Information("Update dialog already shown from the launcher; ladder copy skipped");
+                                return;
+                            }
+
                             var mainWindow = (owner as MainWindow) ?? MainWindowRef ?? Application.Current.MainWindow as MainWindow;
 
                             if (mainWindow == null)
@@ -5446,6 +5678,7 @@ namespace ConditioningControlPanel
             {
                 Logger?.Information("Showing update notification dialog for version {Version}", updateInfo.Version);
                 IsUpdateDialogActive = true;
+                _updateOffered = true;
 
                 owner.Activate();
                 owner.Focus();
@@ -5826,6 +6059,7 @@ namespace ConditioningControlPanel
             try
             {
                 SystemSounds.Asterisk.Play();
+                Services.Audio.EngineOffAudioLog.Note("system:achievement", "Asterisk");
             }
             catch
             {
@@ -5959,6 +6193,12 @@ namespace ConditioningControlPanel
                 // Log to main logger
                 Logger?.Error(ex, "UNHANDLED {Source} EXCEPTION: {Message}", source, ex.Message);
 
+                // A render-thread failure never names its window or device (ccp-bugs #1565 #1570 #1585):
+                // carry the GPU, monitors and visible windows so the next report can.
+                var renderBlock = Services.Diagnostics.UiThreadExit.IsRenderFailure(ex) && ex is not OutOfMemoryException
+                    ? Services.Diagnostics.RenderFailureReport.Build()
+                    : "";
+
                 // Also write to dedicated crash log with full details
                 var crashLogPath = Path.Combine(UserDataPath, "logs", "crash.log");
                 var crashInfo = $@"
@@ -5980,7 +6220,7 @@ Inner Exception: {(ex.InnerException != null ? ex.InnerException.Message : "None
 Application State:
 - IsRunning: {Current != null}
 - Dispatcher Shutdown: {(Current?.Dispatcher?.HasShutdownStarted ?? true)}
-================================================================================
+{renderBlock}================================================================================
 ";
                 // Redact BEFORE the text touches the disk. crash.log is the one file users open
                 // by hand and paste into Discord, and it carried the full "C:\Users\<name>" of
@@ -6317,6 +6557,15 @@ Application State:
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
 
+        /// <summary>Windows is logging off or shutting down: put the real wallpaper back first, so a
+        /// "Run with CCP" collage never stays behind as the desktop.</summary>
+        protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+        {
+            try { Wallpaper?.StopAndFlush(TimeSpan.FromSeconds(3)); }
+            catch (Exception ex) { Diag.Swallowed(ex, "wallpaper restore on session end"); }
+            base.OnSessionEnding(e);
+        }
+
         protected override void OnExit(ExitEventArgs e)
         {
             // Before anything else: the fuse's pool timer outlives the dispatcher (it moved to Core),
@@ -6352,6 +6601,11 @@ Application State:
             // the watchdog on the way out. That is not the freeze we are hunting — disarm it so the
             // next launch doesn't cry hang over a clean, if slow, exit.
             try { Services.UiHangWatchdog.ClearSentinelOnCleanExit(); } catch (Exception ex) { Diag.Swallowed(ex); }
+
+            // Wallpaper back early, ahead of the slow teardown below. The restore is queued (#1453), so
+            // wait for it (3 s, like Wallpaper.Dispose). The later Wallpaper.Dispose is then a no-op.
+            try { Wallpaper?.StopAndFlush(TimeSpan.FromSeconds(3)); }
+            catch (Exception ex) { Diag.Swallowed(ex, "wallpaper restore on exit"); }
 
             // Haptics FIRST and synchronously (bounded ~2s): a Lovense level has no server-side
             // watchdog, so a toy we don't countermand keeps running after the app is gone. This
@@ -6390,6 +6644,7 @@ Application State:
             // and here is a straight dispose - the board has nothing to flush and no verdict to
             // protect, so there is no graceful wind-down whose 1200ms timer would never tick.
             try { Services.PieceByPiece.PieceByPieceHostService.Close(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            try { Services.PrizeCounter.PrizeCounterHostService.CloseFor(Services.PrizeCounter.PrizeCounterHostService.CloseAppExit); } catch (Exception ex) { Diag.Swallowed(ex); }
             // Glassroad (3D race preview): the same straight dispose.
             try { Services.Glassroad.GlassroadHostService.Close(); } catch (Exception ex) { Diag.Swallowed(ex); }
 
@@ -6494,6 +6749,11 @@ Application State:
             ProfileSync?.Dispose();
             try { LeashRunner?.Cancel(); _leashTaskHost?.Dispose(); } catch (Exception ex) { Logger?.Debug(ex, "Leash dispose failed"); }
             LeashRunner = null;
+            try { _dareHooks?.Dispose(); _daresService?.Dispose(); _daresPreview?.Dispose(); } catch (Exception ex) { Logger?.Debug(ex, "Dares dispose failed"); }
+            _dareHooks = null;
+            _daresService = null;
+            _daresPreview = null;
+            Dares = null;
             Leash = null;
             _leashService = null;
             _friendsService?.Dispose();
@@ -6504,6 +6764,7 @@ Application State:
             DualMonitorVideo?.Dispose();
             ScreenMirror?.Dispose();
             Autonomy?.Dispose();
+            DynamicWallpaper?.Dispose();
             Wallpaper?.Dispose();
             BlinkTrainer?.Dispose();
             GazeFocus?.Dispose();
