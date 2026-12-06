@@ -8,6 +8,7 @@ using System;
 using System.Linq;
 using Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Prizes;
@@ -118,6 +119,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         Post(new { type = "fullscreen", on = WindowState == global::Avalonia.Controls.WindowState.FullScreen });
                         Web.Focus();
                     });
+                    return true;
+                case "fire-payload":
+                    // WPF CaucusHostService.cs:333,392: audio only, video refused. Stricter than WPF: nothing new fires during the panic settle window.
+                    if (!_raceExiting && !_closing)
+                    {
+                        try { FireDtrhPayload(o); }
+                        catch (Exception ex) { Log.Warning("RaceHost.fire-payload: {E}", ex.Message); }
+                    }
+                    return true;
+                case "report-bug":
+                    RaceQueue(() => { _ = new BugReportWindow().ShowDialogSafe(this); });
                     return true;
                 case "run-started":
                     if (_raceRun.TryStart())
