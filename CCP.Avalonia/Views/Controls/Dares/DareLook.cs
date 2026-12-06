@@ -139,18 +139,19 @@ internal static class DareLook
     }
 
     // WPF PressTo (:896): the face rests at <rest>, goes down to <down> while pressed, whitens on hover.
+    // Invariant: 2.5 would print as "2,5" under a decimal-comma culture and the parse would throw.
     private static Button Pressable(Control content, Border face, string tag, string name, double rest, double down)
     {
         var restBrush = face.Background;
         var b = Bare(content, tag);
         var press = new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Easing = new QuadraticEaseOut() };
         face.Transitions = new Transitions { press };
-        face.RenderTransform = TransformOperations.Parse($"translateY({rest}px)");
+        face.RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"translateY({rest}px)"));
         b.PropertyChanged += (_, e) =>
         {
             if (e.Property != Button.IsPressedProperty && e.Property != InputElement.IsPointerOverProperty) return;
             press.Duration = TimeSpan.FromMilliseconds(Amount > 0 ? GentleVisuals.RiseMs(70) : 0);
-            face.RenderTransform = TransformOperations.Parse($"translateY({(b.IsPressed && b.IsPointerOver ? down : rest)}px)");
+            face.RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"translateY({(b.IsPressed && b.IsPointerOver ? down : rest)}px)"));
             face.Background = b.IsPointerOver && b.IsEffectivelyEnabled ? Brushes.White : restBrush;
         };
         b.HorizontalAlignment = HorizontalAlignment.Stretch;
