@@ -31,7 +31,11 @@ namespace ConditioningControlPanel.Services.Super
         private static Dictionary<string, SuperEffect> BuildIndex()
         {
             var map = new Dictionary<string, SuperEffect>(StringComparer.Ordinal);
-            foreach (SuperEffect e in Enum.GetValues(typeof(SuperEffect))) map[SettingFor(e)] = e;
+            foreach (SuperEffect e in Enum.GetValues(typeof(SuperEffect)))
+            {
+                map[SettingFor(e)] = e;
+                if (BlockerFor(e) is string blocker) map[blocker] = e;
+            }
             return map;
         }
 
@@ -55,6 +59,24 @@ namespace ConditioningControlPanel.Services.Super
             "braindrain" => SuperEffect.Undertow,
             _ => null,
         };
+
+        /// <summary>
+        /// A setting other than the base that stops the V2 from ever running (owner, 2026-12-01:
+        /// a V2 switch that reads on while another setting blocks it is unintuitive). The Deck
+        /// needs clickable flashes, a card that cannot be clicked never flips. Null = none.
+        /// </summary>
+        public static string? BlockerFor(SuperEffect effect)
+            => effect == SuperEffect.FlickerDeck ? nameof(AppSettings.FlashClickable) : null;
+
+        /// <summary>Is the V2 blocked by its <see cref="BlockerFor"/> setting in <paramref name="s"/>.</summary>
+        public static bool IsBlocked(SuperEffect effect, AppSettings? s)
+            => s != null && effect == SuperEffect.FlickerDeck && !s.FlashClickable;
+
+        /// <summary>Clear the blocker so the V2 can run (the player switched the V2 on).</summary>
+        public static void Unblock(SuperEffect effect, AppSettings? s)
+        {
+            if (s != null && effect == SuperEffect.FlickerDeck) s.FlashClickable = true;
+        }
 
         /// <summary>Is the base feature switched on in <paramref name="s"/>. No settings = off.</summary>
         public static bool IsBaseOn(SuperEffect effect, AppSettings? s)
