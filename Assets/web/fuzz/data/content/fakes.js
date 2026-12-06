@@ -244,10 +244,10 @@ export const FAKE_CHAT = Object.freeze({
   drop: ['oh', 'oh no', 'goodnight', 'gg', 'chat was a good chat'],
 });
 
-/* wallpaper, web only: a fake desktop and a pitch for the real thing. */
+/* wallpaper: a fake desktop wearing the player's pictures (T&C 1.0.1, owner-approved words 2026-12-02). Nothing changes the real one. */
 export const FAKE_DESKTOP = Object.freeze({
   title: 'It follows you home',
-  body: 'This is a picture of a desktop. In the CCP app it is your real wallpaper, and panic puts yours back.',
+  body: 'This is a picture of a desktop, wallpapered with your pictures. Your real one is untouched.',
   icons: ['Work', 'Work (2)', 'Taxes', 'Not this', 'Recycle things'],
   button: 'See the app',
   close: 'Close',

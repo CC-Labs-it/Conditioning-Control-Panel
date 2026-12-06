@@ -34,6 +34,38 @@ export const CONFIG = Object.freeze({
   AWAY_NOTICE_MS: 10000,
   /** The route test's greedy player stops stacking strays once one takes longer than this to pay back. */
   STRAY_PAYBACK_S: 45,
+  /** Bouncing Button rally (owner pick 2026-11-29 from the candidates in handoff-1129/tc-phone-cockpit/bounce/NOTES.md).
+   *  BOUNCE_TUNE names the row of BOUNCE_TUNES the game plays; 'off' is the game before the rally to the last digit, and
+   *  gentle and bold stay for the measure scripts.
+   *  Each scales only the share of per-second pay a wall hit carries (BOUNCE_PASSIVE_SHARE plus the Journey ranks),
+   *  never the flat wall pay:
+   *    growth: that share is multiplied by (1 + growth) ** (copies - 1), for everyone, idle included;
+   *    rally: each copy carries a rally multi from x1 up to 1 + rally * copies, climbing rallyStep a wall hit while the
+   *           player pressed in the last RALLY_PRESENT_S, jumping to its cap on a corner, falling rallyStep a hit once
+   *           the player is gone. The number a hit pops is the number it pays (sim/economy.js hitAt, wallHit `multi`);
+   *    journeyRally: the rally strength in a Journey run instead of rally. 0 = OFF: the Journey is the run the owner
+   *           balanced by hand to 90 minutes, and the rally was picked on plain-shop numbers. 0.15 was measured on
+   *           2026-11-29 (bounce/NOTES.md): stay-to-idle at the end 1.77-1.98 -> 2.32-2.53, copies 10% -> 22% of late
+   *           income, and it broke two pins ("the full Journey stays at 90 minutes, to the tenth", 89.96-90.20, and
+   *           "every non-game rank lifts a staying player about 3-6%", smallest lift 1.24), so it stays off for now;
+   *    price: the row's own retune of every plain-shop price (CONFIG.PRICE_SCALE stays, the Journey never takes it);
+   *    journeyGrowth: growth in a Journey run instead of growth (0 keeps the Journey as balanced by hand);
+   *    copyPayback: a further copy costs at least this many seconds of its income-linked pay (round ten);
+   *    copyRatio: the plain shop's price step per Bouncing Button copy instead of the row's 1.5 (round twelve, owner pick
+   *           "Earn more, cost more": copy n is priced like the tiles on offer when the run reaches it);
+   *    copyTake: the reference route player (sim/route.js) takes a copy that pays back within this many seconds, the
+   *           range of the shop's other buys. Numbers and the milder row: bounce/NOTES.md "Copy worth". */
+  BOUNCE_TUNE: 'rally',
+  BOUNCE_TUNES: Object.freeze({
+    off: Object.freeze({ growth: 0, rally: 0, rallyStep: 0, price: 1 }),
+    gentle: Object.freeze({ growth: 0.06, rally: 0, rallyStep: 0, price: 1 }),
+    rally: Object.freeze({ growth: 0.09, journeyGrowth: 0, rally: 0.25, journeyRally: 0, rallyStep: 0.25, price: 1.07, copyPayback: 300, copyRatio: 2.6, copyTake: 330 }),
+    bold: Object.freeze({ growth: 0.15, rally: 0.25, rallyStep: 0.25, price: 1.4 }),
+  }),
+  RALLY_PRESENT_S: 3,
+  /** The multi a copy shows (its badge, and the tag on a hit's pop) is the real ratio of what the hit pays to what it
+   *  would pay with no rally, to one decimal; under this nothing is shown at all. */
+  RALLY_TAG_MIN: 1.1,
 
   /** Where pictures come from until the player chooses: online, own or none (ui/pictures.js). */
   PICTURES_DEFAULT: 'none',

@@ -5,12 +5,13 @@
 // "Two wins in every six spins" holds whatever the player holds: the bag still decides win or loss, the hold only decides
 // which symbol a win lands on (hold a spiral and the next win is the Spiral sweep) and keeps that reel still on a loss.
 import { slotState, beginSpin, COIN_MS } from '../../../sim/arcade.js';
+import { toyWaitMs } from '../../cockpit-rules.js';   // feedback round 1, item 7: pace = cockpit-rules toyPace
 
 export const SLOT_CAP = 3, BIG_CAP = 4, BIG_COIN_MS = 35000;
 /** The machine's Journey rank, read live each frame. Outside Journey there are no ranks. */
 export const slotRank = (state) => Math.max(0, Math.floor(Number(state?.store?.journey?.ranks?.mini_slots) || 0));
 export const coinCap = (rank = 0) => (rank >= 2 ? BIG_CAP : SLOT_CAP);
-export const coinMs = (rank = 0) => (rank >= 2 ? BIG_COIN_MS : COIN_MS);
+export const coinMs = (rank = 0, pace = 1) => toyWaitMs(rank >= 2 ? BIG_COIN_MS : COIN_MS, pace);
 export const canHold = (rank = 0) => rank >= 1;
 
 /** slotState plus the two fields the upgrades add: a fourth coin and the held reel. */
@@ -22,8 +23,8 @@ export function restoreSlot(saved) {
 }
 
 /** slotStep with the rank's tray size and coin time. Rank 0 is slotStep exactly. Coins above the cap are never taken away. */
-export function slotStepRanked(s, ms, rank = 0) {
-  const dt = Math.max(0, Number.isFinite(ms) ? ms : 0), cap = coinCap(rank), every = coinMs(rank);
+export function slotStepRanked(s, ms, rank = 0, pace = 1) {
+  const dt = Math.max(0, Number.isFinite(ms) ? ms : 0), cap = coinCap(rank), every = coinMs(rank, pace);
   if (s.coins < cap) {
     s.elapsed += dt;
     while (s.elapsed >= every && s.coins < cap) { s.elapsed -= every; s.coins++; }

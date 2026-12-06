@@ -80,9 +80,10 @@ public sealed class DareOfferCard : Window, Services.Startup.IPassiveStartupSurf
 
         if (DareCardRules.OfferNeedsConsent(bet))
         {
-            // Panic is off only when the player's own Lockdown setting says so (Dares never forces it).
-            var panicOff = App.Settings?.Current?.LockdownDisablePanicKey == true;
-            var row = Note("ldn", Loc.GetF(panicOff ? "dares_offer_consent" : "dares_offer_consent_panic", bet.MyStake.Amount), "dares_help_lockdown");
+            // One consent line whatever the Lockdown card's "Disable the panic key" says: every key is
+            // held while any Lockdown runs (MainWindow.xaml.cs, the hook returns early), so the panic
+            // key never ends one. The old "panic still works" variant promised what the key cannot do.
+            var row = Note("ldn", Loc.GetF("dares_offer_consent", bet.MyStake.Amount), "dares_help_lockdown");
             row.Margin = new Thickness(0, 16, 0, 0);
             row.Tag = "dares-offer-consent";
             _body.Children.Add(row);
