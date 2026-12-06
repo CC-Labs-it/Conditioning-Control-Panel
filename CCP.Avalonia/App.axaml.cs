@@ -228,6 +228,7 @@ namespace ConditioningControlPanel.Avalonia
         /// Login streak startup is handled by LoginStreakHead.</summary>
         internal static AchievementEngine? Achievements { get; private set; }
         private DispatcherTimer? _achievementSaveTimer;
+        private DispatcherTimer? _achievementEffectsTimer;
 
         /// <summary>WPF AchievementService.cs:99-107: periodically save dirty progress off the UI thread.</summary>
         internal static DispatcherTimer StartAchievementAutosave(AchievementEngine engine, Action? checkDay = null)
@@ -1539,6 +1540,13 @@ namespace ConditioningControlPanel.Avalonia
                 _achievementSaveTimer?.Stop();
                 _achievementSaveTimer = StartAchievementAutosave(Achievements, CheckSeasonActivity);
                 WireAchievementUnlocks(Achievements);
+                _achievementEffectsTimer?.Stop();
+                _achievementEffectsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                _achievementEffectsTimer.Tick += (_, _) =>
+                {
+                    Achievements?.CheckEffectCombinations(CoreSettings.Current);
+                };
+                _achievementEffectsTimer.Start();
                 var chatBackfillWasComplete = Achievements.Progress.CompanionChatBackfilled;
                 var dirtyBeforeChatBackfill = Achievements.IsDirty;
                 BackfillCompanionChatCount(Achievements, Brain);   // WPF GamificationBridge.Start:132
@@ -2114,6 +2122,7 @@ namespace ConditioningControlPanel.Avalonia
             // down stay for what teardown still changes (quest minutes, a late achievement).
             var shell = (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as Views.Windows.MainShellWindow;
             SaveSettingsOnExit(shell, () => Settings?.SaveImmediate());
+            _achievementEffectsTimer?.Stop();
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
             ExitStep("media and libvlc teardown");
@@ -2156,6 +2165,7 @@ namespace ConditioningControlPanel.Avalonia
             SaveSettingsOnExit(shell, () => Settings?.SaveImmediate());
 
             // WPF AchievementService.Dispose always saves synchronously, including a queued autosave.
+            _achievementEffectsTimer?.Stop();
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             try { IntakePunchCard?.Dispose(); } catch { /* flush pending intake credit */ }
             try { Quests?.Dispose(); } catch { /* WPF App.OnExit:6104; saves only when dirty */ }
