@@ -66,6 +66,9 @@ globalThis.fetch = async () => ({ blob: async () => ({ type: 'image/webp' }), ar
 globalThis.createImageBitmap = async () => ({ width: 1200, height: 900, close() {} });
 
 const THREE = await import('three');
+// wave 9 (lane O): solid slabs and the held card's spring are families `slabs` and `wobble`; these tests pin
+// their off path, wave 7's cards exactly (the on path is proven in tests/xr-slabs.test.mjs)
+(await import('../engine/xr/switches.js'))._reset('?off=slabs,wobble');
 const quality = await import('../shared/quality.js');
 const { createSpawner } = await import('../engine/spawner.js');
 const { buildLoopLayout } = await import('../engine/tunnel.js');

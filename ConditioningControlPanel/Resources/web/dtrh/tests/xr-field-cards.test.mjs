@@ -41,6 +41,9 @@ globalThis.document = {
 };
 
 const THREE = await import('three');
+// wave 9 (lane O): the solid slab is family `slabs`; these tests pin its off path, wave 6's plate and tumble
+// (the slab itself is proven in tests/xr-slabs.test.mjs)
+(await import('../engine/xr/switches.js'))._reset('?off=slabs,wobble');
 const { createPowerupDrops } = await import('../engine/powerupDrops.js');
 const { addCardDepth, CARD_DEPTH } = await import('../engine/xr/depth/cardDepth.js');
 
