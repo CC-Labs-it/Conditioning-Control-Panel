@@ -5,7 +5,9 @@
 
 export const LACE = 'profile.frame.lace', INK_STAMP = 'profile.frame.ink-stamp', GILT = 'profile.frame.gilt',
   POLAROID = 'profile.frame.polaroid', ROOM_HOST = 'prime.frame.room-host';
-export const FRAME_IDS = Object.freeze([LACE, INK_STAMP, GILT, POLAROID, ROOM_HOST]);
+/** The first-anniversary frame: never sold, granted to accounts that paid during the anniversary window. */
+export const YEAR_ONE = 'profile.frame.year-one';
+export const FRAME_IDS = Object.freeze([LACE, INK_STAMP, GILT, POLAROID, ROOM_HOST, YEAR_ONE]);
 export const C = 0.5, WINDOW = 0.39, KEEP = 0.365, INK = '#2B1136', K = 0.018;
 const TAU = Math.PI * 2;
 
@@ -208,6 +210,83 @@ export function buildFrame(id, t, m = frameMotion('full', false), detail = 1) {
     const tw = amp > 0 ? Math.pow(Math.max(0, Math.sin(TAU * tt / 3.1)), 2) : 0;
     sparkle(0.655, 0.05, d === 0 ? 0 : 0.03, tw, true);
     sparkle(0.35, 0.94, d === 0 ? 0 : 0.026, amp > 0 ? Math.pow(Math.max(0, Math.sin(TAU * tt / 3.1 + 2.2)), 2) : 0, true);
+  } else if (id === YEAR_ONE) {
+    const gold = '#FFD75A', gold2 = '#E0931A', pink = '#FF5FA8', pink2 = '#D81E6C', fire = '#FFA62B', core = '#FFF3B0', light = '#FFFBE6';
+    const pal = ['#FF5FA8', '#B96BFF', '#4FB4FF', '#35E0B0', '#FFD75A', '#FF8A4F'];
+    const frac = (x) => x - Math.floor(x), diag = (c) => Math.PI / 4 + c * Math.PI / 2;
+    if (d > 0) {
+      const rings = d === 1 ? 2 : 3;
+      for (let c = 0; c < 4; c++) for (let k = 0; k < rings; k++) {
+        const u = frac(tt / 3.6 + k / rings + c * 0.17), r = 0.505 + 0.175 * u;
+        const half = Math.PI / 4 - Math.acos(Math.min(1, 0.492 / r));
+        const arc = new Array(14);
+        for (let q = 0; q < 7; q++) { const a = diag(c) + half * (q / 3.0 - 1); arc[2 * q] = Px(r, a); arc[2 * q + 1] = Py(r, a); }
+        P(arc, false, true, null, pal[(c + k * 2) % 6], 0.012, 0.85 * Math.sin(Math.PI * u), true);
+      }
+      const per = d === 1 ? 4 : 7;
+      for (let c = 0; c < 4; c++) for (let j = 0; j < per; j++) {
+        const off = (frac(j * 0.618 + c * 0.29 + 0.2) - 0.5) * 0.7, a = diag(c) + off;
+        const rmax = 0.47 / Math.cos(Math.PI / 4 - Math.abs(off));
+        const u = frac(tt / (2.2 + j % 3 * 0.5) + j * 0.37 + c * 0.21);
+        const r = 0.47 + (rmax - 0.47) * u, s = 0.024 * (1 - 0.45 * u), al = Math.sin(Math.PI * u);
+        const x = Px(r, a), y = Py(r, a), colour = pal[(j + c * 2) % 6];
+        if (j % 3 === 0) sparkle(x, y, s * 1.25, al, true);
+        else if (j % 3 === 1) E(x, y, s * 0.55, s * 0.55, 0, colour, null, 0, al, true);
+        else P(place([0, -1.0, 0.7, 0, 0, 1.0, -0.7, 0], x, y, tt * 1.3 + j, s * 0.8), true, false, colour, null, 0, al, true);
+      }
+    }
+    E(C, C, 0.442, 0.442, 0, null, INK, 0.07 + 2 * K, 1, false);
+    const n = d === 0 ? 12 : d === 1 ? 18 : 24, rIn = 0.407, rOut = 0.477, twist = 0.5, spin = TAU * tt / 9;
+    for (let i = 0; i < n; i++) {
+      const a0 = spin + i * TAU / n, a1 = a0 + TAU / n, am = (a0 + a1) / 2;
+      P([Px(rIn, a0), Py(rIn, a0), Px(rIn, am), Py(rIn, am), Px(rIn, a1), Py(rIn, a1), Px(rOut, a1 + twist), Py(rOut, a1 + twist), Px(rOut, am + twist), Py(rOut, am + twist), Px(rOut, a0 + twist), Py(rOut, a0 + twist)], true, false, pal[i % 6], null, 0, 1, true);
+    }
+    if (d > 0) {
+      const m2 = d === 1 ? 9 : 12, back = -TAU * tt / 6;
+      for (let i = 0; i < m2; i++) {
+        const a0 = back + i * TAU / m2, a1 = a0 + TAU / m2 * 0.3;
+        P([Px(rIn, a0), Py(rIn, a0), Px(rIn, a1), Py(rIn, a1), Px(rOut, a1 - 0.6), Py(rOut, a1 - 0.6), Px(rOut, a0 - 0.6), Py(rOut, a0 - 0.6)], true, false, '#FFFFFF', null, 0, 0.42, true);
+      }
+    }
+    E(C, C, 0.4055, 0.4055, 0, null, gold, 0.011, 1, false);
+    E(C, C, 0.4785, 0.4785, 0, null, gold, 0.011, 1, false);
+    const comets = d + 1;
+    for (let k = 0; k < comets; k++) {
+      const head = TAU * tt / 4 + k * TAU / comets;
+      for (let q = 5; q >= 1; q--) { const tr = 0.013 * (1 - q / 7.0); E(Px(0.442, head - q * 0.085), Py(0.442, head - q * 0.085), tr, tr, 0, light, null, 0, 0.9 * (1 - q / 6.0), true); }
+      sparkle(Px(0.442, head), Py(0.442, head), d === 0 ? 0.04 : 0.032, 1, true);
+    }
+    const cw = d === 0 ? 0.03 : 0.027, top = 0.06, bot = 0.124;
+    P(roundRect(0.5 - cw, top, 0.5 + cw, bot, 0.008, d === 0 ? 1 : 3), true, false, '#FFFFFF', null, 0, 1, false);
+    if (d > 0) for (let s = 0; s < 3; s++) {
+      const y = top + 0.003 + s * 0.02;
+      P([0.5 - cw, y + 0.013, 0.5 + cw, y, 0.5 + cw, y + 0.011, 0.5 - cw, y + 0.024], true, false, pink, null, 0, 1, false);
+    }
+    P(roundRect(0.5 - cw, top, 0.5 + cw, bot, 0.008, d === 0 ? 1 : 3), true, false, null, INK, K * 0.7, 1, false);
+    const swell = Math.sin(TAU * tt / 1.8), lean = amp * 0.16 * Math.sin(TAU * tt / 2.9);
+    const fs = 0.04 * (1 + 0.07 * amp * swell);
+    E(0.5, 0.037, 0.034, 0.034, 0, '#FFE9A0', null, 0, 0.32 + (gentle ? 0.05 : 0.13) * amp * swell, true);
+    const drop = [0, 0, -0.4, -0.2, -0.5, -0.48, -0.28, -0.78, 0, -1.0, 0.28, -0.78, 0.5, -0.48, 0.4, -0.2];
+    P(place(drop, 0.5, top - 0.004, lean, fs), true, true, fire, INK, K * 0.55, 1, true);
+    P(place(drop, 0.5, top - 0.006, lean, fs * 0.5), true, true, core, null, 0, 1, true);
+    const bx = Px(0.5, Math.PI / 4), by = Py(0.5, Math.PI / 4), R = d === 0 ? 0.098 : 0.084;
+    if (d > 0) {
+      const sway = amp * 0.05 * Math.sin(TAU * tt / 2.8);
+      const tail = [0, -0.032, 0.128, -0.032, 0.104, 0, 0.128, 0.032, 0, 0.032];
+      P(place(tail, bx, by, Math.PI / 4 - 0.37 + sway, 1), true, false, pink2, INK, K * 0.6, 1, true);
+      P(place(tail, bx, by, Math.PI / 4 + 0.37 - sway, 1), true, false, pink, INK, K * 0.6, 1, true);
+      const turn = TAU * tt / 12;
+      for (let i = 0; i < 10; i++) {
+        const a = turn + i * TAU / 10;
+        P([bx + R * 0.9 * Math.cos(a - 0.2), by + R * 0.9 * Math.sin(a - 0.2), bx + R * 1.38 * Math.cos(a), by + R * 1.38 * Math.sin(a), bx + R * 0.9 * Math.cos(a + 0.2), by + R * 0.9 * Math.sin(a + 0.2)], true, false, i % 2 === 0 ? gold : pink, INK, K * 0.4, 1, true);
+      }
+    }
+    E(bx, by, R, R, 0, gold, INK, K * 0.85, 1, false);
+    if (d > 0) E(bx, by, R * 0.8, R * 0.8, 0, null, gold2, 0.009, 1, false);
+    E(bx - R * 0.42, by - R * 0.5, R * 0.3, R * 0.13, -35, '#FFFFFF', null, 0, 0.85, false);
+    const one = [-0.38, -0.38, 0.04, -0.74, 0.26, -0.74, 0.26, 0.44, 0.46, 0.44, 0.46, 0.72, -0.42, 0.72, -0.42, 0.44, -0.06, 0.44, -0.06, -0.36, -0.28, -0.16];
+    P(place(one, bx, by + R * 0.02, 0, R * 0.66), true, false, INK, null, 0, 1, false);
+    sparkle(bx + R * 0.62, by - R * 0.7, d === 0 ? 0 : 0.03, amp > 0 ? Math.pow(Math.max(0, Math.sin(TAU * tt / 3.4)), 2) : 0, true);
   }
   return out;
 }
