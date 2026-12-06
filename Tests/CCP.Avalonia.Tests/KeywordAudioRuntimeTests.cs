@@ -71,6 +71,30 @@ public sealed class KeywordAudioRuntimeTests
     });
 
     [Fact]
+    public void OcrFiresOnlyTriggersWithNewHighlights() => Run((engine, s, played) =>
+    {
+        var saved = (s.ScreenOcrEnabled, s.OcrConfirmationScans, s.OcrHighlightAll);
+        try
+        {
+            s.ScreenOcrEnabled = true; s.OcrConfirmationScans = 2; s.OcrHighlightAll = true;
+            var sit = new KeywordTrigger { Keyword = "sit", CooldownSeconds = 0 };
+            var stay = new KeywordTrigger { Keyword = "stay", CooldownSeconds = 0 };
+            s.KeywordTriggers = [sit, stay];
+            var fired = new List<KeywordTrigger>();
+            engine.TriggerFired += fired.Add;
+            var first = new ScreenOcrService.Word("sit", new(20, 20, 20, 20));
+            var second = new ScreenOcrService.Word("stay", new(300, 20, 20, 20));
+            engine.CheckOcrWords([first]);
+            engine.CheckOcrWords([first, second]);
+            Assert.Equal(new[] { sit }, fired);
+            engine.Now = () => new DateTime(2026, 10, 14, 12, 0, 2);
+            engine.CheckOcrWords([first, second]);
+            Assert.Equal(new[] { sit, stay }, fired);
+        }
+        finally { (s.ScreenOcrEnabled, s.OcrConfirmationScans, s.OcrHighlightAll) = saved; }
+    });
+
+    [Fact]
     public void OcrHighlightAllDispatchesEveryConfirmedWordAndSubsetDispatchesSome() => Run((engine, s, played) =>
     {
         var screens = ConditioningControlPanel.Avalonia.Views.Overlays.KeywordHighlightOverlay.Screens;
@@ -1541,6 +1565,21 @@ public sealed class KeywordAudioRuntimeTests
             Assert.Equal(new[] { "flash", "haptic", "sub:pool phrase", "bubble" }, calls);
         }
         finally { (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider, s.SubliminalPool) = (oldFlash, oldSub, pool); }
+    });
+
+    [Fact]   // WPF KeywordTriggerService.cs:1872-1876: the Brain Drain visual fires one melt payload per match
+    public void BrainDrainActionFiresTheMeltPayload() => Run((engine, s, _) =>
+    {
+        var fired = new List<ConditioningControlPanel.Services.Chaos.EffectPayload>();
+        var old = ConditioningControlPanel.Services.Chaos.EffectPayload.Firer;
+        try
+        {
+            ConditioningControlPanel.Services.Chaos.EffectPayload.Firer = fired.Add;
+            s.KeywordTriggers[0].Actions = new() { new VisualEffectAction { Effect = KeywordVisualEffect.BrainDrain } };
+            Type(engine, "sit");
+            Assert.IsType<ConditioningControlPanel.Services.Chaos.BrainDrainMeltPayload>(Assert.Single(fired));
+        }
+        finally { ConditioningControlPanel.Services.Chaos.EffectPayload.Firer = old; }
     });
 
     [Fact]   // WPF FireVisualEffect ExactSubliminal: FlashSubliminalCustom(keyword upper) + ForceMuteKeyword(3000)
