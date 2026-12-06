@@ -12,15 +12,14 @@ import { realPress, sendNudgeAs } from './nudges.js';
 import { shopDoor } from './shop.js';
 import { BY_ID } from '../data/items.js';
 import { iconFor } from './icons.js';
-import { fateCss } from './fate-look.js';
+import { fateCss, LOCK_SVG } from './fate-look.js';
 import { lockedSets, endingName } from './small-funnel.js';
 import { LOCKED_SEED_COPY } from '../data/content/small-funnel.js';
 import { openDoorCard } from './door-card.js';
 
 export const LOCKED_TILE_COPY = Object.freeze({ label: 'More in the full game' });
 
-const LOCK = '<svg viewBox="0 0 20 20" width="30" height="30" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" '
-  + 'stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8.5" rx="1.5"/><path d="M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9"/></g></svg>';
+const LOCK = LOCK_SVG;   // one lock for the shop and the Guide map (ui/fate-look.js)
 
 /** The door card for one door (lane D, owner 2026-11-24): its press opens the card, never a link; the card's link button
  *  sends `nudge` from its own real press and spends the run's one link (links, ui/run-links.js). */

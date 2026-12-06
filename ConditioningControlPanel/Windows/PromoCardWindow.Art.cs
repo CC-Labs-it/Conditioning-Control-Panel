@@ -91,6 +91,7 @@ public partial class PromoCardWindow
         var phase = Math.Cos(_ambientSeconds * 2 * Math.PI / DriftSeconds);
         HeroDriftTurn.Angle = -0.6 * phase;
         HeroDriftShift.Y = -1 + phase;
+        if (_holiday != null) StepHoliday(_ambientSeconds);
     }
 
     // ---- stickers ----
