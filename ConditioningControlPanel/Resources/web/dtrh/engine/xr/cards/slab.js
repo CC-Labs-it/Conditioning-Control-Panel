@@ -91,6 +91,8 @@ const WIN_K = 0.36;            // the opening's corner radius as a part of the h
 const FLOOR_Z = -0.004;        // the well floor, just behind the picture plane
 const SOLID_Z = -0.002;        // a solid slab's front, just behind a power-up card's own frame quad
 const CACHE_KEY = 'xr-slab-v1';
+/** Wave 10: how far back the body is drawn in depth (glPolygonOffset): `units` depth steps, the same at any distance. */
+export const SLAB_GAP = Object.freeze({ factor: 1, units: 4 });
 const GLOSS_KEY = 'xr-slab-gloss-v1';
 
 /** True unless ?off=slabs: the headset's solid cards are on. */
@@ -361,6 +363,19 @@ export function makeSlab(THREE, { group, mode = 'window', w = 1, h = 1, frameCol
   const base = new THREE.Color(frameColor).multiplyScalar(LAMP.frameTint);
   const mat = new THREE.MeshBasicMaterial({ color: base.clone(), vertexColors: true });
   anchorShader(mat, uHalf, CACHE_KEY);
+  // Wave 10 (lane F), two fixes, each with its switch:
+  //  - flashfix: a fixed pair of materials, one opaque and one blended, made once; a fade swaps which one the body
+  //    wears instead of flipping `transparent` / `depthWrite` with needsUpdate inside onBeforeRender, which changed
+  //    a material's program in the middle of a frame (?off=flashfix: the old flip on one material).
+  //  - slabgap: the body sits a few depth steps further back (polygon offset: no geometry, no draw), so the picture
+  //    plane 4 mm in front of the well floor, and a power-up card's frame quad in front of its solid face, never
+  //    fight it for the same depth at 50 m (?off=slabgap: the bare 4 mm).
+  const fixedMats = !familyOff('flashfix');
+  const fade = fixedMats ? new THREE.MeshBasicMaterial({ color: base.clone(), vertexColors: true, transparent: true, depthWrite: false }) : null;
+  if (fade) anchorShader(fade, uHalf, CACHE_KEY);
+  if (!familyOff('slabgap')) {
+    for (const m of fade ? [mat, fade] : [mat]) { m.polygonOffset = true; m.polygonOffsetFactor = SLAB_GAP.factor; m.polygonOffsetUnits = SLAB_GAP.units; }
+  }
   const body = new THREE.Mesh(kit.geometry(kit.finish, mode), mat);
   body.name = 'xr-slab';
   body.raycast = () => {};   // picks stay exactly the flat card's planes
@@ -378,8 +393,17 @@ export function makeSlab(THREE, { group, mode = 'window', w = 1, h = 1, frameCol
     mat.color.copy(base).multiplyScalar(lit);
     const solid = vis >= 0.999;
     // opaque when whole (fill rate, early depth), blended only while it fades
-    // needsUpdate: three keys the program on `transparent`, so without it the body kept its opaque program while fading
-    if (mat.transparent === solid) { mat.transparent = !solid; mat.depthWrite = solid; mat.needsUpdate = true; }
+    if (fade) {
+      // wave 10: wear the fixed material for the state (called from onBeforeRender, the swap shows from the next
+      // frame's draw lists on, one frame late at most, as the follow always was)
+      fade.color.copy(mat.color);
+      fade.opacity = solid ? 1 : vis;
+      const want = solid ? mat : fade;
+      if (body.material !== want) body.material = want;
+    } else if (mat.transparent === solid) {
+      // needsUpdate: three keys the program on `transparent`, so without it the body kept its opaque program while fading
+      mat.transparent = !solid; mat.depthWrite = solid; mat.needsUpdate = true;
+    }
     mat.opacity = solid ? 1 : vis;
     body.visible = vis > 0.002;
     gmat.opacity = spec.gloss * vis * lit;
@@ -431,6 +455,7 @@ export function makeSlab(THREE, { group, mode = 'window', w = 1, h = 1, frameCol
       dead = true;
       group.remove(body, gloss);
       mat.dispose(); gmat.dispose();
+      if (fade) fade.dispose();
       kit.live.delete(slab);
       if (!kit.live.size) kit.free();
     },

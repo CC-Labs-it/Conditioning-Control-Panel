@@ -12,6 +12,18 @@
  * the pool has been idle for a few seconds, and when the session ends, every
  * tile is disposed (the game calls sweep() and dispose()).
  *
+ * LAYERS (VR wave 10, lane F). Pooled tiles used to share one radius and one
+ * renderOrder, so three sorted overlapping ones by their distance to the eye,
+ * and two tiles on the same sphere swapped order whenever the head turned
+ * (which showed as flicker on overlapping flashes). A stepped pool gives each
+ * slot its own place in the draw order (TILE_LAYER.order per slot, a whole
+ * TILE_LAYER.layerOrder per pool `layer`) and a matching small step toward the
+ * eye (`tile.near`, metres; the caller draws the tile that much nearer and
+ * scales it by tile.keep(dist) so its size in view does not change), so a later
+ * slot is always nearer and always drawn later, whatever the head does. The
+ * depth test stays on, so a tile is still hidden by a card in front of it.
+ * `stepped: false` keeps the old single layer (?off=flashfix).
+ *
  * LOADING. Every picture is loaded with crossOrigin = 'anonymous', so a source
  * without CORS (a Scrolller CDN picture before the same-origin pass-through)
  * fails to load instead of tainting a canvas, and its tile is skipped quietly.
@@ -22,6 +34,24 @@
 
 export const TILE_PX = 512;
 export const VIDEO_FRAME_MS = 33;
+
+/**
+ * The stepped layering (wave 10): per pool slot, `order` more renderOrder and `distM` metres nearer the eye; a
+ * pool's `layer` (0 the payload, 1 the veil) adds `layerOrder` and `layerSlots` slots' worth of distance, so two
+ * pools never share a step. All `layerSlots` slots fit under one layerOrder (15 x 0.02 = 0.3 < 0.5), so the payload
+ * (16 tiles, 12 to 12.3) and the veil (4 tiles, 12.5 to 12.56) stay under the blackout shell (13) and the words (15).
+ */
+export const TILE_LAYER = Object.freeze({ order: 0.02, distM: 0.006, layerOrder: 0.5, layerSlots: 16 });
+
+/** The renderOrder and the step toward the eye of slot `slot` of a pool on `layer` (stepped), or the flat pair. */
+export function tileLayer(slot, layer = 0, renderOrder = 12, stepped = true) {
+  if (!stepped) return { order: renderOrder, near: 0 };
+  const s = Math.max(0, slot | 0), l = Math.max(0, layer | 0);
+  return {
+    order: renderOrder + l * TILE_LAYER.layerOrder + Math.min(s, TILE_LAYER.layerSlots - 1) * TILE_LAYER.order,
+    near: (l * TILE_LAYER.layerSlots + s) * TILE_LAYER.distM,
+  };
+}
 
 function defaultCanvas(w, h) {
   if (typeof document !== 'undefined' && document.createElement) {
@@ -58,16 +88,18 @@ export function fitBox(w, h, box = TILE_PX) {
 }
 
 /**
- * createTilePool({ THREE, max, geometry, alphaMap, createCanvas, renderOrder, depthTest })
- * acquire() -> a free tile or null; each tile: { mesh, material, texture, active, show(img), ... }.
+ * createTilePool({ THREE, max, geometry, alphaMap, createCanvas, renderOrder, depthTest, layer, stepped })
+ * acquire() -> a free tile or null; each tile: { mesh, material, texture, active, show(img), slot, near, keep(d), ... }.
  */
 export function createTilePool({ THREE, max = 12, geometry = null, alphaMap = null, createCanvas = defaultCanvas,
-  renderOrder = 12, depthTest = true, parent = null } = {}) {
+  renderOrder = 12, depthTest = true, parent = null, layer = 0, stepped = true } = {}) {
   const ownGeo = !geometry;
   const geo = geometry || new THREE.PlaneGeometry(1, 1);
   const tiles = [];
 
   function makeTile() {
+    const slot = tiles.length;
+    const lay = tileLayer(slot, layer, renderOrder, stepped);
     const canvas = createCanvas(TILE_PX, TILE_PX);
     const ctx = canvas.getContext('2d');
     const texture = new THREE.CanvasTexture(canvas);
@@ -78,12 +110,15 @@ export function createTilePool({ THREE, max = 12, geometry = null, alphaMap = nu
     });
     const mesh = new THREE.Mesh(geo, material);
     mesh.name = 'xr-payload-tile';
-    mesh.renderOrder = renderOrder;
+    mesh.renderOrder = lay.order;
     mesh.frustumCulled = false;
     mesh.visible = false;
     if (parent) parent.add(mesh);
     const tile = {
       mesh, material, texture, canvas, ctx, active: false, aspect: 1,
+      // the slot's layer (wave 10): drawn `near` metres nearer than asked, scaled by keep(dist) to look the same size
+      slot, near: lay.near,
+      keep(dist) { return dist > lay.near + 1e-3 ? (dist - lay.near) / dist : 1; },
       // per-effect fields the game fills in (no allocation per frame)
       kind: '', born: 0, life: 0, inMs: 0, outMs: 0, az: 0, el: 0, dist: 2, size: 0.5, roll: 0, peak: 1,
       el0: 0, el1: 0, s0: 1, s1: 1, id: 0,

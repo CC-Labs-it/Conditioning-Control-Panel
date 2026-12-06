@@ -39,6 +39,16 @@
  *                         (userData.tracked, userData.ray as well).
  *   ray events also carry hand ('left' | 'right' | null) beside pointerId.
  *
+ * Added in VR wave 10 (lane F; additive):
+ *
+ *   xr.now()              ms on the performance.now() clock that follows the XR frame's own time while
+ *                         presenting (the wall clock off a session or with ?off=xrclock); the headset
+ *                         payload and veil layers animate on it. The simulation steps by the same frame
+ *                         times (core.frameDelta, called by scene.js).
+ *   options `rate` (72 | 90, asked through session.updateTargetFrameRate, live) and `sharp`
+ *                         (full | soft | softer, the framebuffer scale, at the next session); ?off=rate,
+ *                         ?off=sharp. window.__dtrhVR.rate = { supported, asked, got }, .sharp = { choice, scale }.
+ *
  * Ray events: every frame each controller (or hand) ray is cast at the visible
  * ray targets, nearest first; the nearest gets onRay({ phase: 'hover', uv,
  * point, distance, pointerId }) and 'leave' when the ray moves off it. On a
@@ -66,7 +76,11 @@ import * as switches from './switches.js';
 // Wave 9b: the default is a calmer 2 (was 2.5; the owner settles the real value with the slider), and the scale is also
 // the option picker's "fall speed" slider (switches.js range 'speed', saved on the device, ?opt=speed:1.5), one stop a
 // quarter, fifteen stops from half to four times. The ?speed= debug knob still wins over everything when present.
-const SPEED_MIN = 0.5, SPEED_MAX = 4, SPEED_STEP = 1.15, SPEED_DEFAULT = 2;
+// Wave 10: the default drops to 1.5 (the owner on the live site: "the speed might feel a bit too much"). The device keeps
+// a slider value only when the player moved it (switches.setRange saves on the picker's and the thumbstick's steps; a
+// session start and the ?speed= knob never write it), so nobody holds the old default without having chosen it: a
+// player who never touched the slider gets 1.5, and a value the player chose stays.
+const SPEED_MIN = 0.5, SPEED_MAX = 4, SPEED_STEP = 1.15, SPEED_DEFAULT = 1.5;
 const SPEED_STOP = 0.25;
 const SPEED_RANGE = 'speed';
 // Every change of the fall speed, from the slider or the thumbstick, eases in on a critically damped spring
@@ -105,6 +119,96 @@ function speedRange() {
   return switches.range(SPEED_RANGE, { min: SPEED_MIN, max: SPEED_MAX, step: SPEED_STOP, fallback: SPEED_DEFAULT,
     label: 'fall speed' });
 }
+export const SPEED = Object.freeze({ min: SPEED_MIN, max: SPEED_MAX, fallback: SPEED_DEFAULT, stop: SPEED_STOP });
+
+// ---- wave 10 (lane F): a frame rate the game can hold, and the frame clock -----------------------------------
+// The real headset measured 69 to 78 frames a second in quiet stretches against its 90 Hz display, so the compositor
+// filled the missed frames, which shows as doubling and flicker on anything near or moving. Option `rate` asks the
+// session for a rate it can hold (a steady 72 beats a 90 the game misses); option `sharp` is the framebuffer scale,
+// which three can only set before a session starts, so a pick made during a session takes effect at the next one.
+// ?off=rate leaves the device's own rate, ?off=sharp keeps the scale at 1.0.
+export const RATE_CHOICES = Object.freeze(['72', '90']);
+export const RATE_FALLBACK = '72';
+export const SHARP_SCALE = Object.freeze({ full: 1.0, soft: 0.85, softer: 0.72 });
+export const SHARP_FALLBACK = 'soft';
+
+/**
+ * chooseFrameRate(supported, want) -> the rate to ask for, or null when the device lists none. The wanted rate when the
+ * device offers it; otherwise the highest rate under it (steady beats fast); otherwise the lowest the device has.
+ */
+export function chooseFrameRate(supported, want) {
+  const list = [];
+  if (supported && typeof supported.length === 'number') {
+    for (let i = 0; i < supported.length; i++) { const n = Number(supported[i]); if (Number.isFinite(n) && n > 0) list.push(n); }
+  }
+  const w = Number(want);
+  if (!list.length || !Number.isFinite(w) || !(w > 0)) return null;
+  list.sort((a, b) => a - b);
+  const same = list.find((r) => Math.abs(r - w) < 0.5);
+  if (same != null) return same;
+  let below = null;
+  for (const r of list) if (r < w) below = r;
+  return below != null ? below : list[0];
+}
+
+/** The framebuffer scale of a `sharp` choice (unknown -> the fallback's). */
+export function sharpScale(choice) {
+  const k = String(choice || '').toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SHARP_SCALE, k) ? SHARP_SCALE[k] : SHARP_SCALE[SHARP_FALLBACK];
+}
+
+/**
+ * applyFrameRate(session, { want, off }) -> Promise<{ supported, asked, got }>: read supportedFrameRates, ask for
+ * chooseFrameRate(supported, want) through updateTargetFrameRate (unless off), and report what the session runs at.
+ * Never throws: a refusal leaves asked as it was asked and got as the session reports.
+ */
+export async function applyFrameRate(session, { want = RATE_FALLBACK, off = false } = {}) {
+  const out = { supported: null, asked: null, got: null };
+  if (!session) return out;
+  try {
+    const s = session.supportedFrameRates;
+    if (s && typeof s.length === 'number') out.supported = Array.from(s, (n) => Number(n));
+  } catch (e) { out.supported = null; }
+  const rateNow = () => { try { const f = session.frameRate; return Number.isFinite(Number(f)) && f != null ? Number(f) : null; } catch (e) { return null; } };
+  if (!off) {
+    out.asked = chooseFrameRate(out.supported, want);
+    if (out.asked != null && typeof session.updateTargetFrameRate === 'function') {
+      try { await session.updateTargetFrameRate(out.asked); } catch (e) { out.error = String((e && e.message) || e).slice(0, 120); }
+    }
+  }
+  out.got = rateNow();
+  return out;
+}
+
+/**
+ * createFrameClock({ off, wall }) -> { tick(time, wallDt, presenting), now(), reset() } (exported for tests).
+ * tick: the raw delta (seconds) to step the simulation by. While presenting it is the delta between this XR frame's
+ * time and the last one's (the display's own clock), so a callback that runs late no longer moves the world by more
+ * than the frame it shows; off a session, on the first frame of one, or with off (?off=xrclock) it is the wall clock's.
+ * now: milliseconds on the same clock as performance.now(), following the XR frame times while presenting (anchored
+ * to the wall clock at the session's first frame, whatever epoch the runtime's times are on), never going backwards.
+ */
+export function createFrameClock({ off = false, wall = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) } = {}) {
+  let last = null, first = 0, base = 0, live = false, mono = -Infinity;
+  const isOff = typeof off === 'function' ? off : () => !!off;
+  return {
+    tick(time, wallDt, presenting) {
+      const w = Math.max(0, Number(wallDt) || 0);
+      if (!presenting || isOff() || typeof time !== 'number' || !Number.isFinite(time)) { last = null; live = false; return w; }
+      if (last == null) { last = first = time; base = wall(); live = true; return w; }
+      const d = (time - last) / 1000;
+      last = time;
+      return d >= 0 ? d : w;
+    },
+    now() {
+      const v = live && last != null ? base + (last - first) : wall();
+      if (v > mono) mono = v;
+      return mono;
+    },
+    reset() { last = null; live = false; },
+  };
+}
+const frameClock = createFrameClock({ off: () => switches.familyOff('xrclock') });
 const FADE_ENTRY = 0.9;              // s, fade up from black on session start (the spike's curtain timing)
 const FADE_CUT = 0.6;                // s, fade up after the fall teleports (a fresh plunge)
 const VIG_INNER = 0.52;              // rad from the line of sight where the ring starts (~30 deg)
@@ -171,6 +275,9 @@ export const xr = {
     if (!core || !core.presenting || typeof core.haptic !== 'function') return 0;
     try { return core.haptic(hand, intensity01, ms); } catch (err) { noteError(window.__dtrhVR, err); return 0; }
   },
+  // ---- wave 10 (lane F), additive ----
+  /** ms on the performance.now() clock, following the XR frame's own time while presenting (createFrameClock). */
+  now() { return frameClock.now(); },
 };
 
 function emit(event, arg) {
@@ -597,6 +704,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       // 'local' puts the origin at the head, i.e. on the tube centreline
       renderer.xr.setReferenceSpaceType('local');
       if (typeof renderer.xr.setFoveation === 'function') renderer.xr.setFoveation(1);
+      setSharp();   // the framebuffer scale: three reads it when setSession makes the layer
       await renderer.xr.setSession(session);
     } catch (err) {
       note(err);
@@ -673,6 +781,37 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   speedRange();
   const offSpeed = switches.onRange(SPEED_RANGE, (v) => aimSpeed(v));
 
+  // ---- wave 10: the frame rate and the framebuffer scale -----------------------------
+  const rateOff = switches.familyOff('rate'), sharpOff = switches.familyOff('sharp');
+  if (!rateOff) switches.option('rate', RATE_CHOICES, RATE_FALLBACK, { label: 'frame rate' });
+  if (!sharpOff) switches.option('sharp', Object.keys(SHARP_SCALE), SHARP_FALLBACK, { label: 'sharpness, next session' });
+  const rateState = { supported: null, asked: null, got: null };
+  if (dbg) dbg.rate = rateState;
+  function publishRate(r) {
+    Object.assign(rateState, r);
+    if (dbg) dbg.rate = rateState;
+  }
+  function askRate(session) {
+    const want = Number(switches.optionValue('rate') || RATE_FALLBACK);
+    applyFrameRate(session, { want, off: rateOff })
+      .then((r) => { if (renderer.xr.getSession() === session) publishRate(r); })
+      .catch(note);
+  }
+  const offRate = rateOff ? () => {} : switches.onOption('rate', () => {
+    const s = renderer.xr.getSession();
+    if (s && presenting) askRate(s);   // live: the session changes its rate at once
+  });
+  function onRateChange(e) {
+    const s = e && e.session;
+    try { if (s && s.frameRate != null) rateState.got = Number(s.frameRate); } catch (_) {}
+  }
+  function setSharp() {
+    const choice = sharpOff ? null : switches.optionValue('sharp');
+    const scale = sharpOff ? 1.0 : sharpScale(choice);
+    try { if (typeof renderer.xr.setFramebufferScaleFactor === 'function') renderer.xr.setFramebufferScaleFactor(scale); } catch (err) { note(err); }
+    if (dbg) dbg.sharp = { choice, scale };
+  }
+
   function drawHud() {
     hudDirty = false;
     const g = hudCanvas.getContext('2d');
@@ -714,6 +853,12 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     hudMesh.visible = hudOn;
     hudDirty = true;
     button.textContent = 'Exit VR';
+    frameClock.reset();
+    const live = renderer.xr.getSession();
+    if (live) {
+      try { live.addEventListener('frameratechange', onRateChange); } catch (_) {}
+      askRate(live);
+    }
     if (dbg) { dbg.presenting = true; dbg.fps = 0; dbg.fpsLow = null; dbg.speedScale = xr.speedScale; }
     try { if (onStart) onStart(); } catch (err) { note(err); }
     emit('start');
@@ -730,6 +875,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     dom.releaseAll();
     try { handsCore.end(); } catch (err) { note(err); }
     nav.mount(null);
+    frameClock.reset();
     rig.visible = false;
     fadeMesh.visible = false; vigMesh.visible = false; hudMesh.visible = false;
     releaseRaf();
@@ -825,16 +971,21 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     renderer.xr.removeEventListener('sessionstart', onXrStart);
     renderer.xr.removeEventListener('sessionend', onXrEnd);
     offSpeed();
+    offRate();
     try { if (ownButton) button.remove(); else button.hidden = true; } catch (_) {}
     scene.remove(rig);
     hudTex.dispose();
     core = null;
   }
 
+  /** The raw delta (s) the simulation steps by this frame: the XR frame times' while presenting (createFrameClock). */
+  function frameDelta(time, wallDt) { return frameClock.tick(time, wallDt, presenting); }
+
   core = {
     get presenting() { return presenting; },
     head,
     beginFrame,
+    frameDelta,
     afterNav,
     forget,
     dispose,

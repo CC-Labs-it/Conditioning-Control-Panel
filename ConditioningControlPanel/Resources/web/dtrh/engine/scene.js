@@ -900,9 +900,13 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   }
 
   function step(time) {
-    const rawDt = clock.getDelta();    // real frame period - drives the perf governor
-    const dt = Math.min(rawDt, 0.05);  // clamped for a stable simulation step
     const presenting = xrPresenting();
+    // real frame period - drives the perf governor. Headset (wave 10): while presenting, the delta of the XR frame's
+    // own time instead of the wall clock read in the callback (?off=xrclock gives the wall clock back); the app and
+    // the flat page never present, so there this is the wall clock exactly as before.
+    const wallDt = clock.getDelta();
+    const rawDt = presenting ? xrCore.frameDelta(time, wallDt) : wallDt;
+    const dt = Math.min(rawDt, 0.05);  // clamped for a stable simulation step
     if (presenting) xrCore.beginFrame(time, rawDt);   // the page's rAF callbacks, fade, thumbsticks, fps
 
     if (gamePaused && pauseHeld) { // frozen frame under the pause overlay; ESC resumes
@@ -1154,6 +1158,9 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       cardKinds: () => spawner.liveKinds(),
       zone: () => fx.getZone(),
       drift: () => drift.debugState(),
+      dropPowerup: () => powerupDrops.debugDrop(),   // wave 10 probes: a power-up card now, not in 60 to 90 s
+      powerupLive: () => powerupDrops.hasLive(),
+      veilNow: (ahead) => spawner.debugVeil(ahead),   // wave 10 probes: a veil plane now
     };
   }
 

@@ -111,13 +111,24 @@ export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, s
   // thickness, tumble and set-back glow only while a headset presents (engine/xr/depth/cardDepth.js); off
   // the headset every card is built and moved exactly as before. xrLink: tests hand { xr, addCardDepth },
   // or false for none.
+  // Wave 10 (lane F): in a headset the card stands in the world, facing the head's position with the player's up kept
+  // (engine/xr/cards/stand.js), instead of copying the head's rotation; xrLink.stand = that module, ?off=billboard = the copy.
   let xrl = xrLink || null;
   if (xrLink == null && !isHosted) {
-    Promise.all([import('./xr/session.js'), import('./xr/depth/cardDepth.js')])
-      .then(([s, c]) => { if (!xrl && s && s.xr && c && c.addCardDepth) xrl = { xr: s.xr, addCardDepth: c.addCardDepth }; })
+    Promise.all([import('./xr/session.js'), import('./xr/depth/cardDepth.js'), import('./xr/cards/stand.js')])
+      .then(([s, c, st]) => { if (!xrl && s && s.xr && c && c.addCardDepth) xrl = { xr: s.xr, addCardDepth: c.addCardDepth, stand: st || null }; })
       .catch(() => { /* no headset parts: the flat card */ });
   }
   const xrPresenting = () => !!(xrl && xrl.xr && xrl.xr.presenting);
+  let stander = null;   // made the first time a headset faces a card
+  const _up = new THREE.Vector3();
+  /** The facing a headset card wears this frame (eased, no roll), or null for the old copy of the camera. */
+  function standFacing(group, dt) {
+    const st = xrl && xrl.stand;
+    if (!st || typeof st.createStand !== 'function' || !st.standOn()) return null;
+    if (!stander) stander = st.createStand(THREE);
+    return stander.face(group, camera.position, st.rigUp(xrl.xr.rig, _up), dt);
+  }
 
   let spawnEnabled = false;
   let timer = MIN_GAP + Math.random() * (MAX_GAP - MIN_GAP);
@@ -203,7 +214,8 @@ export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, s
         _euler.set(0, 0, Math.sin(sway * 1.1) * 0.05);
         if (xd) xd.turn(vr, _euler, sway);   // headset only: a slow tumble of a few degrees
         _q.setFromEuler(_euler);
-        group.quaternion.copy(camQuat).multiply(_q);
+        const stood = vr ? standFacing(group, dt) : null;   // headset: stands in the world (wave 10)
+        group.quaternion.copy(stood || camQuat).multiply(_q);
         if (fade > 0) fade += dt;
         const fk = fade > 0 ? Math.min(1, fade / 0.3) : 0;
         if (gather > 0) gather += dt;
@@ -302,6 +314,9 @@ export function createPowerupDrops({ scene, camera, layout, getMeta, canOffer, s
     },
 
     hasLive() { return !!(card && !card.isFading()); },
+
+    // e2e probes only (scene.js exposes it under ?e2e): drop the next card now instead of in 60 to 90 s
+    debugDrop() { if (!card) trySpawn(); return !!card; },
 
     dispose() {
       if (card) { card.dispose(); card = null; }
