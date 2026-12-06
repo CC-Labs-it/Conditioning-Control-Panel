@@ -23,7 +23,8 @@
 import * as THREE from 'three';
 import { videoAllowed, newCardMix, noteCard } from './cardMix.js';
 import { createStageGate } from './videoStage.js';
-import { Q } from '../shared/quality.js';
+import { Q, XR_BUDGET } from '../shared/quality.js';
+import { isHosted } from '../bridge.js';
 import { isMuted } from '../shared/audioMute.js';
 import { getLevel } from './audioLevels.js';
 import { loadTexture } from '../shared/assets.js';
@@ -236,9 +237,40 @@ function makeWordTexture(word) {
   return t;
 }
 
-export function createSpawner({ scene, layout, media, renderer, camera, onCardApproach, onVeilPass }) {
+export function createSpawner({ scene, layout, media, renderer, camera, onCardApproach, onVeilPass, xrLink = null }) {
   const MAX_LIVE_CARDS = Q.tier === 'mobile' ? 8 : 14;
   const MAX_LIVE_VIDEOS = Q.tier === 'mobile' ? 2 : 4;
+
+  // ---- the headset (VR wave 7, lane K), XR ONLY ----
+  // The budgets at the top of this file are fixed at import, before scene.start() runs setQuality, so on
+  // the headset they stayed at the desktop values. Here, at create time, the headset tier is known: XC is
+  // its budget block (shared/quality.js XR_BUDGET), and B holds whichever set applies. Off the headset XC
+  // is null and B is exactly the module values, so the flat page and the app run as before.
+  const XC = Q.xr ? XR_BUDGET.cards : null;
+  const B = XC || {
+    spawnPerFrame: SPAWN_PER_FRAME, videoTexInterval: VIDEO_TEX_INTERVAL, gifUploadsPerFrame: GIF_UPLOADS_PER_FRAME,
+    prefetchPool: PREFETCH_POOL, prefetchInflight: PREFETCH_INFLIGHT, gifMaxDim: GIF_MAX_DIM,
+    gifMaxFrames: GIF_MAX_FRAMES, imgMaxDim: IMG_MAX_DIM,
+  };
+  // While a headset presents, engine/xr/cards/wallCards.js carries the conveyor cards (a drift that keeps
+  // a card in view at any speed scale, an upright seat that turns toward the head, a back plate and a
+  // set-back glow). It comes in by dynamic import that the desktop app never reaches; tests hand
+  // xrLink = { xr, createWallCardsXR } or false for none.
+  let xc = null, xrOff = null;
+  const wireXr = (x, make) => {
+    if (xc || !x || typeof make !== 'function') return;
+    xc = make({ layout, xr: x });
+    if (typeof x.on === 'function') xrOff = x.on('end', () => { for (const r of live) xc.release(r); xc.resetSpeed(); });
+  };
+  if (xrLink) wireXr(xrLink.xr, xrLink.createWallCardsXR);
+  else if (xrLink == null && !isHosted && XC) {
+    Promise.all([import('./xr/session.js'), import('./xr/cards/wallCards.js')])
+      .then(([sm, cm]) => wireXr(sm && sm.xr, cm && cm.createWallCardsXR))
+      .catch(() => { /* no headset parts: the flat conveyor */ });
+  }
+  const xrOn = () => !!(XC && xc && xc.presenting());
+  const cardW = () => (XC && xrOn() ? XC.cardW : CARD_W);
+  const cardMaxH = () => (XC && xrOn() ? XC.cardMaxH : CARD_MAX_H);
 
   // Per-asset engagement tracker: accumulates weighted on-screen attention +
   // paddle interactions per user image/gif, drained to the host by the run brain.
@@ -441,7 +473,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
         fail() { clearTimeout(watchdog); if (item) item.anim.complete = true; else resolve(null); },
       };
       gifJobs.set(id, job);
-      try { w.postMessage({ id, buf, maxDim: GIF_MAX_DIM, maxFrames: GIF_MAX_FRAMES }); }
+      try { w.postMessage({ id, buf, maxDim: B.gifMaxDim, maxFrames: B.gifMaxFrames }); }
       catch (e) { clearTimeout(watchdog); gifJobs.delete(id); resolve(null); }
     });
   }
@@ -456,7 +488,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   // Moving pictures (hostMedia.drawLoop): silent looping clips worn by a PICTURE card.
   // Each one holds a decoder while it is on screen, so they are capped; past the cap the
   // tube falls back to stills.
-  const MAX_LIVE_LOOPS = Q.tier === 'mobile' ? 3 : 10;
+  const MAX_LIVE_LOOPS = XC ? XC.maxLoops : (Q.tier === 'mobile' ? 3 : 10);
   const LOOP_SHARE = 0.9;      // of picture cards, when a moving one is to be had
   let liveLoops = 0;
   // With moving pictures at hand the tube shows NO still picture (owner, 2026-10-12): a card
@@ -545,7 +577,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
         if (!img.naturalWidth) return null;
         source = img; w = img.naturalWidth; h = img.naturalHeight;
       }
-      const shrink = Math.min(1, IMG_MAX_DIM / Math.max(w, h));
+      const shrink = Math.min(1, B.imgMaxDim / Math.max(w, h));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(2, Math.round(w * shrink));
       canvas.height = Math.max(2, Math.round(h * shrink));
@@ -596,10 +628,10 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       const dec = new ImageDecoder({ data: buf, type: 'image/gif' });
       await dec.tracks.ready;
       const total = dec.tracks.selectedTrack ? dec.tracks.selectedTrack.frameCount : 1;
-      const count = Math.min(total, GIF_MAX_FRAMES);
+      const count = Math.min(total, B.gifMaxFrames);
       const { image } = await dec.decode({ frameIndex: 0 });
       const w0 = image.displayWidth || 2, h0 = image.displayHeight || 2;
-      const shrink = Math.min(1, GIF_MAX_DIM / Math.max(w0, h0));
+      const shrink = Math.min(1, B.gifMaxDim / Math.max(w0, h0));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(2, Math.round(w0 * shrink));
       canvas.height = Math.max(2, Math.round(h0 * shrink));
@@ -671,8 +703,8 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       const w0 = reader.width, h0 = reader.height;
       const total = reader.numFrames();
       if (!w0 || !h0 || !total) return null;
-      const count = Math.min(total, GIF_MAX_FRAMES);
-      const shrink = Math.min(1, GIF_MAX_DIM / Math.max(w0, h0));
+      const count = Math.min(total, B.gifMaxFrames);
+      const shrink = Math.min(1, B.gifMaxDim / Math.max(w0, h0));
       // full-size compositor: gif frames are patches over the previous frame,
       // so one persistent RGBA buffer accumulates them (omggif blits a frame's
       // rect and skips its transparent pixels). Disposal 2 rects are cleared
@@ -827,12 +859,14 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       const onErr = () => finish(false);
       // metadata proves the file decodes; give loadeddata a short grace for the
       // browsers that DO buffer paused video, then ship the element as-is
-      const onMeta = () => { metaTimer = setTimeout(() => finish(true), 1200); };
+      const onMeta = () => { if (!(XC && XC.videoFirstFrame)) metaTimer = setTimeout(() => finish(true), 1200); };
       video.addEventListener('loadeddata', onOk, { once: true });
       video.addEventListener('loadedmetadata', onMeta, { once: true });
       video.addEventListener('error', onErr, { once: true });
       try { video.load(); } catch (e) { /* ignore */ } // iOS: preload alone fetches nothing
-      const timer = setTimeout(() => finish(video.readyState >= 1), 8000);
+      const timer = XC && XC.videoFirstFrame
+        ? setTimeout(() => finish(video.readyState >= 2), XC.videoWaitMs)   // headset: a first frame or nothing
+        : setTimeout(() => finish(video.readyState >= 1), 8000);
     });
   }
 
@@ -852,7 +886,41 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     return videoAllowed(mix.cards, mix.sinceVideo, mixHasImages);
   }
 
+  // The headset deck: stills carry the tube (they are small, quick, and safe at any speed), a moving
+  // picture is at most one picture card in XC.loopEvery, and a clip comes on the flat page's own rule
+  // (cardMix.js) within the live caps. The flat rule 'with moving pictures at hand, no still at all' is
+  // what left the headset with nothing but loops, capped at a few and slow over Wi-Fi.
+  let xrSinceLoop = 0;
+  async function prefetchOneXR() {
+    let vidsAhead = 0, loopsAhead = 0;
+    for (const r of ready) { if (r.kind === 'video') vidsAhead++; else if (r.kind === 'loop') loopsAhead++; }
+    const hasStills = (media.stats ? media.stats().images : 0) > 0;
+    let entry = null, as = null;
+    if (vidsAhead < XC.prefetchVideoMax && liveVideos < MAX_LIVE_VIDEOS && videoOk() && media.drawKind) {
+      entry = media.drawKind('video'); as = entry ? 'video' : null;
+    }
+    if (!entry && media.drawLoop && loopsAhead < XC.loopsAhead && liveLoops + loopsAhead < MAX_LIVE_LOOPS
+        && (!hasStills || xrSinceLoop >= XC.loopEvery - 1)) {
+      entry = media.drawLoop(); as = entry ? 'loop' : null;
+    }
+    if (!entry && hasStills) { entry = media.drawKind('image'); as = entry ? 'image' : null; }
+    if (!entry) return null;
+    DIAG.draws += 1;
+    const acquired = await entry.acquire();
+    if (!acquired) return null;
+    let item;
+    if (as === 'video' || as === 'loop') item = await prefetchVideo(acquired);
+    else if (/\.gif$/i.test(entry.name || '')) item = await prefetchGifAny(acquired);
+    else item = await prefetchImage(acquired);
+    if (!item) return null;
+    if (as === 'loop') { item.kind = 'loop'; xrSinceLoop = 0; }
+    else if (as === 'image') xrSinceLoop += 1;
+    item.assetName = entry.name; item.assetKind = as === 'loop' ? 'video' : entry.kind;
+    return item;
+  }
+
   async function prefetchOne() {
+    if (XC) return prefetchOneXR();
     const vidsAhead = ready.filter((r) => r.kind === 'video').length;
     const wantImage = vidsAhead >= PREFETCH_VIDEO_MAX || liveVideos >= MAX_LIVE_VIDEOS || !videoOk();
     const loopsAhead = ready.filter((r) => r.kind === 'loop').length;
@@ -890,7 +958,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   // trickle instead of eight simultaneous decode jobs.
   function pumpPrefetch() {
     if (!media.hasUserMedia()) return;
-    while (ready.length + prefetching < PREFETCH_POOL && prefetching < PREFETCH_INFLIGHT) {
+    while (ready.length + prefetching < B.prefetchPool && prefetching < B.prefetchInflight) {
       prefetching += 1;
       // Backstop for the backstops: NO decode, whatever its path, may hold a
       // slot forever. A wedged one frees its slot after 20s so the pipeline
@@ -946,7 +1014,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     if (!media.hasUserMedia()) return Promise.resolve();
     const s = media.stats();
     if (s.videos) ensureCtx(); // audio-graph spin-up off the first video's mount frame
-    const want = Math.min(3, PREFETCH_POOL, s.images + s.videos);
+    const want = Math.min(3, B.prefetchPool, s.images + s.videos);
     const until = performance.now() + WARM_TIMEOUT_MS;
     return new Promise((resolve) => {
       (function tick() {
@@ -968,16 +1036,17 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(unitPlane, mat);
-    mesh.scale.set(CARD_W, CARD_W * 0.75, 1);
-    const dressed = dressCard(group, mesh, CARD_W, CARD_W * 0.75, S.colLine);
+    const cw = cardW();
+    mesh.scale.set(cw, cw * 0.75, 1);
+    const dressed = dressCard(group, mesh, cw, cw * 0.75, S.colLine);
     group.visible = false;
     placeGroup(group, depth);
     return { group, mat, mesh, dressed };
   }
 
   function sizeShell(shell, aspect) {
-    let w = CARD_W, h = w / aspect;
-    if (h > CARD_MAX_H) { h = CARD_MAX_H; w = h * aspect; }
+    let w = cardW(), h = w / aspect;
+    if (h > cardMaxH()) { h = cardMaxH(); w = h * aspect; }
     shell.mesh.scale.set(w, h, 1);
     shell.group.children[0].scale.set(w * 1.6, h * 1.75, 1);            // glow
     shell.group.children[1].scale.set(w * FRAME_SCALE, h * FRAME_SCALE, 1); // frame
@@ -1212,13 +1281,15 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       map: vtex, alphaMap: roundMask, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(unitPlane, mat);
-    mesh.scale.set(CARD_W, CARD_W * (9 / 16), 1);
-    const dressed = dressCard(group, mesh, CARD_W, CARD_W * (9 / 16), S.colLine);
+    const cw = cardW();
+    mesh.scale.set(cw, cw * (9 / 16), 1);
+    const dressed = dressCard(group, mesh, cw, cw * (9 / 16), S.colLine);
     group.visible = false; // nothing shows until the first frame is decodable
     const onMeta = () => {
       const aspect = (video.videoWidth && video.videoHeight) ? video.videoWidth / video.videoHeight : 16 / 9;
-      let w = CARD_W, h = w / aspect;
-      if (h > CARD_MAX_H) { h = CARD_MAX_H; w = h * aspect; }
+      let w = cw, h = w / aspect;
+      const mh = XC && cw !== CARD_W ? XC.cardMaxH : CARD_MAX_H;
+      if (h > mh) { h = mh; w = h * aspect; }
       mesh.scale.set(w, h, 1);
       group.children[0].scale.set(w * 1.6, h * 1.75, 1);
       group.children[1].scale.set(w * FRAME_SCALE, h * FRAME_SCALE, 1);
@@ -1391,13 +1462,13 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
 
     // pool ran dry (giant files / run just started): late path - the card
     // spawns invisible and appears once its content decodes
-    let entry = media.draw();
+    let entry = XC ? media.drawKind('image') : media.draw();
     if (entry && entry.kind === 'video' && (!clipOk || liveVideos >= MAX_LIVE_VIDEOS)) {
       entry = media.drawKind('image') || entry;
     }
     if (!entry) return null;
     if (entry.kind === 'video' && liveVideos >= MAX_LIVE_VIDEOS) return null;
-    if (entry.kind !== 'video' && movingOnly()) return null;   // no still while a moving one is coming
+    if (entry.kind !== 'video' && movingOnly() && !XC) return null;   // no still while a moving one is coming (not on the headset)
 
     const acquired = await entry.acquire();
     if (!acquired) return null; // file vanished: skip this slot
@@ -1429,6 +1500,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     if (rec.loopEl) liveLoops += 1;
     if (rec.kind === 'veil') liveVeils += 1;
     rec.group.userData.rec = rec; // so a raycast hit can climb back to its card
+    if (xrOn() && rec.billboard && !rec.pickup && rec.kind !== 'veil') xc.seat(rec);
     live.push(rec);
     scene.add(rec.group);
   }
@@ -1440,6 +1512,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     if (rec.loopEl) liveLoops = Math.max(0, liveLoops - 1);
     if (rec.kind === 'veil') liveVeils = Math.max(0, liveVeils - 1);
     scene.remove(rec.group);
+    if (rec.xrSeat && xc) xc.release(rec);
     try { rec.dispose(); } catch (e) { /* ignore */ }
   }
 
@@ -1645,6 +1718,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     if (!silent && throwOnRelease) { throwHeldCard(throwOnRelease); return; }
     const rec = grabbed;
     rec.isGrabbed = false;
+    if (rec.xrSeat && xc) xc.release(rec);   // headset: it recedes like a flat card, no drift
     // hand it back to the conveyor just ahead of the camera so it recedes and
     // despawns normally (its world position is frozen; the camera flies past it)
     rec.depth = camDepthNow + Math.max(2, rec.spotDist || GRAB_DIST);
@@ -1760,6 +1834,9 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   // ---- per-frame update -------------------------------------------------------
   function update(camera, camDepth, dt, t, heat = 1, runTime = 999) {
     camDepthNow = camDepth;
+    // headset: how far a seated card rides down the tube this frame (0 off the headset)
+    const xon = xrOn();
+    const drift = xon ? xc.step(camDepth, dt) : 0;
     surfMeltE += (surfMeltT - surfMeltE) * Math.min(1, dt * 1.5);
     const surfing = surfMeltE > 0.004;
     if (surfing) surfWasOn = true;
@@ -1787,22 +1864,36 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     // The whole conveyor holds its breath while a spotlight plays - or while
     // parked (ESC pause, hidden tab, or the Warren hub idling in game mode: no
     // new video cards behind the menu).
+    // headset: the spawn cursor rides with the cards (also while a clip holds the stage), so the stream is
+    // spaced in the cards' own frame; a session that starts mid-run pulls the flat cursor in from its far
+    // horizon, and a cursor left near the head (the stage's restart) moves out to it, so a card is never
+    // born close and no catch-up burst follows
+    if (xon) {
+      nextCardDepth += drift;
+      // (past anything a spawn can leave it at: the widest gap plus its jitter, so this never fires mid-stream)
+      if (nextCardDepth > camDepth + XC.spawnAhead + XC.gapFar + CARD_GAP_JITTER + 1) nextCardDepth = camDepth + XC.spawnAhead;
+      if (nextCardDepth < camDepth + XC.spawnAhead - XC.gapFar) nextCardDepth = camDepth + XC.spawnAhead - 2;
+    }
     if (!spotlight && !paused) {
       // Progression gap: wide (sparse) at heat 0, tightening to CARD_GAP deep.
-      const gap = CARD_GAP_FAR + (CARD_GAP - CARD_GAP_FAR) * Math.min(1, Math.max(0, heat));
+      const gap = xon ? XC.gapFar + (XC.gapNear - XC.gapFar) * Math.min(1, Math.max(0, heat))
+        : CARD_GAP_FAR + (CARD_GAP - CARD_GAP_FAR) * Math.min(1, Math.max(0, heat));
+      const ahead = xon ? XC.spawnAhead : SPAWN_AHEAD;
       // Hold the conveyor at the top of the run: keep nextCardDepth pinned just
       // ahead of the camera so opening the gate later doesn't dump a catch-up
       // burst of everything that "should" have spawned during the quiet spell.
-      if (runTime < FIRST_CARD_SEC) nextCardDepth = Math.max(nextCardDepth, camDepth + gap);
-      let budget = runTime < FIRST_CARD_SEC ? 0 : SPAWN_PER_FRAME;
-      while (budget > 0 && nextCardDepth < camDepth + SPAWN_AHEAD &&
-             live.length + spawning < MAX_LIVE_CARDS) {
+      if (runTime < FIRST_CARD_SEC) nextCardDepth = Math.max(nextCardDepth, camDepth + (xon ? ahead - 4 : gap));
+      let budget = runTime < FIRST_CARD_SEC ? 0 : B.spawnPerFrame;
+      while (budget > 0 && nextCardDepth < camDepth + ahead &&
+             live.length + spawning < (XC ? XC.maxLive : MAX_LIVE_CARDS)) {
         const d = nextCardDepth;
-        nextCardDepth += gap + rand(-CARD_GAP_JITTER, CARD_GAP_JITTER);
+        nextCardDepth += gap + rand(-CARD_GAP_JITTER, CARD_GAP_JITTER) * (xon ? 0.5 : 1);
         budget -= 1;
         // a junction chamber owns this span - skip it (the stretch short of the
         // fork keeps its cards, so the approach still has things to grab)
         if (blockedSpan && d > blockedSpan.lo - 2 && d < blockedSpan.hi) continue;
+        // headset: nor is a card born inside the stretch where it would only fade out before the fork
+        if (xon && blockedSpan && d > blockedSpan.lo - 14 && d < blockedSpan.hi) continue;
         spawning += 1;
         Promise.resolve(spawnCardAt(d)).then((rec) => {
           spawning -= 1;
@@ -1845,18 +1936,18 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       // spotlight/grab branches so it applies to a card in any state.
       if (rec.vtex && rec.videoEl && !rec.videoEl.paused && !paused && !document.hidden) {
         rec.texAcc += dt;
-        let iv = VIDEO_TEX_INTERVAL;
+        let iv = B.videoTexInterval;
         if (!rec.isSpotlight) {
           const dv = camera.position.distanceTo(rec.group.position);
-          if (dv > VIDEO_TEX_FAR) iv = VIDEO_TEX_INTERVAL * 3;
-          else if (dv > VIDEO_TEX_MID) iv = VIDEO_TEX_INTERVAL * 1.75;
+          if (dv > VIDEO_TEX_FAR) iv = B.videoTexInterval * 3;
+          else if (dv > VIDEO_TEX_MID) iv = B.videoTexInterval * 1.75;
         }
         if (rec.texAcc >= iv) { rec.texAcc = 0; rec.vtex.needsUpdate = true; }
       }
       // a moving picture: same throttled upload, no distance tiers (it is small and near)
       if (rec.loopTex && !rec.loopEl.paused && !paused && !document.hidden) {
         rec.texAcc += dt;
-        if (rec.texAcc >= VIDEO_TEX_INTERVAL * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; }
+        if (rec.texAcc >= B.videoTexInterval * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; }
       }
 
       // the spotlight rides with the POV instead of scrolling past
@@ -1946,13 +2037,38 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
         }
       }
 
+      // headset: a seated card rides down the tube with the fall and sits on its seat; it leaves a few units
+      // behind the head. Ahead of a junction chamber, whose span it must not drift into, it eases to a stop
+      // over its last 12 units and fades out with it (the fall would otherwise rush past it at full speed),
+      // then leaves; the fork's own mouth cards take over there.
+      if (rec.xrSeat && xon && !rec.isGrabbed && !rec.thrown && !rec.melting && !rec.isSpotlight) {
+        let k = 1;
+        if (blockedSpan) {
+          const room = Math.min(1, Math.max(0, (blockedSpan.lo - 2 - rec.depth) / 12));
+          k = room * room * (3 - 2 * room);
+        }
+        rec.depth += drift * k;
+        xc.place(rec);
+        if (rec.contentMat && (k < 1 || rec.xrSeat.out > 0)) {
+          // once it starts to slow it fades out over XC.fadeOut seconds whatever happens next (the fall,
+          // faster than a slowing card, would otherwise overtake it lit), then it leaves
+          const s = rec.xrSeat;
+          s.out = Math.min(1, (s.out || 0) + dt / XC.fadeOut);
+          const o = 1 - s.out * s.out * (3 - 2 * s.out);
+          setCardFade(rec, Math.min(k, o));
+          if (s.out >= 1 || k < 0.05) { removeCard(i); continue; }
+        }
+      }
       // despawn behind the camera
-      if (rec.depth < camDepth - DESPAWN_BEHIND) {
+      if (rec.depth < camDepth - (rec.xrSeat && xon ? XC.despawnBehind : DESPAWN_BEHIND)) {
         if (rec.pickup && rec.onPickupGone) { try { rec.onPickupGone(rec); } catch (e) { /* ignore */ } }
         removeCard(i); continue;
       }
 
-      if (rec.billboard) rec.group.quaternion.copy(camera.quaternion);
+      if (rec.billboard) {
+        if (rec.xrSeat && xon && !rec.isGrabbed) { xc.turn(rec, camera); xc.tick(rec, dt); }
+        else rec.group.quaternion.copy(camera.quaternion);
+      }
       // hypnotic swirl on the user's photo/gif wall cards - accumulates a twist
       // about the card's own axis, applied AFTER the billboard reset so it reads
       // as an absolute rotation. Each card gets its own sense + speed so the
@@ -2051,7 +2167,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     // load but a post-hitch stampede (every gif due at once) can't own a frame.
     // Skipped gifs stay due and catch up next frame via advanceGif's walk.
     if (dueGifs.length) {
-      const n = Math.min(GIF_UPLOADS_PER_FRAME, dueGifs.length);
+      const n = Math.min(B.gifUploadsPerFrame, dueGifs.length);
       for (let k = 0; k < n; k++) advanceGif(dueGifs[(gifRotate + k) % dueGifs.length]);
       gifRotate = (gifRotate + n) % 1024;
       dueGifs.length = 0;
@@ -2142,11 +2258,11 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     for (const rec of detached) {
       if (rec.vtex && rec.videoEl && !rec.videoEl.paused) {
         rec.texAcc += dt;
-        if (rec.texAcc >= VIDEO_TEX_INTERVAL) { rec.texAcc = 0; rec.vtex.needsUpdate = true; }
+        if (rec.texAcc >= B.videoTexInterval) { rec.texAcc = 0; rec.vtex.needsUpdate = true; }
       }
       if (rec.loopTex && !rec.loopEl.paused) {
         rec.texAcc += dt;
-        if (rec.texAcc >= VIDEO_TEX_INTERVAL * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; }
+        if (rec.texAcc >= B.videoTexInterval * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; }
       }
       if (rec.gifAnim && gifDue(rec.gifAnim)) advanceGif(rec);
       if (rec.kb) {
@@ -2216,6 +2332,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
 
   function dispose() {
     window.removeEventListener('pointermove', onCursorMove);
+    if (typeof xrOff === 'function') { try { xrOff(); } catch (e) { /* ignore */ } xrOff = null; }
     for (let i = live.length - 1; i >= 0; i--) removeCard(i);
     for (const item of ready) { try { item.dispose(); } catch (e) { /* ignore */ } }
     ready.length = 0;
