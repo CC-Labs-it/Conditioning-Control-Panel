@@ -44,7 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 // subliminal scheduler, and so the engine stop, is idle, so it is cut here too.
                 try { Views.Overlays.SubliminalWhisperShow.StopAll(); } catch { }
                 try { StopThinkingAnimation(); } catch { }
-                try { _speechTimer?.Stop(); } catch { }
+                try { _speechTimer?.Stop(); _companionGreetingDebounce?.Stop(); } catch { }
                 try { ClearSpeechQueue(); } catch { }   // WPF Speech.cs:1850-1851: nothing queued speaks after
                 try { CloseRandomBubbles(); _greetingTimer?.Stop(); } catch { }   // No bubble or pending greeting outlives a panic.
                 try { _listeningDotsTimer?.Stop(); _listeningDotsTimer = null; } catch { }

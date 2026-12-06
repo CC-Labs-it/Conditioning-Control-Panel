@@ -4,38 +4,34 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.2.3 - Racing Thoughts Classic\n" +
+            "v7.4.2 - Terms & Conditioning\n" +
             "\n" +
-            "NEW IN 7.2.3\n" +
+            "a round of fixes on top of 7.4.1.\n" +
             "\n" +
-            "RACING THOUGHTS CLASSIC IS BACK\n" +
-            "the original 2D race returns beside the 3D one, as its own door on Play and in the launcher. free for everyone, every track open. the 3D Racing Thoughts stays Prime. Classic is also on the website and, soon, on the phone.\n" +
+            "TERMS & CONDITIONING\n" +
+            "- playing it in the app now pays Sparkles, for reaching an end and for stickers. it never did before, which was not in the contract either way.\n" +
+            "- a new sticker shows up as a small card in the corner instead of a pile of them at once.\n" +
+            "- saving your card as a GIF or a video is about three times faster and no longer hangs at the end, and the card says where the file went.\n" +
+            "- saying yes to Scrolller pictures inside the game now gives you pictures, even when your Library is set to My own assets. your Library setting stays as it was.\n" +
             "\n" +
-            "NEW\n" +
-            "- Perk effects: Full, No cards or Off, in Settings > Notifications. Off also turns off the Pink Rush wash and the gold and pink sparkles on flashes and bubbles. XP still pays the same.\n" +
-            "- Circe's Tab: a price and the day limit can go up to 24 hours. anything over an hour shows a warning line.\n" +
-            "- Awareness: a new \"On at launch\" switch. it can now be turned off during a session, and pausing a session pauses it.\n" +
-            "- quests: click a daily or weekly quest to open the page that completes it. Lockdown included.\n" +
-            "- Wallpaper: a Fit choice (Fill, Fit, Stretch, Span, Center), so a vertical or mixed setup can span instead of stretch. your own fit comes back after.\n" +
-            "- Natasha's bubbles: trigger words can come up more often, in Circe's Tab costs.\n" +
-            "- Brain Drain: the audio clip rate goes down to 0, for blur only.\n" +
-            "- \"+Add Trigger\" jumps to the new row and puts the cursor in it.\n" +
-            "- fewer popups: the online media offer, the \"share achievements on Discord?\" question and the tier celebration cards are gone. online media and Discord sharing are still one switch away.\n" +
+            "GETTING STARTED\n" +
+            "- three short cards show where pictures come from, how to add your own and how to switch things on. they are in the Inbox and in Help.\n" +
             "\n" +
             "FIXES\n" +
-            "- Wallpaper no longer leaves a white desktop when Windows rotates your wallpapers: Dynamic redraws the whole desktop when it stops, and Static and the session wallpaper leave a rotating, Spotlight or per-monitor desktop alone.\n" +
-            "- other apps such as Discord no longer stay turned down after a session.\n" +
-            "- the spiral clears when a session ends.\n" +
-            "- the companion's speech bubble no longer covers the chat box, and the tube no longer covers its own menu.\n" +
-            "- the Prize Counter plays its sounds as soon as it opens.\n" +
-            "- Bubble Count time counts for the \"watch videos\" quests, including a clip you leave early.\n" +
-            "- a strict lock card with panic turned off says that Escape closes it.\n" +
+            "- Presets and sessions: with many presets the sessions list was squeezed down to one row. the presets now scroll in their own box and the list keeps its room.\n" +
+            "- Mandatory Video: the length values lost their first digit in the new font. they have it back.\n" +
+            "- other apps stay quiet for a whole floating video. the quiet used to lift after five minutes while the video was still playing.\n" +
+            "- opening the Blink Trainer or Settings > Devices no longer freezes the app while it looks for cameras.\n" +
+            "- Companion links: a pool you emptied stays empty, and a pool with one video may play it again.\n" +
+            "- a fresh install starts the Library on Both, so there is something to look at before you add your own files. it still asks first.\n" +
+            "- the question about online pictures says Scrolller, where the pictures come from, and no longer says Reddit.\n" +
+            "- six option rows lost a stray colon, and Bubble Pop's Speed row speaks your language.\n" +
+            "- chess: in a cup replay the losing king waits for the last move to land before it falls.\n" +
+            "- the installer closes a CCP that is running hidden instead of failing on it.\n" +
             "\n" +
-            "HUNTING A STRAY SOUND\n" +
-            "thanks to your reports, most \"random\" sounds now have a name. the giggle while idle was the companion asking you something on its own: with nothing running it now shows the question quietly, unless you let it speak while idle. it also waits while a Deeper session plays. the sounds right at launch are the launcher's own chimes and hover notes (its speaker button mutes them). still hearing something? send an in-app bug report right away, it now names more sources.\n" +
+            "UNDER THE HOOD\n" +
+            "- when stopping takes longer than a second, the log now says which step took the time. if the app froze on you after Stop, a bug report from this version tells us far more than before.\n" +
             "\n" +
-            "ALSO LOGGED FOR THE NEXT REPORT\n" +
-            "- a crash when the in-app browser goes full screen now saves your graphics card and window sizes.\n" +
-            "- corner GIFs log how long they take to load and show.";
+            "this is a pre-release for testers. tell us what breaks.";
     }
 }
