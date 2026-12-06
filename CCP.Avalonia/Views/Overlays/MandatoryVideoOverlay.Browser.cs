@@ -170,6 +170,7 @@ internal sealed partial class MandatoryVideoOverlay
                     controls.Content = null;
                     controls.Close();
                 }
+                CloseGraceHost(surface);   // a grace card on that monitor goes with it, as CloseAll does
                 surface.Window.Hide();
                 surface.Window.Close();
             });
