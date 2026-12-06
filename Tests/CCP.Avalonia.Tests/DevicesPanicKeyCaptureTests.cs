@@ -1,15 +1,19 @@
 using System;
+using System.IO;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+/// <summary>WPF OnGlobalKeyPressed (MainWindow.xaml.cs:932) returns on Lockdown before both capture
+/// branches: a pending panic or pause capture keeps waiting and neither binding changes.</summary>
 public sealed class DevicesPanicKeyCaptureTests
 {
     [Theory]
@@ -17,15 +21,21 @@ public sealed class DevicesPanicKeyCaptureTests
     [InlineData("BtnPauseKey", Key.Escape)]
     public void PendingCaptureIgnoresKeyDuringLockdown(string buttonName, Key key) => AvaloniaTestDispatcher.Run(() =>
     {
-        var settings = CoreSettings.Current;
-        settings.PanicKey = "F8";
-        settings.PauseKey = "F10";
-        using var lockdown = new LockdownService();
+        var dir = Directory.CreateTempSubdirectory("ccp-capture-lockdown-");
+        var oldProvider = CoreSettings.ServiceProvider;
+        var service = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        var oldLockdown = LockdownService.Current;
+        var lockdown = new LockdownService();
         LockdownService.Current = lockdown;
-        var section = new DevicesSettingsSection();
-        var window = new Window { Content = section };
+        Window? window = null;
         try
         {
+            var settings = CoreSettings.Current;
+            settings.PanicKey = "F8";
+            settings.PauseKey = "F10";
+            var section = new DevicesSettingsSection();
+            window = new Window { Content = section };
             window.Show();
             var button = section.FindControl<Button>(buttonName)!;
             var idleLabel = button.Content;
@@ -43,8 +53,15 @@ public sealed class DevicesPanicKeyCaptureTests
         }
         finally
         {
-            window.Close();
+            window?.Close();
             lockdown.Deactivate();
+            lockdown.Dispose();
+            LockdownService.Current = oldLockdown;
+            MainShellWindow.CapturingPanicKey = false;
+            DevicesSettingsSection.CapturingPauseKey = false;
+            service.SealForReset();
+            CoreSettings.ServiceProvider = oldProvider;
+            try { dir.Delete(true); } catch (IOException) { }
         }
     });
 }
