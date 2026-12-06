@@ -25,10 +25,14 @@ public partial class SettingsTabView
     private CancellationTokenSource? _browserDiscoveryCancellation;
     private bool _browserDiscoveryPanicStopped;
     internal EnhancementHostService BrowserDiscoveryHost => _browserDiscoveryHost;
+    internal WebHostVideoTimeSource? BrowserDiscoverySource => _browserDiscoverySource;
 
     internal void StopBrowserDiscoveryForPanic()
     {
         _browserDiscoveryPanicStopped = true;
+        // A stopping Speak session releases its hold; after panic it must not play the page video.
+        Interlocked.Increment(ref _browserPanicGeneration);
+        _browserDiscoverySource?.RetirePlayback();
         StopBrowserDiscovery();
         StopBrowserEnhancement();
     }
@@ -104,9 +108,13 @@ public partial class SettingsTabView
             if (enhancement == null || !BrowserEnhancementDispatcher.Supports(enhancement)) return;
             UnloadBrowserDiscovery();
             if (!_browserDiscoveryHost.LoadFromMemory(enhancement, page.ToString())) return;
-            var source = _browserDiscoverySource = new WebHostVideoTimeSource(BrowserWebHost);
+            int generation = Volatile.Read(ref _browserPanicGeneration);
+            var source = _browserDiscoverySource = new WebHostVideoTimeSource(BrowserWebHost, BrowserAutomaticPolling, 0,
+                () => Volatile.Read(ref _browserPanicGeneration) == generation);
             var webcam = new BrowserEnhancementWebcam();
-            if (!_browserDiscoveryHost.Bind(source, source.Attach, source.Detach, new BrowserEnhancementDispatcher(), webcam))
+            // WPF BrowserAutoDiscovery.cs:167 binds on the real dispatcher, which runs Speak (IActionDispatcher.cs:374).
+            var dispatcher = new SpeakActionDispatcher(BrowserSpeakSessionFactory ?? BrowserSpeakRuntime.CreateSession, new BrowserEnhancementDispatcher());
+            if (!_browserDiscoveryHost.Bind(source, source.Attach, source.Detach, dispatcher, webcam))
             {
                 webcam.Dispose();
                 StopBrowserDiscovery();
