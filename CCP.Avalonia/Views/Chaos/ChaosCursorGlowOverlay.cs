@@ -60,18 +60,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal bool Tracking => _timer?.IsEnabled == true;
         internal double HaloScale => _scale.ScaleX;
 
-        /// <summary>Show the halo and start following the cursor. Safe from any thread.</summary>
-        public static void Arm() => OnUi(() =>
+        /// <summary>WPF ChaosCursorGlowOverlay.cs:27-43: birth hidden, without a follow timer.</summary>
+        public static void EnsureCreated() => OnUi(() =>
         {
-            // Refuse a stationary halo if the compositor cannot supply desktop coordinates.
-            (PixelPoint At, bool Pressed, bool Escape)? sample;
-            try { sample = ReadPointer(); }
-            catch (Exception ex) { Log.Debug("ChaosCursorGlow: pointer read failed: {E}", ex.Message); sample = null; }
-            if (sample is not { } pointer)
-            {
-                _active?.StopTracking();
-                return;
-            }
             if (_active == null)
             {
                 if (_refused) return;
@@ -87,6 +78,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 }
                 _active = w;
             }
+        });
+
+        /// <summary>WPF ChaosCursorGlowOverlay.cs:46-60: show the retained halo, raised only over a playing video.</summary>
+        public static void Arm() => OnUi(() =>
+        {
+            // Refuse a stationary halo if the compositor cannot supply desktop coordinates.
+            (PixelPoint At, bool Pressed, bool Escape)? sample;
+            try { sample = ReadPointer(); }
+            catch (Exception ex) { Log.Debug("ChaosCursorGlow: pointer read failed: {E}", ex.Message); sample = null; }
+            if (sample is not { } pointer)
+            {
+                _active?.StopTracking();
+                return;
+            }
+            EnsureCreated();
+            if (_active == null) return;
             _active.StartTracking(pointer.At);
         });
 
@@ -159,6 +166,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             _halo.IsVisible = true;
             MoveTo(pointer.X, pointer.Y);
+            // WPF Arm (:56) re-stacks the keep-alive halo over a playing video (ChaosWindowZ.RaiseAboveVideo).
+            if (CoreSettings.Current.ChaosPinOnTop && CoreEngine.Video?.IsPlaying == true) ChaosRunHost.RaiseOverlayWindow(this);
             _timer ??= new DispatcherTimer(ChaosCursorGlowMath.FollowInterval, DispatcherPriority.Render, (_, _) => Tick());
             _timer.Start();
             Tick();
