@@ -2483,7 +2483,9 @@ public sealed class ChaosRunHostTests
         var lifetimeField = typeof(Application).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .Single(f => typeof(global::Avalonia.Controls.ApplicationLifetimes.IApplicationLifetime).IsAssignableFrom(f.FieldType));
         var oldLifetime = Application.Current!.ApplicationLifetime;
-        var settings = new SettingsService();
+        var settingsDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-chaos-htlink-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(settingsDir);
+        var settings = new SettingsService(System.IO.Path.Combine(settingsDir, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         (settings.Current.OfflineMode, settings.Current.ProtectBrowserVideoPlayback, settings.Current.Welcomed,
             settings.Current.HasAcceptedAgeVerification, settings.Current.WhatMovedCardShown, settings.Current.AvatarEnabled) = (false, false, true, true, 1, false);
@@ -2511,6 +2513,7 @@ public sealed class ChaosRunHostTests
             ChaosRunHost.ForceShutdown(); media.TearDownTakeover = oldTeardown; media.OnMediaStopped("test-teardown");
             LockCardWindow.EndWebVideo(); EffectPayload.Firer = oldFirer; lifetimeField.SetValue(Application.Current, oldLifetime);
             CoreSettings.ServiceProvider = oldSettings; shell.Close(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            try { System.IO.Directory.Delete(settingsDir, true); } catch (System.IO.IOException) { }
         }
     }
 
@@ -2575,6 +2578,58 @@ public sealed class ChaosRunHostTests
                 Assert.Null(media.Owner); Assert.False(media.HoldsScreen);
             }
             finally { ExternalOpener.Shell = oldShell; }
+        });
+        return Task.CompletedTask;
+    });
+
+    // WPF origin/main:ConditioningControlPanel/Services/Chaos/EffectPayload.cs:273-289, HtLinkPool.cs:37-42 and
+    // AvatarTube/AvatarTubeWindow.Speech.cs:1335-1352: playing media, an emptied pool, a busy slot or a failed load leave the slot free.
+    [Fact]
+    public async Task HtLinkPayload_skips_or_rolls_back_without_holding_the_slot() => await AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        WithBrowserShell((shell, navigated, _) =>
+        {
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            var host = shell.Named<ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView>("SettingsTab")!
+                .FindControl<ConditioningControlPanel.Avalonia.Views.Controls.WebHost>("BrowserWebHost")!;
+            void Fire() => global::ConditioningControlPanel.Avalonia.App.FireChaosPayload(new HtLinkPayload());
+            void AssertFree() { Assert.Null(media.Owner); Assert.False(media.HoldsScreen || LockCardWindow.WebVideoClaimed); }
+            CoreSettings.Current.ActiveModId = "test-mod";
+            var clip = new Dictionary<string, Dictionary<string, string>> { ["test-mod"] = new() { ["Clip"] = "https://127.0.0.1/video/chaos-skip" } };
+            CoreSettings.Current.VideoLinksByMod = clip;
+
+            (CoreSettings.Current.ProtectBrowserVideoPlayback, CoreSettings.Current.BrowserVideoGraceSeconds) = (true, 0);
+            media.OnMediaPlaying(120);
+            Fire();
+            Assert.Empty(navigated);
+            Assert.Equal(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.User, media.Owner);
+            media.OnMediaStopped("reset");
+            CoreSettings.Current.ProtectBrowserVideoPlayback = false;
+
+            CoreSettings.Current.VideoLinksByMod = new Dictionary<string, Dictionary<string, string>> { ["test-mod"] = new() };
+            Fire();
+            Assert.Empty(navigated);
+            AssertFree();
+
+            CoreSettings.Current.VideoLinksByMod = new Dictionary<string, Dictionary<string, string>>();
+            var oldProvider = CoreModsHooks.KnownVideoLinksProvider;
+            CoreModsHooks.KnownVideoLinksProvider = () => new Dictionary<string, string> { ["Builtin"] = "https://127.0.0.1/video/builtin" };
+            try { Fire(); }
+            finally { CoreModsHooks.KnownVideoLinksProvider = oldProvider; }
+            Assert.Equal(new[] { new Uri("https://127.0.0.1/video/builtin") }, navigated);
+            Assert.Equal(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Chaos, media.Owner);
+            media.OnMediaStopped("reset"); LockCardWindow.EndWebVideo(); navigated.Clear();
+
+            CoreSettings.Current.VideoLinksByMod = clip;
+            LockCardWindow.BeginWebVideoTakeover();
+            Fire();
+            Assert.Empty(navigated);
+            Assert.Null(media.Owner);
+            LockCardWindow.EndWebVideo();
+
+            host.NavigationInvoker = _ => false;
+            Fire();
+            AssertFree();
         });
         return Task.CompletedTask;
     });
