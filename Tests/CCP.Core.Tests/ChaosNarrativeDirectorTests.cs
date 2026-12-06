@@ -34,7 +34,7 @@ public sealed class ChaosNarrativeDirectorTests : IDisposable
     {
         ChaosNarrativeHooks.OnRunEnded(); ChaosNarrativeHooks.IsScripting = null; ChaosNarrativeHooks.OnResetNarrator = null;
         ChaosNarrativeDirector.Reset(); ChaosNarrativeDirector.UtcNow = null; ChaosNarrativeDirector.NextInt = null;
-        ChaosNarrativeDirector.IsNarrativeActive = null; ChaosNarrativeDirector.CatalogOverride = null;
+        ChaosNarrativeDirector.ActiveMode = null; ChaosNarrativeDirector.CatalogOverride = null;
         ChaosNarrativeDirector.ConversationsOverride = null; ChaosNarrativeDirector.OnSpeak = null; ChaosNarrativeDirector.OnPlayConversation = null;
     }
 
@@ -102,15 +102,16 @@ public sealed class ChaosNarrativeDirectorTests : IDisposable
         Assert.True(ChaosNarrativeHooks.TryFirstBareDeto()); Assert.False(ChaosNarrativeHooks.TryFirstBareDeto());
         ChaosNarrativeHooks.IsScripting = () => true; ChaosNarrativeHooks.OnMoment("run_start", Ctx()); Assert.Empty(_spoken);
         ChaosNarrativeHooks.OnHubMoment("hub_return", Ctx());
-        ChaosNarrativeHooks.IsScripting = () => false; ChaosNarrativeDirector.IsNarrativeActive = () => false;
+        ChaosNarrativeHooks.IsScripting = () => false; ChaosNarrativeDirector.ActiveMode = () => ChaosPlayMode.FreeDesktop;
         ChaosNarrativeHooks.OnMoment("run_start", Ctx()); Assert.Empty(_spoken);
-        ChaosNarrativeDirector.IsNarrativeActive = null; ChaosNarrativeHooks.OnMoment("depthV_enter", Ctx(d: 5));
+        ChaosNarrativeDirector.ActiveMode = () => ChaosPlayMode.Story; ChaosNarrativeHooks.OnMoment("depthV_enter", Ctx(d: 5));
         Assert.Equal(new[] { "madam.convo.hub_return", "madam.convo.depthV" }, _convos.ConvertAll(c => c.Id));
         ChaosNarrativeDirector.ConversationsOverride = new[] { new ChaosConversation { Id = "once_hub", Trigger = "h", Register = ChaosRegister.Hub, Mode = ChaosConversationMode.Once } };
         ChaosNarrativeHooks.OnHubMoment("h", Ctx()); ChaosNarrativeHooks.OnHubMoment("h", Ctx());
         Assert.Equal(3, _convos.Count); Assert.Contains("once_hub", ChaosMetaStore.Load(2).SeenNarrativeLines);
         CoreSettings.Current.NarrativeModeEnabled = false; ChaosNarrativeDirector.ConversationsOverride = null;
         ChaosNarrativeHooks.OnHubMoment("hub_return", Ctx()); Assert.Equal(3, _convos.Count);
+        ChaosNarrativeDirector.Fire(Ctx("depthV_enter", 5)); Assert.Equal(3, _convos.Count); Assert.False(ChaosNarrativeDirector.NarrativeActive);
         ChaosNarrativeHooks.OnRunEnded(); Assert.Equal(1, resets); Assert.True(ChaosNarrativeHooks.TryFirstBareDeto());
     }
 
@@ -120,6 +121,9 @@ public sealed class ChaosNarrativeDirectorTests : IDisposable
         Assert.Equal(15, ChaosNarrativeDirector.DefaultCatalog.Count); Assert.Equal(2, ChaosNarrativeDirector.DefaultConversations.Count);
         ChaosMeta.State.SeenNarrativeLines = null!; ChaosMeta.State.NarrativeCooldownEnds = null!;
         ChaosNarrativeDirector.Fire(Ctx("unknown_moment")); Assert.Empty(_spoken);
+        ChaosNarrativeHooks.OnRunStarted(); ChaosNarrativeHooks.OnMoment("x", null!); ChaosNarrativeHooks.OnHubMoment("x", null!);
+        ChaosNarrativeDirector.Fire(null!); ChaosNarrativeDirector.FireHub(null!);
+        ChaosNarrativeHooks.OnResetNarrator = () => throw new InvalidOperationException(); ChaosNarrativeHooks.OnRunEnded(); ChaosNarrativeHooks.OnResetNarrator = null;
         ChaosNarrativeDirector.Fire(Ctx("zone_border", 2));
         _now = _now.AddSeconds(4); ChaosNarrativeDirector.Fire(Ctx("zone_border", 2));
         _now = _now.AddSeconds(4); ChaosNarrativeDirector.Fire(Ctx("zone_border", 4));

@@ -10,7 +10,11 @@ public static class ChaosNarrativeDirector
 {
     public const int NarratorMinGapMs = 3500;
     private static DateTime _lastSpokeUtc = DateTime.MinValue;
-    public static Func<bool>? IsNarrativeActive { get; set; }
+    /// <summary>Host run mode (WPF ChaosModeService.ActiveMode); unset means Story, the WPF default.</summary>
+    public static Func<ChaosPlayMode>? ActiveMode { get; set; }
+    /// <summary>WPF ChaosModeService.cs:52: setting on and a Story run; Free Desktop runs stay silent.</summary>
+    public static bool NarrativeActive =>
+        CoreSettings.Current?.NarrativeModeEnabled == true && (ActiveMode?.Invoke() ?? ChaosPlayMode.Story) == ChaosPlayMode.Story;
     public static Action<ChaosNarrativeCue, bool>? OnSpeak { get; set; }
     public static Action<ChaosConversation>? OnPlayConversation { get; set; }
     public static IReadOnlyList<ChaosNarrativeCue> DefaultCatalog => Catalog;
@@ -25,7 +29,7 @@ public static class ChaosNarrativeDirector
     {
         try
         {
-            if (ctx == null || !(IsNarrativeActive?.Invoke() ?? (CoreSettings.Current?.NarrativeModeEnabled == true))) return;
+            if (ctx == null || !NarrativeActive) return;
             if (TryPlayConversation(ctx, hub: false)) return;
             var nowUtc = UtcNow?.Invoke() ?? DateTime.UtcNow;
             long nowMs = new DateTimeOffset(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
