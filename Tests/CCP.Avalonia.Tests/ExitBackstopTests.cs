@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ConditioningControlPanel.Tests;
 using Serilog.Core;
 using Serilog.Events;
 using Xunit;
@@ -63,6 +64,16 @@ public sealed class ExitBackstopTests
         int libvlc = exit.IndexOf("CoreEngine.Video?.Dispose()", StringComparison.Ordinal);
         Assert.True(stop > 0 && stop < save && save < libvlc && achievements < libvlc, "save after toys stop, before libvlc teardown");
         Assert.True(stop < arm && arm < libvlc, "toys stop before the backstop can kill; it is armed before the teardown");
+    }
+
+    [Fact]
+    public void OnDesktopExit_RestoresWallpaperBeforeMediaTeardown()
+    {
+        var source = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "CCP.Avalonia", "App.axaml.cs"));
+        var exit = source[source.IndexOf("private void OnDesktopExit", StringComparison.Ordinal)..];
+        int restore = exit.IndexOf("WallpaperHead.Service?.ShutdownAsync()", StringComparison.Ordinal);
+        int media = exit.IndexOf("WaitForRoundCleanupOnExit(", StringComparison.Ordinal);
+        Assert.True(restore >= 0 && restore < media, "restore the desktop before media teardown can stall exit");
     }
 
     private static string Root()
