@@ -12,7 +12,7 @@ namespace CCP.Avalonia.Tests;
 public sealed class FriendsPickerAppearanceTests
 {
     [Fact]
-    public Task PokePillsAndBlockedInviteMatchWpfAndClose() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task PokeStampsAndLockedInviteMatchWpfAndClose() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var old = FriendsInviteCodes.GoonCode;
         var (service, _) = FriendsDrawerTests.Service();
@@ -26,15 +26,15 @@ public sealed class FriendsPickerAppearanceTests
             host = new Window { Content = drawer }; host.Show();
             drawer.OpenPickerFor("u_on", "poke");
             var stamp = drawer.GetLogicalDescendants().OfType<Button>().First(x => (x.Tag as string)?.StartsWith("friends-poke:") == true);
-            // WPF FriendsDrawer.Pickers.cs:35-36: radius 999 pill on the normal Line2 border.
-            Assert.Equal(new CornerRadius(999), stamp.CornerRadius);
-            Assert.Same(FriendsDrawer.Line2, stamp.BorderBrush);
+            // WPF FriendsDrawer.Pickers.cs:31-45: rectangular word stamp on a pink edge, no oval.
+            Assert.Equal(new CornerRadius(3), stamp.CornerRadius);
+            Assert.Same(FriendsDrawer.Pink, stamp.BorderBrush);
             drawer.OpenPickerFor("u_on", "invite");
             var tile = drawer.GetLogicalDescendants().OfType<Button>().Single(x => (string?)x.Tag == "friends-invite:goon");
             Assert.False(tile.IsEnabled);
             Assert.NotNull(ToolTip.GetTip(tile));
-            // WPF FriendsDrawer.Pickers.cs:80-86: disabled with its tooltip, no badge over the art.
-            Assert.DoesNotContain(tile.GetLogicalDescendants(), x => x is Control c && (c.Tag as string)?.StartsWith("friends-invite-lock") == true);
+            // WPF FriendsDrawer.Pickers.cs:76-84,114-121: disabled with its tooltip and a padlock badge over the art.
+            Assert.Contains(tile.GetLogicalDescendants(), x => x is Control c && (string?)c.Tag == "friends-invite-lock:goon");
             drawer.OnClosed();
             Assert.Null(drawer.OpenPicker);
         }
