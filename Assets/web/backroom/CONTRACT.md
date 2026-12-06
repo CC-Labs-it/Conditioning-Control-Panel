@@ -2490,3 +2490,39 @@ The room Options switch `dragLook` (Click and drag to look) is opt-in and defaul
 It persists per device in `br.dragLook.v1` localStorage, like room quality, without a host message.
 When on, mouse clicks never request pointer lock; existing drag-to-look and click-to-visit controls apply.
 Touch controls and camera inversion keep their existing behavior. Switching releases any pointer lock.
+
+### 10.22 The 3D Prize Counter door (7.2, 2026-10-30)
+
+Walking to the counter and pressing E (or the Stations list, or a `locked` race refusal) opens THE PRIZE COUNTER
+(`Resources/web/prizecounter/`) over the room on its Back Room tab, instead of the 2D station cards. Only a host that
+sends `init.prizeCounter: true` gets it (the WPF host on the room page); any other host keeps `stations/counter/`.
+
+- Page -> host `{ type: 'open-prize-counter', tab: 'backroom', from: 'backroom' }` (shop lanes brief, contract 1).
+  The page holds the scene first (`room/counter-door.js`) and asks once until the counter closes; Back is the
+  counter's meanwhile.
+- The host suspends the room (`suspend { on: true, reason: 'counter' }`) and opens the counter WINDOW over it
+  (`PrizeCounterHostService.Launch("backroom", "backroom", onClosed)`, no per-game relay). Panic closes the counter
+  first (GameSurfaces id `prizecounter`; the legacy ladder closes it before the room's own rung).
+- Host -> page on close `{ type: 'owned', grants: [...] }`: the room resumes (`suspend { on: false }`, unless a panic
+  press holds it), takes the keyboard back on a plain back, and the page re-reads `counter/state`. Every row bought
+  meanwhile gets its shelf stamp one after another (`STAMP_GAP_MS` apart, all at once when still).
+- The four 2D Racing Thoughts rows stay hidden: the server shows them only to owners on both counters.
+
+### 10.23 The worn bubble skin (2026-11-17, additive)
+
+The shop sells bubble skins (Champagne, Heart, Spiral, Marble, Disco, Frost; Soap is the free default). Breakout's
+picture bubbles wear the one the account has on.
+
+- Host -> page: `init` and `settings` MAY carry `bubbleSkin`, one of `soap`, `champagne`, `heart`, `spiral`, `marble`,
+  `disco`, `frost` (case and spaces ignored). Absent, not a string, or any other value = `soap`, which is exactly the
+  bubble every host shows today, so an older host needs no change. A `settings` frame that carries it restyles the
+  bubbles at once; one without it keeps the last value.
+- The WPF host fills it from the worn look (`WornLooks.Get("bubble")`, row `fx.bubble.<skin>`, through
+  `BubbleSkinChoice.Current`, so a skin not drawn yet is sent as `soap`). The web room and the phone shim fill it from
+  the account's worn bubble row the same way: strip the `fx.bubble.` prefix and send the rest; send nothing or `soap`
+  when the account wears nothing. The page never checks ownership: the host only sends a skin the account owns.
+- The page draws it (`stations/breakout/bubble-wear.js` over `bubble-skins.js`, a pinned copy of
+  `prizecounter/sheet/skins.js`): the skin's live interior over the picture in place of the soap shell, and its own
+  pop particles at `bubblePop`. Disco wears the fixed palette (pink, gold, cyan, lilac); the page takes no mod colours.
+  OS reduced motion (or `reduced`, or motion `off`) holds a still interior and skips the skin's pop particles; Calm
+  (`intensity: 'calm'`) runs the interior at half speed on each skin's gentle path. The pop sound is unchanged.

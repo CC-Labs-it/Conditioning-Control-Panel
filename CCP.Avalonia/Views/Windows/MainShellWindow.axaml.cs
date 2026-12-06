@@ -49,6 +49,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Localization;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -88,12 +89,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public MainShellWindow()
         {
             AvaloniaXamlLoader.Load(this);
+            Title = $"Conditioning Control Panel v{CoreReleaseContent.AppVersion}";
+            this.FindControl<TextBlock>("TxtTitleBarVersion")!.Text = Title;
+            if (Platform.AccountSeed.Sync is { } sync)
+            {
+                sync.SyncHealthChanged += OnSyncHealthChanged;
+                Closed += (_, _) => sync.SyncHealthChanged -= OnSyncHealthChanged;
+                OnSyncHealthChanged(sync, sync.ConsecutiveSyncFailures);
+            }
+            void RefreshSyncTitle(object? sender, EventArgs e)
+            {
+                if (_syncIssueTitle) OnSyncHealthChanged(sender, 3);
+            }
+            ConditioningControlPanel.Localization.LocalizationManager.Instance.LanguageChanged += RefreshSyncTitle;
+            Closed += (_, _) => ConditioningControlPanel.Localization.LocalizationManager.Instance.LanguageChanged -= RefreshSyncTitle;
+            Closed += (_, _) => Platform.FriendsLanding.Stop(); // WPF Services/Friends/FriendsLanding.cs:75-82: ownerless notices must not hold exit.
+            Closed += (_, _) => _directoryPillView.Dispose();
+            Opened += (_, _) => StartChatHotkey();
             InitializeLanguageSelector();
             InitializeQuestStamps(); // WPF header quest roster; releases service events on Closed.
 
             // WPF put these on the Window element itself; Avalonia routes them as attached events.
             HookResizeEdges();
             HookLauncherPanelFade();
+            WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
             // handledEventsToo: a drop the Sessions tab already imported must still clear the overlay.
             AddHandler(DragDrop.DropEvent, Window_Drop, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -105,11 +124,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // (MainWindow.xaml.cs:555) and opens the wizard once the window is up. Same here -
             // see MainShellWindow.FirstRun.cs, which owns both halves.
             HookFirstRun();
+            HookDisplayNameAsk();
+            HookProfileLoaded();
 
             // The rail's setup pass. Here, not in OnAttachedToVisualTree: a Window IS the visual
             // root, so that override never fires on it and the rail never opened.
             InitializeNavRail();
             HookLobbyBadge();
+            InitializeProgramsToasts(); // WPF ProgramsTab.cs:1864-1940, Presets.cs:2013,2058
             InitializeChromeFx(); // WPF chrome message cue lifecycle
             InitFavoritesRail(); // MainShellWindow.FavoritesRail.cs (WPF MainWindow.xaml.cs:3501)
             ApplyEnableDeeper(); // MainShellWindow.DeeperTab.cs (WPF LoadSettings: rail door follows EnableDeeper)
@@ -118,23 +140,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // The mod switcher's rows, the saved mod's palette and the pending first-run choice
             // (MainShellWindow.ModSwitch.cs). No-op on the headless render path (no App.Mods).
             AttachModSwitch();
+            HookPanicEnabled();
             HookWallRings();   // MainShellWindow.Presets.cs: wall tile rings follow the flags
+            InitializeEventFx(); // WPF EventFx.cs:276, hidden achievement rail burst
+            HookCompanionEvents(); // WPF Companion XP/level/drain/switch subscriptions
             HookLevelDisplay(); // MainShellWindow.HeroFx.cs: header level/XP follow ProgressionBank
             HookAutonomy();     // MainShellWindow.Autonomy.cs: Takeover seeds; starts only on the user's switch
             InitializeDescentFuse(); // MainShellWindow.DescentFuse.cs (WPF MainWindow ctor); no-op without App.DescentCountdown
+            InitializeProfileEquip();  // MainShellWindow.ProfileEquip.cs (WPF MainWindow.ProfileCosmetics.cs:449)
             InitializeProfileBubble(); // MainShellWindow.ProfileBubble.cs (WPF MainWindow ctor): face + reactions
             InitializeProfileVat();
             InitializeProfileFx();     // MainShellWindow.ProfileFx.cs: search glow + OG border loop gate
+            InitializeDailyGiftRows();
+            InitializeLapseRows();   // MainShellWindow.LapseRows.cs (WPF MainWindow.Inbox.cs MaybePostLapseRow)
             InitializeInboxBadge(); // MainShellWindow.Inbox.cs (WPF MainWindow.Inbox.cs:27)
+            InitializeIntakePassNudge();
             InitializeServerAnnouncement(); // MainShellWindow.Announcement.cs (WPF MainWindow.Marquee.cs:688)
             InitializeServerBanners(); // MainShellWindow.ServerBanners.cs (WPF MainWindow.Marquee.cs:649-826)
             InitializeJustDropDoor(); // MainShellWindow.JustDrop.cs (WPF MainWindow.xaml.cs:3793)
             RefreshIntakePassTile(); // startup Home has no ShowTab call
             InitializeFirstVisitPulses(); // MainShellWindow.TabTransitions.cs (WPF MainWindow.xaml.cs:3795-3830)
             InitializeLockdownGreys(); // MainShellWindow.Lockdown.cs (WPF Lab.cs:612/707)
+            InitializeLockdownDoseEngine(); // MainShellWindow.LockdownDose.cs (WPF LockdownDoseKeeper.Install)
+            InitializePossessionHost(); // MainShellWindow.Possession.cs (WPF Lab.cs:42 InitializePossessionHost)
             InitializeInviteTicket(); // MainShellWindow.InviteTicket.cs (WPF MainWindow.xaml.cs, main e2d4e35ef)
             InitializeInviteEnding(); // MainShellWindow.Patreon.cs (WPF MainWindow.xaml.cs:3590, main fbe161de2)
             InitializePremiumCelebration(); // MainShellWindow.Patreon.cs (WPF InitializePatreonTab + MainWindow.xaml.cs:3559)
+            InitializeSubscribeStarDependents(); // WPF MainWindow.SubscribeStar.cs:28-48
             InitializePremiumSpark();       // MainShellWindow.PremiumSpark.cs (WPF MainWindow.PremiumSpark.cs)
             InitializeSparkleWallet();      // MainShellWindow.SparkleWallet.cs (WPF MainWindow.SparkleWallet.cs)
             InitializeWebcamLoadingSplash(); // MainShellWindow.WebcamSplash.cs (WPF MainWindow.xaml.cs:3631)
@@ -142,6 +174,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeHelpButtons(); // MainShellWindow.HelpButtons.cs (WPF MainWindow.Presets.cs:35 SetupHelpButtons)
             InitializeDashboardFx(); // MainShellWindow.DashboardFx.cs (WPF MainWindow ctor -> InitializeDashboardFx)
             InitializeMotionChrome(); // MainShellWindow.SectionChrome.cs (WPF CmbMotionLevel_SelectionChanged, chrome half)
+            InitializeBrowserSurfaceLifecycle(); // WPF MainWindow.xaml.cs:1987, browser disposal
             InitDashboardBrowserFold(); // MainShellWindow.DashboardFold.cs (WPF MainWindow.xaml.cs:3505)
             InitializeRememberButton(); // MainShellWindow.Remember.cs (WPF MainWindow.xaml.cs:3508)
             InitializeMicActivePill(); // MainShellWindow.SheListening.cs (WPF MainWindow.xaml.cs:3594 WireMicActivePill)
@@ -151,25 +184,50 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeRapidBlinkStop();   // MainShellWindow.BlinkStop.cs (WPF LabTab.cs:168 WireRapidBlinkRecalibrateShortcut)
             InitializeRemoteControlOverlay(); // MainShellWindow.RemoteControl.cs (WPF MainWindow.RemoteControl.cs:784)
             InitializeLeashGate(); // MainShellWindow.LeashGate.cs (WPF MainWindow.Leash.cs InitializeLeash)
+            // WPF MainWindow.xaml.cs:335: re-arm before the access-gated start.
+            if (CoreSettings.Current.AwarenessStartOnLaunch)
+                CoreSettings.Current.KeywordTriggersEnabled = true;
             Platform.KeywordTriggerHead.Sync(); // WPF MainWindow.xaml.cs:341: a saved-on switch arms at boot
             InitializeLeashHold(); // MainShellWindow.LeashHold.cs (WPF MainWindow.Leash.cs hold-to-cut)
             // WPF MainWindow.xaml.cs:3695: the tube is built on load when the companion is enabled.
-            Opened += (_, _) => { if (CoreSettings.Current.AvatarEnabled) InitializeAvatarTube(); };
+            Opened += (_, _) => { if (CoreSettings.Current.AvatarEnabled && _avatarTubeWindow == null) InitializeAvatarTube(); };
             Closed += (_, _) => _avatarTubeWindow?.Close();
             // WPF MainWindow.xaml.cs:674: catalogue downloads open in the player.
             App.CatalogueLookup.SetOpener(OpenCatalogueEnhancement);
             Closed += (_, _) =>
             {
+                StopEngineRamp();
+                Overlays.GazeDebugCursor.CloseActive();
                 StopLockdownPulse();
+                Overlays.CornerGifOverlay.ReleaseHost(this);   // StartEngine made this shell the corner GIF host
                 App.CatalogueLookup.ClearOpener(OpenCatalogueEnhancement);
                 if (Platform.X11PanicKey.PushToTalk == OnPushToTalkKey)
                     Platform.X11PanicKey.PushToTalk = null;
             };
             // WPF MainWindow.xaml.cs:3531-3535: one forced share-status poll per launch.
-            Opened += (_, _) => PollCatalogueStatuses(force: true);
+            OnceOpened(() => PollCatalogueStatuses(force: true));
             // WPF MainWindow.xaml.cs:3837 (end of MainWindow_Loaded): MainShellWindow.PendingRegistration.cs.
-            Opened += (_, _) => ArmPendingRegistration();
+            OnceOpened(ArmPendingRegistration);
             Opened += (_, _) => WireOnlineMeterPill();   // MainShellWindow.OnlineMeter.cs (WPF WireOnlineMeter)
+            // WPF MainWindow.xaml.cs:3852: an offer parked at startup surfaces once a window exists.
+            OnceOpened(() => Platform.RemoteMediaOffer.FlushPending(this));
+            // WPF MainWindow.xaml.cs:3619-3649: offer an update for pre-multi-monitor calibration.
+            Opened += (_, _) =>
+            {
+                try
+                {
+                    var cal = Platform.WebcamTracker.Instance.Calibration;
+                    if (cal?.MonitorBounds != null && string.IsNullOrEmpty(cal.MonitorBounds.DeviceName))
+                        App.Notifications.ShowSticky(WebcamCalibrationWindow.LegacyNoticeKey,
+                            Loc.Get("toast_legacy_calibration"), Helpers.NotificationType.Warning,
+                            Loc.Get("toast_legacy_calibration_action"), async () =>
+                            {
+                                try { await WebcamCalibrationWindow.ShowDialogWithRecalibrate(this); }
+                                catch (Exception ex) { Serilog.Log.Warning(ex, "Recalibrate toast: failed to open calibration window"); }
+                            });
+                }
+                catch (Exception ex) { Serilog.Log.Debug("Recalibrate-suggest check failed: {Error}", ex.Message); }
+            };
         }
 
         /// <summary>Uses an already-loaded catalogue without making the parameterless shell open
@@ -199,7 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         // MainWindow.Settings.cs's BtnExit_Click: the real exit, not the X-to-tray close.
-        internal void BtnExit_Click(object? sender, RoutedEventArgs e)
+        internal async void BtnExit_Click(object? sender, RoutedEventArgs e)
         {
             if (LockdownActive)   // WPF MainWindow.Settings.cs:451: say so, then refuse
             {
@@ -207,12 +265,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ConditioningControlPanel.Localization.Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"));
                 return;
             }
+            if (CoreEngine.IsRunning && !await Dialogs.MessageDialog.ConfirmAsync(this,
+                ConditioningControlPanel.Localization.Loc.Get("title_confirm_exit"),
+                ConditioningControlPanel.Localization.Loc.Get("msg_engine_is_running_stop_and_exit"),
+                okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"),
+                cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no"))) return;
             RequestExit();
         }
     }
 }
 
-// Members of ConditioningControlPanel/MainWindow/MainWindow.xaml.cs dropped (182). Named here so
+// Members of ConditioningControlPanel/MainWindow/MainWindow.xaml.cs dropped (181). Named here so
 // nothing disappears silently; each one reaches App.*, a service, a device, WebView2 or Win32.
 //   private static extern void DwmSetWindowAttribute(…)
 //   private const int DWMWA_WINDOW_CORNER_PREFERENCE
@@ -267,7 +330,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 //   private bool _skillTreeAnimationsActive
 //   private static readonly Dictionary<string, string> CommandLabels
 //   private static readonly HashSet<string> SuppressedCommands
-//   public event EventHandler? EngineStopped
 //   private DateTime _lastPanicTime
 //   private string? _lastKnownUnifiedId
 //   public Microsoft.Web.WebView2.Wpf.WebView2? GetBrowserWebView(…)

@@ -185,6 +185,7 @@ namespace ConditioningControlPanel
             var desc = def.LocalizedDescription;
             if (string.IsNullOrWhiteSpace(desc) || desc.StartsWith("quest_", StringComparison.Ordinal))
                 desc = def.Description;
+            desc = Models.QuestVideoCopy.Describe(def.Category, desc, Loc.Get);
 
             bool canReroll = !quest.IsCompleted && rerollsLeft > 0;
 
@@ -194,6 +195,7 @@ namespace ConditioningControlPanel
                 Icon = def.Icon,
                 Name = App.Mods?.MakeModAware(name) ?? name,
                 Description = App.Mods?.MakeModAware(desc) ?? desc,
+                DescriptionTooltip = Models.QuestVideoCopy.Tooltip(def.Category, Loc.Get),
                 Current = quest.CurrentProgress,
                 Target = def.TargetValue,
                 IsCompleted = quest.IsCompleted,
@@ -207,7 +209,38 @@ namespace ConditioningControlPanel
                 RerollTooltip = canReroll
                     ? Loc.Get("quest_card_reroll_tip")
                     : Loc.Get("quest_card_reroll_tip_none"),
+                CanNavigate = QuestDestinations.For(def.Category) != null,
             };
+        }
+
+        /// <summary>
+        /// ccp-bugs#1534: a quest card is a door to the page that finishes it. Same verb as a
+        /// Ctrl+K hit (ShowTab, the rack module, a ring on the start control): it only navigates,
+        /// it never starts anything. A category with no single home does nothing (its card is not
+        /// clickable in the first place).
+        /// </summary>
+        internal void OpenQuestDestination(Models.QuestCategory category)
+        {
+            var dest = QuestDestinations.For(category);
+            if (dest == null) return;
+            App.Logger?.Information("Quest card: open {Category} -> {Tab}", category, dest.TabKey);
+            SettingsPaletteWindow.Navigate(this, dest.ToPaletteEntry(category));
+        }
+
+        /// <summary>The daily seat's quest, opened. See <see cref="OpenQuestDestination"/>.</summary>
+        internal void OpenDailyQuestDestination(int slot)
+        {
+            var board = App.Quests?.GetDailySlots();
+            var def = board != null && slot >= 0 && slot < board.Count ? board[slot].Definition : null;
+            if (def != null) OpenQuestDestination(def.Category);
+        }
+
+        /// <summary>The weekly quest, opened. See <see cref="OpenQuestDestination"/>.</summary>
+        internal void OpenWeeklyQuestDestination()
+        {
+            var def = App.Quests?.GetCurrentWeeklyDefinition();
+            if (def == null || App.Quests?.Progress.WeeklyQuest?.IsCompleted == true) return;
+            OpenQuestDestination(def.Category);
         }
 
         /// <summary>
@@ -288,8 +321,14 @@ namespace ConditioningControlPanel
             if (weeklyDef != null && weeklyProgress != null)
             {
                 QuestsTab.TxtWeeklyQuestIcon.Text = weeklyDef.Icon;
-                QuestsTab.TxtWeeklyQuestName.Text = App.Mods?.MakeModAware(weeklyDef.Name) ?? weeklyDef.Name;
-                QuestsTab.TxtWeeklyQuestDesc.Text = App.Mods?.MakeModAware(weeklyDef.Description) ?? weeklyDef.Description;
+                QuestsTab.SetWeeklyNavigable(QuestDestinations.For(weeklyDef.Category) != null && !weeklyProgress.IsCompleted);
+                // Same localized-or-hardcoded pick as the daily cards, so the video hint never trails an English line.
+                var weeklyName = Models.QuestVideoCopy.LocalizedOr(weeklyDef.LocalizedName, weeklyDef.Name);
+                QuestsTab.TxtWeeklyQuestName.Text = App.Mods?.MakeModAware(weeklyName) ?? weeklyName;
+                var weeklyDesc = Models.QuestVideoCopy.Describe(weeklyDef.Category,
+                    Models.QuestVideoCopy.LocalizedOr(weeklyDef.LocalizedDescription, weeklyDef.Description), Loc.Get);
+                QuestsTab.TxtWeeklyQuestDesc.Text = App.Mods?.MakeModAware(weeklyDesc) ?? weeklyDesc;
+                QuestsTab.TxtWeeklyQuestDesc.ToolTip = Models.QuestVideoCopy.Tooltip(weeklyDef.Category, Loc.Get);
                 QuestsTab.TxtWeeklyProgress.Text = $"{weeklyProgress.CurrentProgress} / {weeklyDef.TargetValue}";
                 // Scaled XP through the same helper the daily cards and the header stamps use,
                 // which is the same maths CompleteQuest pays out with. This line used to carry its
@@ -362,6 +401,7 @@ namespace ConditioningControlPanel
                 QuestsTab.TxtWeeklyQuestIcon.Text = "✅";
                 QuestsTab.TxtWeeklyQuestName.Text = Loc.Get("quest_weekly_done_name");
                 QuestsTab.TxtWeeklyQuestDesc.Text = Loc.Get("quest_weekly_done_desc");
+                QuestsTab.TxtWeeklyQuestDesc.ToolTip = null;
                 QuestsTab.TxtWeeklyProgress.Text = "";
                 QuestsTab.TxtWeeklyXP.Text = "";
                 QuestsTab.TxtWeeklyStreakBonus.Visibility = Visibility.Collapsed;

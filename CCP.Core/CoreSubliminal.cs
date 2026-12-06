@@ -42,6 +42,10 @@ namespace ConditioningControlPanel
         /// </summary>
         public static volatile Action<string>? ShowProvider;
 
+        /// <summary>WPF FlashSubliminalCustom: a point-fired silent card, with sanitization and
+        /// haptic anticipation, distinct from a pool phrase's optional whisper. Null = unavailable.</summary>
+        public static volatile Action<string>? CustomShowProvider;
+
         /// <summary>
         /// The scheduler armed (true) or disarmed (false). A head hangs its transition work off
         /// this: the WPF head fires its EMI Desk moment on the way up and, on the way down, blanks
@@ -187,7 +191,11 @@ namespace ConditioningControlPanel
             {
                 if (!_isRunning || !CoreSettings.Current.SubliminalEnabled) return;
 
-                var text = PickPhrase();
+                // Super Afterglow picked as "Super only": the ambient cards rest. Asked per tick,
+                // so a pick change applies at the next card with no restart.
+                var text = Services.Super.SuperAccess.ReplacesBase(Services.Super.SuperEffect.Afterglow)
+                    ? null
+                    : PickPhrase();
                 if (text != null)
                 {
                     // A head whose surface throws must not kill the schedule.

@@ -163,8 +163,14 @@ namespace ConditioningControlPanel.Services
             try
             {
                 if (!FloatingWanted(strict)) return false;
-                if (!BrowserVideoEngine.Instance.IsAvailable || !BrowserVideoGate.ShouldUseBrowser(path)) return false;
-                if (BrowserVideoEngine.BuildPageUrl(path) == null) return false;
+                // ccp-bugs #1551: off the browser route a floating video is ONE window, whatever
+                // "Most at once" says. Say why in the log, so a report shows which door closed.
+                var single = FloatingSingleWindowReason(path);
+                if (single != null)
+                {
+                    VideoDiag.Log("VIDEO", $"floating: one window only ({single})");
+                    return false;
+                }
             }
             catch (Exception ex) { Diag.Swallowed(ex); return false; }
 
@@ -213,6 +219,19 @@ namespace ConditioningControlPanel.Services
             // two windows almost never met.
             if (_isRunning) ScheduleNext(FloatingJoinDelay());
             return true;
+        }
+
+        /// <summary>Why this clip cannot open a run of instances (the LibVLC route plays one window),
+        /// or null when it can. Order follows BrowserVideoGate.ShouldUseBrowser.</summary>
+        private static string? FloatingSingleWindowReason(string path)
+        {
+            var s = App.Settings?.Current;
+            if (s?.BrowserVideoEngineEnabled != true) return "browser video engine off";
+            if (!string.IsNullOrEmpty(s.AudioOutputDeviceId)) return "a chosen audio output device";
+            if (!BrowserVideoEngine.Instance.IsAvailable) return "browser video engine unavailable";
+            if (BrowserVideoEngine.BuildPageUrl(path) == null) return "clip outside the served folders";
+            if (!BrowserVideoGate.ShouldUseBrowser(path)) return "clip routed to LibVLC";
+            return null;
         }
 
         /// <summary>When the next window may join the open run (MandatoryVideoPresentation.JoinDelaySeconds).
@@ -882,6 +901,41 @@ namespace ConditioningControlPanel.Services
                 App.Logger?.Debug("VideoService: floating test add failed - {Error}", ex.Message);
                 return false;
             }
+        }
+
+        // ===================== Super Lights Down (floating) =====================
+
+        /// <summary>Lights Down: the video on screen floats (one LibVLC window or the browser instances).</summary>
+        internal bool FloatingVideoUp => FloatingOnScreen;
+
+        /// <summary>Lights Down: every screen a floating video may open on (the Video panel's monitor pick).</summary>
+        internal static Screen[] FloatingVideoScreens() => VideoScreens();
+
+        /// <summary>
+        /// Lights Down: the floating windows a player can see right now, by HWND, in physical pixels.
+        /// A window still veiled before its first frame is left out (a halo around nothing), and a
+        /// closing one is already gone from the list, so its hole eases shut where it was.
+        /// </summary>
+        internal void CopyFloatingVideoRects(List<(IntPtr Hwnd, System.Drawing.Rectangle Rect)> into)
+        {
+            into.Clear();
+            try
+            {
+                foreach (var c in _floaters)
+                {
+                    if (!c.Revealed || c.Closed) continue;
+                    var hwnd = new WindowInteropHelper(c.Window).Handle;
+                    if (hwnd == IntPtr.Zero) continue;
+                    into.Add((hwnd, InstanceRectNow(c)));
+                }
+                if (IsFloating && _primaryVideoWindow is { IsVisible: true } w)
+                {
+                    var hwnd = new WindowInteropHelper(w).Handle;
+                    if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var r) && r.Right > r.Left && r.Bottom > r.Top)
+                        into.Add((hwnd, new System.Drawing.Rectangle(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top)));
+                }
+            }
+            catch (Exception ex) { Diag.Swallowed(ex); }
         }
     }
 }

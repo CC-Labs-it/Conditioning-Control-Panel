@@ -59,8 +59,11 @@
             <Setter Property="Template">
                 <ControlTemplate TargetType="RadioButton">
                     <Grid Background="Transparent" MinHeight="38">
+                        <!-- Selected = the detail pane's own surface (StudioRackRules), so the row
+                             and the pane beside it read as one object. Not a hue tint: the hue
+                             is spent on the bar and on the dots. -->
                         <Border Name="RowFill" CornerRadius="8" Opacity="0"
-                                Background="{DynamicResource TransparentPink20Brush}"/>
+                                Background="{DynamicResource SurfaceBgBrush}"/>
                         <!-- The tier rim. A stroke, never a fill, and hit-test invisible so it is
                              pure livery: selection (RowFill/RowBar) and hover keep their existing
                              grammar underneath it. -->
@@ -69,7 +72,7 @@
                                 IsHitTestVisible="False"/>
                         <Border Name="RowBar" Width="3" CornerRadius="2" Margin="0,5"
                                 HorizontalAlignment="Left" IsVisible="False"
-                                Background="{DynamicResource PinkBrush}"/>
+                                Background="{DynamicResource SectionHueStudioBrush}"/>
                         <ContentPresenter Name="PART_ContentPresenter"
                                           Content="{TemplateBinding Content}"
                                           ContentTemplate="{TemplateBinding ContentTemplate}"
@@ -133,11 +136,23 @@
             <!-- The rack list. Fixed 230 wide per the Phase-4 contract; rows are built in code
                  from the single rack table. -->
             <Border Grid.Column="0" Width="230" Margin="0,0,14,0"
-                    Background="{DynamicResource SurfaceBgBrush}" BorderBrush="#2A2A46"
+                    Background="{DynamicResource DarkerBgBrush}" BorderBrush="#2A2A46"
                     BorderThickness="1" CornerRadius="12" Padding="8,10">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="RackList"/>
-                </ScrollViewer>
+                <!-- Star above Auto (WPF StudioTabView.xaml:181-218): the rack scrolls inside
+                     whatever the gesture line leaves, so the line is never pushed off the card. -->
+                <Grid RowDefinitions="*,Auto">
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="RackList"/>
+                    </ScrollViewer>
+                    <!-- THE GESTURE LINE (WPF RackGestureHint: 10pt, muted, centred, LineHeight 13),
+                         docked for good under the rack with a 1px top rule. -->
+                    <Border Grid.Row="1" Margin="2,0,2,0" Padding="0,5,0,1"
+                            BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="0,1,0,0">
+                        <TextBlock Text="{loc:Str st4_rack_gesture_hint}" FontSize="10"
+                                   Foreground="{DynamicResource TextMutedBrush}" TextAlignment="Center"
+                                   TextWrapping="Wrap" LineHeight="13"/>
+                    </Border>
+                </Grid>
             </Border>
 
             <!-- The detail column. -->

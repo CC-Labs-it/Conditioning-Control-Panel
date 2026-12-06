@@ -1,4 +1,7 @@
 using System;
+using Avalonia.LogicalTree;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Companion;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime;
@@ -38,17 +41,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         private void WireCellHostActions(WorkshopShelfParts parts)
         {
             parts.Behavior.ChatShortcutRequested += async (_, _) => await RebindChatShortcutAsync();
+            // WPF MainWindow.SessionIO.cs:1403: the camera pill shares the shell's rebind.
+            parts.Behavior.CameraShortcutRequested += async (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(this) is Windows.MainShellWindow shell) await shell.RebindCameraShortcutAsync();
+            };
+            // WPF CompanionCard_Click: the cell supplies the same 0..4 Tag index.
+            parts.Roster.CompanionCardClicked += (_, index) =>
+            {
+                try
+                {
+                    // One switch owner: the shell also refreshes the room and the tube avatar set.
+                    if (TopLevel.GetTopLevel(this) is Windows.MainShellWindow shell &&
+                        this.FindLogicalAncestorOfType<CompanionRoomView>() is { } room)
+                        shell.SwitchCompanionFromRoster(index, room);
+                    else
+                        // Standalone drawer hosts still switch through Core; hero/roster hooks
+                        // follow Core switches and level-ups independently of the shell.
+                        CompanionCore.SwitchCompanion((CompanionId)index);
+                }
+                catch (Exception ex) { Log.Warning(ex, "Workshop: companion switch failed"); }
+            };
+
+            parts.Roster.PersonalityAssignRequested += async (_, index) => await AssignRosterPersonalityAsync(parts.Roster, index);
             WirePhrasePresets(parts);
+            parts.Triggers.EditTriggersRequested += async (_, _) => await EditTriggersAsync();
 
             // Deliberately NOT wired, each for the reason a previous layer already recorded:
             //
-            //  · Behavior.CameraShortcutRequested — the combo drives MainWindow.SessionIO.cs:1485
-            //    ToggleWebcamFromHotkey / WebcamTrackingService, and no webcam engine exists on this
-            //    head, so a rebind would configure a key for a feature that cannot fire. Same
-            //    refusal as DevicesSettingsSection.axaml.cs's BtnCameraShortcutDevices.
             // Browser pause forwards from the cell to the shell's live Home WebHost.
-            //  · Roster.PersonalityAssignRequested — personality prompt assignment remains absent.
-            //    CompanionTabView wires CompanionCardClicked to the shell's shared-Core switch.
             // Community owns its shared-service actions and native picker presentation.
         }
 
@@ -59,10 +80,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         /// WPF's one handler serves both surfaces and repaints both labels
         /// (MainWindow.SessionIO.cs:1326/1332).
         ///
-        /// <para>The system-wide half of the toggle (GlobalHotkeyService, a Win32 RegisterHotKey)
-        /// stays in the WPF head; the flag is still stored, since it is one settings file across
-        /// both heads, and the in-window binding applied here is exactly what WPF falls back to
-        /// when the flag is off.</para>
         /// </summary>
         private async System.Threading.Tasks.Task RebindChatShortcutAsync()
         {
@@ -95,6 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
 
                 AvatarTube.AvatarTubeWindow.ApplyChatShortcutTo(owner);
                 AvatarTube.AvatarTubeWindow.ApplyChatShortcutTo(AvatarTube.AvatarTubeWindow.Live);
+                if (owner is ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow shell) shell.ApplyChatHotkey();
                 (DataContext as WorkshopRuntimeVm)?.Parts.Behavior.RefreshChatShortcutLabel();
                 Log.Information("Chat shortcut rebound to {Combo}",
                                 AvatarTube.AvatarTubeWindow.FormatChatShortcut());

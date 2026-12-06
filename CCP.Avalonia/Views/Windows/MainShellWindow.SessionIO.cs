@@ -40,18 +40,11 @@
 //   Drag and drop - PORTED below: Window_DragEnter/Over/Leave/Drop, ImportDroppedFilesAsync,
 //   UpdateDropOverlay, HandleAssetDropAsync, over Core DropRules (the DetectDropType lift both
 //   heads call). Session/preset drops go to PresetsTabView; .ccpmod to HandleModDropAsync
-//   (MainShellWindow.ModCatalogue.cs). Not ported: the single-media Play/Edit choices and the
-//   enhancement import (no Deeper player/editor/library on this head) - a lone playable file
-//   offers "Add to Asset Library"/Cancel only, and an enhancement drop says the library is not
-//   ready, WPF's own string (docs/avalonia-decisions.html, 2026-10-09 window-wide drop).
+//   (MainShellWindow.ModCatalogue.cs). Play/Edit reuse Deeper; enhancements use MainShellWindow.DeeperImport.cs.
 //
-//   The two global hotkeys - ApplyGlobalChatHotkey, ApplyGlobalCameraHotkey, ApplyCameraShortcutTo,
-//   ParseModifiers, FormatCameraShortcut, RefreshChatShortcutLabel, RefreshCameraShortcutLabel,
-//   BtnChatShortcut_Click, BtnCameraShortcut_Click, ToggleCameraCommand, OpenAvatarChat_Executed,
-//   BringToForegroundAndOpenChat, _cameraCommandBound. RoutedUICommand and ModifierKeys are WPF
-//   types, and a DESKTOP-WIDE hotkey is a Win32 RegisterHotKey - the bucket-E problem CLAUDE.md
-//   describes, not a port. ToggleCameraCommand is additionally a camera control: see the refusal
-//   already recorded for the two device pills in MainShellWindow.LabTab.cs.
+//   The camera shortcut (global hotkey, in-window chord, capture dialog rebind, both labels) lives in
+//   MainShellWindow.CameraHotkey.cs. ToggleCameraCommand, OpenAvatarChat_Executed and _cameraCommandBound
+//   are WPF RoutedUICommand plumbing with no twin here.
 //
 //   RefreshImagesList / RefreshVideosList - the assets tab's lists, blocked with the asset tree in
 //   MainShellWindow.Assets.cs.
@@ -78,6 +71,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
+        /// <summary>WPF MainWindow.DeeperTab.cs:610-616, 662-669: the Player and Editor launch
+        /// failures each name their window, the exception type and its message.</summary>
+        internal static (string Title, string Message) DroppedMediaError(bool play, Exception ex) =>
+            (Loc.Get(play ? "media_drop_player_error_title" : "media_drop_editor_error_title"),
+             Loc.GetF(play ? "media_drop_player_error_fmt" : "media_drop_editor_error_fmt", ex.GetType().Name, ex.Message));
+
         private AssetImportService? _assetImportService;
 
         internal static string[] DroppedPaths(DragEventArgs e) =>
@@ -87,6 +86,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void SetDropOverlay(bool visible)
         {
             if (Named<Border>("GlobalDropOverlay") is { } overlay) overlay.IsVisible = visible;
+            if (visible)
+            {
+                if (LeashBrowser is { } browser) browser.IsVisible = false;
+            }
+            else RestoreBrowser();
         }
 
         /// <summary>WPF Window_DragEnter (SessionIO.cs:1072): an unrecognised drop is accepted
@@ -125,14 +129,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (files == null || files.Length == 0) return;
 
-            // WPF prompts Play / Edit / Add-to-Library. Play and Edit need the Deeper player and
-            // editor, which this head does not host yet, so only the library half is offered.
+            // WPF MainWindow.SessionIO.cs:1474-1484, Presets.cs:822-925.
             if (files.Length == 1 && File.Exists(files[0]) && DropRules.IsDeeperPlayableMedia(files[0]))
             {
-                var library = await Dialogs.MessageDialog.ConfirmAsync(this, Loc.Get("dlg_media_drop_title"),
-                    Path.GetFileName(files[0]), okText: Loc.Get("dlg_media_drop_library"),
-                    cancelText: Loc.Get("dlg_media_drop_cancel"));
-                if (library) await HandleAssetDropAsync(files);
+                var choice = await new Dialogs.MediaDropDialog(files[0]).ShowDialogSafe<Dialogs.MediaDropChoice>(this);
+                try
+                {
+                    switch (choice)
+                    {
+                        case Dialogs.MediaDropChoice.Play:
+                            ShowOrActivateDeeperPlayer().OpenLocalMediaFile(files[0]);
+                            break;
+                        case Dialogs.MediaDropChoice.Edit:
+                            // WPF MainWindow.DeeperTab.cs:649-660: blank project, no saved file path.
+                            var type = DropRules.AssetVideoExtensions.Contains(Path.GetExtension(files[0])) ? ConditioningControlPanel.Models.Deeper.MediaTypes.Video : ConditioningControlPanel.Models.Deeper.MediaTypes.Audio;
+                            OpenDeeperEditor(new ConditioningControlPanel.Models.Deeper.Enhancement { MediaType = type, MediaSource = files[0] }, null);
+                            break;
+                        case Dialogs.MediaDropChoice.Library:
+                            await HandleAssetDropAsync(files);
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // WPF MainWindow.DeeperTab.cs:610-616, 662-669: report launch failures.
+                    Log.Error(ex, "Failed to open dropped media in Deeper");
+                    var error = DroppedMediaError(choice == Dialogs.MediaDropChoice.Play, ex);
+                    await Dialogs.MessageDialog.ShowAsync(this, error.Title, error.Message);
+                }
                 return;
             }
 
@@ -198,6 +222,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _assetImportService ??= new AssetImportService();
                 var result = await Task.Run(() => _assetImportService.ImportAsync(paths));
+                // WPF MainWindow.SessionIO.cs:1814-1818 (RefreshVideosPath): the dealt video queue
+                // must see the new files. Pack decrypts stay: a clip may be playing (WPF does not sweep here).
+                if (result.VideosImported > 0) Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
                 ShowTab("assets");
                 Log.Information("Asset import complete: {Summary}", result.GetSummary());
                 await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_import_complete"), result.GetSummary());

@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Skia;
 using Avalonia.Threading;
@@ -18,6 +20,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.EmiDesk;
 using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.Webcam;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -33,9 +36,16 @@ public sealed class GameWindowFypTests
         AvaloniaTestDispatcher.Run(() =>
         {
             if (Application.Current is null)
-                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
-                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+            {
+                // Same portable font setup as QuestsDepthTests; keep real Skia text measurement.
+                var fonts = AppFonts.Options();
+                var mappings = new Dictionary<string, FontFamily>(fonts.FontFamilyMappings!);
+                mappings["Segoe UI"] = mappings["Segoe UI Black"] = new FontFamily(AppFonts.Inter);
+                fonts.FontFamilyMappings = mappings;
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().With(fonts).UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                     .SetupWithoutStarting();
+            }
             var service = new SettingsService();
             CoreSettings.ServiceProvider = () => service;
             var s = CoreSettings.Current;
@@ -68,6 +78,82 @@ public sealed class GameWindowFypTests
             }
         });
     }
+
+    [Fact]
+    public void EmiMoments_FreshVisitRefocusAndClose() => Run((_, _) =>
+    {
+        var oldMoment = ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment;
+        var oldClock = GameWindow.FypUtcNow;
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var moments = new List<(string, object?)>();
+        ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = (name, context) => moments.Add((name, context));
+        GameWindow.FypUtcNow = () => now;
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var window = GameWindow.Launch("fyp")!;
+            Assert.NotNull(window);
+            Assert.Same(window, GameWindow.Launch("fyp"));
+            Assert.Equal(new[] { "fypOpened" }, moments.Select(m => m.Item1));
+            now = now.AddSeconds(185);
+            window.Close();
+            GameWindow.CloseAllForPanic();
+            Assert.Equal(new[] { "fypOpened", "fypClosed" }, moments.Select(m => m.Item1));
+            Assert.Equal(3, (int)JObject.FromObject(moments[1].Item2!)["minutes"]!);
+            var server = GameWindow.Server;
+            try
+            {
+                GameWindow.Server = () => throw new InvalidOperationException("setup failed");
+                Assert.Throws<InvalidOperationException>(() => GameWindow.Launch("fyp"));
+                GameWindow.CloseAllForPanic();
+                Assert.Equal(new[] { "fypOpened", "fypClosed", "fypOpened", "fypClosed" }, moments.Select(m => m.Item1));
+                Assert.Equal(0, (int)JObject.FromObject(moments[3].Item2!)["minutes"]!);
+            }
+            finally { GameWindow.Server = server; }
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = oldMoment;
+            GameWindow.FypUtcNow = oldClock;
+        }
+    });
+
+    [Fact]
+    public void BrowserFailure_ClosesVisitOnce() => Run((_, _) =>
+    {
+        var oldMoment = ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment;
+        var moments = new List<string>();
+        ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = (name, _) => moments.Add(name);
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var window = GameWindow.Launch("fyp")!;
+            window.Web.OnBrowserProcessFailed();
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.Equal(new[] { "fypOpened", "fypClosed" }, moments);
+            window.Web.OnBrowserProcessFailed();
+            GameWindow.CloseAllForPanic();
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.Equal(new[] { "fypOpened", "fypClosed" }, moments);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = oldMoment; }
+    });
+
+    // WPF VideoService.cs:1982: the video host uses the same visible-feed predicate as Bubble Count.
+    [Fact]
+    public void MandatoryVideoHost_TracksVisibleFeed_AndPanicClearsIt() => Run((shell, _) =>
+    {
+        var host = global::ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
+        Assert.False(host.FeedOwnsTheScreen);
+        CoreEntitlement.HasPremiumProvider = () => true;
+        shell.ShowTab("fyp");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(host.FeedOwnsTheScreen);
+        GameWindow.CloseAllForPanic();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(host.FeedOwnsTheScreen);
+    });
 
     /// <summary>WPF ShowTab("fyp") -> OpenFypFeed (MainWindow.Lab.cs:234), refused out loud; panic closes it (GameSurfaces.cs:56).</summary>
     [Fact]
@@ -116,27 +202,106 @@ public sealed class GameWindowFypTests
         var w = GameWindow.Launch(GameWindow.FypId)!;
         var sent = new List<JObject>();
         w.Posted += json => sent.Add(JObject.Parse(json));
+        w.FypConsent = () => Task.FromResult(false);   // the saved eye setting re-arms on ready; refuse it here
         w.HandleMessage("{\"type\":\"ready\"}");
-        var init = sent.Single();
+        Wait(w.FypEyeTask!);
+        var init = sent[0];
         Assert.Equal("init", (string?)init["type"]);
-        Assert.False((bool)init["settings"]!["eyeControl"]!);
+        Assert.True((bool)init["settings"]!["eyeControl"]!);
         Assert.EndsWith("/ccp.assets/videos/clip.mp4", (string?)init["assets"]!.Single()["url"]);
         Assert.Equal(new Uri((string)init["assets"]![0]!["url"]!).Authority, w.PageUrl!.Authority);
         sent.Clear();
-        w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+        var oldSupport = GameWindow.FypGhostSupport;   // pinned: the real verdict depends on the desktop
+        GameWindow.FypGhostSupport = () => "unsupported";
+        try { w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}"); }
+        finally { GameWindow.FypGhostSupport = oldSupport; }
         Assert.Equal(new[] { "clickThrough", "ghost-unavailable" }, sent.Select(o => (string?)o["type"]));
         Assert.False((bool)sent[0]["on"]!);
+        Assert.Equal("unsupported", (string?)sent[1]["reason"]);
+        Assert.False(w.IsFypGhosted);
         sent.Clear();
         w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+        Wait(w.FypEyeTask!);
         Assert.False(CoreSettings.Current.FypEyeControl);
         Assert.Equal("eyeStatus", (string?)sent.Single()["type"]);
         Assert.False((bool)sent[0]["enabled"]!);
-        Assert.Equal("unsupported", (string?)sent[0]["reason"]);   // the camera exists; this host does not drive it
+        Assert.Equal("consent", (string?)sent[0]["reason"]);
         w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"muted\",\"value\":true}");
         Assert.True(CoreSettings.Current.FypMuted);
         w.HandleMessage("{\"type\":\"clip-viewed\",\"segId\":\"videos/clip.mp4\"}");
         w.HandleMessage("{\"type\":\"attention-hit\"}");
         Assert.Equal(new[] { 5.0, 15.0 }, xp);
+    });
+
+    /// <summary>ccp-bugs#1703: only a file the server actually served earns a decode strike (FypMetaStore #562); a
+    /// refused or missing one must not, or two failed sessions drop every library clip for good.</summary>
+    [Fact]
+    public void MediaError_StrikesOnlyServedFiles() => Run((_, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        Directory.CreateDirectory(Path.Combine(lib, "videos"));
+        File.WriteAllBytes(Path.Combine(lib, "videos", "bad.mp4"), new byte[] { 1 });
+        var meta = Path.Combine(CorePaths.UserData, "fyp_meta.json");
+        var oldMeta = File.Exists(meta) ? File.ReadAllText(meta) : null;
+        var oldServer = GameWindow.Server;
+        using var server = new WebAssetServer(Path.GetDirectoryName(lib)!) { AssetsRoot = () => lib, DisabledAssets = () => null };
+        GameWindow.Server = () => server;
+        try
+        {
+            File.Delete(meta);
+            var w = GameWindow.Launch(GameWindow.FypId)!;
+            w.HandleMessage("{\"type\":\"ready\"}");
+            w.HandleMessage("{\"type\":\"media-error\",\"id\":\"videos/bad.mp4\",\"code\":4}");
+            w.HandleMessage("{\"type\":\"media-error\",\"id\":\"videos/refused.mp4\",\"code\":4}");
+            var store = new ConditioningControlPanel.Services.Fyp.FypMetaStore();
+            Assert.Equal(1, store.Get("videos/bad.mp4")?.FailStrikes);
+            Assert.Null(store.Get("videos/refused.mp4"));
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            GameWindow.Server = oldServer;
+            if (oldMeta == null) File.Delete(meta); else File.WriteAllText(meta, oldMeta);
+        }
+    });
+
+    /// <summary>ccp-bugs#1703: beta 2 struck every linked library clip on a 404; the first feed open clears those
+    /// strikes once so the clips come back, and a later strike still counts.</summary>
+    [Fact]
+    public void StaleBeta2Strikes_AreClearedOnce() => Run((_, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        Directory.CreateDirectory(Path.Combine(lib, "videos"));
+        File.WriteAllBytes(Path.Combine(lib, "videos", "struck.mp4"), new byte[] { 1 });
+        var meta = Path.Combine(CorePaths.UserData, "fyp_meta.json");
+        var marker = Path.Combine(CorePaths.UserData, GameWindow.FypStrikesClearedMarker);
+        var oldMeta = File.Exists(meta) ? File.ReadAllText(meta) : null;
+        var hadMarker = File.Exists(marker);
+        try
+        {
+            Directory.CreateDirectory(CorePaths.UserData);
+            File.Delete(marker);
+            File.WriteAllText(meta, "{\"videos/struck.mp4\":{\"FailStrikes\":2}}");
+            List<string?> Ids()
+            {
+                var w = GameWindow.Launch(GameWindow.FypId)!;
+                var sent = new List<JObject>();
+                w.Posted += json => sent.Add(JObject.Parse(json));
+                w.HandleMessage("{\"type\":\"ready\"}");
+                GameWindow.CloseAllForPanic();
+                return sent.First(o => (string?)o["type"] == "init")["assets"]!.Select(a => (string?)a["id"]).ToList();
+            }
+            Assert.Equal(new[] { "videos/struck.mp4" }, Ids());
+            Assert.True(File.Exists(marker));
+            File.WriteAllText(meta, "{\"videos/struck.mp4\":{\"FailStrikes\":2}}");   // a real strike-out after the reset
+            Assert.Empty(Ids());
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            if (oldMeta == null) File.Delete(meta); else File.WriteAllText(meta, oldMeta);
+            if (!hadMarker) File.Delete(marker);
+        }
     });
 
     /// <summary>WPF ServeRemoteBatch / ProbeCustomSub: no media without consent; a found sub is committed.</summary>
@@ -181,7 +346,9 @@ public sealed class GameWindowFypTests
         var w = GameWindow.Launch(GameWindow.FypId)!;
         var targets = new List<string>();
         var oldShell = ExternalOpener.Shell;
+        var oldSelect = ExternalOpener.SelectInFileManager;
         ExternalOpener.Shell = target => { targets.Add(target); return true; };
+        ExternalOpener.SelectInFileManager = _ => false; // exercise the existing folder fallback
         try
         {
             w.HandleMessage("{\"type\":\"file-menu\",\"id\":\"videos/clip.mp4\"}");
@@ -200,6 +367,7 @@ public sealed class GameWindowFypTests
             }
             items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             items[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
             Assert.Equal(new[] { path, video }, targets);
             File.Delete(path);
             items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -220,7 +388,464 @@ public sealed class GameWindowFypTests
             Assert.False(lastMenu.IsOpen);
             Assert.Null(w.FypFileMenu);
         }
-        finally { ExternalOpener.Shell = oldShell; }
+        finally { ExternalOpener.Shell = oldShell; ExternalOpener.SelectInFileManager = oldSelect; }
+    });
+
+    [Fact]
+    public void FileMenu_RevealSelectsTheFile_AndHandlesMissingFileOrFileManager() => Run((_, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var dir = Directory.CreateDirectory(Path.Combine(lib, "videos")).FullName;
+        var path = Path.Combine(dir, "a clip.mp4");
+        File.WriteAllBytes(path, new byte[] { 1 });
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        var selected = new List<string>();
+        var opened = new List<string>();
+        var (oldShell, oldSelect) = (ExternalOpener.Shell, ExternalOpener.SelectInFileManager);
+        var selects = true;
+        ExternalOpener.Shell = target => { opened.Add(target); return true; };
+        ExternalOpener.SelectInFileManager = target => { selected.Add(target); return selects; };
+        try
+        {
+            w.HandleMessage("{\"type\":\"file-menu\",\"id\":\"videos/a clip.mp4\"}");
+            var menu = Assert.IsType<ContextMenu>(w.FypFileMenu);
+            var reveal = menu.Items.Cast<MenuItem>().Last();
+            reveal.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
+            Assert.Equal(new[] { path }, selected);
+            Assert.Empty(opened);
+
+            selects = false; // FileManager1 is unavailable
+            reveal.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
+            Assert.Equal(new[] { path, path }, selected);
+            Assert.Equal(new[] { dir }, opened);
+
+            File.Delete(path); // it disappeared after the menu opened, as in WPF's fallback
+            reveal.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
+            Assert.Equal(new[] { path, path }, selected);
+            Assert.Equal(new[] { dir, dir }, opened);
+        }
+        finally { (ExternalOpener.Shell, ExternalOpener.SelectInFileManager) = (oldShell, oldSelect); }
+    });
+
+    [Fact]
+    public void FileMenu_PanicClosesFeedWhileRevealIsPending() => Run((shell, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var dir = Directory.CreateDirectory(Path.Combine(lib, "videos")).FullName;
+        var path = Path.Combine(dir, "clip.mp4");
+        File.WriteAllBytes(path, new byte[] { 1 });
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var oldSelect = ExternalOpener.SelectInFileManager;
+        ExternalOpener.SelectInFileManager = _ =>
+        {
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(15)); // A broken synchronous click must still fail rather than hang.
+            return true;
+        };
+        try
+        {
+            w.HandleMessage("{\"type\":\"file-menu\",\"id\":\"videos/clip.mp4\"}");
+            var menu = Assert.IsType<ContextMenu>(w.FypFileMenu);
+            menu.Items.Cast<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var reveal = Assert.IsAssignableFrom<Task>(w.FypLastReveal);
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+            Assert.False(reveal.IsCompleted); // the file manager is still waiting
+            PanicSurfaces.All.Single(x => x.Id == "games").Stop(shell);
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.False(menu.IsOpen);
+            Assert.False(reveal.IsCompleted); // panic did not wait for selection
+        }
+        finally
+        {
+            release.Set();
+            try { if (w.FypLastReveal is { } reveal) Wait(reveal); }
+            finally { ExternalOpener.SelectInFileManager = oldSelect; }
+        }
+    });
+
+    /// <summary>WPF FypHostService.cs:73,349-354: fresh counts only ids new to the page, so a spent/away batch of
+    /// cached files the page already holds does not reset its dry ladder; the files are still appended.</summary>
+    [Theory]
+    [InlineData("spent")]
+    [InlineData("away")]
+    public void RemoteBatchCountsOnlyIdsNewToThePage(string reason) => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var s = CoreSettings.Current;
+        s.FypOnlineConsented = true;
+        s.FypSource = "online";
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        var ids = new[] { "scrolller/a/1" };
+        w.FypFetchOverride = _ => Task.FromResult(new FypOnlineCoordinator.FeedBatch(
+            ids.Select(id => new ConditioningControlPanel.Services.Fyp.FypAssetManifest.Entry { Id = id, Url = "https://cdn.invalid/" + id }).ToList(),
+            reason, true, 3));
+        int Fresh() => (int)sent.Last(o => (string?)o["type"] == "online-status")["fresh"]!;
+
+        Wait(w.ServeFypRemoteBatch());
+        Assert.Equal(1, Fresh());
+        sent.Clear();
+        Wait(w.ServeFypRemoteBatch());                       // the same cached post again
+        Assert.Equal(new[] { "assets-append", "online-status" }, sent.Select(o => (string?)o["type"]));
+        Assert.Equal(0, Fresh());
+        Assert.Equal(0, (int)sent[1]["added"]!);
+        ids = new[] { "scrolller/a/1", "scrolller/a/2" };
+        Wait(w.ServeFypRemoteBatch());
+        Assert.Equal(1, Fresh());                            // only the new one
+        Assert.Equal(reason, (string?)sent.Last()["error"]);
+        Assert.True((bool)sent.Last()["dry"]!);
+        sent.Clear();
+        ids = Array.Empty<string>();
+        Wait(w.ServeFypRemoteBatch());
+        Assert.Equal("online-status", (string?)sent.Single()["type"]);
+        Assert.Equal(0, Fresh());
+        w.Close();
+        var next = GameWindow.Launch(GameWindow.FypId)!;
+        next.Posted += json => sent.Add(JObject.Parse(json));
+        ids = new[] { "scrolller/a/1" };
+        next.FypFetchOverride = w.FypFetchOverride;
+        sent.Clear();
+        Wait(next.ServeFypRemoteBatch());
+        Assert.Equal(1, Fresh());                            // a new feed starts empty
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Eyes_ConsentGesturesCalibrationAndPanic_OnlyStopOwnedCamera(bool alreadyRunning) => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        bool running = alreadyRunning;
+        int starts = 0, stops = 0, calibrations = 0;
+        w.FypConsent = () => Task.FromResult(true);
+        w.FypCameraRunning = () => running;
+        w.FypStartCamera = () => { starts++; running = true; return Task.FromResult(true); };
+        w.FypStopCamera = () => { stops++; running = false; return Task.CompletedTask; };
+        w.FypCalibration = () => { calibrations++; return Task.CompletedTask; };
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+        Wait(w.FypEyeTask!);
+        Assert.Equal(alreadyRunning ? 0 : 1, starts);
+        Assert.True((bool)sent.Last()["running"]!);
+        WebcamTracker.Instance.RaiseBlinkForTest();
+        Assert.Equal("blink", (string?)sent.Last()["type"]);
+        w.FypEyesClosed();
+        Assert.Equal("eyesClosed", (string?)sent.Last()["type"]);
+        w.HandleMessage("{\"type\":\"calibrate\"}");
+        Wait(w.FypEyeTask!);
+        Assert.Equal(1, calibrations);
+        PanicSurfaces.All.Single(x => x.Id == "games").Stop(null);
+        Assert.Equal(alreadyRunning ? 0 : 1, stops);
+        var count = sent.Count;
+        WebcamTracker.Instance.RaiseBlinkForTest();
+        w.FypEyesClosed();
+        Assert.Equal(count, sent.Count);
+        CoreSettings.Current.FypEyeControl = false;
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Eyes_ReenableWaitsForDelayedStop_EvenAfterReopen(bool reopen) => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        var stop = new TaskCompletionSource<bool>();
+        bool running = false;
+        int starts = 0, stops = 0;
+        async Task StopCamera()
+        {
+            stops++;
+            await stop.Task;
+            running = false;
+        }
+        void Configure(GameWindow window)
+        {
+            window.FypConsent = () => Task.FromResult(true);
+            window.FypCameraRunning = () => running;
+            window.FypStartCamera = () => { starts++; running = true; return Task.FromResult(true); };
+            window.FypStopCamera = StopCamera;
+        }
+        Configure(w);
+        w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+        Wait(w.FypEyeTask!);
+        try
+        {
+            if (reopen)
+            {
+                w.Close();
+                w = GameWindow.Launch(GameWindow.FypId)!;
+                Configure(w);
+            }
+            else w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":false}");
+            Assert.Equal(1, stops);
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(w.FypEyeTask!.IsCompleted); // the old camera still reports running
+            WebcamTracker.Instance.RaiseBlinkForTest();
+            Assert.DoesNotContain(sent, frame => (string?)frame["type"] == "blink");
+            Assert.Equal(1, starts);
+            stop.SetResult(true);
+            Wait(w.FypEyeTask!);
+            Assert.Equal(2, starts);
+            Assert.True(running);
+            WebcamTracker.Instance.RaiseBlinkForTest();
+            Assert.Equal("blink", (string?)sent.Last()["type"]);
+        }
+        finally
+        {
+            stop.TrySetResult(true);
+            Wait(w.FypEyeTask!);
+            w.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Eyes_ReopenDuringStartup_WaitsForStartupAndCleanup(bool firstStarts) => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var first = new TaskCompletionSource<bool>();
+        var stop = new TaskCompletionSource<bool>();
+        bool busy = false, running = false;
+        int starts = 0, stops = 0;
+        async Task<bool> StartCamera()
+        {
+            starts++;
+            if (busy) return false; // WebcamTracker.Start refuses a second start while busy.
+            if (starts == 1)
+            {
+                busy = true;
+                try { running = await first.Task; }
+                finally { busy = false; }
+            }
+            else running = true;
+            return running;
+        }
+        async Task StopCamera()
+        {
+            stops++;
+            await stop.Task;
+            running = false;
+        }
+        void Configure(GameWindow window)
+        {
+            window.FypConsent = () => Task.FromResult(true);
+            window.FypCameraRunning = () => running;
+            window.FypStartCamera = StartCamera;
+            window.FypStopCamera = StopCamera;
+        }
+        var old = GameWindow.Launch(GameWindow.FypId)!;
+        Configure(old);
+        old.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(busy);
+        old.Close();
+        var current = GameWindow.Launch(GameWindow.FypId)!;
+        Configure(current);
+        var sent = new List<JObject>();
+        current.Posted += json => sent.Add(JObject.Parse(json));
+        current.HandleMessage("{\"type\":\"ready\"}"); // saved eye setting re-arms the new visit
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, starts);
+            Assert.True(CoreSettings.Current.FypEyeControl);
+            Assert.False(current.FypEyeTask!.IsCompleted);
+            first.SetResult(firstStarts);
+            Dispatcher.UIThread.RunJobs();
+            if (firstStarts)
+            {
+                Assert.Equal(1, stops);
+                Assert.Equal(1, starts);
+                Assert.False(current.FypEyeTask.IsCompleted);
+            }
+            stop.SetResult(true);
+            Wait(old.FypEyeTask!);
+            Wait(current.FypEyeTask);
+            Assert.Equal(2, starts);
+            Assert.Equal(firstStarts ? 1 : 0, stops);
+            Assert.True(running);
+            Assert.True(CoreSettings.Current.FypEyeControl);
+            sent.Clear();
+            WebcamTracker.Instance.RaiseBlinkForTest();
+            Assert.Equal("blink", (string?)Assert.Single(sent)["type"]);
+        }
+        finally
+        {
+            first.TrySetResult(firstStarts);
+            stop.TrySetResult(true);
+            Wait(old.FypEyeTask!);
+            Wait(current.FypEyeTask!);
+            current.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Eyes_ClosingOrDisablingDuringCameraStart_ReleasesLateCamera(bool close) => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        var start = new TaskCompletionSource<bool>();
+        int stops = 0;
+        w.FypConsent = () => Task.FromResult(true);
+        w.FypCameraRunning = () => false;
+        w.FypStartCamera = () => start.Task;
+        w.FypStopCamera = () => { stops++; return Task.CompletedTask; };
+        w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+        Dispatcher.UIThread.RunJobs();
+        if (close) w.Close();
+        else w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":false}");
+        start.SetResult(true);
+        Wait(w.FypEyeTask!);
+        Assert.Equal(1, stops);
+        CoreSettings.Current.FypEyeControl = false;
+    });
+
+    [Fact]
+    public void Eyes_ReenableDuringLateCameraCleanup_IsNotLost() => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        var start = new TaskCompletionSource<bool>();
+        var stop = new TaskCompletionSource<bool>();
+        bool running = false;
+        int starts = 0;
+        w.FypConsent = () => Task.FromResult(true);
+        w.FypCameraRunning = () => running;
+        w.FypStartCamera = async () => { starts++; running = starts > 1 || await start.Task; return running; };
+        w.FypStopCamera = async () => { await stop.Task; running = false; };
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+        var first = w.FypEyeTask!;
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":false}");
+            start.SetResult(true);                 // late start: the cleanup stop is now pending
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(first.IsCompleted);
+            w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+            stop.SetResult(true);
+            Wait(first);
+            Wait(w.FypEyeTask!);
+            Assert.Equal(2, starts);
+            Assert.True(running);
+            Assert.True(CoreSettings.Current.FypEyeControl);
+            sent.Clear();
+            WebcamTracker.Instance.RaiseBlinkForTest();
+            Assert.Equal("blink", (string?)Assert.Single(sent)["type"]);
+        }
+        finally
+        {
+            start.TrySetResult(true);
+            stop.TrySetResult(true);
+            Wait(first);
+            Wait(w.FypEyeTask!);
+            w.Close();
+            CoreSettings.Current.FypEyeControl = false;
+        }
+    });
+
+    [Fact]
+    public void Eyes_StartFailureResetsSetting_AndCalibrationNeedsCamera() => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        w.FypConsent = () => Task.FromResult(true);
+        w.FypCameraRunning = () => false;
+        w.FypStartCamera = () => Task.FromResult(false);
+        int calibrations = 0;
+        w.FypCalibration = () => { calibrations++; return Task.CompletedTask; };
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+        Wait(w.FypEyeTask!);
+        Assert.False(CoreSettings.Current.FypEyeControl);
+        Assert.Equal("starting", (string?)sent.First()["reason"]);
+        Assert.Equal("no-camera", (string?)sent.Last()["reason"]);
+        w.HandleMessage("{\"type\":\"calibrate\"}");
+        Wait(w.FypEyeTask!);
+        Assert.Equal(0, calibrations);
+    });
+
+    [Fact]
+    public void Eyes_GazeNeedsModeAndCalibration_AndCoalescesToTenHz() => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        w.FypConsent = () => Task.FromResult(true);
+        w.FypCameraRunning = () => true;
+        var now = DateTime.UtcNow;
+        w.FypEyeClock = () => now;
+        var camera = WebcamTracker.Instance;
+        var before = camera.Calibration;
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        try
+        {
+            camera.Calibration = null;
+            w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
+            Wait(w.FypEyeTask!);
+            sent.Clear();
+            CoreSettings.Current.FypEyeGaze = true;
+            w.FypGaze(new Point(10, 10));
+            Assert.Empty(sent);
+            camera.Calibration = new WebcamCalibrationData { MonitorBounds = new MonitorBoundsRecord() };
+            w.FypGaze(new Point(10, 10));
+            w.FypGaze(new Point(20, 20));
+            Assert.Single(sent);
+            now = now.AddMilliseconds(100);
+            w.FypGaze(new Point(-10000, -10000));
+            Assert.Equal(2, sent.Count);
+            Assert.False((bool)sent.Last()["inside"]!);
+            Assert.Equal(0, (double)sent.Last()["x"]!);
+            CoreSettings.Current.FypEyeGaze = false;
+            now = now.AddMilliseconds(100);
+            w.FypGaze(new Point(20, 20));
+            Assert.Equal(2, sent.Count);
+            w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":false}");
+            sent.Clear();
+            WebcamTracker.Instance.RaiseBlinkForTest();
+            Assert.Empty(sent);
+        }
+        finally { camera.Calibration = before; CoreSettings.Current.FypEyeControl = false; }
+    });
+
+    [Fact]
+    public void Eyes_SavedSettingRearmsOnReady_WithoutDuplicateGestures() => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        w.FypConsent = () => Task.FromResult(true);
+        w.FypCameraRunning = () => true;
+        CoreSettings.Current.FypEyeControl = true;
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Wait(w.FypEyeTask!);
+        Assert.True((bool)sent.First()["settings"]!["eyeControl"]!);
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Wait(w.FypEyeTask!);
+        sent.Clear();
+        WebcamTracker.Instance.RaiseBlinkForTest();
+        Assert.Single(sent);
+        Assert.Equal("blink", (string?)sent.Single()["type"]);
+        CoreSettings.Current.FypEyeControl = false;
     });
 
     private static void Wait(Task t)
