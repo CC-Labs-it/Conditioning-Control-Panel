@@ -116,8 +116,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
     /// Viewbox-agnostic, while the two one-shot entry points (<see cref="Burst"/> and
     /// <see cref="BankTokens"/>) take plain element-local coordinates.</para>
     ///
-    /// <para>Fog puffs use a Skia Plus operation when available. Other layers and the
-    /// non-Skia fallback still use DrawingContext compositing.</para>
+    /// <para>AuroraWash, FogDrift, GlowBreath, DustField, Embers, EdgeDrift, SheenSweep, and Burst
+    /// share one Skia Plus layer when available, falling back to DrawingContext compositing.</para>
     /// </summary>
     public partial class AmbientFxCanvas : Decorator
     {
@@ -164,7 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// the WPF original's one white sprite plus four <c>SKColorFilter</c>s: a gradient brush
         /// already carries its colour, so the tint IS the brush and no filter is needed.
         /// </summary>
-        private Color _mistColor;
+        private Color _mistColor, _particleColor, _glowColor, _flashColor, _emberColor, _burstColor;
         private IBrush? _mistDot, _particleDot, _glowDot, _flashDot, _glowSoft, _emberDot;
         private IBrush? _burstDot, _tokDot;
         private Color _tokColor;
@@ -385,6 +385,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// <summary>Rebuild the particle, glow and ember dots. Shared by ReadEnvironment and Retint.</summary>
         private void ApplyAccent(Color particle, Color glow)
         {
+            _particleColor = particle;
+            _glowColor = glow;
+            _emberColor = Color.FromRgb((byte)((particle.R + 255) / 2), (byte)((particle.G + 196) / 2),
+                                        (byte)((particle.B + 110) / 2));
             _particleDot = MakeDot(particle, 0f);
             _glowDot = MakeDot(glow, 0f);
             // The tighter-cored radial the glow-breath layer wants; the WPF twin baked a second
@@ -392,8 +396,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             _glowSoft = MakeDot(glow, 0.28f);
             // Embers sit halfway between the particle colour and a candle gold, so they read
             // warm on every palette without leaving the theme (WPF ApplyAccent).
-            _emberDot = MakeDot(Color.FromRgb((byte)((particle.R + 255) / 2), (byte)((particle.G + 196) / 2),
-                                              (byte)((particle.B + 110) / 2)), 0f);
+            _emberDot = MakeDot(_emberColor, 0f);
         }
 
         /// <summary>
@@ -432,7 +435,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 int budget = Env.MaxAmbientParticles(Env.FeedbackTier);
                 count = Math.Clamp(count, 60, Math.Min(MaxBurstParticles, Math.Max(60, budget * 2)));
 
-                _burstDot = MakeDot(color ?? Env.ParticleColor, 0f);
+                _burstColor = color ?? Env.ParticleColor;
+                _burstDot = MakeDot(_burstColor, 0f);
 
                 _burst ??= new Spark[MaxBurstParticles];
                 _burstN = 0;
@@ -634,6 +638,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 }
 
                 _mistColor = mist;
+                _flashColor = flash;
                 _mistDot = MakeDot(mist, 0f);
                 _flashDot = MakeDot(flash, 0f);
                 ApplyAccent(particle, glow);
@@ -1174,16 +1179,19 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 float intensity = (float)Math.Clamp(_config.Intensity, 0.0, 1.5);
                 var layers = _config.Layers;
 
-                if (!_fogOnly && (layers & AmbientFxLayers.AuroraWash) != 0) DrawAurora(context, w, h, intensity);
-                if ((layers & AmbientFxLayers.FogDrift) != 0) DrawFogPlus(context, w, h, min, intensity);
-                if (!_fogOnly && (layers & AmbientFxLayers.GlowBreath) != 0) DrawGlowBreath(context, w, h, min, intensity);
-                if (!_fogOnly && (layers & AmbientFxLayers.DustField) != 0) DrawDust(context, w, h, min, intensity);
-                if (!_fogOnly && (layers & AmbientFxLayers.Embers) != 0) DrawEmbers(context, w, h, min, intensity);
+                var plusSprites = new List<PlusSprite>();
+                if (!_fogOnly && (layers & AmbientFxLayers.AuroraWash) != 0) CollectAurora(plusSprites, w, h, intensity);
+                if ((layers & AmbientFxLayers.FogDrift) != 0) CollectFog(plusSprites, w, h, min, intensity);
+                if (!_fogOnly && (layers & AmbientFxLayers.GlowBreath) != 0) CollectGlowBreath(plusSprites, w, h, min, intensity);
+                if (!_fogOnly && (layers & AmbientFxLayers.DustField) != 0) CollectDust(plusSprites, w, h, min, intensity);
+                if (!_fogOnly && (layers & AmbientFxLayers.Embers) != 0) CollectEmbers(plusSprites, w, h, min, intensity);
                 if ((layers & AmbientFxLayers.EdgeFog) != 0) DrawEdgeFog(context);
-                if (!_fogOnly && (layers & AmbientFxLayers.EdgeDrift) != 0) DrawEdge(context, w, h, intensity);
-                if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) DrawSheen(context, w, h, intensity);
+                if (!_fogOnly && (layers & AmbientFxLayers.EdgeDrift) != 0) CollectEdge(plusSprites, w, h, intensity);
+                if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) CollectSheen(plusSprites, w, h, intensity);
+                CollectBurst(plusSprites, w, h, min);
+                if (plusSprites.Count > 0)
+                    context.Custom(new PlusDrawOp(new Rect(0, 0, w, h), plusSprites.ToArray()));
                 DrawVault(context, w, h);
-                DrawBurst(context, w, h, min);
                 DrawTokens(context, w, h, min);
             }
             catch (Exception ex)
@@ -1193,7 +1201,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             }
         }
 
-        private void DrawAurora(DrawingContext ctx, float w, float h, float intensity)
+        private void CollectAurora(List<PlusSprite> dst, float w, float h, float intensity)
         {
             // One long, slow diagonal wash: two mod colours sliding across the surface. Drawn as
             // the tinted sprite stretched way past the bounds so nothing needs a per-frame brush.
@@ -1202,20 +1210,20 @@ namespace ConditioningControlPanel.Avalonia.Controls
             float cx = -w * 0.7f + phase * w * 1.4f;
             float cy = -h * 0.7f + (1f - phase) * h * 1.4f;
 
-            DrawSprite(ctx, _mistDot, cx, cy, bw, bh, 0.13f * intensity * _mistAlpha);
-            DrawSprite(ctx, _glowDot, w - cx, h - cy, bw * 0.8f, bh * 0.8f, 0.10f * intensity * _mistAlpha);
+            AddPlusSprite(dst, _mistDot, _mistColor, cx, cy, bw, bh, 0.13f * intensity * _mistAlpha);
+            AddPlusSprite(dst, _glowDot, _glowColor, w - cx, h - cy, bw * 0.8f, bh * 0.8f, 0.10f * intensity * _mistAlpha);
         }
 
-        private void DrawGlowBreath(DrawingContext ctx, float w, float h, float min, float intensity)
+        private void CollectGlowBreath(List<PlusSprite> dst, float w, float h, float min, float intensity)
         {
             float breath = 0.60f + 0.40f * (float)((Math.Sin(_breathT * 0.62) + 1) * 0.5);
             float d = (float)Math.Clamp(_config.GlowRadius, 0.05, 1.5) * min * 2f;
-            DrawSprite(ctx, _glowSoft,
-                       (float)_config.GlowCenter.X * w, (float)_config.GlowCenter.Y * h,
-                       d, d, 0.30f * breath * intensity);
+            AddPlusSprite(dst, _glowSoft, _glowColor,
+                          (float)_config.GlowCenter.X * w, (float)_config.GlowCenter.Y * h,
+                          d, d, 0.30f * breath * intensity, softGlow: true);
         }
 
-        private void DrawDust(DrawingContext ctx, float w, float h, float min, float intensity)
+        private void CollectDust(List<PlusSprite> dst, float w, float h, float min, float intensity)
         {
             if (_dustN == 0) return;
             for (int i = 0; i < _dustN; i++)
@@ -1225,11 +1233,11 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 float a = 0.55f * env * intensity;
                 if (a <= 0.004f) continue;
                 float size = d.Size * min * 2f;
-                DrawSprite(ctx, _particleDot, d.X * w, d.Y * h, size, size, a);
+                AddPlusSprite(dst, _particleDot, _particleColor, d.X * w, d.Y * h, size, size, a);
             }
         }
 
-        private void DrawEmbers(DrawingContext ctx, float w, float h, float min, float intensity)
+        private void CollectEmbers(List<PlusSprite> dst, float w, float h, float min, float intensity)
         {
             for (int i = 0; i < _emberN; i++)
             {
@@ -1243,11 +1251,11 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (a <= 0.004f) continue;
                 float x = m.X0 + m.Amp * (float)Math.Sin(m.Phase);
                 float size = m.Size * min * 2f;
-                DrawSprite(ctx, _emberDot, x * w, m.Y * h, size, size, a);
+                AddPlusSprite(dst, _emberDot, _emberColor, x * w, m.Y * h, size, size, a);
             }
         }
 
-        private void DrawEdge(DrawingContext ctx, float w, float h, float intensity)
+        private void CollectEdge(List<PlusSprite> dst, float w, float h, float intensity)
         {
             if (_edgeN == 0) return;
             double aw = Bounds.Width;
@@ -1264,11 +1272,11 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (a <= 0.004f) continue;
                 var (x, y) = EdgeDriftMath.Position(side, m.Along, m.Depth * band);
                 float size = m.SizePx * px;
-                DrawSprite(ctx, _particleDot, (float)x * w, (float)y * h, size, size, a);
+                AddPlusSprite(dst, _particleDot, _particleColor, (float)x * w, (float)y * h, size, size, a);
             }
         }
 
-        private void DrawSheen(DrawingContext ctx, float w, float h, float intensity)
+        private void CollectSheen(List<PlusSprite> dst, float w, float h, float intensity)
         {
             double period = Math.Max(8.0, _config.SheenPeriodSeconds);
             const float sweepDur = 1.5f;
@@ -1283,15 +1291,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             float band = w * 0.22f;
             float cx = -band + p * (w + band * 2f);
-
-            // Rotate THEN translate, matching the WPF canvas.Translate + RotateDegrees pair: an
-            // Avalonia Matrix product applies its left operand first.
-            var m = Matrix.CreateRotation(18.0 * Math.PI / 180.0) * Matrix.CreateTranslation(cx, h * 0.5f);
-            using (ctx.PushTransform(m))
-                DrawSprite(ctx, _flashDot, 0, 0, band, h * 2.4f, a);
+            AddPlusSprite(dst, _flashDot, _flashColor, cx, h * 0.5f, band, h * 2.4f, a, angle: 18f);
         }
 
-        private void DrawBurst(DrawingContext ctx, float w, float h, float min)
+        private void CollectBurst(List<PlusSprite> dst, float w, float h, float min)
         {
             if (_burst == null || _burstN == 0) return;
             for (int i = 0; i < _burstN; i++)
@@ -1300,7 +1303,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 float env = Math.Clamp(s.Life / s.Max, 0f, 1f);
                 float a = 0.95f * env;
                 float size = s.Size * min * 2f * (0.6f + 0.4f * env);
-                DrawSprite(ctx, _burstDot, s.X * w, s.Y * h, size, size, a);
+                AddPlusSprite(dst, _burstDot, _burstColor, s.X * w, s.Y * h, size, size, a);
             }
         }
 
@@ -1329,7 +1332,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
                 AddTokenSprites(sprites, x, y, core, a, p);
             }
-            ctx.Custom(new FogDrawOp(new Rect(0, 0, w, h), sprites.ToArray(), _tokColor, brush));
+            if (sprites.Count == 0) return;
+            var plus = sprites.ConvertAll(s => new PlusSprite(s.X, s.Y, s.Size, s.Size, s.Alpha, _tokColor, brush));
+            ctx.Custom(new PlusDrawOp(new Rect(0, 0, w, h), plus.ToArray()));
         }
 
         internal static void AddTokenSprites(System.Collections.Generic.List<FogSprite> sprites,
