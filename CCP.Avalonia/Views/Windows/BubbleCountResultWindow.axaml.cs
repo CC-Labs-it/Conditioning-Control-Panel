@@ -312,13 +312,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 CoreProgression.TrackBubbleCountResult(true);
 
                 // Delay then complete
-                _completeDelayTimer?.Stop();
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                 timer.Tick += (_, _) =>
                 {
                     timer.Stop();
-                    if (ReferenceEquals(_completeDelayTimer, timer)) _completeDelayTimer = null;
-                    if (_isCompleted) return;
                     CompleteAll(true);
                 };
                 _completeDelayTimer = timer;
@@ -438,7 +435,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // After lock card closes, complete
             // Note: LockCardWindow handles its own close, we just complete after a delay
-            _lockCardPollTimer?.Stop();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             timer.Tick += (_, _) =>
             {
@@ -448,11 +444,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // the game, resurrecting a fullscreen bubble count seconds after "stop everything".
                 // (Normal mercy flow keeps the hidden result windows in _allWindows until
                 // CompleteAll, so an empty list can only mean ForceCloseAll ran.)
-                if (_allWindows.Count == 0)
-                {
-                    if (ReferenceEquals(_lockCardPollTimer, timer)) _lockCardPollTimer = null;
-                    return;
-                }
+                if (_allWindows.Count == 0) return;
                 // Check if lock card is still open
                 if (LockCardWindow.IsAnyOpen())
                 {
@@ -460,7 +452,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 else
                 {
-                    if (ReferenceEquals(_lockCardPollTimer, timer)) _lockCardPollTimer = null;
                     CompleteAll(false);
                 }
             };
