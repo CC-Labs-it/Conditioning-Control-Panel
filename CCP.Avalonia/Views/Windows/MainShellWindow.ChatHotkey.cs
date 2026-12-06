@@ -1,4 +1,7 @@
 using System;
+using System.Linq;
+using System.Threading.Tasks;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -57,6 +60,48 @@ public partial class MainShellWindow
         if (mods == KeyModifiers.None) mods = KeyModifiers.Control;
         try { _chatHotkey = RegisterChatHotkey(this, key, mods, () => Dispatcher.UIThread.Post(BringToForegroundAndOpenChat)); }
         catch (Exception ex) { Log.Warning(ex, "Chat shortcut registration failed"); }
+    }
+
+    /// <summary>WPF MainWindow.SessionIO.cs:1213 BtnChatShortcut_Click: one editor for the Devices row and the Workshop pill.</summary>
+    internal async Task RebindChatShortcutAsync()
+    {
+        try
+        {
+            // Avalonia refuses a hidden owner; the shell can sit loaded-but-hidden in the tray.
+            if (!IsVisible) return;
+            var prompt = CoreSettings.Current?.CompanionPrompt;
+            if (prompt == null) return;
+            var dlg = new ChatShortcutCaptureDialog { GlobalHotkey = prompt.ChatShortcutGlobal };
+            if (!await dlg.ShowDialogSafe<bool>(this)) return;
+            if (dlg.ResetToDefault)
+            {
+                prompt.ChatShortcutKey = "T";
+                prompt.ChatShortcutModifiers = "Control";
+            }
+            else
+            {
+                prompt.ChatShortcutKey = dlg.CapturedKey.ToString();
+                // "Windows", not Avalonia's "Meta", so the file still parses on the WPF head.
+                prompt.ChatShortcutModifiers = AvatarTubeWindow.SerializeModifiers(dlg.CapturedModifiers);
+            }
+            prompt.ChatShortcutGlobal = dlg.GlobalHotkey;
+            CoreSettings.Save();
+            AvatarTubeWindow.ApplyChatShortcutTo(AvatarTubeWindow.Live);
+            ApplyChatHotkey();
+            RefreshChatShortcutLabels();
+            Log.Information("Chat shortcut rebound to {Combo}", AvatarTubeWindow.FormatChatShortcut());
+        }
+        catch (Exception ex) { Log.Warning(ex, "Chat shortcut rebind failed"); }
+    }
+
+    /// <summary>WPF MainWindow.SessionIO.cs:1332 RefreshChatShortcutLabel: every label quoting the combo, plus the hero hint.</summary>
+    internal void RefreshChatShortcutLabels()
+    {
+        var text = AvatarTubeWindow.FormatChatShortcut();
+        foreach (var label in global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<TextBlock>()
+                     .Where(t => t.Name is "TxtChatShortcutLabel" or "TxtChatShortcutLabelDevices"))
+            label.Text = text;
+        SyncHero();
     }
 
     internal void StopChatHotkey()
