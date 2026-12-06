@@ -22,7 +22,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     /// them: the knock (<c>TryKnock</c>; its only caller <c>MainWindow.QueueEmiKnock</c> has no call
     /// site) and the tube hand-off (<c>SetTubeEmiVisible</c> has no caller; the <c>TubeDeskVisibility</c>
     /// rule itself is in CCP.Core). The system-wide chord
-    /// (<c>ApplyHotkey</c>) is here, grabbed through Platform/X11SummonChord.</para>
+    /// (<c>ApplyHotkey</c>) is here, grabbed through Platform/X11SummonChord (the portal on Wayland).</para>
     /// </summary>
     internal sealed partial class EmiDeskService
     {
@@ -256,6 +256,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         internal Func<ChordMods, string, Action, IDisposable?> RegisterWindowsChord = (mods, key, pressed) =>
             MainShellWindow.Current is { } shell ? Platform.Win32QuickRecalHotkey.RegisterEmi(shell, mods, key, pressed) : null;
 
+        // A Wayland session: the X grab only fires while an XWayland window has focus, so the chord goes
+        // through the GlobalShortcuts portal, as the camera chord does (MainShellWindow.CameraHotkey.cs).
+        // The last argument reports the bind result; a refusal falls back to the X grab.
+        private IDisposable? _portalHotkey;
+        private int _portalGeneration;
+        internal Func<bool> IsWayland = static () => OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+        internal Func<ChordMods, string, Action, Action<bool>, IDisposable?> RegisterPortalChord = (mods, key, pressed, bound) =>
+        {
+            var portal = new Platform.PortalChatHotkey(pressed, "emi-desk", bound);
+            _ = portal.BindAsync(mods, key, ConditioningControlPanel.Localization.Loc.Get("label_emi_desk_hotkey"));
+            return portal;
+        };
+
         /// <summary>The OS grab. Seams so tests never touch the X server.</summary>
         internal Func<ChordMods, string, Action, bool> RegisterChord = Platform.X11SummonChord.Arm;
         internal Action UnregisterChord = Platform.X11SummonChord.Disarm;
@@ -302,6 +315,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     _winHotkey = RegisterWindowsChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
                     HotkeyArmed = _winHotkey != null;
                 }
+                else if (IsWayland())
+                {
+                    Disarm();
+                    // Armed while the request is pending; OnPortalBound corrects it from the real result.
+                    int generation = _portalGeneration;
+                    var (mods, key) = (parsed.Mods, parsed.Key);
+                    _portalHotkey = RegisterPortalChord(mods, key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")),
+                        bound => Dispatcher.UIThread.Post(() => OnPortalBound(generation, bound, mods, key, chord)));
+                    HotkeyArmed = _portalHotkey != null
+                        || RegisterChord(mods, key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
+                }
                 else
                     HotkeyArmed = RegisterChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
                 if (HotkeyArmed) Log.Information("[EmiDesk] summon hotkey armed: {Chord}", chord);
@@ -314,10 +338,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             }
         }
 
+        /// <summary>The portal's answer. A refusal or missing portal falls back to the X grab, which
+        /// still fires while a CCP window has focus (WPF EmiDeskService.cs:1704 reports the real result).</summary>
+        private void OnPortalBound(int generation, bool bound, ChordMods mods, string key, string chord)
+        {
+            if (generation != _portalGeneration) return;
+            if (bound) { HotkeyArmed = true; return; }
+            _portalHotkey?.Dispose();
+            _portalHotkey = null;
+            HotkeyArmed = RegisterChord(mods, key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
+            if (HotkeyArmed) Log.Warning("[EmiDesk] shortcut portal refused {Chord}; armed the X grab, which fires only while a CCP window has focus", chord);
+            else Log.Warning("[EmiDesk] summon hotkey {Chord} could not be bound by the portal or grabbed. " +
+                             "The dock chip in the nav rail still summons her.", chord);
+        }
+
         private void Disarm()
         {
+            _portalGeneration++;
             _winHotkey?.Dispose();
             _winHotkey = null;
+            _portalHotkey?.Dispose();
+            _portalHotkey = null;
             UnregisterChord();
             HotkeyArmed = false;
         }

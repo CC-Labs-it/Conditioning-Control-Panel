@@ -37,7 +37,9 @@ public sealed class EmiDeskChordTests
         var svc = EmiDeskService.Instance;
         var (oldReg, oldUnreg, oldAsk) = (svc.RegisterChord, svc.UnregisterChord, svc.AskMute);
         var oldWindows = svc.IsWindows;
+        var oldWayland = svc.IsWayland;
         svc.IsWindows = () => false;
+        svc.IsWayland = () => false;
         var grabs = new List<Grab>();
         int unregs = 0;
         bool accept = true;
@@ -59,9 +61,115 @@ public sealed class EmiDeskChordTests
             if (svc.IsOut) svc.Dismiss();
             (svc.RegisterChord, svc.UnregisterChord, svc.AskMute) = (oldReg, oldUnreg, oldAsk);
             svc.IsWindows = oldWindows;
+            svc.IsWayland = oldWayland;
             CoreSettings.ServiceProvider = oldSettings;
         }
     });
+
+    /// <summary>The X grab only fires while an XWayland window has focus, so a Wayland session binds
+    /// the chord through the GlobalShortcuts portal, as chat and camera do (WPF GlobalHotkeyService.cs:44,86
+    /// is system-wide). Rebind, panic clash and switch-off release the portal session.</summary>
+    [Fact]
+    public Task WaylandChordBindsThroughThePortal() => Run((svc, grabs, _, _) =>
+    {
+        var oldPortal = svc.RegisterPortalChord;
+        var calls = new List<Grab>();
+        int releases = 0;
+        try
+        {
+            svc.IsWayland = () => true;
+            svc.RegisterPortalChord = (mods, key, press, bound) =>
+            {
+                calls.Add(new Grab(mods, key, press));
+                bound(true);
+                return new Release(() => releases++);
+            };
+            svc.ApplyHotkey();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(grabs);
+            Assert.Equal((ChordMods.Ctrl | ChordMods.Alt, "E"), (calls[0].Mods, calls[0].Key));
+            Assert.True(svc.HotkeyArmed);
+            calls[0].OnPress();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(svc.IsOut);
+
+            CoreSettings.Current.EmiDeskHotkey = "Ctrl+Shift+K";
+            svc.ApplyHotkey();
+            Assert.Equal(2, calls.Count);
+            Assert.Equal(1, releases);
+
+            CoreSettings.Current.PanicKey = "K";
+            svc.ApplyHotkey();
+            Assert.Equal(2, releases);
+            Assert.False(svc.HotkeyArmed);
+
+            CoreSettings.Current.PanicKey = "Escape";
+            svc.ApplyHotkey();
+            CoreSettings.Current.EmiDeskEnabled = false;
+            svc.ApplyHotkey();
+            Assert.Equal(3, calls.Count);
+            Assert.Equal(3, releases);
+            Assert.False(svc.HotkeyArmed);
+            Assert.Empty(grabs);
+        }
+        finally { svc.RegisterPortalChord = oldPortal; }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>A missing or refusing portal (wlroots, older GNOME) must not leave the chord reported
+    /// as armed with nothing bound: it falls back to the X grab (WPF EmiDeskService.cs:1704).</summary>
+    [Fact]
+    public Task WaylandPortalRefusalFallsBackToTheXGrab() => Run((svc, grabs, _, accept) =>
+    {
+        var oldPortal = svc.RegisterPortalChord;
+        Action<bool>? report = null;
+        int releases = 0;
+        try
+        {
+            svc.IsWayland = () => true;
+            svc.RegisterPortalChord = (_, _, _, bound) => { report = bound; return new Release(() => releases++); };
+            svc.ApplyHotkey();
+            Assert.Empty(grabs);
+            report!(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, releases);
+            Assert.Single(grabs);
+            Assert.True(svc.HotkeyArmed);
+            grabs[0].OnPress();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(svc.IsOut);
+            svc.Dismiss();
+
+            accept(false);
+            svc.ApplyHotkey();
+            report!(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(svc.HotkeyArmed);
+
+            // A late answer for a session already replaced is ignored.
+            var stale = report;
+            svc.ApplyHotkey();
+            stale!(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, grabs.Count);
+            Assert.True(svc.HotkeyArmed);
+        }
+        finally { svc.RegisterPortalChord = oldPortal; }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void EmiPortalSessionOnlyAnswersItsOwnShortcutId()
+    {
+        int presses = 0;
+        using var portal = new ConditioningControlPanel.Avalonia.Platform.PortalChatHotkey(() => presses++, "emi-desk");
+        portal.SetSessionForTests("/s");
+        portal.Route("/s", "chat", true);
+        Assert.Equal(0, presses);
+        portal.Route("/s", "emi-desk", true);
+        portal.Route("/s", "emi-desk", false);
+        Assert.Equal(1, presses);
+    }
 
     [Fact]
     public Task CapturedChordIsValidatedPersistedAndArmed() => Run((svc, grabs, _, accept) =>
