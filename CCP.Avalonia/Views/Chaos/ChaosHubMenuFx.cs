@@ -27,6 +27,11 @@ internal sealed class ChaosHubMenuFx : Control
     private float _clock, _accum, _glowI = 1, _glowF = 1, _twinkleI = 1, _twinkleF = 1, _sheenI = 1, _sheenF = 1;
     private int _baseFrame, _topFrame;
     private float _fade, _scale = 1, _angle, _offset;
+    private static readonly SKShader FogGlow = ChaosHubLogoFx.UnitRadial(new SKColor(0xE8, 0x43, 0x93));
+    private ChaosHubLogoFx.FxCache? _skia;
+    private SKPaint? _fogPaint;
+    private SKRoundRect? _clip;
+    private float _clipW, _clipH;
     internal int SpotCount => _frames.Sum(f => f.Spots.Length);
     internal int TwinkleCount => _twinkles.Count;
     internal float FogX => _fog[0].X;
@@ -37,7 +42,7 @@ internal sealed class ChaosHubMenuFx : Control
         public (float x, float y, float weight)[] Spots = Array.Empty<(float, float, float)>();
         public void Clear() { Mask?.Dispose(); Bloom?.Dispose(); Mask = Bloom = null; Spots = Array.Empty<(float, float, float)>(); }
     }
-    private sealed class Twinkle { public float X, Y, Age, Life, Size; public SKColor Color; }
+    private struct Twinkle { public float X, Y, Age, Life, Size; public SKColor Color; }
     private sealed class Puff { public float X, Y, R, Vx, Vy, Phase, Speed, Alpha; }
     private static float Frac(float v) => v - MathF.Floor(v);
 
@@ -56,7 +61,9 @@ internal sealed class ChaosHubMenuFx : Control
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); Load(); _beat.Start(); }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        _beat.Stop(); foreach (var f in _frames) f.Clear(); _twinkles.Clear(); base.OnDetachedFromVisualTree(e);
+        _beat.Stop(); foreach (var f in _frames) f.Clear(); _twinkles.Clear();
+        _skia?.Dispose(); _skia = null; _fogPaint?.Dispose(); _fogPaint = null; _clip?.Dispose(); _clip = null; _clipW = _clipH = 0;
+        base.OnDetachedFromVisualTree(e);
     }
     internal void SetFrames(int baseFrame, int topFrame, double fade)
     {
@@ -64,11 +71,6 @@ internal sealed class ChaosHubMenuFx : Control
     }
     internal void SetMotion(double scale, double angle, double offset) { _scale = (float)scale; _angle = (float)angle; _offset = (float)offset; }
     private Frame GetFrame(int i) => i >= 0 && i < 6 && _frames[i].Mask != null ? _frames[i] : _frames[6];
-    private static SKColorFilter Channel(int channel)
-    {
-        var m = new float[20]; m[4] = m[9] = m[14] = 1; m[15 + channel] = 1;
-        return SKColorFilter.CreateColorMatrix(m);
-    }
     private void Load()
     {
         foreach (var f in _frames) f.Clear();
@@ -106,7 +108,7 @@ internal sealed class ChaosHubMenuFx : Control
                 var info = new SKImageInfo(w, bh, SKColorType.Rgba8888, SKAlphaType.Premul); var rect = new SKRect(0, 0, w, bh);
                 using var s1 = SKSurface.Create(info); s1.Canvas.Clear(SKColors.Transparent);
                 using (var p = new SKPaint { FilterQuality = SKFilterQuality.Medium }) s1.Canvas.DrawImage(source, rect, p);
-                using (var filter = Channel(0)) using (var p = new SKPaint { BlendMode = SKBlendMode.DstIn, ColorFilter = filter }) s1.Canvas.DrawImage(f.Mask, rect, p);
+                using (var filter = ChaosHubLogoFx.Channel(0)) using (var p = new SKPaint { BlendMode = SKBlendMode.DstIn, ColorFilter = filter }) s1.Canvas.DrawImage(f.Mask, rect, p);
                 using var masked = s1.Snapshot(); using var s2 = SKSurface.Create(info); s2.Canvas.Clear(SKColors.Transparent);
                 using (var blur = SKImageFilter.CreateBlur(w * .013f, w * .013f)) using (var p = new SKPaint { ImageFilter = blur }) s2.Canvas.DrawImage(masked, rect, p);
                 f.Bloom = s2.Snapshot();
@@ -143,14 +145,15 @@ internal sealed class ChaosHubMenuFx : Control
             _accum = (.35f + (float)_random.NextDouble() * .45f) / Math.Max(.05f, _twinkleF);
             if (_twinkles.Count < Math.Max(1, (int)Math.Round(3 * _twinkleI)))
             {
-                float pick = (float)_random.NextDouble() * spots.Sum(s => s.weight + .05f); var spot = spots[0];
+                float total = 0; foreach (var s in spots) total += s.weight + .05f;
+                float pick = (float)_random.NextDouble() * total; var spot = spots[0];
                 foreach (var s in spots) { pick -= s.weight + .05f; if (pick <= 0) { spot = s; break; } }
                 double r = _random.NextDouble();
                 _twinkles.Add(new Twinkle { X = spot.x, Y = spot.y, Life = .7f + (float)_random.NextDouble() * .45f,
                     Size = 6 + (float)_random.NextDouble() * 8, Color = r < .55 ? SKColors.White : r < .8 ? new SKColor(255, 230, 176) : new SKColor(255, 199, 230) });
             }
         }
-        for (int i = _twinkles.Count - 1; i >= 0; i--) { _twinkles[i].Age += Dt; if (_twinkles[i].Age >= _twinkles[i].Life) _twinkles.RemoveAt(i); }
+        for (int i = _twinkles.Count - 1; i >= 0; i--) { var tw = _twinkles[i]; tw.Age += Dt; if (tw.Age >= tw.Life) _twinkles.RemoveAt(i); else _twinkles[i] = tw; }
     }
     private static SKRect Cover(Frame f, float w, float h)
     {
@@ -160,11 +163,11 @@ internal sealed class ChaosHubMenuFx : Control
     private void DrawFrame(SKCanvas canvas, Frame f, float weight, float w, float h)
     {
         if (f.Mask == null || f.Width == 0 || weight <= 0) return;
-        var rect = Cover(f, w, h);
+        var sk = _skia!; var rect = Cover(f, w, h);
         if (f.Bloom != null && _glowI > .001f)
         {
             float a = (.42f + .22f * MathF.Sin(_clock * 1.6f * _glowF)) * _glowI * weight;
-            using var p = new SKPaint { BlendMode = SKBlendMode.Plus, FilterQuality = SKFilterQuality.High, Color = SKColors.White.WithAlpha((byte)Math.Clamp(a * 255, 0, 255)) };
+            var p = sk.Bloom; p.Color = SKColors.White.WithAlpha((byte)Math.Clamp(a * 255, 0, 255));
             canvas.DrawImage(f.Bloom, rect, p);
         }
         float phase = _clock % (7.5f / Math.Max(.05f, _sheenF));
@@ -174,10 +177,11 @@ internal sealed class ChaosHubMenuFx : Control
             byte a = (byte)Math.Clamp(.5f * Math.Sin(Math.PI * pp) * _sheenI * weight * 255, 0, 255);
             if (a > 1 && c2 > c0)
             {
-                using var layer = new SKPaint { BlendMode = SKBlendMode.Plus }; canvas.SaveLayer(layer);
-                using (var shader = SKShader.CreateLinearGradient(new SKPoint(rect.Left, rect.Top), new SKPoint(rect.Right, rect.Bottom), new[] { SKColors.Transparent, SKColors.White.WithAlpha(a), SKColors.Transparent }, new[] { c0, Math.Clamp(center, c0, c2), c2 }, SKShaderTileMode.Clamp))
-                using (var p = new SKPaint { Shader = shader }) canvas.DrawRect(rect, p);
-                using (var filter = Channel(2)) using (var p = new SKPaint { BlendMode = SKBlendMode.DstIn, ColorFilter = filter }) canvas.DrawImage(f.Mask, rect, p);
+                canvas.SaveLayer(sk.Layer);
+                sk.SheenColors[1] = SKColors.White.WithAlpha(a); sk.SheenStops[0] = c0; sk.SheenStops[1] = Math.Clamp(center, c0, c2); sk.SheenStops[2] = c2;
+                using (var shader = SKShader.CreateLinearGradient(new SKPoint(rect.Left, rect.Top), new SKPoint(rect.Right, rect.Bottom), sk.SheenColors, sk.SheenStops, SKShaderTileMode.Clamp))
+                { sk.Sheen.Shader = shader; canvas.DrawRect(rect, sk.Sheen); sk.Sheen.Shader = null; }
+                canvas.DrawImage(f.Mask, rect, sk.Mask);
                 canvas.Restore();
             }
         }
@@ -185,31 +189,32 @@ internal sealed class ChaosHubMenuFx : Control
     public override void Render(DrawingContext context)
     {
         if (!ChaosSkiaFxOverlay.Enabled || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        var sk = _skia ??= new ChaosHubLogoFx.FxCache(SKFilterQuality.None); var fogPaint = _fogPaint ??= new SKPaint { IsAntialias = true };
         float w = (float)Bounds.Width, h = (float)Bounds.Height; var bounds = new Rect(Bounds.Size);
-        using var recorder = new SKPictureRecorder(); var canvas = recorder.BeginRecording(new SKRect(0, 0, w, h));
-        canvas.ClipRoundRect(new SKRoundRect(new SKRect(0, 0, w, h), 22, 22), antialias: true);
+        if (_clip == null || _clipW != w || _clipH != h) { _clip?.Dispose(); _clip = new SKRoundRect(new SKRect(0, 0, w, h), 22, 22); _clipW = w; _clipH = h; }
+        var canvas = sk.Recorder.BeginRecording(new SKRect(0, 0, w, h));
+        canvas.ClipRoundRect(_clip, antialias: true);
         canvas.Save(); canvas.Translate(w / 2, h / 2); canvas.Scale(_scale); canvas.RotateDegrees(_angle); canvas.Translate(-w / 2, -h / 2 + h * _offset);
         DrawFrame(canvas, GetFrame(_baseFrame), 1 - _fade, w, h); if (_fade > 0) DrawFrame(canvas, GetFrame(_topFrame), _fade, w, h);
         var frame = GetFrame(_baseFrame);
         if (frame.Width > 0)
         {
-            var rect = Cover(frame, w, h); using var p = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Plus };
+            var rect = Cover(frame, w, h); var p = sk.Twinkle;
             foreach (var t in _twinkles)
             {
                 float env = MathF.Sin(MathF.PI * t.Age / t.Life) * _twinkleI; if (env <= .01f) continue;
                 float x = rect.Left + t.X * rect.Width, y = rect.Top + t.Y * rect.Height, r = t.Size * Math.Min(rect.Width, rect.Height) / 760f * (.7f + .3f * env);
-                using (var shader = SKShader.CreateRadialGradient(new SKPoint(x, y), r * 2.4f, new[] { t.Color.WithAlpha((byte)(Math.Clamp(env, 0, 1) * 150)), t.Color.WithAlpha(0) }, null, SKShaderTileMode.Clamp)) { p.Shader = shader; canvas.DrawCircle(x, y, r * 2.4f, p); }
+                ChaosHubLogoFx.DrawRadial(canvas, p, ChaosHubLogoFx.TwinkleShader(t.Color), x, y, r * 2.4f, (byte)(Math.Clamp(env, 0, 1) * 150));
                 p.Shader = null; p.Color = SKColors.White.WithAlpha((byte)(Math.Clamp(env, 0, 1) * 220)); canvas.DrawCircle(x, y, r * .45f, p);
             }
         }
         canvas.Restore();
-        using (var p = new SKPaint { IsAntialias = true }) foreach (var f in _fog)
+        foreach (var f in _fog)
         {
             float x = f.X * w, y = f.Y * h, r = f.R * w; byte a = (byte)(Math.Clamp(f.Alpha * (.7f + .3f * MathF.Sin(f.Phase)), 0, 1) * 255);
-            using var shader = SKShader.CreateRadialGradient(new SKPoint(x, y), r, new[] { new SKColor(0xE8, 0x43, 0x93, a), new SKColor(0xE8, 0x43, 0x93, 0) }, null, SKShaderTileMode.Clamp);
-            p.Shader = shader; canvas.DrawCircle(x, y, r, p);
+            ChaosHubLogoFx.DrawRadial(canvas, fogPaint, FogGlow, x, y, r, a);
         }
-        context.Custom(new PictureOp(recorder.EndRecording(), bounds));
+        context.Custom(new PictureOp(sk.Recorder.EndRecording(), bounds));
     }
     private sealed class PictureOp : ICustomDrawOperation
     {

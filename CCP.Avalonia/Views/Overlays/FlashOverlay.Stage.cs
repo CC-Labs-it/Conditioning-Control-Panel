@@ -113,15 +113,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void StopPoolTick() { _poolTimer?.Stop(); _poolTimer = null; }
 
+        private static readonly List<int> PoolMoved = new();
+        private static readonly List<(FlashOverlayWindow Window, PixelRect Rect)> PoolEaten = new();
+        private static bool IsDrifting(FlashOverlayWindow w) { for (var i = 0; i < Drifting.Count; i++) if (Drifting[i].Window == w) return true; return false; }
+
         /// <summary>One frame of the pull for every still flash; a flash in motion (drift, swing, a drag) keeps
         /// its own path. Stops itself when no flash is up, or when the switch is off and every flash is home.</summary>
         internal static void PoolTick()
         {
             var now = Clock.GetTimestamp();
-            var dt = Math.Min(0.1, Clock.GetElapsedTime(_lastPoolTick, now).TotalSeconds);
+            var dt = Math.Clamp(Clock.GetElapsedTime(_lastPoolTick, now).TotalSeconds, 0, 0.1);
             _lastPoolTick = now;
             var stage = SuperStageHost.Stage;
-            var moved = new List<int>();
+            PoolMoved.Clear();
             var displaced = false;
             lock (SteamOverlay.Gate)
             {
@@ -129,7 +133,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     var (w, r) = Active[i];
                     if (w.Exit != null || w.IsFadingOut || w.Shatter != null || w.DeckShatter != null || w.PoolEaten
-                        || Drifting.Any(e => e.Window == w)) continue;
+                        || IsDrifting(w)) continue;
                     var pull = stage.PoolLive ? stage.Pull(r.X + r.Width / 2.0, r.Y + r.Height / 2.0, 1.4, PullKind.Picture) : default;
                     if (!pull.Inside && w.PoolVx == 0 && w.PoolVy == 0 && w.PoolScale >= 0.999) { w.PoolScale = 1; continue; }
                     if (w.PoolVx == 0 && w.PoolVy == 0) (w.PoolX, w.PoolY) = (r.X, r.Y);
@@ -141,19 +145,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     w.PoolScale += ((pull.Inside ? pull.Scale : 1) - w.PoolScale) * (1 - Math.Exp(-8 * dt));
                     w.PoolEaten = pull.Eaten;
                     Active[i] = (w, new PixelRect((int)Math.Round(w.PoolX), (int)Math.Round(w.PoolY), r.Width, r.Height));
-                    moved.Add(i);
+                    PoolMoved.Add(i);
                     displaced = true;
                 }
             }
-            var eaten = new List<(FlashOverlayWindow, PixelRect)>();
-            foreach (var i in moved)
+            PoolEaten.Clear();
+            foreach (var i in PoolMoved)
             {
                 var (w, r) = Active[i];
                 w.Position = new PixelPoint(r.X - w.GlowPadPx, r.Y - w.GlowPadPx);
                 w.ApplyPoolScale();
-                if (w.PoolEaten) eaten.Add((w, r));
+                if (w.PoolEaten) PoolEaten.Add((w, r));
             }
-            foreach (var (w, r) in eaten) PoolAte(w, r);
+            PoolMoved.Clear();
+            try { foreach (var (w, r) in PoolEaten) PoolAte(w, r); } finally { PoolEaten.Clear(); }
             if (Active.Count == 0 || (!displaced && !PoolOn())) StopPoolTick();
         }
 
