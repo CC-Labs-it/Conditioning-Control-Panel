@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { BY_ID, FORKS, FORK_OF_LANE } from '../data/items.js';
 import * as E from '../sim/economy.js';
 import { HERD_SETS } from '../data/fate.js';
-import { islandState, layoutWorld, SHOP_GOODS, worldStates } from '../ui/guide-world-model.js';
+import { islandState, layoutWorld, ROAD_END, ROAD_END_COPY, roadEndOf, SHOP_GOODS, worldStates } from '../ui/guide-world-model.js';
 import { depthName, openWater, placeDecor } from '../ui/guide-sea.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -65,15 +65,49 @@ test('a fresh run: start owned, the first row on offer and tagged next, every ro
   assert.equal(v.here, 'start');
   assert.equal(v.states.stray, 'offer');
   assert.equal(v.next, 'stray');
-  /* Only the endings retired from the shop read as shut on a fresh run (sim/economy.js OFF_SHELF; Drop is the road's end). */
-  const retired = layoutWorld().nodes.filter((n) => n.id !== 'drop' && E.OFF_SHELF.has(n.id)).map((n) => n.id);
+  /* The endings retired from the shop are not on the map at all (sim/economy.js OFF_SHELF, T&C 1.0.1): never a goal. */
+  const retired = layoutWorld().nodes.filter((n) => n.id !== ROAD_END && E.OFF_SHELF.has(n.id)).map((n) => n.id);
   assert.ok(retired.length >= 5, retired.join());
-  /* ...and The Panel without a full pen (data/fate.js HERD_SETS: life.llamas, the run's herd). */
+  for (const id of retired) assert.equal(v.states[id], 'retired', id);
+  /* Only The Panel reads as shut without a full pen (data/fate.js HERD_SETS: life.llamas, the run's herd). */
   const herd = HERD_SETS.flatMap((set) => [...set.cards, set.end]);
-  assert.deepEqual(Object.keys(v.states).filter((id) => v.states[id] === 'off').sort(), [...retired, ...herd].sort());
+  assert.deepEqual(Object.keys(v.states).filter((id) => v.states[id] === 'off').sort(), [...herd].sort());
   for (const i of layoutWorld().islands) assert.notEqual(islandState(s, i), 'shut', i.id);
   const full = worldStates(E.createRun({ herd: 12 }));
-  assert.deepEqual(Object.keys(full.states).filter((id) => full.states[id] === 'off').sort(), retired.sort(), 'a full pen opens it');
+  assert.deepEqual(Object.keys(full.states).filter((id) => full.states[id] === 'off'), [], 'a full pen opens it');
+});
+
+test('the end of the road never shows Drop: a pick-a-set mark first, then the ending the run holds, in its state', () => {
+  const s = E.createRun();
+  s.fuzz = 1e15;
+  let v = worldStates(s);
+  assert.equal(roadEndOf(s), null, 'no set picked: nothing held');
+  assert.equal(v.states[ROAD_END], 'later');
+  assert.notEqual(v.next, ROAD_END);
+  assert.ok(!Object.values(v.counts).length || !('drop' in v.counts));
+  const words = ROAD_END_COPY.title + ROAD_END_COPY.line + ROAD_END_COPY.aria;
+  assert.ok(ROAD_END_COPY.title && ROAD_END_COPY.line && !['!', String.fromCharCode(8211), String.fromCharCode(8212)].some((c) => words.includes(c)));
+  /* Pick the Button set: the road's end is Living Button from now on, never Drop, and mirrors that ending's state. */
+  E.grant(s, 'ft_depth');
+  assert.equal(E.fateOf(s), 'button');
+  assert.equal(roadEndOf(s), 'o_out');
+  v = worldStates(s);
+  assert.equal(v.states[ROAD_END], v.states.o_out);
+  assert.notEqual(v.states[ROAD_END], 'offer', 'not before the main path is done');
+  /* Main path done and the set complete: the held ending is on offer, and so is the road's end. */
+  for (const id of ['tunnel', 'ft_glass']) E.grant(s, id);
+  v = worldStates(s);
+  assert.equal(v.states.o_out, 'offer');
+  assert.equal(v.states[ROAD_END], 'offer');
+  assert.equal(E.goal(s)?.id, 'o_out');
+  /* Owned at the end. */
+  E.grant(s, 'o_out');
+  assert.equal(worldStates(s).states[ROAD_END], 'own');
+  /* Drop shows only on a run that owns it with no set picked (the Speedrun rule can end a run there, before a pick). */
+  const t = E.createRun();
+  t.owned.drop = 1; t.order.push('drop');
+  assert.equal(roadEndOf(t), 'drop');
+  assert.equal(worldStates(t).states[ROAD_END], 'own');
 });
 
 test('fate cards: the first seed shuts every other set, and a theme set waits for its theme', () => {

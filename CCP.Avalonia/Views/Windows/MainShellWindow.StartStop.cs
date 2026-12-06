@@ -20,8 +20,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Bumped by every Stop, so a Start still waiting on the portal bind (up to 30 s) is dropped
         // if the user stopped or panicked meanwhile.
         private static int _engineGen;
-        // The generation of a user engine or session start still waiting on the portal: the Lockdown
-        // dose keeper never starts over it (its own start would bump _engineGen and drop the user's).
+        // The generation of a user engine or session start, or a remote session start, waiting on the
+        // portal: the dose keeper never starts over it (its own start would bump _engineGen and drop it).
         private static int? _pendingUserEngineGen;
         private System.DateTime? _emiEngineStartedUtc;
         internal System.Action<string, object> EmiMoment = (name, context) => EmiDesk.EmiDeskService.Instance.Fire(name, context);
@@ -165,10 +165,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.
         /// A running session is paused first, not ended (panic, tray Stop): WPF MainWindow.xaml.cs:1726.</summary>
-        internal static void StopEngine()
+        internal static void StopEngine(bool onlyIfRunning = false)
         {
             _engineGen++;
             _pendingUserEngineGen = null;
+            if (onlyIfRunning && !CoreEngine.IsRunning) return;
             App.Sessions?.Pause();
             CoreEngine.Stop();
         }
