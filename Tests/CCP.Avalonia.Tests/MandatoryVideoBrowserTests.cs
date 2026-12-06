@@ -191,21 +191,16 @@ public sealed class MandatoryVideoBrowserTests
         var o = MandatoryVideoOverlay.Instance;
         rig.Video.DurationOf = _ => 20;
         (rig.Settings.Current.VideoMinDurationSeconds, rig.Settings.Current.MandatoryVideoLoopShortClips, rig.Settings.Current.MandatoryVideoFillShortWithOthers) = (60, true, false);
-
         await rig.Open(strict: false);
         var page = o.Browser!.Views[0];
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
-        await Task.Delay(10);
+        page.View.OnNavigationCompleted(new Uri("about:blank")); await Task.Delay(10);
         Assert.Contains("\"loopUntilMs\":60000", scripts.Single(s => s.StartsWith("(function(c)")));
-        Send(page, new { type = "playing" });
-        Send(page, new { type = "meta", durationMs = 20000 });
+        Send(page, new { type = "playing" }); Send(page, new { type = "meta", durationMs = 20000 });
+        Send(page, new { type = "meta", durationMs = 0 });
+        Assert.Equal(20000, o.Browser.Length);
         Assert.False(o.SafetyDeadline.Expired(o.Time.GetUtcNow().UtcDateTime.AddSeconds(55)));
         Assert.True(o.SafetyDeadline.Expired(o.Time.GetUtcNow().UtcDateTime.AddSeconds(66)));
-
-        // Stop during loop: closes immediately and rejects a late ended message.
-        rig.Video.Stop();
-        Send(page, new { type = "ended" });
-        Dispatcher.UIThread.RunJobs();
+        rig.Video.Stop(); Send(page, new { type = "ended" }); Dispatcher.UIThread.RunJobs();
         Assert.True(o.Browser == null && o.Windows.Count == 0 && !BrowserVideoSurface.SessionActive && !rig.Video.IsPlaying);
 
         scripts.Clear();
@@ -217,11 +212,9 @@ public sealed class MandatoryVideoBrowserTests
             Assert.True(fillVideo.Trigger(false));
             for (var i = 0; i < 100 && o.Windows.Count == 0; i++) await Task.Delay(50);
             var fillPage = o.Browser!.Views[0];
-            fillPage.View.OnNavigationCompleted(new Uri("about:blank"));
-            await Task.Delay(10);
+            fillPage.View.OnNavigationCompleted(new Uri("about:blank")); await Task.Delay(10);
             var fillInit = scripts.Single(s => s.StartsWith("(function(c)"));
-            Assert.Contains("\"loopUntilMs\":60000", fillInit);
-            Assert.Contains("\"fillUrls\":[\"http://", fillInit);
+            Assert.Contains("\"loopUntilMs\":60000", fillInit); Assert.Contains("\"fillUrls\":[\"http://", fillInit);
             Send(fillPage, new { type = "meta", durationMs = 20000 });
             Assert.False(o.SafetyDeadline.Expired(o.Time.GetUtcNow().UtcDateTime.AddSeconds(55)));
         }

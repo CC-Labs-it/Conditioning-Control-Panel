@@ -160,7 +160,8 @@ test('loopUntilMs replays a short clip until the minimum and accumulates playedM
   p.video.currentTime = 20; p.video.onended();
   assert.equal(plays, 3); assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
   p.video.currentTime = 20; p.video.onended();
-  assert.equal(plays, 3); assert.equal(p.messages.at(-1).type, 'ended');
+  assert.equal(plays, 3); assert.equal(p.messages.at(-2).type, 'time'); assert.equal(p.messages.at(-2).playedMs, 60000);
+  assert.equal(p.messages.at(-1).type, 'ended');
 });
 
 test('fillUrls steps through planned clips, suppresses fill meta, and ends cleanly on fill error', () => {
@@ -175,7 +176,7 @@ test('fillUrls steps through planned clips, suppresses fill meta, and ends clean
   p.video.currentTime = 20; p.video.onended();
   assert.equal(p.video.src, 'http://localhost/c.mp4'); assert.equal(plays, 3);
   p.video.error = { code: 4 }; p.video.onerror();
-  assert.deepEqual(p.messages.map(m => m.type), ['ended']);
+  assert.deepEqual(p.messages.map(m => m.type), ['time', 'ended']);
 });
 
 test('stop (host pause) during loop or fill suppresses replay, next src, and ended', () => {

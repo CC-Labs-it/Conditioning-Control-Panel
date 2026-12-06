@@ -52,8 +52,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     private DispatcherTimer? _startup;
     private bool _closed, _loaded, _primary, _paused, _failed;
     private string _url = "";
-    private long _loopUntilMs;
-    private IReadOnlyList<string>? _fillUrls;
+    private long _loopUntilMs; private IReadOnlyList<string>? _fillUrls;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
         View.AllowNavigation = uri => uri.ToString() == "about:blank";
@@ -63,8 +62,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal void Start(string url, bool primary, int masterVolume, long loopUntilMs = 0, IReadOnlyList<string>? fillUrls = null) {
         _url = url;
         _primary = primary;
-        _loopUntilMs = loopUntilMs;
-        _fillUrls = fillUrls;
+        (_loopUntilMs, _fillUrls) = (loopUntilMs, fillUrls);
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
@@ -159,13 +157,14 @@ internal sealed class BrowserVideoSurface : IDisposable
         const v=document.createElement('video'); v.playsInline=true; v.preload='auto';
         v.style='width:100vw;height:100vh;object-fit:contain';
         v.muted=c.volume===0; v.volume=c.volume; document.body.replaceChildren(v);
-        // WPF player.js:406-412: short-clip loop and multi-clip fill state.
+        // WPF player.js:267-276,406-412,447,479,607-646: loop/fill state, final time before ended, fill error end, pause on error.
         const loopUntilMs=Number.isFinite(c.loopUntilMs)&&c.loopUntilMs>0?c.loopUntilMs:0;
         const fillUrls=Array.isArray(c.fillUrls)?c.fillUrls.filter(u=>typeof u==='string'&&u.length>0):[];
         let started=false, ended=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance, loopPlayedMs=0, fillIndex=-1;
-        const end=()=>{if(!ended&&!hostPaused){ended=true; clearInterval(watchdog); send({type:'ended'});}};
-        // WPF player.js:267-271: a fill clip error or stall ends the run as played instead of failing the first clip.
-        const fail=code=>{if(ended||hostPaused) return; if(fillIndex>=0){end(); return;} clearInterval(watchdog); send({type:'error',code});};
+        const playedRangesMs=()=>{let p=0; if(v.played) for(let i=0;i<v.played.length;i++) p+=v.played.end(i)-v.played.start(i); return Math.round(p*1000);};
+        const postTime=()=>{const ms=Math.round((v.currentTime||0)*1000); send({type:'time',ms,playedMs:loopPlayedMs>0?loopPlayedMs+ms:playedRangesMs(),paused:!!(hostPaused||v.paused)});};
+        const end=()=>{if(!ended&&!hostPaused){ended=true; postTime(); clearInterval(watchdog); send({type:'ended'});}};
+        const fail=code=>{if(ended||hostPaused) return; if(fillIndex>=0){end(); return;} ended=true; clearInterval(watchdog); try{v.pause();}catch{} send({type:'error',code});};
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') fail(v.error?.code||0);});};
         window.ccpVideo={
@@ -174,17 +173,10 @@ internal sealed class BrowserVideoSurface : IDisposable
           seek:ms=>{v.currentTime=Math.max(0,ms)/1000;},
           volume:value=>{v.volume=c.primary?Math.max(0,Math.min(1,value)):0; v.muted=v.volume===0;}
         };
-        const playedRangesMs=()=>{let p=0; if(v.played) for(let i=0;i<v.played.length;i++) p+=v.played.end(i)-v.played.start(i); return Math.round(p*1000);};
-        // WPF player.js:447: fill clips do not overwrite the first clip's metadata.
         const meta=()=>{if(fillIndex<0) send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0});};
         v.onloadedmetadata=meta; v.ondurationchange=meta;
         v.onplaying=()=>{started=true; lastAdvance=performance.now(); send({type:'playing'});};
-        // WPF player.js:479: played ranges exclude seeks and pauses; later passes add onto finished passes.
-        v.ontimeupdate=()=>{
-          const ms=Math.round((v.currentTime||0)*1000);
-          send({type:'time',ms,playedMs:loopPlayedMs>0?loopPlayedMs+ms:playedRangesMs(),paused:!!(hostPaused||v.paused)});
-        };
-        // WPF player.js:607-635: replay or advance fillUrls until loopUntilMs; host pause/stop suppresses all transitions.
+        v.ontimeupdate=postTime;
         v.onended=()=>{
           if(ended||hostPaused) return;
           if(loopUntilMs>0){

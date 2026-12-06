@@ -35,6 +35,9 @@ internal sealed partial class MandatoryVideoOverlay
     /// in-window attention targets, floating chrome or the gentle curtain stays on LibVLC (WPF draws
     /// those inside the page, VideoService.Browser.cs:150-171).</summary>
     private bool BrowserFits() => !_forceLibVlc && !Floating && !_attention && !Services.Safety.GentleVisuals.On;
+    public bool CanLoopShortClip(string path) => !Floats(Scheduler.IsStrict)
+        && !MandatoryVideoPresentation.AttentionChecksApply(CoreSettings.Current.AttentionChecksEnabled, false)
+        && !Services.Safety.GentleVisuals.On && BrowserVideoGate.ShouldUseBrowser(path);
 
     /// <summary>WPF StartBrowserVideoPlayback (VideoService.Browser.cs:110): false leaves nothing to undo.</summary>
     private bool TryStartBrowser(string path)
@@ -54,8 +57,7 @@ internal sealed partial class MandatoryVideoOverlay
         // WPF VideoService.Browser.cs:135-153: loop or fill short clips up to the minimum duration.
         var keepShort = LoopShortClipApplies(path);
         var loopUntilMs = VideoMinLoop.PageLoopUntilMs(keepShort, CoreSettings.Current.VideoMinDurationSeconds);
-        var fillUrls = new List<string>();
-        var fillSeconds = 0.0;
+        var (fillUrls, fillSeconds) = (new List<string>(), 0.0);
         if (keepShort && CoreSettings.Current.MandatoryVideoFillShortWithOthers)
             foreach (var f in PlanFillClips(path))
                 if (BrowserVideoSurface.Map(f.Path) is { } u) { fillUrls.Add(u); fillSeconds += f.Ms / 1000.0; }
@@ -156,9 +158,10 @@ internal sealed partial class MandatoryVideoOverlay
                 }
                 break;
             case "meta":
-                // WPF VideoService.Browser.cs:501-509: meta updates pass count and re-arms the safety deadline.
-                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len) && (_browser!.LengthMs = (long)len) > 0)
+                // WPF VideoService.Browser.cs:495-509: ignore unknown/non-positive duration; re-arm safety deadline on valid length.
+                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len) && double.IsFinite(len) && len > 0)
                 {
+                    _browser!.LengthMs = (long)len;
                     _browser.LoopPasses = _browser.LoopUntilMs > 0 && _browser.FillSeconds <= 0
                         ? VideoMinLoop.Passes(true, (int)(_browser.LoopUntilMs / 1000), _browser.LengthMs) : 1;
                     SafetyDeadline.Arm(Now, _browser.PlannedSeconds);

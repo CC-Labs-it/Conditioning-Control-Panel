@@ -27,6 +27,7 @@ namespace ConditioningControlPanel.Services
         bool BrowserMediaBlocksScheduledVideo => false;
         /// <summary>Use the host's presentation rule before the pre-roll as well as at Show.</summary>
         bool IsFloating(bool strict) => false;
+        bool CanLoopShortClip(string path) => Video.Browser.BrowserVideoGate.ShouldUseBrowser(path);
         bool TryFloatingTrigger(bool userInitiated) => false;
         bool FloatingRunOpen => false;
         /// <summary>WPF FloatingLimit (VideoService.FloatingInstances.cs:86): most floating windows at once.</summary>
@@ -925,7 +926,7 @@ namespace ConditioningControlPanel.Services
                 {
                     var duration = DurationOf(f);
                     var loopOrFill = settings.MandatoryVideoLoopShortClips || settings.MandatoryVideoFillShortWithOthers;
-                    return duration.HasValue && loopOrFill && !Video.VideoMinLoop.FilterDropsShortClip(true, min, _host.IsFloating(IsStrict), duration.Value)
+                    return duration.HasValue && loopOrFill && _host.CanLoopShortClip(f) && !Video.VideoMinLoop.FilterDropsShortClip(true, min, _host.IsFloating(IsStrict), duration.Value)
                         ? null : duration;
                 });
                 LastFunnelEnabled = enabled.Count;   // WPF _lastFunnelEnabled / _lastFunnelDuration (#1352)

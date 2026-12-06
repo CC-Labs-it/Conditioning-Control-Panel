@@ -107,34 +107,37 @@ public sealed class BrowserVideoGateTests : IDisposable
         Assert.False(BrowserVideoGate.ShouldUseBrowser("clip.mp4"));
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
+    [Theory, InlineData(true, false), InlineData(false, true)]
     public void StopDuringShortClipLoop_WinsOverLoopAndRejectsLateEnd(bool loop, bool fill)
     {
         var s = _service.Current;
         (s.VideoMinDurationSeconds, s.MandatoryVideoLoopShortClips, s.MandatoryVideoFillShortWithOthers) = (60, loop, fill);
-        var host = new LoopHost();
-        var clock = new PopQuizSchedulerTests.FakeClock();
+        var (host, clock) = (new LoopHost(), new PopQuizSchedulerTests.FakeClock());
         var video = new MandatoryVideoScheduler(host, clock, () => new[] { "a.mp4", "b.mp4" }) { DurationOf = _ => 20 };
-        Assert.True(video.Trigger(false));
-        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.True(video.Trigger(false)); clock.Advance(MandatoryVideoScheduler.PreRoll);
         var shown = Assert.Single(host.Shown);
         Assert.True(video.IsPlaying && BrowserVideoGate.ShouldUseBrowser(shown));
         Assert.Equal(60_000, ConditioningControlPanel.Services.Video.VideoMinLoop.PageLoopUntilMs(true, s.VideoMinDurationSeconds));
-        // Safety path: stop during a short-clip loop/fill closes immediately and wins over late end.
         video.Stop();
         Assert.True(!video.IsPlaying && host.Closes == 1);
-        video.Ended(renderedFrame: true);
-        clock.Advance(MandatoryVideoScheduler.PreRoll);
-        Assert.False(video.IsPlaying);
-        Assert.Single(host.Shown);
+        video.Ended(renderedFrame: true); clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.False(video.IsPlaying); Assert.Single(host.Shown);
+    }
+
+    [Theory, InlineData(false, "a.mp4", false, false), InlineData(true, "a.mkv", false, false), InlineData(true, "a.mp4", true, false), InlineData(true, "a.mp4", false, true)]
+    public void ShortClipsAreKeptOnlyWhenBrowserCanLoopThem(bool engineOn, string clip, bool floating, bool kept)
+    {
+        var s = _service.Current;
+        (s.BrowserVideoEngineEnabled, s.VideoMinDurationSeconds, s.MandatoryVideoLoopShortClips) = (engineOn, 60, true);
+        var v = new MandatoryVideoScheduler(new LoopHost { Floating = floating }, new PopQuizSchedulerTests.FakeClock(), () => new[] { clip }) { DurationOf = _ => 20 };
+        Assert.Equal(kept ? clip : null, v.PickNext());
     }
 
     private sealed class LoopHost : IMandatoryVideoHost
     {
-        public int FloatingLimit => 1; public int FloatingUp => 0; public int Closes;
+        public int FloatingLimit => 1; public int FloatingUp => 0; public int Closes; public bool Floating;
         public readonly List<string> Shown = new();
+        public bool IsFloating(bool strict) => Floating && !strict;
         public void Show(string path, bool strict) => Shown.Add(path);
         public double CloseAll() { Closes++; return 0; }
         public void ShowMessage(AttentionVerdict verdict, int ms, Action then) => then();
