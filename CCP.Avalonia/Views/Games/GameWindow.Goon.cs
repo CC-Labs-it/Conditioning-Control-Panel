@@ -8,8 +8,8 @@
 // WPF GameSurfaces.cs:64).
 // Part B: the net-post proxy (:1008) is answered as unreachable (status 0, the page's offline path) until a
 // trusted sender-origin seam exists, so hosted and joined duels do not connect yet (and so no last-opponent
-// record, :767); cache and inbox verbs (:776-785), Discord verbs (:789-804), online media (:807-819),
-// share card (:835), main-window duck (:385) and the boot-error dialog (:1801).
+// record, :767); Discord verbs (:789-804), online media (:807-819), share card (:835), main-window duck
+// (:385) and the boot-error dialog (:1801). The cache bridge and inbox live in GameWindow.GoonShare.cs.
 using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
@@ -104,11 +104,7 @@ internal sealed partial class GameWindow
                 IsReady = true;
                 HookGoonToys();
                 try { Web.Focus(); } catch (Exception ex) { Log.Debug("[Game] goon focus: {E}", ex.Message); }
-                Post(GoonInitMessage());
-                var m = _server == null ? new GameMediaManifest.Manifest() : GameMediaManifest.BuildActive(WebAssetServer.AssetPath);
-                var manifest = JObject.FromObject(GameMediaManifest.Frame(m));
-                manifest["received"] = new JArray();   // WPF :519: the ephemeral inbox, empty here
-                Post(manifest);
+                Post(GoonInitMessage());   // BootGoonInbox posts the manifest with the inbox once its walk ends (WPF :519)
                 Post(new { type = "fullscreen", on = WindowState == WindowState.FullScreen });
                 handled = true;
                 break;

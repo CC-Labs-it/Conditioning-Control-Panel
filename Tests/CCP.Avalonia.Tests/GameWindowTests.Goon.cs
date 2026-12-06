@@ -126,7 +126,7 @@ public sealed partial class GameWindowTests
             shell.HandlePanicKeyPress(t0);
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(w, GameWindow.OpenWindowsForTests());
-            Assert.Equal("kept-escape", (string?)Assert.Single(sent)["type"]);
+            Assert.Equal("kept-escape", (string?)Assert.Single(sent, x => (string?)x["type"] != "manifest")["type"]);
 
             shell.HandlePanicKeyPress(t0.AddSeconds(1));
             Dispatcher.UIThread.RunJobs();
@@ -196,8 +196,10 @@ public sealed partial class GameWindowTests
         var frames = new System.Collections.Generic.List<JObject>();
         goon.Posted += json => frames.Add(JObject.Parse(json));
         goon.HandleMessage("{\"type\":\"ready\"}");
+        WaitGoonReplies(frames, 3);
 
-        Assert.Equal(new[] { "init", "manifest", "fullscreen" }, frames.Select(f => (string?)f["type"]));
+        // One manifest, after the inbox walk, so the page never sees an empty received list first.
+        Assert.Equal(new[] { "init", "fullscreen", "manifest" }, frames.Select(f => (string?)f["type"]));
         var init = frames[0];
         Assert.Equal(1, (int)init["protocol"]!);
         Assert.False((bool)init["solo"]!);
@@ -205,8 +207,8 @@ public sealed partial class GameWindowTests
         Assert.True((bool)init["net"]!["viaHost"]!);
         Assert.False((bool)init["caps"]!["haptics"]!);   // no toy connected
         Assert.NotNull(init["consent"]!["liveDurationSec"]);
-        Assert.NotNull(frames[1]["images"]);
-        Assert.Empty((JArray)frames[1]["received"]!);
+        Assert.NotNull(frames[2]["images"]);
+        Assert.IsType<JArray>(frames[2]["received"]);
         Assert.True(goon.KeptEscapeReady);
         Assert.Equal(PanicPolicy.KeptEscapePage.Goon, goon.KeptEscapePage);
     });
