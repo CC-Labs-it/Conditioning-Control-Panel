@@ -1,7 +1,7 @@
-// PORTED from ConditioningControlPanel/Services/Tc/TcHostService.Media.cs (main ed66bf9f44, 41c57f2de9, 7c9a76bca3):
+// PORTED from ConditioningControlPanel/Services/Tc/TcHostService.Media.cs (main ed66bf9f44, 41c57f2de9, 7c9a76bca3, d7642c74ce):
 // T&C's Scrolller pictures, "Use local files" from the app's own ticked pictures, and the Sparkles medal. Pictures
-// are the shared pool on its own "tc" tenants; nothing is fetched before Core TcMediaRules.PicturesOn (online source,
-// app consent, not offline, not switched off in this window). Files are served by this window's asset server, so the
+// are the shared pool on its own "tc" tenants; nothing is fetched before Core TcMediaRules.PicturesOn (app consent, not
+// offline, not switched off in this window, and the online source or the game's own yes, AppSettings.TcPictures). Files are served by this window's asset server, so the
 // caps carry no mediaOrigin (the page then takes its own origin). Close and panic dispose the pool (CloseTc).
 using System;
 using System.Collections.Generic;
@@ -58,7 +58,7 @@ internal sealed partial class GameWindow
         get
         {
             var s = CoreSettings.Current;
-            return TcMediaRules.PicturesOn(s.MediaSource, s.HasRemoteMediaConsent, s.OfflineMode, _tcPicturesOffInWindow);
+            return TcMediaRules.PicturesOn(s.TcPictures, s.MediaSource, s.HasRemoteMediaConsent, s.OfflineMode, _tcPicturesOffInWindow);
         }
     }
 
@@ -74,30 +74,38 @@ internal sealed partial class GameWindow
     private static bool TcSparklesOn => SparklesHead.Service != null && !string.IsNullOrEmpty(CoreAccount.UnifiedUserId);
 
     /// <summary>WPF OnPictureSetting: only a press (<c>ask</c>) can turn pictures on, and only through the app's
-    /// consent, asked only when it can matter (41c57f2de9); off always works and only for this window.</summary>
+    /// consent, asked only when it can matter (41c57f2de9); the press is the game's own yes (<c>TcPictures</c>), so a
+    /// local Library source no longer refuses it (d7642c74ce). Off hides pictures for this window and clears that yes;
+    /// the Library's source is never touched.</summary>
     internal async Task SetTcPicturesAsync(TcPageFrame f)
     {
         var s = CoreSettings.Current;
         if (f.Value && f.Ask)
         {
             _tcPicturesOffInWindow = false;
-            if (!s.HasRemoteMediaConsent && TcMediaRules.ConsentAskMatters(s.MediaSource, s.OfflineMode))
+            if (!s.HasRemoteMediaConsent && TcMediaRules.ConsentAskMatters(s.OfflineMode))
             {
                 var (title, message) = AssetsTabView.RemoteMediaConsentText();
                 bool yes = TcAskConsent != null ? await TcAskConsent()
                     : await MessageDialog.ConfirmAsync(this, title, message, okText: Loc.Get("label_yes"));
                 if (!_tcOpen || _closing) return;   // panic during the question: nothing starts
-                if (yes)
-                {
-                    s.RemoteMediaConsented = true;
-                    try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Tc: consent save: {E}", ex.Message); }
-                }
+                if (yes) s.RemoteMediaConsented = true;
+            }
+            if (s.HasRemoteMediaConsent && !s.OfflineMode) s.TcPictures = true;
+            try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Tc: consent save: {E}", ex.Message); }
+        }
+        else if (!f.Value)
+        {
+            _tcPicturesOffInWindow = true;
+            if (s.TcPictures != null)
+            {
+                s.TcPictures = null;
+                try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Tc: pictures save: {E}", ex.Message); }
             }
         }
-        else if (!f.Value) _tcPicturesOffInWindow = true;
         bool on = TcPicturesOnNow;
         if (on) StartTcPictures(); else StopTcPictures();
-        Post(TcMediaRules.SettingEcho(on, on || !f.Value ? null : TcMediaRules.RefusalReason(s.MediaSource, s.HasRemoteMediaConsent, s.OfflineMode)));
+        Post(TcMediaRules.SettingEcho(on, on || !f.Value ? null : TcMediaRules.RefusalReason(s.HasRemoteMediaConsent, s.OfflineMode)));
     }
 
     /// <summary>WPF OnPictureNiches: the subs come from Core TcMediaRules.ThemeSubs, never from the page.</summary>

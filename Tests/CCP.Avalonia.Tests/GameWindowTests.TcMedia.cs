@@ -27,12 +27,12 @@ public sealed partial class GameWindowTests
     private static void RunTcMedia(Action<MainShellWindow, GameWindow, List<JObject>, List<PicturePool>> body) => RunTc("full", (shell, w, sent) =>
     {
         var s = CoreSettings.Current;
-        var old = (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode);
+        var old = (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.TcPictures);
         var factory = GameWindow.TcPoolFactory;
         var pools = new List<PicturePool>();
         try
         {
-            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = ("local", false, false, false);
+            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.TcPictures) = ("local", false, false, false, null);
             GameWindow.TcPoolFactory = cb => { var p = new PicturePool(cb); pools.Add(p); return p; };
             body(shell, w, sent, pools);
         }
@@ -40,7 +40,7 @@ public sealed partial class GameWindowTests
         {
             GameWindow.CloseAllForPanic();
             GameWindow.TcPoolFactory = factory;
-            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = old;
+            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.TcPictures) = old;
         }
     });
 
@@ -64,20 +64,32 @@ public sealed partial class GameWindowTests
         int asked = 0;
         w.TcAskConsent = () => { asked++; return Task.FromResult(false); };
         const string yes = "{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}";
-        w.HandleMessage(yes);   // local source (the default): disabled at once, never asked (41c57f2de9)
-        Assert.Equal(0, asked);
-        Assert.Equal("disabled", (string?)LastOf(sent, "setting")["reason"]);
-        CoreSettings.Current.MediaSource = "online";
         CoreSettings.Current.OfflineMode = true;
-        w.HandleMessage(yes);
+        w.HandleMessage(yes);   // Offline mode: disabled at once, never asked (41c57f2de9)
         Assert.Equal(0, asked);
         Assert.Equal("disabled", (string?)LastOf(sent, "setting")["reason"]);
         CoreSettings.Current.OfflineMode = false;
-        w.HandleMessage(yes);
+        w.HandleMessage(yes);   // a local source (the default) is asked too: the yes is the game's own (d7642c74ce)
         Assert.Equal(1, asked);
         Assert.Equal("declined", (string?)LastOf(sent, "setting")["reason"]);
         Assert.False(CoreSettings.Current.RemoteMediaConsented);
+        Assert.Null(CoreSettings.Current.TcPictures);
         Assert.Empty(pools);
+    });
+
+    [Fact]
+    public void TcMedia_AYesOnALocalSourceIsTheGamesOwnAndAnOffHandsItBack() => RunTcMedia((_, w, sent, pools) =>
+    {
+        w.TcAskConsent = () => Task.FromResult(true);
+        w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}");
+        Assert.True((bool)LastOf(sent, "setting")["value"]!);
+        Assert.True(CoreSettings.Current.TcPictures);
+        Assert.Equal("local", CoreSettings.Current.MediaSource);   // the Library's source is never moved
+        Assert.Single(pools);
+        w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":false}");
+        Assert.Null(CoreSettings.Current.TcPictures);
+        Assert.True(pools[0].Disposed);
+        Assert.Equal("local", CoreSettings.Current.MediaSource);
     });
 
     [Fact]
@@ -176,7 +188,7 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
-    public void TcMedia_EndingTakesTheClaimPath_RefusedClientSideAsWpf() => RunTcMedia((_, w, sent, _) =>
+    public void TcMedia_EndingClaimsTheMedalOnceAndPostsTheReceipt() => RunTcMedia((_, w, sent, _) =>
     {
         var previous = SparklesHead.Service;
         var wire = new RewardWire();
@@ -187,12 +199,17 @@ public sealed partial class GameWindowTests
             var before = w.SparklesPending;
             w.HandleMessage("{\"type\":\"fuzz-ended\",\"ending\":\"compliant\",\"minutes\":12}");
             Assert.NotSame(before, w.SparklesPending);   // the claim went through the one Sparkles seam
-            wire.Reply.TrySetResult(new(HttpStatusCode.OK) { Content = new StringContent("{ok:true}") });
+            wire.Reply.TrySetResult(new(HttpStatusCode.OK) { Content = new StringContent(
+                "{ok:true,receipt:{paid:5,credited:5,sp:50,result:{kind:'medal',id:'" + TcRules.EndingMedal + "'},shadow:false}}") });
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (!w.SparklesPending.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
-            // WPF at ed66bf9f44: SparklesClaim.IsGame has no "tc", so the claim is invalid and never sent (main b3d657ad80).
-            Assert.Equal(0, wire.Calls);
-            Assert.DoesNotContain(sent, o => (string?)o["type"] == "sparkles-receipt");
+            while ((!w.SparklesPending.IsCompleted || wire.Calls == 0) && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+            // Main b3d657ad80 put "tc" in SparklesClaim.IsGame, so WPF OnRunEnded's solo medal claim now goes out.
+            Assert.Equal(1, wire.Calls);
+            Assert.Equal("tc", (string?)wire.Body!["game"]);
+            Assert.Equal("solo", (string?)wire.Body["mode"]);
+            Assert.Equal("compliant", (string?)wire.Body["detail"]!["ending"]);
+            Assert.Equal(12, (int)wire.Body["detail"]!["minutes"]!);
+            Assert.Single(sent, o => (string?)o["type"] == "sparkles-receipt");
         }
         finally { SparklesHead.Service = previous; }
     });
