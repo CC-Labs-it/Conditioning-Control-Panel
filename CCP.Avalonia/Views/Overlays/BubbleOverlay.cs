@@ -432,7 +432,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static readonly List<(Point Center, double AgeMs)> ChaosRipples = new();
 
         /// <summary>The bubble owner's scale: its screen index is into the target-filtered list (WPF BubbleService.cs:4336-4337).</summary>
-        internal static double ScaleFor(AmbientBubble b) => b.Screen >= 0 && b.Screen < Targets.Count ? Targets[b.Screen].Scaling : 1;
+        internal static double ScaleFor(AmbientBubble b) => ScreenScaleForTests?.Invoke(b.Screen)
+            ?? (b.Screen >= 0 && b.Screen < Targets.Count ? Targets[b.Screen].Scaling : 1);
+        /// <summary>Tests: per-screen scale without real monitors.</summary>
+        internal static Func<int, double>? ScreenScaleForTests;
 
         internal static Point CenterPx(AmbientBubble b)
         {

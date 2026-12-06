@@ -83,6 +83,31 @@ public class ChaosRabbitTrailFeedTests
         }
     });
     [Fact]
+    public void Spanked_rabbit_mows_in_physical_pixels_across_monitor_scales() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var scales = BubbleOverlay.ScreenScaleForTests;
+        try
+        {
+            BubbleOverlay.ScreenScaleForTests = screen => screen == 0 ? 2 : 1;
+            int treats = 0;
+            BubbleOverlay.BeginChaos(new Border(), _ => treats++);
+            var rabbit = new AmbientBubble { Screen = 0, X = 500, Y = 500, Size = 20, Spec = new EffectBubbleSpec { IsDarter = true } };
+            rabbit.Spank(new Random(1), 1);
+            // Same DIPs, other monitor: 505 px is far from the rabbit's 1000-1040 px body.
+            var dipTwin = new AmbientBubble { Screen = 1, X = 505, Y = 505, Size = 10, Spec = new EffectBubbleSpec() };
+            // Different DIPs, same physical pixels as the rabbit's body.
+            var pxTwin = new AmbientBubble { Screen = 1, X = 1010, Y = 1010, Size = 10, Spec = new EffectBubbleSpec() };
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { rabbit, dipTwin, pxTwin });
+            BubbleOverlay.TickDarterSweeps();
+            Assert.False(dipTwin.Popping);
+            Assert.True(pxTwin.Popping);
+        }
+        finally
+        {
+            BubbleOverlay.EndChaos(); BubbleOverlay.Field.Bubbles.Clear(); BubbleOverlay.ScreenScaleForTests = scales;
+        }
+    });
+    [Fact]
     public void Spawned_darter_moves_and_feeds_the_recorder() => AvaloniaTestDispatcher.Run(() =>
     {
         var cues = new List<string>(); int burstAtCatch = -1;
