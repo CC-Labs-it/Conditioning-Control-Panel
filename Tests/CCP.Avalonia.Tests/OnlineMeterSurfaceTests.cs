@@ -3,10 +3,25 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
+using ConditioningControlPanel;
+using Avalonia.Controls;
+using Avalonia.LogicalTree;
+using Avalonia.Controls.Documents;
+using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.Media;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.LogicalTree;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Fyp.Online;
@@ -26,6 +41,55 @@ public sealed class OnlineMeterSurfaceTests
         => OnlineMeterRules.For(source, consent, on, pct, spent, plan, official, seen);
 
     [Fact]
+    public Task Stamped_line_opens_once_and_refuses_locks() => Run(() =>
+    {
+        var tab = new AssetsTabView();
+        tab.PaintOnlineMeter(State(10, official: true), DateTime.Now, DateTime.Now.AddHours(1));
+        Assert.True(tab.OnlineMeterStamped.IsVisible);
+        var link = tab.FindControl<ConditioningControlPanel.Avalonia.Controls.SafeHyperlinkButton>("OnlineStampedLink");
+        Assert.NotNull(link);
+        Assert.Equal(Loc.Get("online_official_stamped_line"), Assert.IsType<TextBlock>(link.Content).Text);
+        var oldShell = ExternalOpener.Shell;
+        var oldStrict = CoreSettings.Current.StrictLockEnabled;
+        var oldLockdown = ConditioningControlPanel.Services.LockdownService.Current;
+        var chaos = typeof(ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost).GetField("_active", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var active = typeof(ConditioningControlPanel.Services.LockdownService).GetField("_isActive", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var sandbox = typeof(ConditioningControlPanel.Services.SandboxNet).GetProperty("Active")!;
+        var oldSandbox = (bool)sandbox.GetValue(null)!;
+        var oldChaos = (bool)chaos.GetValue(null)!;
+        var lockdown = new ConditioningControlPanel.Services.LockdownService();
+        var opened = new System.Collections.Generic.List<string>();
+        try
+        {
+            sandbox.SetValue(null, false);
+            ExternalOpener.Shell = target => { opened.Add(target); return true; };
+            ConditioningControlPanel.Services.LockdownService.Current = lockdown;
+            CoreSettings.Current.StrictLockEnabled = false;
+            chaos.SetValue(null, false);
+            link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { ScrolllerCreditRules.HomeLink }, opened);
+            CoreSettings.Current.StrictLockEnabled = true;
+            link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CoreSettings.Current.StrictLockEnabled = false;
+            active.SetValue(lockdown, true);
+            link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            active.SetValue(lockdown, false);
+            chaos.SetValue(null, true);
+            link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(opened);
+        }
+        finally
+        {
+            ExternalOpener.Shell = oldShell;
+            CoreSettings.Current.StrictLockEnabled = oldStrict;
+            ConditioningControlPanel.Services.LockdownService.Current = oldLockdown;
+            chaos.SetValue(null, oldChaos);
+            sandbox.SetValue(null, oldSandbox);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task The_assets_card_paints_percent_only_and_the_note_follows_the_rules() => Run(() =>
     {
         var tab = new AssetsTabView();
@@ -35,7 +99,7 @@ public sealed class OnlineMeterSurfaceTests
         tab.PaintOnlineMeter(State(42), noon, midnight);
         Assert.True(tab.OnlineMeterCard.IsVisible);
         Assert.Equal("42%", tab.TxtOnlineMeterPct.Text);
-        Assert.DoesNotContain("MB", tab.TxtOnlineMeterExplanation.Text);
+        Assert.DoesNotContain("MB", tab.TxtOnlineMeterSummary.Text);
         Assert.Equal(42, tab.OnlineMeterBar.ColumnDefinitions[0].Width.Value);
         Assert.False(tab.OnlineOfficialNote.IsVisible);
         Assert.False(tab.OnlineMeterStamped.IsVisible);
@@ -49,7 +113,7 @@ public sealed class OnlineMeterSurfaceTests
 
         tab.PaintOnlineMeter(State(100, spent: true), noon, midnight);
         Assert.Equal("100%", tab.TxtOnlineMeterPct.Text);
-        Assert.Contains(string.Format(Loc.Get("online_meter_hours"), 12), tab.TxtOnlineMeterExplanation.Text);
+        Assert.Contains(string.Format(Loc.Get("online_meter_hours"), 12), tab.TxtOnlineMeterSummary.Text);
 
         foreach (var hidden in new[] { State(5, source: "local"), State(5, consent: false), State(5, on: false) })
         {
@@ -64,18 +128,231 @@ public sealed class OnlineMeterSurfaceTests
     });
 
     [Fact]
+    public Task Assets_card_styles_spent_and_upsell_lines_and_resets_them() => Run(() =>
+    {
+        var tab = new AssetsTabView();
+        var now = new DateTime(2026, 10, 23, 12, 0, 0);
+        var reset = now.Date.AddDays(1);
+        var spent = State(100, spent: true);
+        tab.PaintOnlineMeter(spent, now, reset);
+        Assert.Equal(Color.Parse("#CCCCE0"), Assert.IsAssignableFrom<ISolidColorBrush>(tab.TxtOnlineMeterPct.Foreground).Color);
+        Assert.Equal(Color.Parse("#F0F0F5"), Assert.IsAssignableFrom<ISolidColorBrush>(tab.TxtOnlineMeterSummary.Foreground).Color);
+        Assert.Equal(12.5, tab.TxtOnlineMeterSummary.FontSize);
+        Assert.Contains(string.Format(Loc.Get("online_meter_hours"), 12), tab.TxtOnlineMeterSummary.Text);
+        Assert.Equal("   " + Loc.Get(spent.UpsellKey!), tab.TxtOnlineMeterUpsell.Text);
+        Assert.Equal(Color.Parse("#E0B0FF"), Assert.IsAssignableFrom<ISolidColorBrush>(tab.TxtOnlineMeterUpsell.Foreground).Color);
+
+        var available = State(42, plan: ScrolllerPlan.Prime);
+        tab.PaintOnlineMeter(available, now, reset);
+        Assert.Equal(AssetsTabView.ToneColor(available.Tone), Assert.IsAssignableFrom<ISolidColorBrush>(tab.TxtOnlineMeterPct.Foreground).Color);
+        Assert.Equal(Color.Parse("#A7A7C1"), Assert.IsAssignableFrom<ISolidColorBrush>(tab.TxtOnlineMeterSummary.Foreground).Color);
+        Assert.Equal(11.5, tab.TxtOnlineMeterSummary.FontSize);
+        Assert.Equal(Loc.Get(available.UnderKey), tab.TxtOnlineMeterSummary.Text);
+        Assert.Equal("", tab.TxtOnlineMeterUpsell.Text);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, -6)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, 0)]
+    public void Official_entrance_definition_matches_Wpf(ConditioningControlPanel.Models.MotionLevel level, int y)
+    {
+        var animation = AssetsTabView.OfficialNoteEntrance(level);
+        Assert.Equal(TimeSpan.FromMilliseconds(420), animation.Duration);
+        Assert.IsType<global::Avalonia.Animation.Easings.CubicEaseOut>(animation.Easing);
+        Assert.Equal(2, animation.Children.Count);
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(i, animation.Children[i].Cue.CueValue);
+            var setters = animation.Children[i].Setters.OfType<global::Avalonia.Styling.Setter>().ToArray();
+            Assert.Equal(i == 0 ? 0.2 : 1.0, setters.Single(s => s.Property == Visual.OpacityProperty).Value);
+            var transform = Assert.IsType<global::Avalonia.Media.Transformation.TransformOperations>(
+                setters.Single(s => s.Property == Visual.RenderTransformProperty).Value);
+            Assert.Equal(i == 0 ? y : 0, transform.Value.M32);
+        }
+    }
+
+    [Theory]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true, -6, false)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true, -6, true)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, false, true, 0, false)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Off, false, false, 0, false)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, true, true, 0, false)]
+    public Task Official_note_lands_only_on_first_effective_show(
+        ConditioningControlPanel.Models.MotionLevel level, bool gentle, bool animates, int y, bool detach) => Run(() =>
+    {
+        CoreSettings.Current.MotionLevel = level;
+        CoreSettings.Current.GentleVisuals = gentle;
+        var probe = UiMotionPreference.OsProbe;
+        UiMotionPreference.OsProbe = () => true;
+        UiMotionPreference.CacheStamp = long.MinValue;
+        var tab = new AssetsTabView();
+        // Keep the real note and its view wiring, without measuring unrelated font-heavy assets UI.
+        ((global::Avalonia.Controls.Panel)tab.OnlineOfficialNote.Parent!).Children.Remove(tab.OnlineOfficialNote);
+        tab.OnlineOfficialNote.Child = null;
+        tab.Content = tab.OnlineOfficialNote;
+        var parent = new global::Avalonia.Controls.Border { Child = tab, IsVisible = false };
+        var window = new global::Avalonia.Controls.Window { Content = parent };
+        var calls = 0;
+        global::Avalonia.Animation.Animation? captured = null;
+        var token = default(System.Threading.CancellationToken);
+        tab.RunOfficialLanding = (animation, cancellation) =>
+        {
+            calls++;
+            token = cancellation;
+            captured = animation;
+            return Task.Delay(System.Threading.Timeout.Infinite, cancellation);
+        };
+        try
+        {
+            window.Show();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            tab.PaintOnlineMeter(State(10, official: true), DateTime.Now, DateTime.Now.AddDays(1));
+            Assert.Equal(0, calls); // a visible note under a hidden tab must wait
+            parent.IsVisible = true;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(animates ? 1 : 0, calls);
+            if (animates)
+            {
+                var animation = Assert.IsType<global::Avalonia.Animation.Animation>(captured);
+                Assert.Equal(TimeSpan.FromMilliseconds(420), animation.Duration);
+                Assert.IsType<global::Avalonia.Animation.Easings.CubicEaseOut>(animation.Easing);
+                Assert.Equal(2, animation.Children.Count);
+                Assert.Equal(0.2, animation.Children[0].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.OpacityProperty).Value);
+                Assert.Equal(1.0, animation.Children[1].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.OpacityProperty).Value);
+                var transform = Assert.IsType<global::Avalonia.Media.Transformation.TransformOperations>(
+                    animation.Children[0].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.RenderTransformProperty).Value);
+                Assert.Equal(y, transform.Value.M32);
+            }
+            tab.PaintOnlineMeter(State(20, official: true), DateTime.Now, DateTime.Now.AddDays(1));
+            Assert.Equal(animates ? 1 : 0, calls); // repaint cannot restart it
+            if (detach) parent.Child = null;
+            else parent.IsVisible = false;
+            if (animates) Assert.True(token.IsCancellationRequested);
+            parent.IsVisible = true;
+            parent.Child = null;
+            parent.Child = tab;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(animates ? 1 : 0, calls); // no replay on reattach
+            Assert.Equal(1.0, tab.OnlineOfficialNote.Opacity);
+        }
+        finally
+        {
+            window.Close();
+            UiMotionPreference.OsProbe = probe;
+            UiMotionPreference.CacheStamp = long.MinValue;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task The_title_bar_pill_shows_the_day_and_hides_off_the_rules() => Run(() =>
     {
         var shell = new MainShellWindow();
         try
         {
+            // WPF MainWindow.xaml:228-240: only the ring (OnlineMeterPillRing holds an OnlineMeterRing) and the text
+            // belong in the pill.
+            var pillContent = Assert.IsType<StackPanel>(shell.OnlinePill!.Child);
+            Assert.Collection(pillContent.Children,
+                c => Assert.Same(shell.OnlinePillRing, Assert.IsType<ConditioningControlPanel.Avalonia.Controls.OnlineMeterRing>(c)),
+                c => Assert.Same(shell.OnlinePillText, c));
             shell.PaintOnlineMeterPill(State(42));
             Assert.True(shell.OnlinePill!.IsVisible);
+            Assert.Equal(new CornerRadius(12), shell.OnlinePill.CornerRadius);
+            Assert.Equal(new Thickness(6, 3, 10, 3), shell.OnlinePill.Padding);
             Assert.Equal(string.Format(Loc.Get("online_pill"), 42), shell.OnlinePillText!.Text);
+            Assert.Equal(42, shell.OnlinePillRing!.Percent);
+            Assert.Equal(OnlineMeterTone.Pink, shell.OnlinePillRing.Tone);
             shell.PaintOnlineMeterPill(State(100, spent: true));
+            shell.OpenOnlineHover(State(100, spent: true));
+            Assert.NotNull(shell.OnlineHoverBody);
+            Assert.Contains(shell.OnlineHoverBody!.Children.OfType<global::Avalonia.Controls.Button>(), b => Equals(b.Content, Loc.Get("online_see_plans")));
+            shell.PaintOnlineMeterPill(State(100, spent: true, plan: ScrolllerPlan.Prime));
+            Assert.DoesNotContain(shell.OnlineHoverBody.Children.OfType<Button>(), b => Equals(b.Content, Loc.Get("online_see_plans")));
+            Assert.Single(shell.OnlineHoverBody.GetLogicalDescendants().OfType<Button>(), b => Equals(b.Tag, "online-help-open"));
+            Assert.Contains(shell.OnlineHoverBody.Children.OfType<global::Avalonia.Controls.TextBlock>(), t => t.Text == Loc.Get("online_hover_body"));
             Assert.Equal(Loc.Get("online_pill_done"), shell.OnlinePillText!.Text);
+            Assert.Equal(OnlineMeterTone.Spent, shell.OnlinePillRing!.Tone);
             shell.PaintOnlineMeterPill(State(42, source: "local"));
             Assert.False(shell.OnlinePill!.IsVisible);
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task HelpUsesTheWpfPaperCardLayout() => Run(() =>
+    {
+        var slip = new OnlineMediaHelpSlip();
+        Assert.Equal("online-help-slip", slip.Tag);
+        Assert.Equal(320, slip.Width);
+        Assert.Same(LeashHelpSlip.Paper, slip.Background);
+        Assert.Equal(new CornerRadius(6), slip.CornerRadius);
+        Assert.Equal(new Thickness(0, 0, 0, 1), slip.BorderThickness);
+        Assert.Equal(Color.Parse("#D8CFBF"), Assert.IsAssignableFrom<ISolidColorBrush>(slip.BorderBrush).Color);
+        Assert.Equal(18, slip.BoxShadow[0].Blur);
+        Assert.Equal(6, slip.BoxShadow[0].OffsetY);
+        var root = Assert.IsType<StackPanel>(slip.Child);
+        Assert.Equal(2, root.Children.Count);
+        var band = Assert.IsType<Border>(root.Children[0]);
+        Assert.Equal(6, band.Height);
+        Assert.Equal(new CornerRadius(6, 6, 0, 0), band.CornerRadius);
+        Assert.Equal(LeashHelpSlip.Lilac, Assert.IsAssignableFrom<ISolidColorBrush>(band.Background).Color);
+        var body = Assert.IsType<StackPanel>(root.Children[1]);
+        Assert.Equal(new Thickness(16, 12, 16, 16), body.Margin);
+        Assert.Equal(1 + OnlineMeterRules.HelpParagraphKeys.Length, body.Children.Count);
+        var title = Assert.IsType<TextBlock>(body.Children[0]);
+        Assert.Equal(Loc.Get(OnlineMeterRules.HelpTitleKey), title.Text);
+        Assert.Equal(17, title.FontSize);
+        Assert.Equal(FontWeight.ExtraBold, title.FontWeight);
+        Assert.Same(LeashHelpSlip.Ink, title.Foreground);
+        for (int i = 0; i < OnlineMeterRules.HelpParagraphKeys.Length; i++)
+        {
+            var text = Assert.IsType<TextBlock>(body.Children[i + 1]);
+            bool last = i == OnlineMeterRules.HelpParagraphKeys.Length - 1;
+            Assert.Equal(Loc.Get(OnlineMeterRules.HelpParagraphKeys[i]), text.Text);
+            Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
+            Assert.Equal(new Thickness(0, i == 0 ? 10 : 8, 0, 0), text.Margin);
+            Assert.Equal(last ? 11.5 : 13, text.FontSize);
+            Assert.Same(last ? LeashHelpSlip.Muted : LeashHelpSlip.Ink, text.Foreground);
+            if (last) Assert.Equal(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.Mono, text.FontFamily);
+            else { Assert.Equal(title.FontFamily, text.FontFamily); Assert.Equal(18, text.LineHeight); }
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task RepeatedAssetsHelpRequestsDoNotToggleThePinOff() => Run(() =>
+    {
+        var tab = new AssetsTabView();
+        tab.PinOnlineHelp();
+        Assert.True(LeashHelpButton.IsPinned(tab.OnlineHelp!));
+        tab.PinOnlineHelp();
+        Assert.True(LeashHelpButton.IsPinned(tab.OnlineHelp!));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task HelpEntryPointPinsTheAssetsSlipAndRepeatedRequestsLeaveItOpen() => Run(() =>
+    {
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            tab.PaintOnlineMeter(State(42), DateTime.Now, DateTime.Now.AddHours(1));
+            shell.OpenOnlineHelp();
+            Dispatcher.UIThread.RunJobs();
+            var help = tab.OnlineHelp!;
+            Assert.True(LeashHelpButton.IsPinned(help));
+            Assert.True(LeashHelpButton.IsOpen(help));
+            shell.OpenOnlineHelp();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(LeashHelpButton.IsPinned(help));
+            Assert.True(LeashHelpButton.IsOpen(help));
+            Assert.Contains(Assert.IsType<OnlineMediaHelpSlip>(LeashHelpButton.Slip(help)).GetLogicalDescendants().OfType<TextBlock>(),
+                t => t.Text == Loc.Get("online_help_cache"));
         }
         finally { shell.Close(); }
         return Task.CompletedTask;
@@ -87,7 +364,7 @@ public sealed class OnlineMeterSurfaceTests
     [InlineData(false, true, false, false)]
     [InlineData(false, false, true, false)]
     public void The_scrolller_link_never_opens_under_a_lock(bool strict, bool lockdown, bool chaos, bool opens)
-        => Assert.Equal(opens, AssetsTabView.CanOpenScrolllerHome(strict, lockdown, chaos));
+        => Assert.Equal(opens, ScrolllerCreditRules.CanOpenLink(strict, lockdown, chaos));
 
     [Fact]
     public void The_help_names_every_paragraph_and_no_figure()
@@ -107,13 +384,164 @@ public sealed class OnlineMeterSurfaceTests
         Assert.Contains("OnlineMeterHead.Poke()", picker);
     }
 
+    [Fact]
+    public Task Language_changes_repaint_the_live_meter() => Run(() =>
+    {
+        OnlineMeterHead.Start();
+        var count = 0;
+        void Refreshed() => count++;
+        OnlineMeterHead.Refresh += Refreshed;
+        try
+        {
+            LocalizationManager.Instance.SetLanguage("de");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(count > 0);
+        }
+        finally
+        {
+            OnlineMeterHead.Refresh -= Refreshed;
+            LocalizationManager.Instance.SetLanguage("en");
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Plans_link_follows_the_plan_and_repairs_a_dead_grant() => Run(() =>
+    {
+        var tab = new AssetsTabView();
+        var button = tab.FindControl<global::Avalonia.Controls.Button>("BtnOnlineSeePlans")!;
+        tab.PaintOnlineMeter(State(42), DateTime.Now, DateTime.Now.AddHours(1));
+        Assert.True(button.IsVisible);
+        tab.PaintOnlineMeter(State(42, plan: ScrolllerPlan.Prime), DateTime.Now, DateTime.Now.AddHours(1));
+        Assert.False(button.IsVisible);
+        tab.PaintOnlineMeter(State(42, consent: false), DateTime.Now, DateTime.Now.AddHours(1));
+        Assert.False(button.IsVisible);
+        var shell = new MainShellWindow();
+        shell.Content = tab;
+        var provider = ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswerProvider;
+        var repaired = false;
+        try
+        {
+            ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswerProvider = () => true;
+            shell.ReconnectFromGateOverride = () => { repaired = true; return Task.CompletedTask; };
+            CoreSettings.Current.MediaSource = "mixed";
+            CoreSettings.Current.RemoteMediaConsented = true;
+            ScrolllerPolicy.Apply(true, null);
+            shell.Show();
+            Assert.Same(shell, TopLevel.GetTopLevel(tab));
+            Assert.NotNull(OnlineMeterHead.Now().SeePlansTier);
+            button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            Assert.True(repaired);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswerProvider = provider;
+            shell.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public Task Spent_help_opens_assets_scrolls_to_media_and_pins_the_slip(int plan) => Run(() =>
+    {
+        CoreSettings.Current.RemoteMediaConsented = true;
+        CoreSettings.Current.MediaSource = "mixed";
+        ScrolllerPolicy.Apply(true, null);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.ShowTab("settings");
+            var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            var scrolled = false;
+            tab.RemoteMediaBlock.AddHandler(Control.RequestBringIntoViewEvent, (_, _) => scrolled = true);
+            shell.PaintOnlineMeterPill(State(100, spent: true, plan: (ScrolllerPlan)plan));
+            shell.OpenOnlineHover(State(100, spent: true, plan: (ScrolllerPlan)plan));
+            var help = Assert.Single(shell.OnlineHoverBody!.GetLogicalDescendants().OfType<Button>(), b => Equals(b.Tag, "online-help-open"));
+            help.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal("assets", shell.CurrentTab);
+            Assert.True(scrolled);
+            Assert.True(LeashHelpButton.IsPinned(tab.OnlineHelpButton));
+            Assert.True(LeashHelpButton.IsOpen(tab.OnlineHelpButton));
+            Assert.Contains(Assert.IsType<OnlineMediaHelpSlip>(LeashHelpButton.Slip(tab.OnlineHelpButton)).GetLogicalDescendants().OfType<TextBlock>(),
+                t => t.Text == Loc.Get("online_help_title"));
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Plans_link_is_inline_and_does_not_add_a_card_row() => Run(() =>
+    {
+        var tab = new AssetsTabView();
+        var now = DateTime.Now;
+        tab.PaintOnlineMeter(State(42), now, now.AddHours(1));
+        var inline = Assert.Single(tab.TxtOnlineMeterLine.Inlines!.OfType<InlineUIContainer>());
+        Assert.Same(tab.FindControl<Button>("BtnOnlineSeePlans"), inline.Child);
+        tab.OnlineMeterCard.Measure(new Size(1200, double.PositiveInfinity));
+        var withPlans = tab.OnlineMeterCard.DesiredSize.Height;
+        tab.PaintOnlineMeter(State(42, plan: ScrolllerPlan.Prime), now, now.AddHours(1));
+        tab.OnlineMeterCard.Measure(new Size(1200, double.PositiveInfinity));
+        Assert.Equal(tab.OnlineMeterCard.DesiredSize.Height, withPlans, precision: 2);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Spent_hover_handles_presses_before_the_title_bar() => Run(() =>
+    {
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.PaintOnlineMeterPill(State(100, spent: true));
+            shell.OpenOnlineHover(State(100, spent: true));
+            var holder = Assert.IsType<Border>(shell.OnlineHoverBody!.Parent);
+            var title = shell.FindControl<Border>("TitleBarBorder")!;
+            var reachedTitle = 0;
+            title.AddHandler(InputElement.PointerPressedEvent, (_, _) => reachedTitle++, RoutingStrategies.Bubble);
+            var initial = shell.WindowState;
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            foreach (var clicks in new[] { 1, 2 })
+            {
+                var press = new PointerPressedEventArgs(holder, pointer, shell, new Point(300, 100), 0,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, clicks);
+                holder.RaiseEvent(press);
+                Assert.True(press.Handled);
+                Assert.Equal(0, reachedTitle);
+                Assert.Equal(initial, shell.WindowState);
+            }
+            Assert.Equal(Color.Parse("#3A3A5C"), Assert.IsType<SolidColorBrush>(holder.BorderBrush).Color);
+            var body = shell.OnlineHoverBody;
+            var head = Assert.IsType<DockPanel>(body.Children[0]);
+            var heading = Assert.Single(head.Children.OfType<TextBlock>());
+            Assert.Equal(13, heading.FontSize);
+            Assert.Equal(FontWeight.SemiBold, heading.FontWeight);
+            Assert.Equal(Color.Parse("#CCCCE0"), Assert.IsType<SolidColorBrush>(Assert.IsType<TextBlock>(body.Children[1]).Foreground).Color);
+            Assert.Equal(Color.Parse("#E0B0FF"), Assert.IsType<SolidColorBrush>(Assert.IsType<TextBlock>(body.Children[2]).Foreground).Color);
+            Assert.NotNull(Assert.Single(body.Children.OfType<Button>()).Theme);
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
     private static Task Run(Func<Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
-        if (Application.Current is null)
-            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
-                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        OnlineMeterTestPlatform.EnsureApplication();
         LocalizationManager.Instance.SetLanguage("en");
-        await body();
+        var settings = CoreSettings.Current;
+        var (source, consent) = (settings.MediaSource, settings.RemoteMediaConsented);
+        var (enabled, cap) = (ScrolllerPolicy.Enabled, ScrolllerPolicy.MaxClipShortSide);
+        try { await body(); }
+        finally
+        {
+            settings.MediaSource = source;
+            settings.RemoteMediaConsented = consent;
+            ScrolllerPolicy.Apply(enabled, cap);
+        }
     });
 
     private static string RepoRoot()

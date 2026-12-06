@@ -7,6 +7,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -31,10 +32,15 @@ public sealed class PremiumGatesTests
     {
         AvaloniaTestDispatcher.Run(() =>
         {
-            var builder = global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp();
             if (Application.Current is null)
-                builder.UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-            else builder.AfterSetupCallback(builder); // Register shipped fonts regardless of test order.
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .With(new global::Avalonia.Media.FontManagerOptions {
+                    DefaultFamilyName = global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter,
+                    FontFamilyMappings = new System.Collections.Generic.Dictionary<string, global::Avalonia.Media.FontFamily> {
+                        ["Segoe UI"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter),
+                        ["Segoe UI Black"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter) } })
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
             var oldSeam = (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider, CoreSettings.ServiceProvider);
             // The shell is built on the suite's settings first: built under the private service below it
             // would carry that profile's mod into later tests.
@@ -48,14 +54,16 @@ public sealed class PremiumGatesTests
                 service.Current.AutonomyModeEnabled = true;
                 // Opening Play notes it in the dashboard's RECENT rail, a real save (WPF
                 // NoteDestinationOpened); already at the head, so this measures the lapse pass alone.
-                service.Current.RailRecent.Insert(0, "tab.play");
+                // Play lands on its Eyes pill since declutter wave 2 ("play" opens the launcher's Games door).
+                service.Current.RailRecent.Insert(0, ConditioningControlPanel.Services.FavoritesRailRule.DestinationIdForTab(
+                    "playeyes", ConditioningControlPanel.Services.SettingsPaletteIndex.All)!);
                 // Opening a section page remembers its last tab (WPF SyncSectionChrome); already so.
-                service.Current.NavLastTabBySection = "{\"play\":\"play\"}";
+                service.Current.NavLastTabBySection = "{\"play\":\"playeyes\"}";
                 service.SaveImmediate();
                 var before = System.IO.File.ReadAllText(path);
                 (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider) = (() => false, null);
 
-                shell.ShowTab("play");   // navigation: in memory only
+                shell.ShowTab("playeyes");   // navigation: in memory only
                 System.Threading.Thread.Sleep(900);   // past the 500 ms save debounce
                 Assert.False(service.Current.AutonomyModeEnabled);
                 Assert.Equal(before, System.IO.File.ReadAllText(path));
@@ -85,17 +93,77 @@ public sealed class PremiumGatesTests
     }
 
     [Fact]
+    public void TakeoverAutonomyFollowsPremiumAndFreeDay()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var old = (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider);
+            var settings = CoreSettings.Current;
+            var flags = (settings.KeywordTriggersEnabled, settings.AwarenessModeEnabled, settings.AutonomyModeEnabled,
+                settings.SpokenMantrasEnabled, settings.SpeechWakeWordEnabled, settings.SpeechPushToTalkEnabled,
+                settings.MantraChantEnabled);
+            var haptics = settings.Haptics;
+            var hapticsEnabled = haptics?.Enabled;
+            MainShellWindow? shell = null;
+            try
+            {
+                bool premium = false, free = false;
+                CoreEntitlement.HasPremiumProvider = () => premium;
+                CoreEntitlement.IsFreeTodayProvider = key => free && key == "takeover";
+                shell = new MainShellWindow();
+                shell.Show();
+                var tab = shell.Named<Control>("BambiTakeoverTab")!;
+                var locked = tab.FindControl<Control>("AutonomyLocked")!;
+                var unlocked = tab.FindControl<Control>("AutonomyUnlocked")!;
+                void Check(bool open)
+                {
+                    shell.RefreshEntitlementVeils();
+                    Assert.Equal(!open, locked.IsVisible);
+                    Assert.Equal(open, unlocked.IsVisible);
+                }
+                Check(false);
+                free = true; Check(true);
+                free = false; premium = true; Check(true);
+                premium = false; Check(false);
+            }
+            finally
+            {
+                try { shell?.Close(); }
+                finally
+                {
+                    (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider) = old;
+                    (settings.KeywordTriggersEnabled, settings.AwarenessModeEnabled, settings.AutonomyModeEnabled,
+                        settings.SpokenMantrasEnabled, settings.SpeechWakeWordEnabled, settings.SpeechPushToTalkEnabled,
+                        settings.MantraChantEnabled) = flags;
+                    if (haptics != null && hapticsEnabled.HasValue) haptics.Enabled = hapticsEnabled.Value;
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void FlippingTheSeam_UnlocksEveryVeilAndLockband()
     {
         AvaloniaTestDispatcher.Run(() =>
         {
-            var builder = global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp();
             if (Application.Current is null)
-                builder.UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-            else builder.AfterSetupCallback(builder); // Register shipped fonts regardless of test order.
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .With(new global::Avalonia.Media.FontManagerOptions {
+                    DefaultFamilyName = global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter,
+                    FontFamilyMappings = new System.Collections.Generic.Dictionary<string, global::Avalonia.Media.FontFamily> {
+                        ["Segoe UI"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter),
+                        ["Segoe UI Black"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter) } })
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
             var old = (CoreEntitlement.HasPremiumProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.IsFreeTodayProvider);
             var s = CoreSettings.Current;
             var oldFlags = (s.AutonomyModeEnabled, s.KeywordTriggersEnabled);
+            var oldInform = global::ConditioningControlPanel.Avalonia.Views.Controls.Companion.KeywordTriggersPanel.Inform;
+            global::ConditioningControlPanel.Avalonia.Views.Controls.Companion.KeywordTriggersPanel.Inform = (_, _, _) => System.Threading.Tasks.Task.CompletedTask;
             var shell = new MainShellWindow();
             shell.Show();
             try
@@ -107,9 +175,9 @@ public sealed class PremiumGatesTests
 
                 // Free: every veil and band up.
                 (CoreEntitlement.HasPremiumProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.IsFreeTodayProvider) = (null, null, null);
-                Show("play");
+                Show("playeyes");
                 foreach (var (t, g) in Veils) Assert.True(Veiled(t, g), g);
-                Assert.True(HapticsVeiled());
+                Assert.False(HapticsVeiled());   // toys are free since 2026-11-11 (HapticsAccess.IsOpen): never veiled
                 foreach (var b in Bands) Assert.True(Banded(b), b);
 
                 // The free day lifts its own veil and band, nothing else.
@@ -127,18 +195,18 @@ public sealed class PremiumGatesTests
 
                 // DtRH is a Basic gift (port/7.2 DtrhLocked/DtrhGate), independent of the Remote/For You gifts.
                 CoreEntitlement.IsFreeTodayProvider = k => k == "dtrh";
-                Show("play");
+                Show("playeyes");
                 Assert.False(Banded("PlayLockDtrh"));
                 Assert.True(Banded("PlayLockArcademy"));
                 Assert.True(Stamped("PlayBadgeDtrh"));
                 CoreEntitlement.HasPremiumProvider = () => true;
-                Show("play");
+                Show("playeyes");
                 Assert.False(Stamped("PlayBadgeDtrh"));
                 CoreEntitlement.HasPremiumProvider = null;
 
                 // The other three pool keys lift their own veils (WPF RefreshEntitlementVeils).
                 CoreEntitlement.IsFreeTodayProvider = k => k is "takeover" or "voice" or "haptics";
-                Show("play");
+                Show("playeyes");
                 Assert.False(Veiled("BambiTakeoverTab", "BambiTakeoverGate"));
                 Assert.False(Veiled("SheListeningTab", "SheListeningGate"));
                 Assert.False(HapticsVeiled());
@@ -151,19 +219,19 @@ public sealed class PremiumGatesTests
                 Assert.False(Veiled("LockdownTab", "LockdownGate"));
 
                 // Tier 1: every premium veil and band down, the Lab bands stay up.
-                Show("play");
+                Show("playeyes");
                 foreach (var (t, g) in Veils) Assert.False(Veiled(t, g), g);
                 Assert.False(HapticsVeiled());
                 foreach (var b in new[] { "PlayLockRemote", "PlayLockLockdown", "PlayLockBlink", "PlayLockFyp" }) Assert.False(Banded(b), b);
                 // An owner gets no gift: a free day on a door already open stamps nothing.
                 CoreEntitlement.IsFreeTodayProvider = k => k == "remote";
-                Show("play");
+                Show("playeyes");
                 Assert.False(Stamped("PlayBadgeRemote"));
                 foreach (var b in new[] { "PlayLockGaze", "PlayLockFocusGaze", "PlayLockBreakout" }) Assert.True(Banded(b), b);
 
                 // Tier 2: every band down.
                 CoreEntitlement.HasLabProvider = () => true;
-                Show("play");
+                Show("playeyes");
                 foreach (var b in Bands) Assert.False(Banded(b), b);
 
                 // Lapse (WPF EnforceEntitlementLapse): a free account's premium flag goes off on the
@@ -182,7 +250,77 @@ public sealed class PremiumGatesTests
             {
                 (CoreEntitlement.HasPremiumProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.IsFreeTodayProvider) = old;
                 (s.AutonomyModeEnabled, s.KeywordTriggersEnabled) = oldFlags;
+                global::ConditioningControlPanel.Avalonia.Views.Controls.Companion.KeywordTriggersPanel.Inform = oldInform;
                 shell.Close();
+            }
+        });
+    }
+    /// <summary>WPF MainWindow.Patreon.cs:196: a lapsed Takeover entitlement stops the running chant
+    /// loop, not just its flag.</summary>
+    [Fact]
+    public void Lapse_StopsTheRunningMantraChant()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .With(new global::Avalonia.Media.FontManagerOptions {
+                    DefaultFamilyName = global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter,
+                    FontFamilyMappings = new System.Collections.Generic.Dictionary<string, global::Avalonia.Media.FontFamily> {
+                        ["Segoe UI"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter),
+                        ["Segoe UI Black"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter) } })
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var chant = global::ConditioningControlPanel.Avalonia.App.MantraChant;
+            var old = (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider,
+                CoreMods.ActiveModIdProvider, CoreMods.ActiveModPackageProvider,
+                global::ConditioningControlPanel.Avalonia.Platform.LibVlcAudio.Instance);
+            var s = CoreSettings.Current;
+            var oldFlag = s.MantraChantEnabled;
+            // A mod with one voiced mantra, so the loop really runs; no audio device is opened.
+            var id = "lapse-" + Guid.NewGuid().ToString("N");
+            var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-" + id);
+            var dir = System.IO.Path.Combine(root, "resources", "sounds", "companion_audio");
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "p.mp3"), "audio");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "mantras.json"),
+                "{\"mantras\":[{\"id\":\"a\",\"phrase\":\"Obey\",\"promptAudio\":\"p.mp3\"}]}");
+            var shell = new MainShellWindow();
+            shell.Show();
+            try
+            {
+                global::ConditioningControlPanel.Avalonia.Platform.LibVlcAudio.Instance = null;
+                CoreMods.ActiveModIdProvider = () => id;
+                CoreMods.ActiveModPackageProvider = () => new ModPackage(new ModManifest { Id = id }, root, false);
+                CoreEntitlement.HasPremiumProvider = () => true;
+                s.MantraChantEnabled = true;
+                chant.StopAndDisarm(); // launch must clear a persisted opt-in without starting audio
+                Assert.False(s.MantraChantEnabled);
+                Assert.False(chant.IsRunning);
+                using (var exiting = new global::ConditioningControlPanel.Avalonia.Platform.MantraChantHost())
+                {
+                    exiting.Start();
+                    Assert.True(exiting.IsRunning);
+                    exiting.Dispose(); // exit tears down a running loop
+                    Assert.False(exiting.IsRunning);
+                }
+                s.MantraChantEnabled = true;
+                chant.Start();
+                Assert.True(chant.IsRunning);
+                (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider) = (() => false, null);
+                shell.RefreshEntitlementVeils();
+                Assert.False(s.MantraChantEnabled);
+                Assert.False(chant.IsRunning);
+            }
+            finally
+            {
+                chant.Stop();
+                (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider,
+                    CoreMods.ActiveModIdProvider, CoreMods.ActiveModPackageProvider,
+                    global::ConditioningControlPanel.Avalonia.Platform.LibVlcAudio.Instance) = old;
+                s.MantraChantEnabled = oldFlag;
+                shell.Close();
+                try { System.IO.Directory.Delete(root, true); } catch { }
             }
         });
     }

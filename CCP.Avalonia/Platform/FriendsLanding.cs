@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Games;
@@ -10,19 +11,21 @@ using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Friends;
+using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.Launcher;
 using Serilog;
 using RowItem = ConditioningControlPanel.Services.Startup.InboxItem;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
 /// <summary>
-/// PORTED (invites only) from ConditioningControlPanel/Services/Friends/FriendsLanding.cs: what a delivery
+/// PORTED (invites, pokes and watches) from ConditioningControlPanel/Services/Friends/FriendsLanding.cs: what a delivery
 /// does when it lands. Core's <see cref="FriendsLandingRouter"/> decides (hold, Inbox, knock); this sink
 /// knocks an invite with a <see cref="KnockCard"/>, files Inbox rows, and throws the words a delivery or a send
 /// leaves through <see cref="FloatingWord"/> (poke received with Emi's line, the sent beat, Say/Tell from outside
-/// the drawer). Nothing here plays or joins by itself. A light timer re-attaches to <see cref="FriendsHead.Service"/>
+/// the drawer). A light timer re-attaches to <see cref="FriendsHead.Service"/>
 /// and releases the held queue (WPF :28-82).
-/// Request corner notices are in FriendsLanding.Notices.cs; poke and watch notices remain unported.
+/// Request, poke and watch corner notices are in FriendsLanding.Notices.cs.
 /// </summary>
 internal static partial class FriendsLanding
 {
@@ -144,13 +147,15 @@ internal static partial class FriendsLanding
         InviteDestination.Goon => Str("friends_land_dest_goon", "the Goon Game"),
         InviteDestination.Ramp => Str("friends_land_dest_ramp", "a Ramp link"),
         InviteDestination.Chess => Str("friends_land_dest_chess", "a game of chess"),
+        InviteDestination.Race => Str("friends_land_dest_race", "Racing Thoughts"),
+        InviteDestination.Breakout => Str("friends_land_dest_breakout", "Breakout"),
         _ => Str("friends_land_dest_backroom", "the Back Room"),
     };
 
     internal static string KnockLine(InboxItem item)
     {
         if (item.Kind == SendKind.Invite)
-            return string.Format(Str("friends_land_invite_line", "invites you to {0}"), DestinationName(item.Destination));
+            return string.Format(Str("friends_land_invite_line", "invites you to {0}"), LandingRules.WithCourse(DestinationName(item.Destination), item.Track));
         return item.Watch?.Kind == WatchKind.Flavour ? Str("friends_land_flavour_line", "sends you a flavour") : Str("friends_land_watch_line", "sends you a watch");
     }
 
@@ -162,15 +167,17 @@ internal static partial class FriendsLanding
 
     private sealed class Sink : ILandingSink
     {
-        /// <summary>WPF Sink.Poke :229: Emi says it and the word floats over the panel, pink for a tease.
-        /// Bell off, over a game, or nothing on screen: the Inbox row (the corner toast is not on this head).</summary>
+        /// <summary>WPF Sink.Poke :229-258: the corner notice with Poke back; outside a game Emi says it and the
+        /// word floats over the panel, pink for a tease. Bell off: the Inbox row and nothing else, not even the cue.</summary>
         public void Poke(InboxItem item, bool inGame)
         {
+            if (!NoticesOn) { Inbox(item); return; }
+            Sfx("bubbles/Pop3.mp3", inGame ? 0.10f : 0.16f, "friends-poke-in", incoming: true);   // WPF FriendsSfx.PokeIn
             var game = inGame ? ActiveGameWindow() : null;
             var anchor = Anchor();
-            if (!LandingRules.PokeThrowsWord(NoticesOn, game != null) || anchor == null) { Inbox(item); return; }
+            if (!ShowPoke(game ?? anchor, item)) { Inbox(item); return; }
+            if (game != null || anchor == null) return;
             var word = Str("friends_poke_" + item.PokeId, LandingRules.PokeFallback(item.PokeId));
-            FriendsSeen.Shared.Seen(Service(), item.Id);
             EmiSays(string.Format(Str("friends_land_emi_poke", "{0} says {1}"), item.FromName, word),
                 LandingRules.PokeFace(item.PokeId));
             FloatingWord.Throw(anchor, word, LandingRules.PokeIsPink(item.PokeId));
@@ -180,11 +187,13 @@ internal static partial class FriendsLanding
         {
             var anchor = inGame ? ActiveGameWindow() ?? Anchor() : Anchor();   // WPF :262
             // The bell off, or nothing of ours on screen: the Inbox row and nothing else (WPF :263-264).
-            if (anchor == null || !NoticesOn || item.Kind != SendKind.Invite) { Inbox(item); return; }
+            if (anchor == null || !NoticesOn) { Inbox(item); return; }
             Sfx("chaos/dling.mp3", 0.18f, "friends-knock", incoming: true);   // WPF FriendsSfx.Knock
-            if (!inGame) EmiSays(Str("friends_land_emi_knock", "someone wants you"), "o_o");   // WPF :266-270
-            // An invite knocks with a card that counts down to its own expiry (WPF :251-258).
-            ShowCard(anchor, item);
+            if (!inGame) EmiSays(item.Kind == SendKind.Invite
+                ? Str("friends_land_emi_knock", "someone wants you") : Str("friends_land_emi_present", "a present"),
+                item.Kind == SendKind.Invite ? "o_o" : "^_~");   // WPF :266-270
+            if (item.Kind == SendKind.Invite) ShowCard(anchor, item);
+            else ShowWatchNotice(anchor, item);
         }
 
         public void Inbox(InboxItem item)
@@ -222,16 +231,22 @@ internal static partial class FriendsLanding
     private static bool NoticesOn => CoreSettings.Current.FriendNotificationsEnabled;
 
     /// <summary>An Inbox row opened later: the card again while it is still answerable (WPF Reopen :465).
-    /// Opened by hand, so it comes up whatever the bell says.</summary>
+    /// An invite opened by hand comes up whatever the bell says; pokes and watches follow the bell (WPF :482-490).</summary>
     private static void Reopen(InboxItem item)
     {
-        if (item.IsExpired(KnockCard.Clock())) return;   // ponytail: WPF's Emi "that one already left" line
+        if (item.IsExpired(KnockCard.Clock()))
+        {
+            EmiSays(Str("friends_land_too_late", "that one already left"), ";_;");
+            return;
+        }
+        // WPF Reopen :487: a poke row goes back through the arrival path, bell included.
+        if (item.Kind == SendKind.Poke) { TheSink.Poke(item, inGame: false); return; }
         if (item.Kind == SendKind.Invite)
         {
             if (Anchor() is { } anchor) ShowCard(anchor, item);
             else TheSink.Inbox(item);   // WPF :478 Knock -> no anchor -> the row again
         }
-        // ponytail: a poke/watch row reopens as its corner notice in WPF (FriendNotices, not on this head).
+        else if (item.Kind == SendKind.Watch) TheSink.Knock(item, inGame: false);   // WPF Reopen :482-490: its corner notice again
     }
 
     /// <summary>How a card ended (WPF OnKnockDone :487).</summary>
@@ -253,17 +268,30 @@ internal static partial class FriendsLanding
                 Sfx("chaos/sink.mp3", 0.10f, "friends-sink");   // WPF FriendsSfx.Dismiss
                 return;
         }
-        if (item.Kind != SendKind.Invite) { StartupLadder.Inbox.Remove("friends:" + item.Id); return; }
+        if (item.Kind != SendKind.Invite)
+        {
+            StartupLadder.Inbox.Remove("friends:" + item.Id);
+            if (item.Watch != null) Watch(item.Watch);
+            return;
+        }
         if (!CanJoin(item)) { OnKnockDone(item, KnockOutcome.Later); return; }   // never a Joined receipt for nothing
         StartupLadder.Inbox.Remove("friends:" + item.Id);
+        if (item.Destination == InviteDestination.Race && !OpenRace(item.Room))
+        { FriendsSeen.Shared.Report(Service(), ReceiptReport.Item(item.Id, ReceiptState.Declined)); return; }
         FriendsSeen.Shared.Report(Service(), ReceiptReport.Item(item.Id, ReceiptState.Joined));
         Sfx("chaos/reveal_chime.mp3", 0.20f, "friends-join");   // WPF FriendsSfx.Join
         Join(item);
     }
 
-    /// <summary>Destinations this head can open. Back Room and Goon still wait for their hosts.</summary>
-    internal static bool CanJoin(InboxItem item) => item.Destination == InviteDestination.Ramp ||
-        item.Destination == InviteDestination.Chess && InviteDestination.IsChallengeId(item.Code);
+    /// <summary>Destinations this head can open. Back Room and Goon still wait for their hosts; Breakout uses the
+    /// demo until a full host exists; Racing Thoughts opens the race window with the friend's room.</summary>
+    internal static bool CanJoin(InboxItem item) => item.Destination == InviteDestination.Ramp
+        || item.Destination == InviteDestination.Race
+        || item.Destination == InviteDestination.Chess && InviteDestination.IsChallengeId(item.Code)
+        || item.Destination == InviteDestination.Breakout && (!BreakoutFullAllowed || GameWindow.Games.ContainsKey("breakout"));
+
+    private static bool BreakoutFullAllowed => TierGate.RequiresLab(Loc.Get("launcher_game_breakout_title")).Allowed;
+    internal static Action<string> LaunchGame { get; set; } = id => GameWindow.Launch(id);
 
     /// <summary>WPF LauncherHost.OpenPanelTab: the panel up (it may be hidden behind the launcher), then the tab.
     /// Tests replace it.</summary>
@@ -274,30 +302,107 @@ internal static partial class FriendsLanding
         mw.ShowTab(tab);
     };
 
-    /// <summary>WPF Services/Friends/FriendsLanding.cs:558-562. Chess accepts a validated challenge. Ramp: link to Ramp lives on the Ramp card in the Studio tab.</summary>
-    private static void Join(InboxItem item)
+    /// <summary>WPF Services/Friends/FriendsLanding.cs:522-581. Ramp: link to Ramp lives on the Ramp card in the Studio tab;
+    /// Chess accepts a validated challenge; Breakout uses the station's full/demo door.</summary>
+    internal static void Join(InboxItem item)
     {
         Log.Information("[Friends] joining {Dest} from a knock", item.Destination);
         if (item.Destination == InviteDestination.Ramp) OpenPanelTab("studio");
         if (item.Destination == InviteDestination.Chess) GameWindow.JoinPbpChallenge(item.Code!);
+        if (item.Destination == InviteDestination.Breakout && CanJoin(item))
+        {
+            try { LaunchGame(BreakoutFullAllowed ? "breakout" : "breakoutdemo"); }
+            catch (Exception ex) { Log.Warning(ex, "[Friends] breakout launch failed"); }
+        }
     }
+
+    internal static Func<string?, bool> OpenRace { get; set; } = room =>
+    {
+        try { return GameWindow.LaunchFriendRace(room) != null; }
+        catch (Exception ex) { Log.Warning(ex, "[Friends] race launch failed"); return false; }
+    };
 
     internal static FriendsSfxGate SfxGate = new();
     // WPF FriendsSfx.cs:23-24, through the existing master-volume and gap gate.
     internal static void DrawerOpen() => Sfx("chaos/cards_in.mp3", 0.14f, "friends-open");
     internal static void DrawerClose() => Sfx("chaos/ui_unequip.mp3", 0.10f, "friends-close");
 
+    /// <summary>The gap rules' clock; tests step it.</summary>
+    internal static Func<DateTime> SfxNow = () => DateTime.UtcNow;
+
+    // WPF FriendsLanding.cs:632-696: resolve a reference locally; never trust a sender's URL.
+    internal static void Watch(WatchRef watch)
+    {
+        if (!watch.IsValid()) return;
+        switch (watch.Kind)
+        {
+            case WatchKind.Catalogue:
+                string? path = null;
+                try
+                {
+                    foreach (var entry in CoreSettings.Current.DeeperSubmissions)
+                        if (string.Equals(entry.Value?.CatalogueId, watch.Id, StringComparison.Ordinal) && File.Exists(entry.Key))
+                        { path = entry.Key; break; }
+                }
+                catch (Exception ex) { Log.Debug(ex, "[Friends] catalogue lookup failed"); }
+                if (path == null) { OpenPanelTab("deeper"); return; }
+                try { PlayWatchCatalogue(path); }
+                catch (Exception ex) { Log.Warning(ex, "[Friends] deeper player failed"); OpenPanelTab("deeper"); }
+                return;
+            case WatchKind.Flavour:
+                var s = CoreSettings.Current;
+                var niches = LandingRules.FlavourNiches(watch.Id);
+                if (niches.Count == 0) return;
+                try
+                {
+                    var source = LauncherMediaSettings.IsKnownSource(s.MediaSource) ? s.MediaSource : LauncherMediaSettings.SourceLocal;
+                    if (source == LauncherMediaSettings.SourceLocal && s.HasRemoteMediaConsent) source = LauncherMediaSettings.SourceMixed;
+                    LauncherMediaSettings.Apply(s, source, s.RemoteMediaRatio, niches.ToList());
+                    FypOnlineCoordinator.ResetAllChannels();
+                    // WPF FriendsLanding.cs:683-685: discard the dealt pools (flash, mandatory video, bubble
+                    // count), then save. The head owns these schedulers, so this works without a shell too.
+                    Views.Tabs.AssetsTabView.InvalidateAssetPoolsAfterSelectionChange();
+                    var anchor = ActiveGameWindow() ?? Anchor();
+                    if (anchor != null) ShowWatchWord(anchor, Str("friends_land_flavour_on", "flavour on"));
+                }
+                catch (Exception ex) { Log.Warning(ex, "[Friends] flavour apply failed"); }
+                return;
+            case WatchKind.Ht:
+                var url = LandingRules.HtUrl(watch.Id);
+                if (url != null)
+                {
+                    try { OpenWatchUrl(url); }
+                    catch (Exception ex) { Log.Warning(ex, "[Friends] ht watch failed"); }
+                }
+                return;
+        }
+    }
+
+    // Small head seams for the WPF player and browser calls; tests replace the window edges.
+    internal static Action<Window, string> ShowWatchWord { get; set; } = (owner, text) => FloatingWord.Throw(owner, text, pink: true, small: true);
+    internal static Action<string> PlayWatchCatalogue { get; set; } = path =>
+    {
+        var panel = MainShellWindow.Current ?? throw new InvalidOperationException("Panel unavailable");
+        panel.ShowOrActivateDeeperPlayer().LoadEnhancementFile(path);
+    };
+    internal static Action<string> OpenWatchUrl { get; set; } = url =>
+    {
+        if (MainShellWindow.Current is not { } panel) return;
+        LauncherWindow.OpenPanel(panel);
+        panel.NavigateToUrlInBrowser(url, autoPlayFullscreen: false, userInitiated: true);
+    };
+
+
     /// <summary>WPF FriendsSfx.Play: master volume, the 1.5 s incoming gap, half level in a session.</summary>
-    private static void Sfx(string rel, float scale, string tag, bool incoming = false)
+    internal static void Sfx(string rel, float scale, string tag, bool incoming = false)
     {
         try
         {
             var s = CoreSettings.Current;
-            // WPF FriendsSfx.cs:47-51,66-69: suppression must not consume the cue gap.
-            if (s.MasterVolume <= 0 || CoreAudio.IsOutputSuppressed
-                || CoreEngine.Video?.IsPlaying == true
+            // WPF Services/Friends/FriendsSfx.cs:47-51: silence under output suppression, video or Emi hold.
+            if (s.MasterVolume <= 0 || CoreAudio.IsOutputSuppressed || CoreEngine.Video?.IsPlaying == true
                 || ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance.HoldActive) return;
-            lock (SfxGate) if (!SfxGate.TryPass(DateTime.UtcNow, incoming)) return;
+            lock (SfxGate) if (!SfxGate.TryPass(SfxNow(), incoming)) return;
             var path = CoreModArt.AudioOverridePath(rel)
                 ?? ContentLocator.Resolve(Path.Combine("Resources", "sounds", rel.Replace('/', Path.DirectorySeparatorChar)));
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;

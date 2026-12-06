@@ -55,6 +55,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             _screenOcrIntervalPanel = this.FindControl<StackPanel>("ScreenOcrIntervalPanel")!;
             _txtHighlightOffHint = this.FindControl<TextBlock>("TxtHighlightOffHint")!;
             _highlightDurationPanel = this.FindControl<StackPanel>("HighlightDurationPanel")!;
+            // WPF's line names Windows OCR; elsewhere the same sentence without the engine.
+            if (!OperatingSystem.IsWindows())
+                this.FindControl<TextBlock>("TxtScreenOcrBlurb")!.Bind(TextBlock.TextProperty,
+                    (global::Avalonia.Data.Binding)new global::ConditioningControlPanel.Avalonia.Localization.StrExtension(
+                        "label_scans_your_screen_for_trigger_keywords_using_linux").ProvideValue(null!));
 
             this.FindControl<Button>("BtnAddKeywordTrigger")!.Click += (_, _) => AddTrigger();
             this.FindControl<Button>("BtnImportFromCustomTriggers")!.Click += async (_, _) => await ImportFromCustomTriggersAsync();
@@ -188,10 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                     var ocr = (int)e.NewValue * 1000;
                     if (s.ScreenOcrIntervalMs == ocr) return;
                     s.ScreenOcrIntervalMs = ocr;
-                    // ponytail: WPF also pushes the new interval into the running scanner
-                    // (App.ScreenOcr.UpdateInterval). No OCR service and no Core seam for one on
-                    // this head, so there is nothing running to re-time - the stored value is the
-                    // whole effect here, which is why this is a restore and not a half-port.
+                    Platform.KeywordTriggerHead.SyncOcr();   // WPF MainWindow.KeywordTriggers.cs:119 UpdateInterval
                     break;
                 case "SliderKeywordHighlightDuration":
                     var ms = (int)(e.NewValue * 1000);

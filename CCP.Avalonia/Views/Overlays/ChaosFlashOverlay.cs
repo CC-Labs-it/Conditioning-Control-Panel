@@ -3,10 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using SkiaSharp;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Services.Flash;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
 using ConditioningControlPanel.Services;                   // AssetFolderExclusion
 using ConditioningControlPanel.Services.UI;                // MonitorTarget
@@ -21,12 +25,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     ///
     /// <para>One click-through virtual-stage window for each independent wash/hero surface. Windows
     /// remain alive between pictures, clear after fading, and hide after eight quiet seconds.
-    /// Refused without the Win32/X11 composited overlay shim. Remote stills require the unported
-    /// remote media pool; local animation decoding reuses the spiral's bounded worker path.</para>
+    /// Refused without the Win32/X11 composited overlay shim. Remote posters use the flash pool;
+    /// local animation decoding reuses the spiral's bounded worker path.</para>
     /// </summary>
     internal static class ChaosFlashOverlay
     {
         internal static bool SkipPlatformChecksForTests;
+        internal static Func<Window, PixelRect, bool, bool, bool> ConfigureWindow = X11Overlay.SetOverrideRedirect;
         /// <summary>The one-shot scheduler for the fade steps; tests swap in a stepped clock (P08).</summary>
         internal static Action<Action, TimeSpan> Schedule = (a, t) => DispatcherTimer.RunOnce(a, t);
 
@@ -42,6 +47,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool IsAnimating => Wash.IsAnimating;
         internal static bool IsHeroAnimating => Hero.IsAnimating;
         internal static double Alpha => Wash.Alpha;
+
+        // WPF ChaosFlashOverlay RaiseActive (ChaosModeService.cs:755): re-stack both surfaces above a video.
+        internal static void RaiseActive(Action<Window> raise)
+        {
+            foreach (var w in Wash.Windows.Concat(Hero.Windows).ToArray()) if (w.IsVisible) raise(w);
+        }
         internal static Task? LastShow { get; private set; }
         internal static Task? LastHeroShow { get; private set; }
 
@@ -69,16 +80,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (want.Length == 0) return;
             var targets = want.Select(i => screens[i].Bounds).ToArray();
             // The pick and the decode run off the UI thread: a pack pick decrypts (WPF :45-58).
-            LastShow = Wash.ShowAsync(targets, durationMs, opacity, () =>
-            {
-                var enabled = AssetFolderExclusion.Enabled(files, root, s);
-                return FlashOverlay.NextFlashPath(enabled);
-            });
+            RemoteFlashSource.EnsurePrefetch();
+            LastShow = Wash.ShowAsync(targets, durationMs, opacity, () => Pick(files, root, s));
+        }
+
+        internal static (string? Path, bool Remote) Pick(IReadOnlyList<string> files, string root, ConditioningControlPanel.Models.AppSettings s)
+        {
+            var enabled = AssetFolderExclusion.Enabled(files.ToList(), root, s);
+            var remote = FlashSourceRules.ShouldDrawRemote(s, FlashOverlay.HasLocalImages(enabled.Count), FlashOverlay.Rng)
+                ? RemoteFlashSource.TryTake(FlashOverlay.Rng) : null;
+            return remote is { } item ? (item.PosterPath, true) : (FlashOverlay.NextFlashPath(enabled), false);
         }
 
         /// <summary>A wash of one given file (tests and a future caller that picked its own).</summary>
         internal static Task ShowPath(IReadOnlyList<PixelRect> targets, string path, int durationMs, double opacity)
-            => LastShow = Wash.ShowAsync(targets, durationMs, opacity, () => path);
+            => ShowPick(targets, () => (path, false), durationMs, opacity);
+
+        internal static Task ShowPick(IReadOnlyList<PixelRect> targets, Func<(string? Path, bool Remote)> pick, int durationMs, double opacity)
+            => LastShow = Wash.ShowAsync(targets, durationMs, opacity, pick);
 
         /// <summary>Back Room gif-full: a separate local-only surface, spanning every screen.</summary>
         public static void ShowHero(Visual host, string path, int durationMs, double opacity, bool still, Action? shown = null)
@@ -89,13 +108,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (gen != _heroPostGen || !CanShow) return;
                 var targets = ScreenList.Enumerate(host).Select(s => s.Bounds).ToArray();
-                LastHeroShow = Hero.ShowAsync(targets, durationMs, opacity, () => path, still, shown);
+                LastHeroShow = Hero.ShowAsync(targets, durationMs, opacity, () => (path, false), still, shown);
             });
         }
 
         internal static Task ShowHeroPath(IReadOnlyList<PixelRect> targets, string path, bool still, Action? shown = null)
             => Hero.ShowAsync(targets, 10000, .1, () =>
-                System.IO.Path.IsPathFullyQualified(path) ? path : null, still, shown);
+                (System.IO.Path.IsPathFullyQualified(path) ? path : null, false), still, shown);
 
         public static void StopHero()
         {
@@ -105,7 +124,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         public static void RaiseActive()
         {
-            foreach (var window in Wash.Windows) X11Overlay.Raise(window);
+            foreach (var window in Wash.Windows)
+                if (!ChaosRunHost.IsDescending || CoreSettings.Current.ChaosPinOnTop) X11Overlay.Raise(window);
+                else { window.Topmost = false; ConfigureWindow(window, Wash.Bounds, false, false); }
         }
         internal static void NextFrame() => Wash.NextFrame();
 
@@ -124,6 +145,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // Reuse the existing animation decoder; only stills need WPF's larger width budget.
         internal static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int stageWidth, bool still)
         {
+            // Remote media must never reach a file-shaped codec probe (WPF overlay :219).
+            // Remote posters reach this decoder as cached local files (RemoteFlashSource), never as URLs.
+            if (Uri.TryCreate(path, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                return (new(), TimeSpan.Zero);
             using var codec = SKCodec.Create(path);
             if (codec == null) return (new(), TimeSpan.Zero);
             if (!still && codec.FrameCount > 1)
@@ -158,15 +184,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             internal double Alpha { get; private set; }
 
             internal async Task ShowAsync(IReadOnlyList<PixelRect> targets, int durationMs, double opacity,
-                Func<string?> pick, bool still = false, Action? shown = null)
+                Func<(string? Path, bool Remote)> pick, bool still = false, Action? shown = null)
             {
                 if (targets.Count == 0) return;
                 var request = ++_request;
                 var bounds = StageBounds(targets);
-                string? path;
-                try { path = await Task.Run(pick); }
+                (string? Path, bool Remote) selected;
+                try { selected = await Task.Run(pick); }
                 catch (Exception ex) { Log.Debug("ChaosFlash: pick failed: {E}", ex.Message); return; }
+                var path = selected.Path;
                 if (request != _request || path == null) return;
+                // After the pick, like WPF ShowWithPick (ChaosFlashOverlay.cs:74): a run may start mid-pick.
+                var topmost = this == Hero || !ChaosRunHost.IsDescending || CoreSettings.Current.ChaosPinOnTop;
 
                 var gen = ++_gen;
                 ClearImage();
@@ -174,10 +203,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Bounds = bounds;
                 if (Windows.Count == 0)
                 {
-                    var w = new SpiralOverlayWindow();
+                    var w = new SpiralOverlayWindow { Topmost = topmost };
                     // Apply before Show: a full-stage surface must never intercept desktop clicks.
                     var safe = X11Overlay.SetClickThrough(w, true) & X11Overlay.SetOpacity(w, 0)
-                        & X11Overlay.SetOverrideRedirect(w, bounds);
+                        & ConfigureWindow(w, bounds, false, topmost);
                     if (!safe && !SkipPlatformChecksForTests)
                     {
                         _refused = true;
@@ -195,10 +224,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 foreach (var w in Windows)
                 {
+                    w.Topmost = topmost;
                     X11Overlay.SetOpacity(w, 0);
                     w.Show();
-                    X11Overlay.SetOverrideRedirect(w, bounds);
-                    X11Overlay.Raise(w); // WPF ChaosFlashOverlay.cs:72, :104: re-stack after Show
+                    ConfigureWindow(w, bounds, false, topmost);
+                    if (topmost) X11Overlay.Raise(w); // WPF ChaosWindowZ demotes an unpinned run
                 }
                 Alpha = 0;
                 var plan = ChaosFlashWash.For(durationMs, opacity);
@@ -217,7 +247,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 catch (Exception ex) { Log.Debug("ChaosFlash: shown callback failed: {E}", ex.Message); }
                 var (frames, delay) = await Task.Run(() =>
                 {
-                    try { return Decode(path, bounds.Width, still); }
+                    try { return Decode(path, bounds.Width, still || selected.Remote); }
                     catch (Exception ex) { Log.Debug("ChaosFlash: decode failed: {E}", ex.Message); return (new List<Bitmap>(), TimeSpan.Zero); }
                 });
                 if (gen != _gen)
@@ -227,6 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 (_frames, _index) = (frames, 0);
                 if (frames.Count == 0) return;
+                if (selected.Remote && !ScrolllerCreditChip.Hold(this, bounds)) { ClearImage(); return; }
                 foreach (var w in Windows) w.Spiral.Source = frames[0];
                 if (frames.Count > 1)
                 {
@@ -267,6 +298,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             private void ClearImage()
             {
+                ScrolllerCreditChip.Release(this);
                 _gifTimer?.Stop();
                 _gifTimer = null;
                 foreach (var w in Windows) w.Spiral.Source = null;

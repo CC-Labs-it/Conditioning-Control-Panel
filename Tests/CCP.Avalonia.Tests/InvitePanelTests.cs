@@ -117,6 +117,51 @@ public sealed class InvitePanelTests
     }
 
     [Fact]
+    public Task ResetDateUsesAppLanguage() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        var (oldUnlocked, oldUnlock) = (InviteRewards.UnlockedProvider, InviteRewards.TryUnlockProvider);
+        try
+        {
+            InviteRewards.UnlockedProvider = () => new HashSet<string>();
+            InviteRewards.TryUnlockProvider = _ => true;
+            LocalizationManager.Instance.SetLanguage("en");
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+            var panel = Panel(new Wire(Mine, "{}"));
+            await panel.RefreshAsync(force: true);
+            var date = DateTime.Parse("2026-11-01T00:00:00Z", null, System.Globalization.DateTimeStyles.AdjustToUniversal).ToLocalTime();
+            Assert.Contains(Loc.GetF("invites_resets", date.ToString("d MMM", System.Globalization.CultureInfo.GetCultureInfo("en"))), All<TextBlock>(panel).Select(t => t.Text));
+        }
+        finally { (InviteRewards.UnlockedProvider, InviteRewards.TryUnlockProvider) = (oldUnlocked, oldUnlock); System.Globalization.CultureInfo.CurrentCulture = culture; LocalizationManager.Instance.SetLanguage(language); }
+    });
+
+    [Fact]
+    public Task RedeemDateUsesAppLanguage() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        var settings = CoreSettings.Current;
+        var until = settings.InviteGrantUntil;
+        try
+        {
+            LocalizationManager.Instance.SetLanguage("en");
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+            settings.InviteGrantUntil = null;
+            var grant = DateTime.UtcNow.AddDays(7);
+            var wire = new Wire("""{"ok":false,"reason":"not_subscribed"}""", $$"""{"ok":true,"grant_until":"{{grant:O}}"}""");
+            var panel = Panel(wire);
+            await panel.RefreshAsync(force: true);
+            Tagged<TextBox>(panel, "invite-code")!.Text = "BAMBI-CCCC";
+            Tagged<Button>(panel, "invite-redeem")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await panel.Redeeming!;
+            var date = settings.InviteGrantUntil!.Value.ToLocalTime();
+            Assert.Equal(Loc.GetF("invites_redeem_ok", date.ToString("d MMM, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("en"))), Tagged<TextBlock>(panel, "invite-result")!.Text);
+        }
+        finally { settings.InviteGrantUntil = until; InvitePanel.CancelExpiry(); System.Globalization.CultureInfo.CurrentCulture = culture; LocalizationManager.Instance.SetLanguage(language); }
+    });
+
+    [Fact]
     public Task SignedOutOrPremiumWithoutCodesShowsNothing() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var wire = new Wire("""{"ok":false,"reason":"not_subscribed"}""", "{}");
@@ -162,7 +207,7 @@ public sealed class InvitePanelTests
             await panel.Redeeming!;
             Assert.True(s.HasInviteGrant);
             Assert.True(InvitePanel.ExpiryArmed); // the end of the week will repaint the gates
-            Assert.Equal(Loc.GetF("invites_redeem_ok", s.InviteGrantUntil!.Value.ToLocalTime().ToString("d MMM, HH:mm")),
+            Assert.Equal(Loc.GetF("invites_redeem_ok", Loc.Date(s.InviteGrantUntil!.Value.ToLocalTime(), "d MMM, HH:mm")),
                 Tagged<TextBlock>(panel, "invite-result")!.Text);
         }
         finally { s.InviteGrantUntil = until; InvitePanel.CancelExpiry(); }
@@ -325,4 +370,50 @@ public sealed class InvitePanelTests
         finally { s.InviteGrantUntil = until; InvitePanel.CancelExpiry(); shell.Close(); }
         return Task.CompletedTask;
     });
+
+    /// <summary>WPF InvitePanel.cs:405-414 BadgeImage(grey: !reached): a locked rung's badge is greyscale (alpha kept),
+    /// an earned one keeps its colour. Synthetic pixels, so the check never depends on LFS art being checked out.</summary>
+    [Fact]
+    public Task LockedRungBadgesAreGreyEarnedOnesKeepTheirColour() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsurePlatform();
+        var src = new global::Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(4, 4), new Vector(96, 96),
+            global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul);
+        using (var fb = src.Lock())
+            for (var i = 0; i < 16; i++)
+                System.Runtime.InteropServices.Marshal.WriteInt32(fb.Address, i * 4, unchecked((int)0xFF2080E0));   // opaque, strongly coloured
+        Assert.Equal(16, ColouredPixels(src));
+        var grey = Assert.IsAssignableFrom<global::Avalonia.Media.Imaging.Bitmap>(InvitePanel.Grey(src));
+        Assert.Equal(0, ColouredPixels(grey));
+        Assert.All(Pixels(grey).Where((_, i) => i % 4 == 3), a => Assert.Equal(0xFF, a));   // alpha kept
+
+        // The real tile, when the badge art is on disk (LFS): earned keeps colour, locked is grey.
+        var rung = InviteRewards.Ladder[0];
+        if (All<Image>(InvitePanel.RungTile(rung, converted: rung.Converted, isNext: false)).FirstOrDefault()?.Source is global::Avalonia.Media.Imaging.Bitmap earned)
+        {
+            Assert.True(ColouredPixels(earned) > 100);
+            var locked = Assert.IsAssignableFrom<global::Avalonia.Media.Imaging.Bitmap>(All<Image>(InvitePanel.RungTile(rung, converted: 0, isNext: true)).First().Source);
+            Assert.Equal(0, ColouredPixels(locked));
+        }
+        return Task.CompletedTask;
+    });
+
+    private static byte[] Pixels(global::Avalonia.Media.Imaging.Bitmap bmp)
+    {
+        int w = bmp.PixelSize.Width, h = bmp.PixelSize.Height, stride = w * 4;
+        var px = new byte[stride * h];
+        var pin = System.Runtime.InteropServices.GCHandle.Alloc(px, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try { bmp.CopyPixels(new PixelRect(0, 0, w, h), pin.AddrOfPinnedObject(), px.Length, stride); }
+        finally { pin.Free(); }
+        return px;
+    }
+
+    private static int ColouredPixels(global::Avalonia.Media.Imaging.Bitmap bmp)
+    {
+        var px = Pixels(bmp);
+        int n = 0;
+        for (var i = 0; i < px.Length; i += 4)
+            if (Math.Abs(px[i] - px[i + 1]) > 8 || Math.Abs(px[i + 1] - px[i + 2]) > 8) n++;
+        return n;
+    }
 }

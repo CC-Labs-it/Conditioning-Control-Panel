@@ -1,8 +1,11 @@
 using System;
+using System.IO;
+using Avalonia.Platform.Storage;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using ConditioningControlPanel.Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -23,8 +26,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
     /// <summary>
     /// SETTINGS · ACCOUNT, ported from the WPF head.
     ///
-    /// <para>Every card is live except cloud backup/restore and GDPR export (hidden until
-    /// ProfileSync's calls reach Core). Providers come from <c>AccountSeed</c>; the tier card asks
+    /// <para>Every card is live, including cloud backup/restore and GDPR export. Providers come from <c>AccountSeed</c>; the tier card asks
     /// <c>CoreAccount</c> exactly what WPF asks (<c>HasLabAccess</c> then <c>HasPremiumAccess</c>).</para>
     /// </summary>
     public partial class AccountSettingsSection : UserControl, IAppSettingsSection
@@ -52,6 +54,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             InitializeComponent();
 
             _tierCard = this.FindControl<Border>("AccountTierCard")!;
+            _tierCard.PointerReleased += async (_, e) =>
+            {
+                if (e.InitialPressMouseButton != MouseButton.Left || CoreAccount.IsLoggedIn || AccountSeed.SandboxWhitelisted) return;
+                e.Handled = true;
+                if (Shell is { } shell) await shell.OpenUnifiedLoginDialog();
+            };
             _tierBadge = this.FindControl<Border>("AccountTierBadge")!;
             _txtBadge = this.FindControl<IconGlyph>("TxtAccountTierBadge")!;
             _txtName = this.FindControl<TextBlock>("TxtAccountSectionName")!;
@@ -66,21 +74,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // UpdatePatreonUI, Chaster ProfileChanged). Subscribed only while attached (P41).
             EventHandler changed = (_, _) => Post();
             EventHandler<PatreonTier> tier = (_, _) => Post();
+            // The support card names the active mod's takeover; ModChanged can be raised off the UI thread.
+            EventHandler<ModPackage> mod = (_, _) => global::Avalonia.Threading.Dispatcher.UIThread.Post(RefreshSupportFeatures);
             Action chasterChanged = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(RefreshChaster);
             ChasterService? chaster = null;
+            ProviderSubscription? patreon = null, substar = null;
             AttachedToVisualTree += (_, _) =>
             {
                 LocalizationManager.Instance.LanguageChanged += changed;
-                if (AccountSeed.Patreon is { } p) p.TierChanged += tier;
-                if (AccountSeed.SubscribeStar is { } ss) ss.TierChanged += tier;
+                CoreMods.ModChanged += mod;
+                AccountSeed.GraceClosed += Post;
+                patreon = AccountSeed.Patreon; substar = AccountSeed.SubscribeStar;
+                if (patreon != null) patreon.TierChanged += tier;
+                if (substar != null) substar.TierChanged += tier;
                 if ((chaster = ChasterHead.Service) is { } c) { c.ProfileChanged += chasterChanged; c.LinkChanged += chasterChanged; c.LockChanged += chasterChanged; }
                 Refresh();
             };
             DetachedFromVisualTree += (_, _) =>
             {
                 LocalizationManager.Instance.LanguageChanged -= changed;
-                if (AccountSeed.Patreon is { } p) p.TierChanged -= tier;
-                if (AccountSeed.SubscribeStar is { } ss) ss.TierChanged -= tier;
+                CoreMods.ModChanged -= mod;
+                AccountSeed.GraceClosed -= Post;
+                if (patreon != null) patreon.TierChanged -= tier;
+                if (substar != null) substar.TierChanged -= tier;
+                patreon = substar = null;
                 if (chaster is { } c) { c.ProfileChanged -= chasterChanged; c.LinkChanged -= chasterChanged; c.LockChanged -= chasterChanged; }
                 chaster = null;
                 _linkCts?.Cancel(); // a Link waiting on the browser frees its callback port with the page
@@ -97,14 +114,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // WPF MainWindow/MainWindow.Exclusives.cs:296 -> ShowVaultPage -> RefreshVaultCore: gates can move between visits.
             if (PlansView.PlansActive) PlansView.RefreshVault();
         }
-
-        private void Post() => global::Avalonia.Threading.Dispatcher.UIThread.Post(Refresh);
+        private void Post() => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (VisualRoot != null) Refresh(); });
 
         /// <summary>Repaints the account/tier card from the account seam. Never throws.</summary>
         internal void RefreshTierBadge()
         {
             try
             {
+                _tierCard.Cursor = CoreAccount.IsLoggedIn || AccountSeed.SandboxWhitelisted ? null : new Cursor(StandardCursorType.Hand);
                 if (!CoreAccount.IsLoggedIn && !AccountSeed.SandboxWhitelisted)
                 {
                     _txtName.Text = Loc.Get("account_chip_sign_in");
@@ -170,6 +187,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex) { Log.Debug("AccountSettingsSection.RefreshProviders failed: {E}", ex.Message); }
             RefreshChaster();
             RefreshFriendsPresence();
+            RefreshSupportFeatures();
+        }
+
+        internal string? SupportFeaturesText => RunPatreonFeatures.Text;
+
+        // WPF MainWindow.xaml.cs:2455-2458 (LoadTakeoverImage): the support card names the active takeover.
+        // A code write replaces the {loc:Str} default, so Refresh re-runs it on every language change.
+        private void RefreshSupportFeatures()
+        {
+            var title = CoreMods.Service?.GetTakeoverLabel() ?? Loc.Get("tab_takeover");
+            RunPatreonFeatures.Text = Loc.GetF("label_patreon_features", title);
         }
 
         private static string Tier(PatreonTier tier, bool whitelisted, bool active) => tier switch
@@ -256,7 +284,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             linkDiscord.IsVisible = hasUnifiedId && !hasLinkedDiscord;
             // WPF BtnLinkDiscord_Click finally: the label comes back after a failed/cancelled link.
             if (linkDiscord.IsEnabled) Find<IconLabel>("TxtBtnLinkDiscord").Key = "btn_link_discord";
-            // WPF MainWindow.Patreon.cs:682-688. ponytail: BtnExportData stays collapsed (wire-views-settings-account-b-next).
+            // WPF MainWindow.Patreon.cs:682-688: cloud identity sections.
             Find<Border>("CloudSettingsBackupSection").IsVisible = hasUnifiedId;
             Find<Border>("DataPrivacySection").IsVisible = hasUnifiedId;
             if (hasUnifiedId) _ = UpdateBackupStatusAsync();
@@ -301,6 +329,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         private async void BtnPatreonLogin_Click(object? sender, RoutedEventArgs e) => await Guard(ProviderClickAsync("patreon", Find<Button>("BtnPatreonLogin"), "TxtBtnPatreonLogin"));
         private async void BtnSubscribeStarLogin_Click(object? sender, RoutedEventArgs e) => await Guard(ProviderClickAsync("substar", Find<Button>("BtnSubscribeStarLogin"), "TxtBtnSubscribeStarLogin"));
         private async void BtnDiscordLogin_Click(object? sender, RoutedEventArgs e) => await Guard(ProviderClickAsync("discord", Find<Button>("BtnDiscordLogin"), "TxtBtnDiscordLogin"));
+        internal Func<Task>? ReconnectPatreonOverride;
+        internal Task ReconnectPatreonAsync() => ReconnectPatreonOverride?.Invoke()
+            ?? Guard(LinkAsync("patreon", Find<Button>("BtnLinkPatreon"), "TxtBtnLinkPatreon"));
+
         private async void BtnLinkPatreon_Click(object? sender, RoutedEventArgs e) => await Guard(LinkAsync("patreon", Find<Button>("BtnLinkPatreon"), "TxtBtnLinkPatreon"));
         private async void BtnLinkDiscord_Click(object? sender, RoutedEventArgs e) => await Guard(LinkAsync("discord", Find<Button>("BtnLinkDiscord"), "TxtBtnLinkDiscord"));
 
@@ -505,6 +537,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             label.Key = "btn_backing_up";
             try
             {
+                App.CloudAutoBackup?.NoteForced();   // WPF BackupSettingsAsync(force: true) stamps the debounce
                 if (await NewBackup().BackupAsync(CoreSettings.Current))
                 {
                     await Tell(Owner, Loc.Get("title_backup_complete"), Loc.Get("msg_settings_backed_up_to_cloud_successfully"));
@@ -587,9 +620,54 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
         }
 
-        // ponytail: GDPR export - ProfileSyncService.ExportDataAsync plus a save-file picker; the
-        // button stays collapsed until that transport reaches Core.
-        private void BtnExportData_Click(object? sender, RoutedEventArgs e) { }
+        // WPF MainWindow.CloudBackup.cs:191-243: download, ask where to save, then report.
+        internal static Func<Window?, Task<IStorageFile?>> PickExportFile = async owner => owner == null ? null :
+            await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = Loc.Get("title_save_data_export"),
+                SuggestedFileName = $"my-data-export-{DateTime.Now:yyyy-MM-dd}.json",
+                DefaultExtension = "json",
+                FileTypeChoices = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } }
+            });
+
+        private async void BtnExportData_Click(object? sender, RoutedEventArgs e) => await Guard(ExportDataAsync());
+
+        internal async Task ExportDataAsync()
+        {
+            var button = Find<Button>("BtnExportData");
+            if (!button.IsEnabled) return;
+            var label = Find<TextBlock>("TxtBtnExportData");
+            button.IsEnabled = false;
+            label.Text = Loc.Get("btn_exporting");
+            try
+            {
+                var (success, error, json) = await NewBackup().ExportDataAsync(CoreSettings.Current);
+                if (!success || json == null)
+                {
+                    await Tell(Owner, Loc.Get("title_export_failed"), error ?? Loc.Get("msg_failed_to_export_data"));
+                    return;
+                }
+                using var file = await PickExportFile(Owner);
+                if (file == null) return;
+                await using (var stream = await file.OpenWriteAsync())
+                {
+                    stream.SetLength(0);
+                    await using var writer = new StreamWriter(stream);
+                    await writer.WriteAsync(json);
+                }
+                await Tell(Owner, Loc.Get("title_export_complete"), Loc.GetF("msg_data_exported_to_0", file.TryGetLocalPath() ?? file.Name));
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Data export failed");
+                await Tell(Owner, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed_0", ex.Message));
+            }
+            finally
+            {
+                button.IsEnabled = true;
+                label.Text = Loc.Get("btn_export_my_data");
+            }
+        }
 
         // Live: WPF used Process.Start with UseShellExecute, Avalonia's Launcher is the
         // cross-platform equivalent. Same two URLs MainWindow.CloudBackup.cs and

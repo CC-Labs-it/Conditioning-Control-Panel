@@ -3,12 +3,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Services.EmiDesk;
 using Serilog;
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 {
-    // WPF EmiDeskWindow.Bubble.cs:40-493. Voice and book-side preference remain missing.
+    // WPF EmiDeskWindow.Bubble.cs:40-493. Voice remains missing; the book dodge is WPF :346-361.
     public partial class EmiDeskWindow
     {
         private static readonly IBrush BubbleFill = new ImmutableSolidColorBrush(Color.FromRgb(0x18, 0x18, 0x32));
@@ -22,12 +24,137 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private Border? _bubble;
         private TextBlock? _bubbleText;
         private Polygon? _bubbleTail;
+        private StackPanel? _bubbleContent;
+        private StackPanel? _askChips;
+        private AskDraw? _ask;
+        private EmiLineEngine? _askEngine;
+        internal bool AskLive => _ask != null;
+        private DispatcherTimer? _askTimer;
+        private Action? _askTimerStep;
+        private int _askStage;
+        // The same one-shot timer is stepped by the headless tests.
+        internal int AskDelayMs => _askTimer == null ? 0 : (int)_askTimer.Interval.TotalMilliseconds;
+        internal void AdvanceAskTimer()
+        {
+            var step = _askTimerStep;
+            StopAskTimer();
+            step?.Invoke();
+        }
+        private void StartAskTimer(int ms, Action step)
+        {
+            StopAskTimer();
+            _askTimerStep = step;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            _askTimer = timer;
+            timer.Tick += (_, _) => { if (ReferenceEquals(_askTimer, timer)) AdvanceAskTimer(); };
+            timer.Start();
+        }
+        private void StopAskTimer()
+        {
+            _askTimer?.Stop();
+            _askTimer = null;
+            _askTimerStep = null;
+        }
+
+        internal void ShowAsk(AskDraw ask, EmiLineEngine engine)
+        {
+            if (!IsVisible || PresentationActive) return;
+            StopAskTimer();
+            CancelChain();
+            CancelHold();
+            CloseGlass();
+            StopIdleBeats();
+            EnsureBubble();
+            _ask = ask;
+            _askEngine = engine;
+            engine.Ack(ask.Id);
+            EmiDeskService.Instance.NoteEmiSpoke();
+            _askStage = 0;
+            DrawFace(EmiChains.RestFace);
+            ShowBubble(".");
+            StartAskTimer(420, AskCadenceStep);
+        }
+        private void AskCadenceStep()
+        {
+            var ask = _ask;
+            if (ask == null) return;
+            switch (++_askStage)
+            {
+                case 1: ShowBubble(".."); StartAskTimer(420, AskCadenceStep); return;
+                case 2: ShowBubble("..."); StartAskTimer(520, AskCadenceStep); return;
+            }
+            DrawFace(string.IsNullOrEmpty(ask.Face) ? "^_^" : ask.Face);
+            ShowBubble(ask.Question);
+            _askChips!.Children.Clear();
+            for (int i = 0; i < 2; i++)
+            {
+                int answer = i;
+                var button = new Button { Content = ask.Chips[i], Margin = new Thickness(0, 4, 4, 0) };
+                button.Click += (_, _) => AnswerAsk(answer);
+                _askChips.Children.Add(button);
+            }
+            _askChips.IsVisible = true;
+            _bubble!.IsHitTestVisible = true;
+            _bubbleCanvas.IsHitTestVisible = true;
+            LayoutBubble();
+            (_askChips.Children[0] as Button)?.Focus();
+        }
+        internal void AnswerAsk(int index)
+        {
+            var ask = _ask;
+            var engine = _askEngine;
+            if (ask == null || engine == null || _askStage < 3) return;
+            ClearAsk();
+            engine.NoteAskAnswered();
+            EmiDeskService.Instance.Fire("askAnswered", new { answer = index == 0 ? "yes" : "no" });
+            SpeakLine(index == 0 ? ask.Yes : ask.No, engine);
+            EmiOffers.Run(index == 0 ? ask.Effect : ask.EffectNo, fromAsk: true);
+        }
+        internal void CancelAsk(bool visual = true)
+        {
+            if (_ask == null)
+            {
+                if (!visual) { StopAskTimer(); HideBubble(); }
+                return;
+            }
+            var engine = _askEngine;
+            ClearAsk();
+            engine?.NoteAskIgnored();
+            EmiDeskService.Instance.Fire("askIgnored", new { });
+            if (!visual) return;
+            CancelChain();
+            CancelHold();
+            StopIdleBeats();
+            DrawFace("-_-");
+            StartAskTimer(1400, () =>
+            {
+                ShowBubble("...");
+                StartAskTimer(700, () =>
+                {
+                    HideBubble();
+                    DrawFace(EmiChains.RestFace);
+                    RestartIdleBeats();
+                });
+            });
+        }
+        private void ClearAsk()
+        {
+            StopAskTimer();
+            _ask = null;
+            _askEngine = null;
+            if (_askChips != null) { _askChips.Children.Clear(); _askChips.IsVisible = false; }
+            if (_bubble != null) _bubble.IsHitTestVisible = false;
+            _bubbleCanvas.IsHitTestVisible = false;
+            HideBubble();
+        }
         /// <summary>The bubble's text while it is up, else null (test seam).</summary>
         internal string? BubbleText => _bubble is { IsVisible: true } ? _bubbleText?.Text : null;
         partial void OnBubbleTextCore(string? text)
         {
             try
             {
+                // WPF Bubble.cs:140: an open offer owns the bubble, including during its dots.
+                if (AskLive) return;
                 if (string.IsNullOrEmpty(text)) { HideBubble(); return; }
                 ShowBubble(text!);
             }
@@ -36,6 +163,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private void EnsureBubble()
         {
             if (_bubble != null) return;
+            KeyDown += (_, e) => { if (e.Key == Key.Escape && AskLive) { CancelAsk(); e.Handled = true; } };
             _bubbleText = new TextBlock
             {
                 Foreground = BubbleInk,
@@ -43,6 +171,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 TextWrapping = TextWrapping.Wrap,
                 IsHitTestVisible = false
             };
+            _askChips = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal, IsVisible = false };
+            _bubbleContent = new StackPanel();
+            _bubbleContent.Children.Add(_bubbleText);
+            _bubbleContent.Children.Add(_askChips);
             _bubble = new Border
             {
                 Background = BubbleFill,
@@ -50,7 +182,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 8, 10, 8),
                 IsHitTestVisible = false,
-                Child = _bubbleText,
+                Child = _bubbleContent,
                 IsVisible = false
             };
             _bubbleTail = new Polygon
@@ -76,6 +208,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (_bubbleTail != null) _bubbleTail.IsVisible = true;
             LayoutBubble();
         }
+        /// <summary>WPF EmiBook.SideChanged subscriber: the book opened, closed or changed side.</summary>
+        internal void OnBookSideChanged() => LayoutBubble();
+
         private void HideBubble()
         {
             if (_bubble != null) _bubble.IsVisible = false;
@@ -106,9 +241,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     workLeft = this.PointToClient(screen.WorkingArea.TopLeft).X;
                     workRight = this.PointToClient(screen.WorkingArea.TopRight).X;
                 }
+                // WPF :355-361 THE BOOK DODGE: the book on her right (+1) sends the bubble to her left;
+                // the screen-edge arbitration still has the final word.
+                int bookSide = 0;
+                try { bookSide = _book?.SideOfHer ?? 0; }
+                catch (Exception ex) { Log.Debug(ex, "[EmiDesk] book side unreadable, bubble keeps its default"); }
                 var placement = EmiBubblePlacement.Resolve(
                     left, bodyX + bw * (1.0 - BubbleLeftFrac) - size.Width, size.Width,
-                    false, winW, workLeft, workRight);
+                    bookSide > 0, winW, workLeft, workRight);
                 left = placement.Left;
                 bool flip = placement.Flip;
                 if (top < 2) top = 2;

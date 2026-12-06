@@ -33,6 +33,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns the
             // x:Name fields, and everything below reads them.
             InitializeComponent();
+            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck();   // the gold box's own rows (WPF SuperRows)
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             BtnTestFlash.Click += (_, _) => Overlays.FlashOverlay.TriggerOnce(this);
@@ -46,6 +47,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             ChkClickable.IsCheckedChanged += ChkClickable_Changed;
             ChkStayUntilPopped.IsCheckedChanged += ChkStayUntilPopped_Changed;
             ChkFlashShatter.IsCheckedChanged += ChkFlashShatter_Changed;
+            ChkJackpotRemix.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.JackpotRemixEnabled = ChkJackpotRemix.IsChecked == true;
+                CoreSettings.Save();
+            };
             CmbExit.SelectionChanged += CmbExit_Changed;
             ChkCorruption.IsCheckedChanged += ChkCorruption_Changed;
             ChkHydraLinked.IsCheckedChanged += ChkHydraLinked_Changed;
@@ -57,7 +64,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             ChkFlashGazeLinger.IsCheckedChanged += ChkFlashGazeLinger_Changed;
             SliderFlashLingerMs.ValueChanged += SliderFlashLingerMs_Changed;
             CmbMotion.SelectionChanged += CmbMotion_Changed;
+            ChkFlashRoundedCorners.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.FlashRoundedCorners = ChkFlashRoundedCorners.IsChecked ?? false;
+                CoreSettings.Save();
+            };
             SliderDriftSpeed.ValueChanged += SliderDriftSpeed_Changed;
+            ChkFlashDraggable.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.FlashDraggable = ChkFlashDraggable.IsChecked ?? false;
+                CoreSettings.Save();
+            };
 
             // WPF OnLoaded: Configure, then RowChanged re-measures the box (OnGetRowChanged -> RefreshV2Box).
             RowGetFlashesV2.RowChanged += (_, _) => OnGetRowChanged();
@@ -65,11 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
             LoadFromSettings();
 
-            // ponytail: WPF also repaints the hero and side art plates here (ApplyFeatureArt +
-            // App.Mods.ModChanged). The mod-override half of ResolveImageDecoded is portable now
-            // (CoreModArt.OverridePath), but the plate still needs a named ImageBrush in the
-            // .axaml, which Avalonia rejects (x:Name on a brush is AVLN2000); the port draws a
-            // static wash instead, so there is nothing here to repaint.
+            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, SideArt);
         }
 
         // ---- settings instance tracking (WPF: SettingsHook + ISettingsRebindable) --------------
@@ -80,12 +95,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             base.OnAttachedToVisualTree(e);
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.GrantsChanged += OnGrantsChanged;
             RebindToCurrentSettings();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.GrantsChanged -= OnGrantsChanged;
             Unhook();
             base.OnDetachedFromVisualTree(e);
         }
@@ -127,10 +144,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 ChkStayUntilPopped.IsChecked = s.FlashStayUntilPopped;
                 BuildExitPicker(s.FlashExitStyle);
                 ChkFlashShatter.IsChecked = s.FlashShatterEnabled;
+                ChkJackpotRemix.IsChecked = s.JackpotRemixEnabled;
                 RefreshExitRow();
                 ChkCorruption.IsChecked = s.CorruptionMode;
                 ChkHydraLinked.IsChecked = s.HydraLinkedTiming;
                 ChkGlow.IsChecked = s.FlashGlowEnabled;
+                ChkFlashRoundedCorners.IsChecked = s.FlashRoundedCorners;
+                ChkFlashDraggable.IsChecked = s.FlashDraggable;
                 ChkSolidMode.IsChecked = s.FlashSolidMode;
                 ChkFlashGazePop.IsChecked = s.FlashGazePopEnabled;
                 ChkFlashGazeLinger.IsChecked = s.FlashGazeLingerEnabled;
@@ -147,44 +167,44 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         }
 
         // ---- Flashes v2 motion picker (WPF FlashFeatureControl.xaml.cs:414-560) ----------------
-        // WPF FlashFeatureControl.xaml.cs:81-85 rebuilds on every grant change, including revokes.
-        private void OnGetRowChanged()
+        private void OnGetRowChanged() => RefreshV2Box();
+
+        // WPF FlashFeatureControl.xaml.cs:75,81-85: every grant change (revokes too) refreshes the exit
+        // state and rebuilds the picker without overwriting the saved style.
+        private void OnGrantsChanged() => Dispatcher.UIThread.Post(() =>
         {
-            // WPF FlashFeatureControl.xaml.cs:75,81-85 also refreshes the exit state on grants.
             RefreshExitRow();
-            if (RowMotion.IsVisible == Platform.PrizeOwnership.IsGranted(Platform.PrizeOwnership.FlashDriftBounce)
-                && RowShatter.IsVisible == Platform.PrizeOwnership.OwnsFlashV2())
-            {
-                RefreshV2Box();
-                return;
-            }
             var wasLoading = _isLoading;
             _isLoading = true;
             try { BuildMotionPicker(); }
             finally { _isLoading = wasLoading; }
-        }
+        });
 
         /// <summary>WPF RefreshV2Box: the box holds the offer while nothing is owned and collapses once
-        /// no motion, Shatter or Get it row is left.</summary>
-        private void RefreshV2Box() =>
-            BoxFlashV2.IsVisible = RowMotion.IsVisible || RowShatter.IsVisible || !RowGetFlashesV2.IsRowHidden;
+        /// no motion, rounded corners, draggable, Shatter or Get it row is left.</summary>
+        private void RefreshV2Box()
+        {
+            RowJackpotRemix.IsVisible = Platform.PrizeOwnership.IsGranted(Platform.PrizeOwnership.JackpotRemix);
+            RowRoundedCorners.IsVisible = RowMotion.IsVisible;
+            RowDraggable.IsVisible = RowMotion.IsVisible;
+            BoxFlashV2.IsVisible = RowMotion.IsVisible || RowShatter.IsVisible || RowJackpotRemix.IsVisible || !RowGetFlashesV2.IsRowHidden;
+        }
 
         /// <summary>Still always, Drift and Bounce with its v2 pill when owned, Mix once anything v2 is
-        /// owned. Pendulum is not offered: this head cannot play it yet (it would play Still).</summary>
+        /// owned, Pendulum when owned, then Mix.</summary>
         private void BuildMotionPicker()
         {
             var drift = Platform.PrizeOwnership.IsGranted(Platform.PrizeOwnership.FlashDriftBounce);
+            var pendulum = Platform.PrizeOwnership.IsGranted(ConditioningControlPanel.Services.Prizes.PrizeGrants.FlashPendulum);
             RowShatter.IsVisible = Platform.PrizeOwnership.OwnsFlashV2();
-            RowMotion.IsVisible = drift;
+            RowMotion.IsVisible = drift || pendulum;
             RefreshV2Box();
             CmbMotion.Items.Clear();
             AddMotionChoice(FlashMotionStyle.Still, "option_flash_motion_still", v2: false);
-            if (drift)
-            {
-                AddMotionChoice(FlashMotionStyle.DriftBounce, "option_flash_motion_drift", v2: true);
-                AddMotionChoice(FlashMotionStyle.Mix, "option_flash_motion_mix", v2: false);
-            }
-            // A style with no row here (unowned, Pendulum) shows as Still, which is how it plays.
+            if (drift) AddMotionChoice(FlashMotionStyle.DriftBounce, "option_flash_motion_drift", v2: true);
+            if (pendulum) AddMotionChoice(FlashMotionStyle.Pendulum, "option_flash_motion_pendulum", v2: true);
+            if (drift || pendulum) AddMotionChoice(FlashMotionStyle.Mix, "option_flash_motion_mix", v2: false);
+            // An unowned style shows as Still, which is how it plays.
             var style = CoreSettings.Current.FlashMotionStyle;
             CmbMotion.SelectedItem = CmbMotion.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is FlashMotionStyle t && t == style)
                 ?? CmbMotion.Items[0];
@@ -259,9 +279,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 e.PropertyName == nameof(AppSettings.FlashStayUntilPopped) ||
                 e.PropertyName == nameof(AppSettings.FlashExitStyle) ||
                 e.PropertyName == nameof(AppSettings.FlashShatterEnabled) ||
+                e.PropertyName == nameof(AppSettings.JackpotRemixEnabled) ||
                 e.PropertyName == nameof(AppSettings.CorruptionMode) ||
                 e.PropertyName == nameof(AppSettings.HydraLinkedTiming) ||
                 e.PropertyName == nameof(AppSettings.FlashGlowEnabled) ||
+                e.PropertyName == nameof(AppSettings.FlashRoundedCorners) ||
+                e.PropertyName == nameof(AppSettings.FlashDraggable) ||
                 e.PropertyName == nameof(AppSettings.FlashSolidMode) ||
                 e.PropertyName == nameof(AppSettings.FlashGazePopEnabled) ||
                 e.PropertyName == nameof(AppSettings.FlashGazeLingerEnabled) ||

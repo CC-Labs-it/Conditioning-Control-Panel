@@ -1,8 +1,8 @@
 // PORTED from ConditioningControlPanel/Chaos/ChaosEStimOverlay.cs (ChaosEStimOverlay + ChaosEStimGlow).
 // The maths (bolt path, strike timeline, halo follow and pulse) is Core's ChaosEStimMath; this file only draws.
 //
-// ponytail: Strike/Arm callers wait for charged-pop conduction and e_stim toy effects.
-// The bubble field and toy buttons exist, but their e-stim effects do not. Device output is untouched.
+// Charged player pops (BubbleOverlay.EStimClick) and the e_stim toy (ChaosRunHost.Toys) call this overlay.
+// Free synergy discharges are not ported yet. The e-stim DEVICE output is untouched.
 
 using System;
 using System.Collections.Generic;
@@ -54,6 +54,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         internal static Action<Window> RaiseWindow = w => X11Overlay.Raise(w);
+        internal static Func<TopLevel, bool, bool> SetClickThrough = X11Overlay.SetClickThrough;
+        internal static Func<Window, PixelRect, bool, bool, bool> SetOverrideRedirect = X11Overlay.SetOverrideRedirect;
 
         /// <summary>WPF ChaosEStimOverlay.cs:46,329: realize both windows once, then idle hidden.</summary>
         public static void EnsureCreated() => OnUi(() =>
@@ -74,11 +76,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             return _active = w;
         }
 
-        // ponytail: the gameplay-layer re-stack caller waits for chaos mandatory-video integration.
         /// <summary>WPF ChaosEStimOverlay.cs:100,397: re-stack live windows without unhiding them.</summary>
         public static void RaiseActive()
         {
-            if (_active is { IsVisible: true } w) RaiseWindow(w);
+            if (_active is { } w)
+            {
+                if (!CoreSettings.Current.ChaosPinOnTop) w.Topmost = false;
+                else if (w.IsVisible) RaiseWindow(w);
+            }
             ChaosEStimGlow.RaiseActive();
         }
 
@@ -94,7 +99,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     var w = Create();
                     if (w == null) return;
                     if (!w.IsVisible) w.Show();
-                    RaiseWindow(w);   // un-hiding doesn't re-stack (WPF RaiseAboveVideo)
+                    if (CoreSettings.Current.ChaosPinOnTop) RaiseWindow(w);   // un-hiding doesn't re-stack
+                    else w.Topmost = false;
                     w.BeginStrike(boltsPx);
                 }
                 catch (Exception ex) { Log.Debug("ChaosEStim.Strike: {E}", ex.Message); }
@@ -124,6 +130,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private int _step;
         private double _scale = 1;
         private double _alpha;
+        private bool _gentle;
+        private int _riseMs, _fadeMs;
 
         /// <summary>--render-all: one sample strike so the PNG shows the bolt, flash and colours.</summary>
         public ChaosEStimOverlay() : this(sample: true) { }
@@ -133,7 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             SystemDecorations = WindowDecorations.None;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             Background = Brushes.Transparent;
-            Topmost = true;
+            Topmost = CoreSettings.Current.ChaosPinOnTop;
             ShowInTaskbar = false;
             ShowActivated = false;
             CanResize = false;
@@ -160,7 +168,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (CoreSettings.Current.DualMonitorEnabled)
                 foreach (var s in Screens!.All) bounds = bounds.Union(s.Bounds);
             if (SkipPlatformChecksForTests) return true;
-            if (!X11Overlay.SetClickThrough(this, true) | !X11Overlay.SetOverrideRedirect(this, bounds))
+            if (!SetClickThrough(this, true) | !SetOverrideRedirect(this, bounds, false, Topmost))
             {
                 Log.Warning("ChaosEStim: the platform refused a click-through topmost overlay, no lightning");
                 return false;
@@ -176,6 +184,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 return new Point(x, y);
             }
             _tick.Stop();
+            _gentle = !ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker;
+            _riseMs = ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(0);
+            _fadeMs = ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(M.FadeMs);
+            SetAlpha(_gentle ? 0 : M.StrikeOpacity);
             Draw(boltsPx.Select(b => (Local(b.From), Local(b.To))).ToList());
             _start = Clock.GetTimestamp();
             _tick.Start();
@@ -191,7 +203,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void Draw(IReadOnlyList<(Point A, Point B)> bolts)
         {
-            SetAlpha(M.StrikeOpacity);
             _canvas.Children.Clear();
             _segments.Clear();
             _lines.Clear();
@@ -239,8 +250,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             double ms = Clock.GetElapsedTime(_start).TotalMilliseconds;
             int step = M.FlickerStep(ms);
-            if (step > _step) { _step = step; Jitter(); }
-            var op = M.StrikeOpacityAt(ms);
+            if (!_gentle && step > _step) { _step = step; Jitter(); }
+            var op = _gentle ? M.GentleStrikeOpacityAt(ms, _riseMs, _fadeMs) : M.StrikeOpacityAt(ms);
             if (op is double o) { SetAlpha(o); return; }
             _tick.Stop();
             _canvas.Children.Clear();
@@ -248,6 +259,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         internal bool IsTicking => _tick.IsEnabled;
+        internal IReadOnlyList<Point> FirstBoltPoints => _lines[0].Core.Points!.ToArray();
         internal int BoltCount => _segments.Count;
         internal double StrikeAlpha => _alpha;
     }
@@ -285,7 +297,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         internal static void RaiseActive()
         {
-            if (_active is { IsVisible: true } w) ChaosEStimOverlay.RaiseWindow(w);
+            if (_active is { } w)
+            {
+                if (!CoreSettings.Current.ChaosPinOnTop) w.Topmost = false;
+                else if (w.IsVisible) ChaosEStimOverlay.RaiseWindow(w);
+            }
         }
 
         /// <summary>Charges armed: show the halo and follow the cursor. Safe from any thread.</summary>
@@ -298,7 +314,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 w._start = ChaosEStimOverlay.Clock.GetTimestamp();
                 w.Step();   // snap to the cursor before the first frame
                 if (!w.IsVisible) w.Show();
-                ChaosEStimOverlay.RaiseWindow(w);
+                if (CoreSettings.Current.ChaosPinOnTop) ChaosEStimOverlay.RaiseWindow(w);
+                else w.Topmost = false;
                 w._follow.Start();
             }
             catch (Exception ex) { Log.Debug("ChaosEStimGlow.Arm: {E}", ex.Message); }
@@ -330,7 +347,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             SystemDecorations = WindowDecorations.None;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             Background = Brushes.Transparent;
-            Topmost = true;
+            Topmost = CoreSettings.Current.ChaosPinOnTop;
             ShowInTaskbar = false;
             ShowActivated = false;
             CanResize = false;
@@ -367,7 +384,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (ChaosEStimOverlay.SkipPlatformChecksForTests) return true;
             var at = ReadPointer()?.At ?? default;
             int size = (int)Math.Ceiling(M.HaloWindow * DesktopScaling);
-            if (!X11Overlay.SetClickThrough(this, true) | !X11Overlay.SetOverrideRedirect(this, new PixelRect(at.X, at.Y, size, size)))
+            if (!ChaosEStimOverlay.SetClickThrough(this, true) | !ChaosEStimOverlay.SetOverrideRedirect(this, new PixelRect(at.X, at.Y, size, size), false, Topmost))
             {
                 Log.Warning("ChaosEStimGlow: the platform refused a click-through topmost overlay, no halo");
                 return false;

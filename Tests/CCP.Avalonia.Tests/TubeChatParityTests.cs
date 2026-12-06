@@ -103,7 +103,7 @@ public sealed class TubeChatParityTests
             CoreDispatch.PostProvider = a => Dispatcher.UIThread.Post(a);
             Assert.NotNull(PromptAssembler.NoticeSurface?.Invoke());       // the oversize toast has a surface
             CompanionAskService.RequestDelay = TimeSpan.Zero;
-            CompanionAskService.ShowCardSurface = c => Dispatcher.UIThread.Post(() => tube.ShowAskCard(c));
+            CompanionAskService.ShowCardSurface = (c, unprompted) => Dispatcher.UIThread.Post(() => tube.ShowAskCard(c, unprompted));
             CompanionAskService.SessionOptions = () => new[] { new AskOption("s-one", "Session one", () => true) };
             CompanionAskService.StartSession = id => { started.Add(id); return true; };
             Assert.True(ConversationDelivery.AskCardsShown?.Invoke("what can I do"));   // a Session card can follow
@@ -153,12 +153,15 @@ public sealed class TubeChatParityTests
             thinkingFrame();
             Assert.Equal(question, speech.Text);   // the thinking ticker is dead
 
+            // The chips ride the bubble, which is its own window (WPF Speech.cs:1060): click them there.
             var chip = (Border)buttons.Children[0];
-            tube.UpdateLayout();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            var at = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), tube)!.Value;
-            tube.MouseDown(at, MouseButton.Left);
-            tube.MouseUp(at, MouseButton.Left);
+            var bubbleWindow = tube.BubbleWindow!;
+            Assert.True(bubbleWindow.IsVisible);
+            Assert.Same(bubbleWindow, TopLevel.GetTopLevel(chip));
+            HeadlessInput.RenderLiveTree(bubbleWindow);
+            var at = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), bubbleWindow)!.Value;
+            bubbleWindow.MouseDown(at, MouseButton.Left);
+            bubbleWindow.MouseUp(at, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new[] { "s-one" }, started);
         }
@@ -209,6 +212,7 @@ public sealed class TubeChatParityTests
 
     private sealed class NoVideoHost : ConditioningControlPanel.Services.IMandatoryVideoHost
     {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
         public void Show(string path, bool strict) { }
         public double CloseAll() => 0;
         public void ShowMessage(ConditioningControlPanel.Services.AttentionVerdict verdict, int ms, Action then) { }
@@ -284,6 +288,33 @@ public sealed class TubeChatParityTests
             Directory.Delete(dir, true);
         }
         return Task.CompletedTask;
+    });
+
+    // #4227: a chat reply can ask from a worker; the busy probe reads Avalonia state on the UI thread.
+    [Fact]
+    public Task BusyProbeFromAWorkerReadsStartupStateOnTheUiThread() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<AvApp>()
+                .WithInterFont().With(ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                .ConfigureFonts(ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var restore = SaveSeams();
+        var previous = CoreTutorial.IsActiveProvider;
+        bool? onUiThread = null;
+        try
+        {
+            CoreTutorial.IsActiveProvider = () => { onUiThread = Dispatcher.UIThread.CheckAccess(); return false; };
+            AvApp.SeedCompanionTubeSeams();
+            await Task.Run(() => CompanionAskService.BusyProvider!());
+            Assert.True(onUiThread);
+        }
+        finally
+        {
+            CoreTutorial.IsActiveProvider = previous;
+            CompanionAskService.Instance.Stop();
+            restore();
+        }
     });
 
     [Theory]

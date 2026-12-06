@@ -3,8 +3,6 @@
 // in AppSettings and runs a card's button. The rules are Core DashboardBillboard/BillboardDeck, the
 // drawing is Controls/Billboard/BillboardCardHost. Providers so far: the house cards and the Prime
 // tips, Core's Waiting/Resume/Event adapters over this head's services, and the premium showcase.
-// ponytail: Live waits on a Lobby service (none on this head); the Board card waits on BoardTileView
-// and the marquee hand-off (neither on this head), so it offers no card here.
 
 using System;
 using System.Collections.Generic;
@@ -82,7 +80,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// head's services: a service that is not up (null) leaves its provider silent. A provider's
         /// Changed may come from any thread; the deck is marked dirty on the UI thread (WPF
         /// MainWindow.DashboardBillboard ProvidersChanged). Everything holds the shell weakly.</summary>
-        private static IBillboardProvider[] BillboardProviders(WeakReference<MainShellWindow> weak)
+        internal static IBillboardProvider[] BillboardProviders(WeakReference<MainShellWindow> weak)
         {
             MainShellWindow? Shell() => weak.TryGetTarget(out var s) ? s : null;
             var head = new BillboardHead
@@ -110,6 +108,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF ShowcaseArtRegistration.Register, once per process.</summary>
         private static readonly Lazy<bool> ShowcaseArt = new(() =>
         {
+            // WPF BuiltInArt.Register: posters (house scenes), tables, wheel, spiral, calendar, tips,
+            // invite and quests.
+            BuiltInArt.Register();
+            // WPF BoardArtRegistration.Register (BillboardWiring): the Tonight Board's tiles.
+            BillboardArt.Register(BoardTileView.ArtKey, data => new BoardTileView(data));
             BillboardArt.Register(ShowcaseRules.ArtKey, data => new ClipArtView(data as ShowcaseClipArt));
             return true;
         });

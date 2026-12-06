@@ -158,6 +158,40 @@ public sealed class HomeMarqueeTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Lane perf (WSLg on the CPU): the software-render floor takes WPF's Performance tier, which parks every
+    /// other ambient loop, but the marquee keeps scrolling; the user's own Performance mode still parks it.</summary>
+    [Fact]
+    public Task MarqueeKeepsScrollingUnderTheSoftwareRenderFloor() => WithShell((w, dash) =>
+    {
+        var s = CoreSettings.Current;
+        (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
+        global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.ResetForTests();
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.Report(true);
+            Assert.False(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops);
+            dash.StartMarqueeAnimation();
+            Assert.True(dash.Marquee.IsScrolling);
+            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);   // owner: 20 fps on the CPU path
+            s.LighterEffects = LighterEffectsMode.Off;                            // the user's Off beats the probe
+            dash.StartMarqueeAnimation();
+            Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);
+            s.LighterEffects = LighterEffectsMode.On;
+            dash.StartMarqueeAnimation();
+            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);
+            s.PerformanceMode = true;
+            dash.StartMarqueeAnimation();
+            Assert.False(dash.Marquee.IsScrolling);
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.ResetForTests();
+            s.PerformanceMode = false;
+            s.LighterEffects = LighterEffectsMode.Auto;
+        }
+        return Task.CompletedTask;
+    });
+
     /// <summary>P01: the shell hides Home with IsVisible, so the strip's clock must stop while another tab is in front.</summary>
     [Fact]
     public Task MarqueeStopsTickingWhileHomeIsHidden() => WithShell((w, dash) =>
@@ -172,6 +206,33 @@ public sealed class HomeMarqueeTests
         w.ShowTab("settings");
         Dispatcher.UIThread.RunJobs();
         Assert.True(dash.Marquee.IsTicking);
+        return Task.CompletedTask;
+    });
+
+    // WPF MainWindow.Marquee.cs:454-458 and BannerFx.cs:240-247: support arrival forces a sheen.
+    [Fact]
+    public Task SupportArrivalSweepsInsideThrottle() => WithShell((w, _) =>
+    {
+        var time = new SteppedTime();
+        BeatLoop.Time = time;
+        CoreSettings.Current.MotionLevel = MotionLevel.Full;
+        w.SweepBannerSheen(force: true);
+        Assert.True(w.BannerSheenSweeping);
+        double now = 0;
+        At(time, ref now, 800);
+        Assert.False(w.BannerSheenSweeping);
+        var primary = w.Named<TextBlock>("TxtBannerPrimary")!;
+        for (int i = 0; i < 4; i++)
+        {
+            w.BannerRotationTimer_Tick(null, EventArgs.Empty);
+            if (primary.IsHitTestVisible)
+            {
+                Assert.True(w.BannerSheenSweeping);
+                return Task.CompletedTask;
+            }
+            Assert.False(w.BannerSheenSweeping);
+        }
+        Assert.Fail("Support beat did not return");
         return Task.CompletedTask;
     });
 
@@ -388,6 +449,16 @@ public sealed class HomeMarqueeTests
 
     // ---------------------------------------------------------------- Home actions
 
+    [Fact]
+    public Task DeeperEditorCardOpensDeeperPage() => WithShell((w, dash) =>
+    {
+        var card = dash.FindControl<ConditioningControlPanel.Avalonia.Views.Features.FeatureCard>("CardDeeperEditor")!;
+        card.RaiseEvent(new RoutedEventArgs(ConditioningControlPanel.Avalonia.Views.Features.FeatureCard.ClickEvent, card));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("deeper", w.CurrentTab);
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF CardMystery_Click (Presets.cs:1084): the ? box goes to today's free feature's page.</summary>
     [Fact]
     public Task MysteryBoxOpensTodaysFreeFeature() => WithShell((w, dash) =>
@@ -501,6 +572,78 @@ public sealed class HomeMarqueeTests
         dash.OnBrowserPromptClick();
         Assert.Equal(before + 1, host.NavigationRequests);
         Assert.Equal(dash.FindControl<RadioButton>("RbHypnoTube")!.IsChecked == true ? "hypnotube.com" : "bambicloud.com", host.Source!.Host);
+        return Task.CompletedTask;
+    });
+
+    // #4330: only a real mod switch moves the loaded page; a same-mod asset refresh keeps it.
+    [Fact]
+    public Task LoadedBrowserNavigatesOnlyForOnlineModSwitches() => WithShell((w, dash) =>
+    {
+        global::ConditioningControlPanel.Avalonia.App.StartMods();
+        var mods = global::ConditioningControlPanel.Avalonia.App.Mods!;
+        var host = dash.FindControl<WebHost>("BrowserWebHost")!;
+        var settings = CoreSettings.Current;
+        try
+        {
+            settings.OfflineMode = false;
+            mods.ActivateMod(BuiltInMods.BambiSleepId);
+            Dispatcher.UIThread.RunJobs();
+            host.Navigate(new Uri("https://example.com/video"));
+            var before = host.NavigationRequests;
+            mods.ActivateMod(BuiltInMods.SissyHypnoId);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before + 1, host.NavigationRequests);
+            Assert.Equal(mods.GetDefaultBrowserUrl(), host.Source!.ToString());
+
+            host.Navigate(new Uri("https://example.com/keep-playing"));
+            before = host.NavigationRequests;
+            CoreMods.RaiseModChanged(mods, mods.ActiveMod);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, host.NavigationRequests);
+            Assert.Equal("https://example.com/keep-playing", host.Source!.ToString());
+
+            mods.ActivateMod(BuiltInMods.BambiSleepId);
+            Dispatcher.UIThread.RunJobs();
+            settings.OfflineMode = true;
+            before = host.NavigationRequests;
+            mods.ActivateMod(BuiltInMods.SissyHypnoId);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, host.NavigationRequests);
+        }
+        finally { global::ConditioningControlPanel.Avalonia.App.ResetReleaseContent(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ModAssetRefreshKeepsOverrideSiteSelection() => WithShell((w, dash) =>
+    {
+        global::ConditioningControlPanel.Avalonia.App.StartMods();
+        var mods = global::ConditioningControlPanel.Avalonia.App.Mods!;
+        var host = dash.FindControl<WebHost>("BrowserWebHost")!;
+        var bambi = dash.FindControl<RadioButton>("RbBambiCloud")!;
+        var hypno = dash.FindControl<RadioButton>("RbHypnoTube")!;
+        try
+        {
+            CoreSettings.Current.OfflineMode = false;
+            mods.ActivateMod(BuiltInMods.BambiSleepId);
+            Dispatcher.UIThread.RunJobs();
+            mods.ActivateMod(BuiltInMods.SissyHypnoId);
+            Dispatcher.UIThread.RunJobs();
+            dash.FindControl<CheckBox>("ChkForceShowBambiCloud")!.IsChecked = true;
+            Assert.True(bambi.IsVisible);
+            Assert.True(w.NavigateToUrlInBrowser("https://bambicloud.com/video"));
+            Assert.True(bambi.IsChecked);
+            var before = host.NavigationRequests;
+
+            CoreMods.RaiseModChanged(mods, mods.ActiveMod);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(bambi.IsChecked);
+            Assert.False(hypno.IsChecked);
+            Assert.Equal(before, host.NavigationRequests);
+            Assert.Equal("https://bambicloud.com/video", host.Source!.ToString());
+        }
+        finally { global::ConditioningControlPanel.Avalonia.App.ResetReleaseContent(); }
         return Task.CompletedTask;
     });
 }

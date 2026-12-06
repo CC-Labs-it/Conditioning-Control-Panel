@@ -29,6 +29,7 @@ public sealed class UiUpdatesTests
 
     private sealed class VideoHost : ConditioningControlPanel.Services.IMandatoryVideoHost
     {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
         public void Show(string path, bool strict) { }
         public double CloseAll() => 0;
         public void ShowMessage(ConditioningControlPanel.Services.AttentionVerdict verdict, int ms, Action then) { }
@@ -170,6 +171,59 @@ public sealed class UiUpdatesTests
     });
 
     [Fact]
+    public void StatTipsAndBonusChipsFollowModAndLanguage() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Setup();
+        if (AvApp.Mods is null) AvApp.StartMods();
+        var mods = AvApp.Mods!;
+        var oldMod = mods.ActiveModId;
+        var loc = LocalizationManager.Instance;
+        var oldLanguage = loc.CurrentLanguage;
+        var oldProvider = CoreMods.MakeModAwareProvider;
+        var skills = CoreSettings.Current.UnlockedSkills.ToList();
+        mods.ActivateMod(BuiltInMods.CCPDefaultId);
+        CoreSettings.Current.UnlockedSkills.Clear();
+        CoreSettings.Current.UnlockedSkills.Add("sparkle_boost_1");
+        var shell = new MainShellWindow();
+        var tips = new[] { ("PillConditioningTime", "pink_hours", "tooltip_total_conditioning_time_pink_hours_skill"),
+            ("PillOnlineUsers", "hive_mind", "tooltip_bimbos_online_now_hive_mind_skill"),
+            ("PillRankPercentile", "popular_girl", "tooltip_your_rank_percentile_popular_girl_skill") };
+        void Drain() => global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        try
+        {
+            shell.Show(); Drain();
+            foreach (var (name, _, key) in tips)
+                Assert.Equal(Loc.Get(key), ToolTip.GetTip(shell.Named<Border>(name)!));
+            mods.ActivateMod(BuiltInMods.DronificationId);
+            CoreMods.MakeModAwareProvider = text => "Drone " + text;
+            CoreMods.RaiseModChanged(null, mods.ActiveMod); Drain();
+            foreach (var (name, skill, _) in tips)
+                Assert.Equal(mods.ActiveMod.Manifest.EnhancementOverrides!.StatPillTooltips![skill], ToolTip.GetTip(shell.Named<Border>(name)!));
+            var chip = Assert.Single(shell.Named<StackPanel>("XPBarBonusList")!.Children.OfType<Border>());
+            var label = Assert.IsType<TextBlock>(chip.Child);
+            Assert.Contains("Drone ", label.Text);
+            Assert.Equal(global::Avalonia.Media.Color.Parse(mods.GetAccentLightColorHex()),
+                Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(label.Foreground).Color);
+            loc.SetLanguage("de"); Drain();
+            foreach (var (name, skill, _) in tips)
+                Assert.Equal(mods.ActiveMod.Manifest.EnhancementOverrides!.StatPillTooltips![skill], ToolTip.GetTip(shell.Named<Border>(name)!));
+            mods.ActivateMod(BuiltInMods.CCPDefaultId); Drain();
+            foreach (var (name, _, key) in tips)
+                Assert.Equal(Loc.Get(key), ToolTip.GetTip(shell.Named<Border>(name)!));
+            loc.SetLanguage("en"); Drain();
+            foreach (var (name, _, key) in tips)
+                Assert.Equal(Loc.Get(key), ToolTip.GetTip(shell.Named<Border>(name)!));
+        }
+        finally
+        {
+            shell.Close(); CoreMods.MakeModAwareProvider = oldProvider;
+            mods.ActivateMod(oldMod); loc.SetLanguage(oldLanguage);
+            CoreSettings.Current.UnlockedSkills.Clear(); CoreSettings.Current.UnlockedSkills.AddRange(skills);
+            Drain();
+        }
+    });
+
+    [Fact]
     public void ModChangeHidesJournalAndReturnsAnOpenJournalToDaily() => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
@@ -197,4 +251,41 @@ public sealed class UiUpdatesTests
         }
         finally { host.Close(); CoreMods.ActiveModIdProvider = old; }
     });
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async System.Threading.Tasks.Task LeaderboardThemeFollowsModWithoutChangingMode(bool allTime)
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            Setup();
+            var oldAccent = CoreMods.AccentColorHexProvider;
+            var oldOffline = CoreSettings.Current.OfflineMode;
+            string accent = "#123456";
+            CoreMods.AccentColorHexProvider = () => accent;
+            CoreSettings.Current.OfflineMode = true;
+            var view = new LeaderboardTabView();
+            var host = new Window { Content = view };
+            try
+            {
+                host.Show();
+                await view.SetLeaderboardMode(allTime);
+                accent = "#ABCDEF";
+                CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.Equal(allTime, view.IsAllTimeMode);
+                var monthly = view.FindControl<Button>("BtnLeaderboardMonthly")!;
+                var all = view.FindControl<Button>("BtnLeaderboardAllTime")!;
+                var expected = global::Avalonia.Media.Color.Parse(accent);
+                Assert.Equal(expected, Assert.IsType<global::Avalonia.Media.SolidColorBrush>(allTime ? monthly.Foreground : monthly.Background).Color);
+                if (!allTime) Assert.Equal(expected, Assert.IsType<global::Avalonia.Media.SolidColorBrush>(all.Foreground).Color);
+                Assert.True(view.TryFindResource("LeaderboardAccentBrush", out var rowBrush));
+                Assert.Equal(allTime ? global::Avalonia.Media.Color.Parse("#FFD700") : expected,
+                    Assert.IsType<global::Avalonia.Media.SolidColorBrush>(rowBrush).Color);
+                var tint = Assert.IsType<global::Avalonia.Media.SolidColorBrush>(view.FindControl<Border>("YouBar")!.Background).Color;
+                Assert.Equal(allTime ? global::Avalonia.Media.Color.Parse("#20FFD700") : global::Avalonia.Media.Color.Parse("#20ABCDEF"), tint);
+            }
+            finally { host.Close(); CoreMods.AccentColorHexProvider = oldAccent; CoreSettings.Current.OfflineMode = oldOffline; }
+        });
+    }
 }

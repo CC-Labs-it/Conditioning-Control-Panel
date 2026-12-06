@@ -10,13 +10,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 {
     public partial class AvatarTubeWindow
     {
-        /// <summary>Where a line came from: decides the gap after it (WPF Speech.cs:71). WPF's Trigger
-        /// source has no producer on this head (no trigger loop), so it is not here.</summary>
-        internal enum SpeechSource { Preset, AI }
+        /// <summary>Where a line came from: decides the gap after it (WPF Speech.cs:71); a queued
+        /// Trigger replays through its own bubble (ShowSpeechBySource :217).</summary>
+        internal enum SpeechSource { Preset, AI, Trigger, VideoAnnouncement }
 
-        // WPF Speech.cs:35: a QUEUED line carries text only - its clip is dropped, as WPF ("audio is
-        // still text-only on this delayed path", Speech.cs:283).
-        private readonly Queue<string> _speechQueue = new();
+        // WPF Speech.cs:35,283: queued audio drops, but the line id and mood still drive the expression.
+        private readonly Queue<(string Text, bool Unprompted, SpeechSource Source, string? LineId, string? Mood)> _speechQueue = new();
         private DateTime _lastSpeechEndTime = DateTime.MinValue;
         private SpeechSource _lastSpeechSource = SpeechSource.Preset;
         private int _lastSpeechLength;
@@ -29,6 +28,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>Cancels the pending post-line gap (WPF _speechDelayTimer.Stop). Never null.</summary>
         private Action _cancelSpeechDelay = NoSpeechDelay;
+        private bool _videoAnnouncementDelayPending;
+        private int _speechDelayGeneration;
         /// <summary>The idle cancel; anything else means a gap is pending (the stale-latch check reads it).</summary>
         private static readonly Action NoSpeechDelay = static () => { };
 
@@ -72,26 +73,60 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (_speechQueue.Count == 0) { _isGiggling = false; return; }
             var next = _speechQueue.Dequeue();
             var remaining = SecondsUntilSpeechReady();
+            var generation = ++_speechDelayGeneration;
             _cancelSpeechDelay();
             _cancelSpeechDelay = NoSpeechDelay;
             if (remaining > 0)
+            {
+                _videoAnnouncementDelayPending = next.Source == SpeechSource.VideoAnnouncement;
                 _cancelSpeechDelay = SpeechDelayScheduler(TimeSpan.FromSeconds(remaining), () =>
                 {
+                    if (generation != _speechDelayGeneration) return;
                     _cancelSpeechDelay = NoSpeechDelay;
-                    ShowQueuedPreset(next);
+                    _videoAnnouncementDelayPending = false;
+                    ShowQueued(next);
                 });
+            }
             else
-                ShowQueuedPreset(next);
+                ShowQueued(next);
         }
 
-        /// <summary>WPF ShowSpeechBySource for a Preset: the giggle cue on every fifth.</summary>
-        private void ShowQueuedPreset(string text) =>
-            ShowSpeech(text, NextPresetGiggleSound(), aiGenerated: false, null, false, preset: true);
+        /// <summary>WPF ShowSpeechBySource: a trigger gets its own bubble, a preset the giggle cue on every fifth.</summary>
+        private void ShowQueued((string Text, bool Unprompted, SpeechSource Source, string? LineId, string? Mood) line)
+        {
+            if (line.Source == SpeechSource.Trigger) ShowTriggerBubbleImmediate(line.Text);
+            else
+            {
+                var video = line.Source == SpeechSource.VideoAnnouncement;
+                // WPF AvatarTubeWindow.Speech.cs:230-234: queued presets keep their emotion ID, not audio.
+                ShowSpeech(line.Text, NextPresetGiggleSound(), aiGenerated: false, null, false, preset: true, unprompted: line.Unprompted, mood: line.Mood, emotionLineId: line.LineId, videoAnnouncement: video);
+            }
+        }
+
+        // Retire only the video's queued line. The delay timer has already dequeued its line.
+        private void CancelQueuedVideoAnnouncement()
+        {
+            var count = _speechQueue.Count;
+            for (var i = 0; i < count; i++)
+            {
+                var line = _speechQueue.Dequeue();
+                if (line.Source != SpeechSource.VideoAnnouncement) _speechQueue.Enqueue(line);
+            }
+            if (!_videoAnnouncementDelayPending) return;
+            _videoAnnouncementDelayPending = false;
+            _speechDelayGeneration++;
+            _cancelSpeechDelay();
+            _cancelSpeechDelay = NoSpeechDelay;
+            ProcessNextSpeech();
+        }
 
         /// <summary>WPF GigglePriority / PanicSilence: drop every waiting line and the pending gap.</summary>
         private void ClearSpeechQueue()
         {
+            CancelTriggerAnimation(); // panic, close and priority speech retire pending lead-in and typing
             _speechQueue.Clear();
+            _speechDelayGeneration++;
+            _videoAnnouncementDelayPending = false;
             _cancelSpeechDelay();
             _cancelSpeechDelay = NoSpeechDelay;
         }
@@ -111,6 +146,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>The bubble's auto-hide (WPF Speech.cs:588-596): collapse it, then the next line.</summary>
         internal void EndSpeechBubble()
         {
+            _videoAnnouncementShowing = false;
+            CancelTriggerAnimation();
             _speechTimer?.Stop();
             _speechBubble.IsVisible = false;
             _isShowingAiBubble = false;

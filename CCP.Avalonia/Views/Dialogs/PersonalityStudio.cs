@@ -20,21 +20,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs;
 /// <summary>WPF Services/Companion/PersonalityStudio.cs:15-205. Editing is detached until Save.</summary>
 internal static class PersonalityStudio
 {
+    // One draft rule for both heads: Core PersonalityStudioDraft (WPF PersonalityStudio.Draft delegates too).
     internal static PersonalityPreset Draft(PersonalityPreset source, CompanionPromptSettings? activeOverride = null)
+        => PersonalityStudioDraft.Create(source, activeOverride);
+
+    private static readonly HashSet<Window> Live = new();
+
+    /// <summary>Panic: close every open studio and its delete confirmation, discarding the draft
+    /// (stricter than WPF, which leaves the modal up).</summary>
+    internal static void CloseForPanic()
     {
-        var p = activeOverride ?? source.PromptSettings ?? new CompanionPromptSettings();
-        return new PersonalityPreset
+        foreach (var window in Live.Reverse().ToArray())
         {
-            Id = Guid.NewGuid().ToString("N"), Name = source.Name, Description = source.Description,
-            IsBuiltIn = false, RequiresExplicitAcknowledgement = source.RequiresExplicitAcknowledgement,
-            SampleLines = source.SampleLines?.ToList(),
-            PromptSettings = new CompanionPromptSettings
-            {
-                UseCustomPrompt = true, Personality = p.Personality, ExplicitReaction = p.ExplicitReaction,
-                SlutModePersonality = p.SlutModePersonality, KnowledgeBase = p.KnowledgeBase,
-                ContextReactions = p.ContextReactions, OutputRules = p.OutputRules
-            }
-        };
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            window.Close();
+        }
     }
 
     public static async Task ShowAsync(Window owner)
@@ -52,6 +52,8 @@ internal static class PersonalityStudio
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
             Background = new SolidColorBrush(Color.FromRgb(22, 17, 32)), Foreground = Brushes.WhiteSmoke
         };
+        Live.Add(dialog);
+        dialog.Closed += (_, _) => Live.Remove(dialog);
         var grid = new Grid { Margin = new Thickness(24) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition());
@@ -89,14 +91,19 @@ internal static class PersonalityStudio
             {
                 var asked = await MessageDialog.ConfirmAsync(dialog, L("title"), string.Format(L("delete_confirm"), own.Name),
                     okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
-                if (!asked || !service.DeletePreset(own.Id)) return;
+                // A panic that closed the studio while the confirmation was up deletes nothing.
+                if (!asked || !dialog.IsVisible || !service.DeletePreset(own.Id)) return;
                 BambiSprite.InvalidateStablePrompt();
                 dialog.Close();
             };
             footer.Children.Add(delete);
         }
         void Validate() => save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text) && !string.IsNullOrWhiteSpace(voice.Text);
-        name.TextChanged += (_, _) => Validate(); voice.TextChanged += (_, _) => Validate(); Validate();
+        // Avalonia TextChanged is queued; validate on the property change so Save never
+        // stays enabled for an empty name/voice while that routed event is pending.
+        name.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) Validate(); };
+        voice.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) Validate(); };
+        Validate();
         save.Click += (_, _) =>
         {
             draft.Name = (name.Text ?? string.Empty).Trim();

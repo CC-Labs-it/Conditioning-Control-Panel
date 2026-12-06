@@ -42,6 +42,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private Point _rbStartCanvasPt;
         private const double RubberBandThresholdPx = 3.0;
 
+        /// <summary>
+        /// Single removal path for a region, shared by bulk delete and the
+        /// inspector's Delete button: detaches any rule constrained to it and
+        /// drops the paired Rule-kind TimelineItem the loader projected for it
+        /// (otherwise BackProject on save resurrects the region from the orphan).
+        /// </summary>
+        internal void RemoveRegionFromModel(Region r)
+        {
+            _enhancement.Regions.Remove(r);
+            _selectionSet.Remove(r);
+            foreach (var rule in _enhancement.Rules)
+            {
+                if (rule.RegionConstraint == r.Id) rule.RegionConstraint = null;
+            }
+            if (!string.IsNullOrEmpty(r.Id))
+            {
+                _enhancement.TimelineItems.RemoveAll(ti =>
+                    ti != null
+                    && ti.Kind == TimelineItemKind.Rule
+                    && ti.Id == r.Id);
+            }
+        }
+
         // -- Clipboard ---------------------------------------------------------
         // Process-wide so the user can copy in one editor window and paste in another.
         internal static class DeeperClipboard
@@ -430,21 +453,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                     switch (sel)
                     {
                         case Region r:
-                            _enhancement.Regions.Remove(r);
-                            // Detach any rule that pointed at this region.
-                            foreach (var rule in _enhancement.Rules)
-                            {
-                                if (rule.RegionConstraint == r.Id) rule.RegionConstraint = null;
-                            }
-                            // Remove the paired Rule-kind TimelineItem the loader projected for
-                            // this region, otherwise BackProject on save resurrects it.
-                            if (!string.IsNullOrEmpty(r.Id))
-                            {
-                                _enhancement.TimelineItems.RemoveAll(ti =>
-                                    ti != null
-                                    && ti.Kind == TimelineItemKind.Rule
-                                    && ti.Id == r.Id);
-                            }
+                            RemoveRegionFromModel(r);
                             break;
                         case HapticEvent ev:
                             foreach (var track in _enhancement.HapticTracks)
@@ -466,6 +475,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 RebuildRegionVisuals();
                 RebuildHapticVisuals();
                 RebuildEffectVisuals();
+                RebuildRuleVisuals();
                 RefreshRulesList();
                 ScheduleValidation();
             }
@@ -619,25 +629,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         internal void PushUndoSnapshot()
         {
             if (_suppressUndoSnapshot) return;
+            ResetInspectorSession();
             try
             {
-                var json = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone());
-                _undo.Push(json);
-                while (_undo.Count > UndoCap)
-                {
-                    // Stack lacks Dequeue - copy, drop the oldest (bottom), rebuild.
-                    var arr = _undo.ToArray(); // top first
-                    _undo.Clear();
-                    int keep = Math.Min(arr.Length, UndoCap);
-                    for (int i = keep - 1; i >= 0; i--) _undo.Push(arr[i]);
-                    break;
-                }
-                _redo.Clear();
+                PushUndoJson(JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone()));
             }
             catch (Exception ex)
             {
                 Log.Debug("DeeperEditor: PushUndoSnapshot error: {Error}", ex.Message);
             }
+        }
+
+        private void PushUndoJson(string json)
+        {
+            _undo.Push(json);
+            while (_undo.Count > UndoCap)
+            {
+                var arr = _undo.ToArray();
+                _undo.Clear();
+                for (int i = Math.Min(arr.Length, UndoCap) - 1; i >= 0; i--) _undo.Push(arr[i]);
+            }
+            _redo.Clear();
+        }
+
+        private string? _inspectorPendingSnapshot;
+        private bool _inspectorSessionSnapshotted;
+
+        internal void ArmInspectorSnapshot(bool newSession)
+        {
+            if (_suppressUndoSnapshot) return;
+            if (newSession) _inspectorSessionSnapshotted = false;
+            if (_inspectorSessionSnapshotted || _inspectorPendingSnapshot != null) return;
+            try { _inspectorPendingSnapshot = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone()); }
+            catch (Exception ex) { Log.Debug("DeeperEditor: ArmInspectorSnapshot error: {Error}", ex.Message); }
+        }
+
+        internal void ResetInspectorSession()
+        {
+            _inspectorPendingSnapshot = null;
+            _inspectorSessionSnapshotted = false;
+        }
+
+        private void CommitPendingInspectorSnapshot()
+        {
+            if (_inspectorPendingSnapshot == null || _suppressUndoSnapshot) return;
+            PushUndoJson(_inspectorPendingSnapshot);
+            _inspectorPendingSnapshot = null;
+            _inspectorSessionSnapshotted = true;
         }
 
         internal void Undo()
@@ -648,6 +686,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var current = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone());
                 _redo.Push(current);
                 var snapshot = _undo.Pop();
+                ResetInspectorSession();
                 ApplyHistorySnapshot(snapshot);
             }
             catch (Exception ex)
@@ -664,6 +703,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var current = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone());
                 _undo.Push(current);
                 var snapshot = _redo.Pop();
+                ResetInspectorSession();
                 ApplyHistorySnapshot(snapshot);
             }
             catch (Exception ex)

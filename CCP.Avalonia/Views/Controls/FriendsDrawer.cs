@@ -6,8 +6,9 @@
 // Open goon tables are in FriendsDrawer.Tables.cs.
 // The "What happened" feed and the send trails are in FriendsDrawer.Feed.cs.
 // The blocked fallback and once-only presence ask share Core rules with WPF.
-// ponytail: no leash section, no lock-day chip, no juice (.Juice.cs), no bell
-// (the corner notices are not on this head). A word WPF throws outside the drawer
+// The rail drawer hosts the leash section (Tabs.LeashTabView asDrawer: offers, own card, held
+// cards, WPF LeashDrawerSection.cs); the Friends page leaves it to the Leash page.
+// Rows carry the WPF hover wash and sheen (AttachHover); a friend card hosts the leash offer chip (FriendLeashOffer.cs). A word WPF throws outside the drawer
 // (FriendsLanding.Tell) is a FloatingWord over the rail chip's window (OwnerWindow).
 using System;
 using System.Linq;
@@ -18,11 +19,16 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Shapes;
+using Avalonia.Data;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Controls.Friends;
@@ -71,6 +77,7 @@ public sealed partial class FriendsDrawer : Border
     /// <summary>WPF RefreshInviteLine: subscribers only (an invite week holds no codes).</summary>
     internal Func<bool> OffersInviteLink { get; set; } = () => ConditioningControlPanel.Services.Invites.InviteTicketRule.OffersInviteLink(
         CoreAccount.HasPremiumAccess, ConditioningControlPanel.Services.ProviderSubscription.IsInviteWeekOnly(AccountSeed.Patreon, AccountSeed.SubscribeStar, CoreSettings.Current));
+    internal Tabs.LeashTabView? LeashSection { get; }
     public FriendsDrawer() : this(null) { }
     internal FriendsDrawer(IFriendsService? service, bool asPage = false)
     {
@@ -78,16 +85,43 @@ public sealed partial class FriendsDrawer : Border
         _resolve = service != null ? () => service : () => FriendsHead.Service;
         _svc = _resolve();
         OwnerWindow = () => TopLevel.GetTopLevel(this) as Window;
+        CopyText = async text =>
+        {
+            try
+            {
+                if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return false;
+                await clipboard.SetTextAsync(text);
+                return true;
+            }
+            catch { return false; }
+        };
         if (asPage) (MaxWidth, CornerRadius) = (PageMaxWidth, new CornerRadius(16));
-        else (Width, MaxHeight, CornerRadius) = (DrawerWidth, DrawerMaxHeight, new CornerRadius(16));
+        else
+        {
+            (Width, MaxHeight, CornerRadius) = (DrawerWidth, DrawerMaxHeight, new CornerRadius(16));
+            EscapeClaim.Mark(this); // WPF FriendsDrawer.cs:163-175: only the popup folds on Escape.
+        }
         Background = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
             GradientStops = { new GradientStop(Color.FromRgb(0x24, 0x17, 0x42), 0), new GradientStop(Color.FromRgb(0x1C, 0x12, 0x33), 1) },
         };
         (BorderBrush, BorderThickness, Focusable) = (Line2, new Thickness(1), true);
+        // WPF FriendsLook.Pill: a disabled pill keeps its own (usually transparent) face and fades to 0.4.
+        // Fluent's disabled state would paint the grey ButtonBackgroundDisabled plate instead.
+        Styles.Add(new Style(x => x.OfType<Button>().Class(PillClass).Class(":disabled")) { Setters = { new Setter(OpacityProperty, 0.4) } });
+        Styles.Add(new Style(x => x.OfType<Button>().Class(PillClass).Class(":disabled").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"))
+        {
+            Setters =
+            {
+                new Setter(ContentPresenter.BackgroundProperty, new TemplateBinding(Button.BackgroundProperty)),
+                new Setter(ContentPresenter.BorderBrushProperty, new TemplateBinding(Button.BorderBrushProperty)),
+                new Setter(ContentPresenter.ForegroundProperty, new TemplateBinding(Button.ForegroundProperty)),
+            },
+        });
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto") };
-        var (scroll, top, line) = (new ScrollViewer { Content = _list, Padding = new Thickness(6, 4, 6, 8), MinHeight = 120 }, new Thickness(0, 1, 0, 0), Line);
+        if (!asPage) LeashSection = new Tabs.LeashTabView(() => Platform.LeashHead.Service, asDrawer: true);
+        var (scroll, top, line) = (new ScrollViewer { Content = LeashSection == null ? _list : new StackPanel { Children = { LeashSection, _list } }, Padding = new Thickness(6, 4, 6, 8), MinHeight = 120 }, new Thickness(0, 1, 0, 0), Line);
         (_head.Background, _head.CornerRadius, _head.BorderBrush, _head.BorderThickness, _head.Padding) = (Raised, new CornerRadius(15, 15, 0, 0), line, new Thickness(0, 0, 0, 1), new Thickness(12, 12, 12, 10));
         (_addBox.IsVisible, _addBox.Padding, _addBox.BorderBrush, _addBox.BorderThickness) = (false, new Thickness(10, 8, 10, 8), line, top);
         (_foot.Background, _foot.BorderBrush, _foot.BorderThickness, _foot.CornerRadius, _foot.Padding) = (Foot, line, top, new CornerRadius(0, 0, 15, 15), new Thickness(8));
@@ -96,25 +130,36 @@ public sealed partial class FriendsDrawer : Border
         Grid.SetRow(_addBox, 3);
         Grid.SetRow(_foot, 4);
         root.Children.AddRange(new Control[] { _head, _ask, scroll, _addBox, _foot });
-        Child = root;
-        // The add box (WPF BuildAddBox): CCP- and five letters from the code alphabet.
-        (_codeBox.MaxLength, _codeBox.FontFamily, _codeBox.Tag) = (9, Mono, "friends-code-box");
+        Child = new Grid { Children = { root, _linkFx } };
+        // WPF BuildAddBox: friend code, token or pasted first-party link.
+        (_codeBox.FontFamily, _codeBox.Tag) = (Mono, "friends-code-box");
+        (_codeBox.MaxLength, _codeBox.FontSize, _codeBox.Foreground, _codeBox.Background) = (64, 14, Text, Ground);
+        (_codeBox.BorderBrush, _codeBox.CaretBrush, _codeBox.Padding, _codeBox.VerticalContentAlignment) = (Line2, Lilac, new Thickness(6, 3, 6, 3), VerticalAlignment.Center);
         ToolTip.SetTip(_codeBox, Loc.Get("friends_add_hint"));
         _addGo = Pill(Loc.Get("friends_add_go"), Mint, MintInk, "friends-add-go");
         _addGo.IsEnabled = false;
         _addGo.Margin = new Thickness(6, 0, 0, 0);
         _addGo.Click += (_, _) => _ = AddByCodeAsync();
+        var prefix = Label(FriendsDrawerRules.CodePrefix, 14, Dim, Mono);
+        prefix.Margin = new Thickness(0, 0, 4, 0);
+        prefix.Tag = "friends-code-prefix";
+        prefix.VerticalAlignment = VerticalAlignment.Center;
+        var boxBefore = "";
+        bool normalising = false;
         _codeBox.TextChanged += (_, _) =>
         {
-            var n = FriendsDrawerRules.NormaliseCode(_codeBox.Text);
-            if (n != _codeBox.Text) { _codeBox.Text = n; _codeBox.CaretIndex = n.Length; }
-            _addGo.IsEnabled = n.Length == FriendsDrawerRules.CodeLength;
+            if (normalising) return;
+            var raw = _codeBox.Text ?? "";
+            var (n, isToken) = FriendsLinkRules.BoxText(raw, raw.Length == boxBefore.Length + 1);
+            boxBefore = n;
+            normalising = true;
+            if (n != raw) { _codeBox.Text = n; _codeBox.CaretIndex = n.Length; }
+            normalising = false;
+            prefix.IsVisible = !isToken;
+            _addGo.IsEnabled = n.Length == (isToken ? FriendsLinkRules.TokenLength : FriendsDrawerRules.CodeLength);
         };
         _codeBox.KeyDown += (_, e) => { if (e.Key == Key.Enter && _addGo.IsEnabled) { _ = AddByCodeAsync(); e.Handled = true; } };
         var addRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-        var prefix = Label(FriendsDrawerRules.CodePrefix, 14, Dim, Mono);
-        prefix.Margin = new Thickness(0, 0, 4, 0);
-        prefix.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_codeBox, 1);
         Grid.SetColumn(_addGo, 2);
         addRow.Children.AddRange(new Control[] { prefix, _codeBox, _addGo });
@@ -127,16 +172,17 @@ public sealed partial class FriendsDrawer : Border
         inviteLink.Click += (_, _) => InvitesRequested?.Invoke();
         _inviteLine = new WrapPanel { Margin = new Thickness(2, 6, 0, 0), Tag = "friends-invite-line",
             Children = { Label(Loc.Get("friends_invite_line") + " ", 11.5, Muted, Display), inviteLink } };
-        _addBox.Child = new StackPanel { Children = { addRow, _addResult, _inviteLine } };
+        _addBox.Child = new StackPanel { Children = { addRow, _addResult, _inviteLine, NewLinkLine() } };
         // Esc closes the add box, then the drawer (WPF OnKey). A page never claims it.
-        KeyDown += (_, e) =>
+        AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Escape || AsPage) return;
+            EscapeClaim.Taken();
             if (_addBox.IsVisible && _codeBox.IsFocused) _addBox.IsVisible = false;
             else if (_picker != null) { _picker = null; Render(); }
             else CloseRequested?.Invoke();
             e.Handled = true;
-        };
+        }, RoutingStrategies.Tunnel);
         Render();
     }
     internal IFriendsService? Service => _svc;
@@ -144,9 +190,12 @@ public sealed partial class FriendsDrawer : Border
     /// <summary>The name in the header (WPF App.UserDisplayName, else "you").</summary>
     internal Func<string> MeName { get; set; } = () =>
         string.IsNullOrWhiteSpace(CoreAccount.DisplayName) ? Loc.Get("friends_you") : CoreAccount.DisplayName!.Trim();
+    // WPF FriendsDrawer.cs:1222: the account's Basic/Prime plate.
+    internal Func<int> MeTier { get; set; } = () => FriendsDrawerRules.DisplayTier((int)(AccountSeed.Patreon?.CurrentTier ?? ConditioningControlPanel.Models.PatreonTier.None));
     public void OnOpened()
     {
         _isOpen = true;
+        LeashSection?.SetDrawerOpen(true);
         Rebind();
         try { _svc?.SetDrawerOpen(true); } catch { }
         if (_svc?.Available == true) _ = SafeRefreshAsync();
@@ -159,6 +208,7 @@ public sealed partial class FriendsDrawer : Border
         try { _svc?.SetDrawerOpen(false); } catch { }
         Unsubscribe(); // a folded drawer redraws nothing (OnOpened re-subscribes); also stops the tables poll
         FeedFolded();
+        LeashSection?.SetDrawerOpen(false);
         (_isOpen, _openId, _confirm, _picker, _addBox.IsVisible) = (false, null, null, null, false);
     }
     private void Rebind()
@@ -199,7 +249,10 @@ public sealed partial class FriendsDrawer : Border
         var avatar = Avatar(name, 40, _svc?.Available == true ? Shared() : null);
         avatar.Margin = new Thickness(0, 0, 10, 0);
         var who = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        who.Children.Add(Label(name, 16, Text, Display, FontWeight.SemiBold));
+        var nameLine = new StackPanel { Orientation = Orientation.Horizontal };
+        nameLine.Children.Add(Label(name, 16, Text, Display, FontWeight.SemiBold));
+        if (TierPlate(MeTier(), 15) is { } plate) nameLine.Children.Add(plate);
+        who.Children.Add(nameLine);
         if (_svc?.Available != true)
             who.Children.Add(Tagged(Label(Loc.Get("friends_me_signed_out"), 12, Muted), "friends-me-status"));
         else
@@ -275,8 +328,10 @@ public sealed partial class FriendsDrawer : Border
             var box = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(18, 28, 18, 28) };
             var line = EmptyLine(Loc.Get("friends_signed_out"));
             line.Margin = new Thickness(0, 0, 0, 12);
-            var btn = Pill(Loc.Get("friends_sign_in"), Mint, MintInk, "friends-sign-in");
-            btn.HorizontalAlignment = HorizontalAlignment.Center;
+            // WPF SignInBlock: mint border, radius 10, padding 16,6, 13pt.
+            var btn = Pill(Loc.Get("friends_sign_in"), Mint, MintInk, "friends-sign-in", Mint);
+            (btn.Padding, btn.CornerRadius, btn.HorizontalAlignment) = (new Thickness(16, 6, 16, 6), new CornerRadius(10), HorizontalAlignment.Center);
+            if (btn.Content is TextBlock t) t.FontSize = 13;
             btn.Click += (_, _) => SignInRequested?.Invoke();
             box.Children.Add(line);
             box.Children.Add(btn);
@@ -321,11 +376,10 @@ public sealed partial class FriendsDrawer : Border
     }
     private void Section(string key, int count)
     {
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(8, 10, 8, 4) };
-        var t = Label(Loc.Get(key).ToUpperInvariant(), 10.5, Dim, Mono, FontWeight.SemiBold);
-        var n = Label(count.ToString(), 10.5, Dim, Mono);
-        n.Margin = new Thickness(6, 0, 0, 0);
-        Grid.SetColumn(n, 1);
+        var g = new Grid { Margin = new Thickness(8, 10, 8, 4) };
+        var t = Label(Loc.Get(key).ToUpperInvariant(), 10, Dim, Mono);
+        var n = Label(count.ToString(), 10, Dim, Mono);
+        n.HorizontalAlignment = HorizontalAlignment.Right;
         g.Children.Add(t);
         g.Children.Add(n);
         _list.Children.Add(g);
@@ -335,17 +389,19 @@ public sealed partial class FriendsDrawer : Border
         bool open = _openId == f.Id;
         var table = TableFor(f);
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("38,*,Auto") };
-        var avatar = Avatar(f.Name, 38, f.Online || table != null);
+        var avatar = Avatar(f.Name, 38, f.Online || table != null, f.Look, f.AvatarUrl);   // WPF FriendsDrawer.cs:538
         if (!f.Online && table == null) avatar.Opacity = 0.55;
         var mid = new StackPanel { Margin = new Thickness(10, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         var nameLine = new StackPanel { Orientation = Orientation.Horizontal };
         nameLine.Children.Add(Label(f.Name, 14, f.Online ? Text : Muted, Display, FontWeight.Medium));
+        if (TierPlate(f.Tier, 12) is { } plate) nameLine.Children.Add(plate);
         if (f.Squelched)
         {
             var sq = Tagged(Label(Loc.Get("friends_squelched_tag"), 9, Dim, Mono), "friends-squelched");
             sq.Margin = new Thickness(6, 1, 0, 0);
             nameLine.Children.Add(sq);
         }
+        AddPlatformMarks(nameLine, f);
         mid.Children.Add(nameLine);
         mid.Children.Add(table != null ? HostingLine() : ActivityLine(f));
         // What you last sent them and how far it got (sent, arrived, seen, answered).
@@ -353,10 +409,12 @@ public sealed partial class FriendsDrawer : Border
         Grid.SetColumn(mid, 1);
         top.Children.Add(avatar);
         top.Children.Add(mid);
+        if (LockChip(f) is { } lockChip) { Grid.SetColumn(lockChip, 2); top.Children.Add(lockChip); }
         if (table != null)
         {
+            top.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             var join = TableJoinButton(f, table);
-            Grid.SetColumn(join, 2);
+            Grid.SetColumn(join, 3);
             top.Children.Add(join);
         }
         var outer = new StackPanel { Children = { top } };
@@ -376,7 +434,12 @@ public sealed partial class FriendsDrawer : Border
         if (table != null && !open) DressHostingRow(row);
         AttachHover(row, open);
         // A click on the row (not inside the open card) opens or folds its card.
-        top.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Left) { Toggle(f.Id); e.Handled = true; } };
+        row.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            if (e.Source is Visual source && source.GetSelfAndVisualAncestors().OfType<Control>().Any(c => Equals(c.Tag, "friends-card"))) return;
+            Toggle(f.Id); e.Handled = true;
+        };
         return row;
     }
     private TextBlock ActivityLine(Friend f)
@@ -413,13 +476,21 @@ public sealed partial class FriendsDrawer : Border
     /// <summary>The open card: the menu one press away, or the Remove / Block question.</summary>
     private Control Card(Friend f)
     {
-        var card = new StackPanel { Margin = new Thickness(0, 8, 0, 2), Tag = "friends-card" };
+        var card = new StackPanel { Margin = new Thickness(0, 8, 0, 2), Background = Brushes.Transparent, Tag = "friends-card" };
+        // WPF FriendsDrawer.cs:668-695 keeps actions, the leash chip and More above the question.
+        card.Children.Add(CardActions(f));
+        if (FriendLeashOffer.Create(f, Render) is { } offer) card.Children.Add(offer);
+        var more = Pill(GlyphContent(IconKind.MoreHorizontal, Loc.Get("friends_action_more"), center: true, glyphFg: Lilac), Brushes.Transparent, Muted, "friends-action:more", Line2);   // WPF E712
+        more.HorizontalAlignment = HorizontalAlignment.Stretch;
+        more.HorizontalContentAlignment = HorizontalAlignment.Center;
+        more.Click += (_, _) => { FriendsSfx.Click(); Menu(f).Open(more); };   // WPF FriendsDrawer.cs:686
+        card.Children.Add(more);
         if (_confirm is { } c && c.Id == f.Id)
         {
             bool block = c.What == "block";
             var keep = Pill(Loc.Get("friends_confirm_keep"), Raised, Text, "friends-confirm-keep");
-            keep.Click += (_, _) => { _confirm = null; Render(); };
-            var yes = Pill(Loc.Get(block ? "friends_menu_block" : "friends_confirm_yes_remove"), Red, Text, "friends-confirm-yes");
+            keep.Click += (_, _) => { FriendsSfx.Click(); _confirm = null; Render(); };   // WPF FriendsDrawer.Blocked.cs:112
+            var yes = Pill(Loc.Get(block ? "friends_menu_block" : "friends_confirm_yes_remove"), Red, Rgb(0x2A, 0x06, 0x10), "friends-confirm-yes");
             yes.Margin = new Thickness(6, 0, 0, 0);
             yes.Click += async (_, _) => await ConfirmAsync(f.Id, f.Name, c.What);
             card.Children.Add(new Border
@@ -436,15 +507,8 @@ public sealed partial class FriendsDrawer : Border
                     },
                 },
             });
-            return card;
         }
-        card.Children.Add(CardActions(f));
-        var more = Pill(GlyphContent(IconKind.MoreHorizontal, Loc.Get("friends_action_more"), center: true, glyphFg: Lilac), Brushes.Transparent, Muted, "friends-action:more", Line2);   // WPF E712
-        more.HorizontalAlignment = HorizontalAlignment.Stretch;
-        more.HorizontalContentAlignment = HorizontalAlignment.Center;
-        more.Click += (_, _) => Menu(f).Open(more);
-        card.Children.Add(more);
-        if (_picker != null)
+        else if (_picker != null)
         {
             var picker = Picker(f);
             picker.Margin = new Thickness(0, 8, 0, 0);
@@ -486,21 +550,39 @@ public sealed partial class FriendsDrawer : Border
     internal async Task RunMenuAsync(Friend f, string what)
     {
         if (_svc == null) return;
-        if (what is "remove" or "block") { _confirm = (f.Id, what); _openId = f.Id; Render(); return; }
+        // WPF AskConfirm (FriendsDrawer.Blocked.cs:66-75): the question opens with a click and forgets the send picker.
+        if (what is "remove" or "block") { FriendsSfx.Click(); _confirm = (f.Id, what); _openId = f.Id; _picker = null; Render(); return; }
         ActResult r = ActResult.TryLater;
         try { r = await _svc.SetSquelchAsync(f.Id, what == "squelch"); }
         catch (Exception ex) { Serilog.Log.Debug("[Friends] menu {What} failed: {E}", what, ex.Message); }
-        if (r == ActResult.Done) ShowTimed(f.Id, Loc.Get(what == "squelch" ? "friends_squelch_done" : "friends_unsquelch_done"), true);
-        else ShowTimed(f.Id, Loc.Get(FriendsDrawerRules.ActResultKey(r)), false);
+        // WPF FriendsDrawer.Pickers.cs:395-401: click after success, denied after refusal.
+        if (r == ActResult.Done)
+        {
+            FriendsSfx.Click();
+            ShowTimed(f.Id, Loc.Get(what == "squelch" ? "friends_squelch_done" : "friends_unsquelch_done"), true);
+        }
+        else ShowActResult(f.Id, r);
         await SafeRefreshAsync();
     }
-    internal async Task<ActResult> ReportAsync(string friendId, string reason, string? rowId = null)
+    internal Task<ActResult> ReportAsync(string friendId, string reason) => ReportAsync(friendId, friendId, reason);
+
+    /// <summary>WPF ReportAsync (FriendsDrawer.Honesty.cs:105): <paramref name="rowId"/> is where the words go.</summary>
+    internal async Task<ActResult> ReportAsync(string rowId, string accountId, string reason)
     {
         if (_svc == null) return ActResult.TryLater;
+        FriendsSfx.Click();
         ActResult r;
-        try { r = await _svc.ReportAsync(friendId, reason); } catch { r = ActResult.TryLater; }
-        ShowTimed(rowId ?? friendId, Loc.Get(r == ActResult.Done ? "friends_report_done" : FriendsDrawerRules.ActResultKey(r)), r == ActResult.Done);
+        try { r = await _svc.ReportAsync(accountId, reason); } catch { r = ActResult.TryLater; }
+        if (r == ActResult.Done) ShowTimed(rowId, Loc.Get("friends_report_done"), true);
+        else ShowActResult(rowId, r);
         return r;
+    }
+
+    /// <summary>WPF ShowActResult (FriendsDrawer.Honesty.cs:119): the denied cue, then the words.</summary>
+    private void ShowActResult(string rowId, ActResult r)
+    {
+        FriendsSfx.Denied();
+        ShowTimed(rowId, Loc.Get(FriendsDrawerRules.ActResultKey(r)), false);
     }
 
     internal async Task<ActResult> ConfirmAsync(string id, string name, string what)
@@ -512,12 +594,13 @@ public sealed partial class FriendsDrawer : Border
         catch { r = ActResult.TryLater; }
         if (r == ActResult.Done)
         {
+            FriendsSfx.Dismiss();
             if (what == "block") RememberBlock(id, name);
             if (_openId == id) _openId = null;
             // The row is gone after the refresh, so the word goes where the player is looking.
             Say(Loc.GetF(what == "block" ? "friends_blocked_done" : "friends_removed_done", name), true);
         }
-        else ShowTimed(id, Loc.Get(FriendsDrawerRules.ActResultKey(r)), false);
+        else ShowActResult(id, r);
         await SafeRefreshAsync();
         Render();
         return r;
@@ -550,7 +633,9 @@ public sealed partial class FriendsDrawer : Border
             ToolTip.SetTip(more, Loc.Get("friends_action_more"));
             AutomationProperties.SetName(more, Loc.Get("friends_action_more"));
             more.ContextMenu = RequestMenu(r);
-            more.Click += (_, _) => more.ContextMenu.Open(more);
+            // WPF FriendsDrawer.cs:799-817: the "more" pill opens the request menu below itself.
+            more.ContextMenu.Placement = global::Avalonia.Controls.PlacementMode.Bottom;
+            more.Click += (_, _) => { FriendsSfx.Click(); more.ContextMenu.Open(more); };
             buttons.Children.Add(accept);
             buttons.Children.Add(decline);
             buttons.Children.Add(more);
@@ -586,33 +671,86 @@ public sealed partial class FriendsDrawer : Border
             Background = Brushes.Transparent, // WPF FriendsDrawer.cs:752: padding participates in hit testing.
             CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 1),
             Tag = (incoming ? "friends-request-in:" : "friends-request-out:") + r.Id,
-            Child = new Grid { ColumnDefinitions = new ColumnDefinitions("38,*,Auto"), Children = { Avatar(r.Name, 38, null), mid, buttons } },
+            Child = new Grid { ColumnDefinitions = new ColumnDefinitions("38,*,Auto"), Children = { Avatar(r.Name, 38, null, r.Look, r.AvatarUrl), mid, buttons } },
         };
         AttachHover(row, false);
         return row;
     }
 
-    // WPF FriendsDrawer.Honesty.cs:80-115 and .Blocked.cs:126-131: both request doors expose Block and Report.
-    private ContextMenu RequestMenu(FriendRequest request)
-    {
-        var block = MenuItem("block");
-        block.Click += async (_, _) => await BlockRequesterAsync(request);
-        var report = MenuItem("report");
-        report.ItemsSource = ReportReason.All.Select(reason =>
-        {
-            var item = MenuItem("report_" + reason);
-            item.Click += async (_, _) => await ReportAsync(request.Id, reason, "in:" + request.Id);
-            return item;
-        }).ToArray();
-        return new ContextMenu { ItemsSource = new[] { block, report } };
-    }
-
-    // WPF FriendsDrawer.Juice.cs:93-102. The animated sweep is deferred.
+    // WPF FriendsDrawer.Juice.cs:93-134: the wash, and one non-interactive lilac sweep per entry (open rows too).
     private static void AttachHover(Border row, bool open)
     {
+        // WPF lays the band over the row's own content grid; wrap a non-grid child so it has one.
+        if (row.Child is not Grid && row.Child is { } content)
+        {
+            row.Child = null;
+            row.Child = new Grid { Children = { content } };
+        }
+        row.ClipToBounds = true;   // the band starts and ends outside the row
         var rest = row.Background;
-        row.PointerEntered += (_, _) => { if (!open) row.Background = Hover; };
+        row.PointerEntered += (_, _) =>
+        {
+            if (!open) row.Background = Hover;
+            SweepRow(row);
+        };
         row.PointerExited += (_, _) => { if (!open) row.Background = rest; };
+    }
+
+    /// <summary>WPF FriendsDrawer.Juice.cs:104-133: a 70 px band from -90 to max(width, 200)+20, quadratic,
+    /// 520 ms at Full, half the opacity at twice the time on Reduced (Gentle Visuals caps to Reduced), none on Off.
+    /// The animation runs on the band (a Visual), never on its transform.</summary>
+    private static async void SweepRow(Border row)
+    {
+        var level = AmbientFxCanvas.Env.Level;
+        if (level == Models.MotionLevel.Off || row.Child is not Grid host) return;
+        double amount = level == Models.MotionLevel.Reduced ? 0.5 : 1;
+        var band = new Rectangle
+        {
+            Width = 70, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false,
+            Opacity = 0.9 * amount, Tag = "friends-sheen",
+            Fill = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new(Color.FromArgb(0, 0xB9, 0x9C, 0xFF), 0),
+                    new(Color.FromArgb(0x30, 0xB9, 0x9C, 0xFF), 0.5),
+                    new(Color.FromArgb(0, 0xB9, 0x9C, 0xFF), 1),
+                },
+            },
+            RenderTransform = new TranslateTransform(-90, 0),
+        };
+        Grid.SetRowSpan(band, Math.Max(1, host.RowDefinitions.Count));
+        Grid.SetColumnSpan(band, Math.Max(1, host.ColumnDefinitions.Count));
+        host.Children.Add(band);
+        var sweep = new global::Avalonia.Animation.Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(520 / amount),
+            Easing = new global::Avalonia.Animation.Easings.QuadraticEaseInOut(),
+        };
+        sweep.Children.Add(new global::Avalonia.Animation.KeyFrame { Cue = new global::Avalonia.Animation.Cue(0), Setters = { new Setter(TranslateTransform.XProperty, -90d) } });
+        sweep.Children.Add(new global::Avalonia.Animation.KeyFrame { Cue = new global::Avalonia.Animation.Cue(1), Setters = { new Setter(TranslateTransform.XProperty, Math.Max(row.Bounds.Width, 200) + 20) } });
+        try { await sweep.RunAsync(band); } catch { }
+        finally { host.Children.Remove(band); }
+    }
+
+    /// <summary>WPF BuildRequestMenu (FriendsDrawer.Honesty.cs:80) + AddRequestMenuExtras (.Blocked.cs:126):
+    /// Block, then Report with one line per reason, worded on the request row.</summary>
+    private ContextMenu RequestMenu(FriendRequest r)
+    {
+        var block = MenuItem("block");
+        block.Click += async (_, _) => await BlockRequesterAsync(r);
+        var subs = new List<MenuItem>();
+        foreach (var reason in ReportReason.All)
+        {
+            var sub = MenuItem("report_" + reason);
+            sub.Click += async (_, _) => await ReportAsync("in:" + r.Id, r.Id, reason);
+            subs.Add(sub);
+        }
+        var report = MenuItem("report");
+        report.ItemsSource = subs;
+        return new ContextMenu { ItemsSource = new[] { block, report }, Tag = "friends-request-menu:" + r.Id };
     }
 
     private void RememberBlock(string id, string name)
@@ -628,10 +766,11 @@ public sealed partial class FriendsDrawer : Border
         try { result = await _svc.BlockAsync(request.Id); } catch { result = ActResult.TryLater; }
         if (result == ActResult.Done)
         {
+            FriendsSfx.Dismiss();
             RememberBlock(request.Id, request.Name);
             Say(Loc.GetF("friends_blocked_done", request.Name), true);
         }
-        else ShowTimed("in:" + request.Id, Loc.Get(FriendsDrawerRules.ActResultKey(result)), false);
+        else ShowActResult("in:" + request.Id, result);
         await SafeRefreshAsync();
         Render();
         return result;
@@ -640,6 +779,7 @@ public sealed partial class FriendsDrawer : Border
     internal async Task<ActResult> AnswerRequestAsync(FriendRequest r, string what)
     {
         if (_svc == null) return ActResult.TryLater;
+        FriendsSfx.Click();   // WPF FriendsDrawer.Honesty.cs:52-74: click, then accepted / sink / denied
         ActResult res;
         try
         {
@@ -653,7 +793,12 @@ public sealed partial class FriendsDrawer : Border
         catch { res = ActResult.TryLater; }
         // WPF Honesty.cs AnswerRequestAsync: an accept answered after the drawer folded is said where the player is looking.
         if (res == ActResult.Done && what == "accept" && !_isOpen) Say(Loc.Get("friends_add_accepted"), true);
-        if (res != ActResult.Done) ShowTimed((what == "cancel" ? "out:" : "in:") + r.Id, Loc.Get(FriendsDrawerRules.ActResultKey(res)), false);
+        if (res == ActResult.Done)
+        {
+            if (what == "accept") FriendsSfx.Accepted();
+            else FriendsSfx.Dismiss();
+        }
+        else ShowActResult((what == "cancel" ? "out:" : "in:") + r.Id, res);
         await SafeRefreshAsync();
         return res;
     }
@@ -680,23 +825,26 @@ public sealed partial class FriendsDrawer : Border
     internal async Task<ActResult> UnblockAsync(BlockedEntry b)
     {
         if (_svc == null) return ActResult.TryLater;
+        FriendsSfx.Click();   // WPF FriendsDrawer.Blocked.cs:240-247
         ActResult r;
         try { r = await _svc.UnblockAsync(b.Id); } catch { r = ActResult.TryLater; }
         if (r == ActResult.Done)
         {
             FriendsBlockList.Shared.Remove(b.Account, b.Id);
+            FriendsSfx.Accepted();
             Say(Loc.GetF("friends_unblocked_done", b.Name), true);
             await SafeRefreshAsync();
             Render();
         }
-        else ShowTimed("blocked:" + b.Id, Loc.Get(FriendsDrawerRules.ActResultKey(r)), false);
+        else ShowActResult("blocked:" + b.Id, r);
         return r;
     }
-    internal void ToggleBlocked() { _showBlocked = !_showBlocked; Render(); }
+    internal void ToggleBlocked() { FriendsSfx.Click(); _showBlocked = !_showBlocked; Render(); }   // WPF FriendsDrawer.Blocked.cs:185
     private void RenderFoot(FriendsSnapshot snap)
     {
         var settings = Pill(GlyphContent(IconKind.Settings, Loc.Get("friends_settings"), glyphFg: null), Brushes.Transparent, Muted, "friends-settings");   // WPF E713
         settings.Click += (_, _) => { SettingsRequested?.Invoke(); CloseRequested?.Invoke(); };
+        var bell = NoticesButton();
         var blocked = Pill(new IconGlyph { Kind = IconKind.PersonProhibited, Size = 13 }, Brushes.Transparent, _showBlocked ? Lilac : Dim, "friends-blocked-toggle");   // WPF E8F8
         ToolTip.SetTip(blocked, Loc.Get("friends_blocked_title"));
         AutomationProperties.SetName(blocked, Loc.Get("friends_blocked_title"));
@@ -710,7 +858,7 @@ public sealed partial class FriendsDrawer : Border
         var buttons = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            Children = { new StackPanel { Orientation = Orientation.Horizontal, Children = { settings, blocked } }, add },
+            Children = { new StackPanel { Orientation = Orientation.Horizontal, Children = { settings, bell, blocked } }, add },
         };
         var foot = new StackPanel();
         if (!string.IsNullOrEmpty(snap.MyCode))
@@ -724,17 +872,19 @@ public sealed partial class FriendsDrawer : Border
             AutomationProperties.SetName(copy, Loc.Get("friends_copy"));
             copy.Click += async (_, _) =>
             {
-                try { await (TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(code) ?? Task.CompletedTask); } catch { return; }
+                if (!await CopyText(code)) return;
+                FriendsSfx.Click();   // WPF FriendsDrawer.cs:980 CopyCode
                 copied.Text = Loc.Get("friends_copied");
                 copied.Foreground = Mint;
                 _copyReset?.Dispose();
                 // WPF FriendsDrawer.cs:985-995: restore the label after two seconds.
                 _copyReset = After(() => { copied.Text = Loc.Get("friends_my_code"); copied.Foreground = Dim; }, TimeSpan.FromSeconds(2));
             };
-            var mine = new StackPanel { Orientation = Orientation.Horizontal, Children = { Tagged(Label(code, 12, Lilac, Mono, FontWeight.SemiBold), "friends-my-code"), copy } };
+            var mine = new StackPanel { Orientation = Orientation.Horizontal, Children = { Tagged(Label(code, 12, Lilac, Mono, FontWeight.SemiBold), "friends-my-code"), copy, LinkPill() } };
             mine.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(mine, 1);
             foot.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(8, 0, 2, 4), Children = { copied, mine } });
+            if (LinkNote() is { } note) foot.Children.Add(note);   // WPF FriendsDrawer.cs:955, inside the MyCode block
         }
         foot.Children.Add(buttons);
         _foot.Child = foot;
@@ -742,6 +892,7 @@ public sealed partial class FriendsDrawer : Border
 
     internal async Task<AddResult> AddByCodeAsync(string? typed = null)
     {
+        if (FriendsLinkRules.ParseToken(typed ?? _codeBox.Text) is { } token) return await ClaimTypedAsync(token);
         var full = FriendsDrawerRules.FullCode(typed ?? _codeBox.Text);
         if (full == null || _svc == null) return AddResult.NotFound;
         _addGo.IsEnabled = false;
@@ -750,8 +901,9 @@ public sealed partial class FriendsDrawer : Border
         bool good = FriendsDrawerRules.IsGood(r);
         _addResult.Text = Loc.Get(FriendsDrawerRules.AddResultKey(r));
         _addResult.Foreground = good ? Mint : Gold;
-        if (good) _codeBox.Text = "";
-        else _addGo.IsEnabled = FriendsDrawerRules.NormaliseCode(_codeBox.Text).Length == FriendsDrawerRules.CodeLength;
+        // WPF FriendsDrawer.cs:1120-1130: accepted on a good result, denied otherwise.
+        if (good) { FriendsSfx.Accepted(); _codeBox.Text = ""; }
+        else { FriendsSfx.Denied(); _addGo.IsEnabled = FriendsDrawerRules.NormaliseCode(_codeBox.Text).Length == FriendsDrawerRules.CodeLength; }
         await SafeRefreshAsync();
         return r;
     }
@@ -815,9 +967,13 @@ public sealed partial class FriendsDrawer : Border
         return t;
     }
 
+    /// <summary>The class every <see cref="Pill"/> carries (the drawer's disabled-pill style keys on it).</summary>
+    internal const string PillClass = "friends-pill";
+
     /// <summary>A pill button. Text goes in a TextBlock: Avalonia reads "_" in a Button's Content as an access key.</summary>
     internal static Button Pill(object content, IBrush bg, IBrush fg, string tag, IBrush? border = null) => new()
     {
+        Classes = { PillClass },
         Content = content is string s ? new TextBlock { Text = s, FontFamily = Display, FontSize = 12 } : content,
         Background = bg, Foreground = fg, BorderBrush = border ?? Brushes.Transparent, BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 3, 9, 3), Tag = tag, VerticalAlignment = VerticalAlignment.Center,
@@ -841,26 +997,50 @@ public sealed partial class FriendsDrawer : Border
         return sp;
     }
 
-    /// <summary>Initials on a lilac disc, with a presence dot (mint on, grey off, none for null).</summary>
-    internal static Control Avatar(string name, double size, bool? dot)
+    /// <summary>Initials on the roster's per-name gradient (WPF FriendsLook.Avatar), with a presence dot
+    /// (mint on, grey off, none for null). A proxy picture replaces the initials once it loads (Parity.cs).</summary>
+    internal static Control Avatar(string name, double size, bool? dot, ConditioningControlPanel.Services.PlayerLook? look = null, string? url = null)
     {
         var g = new Grid { Width = size, Height = size };
         g.Children.Add(new Border
         {
-            CornerRadius = new CornerRadius(size / 2), Background = Lilac,
+            CornerRadius = new CornerRadius(size / 2), Background = SafeAvatarBrush(name),
             Child = new TextBlock
             {
                 Text = FriendsDrawerRules.Initials(name), FontFamily = Display, FontWeight = FontWeight.SemiBold, FontSize = size * 0.4,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x0B, 0x07, 0x16)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             },
         });
+        if (look is { IsEmpty: false })
+        {
+            // WPF FriendsLook.cs:204: the preset only stands in when there is no picture.
+            if (string.IsNullOrEmpty(url) && Helpers.ModArt.AvatarPreset(look.AvatarId) is { } art && g.Children[0] is Border disc)
+            {
+                disc.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+                disc.Child = null;
+            }
+            if (Helpers.ModArt.ShopFrame(look.FrameId) is { } frameArt)
+            {
+                var frame = size / ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameWindowRatio;
+                g.Children.Add(new Image { Source = frameArt, Width = frame, Height = frame, Stretch = Stretch.Fill,
+                    Margin = new Thickness(-(frame - size) / 2), IsHitTestVisible = false, Tag = "friends-frame" });
+            }
+        }
         if (dot is bool on)
             g.Children.Add(new Ellipse
             {
                 Width = size * 0.3, Height = size * 0.3, Fill = on ? Mint : OfflineDot, Stroke = Foot, StrokeThickness = 2,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             });
+        if (!string.IsNullOrEmpty(url) && g.Children[0] is Border face) _ = PaintPhotoAsync(face, url);
         return g;
+    }
+
+    /// <summary>WPF FriendsLook.SafeAvatarBrush: the leaderboard's deterministic gradient, lilac if it throws.</summary>
+    private static IBrush SafeAvatarBrush(string name)
+    {
+        try { return Tabs.LeaderboardRow.BuildAvatarBrush(name); }
+        catch { return Lilac; }
     }
 }
 

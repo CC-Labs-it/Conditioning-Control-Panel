@@ -23,8 +23,14 @@ public partial class EmiDeskWindow
         _stopPresentation = stop;
         try
         {
-            FinishSummon(); CancelChain(); CancelHold(); CloseRing(); CloseOptionsPanel(); CloseBook();
-            StopIdleBeats(); DisarmPet(); _dragging = false; SweepFx(all: true); TearDownReactions();
+            _dismissPending = false; _dismissDone = null; // #3329: the show abandons a running dismissal
+            CancelAsk(visual: false);
+            FinishSummon(); CancelChain(); CancelHold(); CloseGlass(); CloseRing(); CloseOptionsPanel(); CloseBook();
+            StopIdleBeats(); StopAlive(); DisarmPet();
+            var pointer = _dragPointer;
+            EndDragHold();
+            if (pointer?.Captured == _bodyRoot) pointer.Capture(null);   // WPF releases only BodyRoot's own
+            SweepFx(all: true); TearDownReactions();
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] presentation setup step failed"); }
         _bodyRoot.IsVisible = true; SetCrt(1, 1); InputLocked = false; _transiting = false;
@@ -36,10 +42,11 @@ public partial class EmiDeskWindow
     internal void RunPresentationEntrance()
     {
         if (!PresentationActive) return;
-        if (CoreSettings.Current?.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off) return;
         PresentationArriving = true;
+        if (CoreSettings.Current?.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off)
+        { PresentationArriving = false; return; }
         int epoch = _presentationEpoch;
-        RunSummon(() => { if (epoch == _presentationEpoch) { PresentationArriving = false; _presentationFace = _presentationPose = null; } });
+        RunSummon(() => { if (epoch == _presentationEpoch) { PresentationArriving = false; _presentationFace = _presentationPose = null; } }, presentation: true);
     }
     /// <summary>WPF :45: her centre in PHYSICAL screen pixels, plus this frame's bob (DIPs), turn
     /// (degrees), pose and face.</summary>
@@ -49,7 +56,7 @@ public partial class EmiDeskWindow
         double scale = Math.Max(.1, DipScale), bw = _bodyWidth * scale, bh = _bodyWidth * BodyAspect * scale;
         SetBodyPhysical(centerPixels.X - bw / 2, centerPixels.Y - bh / 2);
         if (PresentationArriving) return;
-        _moveShift.Y = bob; _wobbleRotate.Angle = turn;
+        SetMoveYBase(bob); _wobbleRotate.Angle = turn;
         if (_presentationPose != pose) { _presentationPose = pose; SetPose(pose); }
         if (_presentationFace != face) { _presentationFace = face; DrawFace(face); }
     }
@@ -62,7 +69,8 @@ public partial class EmiDeskWindow
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] presentation teardown step failed"); }
         _bodyRoot.IsVisible = true; SetCrt(1, 1); InputLocked = false; _transiting = false;
         Position = _beforePresentation;
-        _moveShift.Y = 0; _wobbleRotate.Angle = 0; _btnGear.IsVisible = _btnHelp.IsVisible = true;
+        SetMoveYBase(0); _wobbleRotate.Angle = 0; _btnGear.IsVisible = _btnHelp.IsVisible = true;
         SetPose("idle"); DrawFace("^_^"); ClampIntoWorkArea(); RestartIdleBeats();
+        StartAlive();
     }
 }

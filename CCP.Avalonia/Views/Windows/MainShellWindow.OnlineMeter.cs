@@ -1,36 +1,44 @@
 using System;
-using Avalonia.Controls;
 using Avalonia;
+using Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Threading;
-using ConditioningControlPanel.Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Styling;
+using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
-using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Fyp.Online;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
+    /// <summary>
+    /// The title bar's "Online 42%" pill (WPF MainWindow.OnlineMeter.cs PaintOnlineMeterPill / OnlineMeterPill_Click):
+    /// visible from every tab while online media is in the source, consented and switched on; a click opens the Assets
+    /// tab, where the card sits. Percent only, never MB.
+    /// <para>The ring inside the pill (OnlineMeterRing) and the spent hover card with its "See plans" are both here,
+    /// and so is the spent corner notice (WPF MainWindow.OnlineMeter.cs:497-552).</para>
+    /// </summary>
     public partial class MainShellWindow
     {
         private bool _onlinePillWired;
+        private Popup? _onlineHover;
+        private DispatcherTimer? _onlineHoverLeave, _onlineSpentWait;
+        private readonly OnlineSpentNoticeQueue _onlineSpentQueue = new();
         private Helpers.OnlineSpentToast? _onlineSpentToast;
         internal bool OnlineSpentPolling => _onlineSpentWait?.IsEnabled == true;
+        internal StackPanel? OnlineHoverBody => _onlineHover?.Child is Border b ? b.Child as StackPanel : null;
 
         // This window loads with AvaloniaXamlLoader.Load (no generated fields): the pill's parts by name.
         internal Border? OnlinePill => Named<Border>("OnlineMeterPill");
         internal TextBlock? OnlinePillText => Named<TextBlock>("TxtOnlineMeterPill");
-        internal OnlineMeterRing? OnlinePillRing => Named<Decorator>("OnlineMeterPillRing")?.Child as OnlineMeterRing;
-        private Popup? _onlineMeterHover;
-        private DispatcherTimer? _onlineMeterHoverLeave, _onlineSpentWait;
-        private readonly OnlineSpentNoticeQueue _onlineSpentQueue = new();
-        internal Popup? OnlineMeterHover => _onlineMeterHover;
-        private static readonly IBrush OnlineText = Brushes.White, OnlineText2 = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xE0));
-        private static readonly IBrush OnlineLilac = new SolidColorBrush(Color.FromRgb(0xE0, 0xB0, 0xFF));
+        internal OnlineMeterRing? OnlinePillRing => Named<OnlineMeterRing>("OnlineMeterPillRing");
 
         private void WireOnlineMeterPill()
         {
@@ -40,176 +48,161 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 OnlineMeterHead.Start();
                 OnlineMeterHead.Refresh += RefreshOnlineMeterPill;
-                ScrolllerAllowance.SpentReached += OnOnlineAllowanceSpent;
-                LocalizationManager.Instance.LanguageChanged += OnOnlineMeterLanguageChanged;
+                // WPF MainWindow.OnlineMeter.cs:64-68: the spent notice waits out a hold on a 3 s poll.
                 _onlineSpentWait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
                 _onlineSpentWait.Tick += (_, _) => ReleaseOnlineSpentNotice();
-                _onlineMeterHoverLeave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
-                _onlineMeterHoverLeave.Tick += (_, _) =>
-                {
-                    _onlineMeterHoverLeave.Stop();
-                    if (OnlinePill?.IsPointerOver != true && _onlineMeterHover?.Child?.IsPointerOver != true)
-                        CloseOnlineMeterHover();
-                };
+                ScrolllerAllowance.SpentReached += OnOnlineAllowanceSpent;
                 Closed += (_, _) =>
                 {
                     OnlineMeterHead.Refresh -= RefreshOnlineMeterPill;
                     ScrolllerAllowance.SpentReached -= OnOnlineAllowanceSpent;
-                    LocalizationManager.Instance.LanguageChanged -= OnOnlineMeterLanguageChanged;
                     _onlineSpentWait.Stop();
                     _onlineSpentToast?.Dispose();
-                    CloseOnlineMeterHover();
+                    CloseOnlineHover();
                 };
+                Deactivated += (_, _) => CloseOnlineHover();
                 if (OnlinePill is not { } pill) return;
-                pill.PointerPressed += (_, e) => { e.Handled = true; OnlineMeterPill_Click(); };
-                pill.KeyDown += (_, e) =>
+                _onlineHoverLeave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+                _onlineHoverLeave.Tick += (_, _) =>
                 {
-                    if (e.Key is not (Key.Enter or Key.Space)) return;
-                    e.Handled = true;
-                    OnlineMeterPill_Click();
+                    _onlineHoverLeave.Stop();
+                    if (!pill.IsPointerOver && _onlineHover?.Child?.IsPointerOver != true) CloseOnlineHover();
                 };
-                pill.PointerEntered += (_, _) => { _onlineMeterHoverLeave.Stop(); OpenOnlineMeterHover(); };
-                pill.PointerExited += (_, _) => _onlineMeterHoverLeave.Start();
+                pill.PointerEntered += (_, _) => { _onlineHoverLeave.Stop(); OpenOnlineHover(OnlineMeterHead.Now()); };
+                pill.PointerExited += (_, _) => _onlineHoverLeave.Start();
+                pill.PointerPressed += (_, e) =>
+                {
+                    CloseOnlineHover();
+                    e.Handled = true;   // never a title bar drag
+                    try { ShowTab("assets"); }
+                    catch (Exception ex) { Log.Debug("Online meter pill click: {E}", ex.Message); }
+                };
             }
             catch (Exception ex) { Log.Warning(ex, "Online meter pill wiring failed"); }
             RefreshOnlineMeterPill();
         }
 
-        internal void RefreshOnlineMeterPill()
+        internal void OpenOnlinePlans(int tier)
         {
-            try { PaintOnlineMeterPill(OnlineMeterHead.Now()); }
-            catch (Exception ex) { Log.Debug("Online meter pill refresh failed: {E}", ex.Message); }
+            CloseOnlineHover();
+            if (LockdownActive) return;
+            if (ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswer()) { _ = ReconnectFromGate(); return; }
+            ShowVaultGate(null, tier);
         }
 
-        internal void PaintOnlineMeterPill(OnlineMeterState st)
+        internal void OpenOnlineHover(OnlineMeterState st)
         {
-            if (OnlinePill is not { } pill || OnlinePillText is not { } text) return;
-            pill.IsVisible = st.Show;
-            if (!st.Show || !st.Spent) CloseOnlineMeterHover();
-            else if (_onlineMeterHover is { IsOpen: true, Child: Border holder }) holder.Child = BuildOnlineMeterHoverCard(st);
-            if (!st.Show) return;
-            text.Text = OnlineMeterHead.PillText(st);
-            text.Foreground = st.Spent ? new SolidColorBrush(Color.FromRgb(0xA7, 0xA7, 0xC1)) : Brushes.White;
-            if (Named<Decorator>("OnlineMeterPillRing") is { } host)
+            if (!st.Show || !st.Spent || OnlinePill == null) return;
+            if (_onlineHover == null)
             {
-                if (host.Child is not OnlineMeterRing) host.Child = new OnlineMeterRing();
-                var ring = (OnlineMeterRing)host.Child;
-                ring.Percent = st.Percent;
-                ring.Tone = st.Tone;
+                var holder = new Border
+                {
+                    Padding = new Thickness(16, 14), CornerRadius = new CornerRadius(12),
+                    Background = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x30)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x5C)), BorderThickness = new Thickness(1),
+                    Child = new StackPanel { Width = 276, Spacing = 6 },
+                };
+                holder.PointerEntered += (_, _) => _onlineHoverLeave?.Stop();
+                holder.PointerExited += (_, _) => _onlineHoverLeave?.Start();
+                holder.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                {
+                    if (!IsActive) Activate();
+                    e.Handled = true; // The overlay's logical parent is inside the draggable title bar.
+                }, RoutingStrategies.Bubble, handledEventsToo: true);
+                _onlineHover = new Popup
+                {
+                    Child = holder, PlacementTarget = OnlinePill, Placement = PlacementMode.Bottom,
+                    IsLightDismissEnabled = false, Focusable = false, Topmost = false, ShouldUseOverlayLayer = true,
+                };
+                if (OnlinePill.Parent is Panel host) host.Children.Add(_onlineHover);
             }
-            pill.Background = new SolidColorBrush(st.Tone switch
-            {
-                OnlineMeterTone.Spent => Color.FromRgb(0x2E, 0x2E, 0x4A),
-                OnlineMeterTone.Amber => Color.FromRgb(0x2E, 0x24, 0x16),
-                _ => Color.FromRgb(0x25, 0x1A, 0x38),
-            });
-            ToolTip.SetTip(pill, st.Spent ? null : Loc.Get("online_meter_label"));
+            PaintOnlineHover(st);
+            _onlineHover.IsOpen = true;
         }
-        private void OnOnlineAllowanceSpent(object? sender, EventArgs e) => Dispatcher.UIThread.Post(QueueOnlineSpentNotice);
-        private void OnOnlineMeterLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+
+        private void PaintOnlineHover(OnlineMeterState st)
         {
-            CloseOnlineMeterHover();
-            RefreshOnlineMeterPill();
-            Named<Tabs.AssetsTabView>("AssetsTab")?.RefreshOnlineMeter();
-        });
+            if (OnlineHoverBody is not { } body) return;
+            body.Children.Clear();
+            void Line(string key, Color ink) => body.Children.Add(new TextBlock
+            {
+                Text = Loc.Get(key), TextWrapping = TextWrapping.Wrap, FontSize = 12,
+                Foreground = new SolidColorBrush(ink),
+            });
+            var help = F.Pill(new TextBlock
+            {
+                Text = "?", FontFamily = F.Display, FontWeight = FontWeight.Bold, FontSize = 10,
+                Foreground = F.Lilac, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            }, new SolidColorBrush(Color.FromRgb(0x24, 0x18, 0x38)), F.Lilac, "online-help-open",
+                new SolidColorBrush(Color.FromArgb(0x66, 0xB9, 0x9C, 0xFF)));
+            help.Width = help.Height = 16;
+            help.MinWidth = help.MinHeight = 0;
+            help.Padding = new Thickness(0);
+            help.Margin = new Thickness(8, 0, 0, 0);
+            help.Focusable = false;
+            help.VerticalAlignment = VerticalAlignment.Top;
+            help.Cursor = new Cursor(StandardCursorType.Help);
+            global::Avalonia.Automation.AutomationProperties.SetName(help, Loc.Get(OnlineMeterRules.HelpTitleKey));
+            help.Click += (_, e) => { e.Handled = true; OpenOnlineMeterHelp(); };
+            var head = new DockPanel();
+            DockPanel.SetDock(help, Dock.Right);
+            head.Children.Add(help);
+            head.Children.Add(new TextBlock { Text = Loc.Get("online_hover_title"), FontSize = 13, FontWeight = FontWeight.SemiBold,
+                TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF5)) });
+            body.Children.Add(head);
+            Line("online_hover_body", Color.FromRgb(0xCC, 0xCC, 0xE0));
+            if (st.UpsellKey != null) Line(st.UpsellKey, Color.FromRgb(0xE0, 0xB0, 0xFF));
+            if (st.SeePlansTier is int tier)
+            {
+                var plans = new Button { Content = Loc.Get("online_see_plans"), HorizontalAlignment = HorizontalAlignment.Left,
+                    Theme = this.FindResource("SmallPinkButton") as ControlTheme, Padding = new Thickness(12, 5), FontSize = 12 };
+                plans.Click += (_, _) => OpenOnlinePlans(tier);
+                body.Children.Add(plans);
+            }
+        }
+
+        private void OpenOnlineMeterHelp()
+        {
+            CloseOnlineHover();
+            ShowTab("assets");
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Named<Tabs.AssetsTabView>("AssetsTab") is not { } tab) return;
+                tab.RemoteMediaBlock.BringIntoView();
+                global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHelpButton.Pin(tab.OnlineHelpButton);
+            }, DispatcherPriority.Loaded);
+        }
+
+        private void CloseOnlineHover()
+        {
+            _onlineHoverLeave?.Stop();
+            if (_onlineHover != null) _onlineHover.IsOpen = false;
+        }
+
+        /// <summary>Entry for the spent hover card's help glyph and the shell's tests (WPF OpenOnlineHelp).</summary>
+        internal void OpenOnlineHelp()
+        {
+            OpenOnlineMeterHelp();
+        }
+
+        private void OnOnlineAllowanceSpent(object? sender, EventArgs e) => Dispatcher.UIThread.Post(QueueOnlineSpentNotice);
+
         private static bool OnlineNoticeHolding()
         {
             try { return FriendsLanding.World().Holding; } catch { return true; }
         }
-        internal void OnlineMeterPill_Click()
-        {
-            CloseOnlineMeterHover();
-            try
-            {
-                ShowTab("assets");
-                Dispatcher.UIThread.Post(() =>
-                {
-                    try { Named<Tabs.AssetsTabView>("AssetsTab")?.RemoteMediaBlock.BringIntoView(); } catch { /* tab gone */ }
-                });
-            }
-            catch (Exception ex) { Log.Debug("Online meter pill click: {E}", ex.Message); }
-        }
-        internal void OpenOnlineMeterHover()
-        {
-            if (_onlineMeterHover is { IsOpen: true }) return;
-            try
-            {
-                var st = OnlineMeterHead.Now();
-                if (!st.Show || !st.Spent || Named<Border>("OnlineMeterPill") is not { } pill) return;
-                var holder = new Border { Padding = new Thickness(0, 6, 0, 0), Background = Brushes.Transparent, Child = BuildOnlineMeterHoverCard(st) };
-                holder.PointerPressed += (_, e) => e.Handled = true;
-                holder.PointerEntered += (_, _) => _onlineMeterHoverLeave?.Stop();
-                holder.PointerExited += (_, _) => _onlineMeterHoverLeave?.Start();
-                if (_onlineMeterHover == null)
-                {
-                    _onlineMeterHover = new Popup
-                    {
-                        PlacementTarget = pill,
-                        Placement = PlacementMode.Bottom,
-                        IsLightDismissEnabled = false,
-                        Focusable = false,
-                    };
-                    if (pill.Parent is Panel bar) bar.Children.Add(_onlineMeterHover);
-                }
-                _onlineMeterHover.Child = holder;
-                _onlineMeterHover.IsOpen = true;
-            }
-            catch (Exception ex) { Log.Debug("Online meter hover: {E}", ex.Message); }
-        }
-        internal void CloseOnlineMeterHover()
-        {
-            _onlineMeterHoverLeave?.Stop();
-            if (_onlineMeterHover != null) _onlineMeterHover.IsOpen = false;
-        }
-        private Border BuildOnlineMeterHoverCard(OnlineMeterState st)
-        {
-            var body = new StackPanel { Width = 276 };
-            TextBlock Line(string key, IBrush brush, bool title = false) => new()
-            {
-                Text = Loc.Get(key), FontSize = title ? 13 : 12, TextWrapping = TextWrapping.Wrap, Foreground = brush,
-                FontWeight = title ? FontWeight.SemiBold : FontWeight.Normal, Margin = new Thickness(0, title ? 0 : 6, 0, 0),
-            };
-            body.Children.Add(Line("online_hover_title", OnlineText, true));
-            body.Children.Add(Line("online_hover_body", OnlineText2));
-            if (st.UpsellKey != null) body.Children.Add(Line(st.UpsellKey, OnlineLilac));
-            if (st.SeePlansTier is int tier)
-            {
-                var btn = new Button
-                {
-                    Content = new TextBlock { Text = Loc.Get("online_see_plans") },
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    Padding = new Thickness(12, 5, 12, 5), FontSize = 12,
-                    Margin = new Thickness(0, 10, 0, 0),
-                };
-                if (this.TryFindResource("SmallPinkButton", out var theme) && theme is global::Avalonia.Styling.ControlTheme ct) btn.Theme = ct;
-                btn.Click += (_, _) => OpenOnlinePlans(tier);
-                body.Children.Add(btn);
-            }
-            return new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x30)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x5C)),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(16, 14, 16, 14), Child = body,
-            };
-        }
-        internal void OpenOnlinePlans(int tier)
-        {
-            if (LockdownActive) return;
-            CloseOnlineMeterHover();
-            try
-            {
-                if (TierGate.ReconnectIsTheAnswer()) { _ = ReconnectFromGate(); return; }
-                ShowVaultGate(null, tier);
-            }
-            catch (Exception ex) { Log.Debug("Online meter plans: {E}", ex.Message); }
-        }
+
+        /// <summary>SpentReached (once per local day): the notice waits while a session, Lockdown, Strict Lock or
+        /// program holds (WPF MainWindow.OnlineMeter.cs:497-504).</summary>
         internal void QueueOnlineSpentNotice()
         {
             RefreshOnlineMeterPill();
             _onlineSpentQueue.Arm(ScrolllerAllowance.Now());
             ReleaseOnlineSpentNotice();
         }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:506-518. Also folds a shown notice when a hold starts, so the hold
+        /// puts it back in the queue (WPF Missed :543).</summary>
         internal void ReleaseOnlineSpentNotice()
         {
             try
@@ -222,6 +215,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex) { Log.Debug("Online spent notice queue: {E}", ex.Message); }
         }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:522-552, through the shell's toast stack.
+        /// <para>ponytail: a plain Info toast, no Spent 100% ring icon yet.</para></summary>
         private void ShowOnlineSpentNotice()
         {
             try
@@ -236,6 +232,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     tier is int t ? () => OpenOnlinePlans(t) : null);
             }
             catch (Exception ex) { Log.Debug("Online spent notice: {E}", ex.Message); }
+        }
+
+        internal void RefreshOnlineMeterPill()
+        {
+            try
+            {
+                var st = OnlineMeterHead.Now();
+                PaintOnlineMeterPill(st);
+                OfferOnlineLicenceCard(st);   // WPF RefreshOnlineMeter :163 (MainShellWindow.OnlineLicence.cs)
+            }
+            catch (Exception ex) { Log.Debug("Online meter pill refresh failed: {E}", ex.Message); }
+        }
+
+        internal void PaintOnlineMeterPill(OnlineMeterState st)
+        {
+            if (OnlinePill is not { } pill || OnlinePillText is not { } text) return;
+            pill.IsVisible = st.Show;
+            if (!st.Show || !st.Spent) CloseOnlineHover();
+            else if (_onlineHover?.IsOpen == true) PaintOnlineHover(st);
+            if (!st.Show) return;
+            text.Text = OnlineMeterHead.PillText(st);
+            text.Foreground = st.Spent ? new SolidColorBrush(Color.FromRgb(0xA7, 0xA7, 0xC1)) : Brushes.White;
+            if (OnlinePillRing is { } ring) { ring.Percent = st.Percent; ring.Tone = st.Tone; }
+            pill.Background = new SolidColorBrush(st.Tone switch
+            {
+                OnlineMeterTone.Spent => Color.FromRgb(0x2E, 0x2E, 0x4A),
+                OnlineMeterTone.Amber => Color.FromRgb(0x2E, 0x24, 0x16),
+                _ => Color.FromRgb(0x25, 0x1A, 0x38),
+            });
+            ToolTip.SetTip(pill, st.Spent ? null : Loc.Get("online_meter_label"));
         }
     }
 }

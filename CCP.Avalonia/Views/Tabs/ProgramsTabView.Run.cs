@@ -73,7 +73,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (VisualRoot is not null) RefreshPrograms();
         }, DispatcherPriority.Normal); // WPF ProgramsTab.cs:130-140: refresh before Loaded celebrations
 
-        private void OnProgramSessionChanged() => OnProgramChanged(null, EventArgs.Empty);
+        private void OnProgramSessionChanged()
+        {
+            // WPF MainWindow.ProgramsTab.cs:2169-2196 starts a fresh session. Preserve the base's explicit
+            // restart path after panic, while ordinary service repaints stay suppressed.
+            if (AvApp.Sessions is { IsRunning: true } runner &&
+                AvApp.Programs?.IsProgramSession(runner.CurrentSession) == true)
+                _programFxSuppressed = false;
+            OnProgramChanged(null, EventArgs.Empty);
+        }
 
         /// <summary>WPF :509-516: a hidden tab only remembers that it is stale; showing it flushes.</summary>
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -81,10 +89,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             base.OnPropertyChanged(change);
             if (change.Property != IsVisibleProperty) return;
             if (!IsVisible || VisualRoot is null) { SyncIgnition(); return; }
+            _programFxSuppressed = false;
             var enrollment = AvApp.Programs?.ActiveEnrollment;
             var boundaryCrossed = _builtStale is { } built && enrollment != null &&
                                   built != IsSnapshotStale(enrollment, Clock.GetLocalNow().DateTime);
+            var runWasVisible = Find<StackPanel>("ProgramsRunPanel").IsVisible;
             if (_refreshPending || boundaryCrossed) RefreshPrograms();
+            if (runWasVisible && Find<StackPanel>("ProgramsRunPanel").IsVisible) StartRunEntrance();
             SyncIgnition();   // WPF :1661: clocks stop behind a hidden tab and re-arm on the way back
         }
 
@@ -98,6 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 return;
             }
             _refreshPending = false;
+            var runWasVisible = Find<StackPanel>("ProgramsRunPanel").IsVisible;
             SubscribePrograms();
 
             var svc = AvApp.Programs;
@@ -136,6 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Find<StackPanel>("ProgramsLapsedPanel").IsVisible = lapsed;
                 Find<StackPanel>("ProgramsGraduatedPanel").IsVisible = graduated;
                 Find<StackPanel>("ProgramsRunPanel").IsVisible = run;
+                if (run && !runWasVisible && IsVisible && VisualRoot is not null) StartRunEntrance();
                 // A newer build's file: nothing here may write it, so every lifecycle door greys.
                 var readOnly = svc?.IsReadOnly == true;
                 Find<Border>("RunReadOnlyNote").IsVisible = !browse && readOnly;

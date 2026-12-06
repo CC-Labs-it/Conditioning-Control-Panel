@@ -1,3 +1,4 @@
+using ConditioningControlPanel.Services.Audio;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -54,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// </summary>
     internal sealed class LibVlcAudio
     {
-        private readonly LibVLC _vlc;
+        private LibVLC _vlc => AcquireShared();
         private readonly Func<string, string> _pactl = Pactl;
         private readonly TimeProvider _duckClock = TimeProvider.System;
 
@@ -63,10 +64,70 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>The process's one LibVLC, shared with video (MiniPlayerWindow), as WPF shares
         /// VideoService.SharedLibVLC. Null when libvlc did not load.</summary>
-        internal static LibVLC? Shared { get; private set; }
+        private static LibVLC? _shared;
+        // A retired shared engine owes a replacement until one is built; a failed build stays owed.
+        private static bool _rebuildPending;
+        private static int _rebuilding;
+        internal static LibVLC? Shared
+        {
+            get { LibVLC? s; bool kick; lock (_engineGate) { s = _shared; kick = s == null && _rebuildPending; } if (kick) RebuildInBackground(); return s; }
+            set { lock (_engineGate) { _shared = value; _rebuildPending = false; } }
+        }
+        private static readonly object _engineGate = new(), _rebuildGate = new();
+        private static readonly List<LibVLC> _retired = new();
+        internal static bool IsRetired(LibVLC? engine) { lock (_engineGate) return engine != null && _retired.Any(item => ReferenceEquals(item, engine)); }
+        // WPF VideoService.cs:1139-1163, 7769-7779: never dispose a retired instance; rebuild off-thread.
+        internal static void Retire(LibVLC? engine)
+        {
+            if (engine == null) return;
+            lock (_engineGate)
+            {
+                if (IsRetired(engine)) return;
+                _retired.Add(engine);
+                if (!ReferenceEquals(_shared, engine)) return;
+                (_shared, _rebuildPending) = (null, true);
+            }
+            RebuildInBackground();
+        }
+        private static void RebuildInBackground()
+        {
+            if (Interlocked.Exchange(ref _rebuilding, 1) == 0) _ = Task.Run(() =>
+            {
+                try { AcquireShared(); } catch (Exception ex) { Log.Warning(ex, "LibVLC shared engine replacement failed"); }
+                finally { Volatile.Write(ref _rebuilding, 0); }
+            });
+        }
+        /// <summary>The shared engine; waits for, or retries, the replacement of a retired one.</summary>
+        internal static LibVLC AcquireShared()
+        {
+            lock (_rebuildGate)
+            {
+                lock (_engineGate) if (_shared != null || !_rebuildPending) return _shared ?? throw new InvalidOperationException("LibVLC is unavailable");
+                var fresh = CreateIsolatedVideo();
+                if (IsRetired(fresh)) throw new InvalidOperationException("Retired LibVLC returned by factory");
+                lock (_engineGate) { if (_shared == null) (_shared, _rebuildPending) = (fresh, false); return _shared; }
+            }
+        }
+        private static string[] _sharedOptions = Array.Empty<string>();
+        // WPF VideoService.cs:1139-1163 retires a poisoned engine. Bubble Count instead
+        // owns an isolated engine, so a wedged game cannot poison shared audio or video.
+        internal static Func<string[], LibVLC> VideoFactory = options => CreateVideoEngine(options, o => new LibVLC(o), (v, name, agent) => v.SetUserAgent(name, agent));
+        internal static LibVLC CreateVideoEngine(string[] options, Func<string[], LibVLC> create, Action<LibVLC, string, string> setAgent)
+        { var engine = create(options); setAgent(engine, "Conditioning Control Panel", "CCP"); return engine; }
+        internal static LibVLC CreateIsolatedVideo() => VideoFactory(_sharedOptions);
 
         /// <summary>Throws when libvlc is not installed; the caller then leaves CoreAudio unseeded.</summary>
         public LibVlcAudio(params string[] options)
+        {
+            InitializeNative();
+            // No global --no-video: video shares this instance. Audio media opt out per item instead.
+            var effectiveOptions = WithOutput(options, OperatingSystem.IsWindows()).Append("--quiet").ToArray();
+            var vlc = new LibVLC(effectiveOptions);
+            if (Shared == null) { _sharedOptions = effectiveOptions; Shared = vlc; }
+            vlc.SetUserAgent("Conditioning Control Panel", "CCP"); // the name pactl shows for our streams
+        }
+
+        internal static void InitializeNative()
         {
             // Windows ships libvlc beside the exe; a single-file publish has no
             // assembly location for LibVLCSharp to probe from, so point it there as WPF's VideoService does. Linux: system libvlc.
@@ -76,10 +137,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 .FirstOrDefault(d => System.IO.File.Exists(System.IO.Path.Combine(d, "libvlc.dll")));
             if (OperatingSystem.IsWindows() && bundled != null) Core.Initialize(bundled);
             else { if (OperatingSystem.IsLinux()) LibVlcNative.Install(); Core.Initialize(); }
-            // No global --no-video: video shares this instance. Audio media opt out per item instead.
-            _vlc = new LibVLC(WithOutput(options, OperatingSystem.IsWindows()).Append("--quiet").ToArray());
-            Shared ??= _vlc;
-            _vlc.SetUserAgent("Conditioning Control Panel", "CCP"); // the name pactl shows for our streams
         }
 
         /// <summary>This instance's LibVLC (the Windows session test plays through the real output).</summary>
@@ -93,17 +150,30 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// the session at 1.000 throughout, each player reading its own value. 0 is DirectSound's floor
         /// (silence) and LibVLC's cubic scale is kept, so the linear gain mapping (<see cref="VlcVolume"/>)
         /// still lands WPF's sample-gain levels. ",any" falls back to the default output if DirectSound
-        /// cannot open. A caller's own --aout (tests: dummy) wins. Linux: pulse is per stream already.
+        /// cannot open. A caller's own --aout (tests: dummy) wins. Linux names its outputs: "any" can land on vlc-plugin-pipewire
+        /// (3-7.fc44), which dereferences an uninitialized stream when volume is set before the output starts.
         /// </summary>
         internal static string[] WithOutput(string[] options, bool windows) =>
-            windows && !options.Any(o => o.StartsWith("--aout", StringComparison.Ordinal))
-                ? options.Prepend("--aout=directsound,any").ToArray() : options;
+            options.Any(o => o.StartsWith("--aout", StringComparison.Ordinal)) ? options
+                : options.Prepend(windows ? "--aout=directsound,any" : "--aout=pulse,alsa,jack,none").ToArray();
 
         /// <summary>WPF's linear sample gain (0-1) as LibVLC's cubic 0-100 volume: 0.5 lands at about -6 dB.</summary>
         internal static int VlcVolume(float gain) => (int)Math.Round(Math.Cbrt(Math.Clamp(gain, 0f, 1f)) * 100);
 
+        /// <summary>Media.Parse, resumed on the thread pool. LibVLCSharp completes the parse inside libvlc's
+        /// ParsedChanged callback, on libvlc's own thread while it still walks the media's listeners. A caller
+        /// with no synchronization context then runs its continuation right there, and disposing the media in
+        /// it frees the event manager under libvlc (native heap corruption: the 0xC0000005 at ntdll+0x1A12D,
+        /// restack fixw4c). Every awaited parse goes through here; never touch the media inside a libvlc event.</summary>
+        internal static async Task<MediaParsedStatus> ParseAsync(Media media, MediaParseOptions options, int timeoutMs)
+        {
+            var status = await media.Parse(options, timeoutMs).ConfigureAwait(false);
+            await Task.Yield();   // leave libvlc's callback thread before the caller disposes or drives the media
+            return status;
+        }
+
         /// <summary>Ducking only, with pactl stubbed: for the state-machine test.</summary>
-        internal LibVlcAudio(Func<string, string> pactl, string? duckJournal = null) { _vlc = null!; _pactl = pactl; _journal = duckJournal; }
+        internal LibVlcAudio(Func<string, string> pactl, string? duckJournal = null) { _pactl = pactl; _journal = duckJournal; }
 
         /// <summary>Ducking only, pactl stubbed and the rescan timer on <paramref name="clock"/> (AudioDuckRescanTests).</summary>
         internal LibVlcAudio(Func<string, string> pactl, TimeProvider clock, string? duckJournal = null)
@@ -143,7 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Seed()
         {
             Instance = this;
-            LayeredAudio.Instance = new LayeredAudio(path => new LayeredAudio.VlcLayerPlayer(_vlc, path));
+            LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume));
             CoreAudio.PlayOneShotProvider = (path, volume, tag, started, finished) => PlayOneShot(path, volume, tag, started, finished);
             CoreAudio.PlayStoppableProvider = PlayOneShot;
             // Windows ducking is seeded by StartDuckJournal (App start-up only): a probe or test must never
@@ -155,16 +225,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>Same contract as WPF's AudioService.PlayOneShot: onStarted gets the clip length
-        /// once playing; onFinished fires exactly once - off the UI thread when the clip ends or
+        /// once playing (flash may report zero, then its known length); onFinished fires exactly once - off the UI thread when the clip ends or
         /// errors, synchronously on the caller's thread when it is refused (muted, missing file).
         /// Returns the clip's stop (WPF handle.Stop): it ends the clip early, and onFinished still fires once.</summary>
         public Action PlayOneShot(string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
         {
-            if (volume <= 0f || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) { Fire(onFinished); return static () => { }; }
+            if ((volume <= 0f && !(volume == 0f && tag == "flash-voice")) || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) { Fire(onFinished); return static () => { }; }
 
             var media = new Media(_vlc, path, FromType.FromPath);
             media.AddOption(NoVideo);
             var player = new MediaPlayer(media);
+            // WPF's zero voice level keeps the clip's clock but cannot leak its samples.
+            if (volume == 0f && !player.SetAudioOutput("dummy"))
+            { player.Dispose(); media.Dispose(); Fire(onFinished); return static () => { }; }
             // WPF's volume is linear sample gain; LibVLC's is cubic, so 0.5 must land at ~-6 dB, not -18.
             var vol = VlcVolume(volume);
             var done = 0;
@@ -178,23 +251,52 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     Fire(onFinished);
                 });
             }
+            long knownLength = 0;
+            int playing = 0;
+            if (tag == "flash-voice" && onStarted != null)
+                player.LengthChanged += (_, e) =>
+                {
+                    Interlocked.Exchange(ref knownLength, e.Length);
+                    if (e.Length > 0 && Volatile.Read(ref playing) != 0) Fire(() => onStarted(TimeSpan.FromMilliseconds(e.Length)));
+                };
             player.Playing += (_, _) =>
             {
+                Volatile.Write(ref playing, 1);
                 // The bug report's last section (#4076): every sound, engine on or off.
-                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("oneshot:" + tag, path, CoreEngine.IsRunning, false, DateTime.Now);
+                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("oneshot:" + tag, path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
                 // Setting volume before Play, or inside this libvlc event, is lost: the pulse
                 // output only takes it once it exists, from a thread that is not libvlc's own.
-                ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) { ApplyPreferredDevice(player); player.Volume = vol; } });
+                ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) { if (volume != 0f) ApplyPreferredDevice(player); player.Volume = vol; } });
                 if (onStarted is null) return;
-                try { onStarted(TimeSpan.FromMilliseconds(Math.Max(0, player.Length))); }
+                try { onStarted(TimeSpan.FromMilliseconds(Math.Max(0, Math.Max(player.Length, Interlocked.Read(ref knownLength))))); }
                 catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag}: onStarted threw", tag); }
             };
             player.EndReached += (_, _) => Finish();
             player.EncounteredError += (_, _) => Finish();
             player.Stopped += (_, _) => Finish();
+            // Pause/resume work items can run out of order, so each applies the latest request, not its own.
+            int wantPaused = 0;
+            void ApplyPause() => ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { lock (player) if (done == 0) player.SetPause(Volatile.Read(ref wantPaused) != 0); }
+                catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag} pause", tag); }
+            });
+            // A rapid resume can precede completion of LibVLC's asynchronous pause (as Voice below).
+            player.Paused += (_, _) => { if (Volatile.Read(ref wantPaused) == 0) ApplyPause(); };
             if (!player.Play()) Finish();
             // Off the caller's thread: libvlc's Stop must never run inside one of its own events.
-            return () => ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) player.Stop(); });
+            Action stop = () => ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) player.Stop(); });
+            Pausers.AddOrUpdate(stop, paused => { Volatile.Write(ref wantPaused, paused ? 1 : 0); ApplyPause(); });
+            return stop;
+        }
+
+        /// <summary>WPF AudioPlaybackHandle.Pause/Resume for a one-shot, keyed by the stop it handed back.</summary>
+        internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Action, Action<bool>> Pausers = new();
+
+        /// <summary>Pauses or resumes the clip behind <paramref name="stop"/>; a no-op for any other stop.</summary>
+        internal static void SetPaused(Action stop, bool paused)
+        {
+            if (Pausers.TryGetValue(stop, out var pause)) pause(paused);
         }
 
         /// <summary>A clip the caller can re-volume and stop (mind wipe). A loop is WPF's overlap
@@ -234,21 +336,45 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch { if (!owned) { media?.Dispose(); input.Dispose(); } throw; }
         }
 
-        private Voice NewVoice(string path, Action onEnded)
+        // Preparation never starts playback. Brain Drain arbitrates Play with Stop under its gate,
+        // as WPF Services/LockCard/BrainDrainService.cs:377-388 does after decoder creation.
+        internal interface IPausableVoice : MindWipePlayer.IVoice { void SetPaused(bool paused); }
+        internal interface IPreparedVoice : MindWipePlayer.IVoice { bool Play(); }
+        internal IPreparedVoice? PrepareVoice(string path, Action onEnded) =>
+            string.IsNullOrWhiteSpace(path) || !File.Exists(path) ? null : NewVoice(path, onEnded);
+        // WPF AudioService.PlaySound: unlike a one-shot cue, a muted sound remains live for unmute.
+        internal MindWipePlayer.IVoice? PlaySound(string path, float volume,
+            Action<TimeSpan> started, Action finished)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            var voice = NewVoice(path, finished);
+            voice.UsePreferredDevice = true;
+            voice.Started = ms => started(TimeSpan.FromMilliseconds(ms));
+            voice.Volume = volume;
+            return voice.Play() ? voice : null;
+        }
+
+        internal static Action<MediaPlayer>? ConfigureLoopVoice;
+        internal static Action? BeforeLoopPlay;
+        private Voice NewVoice(string path, Action onEnded, bool loop = false)
         {
             var media = new Media(_vlc, path, FromType.FromPath);
             media.AddOption(NoVideo);
-            return new Voice(new MediaPlayer(media), media, onEnded);
+            var player = new MediaPlayer(media);
+            if (loop) ConfigureLoopVoice?.Invoke(player);
+            return new Voice(player, media, onEnded);
         }
 
         internal static Action<MediaPlayer> RouteVoice = ApplyPreferredDevice;
 
-        private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : MindWipePlayer.IVoice
+        private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : IPreparedVoice
         {
             private int _vol, _done;
+            private bool _pauseRequested;
             /// <summary>Raised once with the clip length in ms (0 when unknown) when it starts playing.</summary>
             internal Action<long>? Started;
             internal volatile bool Failed;
+            internal bool UsePreferredDevice;
             public double Volume
             {
                 // Cubic like PlayOneShot; applied off libvlc's thread once the output exists.
@@ -261,14 +387,50 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 player.Playing += (_, _) =>
                 {
                     Apply();
-                    if (Interlocked.Exchange(ref started, 1) == 0) Fire(() => Started?.Invoke(Math.Max(0, player.Length)));
+                    bool first = Interlocked.Exchange(ref started, 1) == 0;
+                    // Never call back into libvlc from its Playing event thread.
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        long length = 0;
+                        try
+                        {
+                            lock (player)
+                            {
+                                if (_done != 0) return;
+                                if (first) length = Math.Max(0, player.Length);
+                                if (_pauseRequested && player.IsPlaying) player.SetPause(true);
+                            }
+                            if (first) Fire(() => Started?.Invoke(length));
+                        }
+                        catch (Exception ex) { Log.Debug(ex, "[Audio] voice started"); }
+                    });
                 };
+                player.Paused += (_, _) => ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    // A rapid resume can precede completion of LibVLC's asynchronous pause.
+                    try { lock (player) if (_done == 0 && !_pauseRequested && player.State == VLCState.Paused) player.SetPause(false); }
+                    catch (Exception ex) { Log.Debug(ex, "[Audio] pending resume"); }
+                });
                 player.EndReached += (_, _) => Dispose();
                 player.EncounteredError += (_, _) => { Failed = true; Dispose(); };
                 if (player.Play()) return true;
                 Failed = true;
                 Dispose();
                 return false;
+            }
+            internal void SetPaused(bool paused)
+            {
+                try
+                {
+                    lock (player)
+                    {
+                        if (_done != 0) return;
+                        _pauseRequested = paused;
+                        // SetPause can be ignored while opening. Playing applies the pending request.
+                        if (player.IsPlaying || player.State == VLCState.Paused) player.SetPause(paused);
+                    }
+                }
+                catch (Exception ex) { Log.Debug(ex, "[Audio] voice pause"); }
             }
             public void Dispose()
             {
@@ -285,13 +447,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>Copies of one clip, each started <see cref="OverlapMs"/> before the previous ends.
         /// Ends (onEnded) when a copy fails and nothing else is playing.</summary>
-        private sealed class LoopVoice(LibVlcAudio audio, string path, Action onEnded) : MindWipePlayer.IVoice
+        private sealed class LoopVoice(LibVlcAudio audio, string path, Action onEnded) : IPausableVoice
         {
-            private const int OverlapMs = 120;   // WPF CROSSFADE_OVERLAP_SECONDS
+            private const int OverlapMs = 120;
             private readonly object _gate = new();
             private readonly List<Voice> _live = new();
             private Timer? _next;
-            private bool _done;
+            private long _scheduledAt, _remainingMs;
+            private int _timerGeneration;
+            private bool _done, _paused, _restartPending;
             private double _vol;
 
             public double Volume { set { lock (_gate) { _vol = value; foreach (var v in _live) v.Volume = value; } } }
@@ -302,25 +466,78 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 lock (_gate)
                 {
                     if (_done) return false;
+                    if (_paused) { _restartPending = true; return true; }
+                    _restartPending = false;
                     v = null!;
-                    v = audio.NewVoice(path, () => Retire(v));
+                    // The shared engine can be mid-rebuild or fail it; the next copy's start retries.
+                    try { v = audio.NewVoice(path, () => Retire(v), loop: true); }
+                    catch (Exception ex) { Log.Debug(ex, "[Audio] loop copy"); return false; }
                     v.Volume = _vol;
                     v.Started = Schedule;
                     _live.Add(v);
+                    BeforeLoopPlay?.Invoke();
+                    return v.Play();
                 }
-                return v.Play();
             }
 
-            /// <summary>WPF: interval = length - overlap, at least 100 ms. Unknown length: back to back.</summary>
             private void Schedule(long lengthMs)
             {
                 if (lengthMs <= 0) return;
                 lock (_gate)
                 {
                     if (_done) return;
-                    _next?.Dispose();
-                    _next = new Timer(_ => Start(), null, Math.Max(100, lengthMs - OverlapMs), Timeout.Infinite);
+                    CancelTimer();
+                    _remainingMs = Math.Max(100, lengthMs - OverlapMs);
+                    if (!_paused) ArmTimer();
                 }
+            }
+
+            // _gate protects the timer generation: an already queued callback cannot start a
+            // second copy after pause, resume or disposal.
+            private void CancelTimer()
+            {
+                _timerGeneration++;
+                _next?.Dispose();
+                _next = null;
+            }
+
+            private void ArmTimer()
+            {
+                var generation = ++_timerGeneration;
+                _scheduledAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                _next = new Timer(_ =>
+                {
+                    lock (_gate)
+                    {
+                        if (_done || _paused || generation != _timerGeneration) return;
+                        _next?.Dispose();
+                        _next = null;
+                        _remainingMs = 0;
+                    }
+                    Start();
+                }, null, _remainingMs, Timeout.Infinite);
+            }
+
+            public void SetPaused(bool paused)
+            {
+                Voice[] live;
+                bool restart;
+                lock (_gate)
+                {
+                    if (_done || _paused == paused) return;
+                    _paused = paused;
+                    if (paused && _next != null)
+                    {
+                        _remainingMs = Math.Max(1, _remainingMs - (long)System.Diagnostics.Stopwatch.GetElapsedTime(_scheduledAt).TotalMilliseconds);
+                        CancelTimer();
+                    }
+                    restart = !paused && _restartPending;
+                    if (!paused && !restart && _remainingMs > 0) ArmTimer();
+                    if (restart) { CancelTimer(); _remainingMs = 0; _restartPending = false; }
+                    live = _live.ToArray();
+                }
+                foreach (var v in live) v.SetPaused(paused);
+                if (restart && !Start()) { lock (_gate) _done = true; Fire(onEnded); }
             }
 
             private void Retire(Voice v)
@@ -330,7 +547,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     _live.Remove(v);
                     if (_done || _live.Count > 0) return;
-                    if (v.Failed) dead = _done = true; else restart = true;
+                    if (v.Failed) dead = _done = true;
+                    else if (_paused) _restartPending = true;
+                    else { CancelTimer(); _remainingMs = 0; restart = true; }
                 }
                 if (dead) { Fire(onEnded); return; }
                 if (restart && !Start()) { lock (_gate) _done = true; Fire(onEnded); }
@@ -339,7 +558,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             public void Dispose()
             {
                 Voice[] live;
-                lock (_gate) { _done = true; _next?.Dispose(); _next = null; live = _live.ToArray(); _live.Clear(); }
+                lock (_gate) { _done = true; CancelTimer(); live = _live.ToArray(); _live.Clear(); }
                 foreach (var v in live) v.Dispose();
                 Fire(onEnded);
             }
@@ -374,10 +593,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _duckCount++;
                 if (_isDucked) return;
                 _isDucked = true;
-                _duckWatchdog = new Timer(_ => ForceUnduck(), null, 300_000, Timeout.Infinite);
+                var epoch = ++_duckEpoch;
+                _duckWatchdog = new Timer(_ => WatchdogTick(epoch), null, 300_000, 300_000);
                 var keep = 1 - Math.Clamp(strength, 0, 100) / 100.0;
                 _duckKeep = keep;
-                var epoch = ++_duckEpoch;
                 var interval = TimeSpan.FromMilliseconds(CoreAudio.DuckRescanIntervalMs);
                 _duckRescan = _duckClock.CreateTimer(_ => RescanForNewSessions(epoch), null, interval, interval);
                 // As WPF: our own layers are in-process, so the sweep skips them - duck them directly.
@@ -403,6 +622,28 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
+        internal Func<bool> DuckOwnerAlive { get; set; } = () => Views.Overlays.MandatoryVideoOverlay.Instance.HoldsAudioDuck;
+
+        private bool OwnerAlive()
+        {
+            try { return DuckOwnerAlive(); }
+            catch (Exception ex) { Log.Debug("[Ducking] Owner check failed: {E}", ex.Message); return false; }
+        }
+
+        internal void WatchdogTick() => WatchdogTick(_duckEpoch);
+
+        private void WatchdogTick(long epoch)
+        {
+            lock (_duckLock)
+            {
+                if (epoch != _duckEpoch) return;
+                var step = DuckWatchdogRule.Decide(_isDucked, OwnerAlive());
+                if (step == DuckWatchdogStep.Retire) { _duckWatchdog?.Dispose(); _duckWatchdog = null; return; }
+                if (step == DuckWatchdogStep.Rearm) return;
+                ForceUnduck();
+            }
+        }
+
         /// <summary>As WPF: advancing the generation turns every pending Unduck into a stale no-op.</summary>
         internal void ForceUnduck()
         {
@@ -420,11 +661,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             if (_win != null) { _win.Shutdown(); return; }
             lock (_duckLock) { if (_isDucked) ForceUnduck(); }
-            Drain();
+            Drain(2000); // Keep app exit bounded, as before.
             lock (_duckLock) { _retry?.Dispose(); _retry = null; }
         }
 
-        internal void Drain() => _duckWork.Wait(2000);
+        // A completion barrier by default; shutdown supplies its bounded exit budget.
+        internal void Drain(int ms = Timeout.Infinite) => _duckWork.Wait(ms);
 
         internal bool IsDucked { get { lock (_duckLock) return _isDucked; } }
 
@@ -457,8 +699,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 foreach (var si in DuckRecovery.ParseSinkInputs(_pactl("-f json list sink-inputs")))
                 {
                     if (si.Pid == Environment.ProcessId) continue;
-                    // WPF AudioService.cs:1021-1041. WebKit audio runs in a child process.
-                    if ((CoreSettings.Current?.ExcludeBambiCloudFromDucking ?? true)
+                    // WPF AudioService.cs:1021-1041. WebKit audio runs in a child process; a browser video
+                    // session is the app's own audio, so it is never swept (WPF :1030-1031).
+                    if (((CoreSettings.Current?.ExcludeBambiCloudFromDucking ?? true) || BrowserVideoSurface.SessionActive)
                         && (si.Name.StartsWith("WebKit", StringComparison.Ordinal)
                             || si.Name.Contains("webview2", StringComparison.OrdinalIgnoreCase))) continue;
                     var index = si.Index;
@@ -610,6 +853,27 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 return id == current ? null : id;
             }
             return null;
+        }
+
+        // Pulse accepts a module-specific device before playback, unlike its live device list.
+        // This lets a silent preview switch to the chosen output before audio starts.
+        internal static void PreparePreferredDevice(MediaPlayer player)
+        {
+            if (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(CoreSettings.Current.AudioOutputDeviceId)) return;
+            try
+            {
+                PreparePreferredDevice(CoreSettings.Current.AudioOutputDeviceId,
+                    EnumerateOutputDevices().Select(d => d.Id), player.SetAudioOutput,
+                    (id, module) => player.SetOutputDevice(id, module));
+            }
+            catch (Exception ex) { Log.Debug("PreparePreferredDevice: {Error}", ex.Message); }
+        }
+
+        internal static void PreparePreferredDevice(string? saved, IEnumerable<string> available,
+            Func<string, bool> selectOutput, Action<string, string> setDevice)
+        {
+            var id = PreferredDevice(saved, null, available);
+            if (id != null && selectOutput("pulse")) setDevice(id, "pulse");
         }
 
         /// <summary>Call once the player is live (its Playing event), never before: like WPF's

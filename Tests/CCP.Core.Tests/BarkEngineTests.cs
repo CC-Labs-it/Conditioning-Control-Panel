@@ -4,6 +4,9 @@ using System.IO;
 using System.Linq;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services.Bark;
+using ConditioningControlPanel.Services.Awareness;
+using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Core.Tests;
@@ -32,6 +35,181 @@ public sealed class BarkEngineTests : IDisposable
         var e = new BarkEngine(() => new BarkRuleSet(rules), new Random(7)) { Speak = _said.Add };
         e.Start();
         return e;
+    }
+
+    [Fact]
+    public void MirrorRunsBeforeRuleLookupAndSurvivesDeskFailure()
+    {
+        var old = EmiBarkBridge.DeskFire;
+        var fired = new List<(string, object?)>();
+        try
+        {
+            EmiBarkBridge.DeskFire = () => (name, payload) => fired.Add((name, payload));
+            var e = Engine();
+            Assert.False(e.Raise("TabNavigated", c => c.Set("tab", "mirror-test-tab")));
+            Assert.False(e.Raise("TabNavigated", c => c.Set("tab", "mirror-test-tab")));
+            Assert.Equal("featureOpened", fired[0].Item1);
+            Assert.Equal("featureOpenedRepeat", fired[1].Item1);
+            Assert.Equal(2, EmiLineEngine.ToCtx(fired[1].Item2)["n"]);
+            Assert.False(e.Raise("LevelUp", c => c.Set("level", 7), guaranteed: true));
+            Assert.Equal("levelUp", fired[2].Item1);
+            Assert.Equal(7, EmiLineEngine.ToCtx(fired[2].Item2)["level"]);
+            EmiBarkBridge.DeskFire = () => (_, _) => throw new InvalidOperationException();
+            Assert.True(Engine(Rule("LevelUp", "still speaks")).Raise("LevelUp", guaranteed: true));
+        }
+        finally { EmiBarkBridge.DeskFire = old; }
+    }
+
+    [Fact]
+    public void AwarenessFramesCarryTheirWpfContextAndArmTheHold()
+    {
+        int holds = 0;
+        var milestone = Engine(Rule("StillOnActivity", "{activity}|{still_minutes}|{app_cluster}|{app}"));
+        milestone.NoteAwarenessReaction = () => holds++;
+        Assert.True(milestone.RaiseAwarenessBark(new ContextFrame { Transition = TransitionKind.Milestone,
+            DwellSeconds = 179, ServiceName = "Video", AppCluster = "media", AppId = "browser" }));
+        Assert.Equal("Video|2|media|browser", _said.Last().Text);
+        var changed = Engine(Rule("ActivityChanged", "{activity}|{category}|{app_cluster}|{app}"));
+        changed.NoteAwarenessReaction = () => holds++;
+        Assert.True(changed.RaiseAwarenessBark(new ContextFrame { ServiceName = "Video", Category = ActivityCategory.Unknown,
+            AppCluster = "media", AppId = "browser" }));
+        Assert.Equal("Video|Unknown|media|browser", _said.Last().Text);
+        Assert.Equal(2, holds);
+    }
+
+    private sealed class RecordingArbiter : IReactionArbiter
+    {
+        public readonly List<ReactionSource> Lines = new();
+        public System.Threading.Tasks.Task<ArbiterDecision> SubmitAsync(ContextFrame frame, System.Threading.CancellationToken cancellationToken = default) =>
+            System.Threading.Tasks.Task.FromResult(ArbiterDecision.Silent("test"));
+        public void RecordExternalLine(ReactionSource source, string? appId = null) => Lines.Add(source);
+        public bool CanSpeak(ReactionSource source, string? appId = null) => true;
+    }
+
+    [Fact]
+    public void ArbiterOnlyRecordsOrdinaryNonAwarenessLinesWhenV2Active()
+    {
+        var old = WindowAwarenessService.V2OwnsReactionsProvider;
+        var arbiter = new RecordingArbiter();
+        try
+        {
+            WindowAwarenessService.V2OwnsReactionsProvider = () => true;
+            var e = Engine(Rule("Normal", "line")); e.AwarenessArbiter = arbiter;
+            Assert.True(e.Raise("Normal", guaranteed: true));
+            Assert.Equal(new[] { ReactionSource.Bark }, arbiter.Lines);
+            var safety = Rule("Safety", "line"); safety.ClassRaw = "safety";
+            e = Engine(safety); e.AwarenessArbiter = arbiter;
+            Assert.True(e.Raise("Safety", guaranteed: true));
+            e = Engine(Rule("Dry", "line")); e.AwarenessArbiter = arbiter; e.DryRun = true;
+            Assert.False(e.Raise("Dry", guaranteed: true));
+            e = Engine(Rule("ActivityChanged", "line")); e.AwarenessArbiter = arbiter;
+            Assert.True(e.RaiseAwarenessBark(new ContextFrame()));
+            WindowAwarenessService.V2OwnsReactionsProvider = () => false;
+            e = Engine(Rule("Inactive", "line")); e.AwarenessArbiter = arbiter;
+            Assert.True(e.Raise("Inactive", guaranteed: true));
+            Assert.Equal(new[] { ReactionSource.Bark }, arbiter.Lines);
+        }
+        finally { WindowAwarenessService.V2OwnsReactionsProvider = old; }
+    }
+
+    [Fact]
+    public void FiredBarkReportsToAttachedRoutingArbiterWhenNoFieldSet()
+    {
+        // WPF BarkService.cs:1786-1793 reports through AwarenessV2Routing.Arbiter.
+        var old = WindowAwarenessService.V2OwnsReactionsProvider;
+        var arbiter = new RecordingArbiter();
+        try
+        {
+            WindowAwarenessService.V2OwnsReactionsProvider = () => true;
+            AwarenessV2Routing.Attach(arbiter);
+            Assert.True(Engine(Rule("Routed", "line")).Raise("Routed", guaranteed: true));
+            Assert.Equal(new[] { ReactionSource.Bark }, arbiter.Lines);
+        }
+        finally { AwarenessV2Routing.Detach(); WindowAwarenessService.V2OwnsReactionsProvider = old; }
+    }
+
+    private sealed class DecisionSink : Serilog.Core.ILogEventSink
+    {
+        public readonly List<Serilog.Events.LogEvent> Events = new();
+        public void Emit(Serilog.Events.LogEvent e) => Events.Add(e);
+    }
+
+    // Restack b76 (#3272): WPF LogDecision metadata, and tier latches on the raw account tier.
+    [Fact]
+    public void DecisionLogsHaveWpfMetadataAndLengthButNeverText()
+    {
+        var old = Serilog.Log.Logger; var sink = new DecisionSink();
+        using var logger = new Serilog.LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(sink).CreateLogger();
+        Serilog.Log.Logger = logger;
+        try
+        {
+            var r = Rule("Log", "private companion words"); r.Mood = "happy";
+            var e = Engine(r); Assert.True(e.Raise("Log"));
+            Assert.False(e.Raise("Log"));
+            var fire = Assert.Single(sink.Events, x => x.Properties.ContainsKey("Chars"));
+            Assert.Equal("23", fire.Properties["Chars"].ToString());
+            Assert.Contains("Mood", fire.Properties.Keys); Assert.Contains("Priority", fire.Properties.Keys);
+            Assert.Contains(sink.Events, x => x.Properties.ContainsKey("Reason"));
+            Assert.DoesNotContain(sink.Events, x => x.RenderMessage().Contains("private companion words"));
+        }
+        finally { Serilog.Log.Logger = old; }
+    }
+
+    [Fact]
+    public void TierLatchUsesTheRawAccountTierAndRetainsTheWpfSessionLatch()
+    {
+        var old = CoreAccount.CurrentTierProvider;
+        try
+        {
+            var r = Rule("Tier", "hello"); (r.Repeatable, r.ScopeRaw) = (false, "tier");
+            CoreAccount.CurrentTierProvider = () => ConditioningControlPanel.Models.PatreonTier.Level1;
+            var e = Engine(r); Assert.True(e.Raise("Tier", guaranteed: true));
+            Assert.True(_s.IsBarkFired(r.Id + "@Level1"));
+            Assert.False(Engine(r).Raise("Tier", guaranteed: true));
+            CoreAccount.CurrentTierProvider = () => ConditioningControlPanel.Models.PatreonTier.Level2;
+            Assert.False(e.Raise("Tier", guaranteed: true)); // WPF also keeps a session latch
+            Assert.True(Engine(r).Raise("Tier", guaranteed: true)); Assert.True(_s.IsBarkFired(r.Id + "@Level2"));
+            CoreAccount.CurrentTierProvider = () => throw new InvalidOperationException();
+            Assert.Equal(ConditioningControlPanel.Models.PatreonTier.None, CoreAccount.CurrentTier);
+        }
+        finally { CoreAccount.CurrentTierProvider = old; }
+    }
+
+    [Theory]
+    [InlineData("FaceLost", true)]
+    [InlineData("FaceFound", true)]
+    [InlineData("Blink", true)]
+    [InlineData("TrackingStateChanged", true)]
+    [InlineData("IdleStateChanged", true)]
+    [InlineData("ActivityChanged", true)]
+    [InlineData("StillOnActivity", true)]
+    [InlineData("TongueOut", false)]
+    public void SensingClassificationReachesTheMouth(string trigger, bool unprompted)
+    {
+        Assert.True(Engine(Rule(trigger, "line")).Raise(trigger, guaranteed: true));
+        Assert.Equal(unprompted, Assert.Single(_said).Unprompted);
+    }
+
+    [Fact]
+    public void WebcamFieldsResolveFromLiveState()
+    {
+        var rule = Rule("Camera", "seen");
+        rule.Conditions = new() { ["blink_count_gte"] = 2, ["face_lost_sec_gte"] = 3, ["webcam_running"] = true };
+        var e = Engine(rule);
+        var clock = new PopQuizSchedulerTests.FakeClock();
+        e.Clock = clock;
+        e.LiveField = field => field == "webcam_running";
+        e.RegisterBlink();
+        e.FaceLost();
+        clock.Advance(TimeSpan.FromSeconds(4));
+        Assert.False(e.Raise("Camera", guaranteed: true));
+        e.RegisterBlink();
+        e.LiveField = _ => false;
+        Assert.False(e.Raise("Camera", guaranteed: true));
+        e.LiveField = field => field == "webcam_running";
+        Assert.True(e.Raise("Camera", guaranteed: true));
+        e.FaceFound();
+        Assert.False(e.Raise("Camera", guaranteed: true));
     }
 
     [Fact]
@@ -94,6 +272,20 @@ public sealed class BarkEngineTests : IDisposable
             Assert.InRange(gated, 45, 110); // uniform selection would yield only about six
         }
         finally { _s.BarkIdleRotation = old; }
+    }
+
+    [Fact]   // WPF BarkService.cs:1165,1196: an idle dry run spends the one-shot even with no mouth
+    public void IdleDryRunWithoutAMouthStillCommits()
+    {
+        var rule = Rule("Idle", "once");
+        rule.Repeatable = false;
+        var e = Engine(rule);
+        (e.Speak, e.DryRun) = (null, true);
+        Assert.False(e.DispatchIdle());
+        e.Speak = _said.Add;
+        e.DryRun = false;
+        Assert.False(e.DispatchIdle());
+        Assert.Empty(_said);
     }
 
     [Fact]
@@ -198,6 +390,54 @@ public sealed class BarkEngineTests : IDisposable
         Assert.True(e.Raise("AttentionCheckFail"));
     }
 
+    [Fact]   // WPF AudioService.MarkWhisperAudio (:948) + EvaluateGate (:1668): a whisper holds the floor for its length + 0.25 s
+    public void AnAudibleWhisperHoldsOrdinaryBarksButNotGuaranteedOrAttributionLines()
+    {
+        var clock = new PopQuizSchedulerTests.FakeClock();
+        var e = Engine(Rule("AttentionCheckFail", "eyes"), Rule("PossessionEffect", "mine"), Rule("LockdownConscript", "drafted"));
+        e.Clock = clock;
+        e.MarkWhisperAudio(double.NaN);
+        e.MarkWhisperAudio(-1);
+        Assert.False(e.IsWhisperAudioPlaying);
+        e.MarkWhisperAudio(3);
+        e.MarkWhisperAudio(1);   // a shorter clip never cuts the longer window short
+        Assert.False(e.Raise("AttentionCheckFail"));
+        Assert.True(e.Raise("PossessionEffect"));   // text-only attribution, never a second voice
+        Assert.True(e.Raise("LockdownConscript"));   // WPF BarkService.cs:114
+        clock.Advance(TimeSpan.FromSeconds(3.2));
+        Assert.True(e.IsWhisperAudioPlaying);
+        Assert.False(e.Raise("AttentionCheckFail"));
+        Assert.True(e.Raise("AttentionCheckFail", guaranteed: true));
+        clock.Advance(TimeSpan.FromSeconds(0.1));
+        Assert.False(e.IsWhisperAudioPlaying);
+    }
+
+    [Fact]
+    public void IdleRotationPersistsAcrossEnginesAndHonorsSpeechAndVolumeGates()
+    {
+        var saved = _s.BarkIdleRotation;
+        _s.BarkIdleRotation = new List<string>();
+        try
+        {
+            var a = Rule("Idle", "a");
+            var b = Rule("Idle", "b");
+            a.Priority = b.Priority = 100;
+            var e = Engine(a, b);
+            e.IsSpeaking = () => true;
+            Assert.False(e.DispatchIdle());
+            e.IsSpeaking = () => false;
+            _s.MasterVolume = 0;
+            Assert.False(e.DispatchIdle());
+            _s.MasterVolume = 50;
+            Assert.True(e.DispatchIdle());
+            Assert.Single(_s.BarkIdleRotation);
+            Assert.True(Engine(a, b).DispatchIdle());
+            Assert.Equal(2, _said.Select(x => x.Text).Distinct().Count());
+            Assert.Equal(2, _s.BarkIdleRotation.Count);
+        }
+        finally { _s.BarkIdleRotation = saved; }
+    }
+
     [Fact]
     public void AModOverlayMergesFieldByFieldOverTheBaseRule()
     {
@@ -209,5 +449,106 @@ public sealed class BarkEngineTests : IDisposable
         Assert.Equal(("LevelUp", 5, "skin"), (rule.Trigger, rule.Priority, rule.VariantPool![0].Text));
         Assert.True(rule.Conditions!.ContainsKey("level_gte"));
         Directory.Delete(dir, true);
+    }
+
+    // Restack b192 (#3998): WPF BarkService.cs:197-200: only the exact value 1 enables the mode at startup.
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("true", false)]
+    [InlineData("0", false)]
+    public void StartupReadsDryRunOptIn(string value, bool expected)
+    {
+        var old = Environment.GetEnvironmentVariable("CCP_BARK_DRYRUN");
+        try
+        {
+            Environment.SetEnvironmentVariable("CCP_BARK_DRYRUN", value);
+            Assert.Equal(expected, Engine().DryRun);
+        }
+        finally { Environment.SetEnvironmentVariable("CCP_BARK_DRYRUN", old); }
+    }
+
+    [Fact] // WPF BarkService.cs:1159-1166, 1772-1821, 1900-1907, 2006-2029.
+    public void DryRunLogsAndAdvancesTheSessionWithoutSpeakingOrPersisting()
+    {
+        var once = Rule("AttentionCheckFail", "private once");
+        (once.Repeatable, once.ScopeRaw) = (false, "lifetime");
+        var repeat = Rule("PossessionEffect", "private a", "private b");
+        var oldLogger = Serilog.Log.Logger;
+        var sink = new BarkLogSink();
+        Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Information().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            // Seed a fully used pool to exercise the recycle path as well as the commit path.
+            var oldRotation = repeat.VariantPool!.Select(v => BarkEngine.BarkLineId(repeat.Id, v)).ToList();
+            _s.BarkVariantRotation[repeat.Id] = new List<string>(oldRotation);
+            var e = new BarkEngine(() => new BarkRuleSet(new[] { once, repeat }), new ZeroRandom())
+                { Speak = _said.Add, DryRun = true };
+            e.Start();
+            int echoes = 0;
+            e.BarkSpoken += (_, _) => echoes++;
+            Assert.False(e.Raise("AttentionCheckFail"));
+            Assert.False(e.Raise("AttentionCheckFail", guaranteed: true)); // session latch still applies
+            e.Speak = null; // WPF dry-run also decides when no avatar mouth exists
+            Assert.False(e.Raise("PossessionEffect"));
+            Assert.False(e.Raise("PossessionEffect"));
+            Assert.Empty(_said);
+            Assert.Equal(0, echoes);
+            Assert.False(_s.IsBarkFired(once.Id));
+            Assert.False(_s.BarkVariantRotation.ContainsKey(once.Id));
+            Assert.Equal(oldRotation, _s.BarkVariantRotation[repeat.Id]);
+            var messages = sink.Events.Select(x => x.RenderMessage())
+                .Where(m => m.Contains(once.Id) || m.Contains(repeat.Id)).ToList();
+            Assert.Contains(messages, m => m.Contains("dry-run WOULD FIRE") && m.Contains(once.Id));
+            Assert.Contains(messages, m => m.Contains("dry-run blocked") && m.Contains("already-fired"));
+            Assert.Contains(sink.Events, ev => ev.Level == Serilog.Events.LogEventLevel.Information
+                && ev.RenderMessage().Contains("dry-run blocked") && ev.RenderMessage().Contains(once.Id));
+            var picks = messages.Where(m => m.Contains("WOULD FIRE") && m.Contains(repeat.Id)).ToList();
+            Assert.Equal(2, picks.Count);
+            Assert.NotEqual(picks[0].Split("variant#=")[1], picks[1].Split("variant#=")[1]);
+            Assert.DoesNotContain(messages, m => m.Contains("private"));
+            Assert.True(Engine(once).Raise("AttentionCheckFail")); // no lifetime latch survived the dry run
+        }
+        finally
+        {
+            Serilog.Log.Logger = oldLogger;
+            _s.BarkVariantRotation.Remove(once.Id);
+            _s.BarkVariantRotation.Remove(repeat.Id);
+            _s.BarkLifetimeFired.Remove(once.Id);
+        }
+    }
+
+    [Fact] // WPF BarkService.cs:2024-2028: ordinary blocked decisions remain Debug.
+    public void OrdinaryBlockedDecisionsStayAtDebug()
+    {
+        var rule = Rule("AttentionCheckFail", "private line");
+        var e = Engine(rule);
+        e.DryRun = false;
+        _s.AvatarEnabled = false;
+        var oldLogger = Serilog.Log.Logger;
+        var sink = new BarkLogSink();
+        try
+        {
+            Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Information().WriteTo.Sink(sink).CreateLogger();
+            Assert.False(e.Raise("AttentionCheckFail"));
+            Assert.Empty(sink.Events); // the Avalonia default does not log ordinary blocks
+            Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(sink).CreateLogger();
+            Assert.False(e.Raise("AttentionCheckFail"));
+            var blocked = Assert.Single(sink.Events);
+            Assert.Equal(Serilog.Events.LogEventLevel.Debug, blocked.Level);
+            Assert.Contains("companion-off", blocked.RenderMessage());
+            Assert.DoesNotContain("private line", blocked.RenderMessage());
+        }
+        finally { Serilog.Log.Logger = oldLogger; }
+    }
+
+    private sealed class ZeroRandom : Random
+    {
+        public override int Next(int maxValue) => 0;
+    }
+
+    private sealed class BarkLogSink : Serilog.Core.ILogEventSink
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<Serilog.Events.LogEvent> Events { get; } = new();
+        public void Emit(Serilog.Events.LogEvent e) => Events.Enqueue(e);
     }
 }

@@ -45,6 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns the
             // x:Name fields, and everything below reads them.
             InitializeComponent();
+            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.LightsDown();   // the gold box's own rows (WPF SuperRows)
             _heroWash = VideoHeroArt.Background;
             _sideWash = VideoSideArt.Background;
 
@@ -57,11 +58,57 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             SliderPerHour.ValueChanged += SliderPerHour_Changed;
             ChkStrict.IsCheckedChanged += ChkStrict_Changed;
             CmbAppearance.SelectionChanged += CmbAppearance_Changed;
+            SliderFloatingSize.ValueChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.MandatoryVideoFloatingSizePercent = (int)Math.Round(SliderFloatingSize.Value);
+                TxtFloatingSize.Text = CoreSettings.Current.MandatoryVideoFloatingSizePercent + "%";
+                CoreSettings.Save();
+            };
+            for (int n = 1; n <= ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MaxWindows; n++)
+                CmbFloatingCount.Items.Add(new ComboBoxItem { Content = n.ToString(), Tag = n });
+            SliderFloatingSpeed.ValueChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.MandatoryVideoFloatingSpeedPercent = (int)Math.Round(SliderFloatingSpeed.Value);
+                TxtFloatingSpeed.Text = CoreSettings.Current.MandatoryVideoFloatingSpeedPercent + "%";
+                CoreSettings.Save();
+            };
+            CmbFloatingCount.SelectionChanged += (_, _) =>
+            {
+                if (_isLoading || CmbFloatingCount.SelectedItem is not ComboBoxItem { Tag: int count }) return;
+                CoreSettings.Current.MandatoryVideoFloatingCount = count;
+                CoreSettings.Save();
+            };
+            ChkFloatingTogether.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.MandatoryVideoFloatingTogether = ChkFloatingTogether.IsChecked == true;
+                CoreSettings.Save();
+            };
+            ChkFloatingKeepSound.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.MandatoryVideoFloatingKeepSound = ChkFloatingKeepSound.IsChecked == true;
+                CoreSettings.Save();
+            };
             // WPF Lab.cs:640-647 / 726-732: greyed while a Lockdown forces Strict Lock, given back on exit.
             Windows.MainShellWindow.HoldWhileLockdown(ChkStrict, () => ConditioningControlPanel.Services.LockdownStrictHold.HoldsNow);
             SliderVideoMinDur.ValueChanged += SliderVideoMinDur_Changed;
             SliderVideoMaxDur.ValueChanged += SliderVideoMaxDur_Changed;
+            ChkVideoCutRandomStart.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.VideoCutRandomStart = ChkVideoCutRandomStart.IsChecked ?? true;
+                CoreSettings.Save();
+            };
             ChkMiniGame.IsCheckedChanged += ChkMiniGame_Changed;
+            ChkReplayFailedCheck.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                CoreSettings.Current.MandatoryVideoReplayAfterFailedCheck = ChkReplayFailedCheck.IsChecked == true;
+                CoreSettings.Save();
+            };
             SliderTargets.ValueChanged += SliderTargets_Changed;
             ChkRandomize.IsCheckedChanged += ChkRandomize_Changed;
             SliderDuration.ValueChanged += SliderDuration_Changed;
@@ -181,7 +228,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 TxtVideoMinDur.Text = FormatDuration(s.VideoMinDurationSeconds);
                 SliderVideoMaxDur.Value = s.VideoMaxDurationSeconds;
                 TxtVideoMaxDur.Text = FormatDuration(s.VideoMaxDurationSeconds);
-                ChkMiniGame.IsChecked = s.AttentionChecksEnabled;
+                ChkVideoCutRandomStart.IsChecked = s.VideoCutRandomStart;
+                ChkVideoCutRandomStart.IsEnabled = s.VideoMaxDurationSeconds > 0;
+                ChkReplayFailedCheck.IsChecked = s.MandatoryVideoReplayAfterFailedCheck;
+                // WPF VideoFeatureControl.xaml.cs:70-78: floating videos have no mini game, so it reads as off and
+                // its rows grey out while Floating is the pick. Only the view changes, never the saved setting.
+                ChkMiniGame.IsChecked = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MiniGameShownOn(s.AttentionChecksEnabled, s.MandatoryVideoFloating);
+                bool miniGameEditable = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MiniGameEditable(s.MandatoryVideoFloating);
+                // The parents carry the grey-out: SessionLock owns the toggle's own IsEnabled.
+                RowMiniGame.IsEnabled = SectionMiniGame.IsEnabled = miniGameEditable;
+                RowMiniGame.Opacity = SectionMiniGame.Opacity = miniGameEditable ? 1.0 : 0.5;
+                TxtMiniGameFloatNote.IsVisible = !miniGameEditable;
                 SliderTargets.Value = s.AttentionDensity;
                 TxtTargets.Text = s.AttentionDensity.ToString();
                 ChkRandomize.IsChecked = s.RandomizeAttentionTargets;
@@ -197,6 +254,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 CmbAppearance.Items.Add(new ComboBoxItem { Content = Loc.Get("video_appearance_floating"), Tag = true });
                 CmbAppearance.SelectedIndex = s.MandatoryVideoFloating ? 1 : 0;
                 TxtAppearanceNote.IsVisible = s.MandatoryVideoFloating;
+                FloatingExtraRows.IsVisible = FloatingSizeRow.IsVisible = TxtFloatingNoChecks.IsVisible = s.MandatoryVideoFloating;
+                SliderFloatingSpeed.Value = s.MandatoryVideoFloatingSpeedPercent;
+                TxtFloatingSpeed.Text = s.MandatoryVideoFloatingSpeedPercent + "%";
+                CmbFloatingCount.SelectedIndex = s.MandatoryVideoFloatingCount - 1;
+                ChkFloatingTogether.IsChecked = s.MandatoryVideoFloatingTogether;
+                ChkFloatingKeepSound.IsChecked = s.MandatoryVideoFloatingKeepSound;
+                SliderFloatingSize.Value = s.MandatoryVideoFloatingSizePercent;
+                TxtFloatingSize.Text = s.MandatoryVideoFloatingSizePercent + "%";
                 ChkMercy.IsChecked = s.MercySystemEnabled;
                 CmbMercyAfter.IsVisible = s.MercySystemEnabled;
                 foreach (var obj in CmbMercyAfter.Items)
@@ -225,12 +290,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 e.PropertyName == nameof(AppSettings.StrictLockEnabled) ||
                 e.PropertyName == nameof(AppSettings.VideoMinDurationSeconds) ||
                 e.PropertyName == nameof(AppSettings.VideoMaxDurationSeconds) ||
+                e.PropertyName == nameof(AppSettings.VideoCutRandomStart) ||
                 e.PropertyName == nameof(AppSettings.AttentionChecksEnabled) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoReplayAfterFailedCheck) ||
                 e.PropertyName == nameof(AppSettings.AttentionDensity) ||
                 e.PropertyName == nameof(AppSettings.RandomizeAttentionTargets) ||
                 e.PropertyName == nameof(AppSettings.AttentionLifespan) ||
                 e.PropertyName == nameof(AppSettings.AttentionSize) ||
                 e.PropertyName == nameof(AppSettings.VideoGazeClickEnabled) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingSizePercent) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingSpeedPercent) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingCount) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingTogether) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingKeepSound) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoReplayAfterFailedCheck) ||
                 e.PropertyName == nameof(AppSettings.MandatoryVideoFloating) ||
                 e.PropertyName == nameof(AppSettings.VideoTargetMonitor) ||
                 e.PropertyName == nameof(AppSettings.MercySystemEnabled) ||
@@ -247,6 +320,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             var s = CoreSettings.Current;
             if (s.MandatoryVideoFloating == floating) return;
             s.MandatoryVideoFloating = floating;
+            FloatingExtraRows.IsVisible = FloatingSizeRow.IsVisible = TxtFloatingNoChecks.IsVisible = TxtAppearanceNote.IsVisible = floating;
             CoreSettings.Save();
         }
 
@@ -492,7 +566,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 Log.Error(ex, "Error in BtnTestVideo_Click");
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
-                var dialog = new MessageDialog("Error", $"Error triggering video: {ex.Message}", showCancel: false);
+                var dialog = new MessageDialog(Loc.Get("title_error"), Loc.GetF("msg_error_triggering_video_0", ex.Message), showCancel: false);
                 TestErrors.Add(dialog);
                 try { await dialog.ShowDialogSafe(owner); }
                 finally { TestErrors.Remove(dialog); }
@@ -505,6 +579,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // ponytail: WPF's second prompt ("another interaction is in progress") needs the interaction
             // queue, which this head does not have.
             if (CoreEngine.Video is not { } video) return;
+            if (video.IsPlaying && video.Trigger(userInitiated: true)) return;
             if (video.IsPlaying)
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
@@ -514,7 +589,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 Serilog.Log.Warning("User requested force reset of stuck video state");
                 video.ForceCleanup();
             }
-            video.Trigger();
+            video.Trigger(userInitiated: true);
         }
     }
 }

@@ -18,9 +18,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// Passive surfaces open one at a time (WPF 8cbcbea01): while a feature card or an
     /// announcement is up, or one opened under <see cref="StartupQueueCore.PassiveSettle"/> ago,
     /// the next waits and is re-routed once it has gone.
-    /// ponytail: no modal ladder or game-host park on this head, so
-    /// LadderBusy / GameHostUp stay false and Route never answers Defer; port the
-    /// pump when the startup modals move onto a shared ladder.
+    /// WPF Services/Startup/StartupPresenter.cs:247,350,554: defer until the modal queue drains.
+    /// Modal offers share the Core priority queue (<see cref="EnqueueModal"/>, WPF StartupPresenter.cs:89)
+    /// and park while the launcher hold or a game is up. The online licence card, and What's New
+    /// until the shell opens and queues it, hold passive offers through ModalPending.
     /// </summary>
     internal static class StartupLadder
     {
@@ -28,6 +29,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static bool LauncherHolding { get; private set; }
         internal static void Hold() => LauncherHolding = true;
         internal static void Release() => LauncherHolding = false;
+        internal static bool ModalPending;
+        // WPF StartupPresenter.cs:123: literal, true only while a ladder modal is on screen.
+        internal static bool IsModalUp => _modalUp;
+        internal static int PresentationGeneration { get; private set; }
 
         public static StartupInbox Inbox { get; } = new();
 
@@ -35,6 +40,107 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static DateTime? _lastPassiveUtc;
         private static readonly List<InboxItem> _held = new();
         private static ITimer? _passiveTimer;
+        private static readonly StartupQueueCore _modalQueue = new();
+        private static readonly Dictionary<string, (Func<Task> Show, Action? Abandoned, int Generation)> _modalShows = new(StringComparer.OrdinalIgnoreCase);
+        private static bool _modalPumpRunning, _modalUp;
+        private static int _modalGeneration;
+        private static CancellationTokenSource _modalCancellation = new();
+        internal static Func<bool> ModalWindowReady = () => Views.Windows.MainShellWindow.Current?.IsVisible == true;
+        internal static readonly TimeSpan ModalSettle = TimeSpan.FromMilliseconds(750);
+        internal static readonly TimeSpan ModalPoll = TimeSpan.FromMilliseconds(500);
+        internal static readonly TimeSpan ModalMaxWait = TimeSpan.FromMinutes(5);
+
+        /// <summary>Queue a UI-thread modal. The task must complete only after the modal closes.</summary>
+        public static void EnqueueModal(string key, int priority, Func<Task> show, Action? onAbandoned = null)
+        {
+            if (string.IsNullOrWhiteSpace(key) || show == null) return;
+            if (!Dispatcher.UIThread.CheckAccess())
+            {
+                Dispatcher.UIThread.Post(() => EnqueueModal(key, priority, show, onAbandoned));
+                return;
+            }
+            if (!_modalQueue.Enqueue(key, priority)) return;
+            _modalShows[key] = (show, onAbandoned, ++_modalGeneration);
+            if (_modalPumpRunning) return;
+            _modalPumpRunning = true;
+            var token = _modalCancellation.Token;
+            Dispatcher.UIThread.Post(() => _ = PumpModalsAsync(token), DispatcherPriority.Normal);
+        }
+
+        /// <summary>Drop an owed modal without showing it or running its abandonment callback.</summary>
+        internal static void CancelModal(string key)
+        {
+            if (!Dispatcher.UIThread.CheckAccess())
+            {
+                Dispatcher.UIThread.Post(() => CancelModal(key));
+                return;
+            }
+            _modalQueue.Remove(key);
+            _modalShows.Remove(key);
+        }
+
+        private static bool CanStartModal() => StartupQueueCore.CanStartModal(
+            Views.Windows.MainShellWindow.IsStartupDialogShowing, AppUpdater.IsUpdateDialogActive,
+            CoreTutorial.IsActive, ModalWindowReady(), StartupQueueCore.IsParked(World(UtcNow)));
+
+        private static async Task PumpModalsAsync(CancellationToken token)
+        {
+            try
+            {
+                while (!_modalQueue.IsEmpty)
+                {
+                    var next = _modalQueue.Next();
+                    if (next == null) break;
+                    var key = next.Value.Key;
+                    if (!_modalShows.TryGetValue(key, out var selected)) continue;
+                    bool StillSelected() => _modalShows.TryGetValue(key, out var current) && current.Generation == selected.Generation;
+                    await Task.Delay(ModalSettle, Time, token);
+                    var waited = TimeSpan.Zero;
+                    while (StillSelected() && !CanStartModal() && waited < ModalMaxWait)
+                    {
+                        await Task.Delay(ModalPoll, Time, token);
+                        if (!StartupQueueCore.IsParked(World(UtcNow))) waited += ModalPoll;
+                    }
+                    if (!StillSelected() || !_modalQueue.Remove(key)) continue;
+                    if (!_modalShows.Remove(key, out var surface)) continue;
+                    if (!CanStartModal())
+                    {
+                        if (surface.Abandoned != null) StartupInbox.RunSafely(surface.Abandoned, key, "abandon");
+                        continue;
+                    }
+                    _modalUp = true;
+                    Views.Windows.MainShellWindow.IsStartupDialogShowing = true;
+                    try { await surface.Show(); }
+                    catch (Exception ex) { Log.Warning(ex, "[Startup] '{Key}' failed to show", key); }
+                    finally
+                    {
+                        _modalUp = false;
+                        Views.Windows.MainShellWindow.IsStartupDialogShowing = false;
+                        // WPF FlushPendingRemoteMediaOffer: an offer parked behind this modal gets its turn.
+                        RemoteMediaOffer.FlushPending();
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception ex) { Log.Warning(ex, "[Startup] modal pump failed"); }
+            finally
+            {
+                // WPF StartupPresenter.cs:491 restarts the pump while entries remain, so a failed pump strands nothing.
+                if (!token.IsCancellationRequested && !_modalQueue.IsEmpty)
+                    Dispatcher.UIThread.Post(() => _ = PumpModalsAsync(token), DispatcherPriority.Normal);
+                else if (!token.IsCancellationRequested)
+                {
+                    _modalPumpRunning = false;
+                    // WPF StartupPresenter.cs:552 FlushDeferred: the drained ladder asks the held offers again.
+                    if (!ModalPending)
+                    {
+                        var held = _held.ToArray();
+                        _held.Clear();
+                        foreach (var item in held) PresentOrInbox(item);
+                    }
+                }
+            }
+        }
 
         /// <summary>WPF's 1 s re-check of the held surfaces (Services/Startup/StartupPresenter.cs:541).</summary>
         internal static readonly TimeSpan PassiveRecheck = TimeSpan.FromSeconds(1);
@@ -61,9 +167,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static QuietInputs World(DateTime nowUtc) => new()
         {
             LauncherHolding = LauncherHolding,
-            ModalUp = Views.Windows.MainShellWindow.IsStartupDialogShowing || AppUpdater.IsUpdateDialogActive,
+            LadderBusy = ModalPending || _modalPumpRunning || !_modalQueue.IsEmpty,
+            ModalUp = _modalUp || Views.Windows.MainShellWindow.IsStartupDialogShowing || AppUpdater.IsUpdateDialogActive,
             TutorialActive = CoreTutorial.IsActive,
             SessionRunning = CoreSession.IsSessionRunning,
+            GameHostUp = Views.Games.GameWindow.IsAnyStartupGameOpen() || Views.Windows.IntakeHostWindow.IsAnyOpen(),
             FirstLaunchUntilUtc = _firstLaunchUntilUtc,
             NowUtc = nowUtc,
         };
@@ -72,9 +180,28 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public static void PresentOrInbox(InboxItem item)
         {
             if (item == null) return;
-            if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => PresentOrInbox(item)); return; }
+            var generation = PresentationGeneration;
+            if (!Dispatcher.UIThread.CheckAccess())
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (generation == PresentationGeneration) PresentOrInbox(item);
+                    else Inbox.File(item);
+                });
+                return;
+            }
 
-            if (StartupQueueCore.Route(StartupSurfaceKind.Passive, World(UtcNow)) == StartupRouting.Present)
+            var route = StartupQueueCore.Route(StartupSurfaceKind.Passive, World(UtcNow));
+            // One row per key: an offer already held or filed is not held or filed a second time.
+            if (route != StartupRouting.Present &&
+                (Inbox.Contains(item.Key) || _held.Any(h => string.Equals(h.Key, item.Key, StringComparison.OrdinalIgnoreCase)))) return;
+            if (route == StartupRouting.Defer)
+            {
+                _held.Add(item);
+                // WPF StartupPresenter.cs:247: modal deferrals wait for the drain, without a timer.
+                return;
+            }
+            if (route == StartupRouting.Present)
             {
                 // One passive surface on screen at a time: the next one waits for it to close.
                 if (StartupQueueCore.PassiveWaits(_lastPassiveUtc, UtcNow, PassiveWindowUp()))
@@ -111,17 +238,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (_passiveTimer != null) return;
             // WPF cadence and priority (StartupPresenter.cs:541, Normal: Background work starves); a stepped clock fires
             // it on the stepping (UI) thread, the system clock on the pool, which posts back.
+            var generation = PresentationGeneration;
+            void Tick() { if (generation == PresentationGeneration) PumpHeld(); }
             _passiveTimer = Time.CreateTimer(_ =>
             {
-                if (Dispatcher.UIThread.CheckAccess()) PumpHeld();
-                else Dispatcher.UIThread.Post(PumpHeld, DispatcherPriority.Normal);
+                if (Dispatcher.UIThread.CheckAccess()) Tick();
+                else Dispatcher.UIThread.Post(Tick, DispatcherPriority.Normal);
             }, null, PassiveRecheck, PassiveRecheck);
         }
 
         /// <summary>One tick of the watch: re-routes the held surfaces once nothing passive is up.</summary>
         internal static void PumpHeld()
         {
-            if (StartupQueueCore.PassiveWaits(_lastPassiveUtc, UtcNow, PassiveWindowUp())) return;
+            if (ModalPending || StartupQueueCore.PassiveWaits(_lastPassiveUtc, UtcNow, PassiveWindowUp())) return;
             _passiveTimer?.Dispose();
             _passiveTimer = null;
             var held = _held.ToList();
@@ -129,16 +258,33 @@ namespace ConditioningControlPanel.Avalonia.Platform
             foreach (var h in held) PresentOrInbox(h);
         }
 
+        // WPF StartupPresenter.cs:247,552 retains deferred offers. Panic parks them in the Inbox,
+        // dispose the passive watch and invalidate callbacks already posted to the dispatcher.
+        internal static void CancelDeferred()
+        {
+            PresentationGeneration++;
+            _passiveTimer?.Dispose();
+            _passiveTimer = null;
+            var held = _held.ToArray();
+            _held.Clear();
+            foreach (var item in held) Inbox.File(item); // never run Open or Dismiss on panic
+        }
+
         /// <summary>Test seam: forget the quiet window, the passive pacing, the passive windows up and every row.</summary>
         internal static void ResetForTests()
         {
             LauncherHolding = false;
+            ModalPending = false;
+            _modalCancellation.Cancel();
+            _modalCancellation = new CancellationTokenSource();
+            _modalQueue.Clear();
+            _modalShows.Clear();
+            _modalPumpRunning = _modalUp = false;
+            ModalWindowReady = () => Views.Windows.MainShellWindow.Current?.IsVisible == true;
             _firstLaunchUntilUtc = null;
             _lastPassiveUtc = null;
-            _held.Clear();
+            CancelDeferred();
             _passiveUp.Clear();   // a card another test left open must not hold this test's surface
-            _passiveTimer?.Dispose();
-            _passiveTimer = null;
             // A held clock, not the system one: a held card opens only when a test steps it (P76).
             Time = new TestClock();
             Inbox.Items.Clear();

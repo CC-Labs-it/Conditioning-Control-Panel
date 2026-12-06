@@ -2,8 +2,8 @@
 // BuildCard/ActionButton/ShowResult): the card's Invite / Poke / Send a watch buttons and the picker
 // each opens inline in the card, over IFriendsService.
 // The action buttons carry WPF's MDL2 glyphs as Fluent icons (E8A7/E7C9/E714, fluent-icons 2026-10-10).
-// ponytail: no Pop() juice and no FriendsSfx sounds (.Juice.cs / FriendsSfx are not on this head). The Goon
-// tile stays shut here: GoonHostService is WPF-only, so this head
+// WPF FriendsDrawer.cs:714,1144: action click and send-result cues.
+// The Goon tile stays shut here: GoonHostService is WPF-only, so this head
 // cannot open a Goon room. Chess challenges use the shared game host.
 using System;
 using System.Collections.Generic;
@@ -48,7 +48,7 @@ public sealed partial class FriendsDrawer
             var b = Pill(GlyphContent(kind, Loc.Get("friends_action_" + act), glyphFg: Lilac), lit ? ButtonHover : ButtonBg, Text, "friends-action:" + act, lit ? Lilac : Line2);
             (b.CornerRadius, b.Padding, b.HorizontalAlignment) = (new CornerRadius(10), new Thickness(10, 8, 10, 8), HorizontalAlignment.Stretch);
             b.Margin = grid.Children.Count % 2 == 0 ? new Thickness(0, 0, 3, 6) : new Thickness(3, 0, 0, 6);
-            b.Click += (_, _) => { _picker = _picker == act ? null : act; Render(); };
+            b.Click += (_, _) => { Platform.FriendsSfx.Click(); _picker = _picker == act ? null : act; Render(); };
             grid.Children.Add(b);
         }
         return grid;
@@ -70,7 +70,7 @@ public sealed partial class FriendsDrawer
             // WPF hover: pink pill, dark ink (Fluent reads these per button on :pointerover / :pressed).
             foreach (var state in new[] { "PointerOver", "Pressed" })
                 (chip.Resources["ButtonBackground" + state], chip.Resources["ButtonForeground" + state], chip.Resources["ButtonBorderBrush" + state]) = (Pink, PokeInk, Pink);
-            chip.Click += async (_, _) => await PokeAsync(f.Id, id);
+            chip.Click += async (_, _) => { PlayLinkFx(chip, false, Pink); await PokeAsync(f.Id, id); };
             wrap.Children.Add(chip);
         }
         return wrap;
@@ -107,6 +107,7 @@ public sealed partial class FriendsDrawer
             }
             tile.Click += async (_, _) =>
             {
+                PlayLinkFx(tile, false, Lilac);
                 if (id == InviteDestination.Goon) await InviteAsync(f.Id, id, FriendsInviteCodes.GoonCode());
                 else if (id == InviteDestination.Chess) await InviteToChessAsync(f.Id);
                 else await InviteAsync(f.Id, id, null);
@@ -161,7 +162,9 @@ public sealed partial class FriendsDrawer
         finally { _openingChess = false; }
         if (!InviteDestination.IsChallengeId(challenge))
         {
-            ShowTimed(friendId, Loc.Get("friends_invite_chess_failed"), false);
+            var text = Loc.Get("friends_invite_chess_failed");
+            ShowTimed(friendId, text, false);
+            if (!_isOpen) Say(text, false);
             return null;
         }
         return await InviteAsync(friendId, InviteDestination.Chess, challenge);
@@ -201,7 +204,7 @@ public sealed partial class FriendsDrawer
             {
                 var title = Loc.Get("friends_flavour_" + fl);
                 var chip = Chip(title, "friends-flavour:" + fl);
-                chip.Click += async (_, _) => await SendWatchAsync(f.Id, new WatchRef(WatchKind.Flavour, fl, title));
+                chip.Click += async (_, _) => { PlayLinkFx(chip, false, Gold); await SendWatchAsync(f.Id, new WatchRef(WatchKind.Flavour, fl, title)); };
                 wrap.Children.Add(chip);
             }
             sp.Children.Add(wrap);
@@ -218,7 +221,7 @@ public sealed partial class FriendsDrawer
         {
             var b = Pill(title, ButtonBg, Text, "friends-catalogue:" + id, Line2);
             (b.Margin, b.HorizontalAlignment, b.HorizontalContentAlignment) = (new Thickness(0, 0, 0, 4), HorizontalAlignment.Stretch, HorizontalAlignment.Left);
-            b.Click += async (_, _) => await SendWatchAsync(f.Id, new WatchRef(WatchKind.Catalogue, id, title));
+            b.Click += async (_, _) => { PlayLinkFx(b, false, Gold); await SendWatchAsync(f.Id, new WatchRef(WatchKind.Catalogue, id, title)); };
             sp.Children.Add(b);
         }
         return sp;
@@ -246,7 +249,9 @@ public sealed partial class FriendsDrawer
         send.Click += async (_, _) =>
         {
             var id = FriendsDrawerRules.NormaliseHtId(box.Text);
-            if (id.Length > 0) await SendWatchAsync(f.Id, new WatchRef(WatchKind.Ht, id, null));
+            if (id.Length == 0) return;
+            PlayLinkFx(send, false, Gold);
+            await SendWatchAsync(f.Id, new WatchRef(WatchKind.Ht, id, null));
         };
         Grid.SetColumn(send, 1);
         g.Children.Add(box);
@@ -273,13 +278,20 @@ public sealed partial class FriendsDrawer
     /// <summary>WPF ShowResult: worded in the row; a drawer that folded while the send was out says it outside.</summary>
     private void ShowResult(string friendId, SendResult r)
     {
+        // WPF FriendsDrawer.cs:1144: cheer only after a successful send.
+        if (FriendsDrawerRules.IsGood(r)) Platform.FriendsSfx.Sent(); else Platform.FriendsSfx.Denied();
         var text = Loc.Get(FriendsDrawerRules.SendResultKey(r));
         ShowTimed(friendId, text, FriendsDrawerRules.IsGood(r));
         if (!_isOpen) Say(text, FriendsDrawerRules.IsGood(r));
     }
 
     /// <summary>WPF ShowNote (untimed): a line that stays until the next result replaces it.</summary>
-    private void ShowNote(string friendId, string key) { _results[friendId] = (Loc.Get(key), true); Render(); }
+    private void ShowNote(string friendId, string key)
+    {
+        if (_resultTimers.Remove(friendId, out var previous)) previous.Dispose();
+        _results[friendId] = (Loc.Get(key), true);
+        Render();
+    }
 }
 
 /// <summary>WPF InviteCodes + CatalogueWatches. Chess uses the game host; Goon waits for its host.</summary>

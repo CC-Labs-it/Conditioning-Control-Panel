@@ -14,6 +14,13 @@ namespace CCP.Avalonia.Tests;
 /// Real libvlc with the dummy output: no device, no network.</summary>
 public sealed class RaceTrackPlayerTests
 {
+    [Fact]
+    public void WaveformTranscodeKeepsSourceChannelsAndRate()
+    {
+        Assert.Equal(":sout=#transcode{vcodec=none,acodec=s16l}:std{access=file,mux=wav,dst='clip.wav'}", RaceTrackPlayer.WaveformSoutFor("clip.wav"));
+        Assert.Contains("channels=1,samplerate=16000", RaceTrackPlayer.SoutFor("clip.wav"));
+    }
+
     private static void NeedVlc()
     {
         try { _ = new LibVlcAudio("--aout=dummy"); }
@@ -70,6 +77,48 @@ public sealed class RaceTrackPlayerTests
             TrackDecoder.DecodeProvider = old;
             Directory.Delete(dir, true);
         }
+    }
+
+    /// <summary>A pre-cancelled request keeps its cancellation token and reports no progress,
+    /// even without libvlc or a valid source file.</summary>
+    [Fact]
+    public void DecodeRefusesPreCancelledTokenBeforeOpeningTheFile()
+    {
+        var token = new CancellationToken(true);
+        var missing = Path.Combine(Path.GetTempPath(), "ccp-race-missing-" + Guid.NewGuid().ToString("N"));
+        var reports = new List<double>();
+        var error = Assert.Throws<OperationCanceledException>(() =>
+            RaceTrackPlayer.Decode(missing, new SyncProgress(reports.Add), token));
+        Assert.Equal(token, error.CancellationToken);
+        Assert.Empty(reports);
+    }
+
+    /// <summary>Cancel on the synchronous terminal report: the native decode has already ended,
+    /// so a cancellation check only inside the polling loop cannot catch this ordering.</summary>
+    [Fact]
+    public void DecodeRefusesCancellationAtCompletion()
+    {
+        NeedVlc();
+        var dir = Directory.CreateTempSubdirectory("ccp-race-completion-").FullName;
+        var src = Path.Combine(dir, "short.wav");
+        File.WriteAllBytes(src, Wav(16000, 1, new short[1600]));
+        using var cts = new CancellationTokenSource();
+        int caller = Environment.CurrentManagedThreadId;
+        bool completionReported = false;
+        var progress = new SyncProgress(value =>
+        {
+            // PositionChanged runs on libvlc's thread; only the final Report(1) is on this caller.
+            if (value != 1 || Environment.CurrentManagedThreadId != caller) return;
+            completionReported = true;
+            cts.Cancel();
+        });
+        try
+        {
+            var error = Assert.Throws<OperationCanceledException>(() => RaceTrackPlayer.Decode(src, progress, cts.Token));
+            Assert.True(completionReported);
+            Assert.Equal(cts.Token, error.CancellationToken);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     /// <summary>The WAV reader: a header the muxer never patched reads to the end; anything not 16 kHz mono
@@ -157,6 +206,39 @@ public sealed class RaceTrackPlayerTests
             Assert.True(SpinWait.SpinUntil(() => player.PositionSec > from + 0.5, 10_000),
                 "a Resume right after a Pause keeps playing, not " + player.State);
             player.Stop();
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>restack fixw4d: Load starts the length parse without waiting for it, and a track change or a
+    /// teardown right after used to free the media while libvlc's preparser still held it (the fixw4c heap
+    /// corruption class). The release now waits for the parse, resumed off libvlc's thread; a file libvlc
+    /// cannot parse and a real one both survive back-to-back loads.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task UnloadWaitsForTheLengthParse()
+    {
+        NeedVlc();
+        var dir = Directory.CreateTempSubdirectory("ccp-race-unload-").FullName;
+        var real = Path.Combine(dir, "short.wav");
+        File.WriteAllBytes(real, Wav(16000, 1, new short[16000]));
+        var bogus = Path.Combine(dir, "bogus.mp4");
+        File.WriteAllBytes(bogus, new byte[] { 0, 0, 0, 8, (byte)'f', (byte)'t', (byte)'y', (byte)'p' });
+        var parseField = typeof(RaceTrackPlayer).GetField("_parse", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        try
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                var player = new RaceTrackPlayer();
+                player.Load(i % 2 == 0 ? bogus : real);
+                var parse = (System.Threading.Tasks.Task)parseField.GetValue(player)!;
+                player.Load(real);           // a track change mid-parse
+                var first = player.Released;
+                var parse2 = (System.Threading.Tasks.Task)parseField.GetValue(player)!;
+                player.Dispose();            // and a teardown mid-parse
+                await first.WaitAsync(TimeSpan.FromSeconds(15));
+                await player.Released.WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.True(parse.IsCompleted && parse2.IsCompleted, "the media is freed only after its parse settled");
+            }
         }
         finally { Directory.Delete(dir, true); }
     }

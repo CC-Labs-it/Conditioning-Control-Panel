@@ -33,6 +33,61 @@ namespace CCP.Avalonia.Tests;
 public sealed class ProgramIgnitionTests
 {
     [Fact]
+    public void RunEntranceStaggersAndMotionOffSettles() => WithRun(lastDay: false, (shell, tab, svc, _) =>
+    {
+        var header = tab.FindControl<Border>("RunHeaderPanel")!;
+        var today = tab.FindControl<Border>("TodayPanel")!;
+        var rail = (ScaleTransform)tab.FindControl<Border>("RailProgressFill")!.RenderTransform!;
+        tab.IsVisible = false;
+        tab.IsVisible = true;
+        Assert.Equal(0, header.Opacity);
+        Assert.Equal(0, today.Opacity);
+        Assert.Equal(0, rail.ScaleX);
+        Step(.12);
+        Assert.True(header.Opacity > today.Opacity);
+        Assert.Equal(0, rail.ScaleX);
+        Step(.6);
+        Assert.Equal(1, header.Opacity);
+        Assert.Equal(1, today.Opacity);
+        Assert.Equal(1, rail.ScaleX);
+        Assert.Equal(0, ((TranslateTransform)today.RenderTransform!).Y);
+        CoreSettings.Current.MotionLevel = MotionLevel.Off;
+        AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        tab.IsVisible = false;
+        tab.IsVisible = true;
+        Assert.Equal(1, header.Opacity);
+        Assert.Equal(1, today.Opacity);
+        Assert.Equal(1, rail.ScaleX);
+    });
+
+    [Fact]
+    public void PanicStopsQueuedAndLiveProgramFxUntilReentryOrNewRun() => WithRun(lastDay: true, (shell, tab, svc, _) =>
+    {
+        Assert.True(tab.IgnitionLoopsRunning);
+        tab.RefreshPrograms(); // leaves generated pip work queued
+        PanicSurfaces.StopAll("test", shell);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(tab.IgnitionLoopsRunning);
+        Assert.False(tab.SessionSheenRunning);
+        bool InTab(BeatLoop l) => l.Owner == tab || global::Avalonia.VisualTree.VisualExtensions.IsVisualAncestorOf(tab, l.Owner);
+        Assert.DoesNotContain(BeatLoop.Running, InTab);
+        tab.RefreshPrograms();
+        AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(BeatLoop.Running, InTab);
+        Assert.Equal(0, tab.FindControl<Rectangle>("ProgramsEdgeGlow")!.Opacity);
+        tab.IsVisible = false;
+        tab.IsVisible = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(tab.IgnitionLoopsRunning);
+        PanicSurfaces.StopAll("test", shell);
+        svc.ActiveEnrollment!.AttemptNumber++;
+        tab.RefreshPrograms();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(tab.IgnitionLoopsRunning);
+    });
+
+    [Fact]
     public void IgnitedRunLightsTheRigAndItsClocksFollowTheGates() => WithRun(lastDay: true, (shell, tab, svc, program) =>
     {
         T F<T>(string n) where T : Control => tab.FindControl<T>(n)!;
@@ -126,19 +181,24 @@ public sealed class ProgramIgnitionTests
     });
 
     [Fact]
-    public void DayChapterAndGraduationMomentsFireOncePerRun() => WithRun(lastDay: false, (_, tab, svc, program) =>
+    public void DayChapterAndGraduationMomentsFireOncePerRun() => WithRun(lastDay: false, (shell, tab, svc, program) =>
     {
         T F<T>(string n) where T : Control => tab.FindControl<T>(n)!;
         var enrollment = svc.ActiveEnrollment!;
 
         // Day complete: the day's real XP floats up (WPF PlayProgramDayCompleteMoment).
         Assert.Equal("", F<TextBlock>("TxtTodayXpFloat").Text ?? "");
+        Assert.Equal(0, ShellEventFxTests.Bursts(shell));
         svc.TodayRecord!.DayCompleted = true;
         tab.RefreshPrograms();
+        // The day's 90-spark burst rides the tab's own layer (DayCompletionUsesItsOwnBannerBurst...);
+        // the shell layer must not add a second one.
+        Assert.Equal(0, ShellEventFxTests.Bursts(shell));
         Assert.Equal(Loc.GetF("label_0_xp_3", ProgramHeat.DayXp(svc.Today!.Intensity, svc.Today.IsBoss)),
             F<TextBlock>("TxtTodayXpFloat").Text);
         F<TextBlock>("TxtTodayXpFloat").Text = "";
         tab.RefreshPrograms();
+        Assert.Equal(0, ShellEventFxTests.Bursts(shell));
         Assert.Equal("", F<TextBlock>("TxtTodayXpFloat").Text);   // once per day
 
         // Chapter seal: only a chapter closing after the run's baseline stamps.
@@ -187,6 +247,27 @@ public sealed class ProgramIgnitionTests
         tab.IsVisible = false;
         Assert.DoesNotContain(BeatLoop.Running, loop => loop.Owner == glow);
         Assert.Equal(.65, glow.Opacity, 3);
+    });
+
+    [Fact]
+    public void SyncIgnitionTwiceKeepsTodayPipBreathPhase() => WithRun(lastDay: true, (shell, tab, _, _) =>
+    {
+        var glow = global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tab)
+            .OfType<Ellipse>().Single(e => e.Name == "PipGlow" && e.DataContext is ProgramDayPip { IsCurrent: true });
+        Step(.6);
+        Assert.Equal(.65, glow.Opacity, 3);
+        AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        Dispatcher.UIThread.RunJobs();
+        AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(.65, glow.Opacity, 3);
+        shell.WindowState = WindowState.Maximized;
+        Dispatcher.UIThread.RunJobs();
+        shell.WindowState = WindowState.Normal;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(.65, glow.Opacity, 3);
+        Step(.6);
+        Assert.Equal(.95, glow.Opacity, 3);
     });
 
     [Theory]
@@ -296,6 +377,78 @@ public sealed class ProgramIgnitionTests
         Assert.Equal(1, ((ScaleTransform)oldCard.RenderTransform!).ScaleX, 3);
         Assert.Equal(.93, ((ScaleTransform)newCard.RenderTransform!).ScaleX, 3);
         Assert.Equal(1, tab.CompletionBursts);
+    });
+
+    // Restack b120 (includes #3498). WPF ProgramsFx.cs:929-936,1095-1101.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FiniteMomentsSettleImmediatelyOnOffOrMinimiseAndNeverReplay(bool minimise) => WithRun(lastDay: false, (shell, tab, svc, program) =>
+    {
+        svc.TodayRecord!.DayCompleted = true;
+        svc.ActiveEnrollment!.CompletedChapterIds.Add(program.Chapters[0].Id);
+        tab.RefreshPrograms();
+        Dispatcher.UIThread.RunJobs();
+        Step(.18);
+        var wave = tab.FindControl<Rectangle>("TodayWave")!;
+        var xp = tab.FindControl<TextBlock>("TxtTodayXpFloat")!;
+        var seal = tab.FindControl<Grid>("ProgramsSealHost")!;
+        Assert.Equal(.75, wave.Opacity, 3);
+        Assert.True(xp.Opacity > 0);
+        Assert.True(seal.IsVisible);
+        try
+        {
+            if (minimise) shell.WindowState = WindowState.Minimized;
+            else
+            {
+                CoreSettings.Current.MotionLevel = MotionLevel.Off;
+                AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            }
+            Assert.Equal(0, wave.Opacity);
+            Assert.Equal(0, xp.Opacity);
+            Assert.Equal(0, ((TranslateTransform)xp.RenderTransform!).Y);
+            Assert.False(seal.IsVisible);
+        }
+        finally
+        {
+            shell.WindowState = WindowState.Normal;
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        }
+        tab.RefreshPrograms();
+        Dispatcher.UIThread.RunJobs();
+        Step(.18);
+        Assert.Equal(0, wave.Opacity);
+        Assert.Equal(0, xp.Opacity);
+        Assert.False(seal.IsVisible);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GraduationAccentSettlesToGoldOnOffOrMinimise(bool minimise) => WithRun(lastDay: false, (shell, tab, svc, _) =>
+    {
+        svc.ActiveEnrollment!.State = ProgramEnrollmentState.Graduated;
+        tab.RefreshPrograms();
+        var brush = (ISolidColorBrush)tab.FindControl<Border>("ProgramsGraduatedCard")!.BorderBrush!;
+        var gold = Color.FromRgb(0xFF, 0xD7, 0x00);
+        Assert.NotEqual(gold, brush.Color);
+        try
+        {
+            if (minimise) shell.WindowState = WindowState.Minimized;
+            else
+            {
+                CoreSettings.Current.MotionLevel = MotionLevel.Off;
+                AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            }
+            Assert.Equal(gold, brush.Color);
+        }
+        finally
+        {
+            shell.WindowState = WindowState.Normal;
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        }
     });
 
     [Fact]

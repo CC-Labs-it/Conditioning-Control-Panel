@@ -77,8 +77,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             switch (key)
             {
                 case "gazeminigame": Named<Tabs.PlayTabView>("PlayTab")?.OpenGazeMinigame(); break;
+                case "backroom": LaunchPlayBackRoom(); break;                          // WPF :204 BtnStartBackRoom_Click
+                case "breakout": LaunchPlayBreakout(); break;                          // WPF :205, the Play wall's door
+                case "goon": LaunchPlayGoon(); break;                                  // WPF :206, sign-in first
+                case "dtrh": LaunchPlayLauncherGame(Games.GameWindow.DtrhId); break;   // WPF :208 LaunchExclusiveGame
+                case "arcademy": LaunchPlayLauncherGame("arcademy"); break;            // WPF :209 LaunchExclusiveGame
+                case "focusgaze": OpenFocusGazeSwitch(); break;                       // WPF :242
                 default: ShowTab(key); break;
             }
+        }
+
+        /// <summary>WPF OpenFocusGazeSwitch (MainWindow.Exclusives.cs:257): Focus Gaze is a switch on the Play
+        /// wall, not a window, so go there and show it. The switch's own handler asks the tier gate;
+        /// navigating never turns it on.</summary>
+        private void OpenFocusGazeSwitch()
+        {
+            ShowTab("playeyes");   // "play" is the launcher's Games door now (declutter wave 2)
+            var slot = Named<Tabs.PlayTabView>("PlayTab")?.FindControl<Control>("SlotFocusGaze");
+            if (slot == null) return;
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                try { slot.BringIntoView(); }
+                catch (System.Exception ex) { Serilog.Log.Debug("Focus Gaze bring-into-view: {E}", ex.Message); }
+            }, global::Avalonia.Threading.DispatcherPriority.Background);   // after the Play tab's first layout
         }
     }
 }

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Reflection;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Awareness;
 using ConditioningControlPanel.Services.Bark;
+using ConditioningControlPanel.Services.EmiDesk;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
@@ -21,6 +23,7 @@ internal static class BarkHead
         if (Engine != null) return;
         var e = Engine = new BarkEngine();
         Seed(e);
+        AttachEcho(e);
         e.Start();
         WireSources(e);
         App.Brain?.AttachBarkSource(h => e.BarkSpoken += h, h => e.BarkSpoken -= h);   // App.xaml.cs:2826, the echo
@@ -36,6 +39,12 @@ internal static class BarkHead
             };
     }
 
+    // WPF BarkService.cs:1972,2008 (SelfEchoMuteMs :128): the spoken line can never trip the keyword
+    // triggers (typed or read off the screen) for eight seconds, loop protection on or off.
+    internal static Func<KeywordAudioRuntime> EchoTarget = () => KeywordTriggerHead.Engine;   // tests
+    internal static void AttachEcho(BarkEngine e) => e.BarkSpoken += OnBarkSpoken;
+    private static void OnBarkSpoken(BarkRule _, string line) => EchoTarget().MuteKeywordEcho(line, 8000);
+
     private static readonly List<Action> _unsubscribe = new();
 
     private static void Wire<T>(Action<T> add, Action<T> remove, T handler) where T : Delegate
@@ -47,6 +56,17 @@ internal static class BarkHead
     // WPF BarkService.cs:715, :795-804, :822-840, :876-894. Preserve context and event order.
     internal static void WireSources(BarkEngine e)
     {
+        // WPF BarkService.cs:656-674: keep the lost interval until FaceFound is evaluated.
+        var webcam = WebcamTracker.Instance;
+        Wire<Action>(h => webcam.OnBlink += h, h => webcam.OnBlink -= h,
+            () => { e.RegisterBlink(); e.Raise("Blink", c => c.Set("blink_count", e.BlinkCount)); });
+        Wire<Action>(h => webcam.OnMouthOpen += h, h => webcam.OnMouthOpen -= h, () => e.Raise("MouthOpen"));
+        Wire<Action>(h => webcam.OnTongueOut += h, h => webcam.OnTongueOut -= h, () => e.Raise("TongueOut"));
+        Wire<Action<global::Avalonia.Point>>(h => webcam.OnLongStare += h, h => webcam.OnLongStare -= h, _ => e.Raise("LongStare"));
+        Wire<Action>(h => webcam.OnFaceLost += h, h => webcam.OnFaceLost -= h, () => { e.FaceLost(); e.Raise("FaceLost"); });
+        Wire<Action>(h => webcam.OnFaceFound += h, h => webcam.OnFaceFound -= h, () => { e.Raise("FaceFound"); e.FaceFound(); });
+        Wire<Action<ConditioningControlPanel.Services.WebcamTrackingState>>(h => webcam.OnTrackingStateChanged += h, h => webcam.OnTrackingStateChanged -= h,
+            state => e.Raise("TrackingStateChanged", c => c.Set("state", state.ToString())));
         Wire<Action<int>>(h => ProgressionBank.LevelUp += h, h => ProgressionBank.LevelUp -= h,
             level => e.Raise("LevelUp", c => c.Set("level", level)));
         Wire<Action<double, string>>(h => ProgressionBank.Awarded += h, h => ProgressionBank.Awarded -= h,
@@ -73,8 +93,64 @@ internal static class BarkHead
             Wire<Action<TimeSpan>>(h => ld.CountdownTick += h, h => ld.CountdownTick -= h,
                 ts => e.Raise("LockdownCountdownTick", c => c.Set("remaining_sec", ts.TotalSeconds)));
         }
+        if (BrainDrainPlayer.Instance is { } brainDrain)
+            Wire<EventHandler>(h => brainDrain.Triggered += h, h => brainDrain.Triggered -= h,
+                (_, _) => e.Raise("BrainDrainTriggered")); // WPF BarkService.cs:749-751
+        var keywords = KeywordTriggerHead.Engine;   // WPF BarkService.cs:757-761
+        Wire<Action<KeywordTrigger>>(h => keywords.TriggerFired += h, h => keywords.TriggerFired -= h,
+            kt => e.Raise("KeywordTriggerFired", c => c.Set("keyword", kt?.Keyword ?? "").Set("kw_effect", kt?.VisualEffect.ToString() ?? "")));
+        Wire<Action<string, int, int>>(h => Views.Windows.LockCardWindow.ReactionCompleted += h,
+            h => Views.Windows.LockCardWindow.ReactionCompleted -= h,
+            (phrase, mistakes, repeats) => _ = LockCardReactionAsync(e, phrase, mistakes, repeats, Random.Shared.Next(2) == 0));
+        // WPF BarkService.cs:720-725: only the completed round reaches the companion.
+        if (CoreEngine.BubbleCount is { } game)
+        {
+            Wire<Action>(h => game.GameCompleted += h, h => game.GameCompleted -= h, () => e.Raise("BubbleCountCompleted"));
+            Wire<Action>(h => game.GameFailed += h, h => game.GameFailed -= h, () => e.Raise("BubbleCountFailed"));
+        }
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Popped += h, h => Views.Overlays.BubbleOverlay.Popped -= h, () => e.Raise("BubblePopped"));
+        // WPF AttachSessionEngine (BarkService.cs:956-1003, MainWindow.Presets.cs:1627). Stopped fuses WPF's
+        // SessionStopped and SessionCompleted, which WPF raises in that order (SessionEngine.cs:395, :438).
+        if (App.Sessions is { } run)
+        {
+            Wire<Action>(h => run.Started += h, h => run.Started -= h, () => { _phaseName = ""; e.Raise("SessionStarted"); });
+            Wire<Action<Session, bool>>(h => run.Stopped += h, h => run.Stopped -= h, (_, completed) =>
+            {
+                e.Raise("SessionStopped");
+                if (completed) e.Raise("SessionCompleted");
+            });
+            Wire<Action<int>>(h => run.PhaseChanged += h, h => run.PhaseChanged -= h, i =>
+            {
+                _phaseName = run.CurrentSession?.Phases is { } p && i >= 0 && i < p.Count ? p[i].Name ?? "" : "";
+                e.Raise("SessionPhaseChanged", c => c.Set("phase_index", i).Set("phase_name", _phaseName).Set("phase_is_deepener", PhaseIsDeepener));
+            });
+            Wire<Action>(h => run.Progressed += h, h => run.Progressed -= h,
+                () => e.Raise("SessionProgress", c => c.Set("session_elapsed_sec", run.Elapsed.TotalSeconds)));
+            Wire<Action<int>>(h => run.Paused += h, h => run.Paused -= h, n => e.Raise("SessionPaused", c => c.Set("pause_n", (double)n)));
+            Wire<Action<TimeSpan>>(h => run.Resumed += h, h => run.Resumed -= h,
+                gap => e.Raise("SessionResumed", c => c.Set("pause_n", (double)run.PauseCount).Set("paused_sec", gap.TotalSeconds)));
+        }
     }
+
+    // WPF BarkService.cs:1315-1368: one coin flip, with pool fallback when AI is silent.
+    internal static async System.Threading.Tasks.Task LockCardReactionAsync(BarkEngine e, string phrase, int mistakes, int repeats, bool heads)
+    {
+        if (ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
+        var tube = TubeProvider();
+        var generation = tube?.LockReactionGeneration ?? 0;
+        if (heads && tube != null && CoreSettings.Current.AiChatEnabled
+            && (tube.LockReactionRequest != null || App.Ai?.IsAvailable == true))
+        {
+            if (e.DryRun) return;
+            if (await tube.PlayLockCardAiReactionAsync(phrase, mistakes, repeats, generation)) return;
+            if (generation != tube.LockReactionGeneration || !ReferenceEquals(tube, TubeProvider())
+                || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
+        }
+        e.Raise("LockCardCompleted", c => c.Set("phrase", phrase ?? "").Set("mistakes", mistakes).Set("repeats", repeats), guaranteed: true);
+    }
+    // WPF BarkState.cs:139-143: the last announced phase, kept after the session ends, cleared on the next start.
+    private static string _phaseName = "";
+    private static bool PhaseIsDeepener => _phaseName.Contains("deep", StringComparison.OrdinalIgnoreCase);
 
     private static Action? _onUserMessage;
     private static EventHandler<ModPackage>? _onModChanged;
@@ -83,6 +159,14 @@ internal static class BarkHead
     /// <summary>Drops the engine and detaches sources (tests; the seams are the caller's to restore).</summary>
     internal static void Stop()
     {
+        AvatarAwarenessSpeaker.ForegroundTitle = null;
+        EmiBarkBridge.DeskFire = null;
+        EmiBarkBridge.VideoTitleProbe = null;
+        WindowAwarenessService.V2OwnsReactionsProvider = null;
+        (AvatarAwarenessSpeaker.RaiseBark, AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy) = (null, null, null);
+        (AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho) = (null, null);
+        (BrainAwarenessLineSource.BrainProvider, BrainAwarenessLineSource.AiProvider) = (null, null);
+        if (Engine != null) Engine.BarkSpoken -= OnBarkSpoken;
         foreach (var detach in _unsubscribe) detach();
         _unsubscribe.Clear();
         App.UserMessageSent -= _onUserMessage;
@@ -93,7 +177,15 @@ internal static class BarkHead
     /// <summary>The mouth, live reads and Core seams; split from Start so a test can seed its own engine.</summary>
     internal static void Seed(BarkEngine e)
     {
+        EmiBarkBridge.DeskFire = () => Views.Windows.EmiDesk.EmiDeskService.Instance.Fire;
+        EmiBarkBridge.VideoTitleProbe = () => CoreEngine.Video?.LastVideoPath;
+        e.NoteAwarenessReaction = () => Views.Windows.EmiDesk.EmiDeskService.Instance.NoteAwarenessReaction();
+        SeedAwarenessMouth(e);
         e.Speak = Speak;
+        e.IsWhisperStarting = () => Views.Overlays.FlashOverlay.VoiceStarting;
+        // WPF App.xaml.cs:3006: a held idle line is not recorded as spoken (#1468), same policy as the tube.
+        ConditioningControlPanel.Services.Companion.Brain.CompanionBrain.IdleLineVoiced = trigger =>
+            Views.AvatarTube.AvatarTubeWindow.MayVoice(ConditioningControlPanel.Services.Companion.CompanionVoicePolicy.IsUnprompted(trigger));
         e.IsSpeaking = () => Views.AvatarTube.AvatarTubeWindow.Live?.IsSpeaking == true;
         e.IsCompanionBusy = ms => Views.AvatarTube.AvatarTubeWindow.Live?.IsCompanionBusy(ms) == true;
         e.EmiDeskAvatarMuted = () => Views.Windows.EmiDesk.EmiDeskService.Instance.AvatarMuted;
@@ -101,10 +193,18 @@ internal static class BarkHead
             ? svc : App.WindowAwareness.CurrentDetectedName;
         e.LiveField = field => field switch
         {
+            "webcam_running" => WebcamTracker.Instance.IsRunning,
             "video_playing" => CoreEngine.Video?.IsPlaying == true,
             // WPF ResolveField :1446: the free collection's 100%, the ceiling the tab shows.
             "achievements_all_unlocked" => App.Achievements is { } a && a.GetTotalCount(false) is var total
                 && total > 0 && a.GetUnlockedCount(false) >= total,
+            // WPF BarkState.cs:26-28, :146-147: zero (or -1) once the session is not running.
+            "session_elapsed_sec" => App.Sessions is { IsRunning: true } r ? r.Elapsed.TotalSeconds : 0d,
+            "session_phase_index" => App.Sessions is { IsRunning: true } r ? r.CurrentPhaseIndex : -1,
+            "pauses_this_session" => App.Sessions is { IsRunning: true } r ? (double)r.PauseCount : 0d,
+            "session_planned_min" => App.Sessions is { IsRunning: true } r ? (double)(r.CurrentSession?.DurationMinutes ?? 0) : 0d,
+            "phase_name" => _phaseName,
+            "phase_is_deepener" => PhaseIsDeepener,
             _ => null,
         };
 
@@ -116,6 +216,8 @@ internal static class BarkHead
             e.RegisterAvatarClick();
             e.Raise("AvatarClicked", c => c.Set("clicks_60s", (double)e.AvatarClicksWithin(BarkEngine.RapidClickWindow)));
         };
+        // WPF ChaosLessons.cs:187 -> BarkService.cs:583 NotifyChaosFirstTime (#3505).
+        Services.Chaos.ChaosLessons.FirstTimeBark = id => e.Raise("ChaosFirstTime", c => c.Set("bonus_id", id));
         CoreBark.ChaosDraftAutopick = () => e.Raise("ChaosDraftAutopick");
         CoreBark.ChaosRankUp = rank => e.Raise("ChaosRankUp", c => c.Set("rank", rank));
         CoreBark.ChaosResultsShown = (score, best, pbDelta, isPb, defused, detonated, bestCombo, difficulty) =>
@@ -126,16 +228,45 @@ internal static class BarkHead
         CoreSettingsHooks.SettingChangedSink = name => OnSettingChanged(e, name);
     }
 
-    /// <summary>WPF Speak (:1985): preempting barks through GigglePriority, the clip as her voice.
-    /// ponytail: an ordinary VOICED bark goes the same way (this tube's Giggle takes no clip); the gate has
-    /// already dropped it if she was speaking, so it never cuts a line off.</summary>
-    internal static void Speak(BarkSpeech s)
+    /// <summary>WPF App.xaml.cs:3086 and the App.* reads of the moved AwarenessRouting.cs. The observer lane
+    /// attaches the arbiter; until then IsActive is false and nothing here speaks.</summary>
+    internal static void SeedAwarenessMouth(BarkEngine e)
     {
-        var tube = Views.AvatarTube.AvatarTubeWindow.Live;
+        AvatarAwarenessSpeaker.ForegroundTitle = () => OperatingSystem.IsWindows()
+            ? Win32Windows.ReadAwarenessForeground().Title : X11ActiveWindow.ReadForeground().Title;
+        WindowAwarenessService.V2OwnsReactionsProvider = () => AwarenessV2Routing.IsActive;
+        AvatarAwarenessSpeaker.RaiseBark = e.RaiseAwarenessBark;
+        AvatarAwarenessSpeaker.DeliverLine = (line, doubleBounce) =>
+        {
+            if (TubeProvider() is not { } tube) return false;
+            tube.SpeakAwarenessLine(line, doubleBounce);
+            return true;
+        };
+        AvatarAwarenessSpeaker.CompanionBusy = ms => TubeProvider()?.IsCompanionBusy(ms) == true;
+        AvatarAwarenessSpeaker.LineSpoken = e.NotifyExternalLineSpoken;
+        AvatarAwarenessSpeaker.MuteKeywordEcho = (line, ms) => EchoTarget().MuteKeywordEcho(line, ms);
+        BrainAwarenessLineSource.BrainProvider = () => App.Brain;
+        BrainAwarenessLineSource.AiProvider = () => App.Ai;
+    }
+
+    // The desktop lifetime owns the live tube; headless tests supply their shown tube.
+    internal static Func<Views.AvatarTube.AvatarTubeWindow?> TubeProvider = () => Views.AvatarTube.AvatarTubeWindow.Live;
+
+    /// <summary>WPF Speak (BarkService.cs:1996-2004): priority barks preempt through GigglePriority; ordinary
+    /// barks queue as presets through Giggle, a voiced one carrying its clip (a queued line drops it, as WPF).</summary>
+    internal static void Speak(BarkSpeech s) => Speak(s, TubeProvider());
+
+    internal static void Speak(BarkSpeech s, Views.AvatarTube.AvatarTubeWindow? tube)
+    {
         if (tube == null) return;
-        if (s.SilentEgg || (!s.Priority && s.AudioPath == null)) { tube.Giggle(s.Text); return; }
+        if (s.SilentEgg || !s.Priority)
+        {
+            var voiced = !s.SilentEgg && s.AudioPath != null;
+            tube.Giggle(s.Text, unprompted: s.Unprompted, phraseAudioPath: voiced ? s.AudioPath : null, barkVoice: voiced, mood: s.Mood);
+            return;
+        }
         tube.GigglePriority(s.Text, playSound: s.AudioPath == null, aiGenerated: false,
-            phraseAudioPath: s.AudioPath, barkVoice: s.AudioPath != null, mood: s.Mood);
+            phraseAudioPath: s.AudioPath, barkVoice: s.AudioPath != null, mood: s.Mood, unprompted: s.Unprompted);
     }
 
     private static readonly Dictionary<string, PropertyInfo?> SettingProps = new(StringComparer.Ordinal);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.IO;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Animation.Easings;
@@ -20,6 +21,7 @@ using Avalonia.Threading;
 using Serilog;
 
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Chaos;
 
 namespace ConditioningControlPanel.Avalonia.Views.Chaos
@@ -35,19 +37,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     ///
     ///  - The window binds the real Core <see cref="ChaosRunState"/> (CCP.Core/Services/Chaos/
     ///    ChaosModels.cs) exactly as WPF does; the render proof feeds it <see cref="ChaosHudSample"/>.
-    ///    Tile brushes come from ChaosBoonColors.AccentOf/BackOf (the Visibility/Brush members
-    ///    left the shared model). ponytail: <c>ChaosModeService</c> (the effectful run loop:
-    ///    overlays, bubbles, drafts) is still WPF-only at
-    ///    ConditioningControlPanel/Services/Chaos/ChaosModeService.cs, so no run starts on this
-    ///    head yet; every "needs ChaosModeService" note below points there.
+    ///    Tile brushes come from ChaosBoonColors.AccentOf/BackOf. ChaosRunHost owns the live
+    ///    run and pause lifecycle. The Warren-phase commands route through its preview host.
     ///  - <b>Win32.</b> The WPF window P/Invoked <c>GetWindowLong</c>/<c>SetWindowLong</c> to add
     ///    <c>WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE</c>, and <c>SetWindowPos(HWND_TOPMOST)</c> via
     ///    <c>ChaosWindowZ</c>. Both map without a shim: the ex-styles are
     ///    <c>ShowInTaskbar="False"</c> + <c>ShowActivated="False"</c> in the XAML, and the
     ///    topmost re-assert is <c>Topmost</c>. No <c>DllImport</c> survives - a net10.0 head has
-    ///    no user32. <c>X11Overlay.SetClickThrough</c> is deliberately NOT called: this HUD is
-    ///    interactive, and WPF never set <c>WS_EX_TRANSPARENT</c> on it either (the unpainted
-    ///    alpha-0 region is click-through by itself on both platforms).
+    ///    no user32. A native input region keeps the unpainted margin click-through.
     ///  - <b>Animation.</b> Every <c>DoubleAnimation</c>/<c>ColorAnimation</c> here is transient
     ///    juice (streak punch and shake, score pop, shield flash and pop, focus breath and blink,
     ///    the ready-glow breath, the clock's end-rush blink, the multiplier punch, the 180ms panel
@@ -59,13 +56,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     ///    visual's <c>RenderTransform</c> - which would fight the <c>TransformGroup</c> assembled
     ///    in the ctor and the jitter timer that writes into it). Verified, not assumed.
     ///    The one animation that was already a timer - the hot-streak jitter - is ported as-is.
-    ///    Still missing: the heat-bar shimmer, which is a brush <c>RelativeTransform</c> and has
-    ///    no Avalonia twin at all (see <see cref="StartLustShimmer"/>).
+    ///    The heat-bar shimmer slides the gradient endpoints instead of a brush transform
+    ///    (see <see cref="StartLustShimmer"/>, ported from #3757).
     ///  - <b>Settings.</b> The persisted edge (<c>ChaosHudOnRight</c>) and the panic-key hint
     ///    read and write <c>CoreSettings.Current</c>, one for one with the <c>App.Settings</c>
     ///    pair WPF used, so the side switch survives a restart again.
-    ///  - <c>Mouse.GetPosition</c> has no Avalonia twin (there is no global cursor query), so the
-    ///    collapse grace tests the LAST SEEN pointer position instead; see CursorInHudGrace.
+    ///  - Win32 and X11 pointer probes supply desktop coordinates for the collapse grace.
     ///  - <c>SystemParameters.WorkArea</c> -> <c>Screens</c>; <c>Left</c>/<c>Top</c> ->
     ///    <c>Position</c> (physical pixels, so the DIP sizes are scaled by <c>screen.Scaling</c>).
     ///  - <c>Visibility</c> -> <c>IsVisible</c>; <c>IsMouseOver</c> -> <c>IsPointerOver</c>;
@@ -239,8 +235,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             OnMultiplierChanged();                             // seed the multiplier size/heat
             StartLustShimmer();                                // sweeping sheen on the heat bar
 
-            // The pointer position the grace test reads. Avalonia cannot ask the platform where
-            // the cursor is, so the window has to remember where it last saw it.
+            // Remember the last local position for diagnostics.
             PointerMoved += (_, e) => _lastPointer = e.GetPosition(this);
 
             // Never outlive the window. The collapse re-check RE-ARMS itself while the cursor sits in
@@ -250,12 +245,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             Closed += (_, _) =>
             {
                 _closed = true;
+                (_portrait.Source as Bitmap)?.Dispose();
+                _portrait.Source = null;
                 _tweens.Clear();
                 _tweenTimer?.Stop();
                 _streakJitterTimer?.Stop();
                 _collapseRecheck?.Stop();
                 _openDwell?.Stop();
             };
+
+            Opened += (_, _) => UpdateInputRegion();
+            SizeChanged += (_, _) => UpdateInputRegion();
+            ScalingChanged += (_, _) => UpdateInputRegion();
 
             // Top-anchored and ~60% of the work-area height, so it doesn't span the whole
             // screen (shrinks from the bottom up). Left/right edge is chosen by ApplySide.
@@ -286,19 +287,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
         }
 
-        /// <summary>A glint that sweeps the heat bar.
-        /// <para>ponytail: still a stub, but NOT for the reason the old note gave. The gate is
-        /// here - <c>ChaosSkiaFxOverlay.Enabled</c> is just <c>AppSettings.ChaosSkiaFxEnabled</c>,
-        /// which is in Core (<c>CCP.Core/Models/AppSettings.cs</c>), and the pump below could
-        /// drive the sweep. What is missing is the sweep's mechanism: WPF translated the
-        /// five-stop <c>LinearGradientBrush</c>'s <c>RelativeTransform</c>, and an Avalonia brush
-        /// has no <c>RelativeTransform</c> at all. Re-doing it means either re-offsetting the
-        /// <c>GradientStop</c>s every frame or sliding <c>StartPoint</c>/<c>EndPoint</c> with
-        /// <c>SpreadMethod.Repeat</c> - and neither is worth shipping unverified, because a brush
-        /// that does not invalidate on the change is silently inert. The bar keeps its flat XAML
-        /// orange, which is the settled frame of that sweep.</para></summary>
+        // WPF ChaosHudWindow.xaml.cs:105-145: an FX-gated orange glint, -1 to +1 in 2.4 s, repeating.
+        // Avalonia brushes have no RelativeTransform; moving the relative endpoints translates the
+        // same five-stop gradient. The tween ends with the window (StartTween's pump).
         private void StartLustShimmer()
         {
+            if (!ChaosSkiaFxOverlay.Enabled) return;
+            var orange = Color.FromRgb(0xFF, 0x7A, 0x3D);
+            var sheen = new LinearGradientBrush
+            {
+                SpreadMethod = GradientSpreadMethod.Pad,
+                StartPoint = new RelativePoint(-1, 0.5, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(orange, 0),
+                    new GradientStop(orange, 0.4),
+                    new GradientStop(Color.FromRgb(0xFF, 0xE6, 0xB0), 0.5),
+                    new GradientStop(orange, 0.6),
+                    new GradientStop(orange, 1),
+                },
+            };
+            _barLust.Foreground = sheen;
+            StartTween("lust:shimmer", 2400, t =>
+            {
+                double x = -1 + 2 * t;
+                sheen.StartPoint = new RelativePoint(x, 0.5, RelativeUnit.Relative);
+                sheen.EndPoint = new RelativePoint(x + 1, 0.5, RelativeUnit.Relative);
+            }, repeats: -1);
         }
 
         /// <summary>Themed hover cards for every sidebar element - exact numbers, lexicon voice.
@@ -378,20 +394,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ToolTip.SetTip(target, sp);
         }
 
-        /// <summary>
-        /// Sidebar portrait slot. WPF resolved art by convention through <c>ChaosArt.Resolve</c>
-        /// and collapsed the host when no file was present.
-        /// <para>ponytail: needs <c>Services/Chaos/ChaosArt.cs</c>, still in the WPF head because
-        /// it returns <c>System.Windows.Media.ImageSource</c>. Only the RESOLUTION half is
-        /// portable (<c>ChaosArt.PathFor</c> / <c>FilePath</c>, returning an absolute path each
-        /// head decodes itself) - that is the half to move, as <c>CoreModArt</c> did for mod art.
-        /// Whoever moves it: <c>Roots()</c> yields <c>App.UserAssetsPath</c> (= UserData/assets)
-        /// and the callers then append <c>assets/Chaos/...</c>, so the user root probes a doubled
-        /// <c>assets</c> segment; decide whether that is the intended layout before copying it.
-        /// Until then this is the no-art path - what a fresh install renders anyway.</para>
-        /// </summary>
+        /// <summary>WPF ChaosHudWindow.xaml.cs:196-201 and ChaosArt.cs:60-70,142-147.
+        /// Preserve its user-assets/assets convention, including the doubled assets segment.
+        /// Unreadable overrides fall through to bundled art; no art hides the slot.</summary>
         private void LoadPortrait()
         {
+            foreach (var root in new[] { Path.Combine(CorePaths.UserData, "assets"), AppContext.BaseDirectory })
+            {
+                try
+                {
+                    var path = Path.Combine(root, "assets", "Chaos", "portraits", "neutral.png");
+                    if (!File.Exists(path)) continue;
+                    _portrait.Source = new Bitmap(path);
+                    _portraitHost.IsVisible = true;
+                    return;
+                }
+                catch (Exception ex) { Log.Debug("ChaosHud portrait: {E}", ex.Message); }
+            }
             _portrait.Source = null;
             _portraitHost.IsVisible = false;
         }
@@ -410,6 +429,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private DispatcherTimer? _collapseRecheck;
         private DispatcherTimer? _openDwell;
         private Point _lastPointer;
+        /// <summary>Tests replace the desktop pointer probe; null = the platform probe.</summary>
+        internal Func<PixelPoint?>? ReadPointer;
+        /// <summary>Tests: whether an X surface holds the pointer when <see cref="ReadPointer"/> is replaced.</summary>
+        internal bool XSurfaceHasPointerForTests = true;
+        internal static bool? WaylandOverride;
+        private readonly bool _wayland = WaylandOverride ?? (OperatingSystem.IsLinux() &&
+            (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ||
+             string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase)));
+
+        private PixelPoint? ReadDesktopPointer(out bool xSurfaceHasPointer)
+        {
+            xSurfaceHasPointer = true;
+            if (ReadPointer is { } read) { xSurfaceHasPointer = XSurfaceHasPointerForTests; return read(); }
+            if (OperatingSystem.IsWindows()) return Win32Overlay.CursorPosition();
+            return X11Pointer.Read(out xSurfaceHasPointer)?.At;
+        }
 
         // Opening is intent-gated: a brush-past on the way to a bubble near the edge shouldn't fling
         // the panel open. Hovering the strip ARMS a ~1s dwell; it expands only if the cursor is still
@@ -440,6 +475,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         // on the side switch mark themselves handled, so they don't fall through to here.
         private void Strip_Click(object? sender, PointerPressedEventArgs e)
         {
+            if (e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             _openDwell?.Stop();
             if (!_expanded && !_pinnedOpen) Expand();
         }
@@ -454,12 +490,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _expandedAt = DateTime.UtcNow;
             _panel.IsVisible = true;
             _strip.IsVisible = false;   // the panel is translucent — don't let the strip bleed through
+            UpdateInputRegion();
             Animate(0);
         }
 
         private void Hud_MouseLeave(object? sender, PointerEventArgs e)
         {
             _lastPointer = e.GetPosition(this);
+            ScheduleCollapseRecheck();
+        }
+
+        private void ScheduleCollapseRecheck()
+        {
             if (_pinnedOpen || !_expanded) return;
             double sinceOpen = (DateTime.UtcNow - _expandedAt).TotalMilliseconds;
             double wait = Math.Max(LEAVE_RECHECK_MS, EXPAND_GRACE_MS - sinceOpen);
@@ -478,15 +520,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                         if (_pinnedOpen || !_expanded) return;
                         // #1050 field diagnostics: one Debug line per re-check so a repro log says which
                         // of the two questions disagreed (hit-test vs geometry) and where the panel was.
-                        bool over = _panel.IsPointerOver, grace = CursorInHudGrace();
-                        Log.Debug("ChaosHud collapse re-check: expanded={E} slideX={X:F0} cursor={C} panelOver={O} inGrace={G}",
-                            _expanded, _panelSlide.X, _lastPointer, over, grace);
-                        if (grace)
+                        bool over = _panel.IsPointerOver, grace = CursorInHudGrace(out bool positionKnown);
+                        Log.Debug("ChaosHud collapse re-check: expanded={E} slideX={X:F0} cursor={C} panelOver={O} inGrace={G} positionKnown={K}",
+                            _expanded, _panelSlide.X, _lastPointer, over, grace, positionKnown);
+                        if (grace || !positionKnown)
                         {
-                            // Still on (or within the hysteresis halo of) the HUD. Keep POLLING rather than
-                            // returning: the halo extends past the window, so no further pointer-exit will
-                            // ever arrive to re-arm us, and a cursor parked just outside the edge would
-                            // otherwise pin the sidebar open forever.
+                            // Poll while inside the halo or the position is unknown. A fresh position
+                            // is needed because no further pointer-exit may arrive outside the window.
                             _collapseRecheck.Interval = TimeSpan.FromMilliseconds(LEAVE_RECHECK_MS);
                             _collapseRecheck.Start();
                             return;
@@ -527,27 +567,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// laid-out bounds, grown by a hysteresis margin - which no popup, transform or visibility
         /// flip can answer wrongly.</para>
         ///
-        /// <para>ponytail: WPF asked <c>Mouse.GetPosition(this)</c>, which answers even while the
-        /// pointer is outside the window. Avalonia has no global cursor query, so this reads the
-        /// LAST SEEN pointer position instead. Inside the window they agree; once the pointer has
-        /// left, the halo test is answered against where it crossed the edge rather than where it
-        /// is now, so a cursor that leaves and stops dead just outside can hold the panel open for
-        /// one extra re-check tick. Needs a platform cursor probe to close.</para>
+        /// <para>Use the current desktop pointer where available. If it is unavailable, the
+        /// collapse timer waits for a fresh position instead of trusting popup-sensitive hit tests.
+        /// On Wayland an X11 query keeps the last X position once a native surface takes the
+        /// pointer, and XWayland then reports no root child: that position is stale, so only the
+        /// window's own hover can hold the halo open (WPF has no twin; hand-ported from #4754).</para>
         /// </summary>
-        private bool CursorInHudGrace()
+        internal bool CursorInHudGrace() => CursorInHudGrace(out _);
+
+        private bool CursorInHudGrace(out bool positionKnown)
         {
+            positionKnown = false;
             try
             {
-                return CursorInGrace(ElementBoundsInWindow(_panel), ElementBoundsInWindow(_strip),
-                                     _lastPointer, LEAVE_GRACE_MARGIN_DIP);
+                var screen = ReadDesktopPointer(out bool xSurface);
+                positionKnown = screen is not null;
+                Point? cursor = screen is { } position ? this.PointToClient(position) : null;
+                if (cursor is { } current) _lastPointer = current;
+                return CursorInHudGrace(ElementBoundsInWindow(_panel), ElementBoundsInWindow(_strip),
+                                        cursor, _panel.IsPointerOver, _wayland, xSurface);
             }
             catch
             {
-                // Never collapse on a transform/layout hiccup: the pinned-open and dwell paths can
-                // reopen it, but a spurious collapse mid-run is what was reported.
                 return true;
             }
         }
+
+        /// <summary>Pure half of <see cref="CursorInHudGrace()"/>: on Wayland a position no X surface
+        /// confirms is stale and never counts; the window's own hover still does.</summary>
+        internal static bool CursorInHudGrace(Rect panel, Rect strip, Point? cursor, bool over,
+            bool wayland = false, bool xSurfaceHasPointer = true) =>
+            CursorInGrace(panel, strip, wayland && !xSurfaceHasPointer ? null : cursor, LEAVE_GRACE_MARGIN_DIP, over);
 
         /// <summary>An element's bounds in this window's coordinate space, honouring render transforms
         /// (the panel rides a TranslateTransform). An empty rect when the element is not laid out.
@@ -569,13 +619,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// union of two (possibly empty) rects grown by <paramref name="margin"/> on every side? Empty
         /// rects contribute nothing, and two empty rects answer false. Avalonia's Rect is a struct with
         /// no Rect.Empty sentinel, so "empty" is a zero-or-negative extent here.</summary>
-        internal static bool CursorInGrace(Rect a, Rect b, Point cursor, double margin)
+        internal static bool CursorInGrace(Rect a, Rect b, Point? cursor, double margin, bool over = false)
         {
+            if (cursor is null) return over;
             if (margin < 0) margin = 0;
             static bool Empty(Rect r) => r.Width <= 0 || r.Height <= 0;
             var union = Empty(a) ? b : (Empty(b) ? a : a.Union(b));
             if (Empty(union)) return false;
-            return union.Inflate(margin).Contains(cursor);
+            return union.Inflate(margin).Contains(cursor.Value);
         }
 
         private void Collapse()
@@ -590,6 +641,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (_expanded) return;
                 _panel.IsVisible = false;
                 _strip.IsVisible = true;
+                UpdateInputRegion();
             });
         }
 
@@ -638,6 +690,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // Both switches (strip + expanded-header) stay in sync — whichever is visible reads right.
             StyleSwitch(_sideLeftBtn, _sideRightBtn, _sideLeftGlyph, _sideRightGlyph, onRight);
             StyleSwitch(_sideLeftBtn2, _sideRightBtn2, _sideLeftGlyph2, _sideRightGlyph2, onRight);
+            UpdateInputRegion();
+        }
+
+        // The panel remains interactive until its closing slide finishes. Coordinates are physical
+        // pixels relative to the window, as required by XFixes and the Win32 window region.
+        internal static PixelRect InputRect(double width, double height, double scale, bool right, bool panel)
+        {
+            int w = (int)Math.Ceiling(width * scale);
+            int h = (int)Math.Ceiling(height * scale);
+            int strip = Math.Min(w, (int)Math.Ceiling(116 * scale));
+            return new PixelRect(panel ? 0 : right ? w - strip : 0, 0, panel ? w : strip, h);
+        }
+
+        internal Action<PixelRect[]>? InputRegionOverride;
+        private void UpdateInputRegion()
+        {
+            if (!IsVisible || _closed || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            var rects = new[] { InputRect(Bounds.Width, Bounds.Height, RenderScaling, _onRight, _panel.IsVisible) };
+            if (InputRegionOverride is { } apply) apply(rects);
+            else X11Overlay.SetWindowInputRegion(this, rects);
         }
 
         private void StyleSwitch(Border leftBtn, Border rightBtn, IconGlyph leftGlyph, IconGlyph rightGlyph, bool onRight)
@@ -652,6 +724,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void SideLeft_Click(object? sender, PointerPressedEventArgs e)
         {
+            if (e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             e.Handled = true;   // don't fall through to Strip_Click (which would expand the panel)
             if (!_onRight) return;
             ApplySide(false);
@@ -660,6 +733,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void SideRight_Click(object? sender, PointerPressedEventArgs e)
         {
+            if (e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             e.Handled = true;
             if (_onRight) return;
             ApplySide(true);
@@ -689,6 +763,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _expanded = true;
                 _panel.IsVisible = true;
                 _strip.IsVisible = false;
+                UpdateInputRegion();
                 Animate(0);
             }
             else if (!_panel.IsPointerOver)
@@ -839,14 +914,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _pauseChoiceRow.IsVisible = false;
         }
 
-        /// <summary>A pocket tile was clicked: a filled tile unequips its boon (the service ignores
-        /// it once SINK has fired); an empty "+" tile brings the Warren forward on Enhancements.
-        /// ponytail: needs ChaosModeService (UnequipFromSidebar / OpenWarrenAt), wired when the
-        /// Chaos services move to Core. The tile id is already carried on Tag, as in WPF.</summary>
+        // WPF ChaosHudWindow.xaml.cs:621-627: equipped tiles leave the loadout; + opens the shop.
         private void PocketTile_Click(object? sender, PointerPressedEventArgs e)
         {
-            var id = (sender as Control)?.Tag as string;
-            Log.Debug("ChaosHud pocket tile clicked: {Id}", string.IsNullOrEmpty(id) ? "(empty slot)" : id);
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+                ChaosRunHost.SidebarPocketClicked(this, (sender as Control)?.Tag as string);
         }
 
         /// <summary>Slide the panel to <paramref name="toX"/> over 180ms, eased out.</summary>
@@ -1151,10 +1223,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         /// <summary>WPF ChaosHudWindow.xaml.cs:949. In-run: pause via the run host.
-        /// ponytail: pre-run StartRunFromSidebar needs the Warren sidebar phase, not ported.</summary>
+        /// Pre-run starts through the Warren so its settings are saved.</summary>
         private void BtnHero_Click(object? sender, RoutedEventArgs e)
         {
-            if (_preRunMode) { Log.Debug("ChaosHud hero button: fall in (no sidebar phase on this head)"); return; }
+            if (_preRunMode) { ChaosRunHost.SidebarFallIn(this); return; }
             if (!ChaosRunHost.IsManuallyPaused) ChaosRunHost.ToggleManualPause();
         }
 
@@ -1174,8 +1246,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         /// <summary>Pre-run ✖ beside FALL IN: leave the rabbit hole entirely (Warren + sidebar).
-        /// ponytail: needs ChaosModeService (CloseWarrenPhase).</summary>
-        private void BtnCloseMode_Click(object? sender, RoutedEventArgs e) => Close();
+        /// WPF ChaosModeService.cs:645-651 closes the Warren too.</summary>
+        private void BtnCloseMode_Click(object? sender, RoutedEventArgs e) => ChaosRunHost.SidebarClose(this);
 
         /// <summary>Re-assert the HUD to the top of the topmost band without stealing focus, so it
         /// stays visible over a mandatory video that a chaos payload raised mid-run.

@@ -33,8 +33,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static TimeSpan LeashHoldClockInterval = TimeSpan.FromMilliseconds(250);
 
         private readonly LeashHoldFlow _leashHold = new();
+        internal bool LeashHoldHeld => _leashHold.Held;
         private DispatcherTimer? _leashHoldClock;
-        private bool _leashHoldFromPortal, _leashHoldPortalUnproven;
+        private bool _leashHoldFromPortal;
         private static bool _portalHoldLive;
 
         /// <summary>A portal hold is being timed on the leash clock: the portal stays bound until it ends.</summary>
@@ -56,8 +57,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Action<int, string?> winDown = (vk, _) => { if (vk != 0 && vk == Win32PanicKey.BoundVirtualKey) Dispatcher.UIThread.Post(LeashHoldPressed); };
             Action<int, string?> winUp = (vk, _) => { if (vk != 0 && vk == Win32PanicKey.BoundVirtualKey) released(); };
             if (OperatingSystem.IsWindows()) { Win32PanicKey.KeyDown += winDown; Win32PanicKey.KeyUp += winUp; }
+            bool closed = false;
+            Action<bool> leashedChanged = on =>
+            {
+                if (!on) Dispatcher.UIThread.Post(() => { if (!closed) LeashHoldReleased(); });
+            };
+            LeashHead.LeashedChanged += leashedChanged;
             Closed += (_, _) =>
             {
+                closed = true;
+                LeashHead.LeashedChanged -= leashedChanged;
                 _leashHoldClock.Stop();
                 if (X11PanicKey.PanicReleased == released) X11PanicKey.PanicReleased = null;
                 if (OperatingSystem.IsWindows()) { Win32PanicKey.KeyDown -= winDown; Win32PanicKey.KeyUp -= winUp; }
@@ -76,31 +85,57 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void LeashHoldClockTick()
         {
             var key = _leashHoldFromPortal ? true : LeashHoldKeyDown();
-            if (!_leashHold.Held || !LeashHoldLeashed || key == false || (key == null && _leashHoldPortalUnproven)) { LeashHoldReleased(); return; }
+            if (!_leashHold.Held || !LeashHoldLeashed || key != true) { LeashHoldReleased(); return; }
             ApplyLeashHold(_leashHold.Down(LeashHoldTime.GetUtcNow().UtcDateTime, true));
         }
 
         /// <summary>The panic key came up: the hold ends, the ring goes, nothing is asked or cut.</summary>
         internal void LeashHoldReleased()
         {
-            _leashHoldFromPortal = _leashHoldPortalUnproven = _portalHoldLive = false;
+            _leashHoldFromPortal = _portalHoldLive = false;
             _leashHoldClock?.Stop();
             ApplyLeashHold(_leashHold.Up());
         }
 
         /// <summary>A new portal press (PortalPanicShortcut.Route already dropped repeats): always a panic.
         /// A hold still running here lost its Deactivated, so it ends before the new one starts.</summary>
-        internal void OnPortalPanicPressed()
+        internal void OnPortalPanicPressed() => RunPortalPress(() => HandlePanicKeyPress(DateTime.Now));
+
+        internal void RunPortalPress(Action panic)
         {
             if (_leashHold.Held) LeashHoldReleased();
-            HandlePanicKeyPress(DateTime.Now);
+            try { panic(); }
+            finally { StartPortalHold(); }   // XInput2's report of this press was dropped, so nothing else can
+        }
+
+        /// <summary>The hold step of an XInput2 press. Its report and this post are not one step, so the
+        /// portal's echo can get here first: a hold the portal already took is this press, not a repeat.</summary>
+        internal void OnX11HoldPressed()
+        {
+            if (!_portalHoldLive) LeashHoldPressed();
+        }
+
+        /// <summary>The portal's report of a press XInput2 already panicked for: no second panic, but the
+        /// hold still restarts as the portal's. A plain Down here would read as a repeat and show the ring.</summary>
+        internal void OnPortalEchoPressed() => RunPortalPress(static () => { });
+
+        // The hold is the portal's, so the grab outlives the effects and only Deactivated can end it.
+        private void StartPortalHold()
+        {
             _leashHoldFromPortal = PortalPanicShortcut.ReportsRelease;
-            _leashHoldPortalUnproven = !_leashHoldFromPortal;
             LeashHoldPressed();
             _portalHoldLive = _leashHoldClock?.IsEnabled == true;
         }
 
         internal void OnPortalPanicReleased() => LeashHoldReleased();
+
+        /// <summary>The race shell's Escape (X11 cannot see it): held until its keyup; a dead shell (null) hands off to the key probe.</summary>
+        internal void OnRaceEscape(bool? down)
+        {
+            if (down == true) { LeashHoldPressed(); _leashHoldFromPortal = _leashHoldClock?.IsEnabled == true; }
+            else if (down == false) LeashHoldReleased();
+            else if (_leashHoldFromPortal && !_portalHoldLive) _leashHoldFromPortal = false;
+        }
 
         private void ApplyLeashHold(LeashHoldStep step)
         {

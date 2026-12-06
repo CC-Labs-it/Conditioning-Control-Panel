@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -7,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -54,7 +56,7 @@ public sealed class RemoteDirectoryTabTests
     private static void EnsureAvalonia()
     {
         if (Application.Current is not null) return;
-        AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+        global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
             .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
     }
@@ -64,6 +66,46 @@ public sealed class RemoteDirectoryTabTests
         box.IsChecked = !(box.IsChecked ?? false);
         box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
+
+    [Fact]
+    public Task ModChangeRedrawsSessionQrAndPendingRedrawStopsOnPanicOrEnd() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureAvalonia();
+        var oldRelay = RemoteControlTabView.Relay;
+        using var relay = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null, _ => { }, new FakeRelay()) { AutoPoll = false };
+        RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
+        Window? host = null;
+        try
+        {
+            Assert.NotNull(await relay.StartAsync("light"));
+            var view = new RemoteControlTabView();
+            host = new Window { Content = view };
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var qr = view.FindControl<Image>("ImgRemoteQrCode")!;
+            var initial = qr.Source;
+            Assert.NotNull(initial);
+            var mod = new ConditioningControlPanel.Models.ModPackage(new ConditioningControlPanel.Models.ModManifest { Id = "qr-test" }, null, false);
+            CoreMods.RaiseModChanged(null, mod);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotSame(initial, qr.Source);
+            var repainted = qr.Source;
+            CoreMods.RaiseModChanged(null, mod);
+            PanicSurfaces.All.First(x => x.Id == "remote-haptics").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(repainted, qr.Source);
+            CoreMods.RaiseModChanged(null, mod);
+            relay.EndSessionNow();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(qr.Source);
+        }
+        finally
+        {
+            host?.Close();
+            relay.EndSessionNow();
+            RemoteControlTabView.Relay = oldRelay;
+        }
+    });
 
     [Fact]
     public Task Opt_in_form_caps_tags_counts_the_status_lists_the_session_and_remembers_only_when_asked() => AvaloniaTestDispatcher.RunAsync(async () =>
@@ -84,6 +126,9 @@ public sealed class RemoteDirectoryTabTests
             host = new Window { Width = 1200, Height = 900, Content = view };
             host.Show();
             Dispatcher.UIThread.RunJobs();
+
+            // UI jobs do not wait for the worker decode. Readiness includes assigning the brush.
+            await view.FeatureArtReady.WaitAsync(TimeSpan.FromSeconds(30));
 
             // Both blocks are on the page, as on WPF; the hero plate carries remote_control.png.
             Assert.True(view.FindControl<Border>("EmotePickerPanel")!.IsVisible);
@@ -191,6 +236,9 @@ public sealed class RemoteDirectoryTabTests
     public Task Title_bar_pill_is_private_then_listed_then_claimed_and_hides_when_the_session_ends() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         EnsureAvalonia();
+        var loc = LocalizationManager.Instance;
+        var beforeLanguage = loc.CurrentLanguage;
+        loc.SetLanguage("en");
         var (oldRelay, oldProvider) = (RemoteControlTabView.Relay, CoreSettings.ServiceProvider);
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
@@ -215,22 +263,24 @@ public sealed class RemoteDirectoryTabTests
                 Dispatcher.UIThread.RunJobs();
             }
 
-            // A session that is not listed: "Private only" even with a controller on.
+            // A session that is not listed stays private even with a controller on.
             await relay.StartAsync("light");
             await Poll(true);
             Assert.True(pill.IsVisible);
-            Assert.Equal("Private only", text.Text);
+            Assert.Equal("Remote: private", text.Text);
+            Assert.Equal("Your Remote session is private: you are not listed in the Available Subjects Directory. Goon tables have their own Who sees this table switch.", ToolTip.GetTip(pill));
             await Poll(false);
 
             // Listed, then claimed by a controller, then listed again when it leaves.
             tab.FindControl<CheckBox>("ChkOptIntoDirectory")!.IsChecked = true;
             await tab.RunOptInChainAsync();
-            Assert.Equal("Listed", text.Text);
+            Assert.Equal("Remote: listed", text.Text);
             Assert.True(tab.FindControl<Border>("ListedConfirmationPanel")!.IsVisible);
             await Poll(true);
-            Assert.Equal("Claimed", text.Text);
+            Assert.Equal("Remote: claimed", text.Text);
+            Assert.Equal("A controller has claimed your Remote listing.", ToolTip.GetTip(pill));
             await Poll(false);
-            Assert.Equal("Listed", text.Text);
+            Assert.Equal("Remote: listed", text.Text);
 
             // The session ends: the pill goes.
             await relay.StopAsync();
@@ -240,18 +290,148 @@ public sealed class RemoteDirectoryTabTests
         finally
         {
             shell?.Close();
+            loc.SetLanguage(beforeLanguage);
             relay.Dispose();
             (RemoteControlTabView.Relay, CoreSettings.ServiceProvider) = (oldRelay, oldProvider);
         }
     });
 
     [Fact]
+    public void Pill_states_follow_the_selected_language()
+    {
+        var loc = LocalizationManager.Instance;
+        var before = loc.CurrentLanguage;
+        try
+        {
+            loc.SetLanguage("de");
+            var p = MainShellWindow.DirectoryPillFor(true, false, false);
+            Assert.Equal("Remote: privat", p.Text);
+            Assert.Equal("Deine Remote-Sitzung ist privat: Du bist nicht im Verzeichnis verfügbarer Personen aufgeführt. Für Goon-Tische gibt es einen eigenen Schalter, wer den Tisch sieht.", p.Tip);
+            Assert.Equal("Remote: gelistet", MainShellWindow.DirectoryPillFor(true, true, false).Text);
+            Assert.Equal("Remote: beansprucht", MainShellWindow.DirectoryPillFor(true, true, true).Text);
+        }
+        finally { loc.SetLanguage(before); }
+    }
+
+    [Fact]
+    public void All_languages_supply_the_six_pill_strings()
+    {
+        var loc = LocalizationManager.Instance;
+        var before = loc.CurrentLanguage;
+        var keys = new[] { "remote_directory_private", "remote_directory_private_tip", "remote_directory_listed",
+            "remote_directory_listed_tip", "remote_directory_claimed", "remote_directory_claimed_tip" };
+        var dir = Path.Combine(AppContext.BaseDirectory, "Localization", "Languages");
+        var english = JObject.Parse(File.ReadAllText(Path.Combine(dir, "en.json")));
+        try
+        {
+            foreach (var (code, _, _) in LocalizationManager.AvailableLanguages)
+            {
+                var data = JObject.Parse(File.ReadAllText(Path.Combine(dir, code + ".json")));
+                loc.SetLanguage(code);
+                var privateState = MainShellWindow.DirectoryPillFor(true, false, false);
+                var listedState = MainShellWindow.DirectoryPillFor(true, true, false);
+                var claimedState = MainShellWindow.DirectoryPillFor(true, true, true);
+                var actual = new[] { privateState.Text, privateState.Tip, listedState.Text, listedState.Tip,
+                    claimedState.Text, claimedState.Tip };
+                for (var i = 0; i < keys.Length; i++)
+                {
+                    var expected = data.Value<string>(keys[i]);
+                    Assert.False(string.IsNullOrWhiteSpace(expected), $"{code}: {keys[i]}");
+                    if (code != "en") Assert.NotEqual(english.Value<string>(keys[i]), expected);
+                    Assert.Equal(expected, actual[i]);
+                }
+            }
+        }
+        finally { loc.SetLanguage(before); }
+    }
+
+    [Fact]
+    public Task Pill_view_tracks_language_and_state_without_a_window() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureAvalonia();
+        var loc = LocalizationManager.Instance;
+        var before = loc.CurrentLanguage;
+        using var view = new MainShellWindow.DirectoryPillView();
+        var pill = new Border();
+        var label = new TextBlock();
+        var dot = new Ellipse();
+        try
+        {
+            loc.SetLanguage("en");
+            view.Update(pill, label, dot, true, false, false);
+            Assert.Equal("Remote: private", label.Text);
+            loc.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Remote: privat", label.Text);
+            Assert.Contains("Remote-Sitzung ist privat", Assert.IsType<string>(ToolTip.GetTip(pill)));
+            view.Update(pill, label, dot, true, true, false);
+            Assert.Equal("Remote: gelistet", label.Text);
+            loc.SetLanguage("en");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Remote: listed", label.Text);
+            Assert.Equal("Your Remote session is listed in the Available Subjects Directory and waiting to be claimed.", ToolTip.GetTip(pill));
+            view.Update(pill, label, dot, true, true, true);
+            loc.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Remote: beansprucht", label.Text);
+            Assert.Equal("Eine steuernde Person hat deinen Remote-Eintrag beansprucht.", ToolTip.GetTip(pill));
+            view.Update(pill, label, dot, false, true, true);
+            Assert.False(pill.IsVisible);
+        }
+        finally { loc.SetLanguage(before); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Pill_binding_tracks_language_changes_in_each_state() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureAvalonia();
+        var loc = LocalizationManager.Instance;
+        var before = loc.CurrentLanguage;
+        MainShellWindow? shell = null;
+        try
+        {
+            loc.SetLanguage("en");
+            shell = new MainShellWindow();
+            var text = shell.Named<TextBlock>("TxtDirectoryStatus")!;
+            var pill = shell.Named<Border>("DirectoryStatusPill")!;
+            loc.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Remote: privat", text.Text);
+            shell.UpdateDirectoryListingStatus(true, true, false);
+            Assert.Equal("Remote: gelistet", text.Text);
+            Assert.Equal("Deine Remote-Sitzung ist im Verzeichnis verfügbarer Personen gelistet und wartet darauf, beansprucht zu werden.", ToolTip.GetTip(pill));
+            loc.SetLanguage("en");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Remote: listed", text.Text);
+            Assert.Equal("Your Remote session is listed in the Available Subjects Directory and waiting to be claimed.", ToolTip.GetTip(pill));
+            shell.UpdateDirectoryListingStatus(true, true, true);
+            loc.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Remote: beansprucht", text.Text);
+            Assert.Equal("Eine steuernde Person hat deinen Remote-Eintrag beansprucht.", ToolTip.GetTip(pill));
+        }
+        finally { shell?.Close(); loc.SetLanguage(before); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void Pill_states_match_wpf()
     {
-        Assert.False(MainShellWindow.DirectoryPillFor(active: false, optedIn: true, claimed: true).Visible);
-        Assert.Equal(("Private only", "#8A8AA0"), Pick(MainShellWindow.DirectoryPillFor(true, false, true)));
-        Assert.Equal(("Listed", "#B47BFF"), Pick(MainShellWindow.DirectoryPillFor(true, true, false)));
-        Assert.Equal(("Claimed", "#00FF88"), Pick(MainShellWindow.DirectoryPillFor(true, true, true)));
+        var loc = LocalizationManager.Instance;
+        var before = loc.CurrentLanguage;
+        try
+        {
+            loc.SetLanguage("en");
+            Assert.False(MainShellWindow.DirectoryPillFor(active: false, optedIn: true, claimed: true).Visible);
+            Assert.Equal(("Remote: private", "#8A8AA0"), Pick(MainShellWindow.DirectoryPillFor(true, false, true)));
+            Assert.Equal("Your Remote session is private: you are not listed in the Available Subjects Directory. Goon tables have their own Who sees this table switch.", MainShellWindow.DirectoryPillFor(true, false, true).Tip);
+            Assert.Equal(("Remote: listed", "#B47BFF"), Pick(MainShellWindow.DirectoryPillFor(true, true, false)));
+            Assert.Equal("Your Remote session is listed in the Available Subjects Directory and waiting to be claimed.", MainShellWindow.DirectoryPillFor(true, true, false).Tip);
+            Assert.Equal(("Remote: claimed", "#00FF88"), Pick(MainShellWindow.DirectoryPillFor(true, true, true)));
+            Assert.Equal("A controller has claimed your Remote listing.", MainShellWindow.DirectoryPillFor(true, true, true).Tip);
+        }
+        finally { loc.SetLanguage(before); }
         static (string, string) Pick(MainShellWindow.DirectoryPill p) => (p.Text, p.DotHex);
     }
 
@@ -269,16 +449,18 @@ public sealed class RemoteDirectoryTabTests
 
             tube.ShowEmoteFeedback("good girl", isPending: true);
             Dispatcher.UIThread.RunJobs();
+            while (tube.TypewriterFrame is { } pendingFrame) pendingFrame();
             Assert.Equal("Sending...", speech.Text);
             Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
             // Up one second longer than a preset line of the same text (WPF ShowEmoteFeedback).
             var timer = (DispatcherTimer)typeof(AvatarTubeWindow).GetField("_speechTimer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(tube)!;
-            Assert.Equal(TimeSpan.FromSeconds(Math.Clamp(CoreSettings.Current.BubbleDurationSeconds, 1.0, 10.0) + 1), timer.Interval);
+            Assert.Equal(TimeSpan.FromSeconds(Math.Clamp(CoreSettings.Current.BubbleDurationSeconds, 1.0, 10.0) + 1.75), timer.Interval);
 
             var longText = new string('x', 50);
             tube.ShowEmoteFeedback(longText, isPending: false);
             Dispatcher.UIThread.RunJobs();
+            while (tube.TypewriterFrame is { } sentFrame) sentFrame();
             Assert.Equal($"Sent: \"{new string('x', 40)}...\"", speech.Text);
 
             // An AI bubble owns the surface: the feedback stays out of its way.

@@ -15,6 +15,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using Xunit;
 using AvApp = ConditioningControlPanel.Avalonia.App;
@@ -23,6 +24,145 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class PresetsFocalFxTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ModRefreshKeepsSessionSelectionAndUpdatesCards(bool hidden) => WithPresets((host, view, clock) =>
+    {
+        var panel = view.FindControl<WrapPanel>("PresetCardsPanel")!;
+        var rack = view.FindControl<StackPanel>("SessionRackPanel")!;
+        var row = rack.Children.OfType<Border>().First();
+        row.Focus(); host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, ""); Settle(clock);
+        var title = view.FindControl<TextBlock>("TxtDetailTitle")!.Text;
+        var custom = Preset.FromSettings(CoreSettings.Current, "Test preset", "Test description");
+        CoreSettings.Current.UserPresets.Add(custom);
+        view.RefreshPresetsList();
+        var first = panel.Children.OfType<Border>().Single(b => Equals(b.Tag, custom.Id));
+        CoreMods.MakeModAwareProvider = text => "changed " + text;
+        view.IsVisible = !hidden;
+        CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, true)); Settle(clock);
+        view.IsVisible = true; Settle(clock);
+        var refreshed = panel.Children.OfType<Border>().Single(b => Equals(b.Tag, custom.Id));
+        Assert.NotSame(first, refreshed);
+        Assert.StartsWith("changed ", ((StackPanel)refreshed.Child!).Children.OfType<TextBlock>().Single().Text);
+        Assert.True(view.FindControl<ScrollViewer>("SessionDetailScroller")!.IsVisible);
+        Assert.False(view.FindControl<ScrollViewer>("PresetDetailScroller")!.IsVisible);
+        Assert.Equal(title, view.FindControl<TextBlock>("TxtDetailTitle")!.Text);
+        Assert.NotSame(row, rack.Children.OfType<Border>().First());
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ModRefreshUpdatesRackNameAndDescription(bool hidden) => WithPresets((host, view, clock) =>
+    {
+        var rack = view.FindControl<StackPanel>("SessionRackPanel")!;
+        var row = rack.Children.OfType<Border>().First();
+        var session = Assert.IsAssignableFrom<Session>(row.Tag);
+        Assert.NotEqual($"session_{session.Id}_name", session.LocalizedName);
+        Assert.NotEqual($"session_{session.Id}_desc", session.LocalizedDescription);
+        // WPF MainWindow.SessionIO.cs:450,472: rack rows read the Core mode-aware copy (PresetNaming), so a
+        // mod switch is what moves a built-in row (restack b173, #3937). Hidden or not, the row follows on show.
+        var oldMod = CoreMods.ActiveModIdProvider;
+        var oldText = CoreMods.MakeModAwareProvider;
+        try
+        {
+            string modId = BuiltInMods.BambiSleepId;
+            CoreMods.ActiveModIdProvider = () => modId;
+            CoreMods.MakeModAwareProvider = text => text;
+            var beforeName = session.GetModeAwareName();
+            modId = BuiltInMods.DronificationId;
+            Assert.NotEqual(beforeName, session.GetModeAwareName());
+            view.IsVisible = !hidden;
+            CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, true)); Settle(clock);
+            view.IsVisible = true; Settle(clock);
+            var refreshed = rack.Children.OfType<Border>().Single(r => (r.Tag as Session)?.Id == session.Id);
+            var grid = Assert.IsType<Grid>(refreshed.Child);
+            var name = grid.Children.OfType<TextBlock>().Single(t => Grid.GetColumn(t) == 2);
+            var description = grid.Children.OfType<TextBlock>().Single(t => Grid.GetColumn(t) == 3);
+            var blurb = session.GetModeAwareDescription();
+            Assert.Equal(session.GetModeAwareName(), name.Text);
+            Assert.Equal(blurb.Split('\n')[0].Trim(), description.Text);
+            Assert.Equal(blurb, ToolTip.GetTip(description));
+        }
+        finally { CoreMods.ActiveModIdProvider = oldMod; CoreMods.MakeModAwareProvider = oldText; }
+    });
+
+    [Fact]
+    public Task BuiltInPresetNameChangesWithModAndLanguage() => WithPresets((host, view, clock) =>
+    {
+        var panel = view.FindControl<WrapPanel>("PresetCardsPanel")!;
+        var preset = Preset.GetDefaultPresets().Single(p => p.Id == "default-gentle");
+        var oldLanguage = LocalizationManager.Instance.CurrentLanguage;
+        var oldProvider = CoreMods.ActiveModIdProvider;
+        var modId = BuiltInMods.CCPDefaultId;
+        string ExpectedName() => Loc.Get(PresetNaming.PresetKey(preset.Id, modId, CoreSettings.Current.InstallDate)!);
+        string? DisplayedName() => ((StackPanel)panel.Children.OfType<Border>()
+            .Single(b => Equals(b.Tag, preset.Id)).Child!).Children.OfType<TextBlock>().Single().Text;
+        try
+        {
+            CoreMods.ActiveModIdProvider = () => modId;
+            LocalizationManager.Instance.SetLanguage("en"); Settle(clock);
+            var original = ExpectedName();
+            Assert.Equal(original, DisplayedName());
+            modId = BuiltInMods.BambiSleepId;
+            var modName = ExpectedName();
+            Assert.NotEqual(original, modName);
+            CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, true)); Settle(clock);
+            Assert.Equal(modName, DisplayedName());
+            LocalizationManager.Instance.SetLanguage("fr"); Settle(clock);
+            var translatedName = ExpectedName();
+            Assert.NotEqual(modName, translatedName);
+            Assert.Equal(translatedName, DisplayedName());
+        }
+        finally
+        {
+            CoreMods.ActiveModIdProvider = oldProvider;
+            LocalizationManager.Instance.SetLanguage(oldLanguage); Settle(clock);
+        }
+    });
+
+    [Fact]
+    public Task LanguageAndModRefreshSelectedPresetDetails() => WithPresets((host, view, clock) =>
+    {
+        var panel = view.FindControl<WrapPanel>("PresetCardsPanel")!;
+        var preset = Preset.FromSettings(CoreSettings.Current, "Custom name", "Custom description");
+        CoreSettings.Current.UserPresets.Add(preset);
+        view.RefreshPresetsList();
+        typeof(PresetsTabView).GetMethod("SelectPreset", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(view, new object[] { preset }); Settle(clock);
+        CoreMods.MakeModAwareProvider = text => "changed " + text;
+        CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, true)); Settle(clock);
+        Assert.Equal("changed Custom name", view.FindControl<TextBlock>("TxtDetailTitle")!.Text);
+        Assert.Equal("changed Custom description", view.FindControl<TextBlock>("TxtDetailSubtitle")!.Text);
+        var chip = panel.Children.OfType<Border>().Single(b => Equals(b.Tag, preset.Id));
+        var name = ((StackPanel)chip.Child!).Children.OfType<TextBlock>().Single();
+        Assert.Equal("changed Custom name", name.Text);
+        Assert.Equal("changed Custom description", ToolTip.GetTip(name));
+        var oldLanguage = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            LocalizationManager.Instance.SetLanguage("de"); Settle(clock);
+            Assert.NotSame(chip, panel.Children.OfType<Border>().Single(b => Equals(b.Tag, preset.Id)));
+            Assert.Equal("changed Custom name", view.FindControl<TextBlock>("TxtDetailTitle")!.Text);
+            Assert.True(view.FindControl<ScrollViewer>("PresetDetailScroller")!.IsVisible);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(oldLanguage); Settle(clock); }
+    });
+
+    [Fact]
+    public Task LanguageRefreshesUnselectedPresetCards() => WithPresets((host, view, clock) =>
+    {
+        var panel = view.FindControl<WrapPanel>("PresetCardsPanel")!;
+        var chip = panel.Children.OfType<Border>().First(b => b.Tag is string);
+        var oldLanguage = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            LocalizationManager.Instance.SetLanguage("de"); Settle(clock);
+            Assert.NotSame(chip, panel.Children.OfType<Border>().First(b => b.Tag is string));
+        }
+        finally { LocalizationManager.Instance.SetLanguage(oldLanguage); Settle(clock); }
+    });
+
     [Fact]
     public Task SelectedCardOwnsOneSheenAndItFollowsSelectionAndGates() => WithPresets((host, view, animation) =>
     {
@@ -66,9 +206,11 @@ public sealed class PresetsFocalFxTests
     [Fact]
     public Task PointerLiftAndPrimaryButtonSquishMatchWpfSnapAtOff() => WithPresets((host, view, animation) =>
     {
+        var entrances = Assert.IsType<System.Threading.CancellationTokenSource>(typeof(PresetsTabView).GetField("_entranceCancellation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(view));
         animation.Step(1000); Settle(animation); // finish the entrance before probing hover/press geometry
         CoreSettings.Current.MotionLevel = MotionLevel.Off;
         AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        Assert.True(entrances.IsCancellationRequested);   // OnMotionGateChanged: motion off clears the arrival in flight, as WPF does
         // Show ran the Full-motion arrival, which owns TranslateTransform.Y at animation priority for ~260 ms of
         // real time and masks the hover's -2. Re-arriving at Off cancels it and snaps, as a tab switch would.
         view.IsVisible = false; view.IsVisible = true; Settle(animation);
@@ -90,6 +232,50 @@ public sealed class PresetsFocalFxTests
         Assert.Equal(0.97, press.ScaleX);
         host.MouseMove(new Point(1, 1)); host.MouseUp(new Point(1, 1), MouseButton.Left, RawInputModifiers.None); Settle(animation);
         Assert.Equal(1, press.ScaleX);
+    });
+
+    [Fact]
+    public Task TurningMotionOffCancelsAnInFlightArrivalBeforeHover() => WithPresets((host, view, animation) =>
+    {
+        view.IsVisible = false; Settle(animation);
+        view.IsVisible = true; Settle(animation);
+        var row = view.FindControl<StackPanel>("SessionRackPanel")!.Children.OfType<Border>().First();
+        Assert.True(row.Opacity < 1); // The entrance is actually in progress.
+        CoreSettings.Current.MotionLevel = MotionLevel.Off;
+        AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        Settle(animation);
+        Assert.Equal(1, row.Opacity);
+        var slide = Assert.IsType<TransformGroup>(row.RenderTransform).Children.OfType<TranslateTransform>().Single();
+        Assert.Equal(0, slide.Y);
+        host.MouseMove(Center(host, row)); Settle(animation);
+        Assert.Equal(-2, slide.Y);
+        Settle(animation);
+        Assert.Equal(-2, slide.Y); // A later arrival frame must not override the hover.
+    });
+
+    [Fact] // WPF replaces only the hovered row's rise, from where it is; its fade and the other rows keep arriving.
+    public Task HoverDuringArrivalStartsFromTheVisiblePosition() => WithPresets((host, view, animation) =>
+    {
+        view.IsVisible = false; Settle(animation);
+        view.IsVisible = true; Settle(animation);
+        var rows = view.FindControl<StackPanel>("SessionRackPanel")!.Children.OfType<Border>().ToArray();
+        var row = rows[0];
+        var slide = Assert.IsType<TransformGroup>(row.RenderTransform).Children.OfType<TranslateTransform>().Single();
+        animation.Attach(slide); // a transform is not in the tree: give its hover transition the stepped clock
+        animation.Step(50); Settle(animation);
+        var from = slide.Y;
+        Assert.True(from > 0, $"Expected a running arrival, got {from}.");
+        host.MouseMove(Center(host, row)); Settle(animation);
+        Assert.True(row.IsPointerOver);
+        Assert.Equal(from, slide.Y, 5);
+        Assert.True(row.Opacity < 1, "Hover must not cancel the row's fade.");
+        if (rows.Length > 1)
+            Assert.True(Assert.IsType<TransformGroup>(rows[1].RenderTransform).Children.OfType<TranslateTransform>().Single().Y > 0,
+                "Hover must not cancel another row's arrival.");
+        animation.Step(125); Settle(animation);
+        Assert.Equal(from + (-2 - from) * 0.75, slide.Y, 4);
+        animation.Step(200); Settle(animation);
+        Assert.Equal(-2, slide.Y, 4);
     });
 
     [Fact]
@@ -184,9 +370,14 @@ public sealed class PresetsFocalFxTests
             Assert.Equal(new[] { "sync_c", "sync_a", "sync_b" }, Ids());
             Assert.Contains(manager.AllSessions, s => s.Id == "sync_c");
             Assert.Equal(0, added);
+            // Reproduce a loaded runner: wall time must not choose the frame being asserted.
+            System.Threading.Thread.Sleep(600); Settle(animation);
+            animation.Step(0); animation.Step(100);
             Assert.Contains(rack.Children.OfType<Border>(), c => c.Opacity < 1);
             Assert.Contains(view.FindControl<StackPanel>("RackSourceChips")!.Children.OfType<ToggleButton>(),
                 chip => chip.Content is TextBlock t && t.Text!.EndsWith("  3"));
+            animation.Step(1000);
+            Assert.All(rack.Children.OfType<Border>(), c => Assert.Equal(1, c.Opacity));
         }
         finally
         {

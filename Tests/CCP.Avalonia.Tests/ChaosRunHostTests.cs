@@ -10,9 +10,13 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Services.Bark;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Localization;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -30,7 +34,128 @@ public sealed class ChaosRunHostTests
                 .SetupWithoutStarting();
     }
 
-    private static ChaosRunConfig Cfg() => new() { DurationSec = 60, WaveCount = 3 };
+    private static ChaosRunConfig Cfg() => new() { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false };
+
+    // WPF ChaosModeService.cs:371, :378: current config and run-state magnet sampled at spawn (includes #3500).
+    [Theory]
+    [InlineData("flash", false)]
+    [InlineData("pink", true)]
+    public async Task Run_spawns_sample_hitbox_settings_and_magnet_state(string variant, bool live)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                var cfg = Cfg();
+                cfg.EnabledVariants = new() { variant };
+                cfg.HitboxScale = 1.25;
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                BubbleOverlay.Field.Bubbles.Clear();
+                ChaosRunHost.State!.MagnetEnabled = true;
+                ChaosRunHost.SpawnTick();
+                var b = BubbleOverlay.Field.Bubbles.First(x => x.Spec != null && !x.Spec.IsPrism);
+                Assert.Equal(live, b.Spec!.IsLive);
+                Assert.Equal(System.Math.Round(b.Size * (live ? 1.75 : 1.25)), b.HitSize);
+                Assert.Equal(b.Spec.SizePx, b.Size);
+                ChaosRunHost.State!.Config.HitboxScale = 2;
+                BubbleOverlay.Field.Bubbles.Clear();
+                ChaosRunHost.SpawnTick();
+                b = BubbleOverlay.Field.Bubbles.First(x => x.Spec != null && !x.Spec.IsPrism);
+                Assert.Equal(System.Math.Round(b.Size * 2), b.HitSize);
+            }
+            finally { BubbleOverlay.Field.Bubbles.Clear(); ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Heavy_effect_blocks_video_spawns()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                var cfg = Cfg();
+                cfg.EnabledVariants = new() { "video" };
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                BubbleOverlay.Field.Bubbles.Clear();
+                ChaosRunHost.OnVideoEndedDuringRun();
+                ChaosRunHost.SpawnTick();
+                Assert.NotEmpty(BubbleOverlay.Field.Bubbles);
+                Assert.DoesNotContain(BubbleOverlay.Field.Bubbles, b => b.Spec?.VariantId == "video");
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Golden_spawn_payout_and_panic_clear_the_field()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            var (rng, art, audio, announcer) = (ChaosRunHost.Rng, CoreModArt.AudioOverridePathProvider, CoreAudio.PlayOneShotProvider, CoreSettings.Current.ChaosAnnouncerEnabled);
+            var chime = System.IO.Path.GetTempFileName();
+            var played = new List<string>();
+            try
+            {
+                ChaosRunHost.Rng = new TeaseDice();
+                CoreModArt.AudioOverridePathProvider = key => key.StartsWith("chime", StringComparison.Ordinal) ? chime : null;
+                CoreAudio.PlayOneShotProvider = (_, _, tag, _, done) => { played.Add(tag); done?.Invoke(); };
+                CoreSettings.Current.ChaosAnnouncerEnabled = true; ChaosAnnouncerOverlay.CloseActive();
+                var cfg = Cfg(); cfg.ScriptedFirstRun = true; cfg.HitboxScale = 2;
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                BubbleOverlay.Field.Bubbles.Clear();
+                var state = ChaosRunHost.State!;
+                state.GoldenChance = 1;
+                state.GoldDiggerEnabled = true;
+                played.Clear();
+                ChaosRunHost.SpawnTick();
+                var golden = Assert.Single(BubbleOverlay.Field.Bubbles.Where(b => b.Spec?.IsGolden == true));
+                Assert.Equal(golden.Size, golden.HitSize);   // WPF BubbleService.cs:3285: pickups keep their natural hitbox
+                Assert.Contains("bubble-chime", played);
+                int before = ChaosMeta.State.Gold;
+                double score = state.Score, focus = state.Focus;
+                BubbleOverlay.PopChaos(golden);
+                int paid = ChaosMeta.State.Gold - before;
+                Assert.True(paid > 0);
+                Assert.Equal("gold digger: it spills", state.RecentEvents[0]);
+                Assert.Equal($"{ChaosGlyphs.Gold} lucky bubble +{paid} gold", state.RecentEvents[1]);
+                Assert.Equal($"{ChaosGlyphs.Gold} +{paid} gold", ChaosAnnouncerOverlay.Active!.Current!.Text);
+                Assert.Equal(score, state.Score);
+                Assert.Equal(focus + ChaosTuning.FOCUS_PER_GOLDEN, state.Focus);
+                var droplets = BubbleOverlay.Field.Bubbles.Where(b => b.Spec?.IsDroplet == true).ToList();
+                Assert.Equal(3, droplets.Count);
+                Assert.All(droplets, d => Assert.Equal(d.Size, d.HitSize));
+                before = ChaosMeta.State.Gold;
+                BubbleOverlay.PopChaos(droplets[0]);
+                Assert.True(ChaosMeta.State.Gold > before);
+                Assert.Equal($"{ChaosGlyphs.Gold} droplet +{ChaosMeta.State.Gold - before} gold", state.RecentEvents[0]);
+                Assert.Equal(score, state.Score);
+                PanicSurfaces.StopAll("test");
+                Assert.Empty(BubbleOverlay.Field.Bubbles);
+                Assert.False(ChaosRunHost.IsActive);
+                ChaosRunHost.SpawnTick();
+                Assert.Empty(BubbleOverlay.Field.Bubbles);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown(); ChaosAnnouncerOverlay.CloseActive(); ChaosRunHost.Rng = rng; FreshMeta();
+                (CoreModArt.AudioOverridePathProvider, CoreAudio.PlayOneShotProvider, CoreSettings.Current.ChaosAnnouncerEnabled) = (art, audio, announcer);
+                System.IO.File.Delete(chime);
+            }
+            return Task.CompletedTask;
+        });
+    }
 
     private static void Ticks(int n) { for (int i = 0; i < n; i++) ChaosRunHost.Tick(); }
 
@@ -41,6 +166,470 @@ public sealed class ChaosRunHostTests
         ChaosMeta.Init();
     }
 
+    [Theory]
+    [InlineData("en", "frozen. the field holds", "Freeze")]
+    [InlineData("de", "eingefroren. das Feld hält still", "Einfrieren")]
+    [InlineData("es", "congelado. el campo se detiene", "Congelar")]
+    [InlineData("fr", "gelé. le champ reste immobile", "Gel")]
+    [InlineData("it", "congelato. il campo si ferma", "Gelo")]
+    [InlineData("ja", "凍結。フィールドが止まる", "凍結")]
+    [InlineData("ko", "얼었다. 필드가 멈춘다", "동결")]
+    [InlineData("pt-BR", "congelado. o campo para", "Congelar")]
+    [InlineData("ru", "замерло. поле застыло", "Заморозка")]
+    [InlineData("zh-CN", "冻结。场域静止", "冻结")]
+    public async Task Freeze_pickup_uses_the_selected_language(string language, string eventText, string bannerText)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var localization = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+            var previousLanguage = localization.CurrentLanguage;
+            var previousSkip = ChaosEffectBannerOverlay.SkipPlatformChecksForTests;
+            try
+            {
+                localization.SetLanguage(language);
+                ChaosEffectBannerOverlay.SkipPlatformChecksForTests = true;
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                BubbleOverlay.PopChaos(BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsFreeze = true, SizePx = 100 }));
+                Assert.Contains(eventText, ChaosRunHost.State!.RecentEvents);
+                Assert.Equal(bannerText, Assert.Single(ChaosEffectBannerOverlay.Active!.Strip.Row, e => e.Id == "freeze").Text);
+                Assert.Equal(200, BubbleOverlay.Field.FreezeVibrateRemainingMs);
+                Assert.True(BubbleOverlay.Field.FreezeAuraOpacity > 0);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                Assert.Equal(0, BubbleOverlay.Field.FreezeAuraOpacity);
+                Assert.Equal(0, BubbleOverlay.Field.FreezeVibrateRemainingMs);
+                ChaosEffectBannerOverlay.SkipPlatformChecksForTests = previousSkip;
+                localization.SetLanguage(previousLanguage);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Freeze_catch_shows_its_effect_label_before_freezing_the_field()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var previous = ChaosRunHost.PopText;
+            var labels = new List<(double X, double Y, string Word, global::Avalonia.Media.Color Color, bool Frozen)>();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosRunHost.PopText = (x, y, word, color) => labels.Add((x, y, word, color, BubbleOverlay.Field.FreezeChaos));
+                var bubble = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { IsFreeze = true, VariantId = "bambifreeze", SizePx = 100, Tint = 0xFF8AE6FF });
+                var x = bubble.CenterX;
+                var y = bubble.CenterY;
+                BubbleOverlay.Press(bubble, x, y);
+                var label = Assert.Single(labels);
+                Assert.Equal((x, y, "FREEZE", global::Avalonia.Media.Color.FromUInt32(0xFF8AE6FF), false), label);
+                Assert.True(BubbleOverlay.Field.FreezeChaos);
+            }
+            finally { ChaosRunHost.ForceShutdown(); ChaosRunHost.PopText = previous; }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Freeze_pickup_holds_field_allows_free_snap_and_thaws()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var audio = CoreAudio.PlayOneShotProvider;
+            var cues = new List<string>();
+            CoreAudio.PlayOneShotProvider = (path, _, _, _, _) => cues.Add(System.IO.Path.GetFileNameWithoutExtension(path));
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var state = ChaosRunHost.State!;
+                var live = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsLive = true, FuseMs = 5000, SizePx = 100 });
+                var freeze = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsFreeze = true, SizePx = 100 });
+                double score = state.Score;
+                double mult = state.TotalMult;
+                BubbleOverlay.Press(freeze, freeze.CenterX, freeze.CenterY);
+                Assert.True(BubbleOverlay.Field.FreezeChaos);
+                Assert.Equal(score + 140 * mult, state.Score, 3);
+                Assert.Contains("freeze_catch", cues);
+                double y = live.Y, fuse = live.FuseRemainingMs;
+                BubbleOverlay.Field.Step();
+                Assert.Equal(y, live.Y);
+                Assert.Equal(fuse, live.FuseRemainingMs);
+                state.Focus = 0;
+                BubbleOverlay.Press(live, live.CenterX, live.CenterY);
+                Assert.True(live.Channeling);
+                state.Focus = 1;
+                BubbleOverlay.PopChaos(live);
+                Assert.Equal(1, state.Focus);
+                Ticks(7);
+                var refresh = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsFreeze = true, SizePx = 100 });
+                BubbleOverlay.PopChaos(refresh);
+                Ticks(7);
+                Assert.True(BubbleOverlay.Field.FreezeChaos);
+                Ticks(7);
+                Assert.False(BubbleOverlay.Field.FreezeChaos);
+                Assert.Equal(1, EffectPayload.GlobalDurationMult);
+                Assert.Contains("freeze_shatter", cues);
+            }
+            finally { ChaosRunHost.ForceShutdown(); CoreAudio.PlayOneShotProvider = audio; }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Freeze_spawns_are_capped_and_pause_during_freeze()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                var cfg = Cfg();
+                cfg.EnabledVariants = new List<string> { "bambifreeze" };
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosRunHost.SpawnTick();
+                ChaosRunHost.SpawnTick();
+                ChaosRunHost.SpawnTick();
+                Assert.Equal(2, BubbleOverlay.Field.Bubbles.Count(b => b.Spec?.IsFreeze == true));
+                var pickup = BubbleOverlay.Field.Bubbles.First(b => b.Spec?.IsFreeze == true);
+                BubbleOverlay.PopChaos(pickup);
+                int count = BubbleOverlay.Field.Bubbles.Count;
+                ChaosRunHost.SpawnTick();
+                Assert.Equal(count, BubbleOverlay.Field.Bubbles.Count);
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Live_bubble_hover_lights_focus_and_clears_on_exit_and_teardown()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var bar = ChaosRunHost.Hud!.FindControl<StackPanel>("FocusStripBlock")!;
+                var bubble = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { IsLive = true, FuseMs = 5000, SizePx = 200 });
+                BubbleOverlay.SetHover(bubble.Screen, bubble.CenterX, bubble.CenterY);
+                ChaosRunHost.Tick();
+                Assert.NotNull(bar.Effect);
+                BubbleOverlay.SetHover(bubble.Screen, bubble.CenterX + 1000, bubble.CenterY);
+                ChaosRunHost.Tick();
+                Assert.Null(bar.Effect);
+                BubbleOverlay.SetHover(bubble.Screen, bubble.CenterX, bubble.CenterY);
+                ChaosRunHost.Tick();
+                Assert.NotNull(bar.Effect);
+                BubbleOverlay.EndChaos();
+                ChaosRunHost.Tick();
+                Assert.Null(bar.Effect);
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Focus_cue_finds_a_live_bubble_under_an_overlapping_treat()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var bar = ChaosRunHost.Hud!.FindControl<StackPanel>("FocusStripBlock")!;
+                var live = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { IsLive = true, FuseMs = 5000, SizePx = 200 });
+                var treat = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { SizePx = 200 });
+                treat.Screen = live.Screen;
+                treat.X = live.X;
+                treat.Y = live.Y;
+                BubbleOverlay.SetHover(live.Screen, live.CenterX, live.CenterY);
+                Assert.Same(treat, BubbleOverlay.Field.HitTest(live.Screen, live.CenterX, live.CenterY));
+                ChaosRunHost.Tick();
+                Assert.NotNull(bar.Effect);
+                live.Popping = true;
+                ChaosRunHost.Tick();
+                Assert.Null(bar.Effect);
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Ripple_cast_uses_the_selected_effect()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var settings = CoreSettings.Current;
+            var enabled = settings.ChaosSkiaFxEnabled;
+            var composited = ChaosSkiaFxOverlay.Composited;
+            try
+            {
+                ChaosSkiaFxOverlay.Composited = () => true;
+                settings.ChaosSkiaFxEnabled = true;
+                ChaosSkiaFxOverlay.SkipPlatformChecksForTests = false;
+                ChaosSkiaFxOverlay.Ripple(new Point(10, 10), 50, 500);
+                Assert.Null(ChaosSkiaFxOverlay.Active);
+                ChaosSkiaFxOverlay.CloseActive();
+                ChaosSkiaFxOverlay.SkipPlatformChecksForTests = true;
+                ChaosFieldFxOverlay.SkipPlatformChecksForTests = true;
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                settings.ChaosSkiaFxEnabled = true;
+                // The run creates the field FX window up front (WPF ChaosModeService.cs:411), so the
+                // selected effect is judged by which surface receives the wave, not which window exists.
+                int fieldBefore = ChaosFieldFxOverlay.Active?.Model.TransientCount ?? 0;
+                BubbleOverlay.TriggerPlayerRipple(new Point(10, 10), 50, 500);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.NotNull(ChaosSkiaFxOverlay.Active);
+                Assert.Equal(fieldBefore, ChaosFieldFxOverlay.Active?.Model.TransientCount ?? 0);
+                settings.ChaosSkiaFxEnabled = false;
+                BubbleOverlay.TriggerPlayerRipple(new Point(10, 10), 50, 500);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.NotNull(ChaosFieldFxOverlay.Active);
+                Assert.True(ChaosFieldFxOverlay.Active!.Model.TransientCount > fieldBefore);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosSkiaFxOverlay.CloseActive();
+                ChaosFieldFxOverlay.CloseActive();
+                settings.ChaosSkiaFxEnabled = enabled;
+                ChaosSkiaFxOverlay.Composited = composited;
+                ChaosSkiaFxOverlay.SkipPlatformChecksForTests = false;
+                ChaosFieldFxOverlay.SkipPlatformChecksForTests = false;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task Ripple_copy_exists_and_formats_in_every_language() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var loc = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+        var previous = loc.CurrentLanguage;
+        try
+        {
+            foreach (var (code, _, _) in ConditioningControlPanel.Localization.LocalizationManager.AvailableLanguages)
+            {
+                loc.Initialize(code);
+                foreach (var key in new[] { "Chaos_Ripple_Denied", "Chaos_Ripple_Gathering", "Chaos_Ripple_Teach", "Chaos_Ripple_Skips", "Chaos_Ripple_Cast" })
+                    Assert.NotEqual(key, ConditioningControlPanel.Localization.Loc.GetF(key, "15s"));
+            }
+        }
+        finally { loc.SetLanguage(previous); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public async Task Ripple_gathers_only_during_an_active_unpaused_run()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                var state = ChaosRunHost.State!;
+                state.RippleCooldown = 0.75;
+                Ticks(2);
+                Assert.Equal(0.75, state.RippleCooldown);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                Ticks(1);
+                Assert.Equal(0.5, state.RippleCooldown);
+                Assert.Equal("1s", state.RippleText);
+                ChaosRunHost.ToggleManualPause();
+                Ticks(4);
+                Assert.Equal(0.5, state.RippleCooldown);
+                ChaosRunHost.ToggleManualPause();
+                Ticks(2);
+                Assert.True(state.RippleReady);
+                Assert.Equal("READY", state.RippleText);
+                Ticks(1);
+                Assert.Equal(0, state.RippleCooldown);
+                ChaosRunHost.ForceShutdown();
+                Ticks(1);
+                Assert.Null(ChaosRunHost.State);
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Ripple_hook_consumes_only_near_clicks_and_ignores_queued_work_after_teardown()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            var oldCue = ChaosRunHost.RippleCue;
+            var oldPop = ChaosRunHost.PopText;
+            var words = new List<string>();
+            try
+            {
+                ChaosRunHost.RippleCue = (_, _) => { };
+                ChaosRunHost.PopText = (_, _, word, _) => words.Add(word);
+                ChaosMeta.State.SeenRippleTeach = true;
+                ChaosRunHost.StartRun(Cfg());
+                Assert.False(ChaosRunHost.OnRippleRightDown(new PixelPoint(100, 100)));
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var state = ChaosRunHost.State!;
+                BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { X = 80, Y = 80, Size = 40,
+                    Spec = new EffectBubbleSpec(), Clickable = true });
+                ChaosRunHost.RefreshRippleInput();
+                Assert.False(ChaosRunHost.OnRippleRightDown(new PixelPoint(500, 100)));
+                Assert.True(ChaosRunHost.OnRippleRightDown(new PixelPoint(400, 100)));
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.Equal(state.RippleRechargeSec, state.RippleCooldown);
+                Assert.True(ChaosRunHost.OnRippleRightDown(new PixelPoint(400, 100)));
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.Contains("gathering... 15s", words);
+                ChaosRunHost.ToggleManualPause();
+                Assert.False(ChaosRunHost.OnRippleRightDown(new PixelPoint(100, 100)));
+                ChaosRunHost.ToggleManualPause();
+                Assert.True(ChaosRunHost.OnRippleRightDown(new PixelPoint(100, 100)));
+                int before = words.Count;
+                ChaosRunHost.ForceShutdown();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.Equal(before, words.Count);
+                Assert.False(ChaosRunHost.OnRippleRightDown(new PixelPoint(100, 100)));
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown(); FreshMeta();
+                ChaosRunHost.RippleCue = oldCue; ChaosRunHost.PopText = oldPop;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Bubble_right_click_casts_then_denies_at_scaled_click_and_stops_on_teardown()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            var oldCue = ChaosRunHost.RippleCue;
+            var oldPop = ChaosRunHost.PopText;
+            var cues = new List<(string, float)>();
+            var words = new List<(double, double, string, global::Avalonia.Media.Color)>();
+            var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 1280, 720), 1) { Width = 1280, Height = 720 };
+            try
+            {
+                ChaosRunHost.RippleCue = (key, volume) => cues.Add((key, volume));
+                ChaosRunHost.PopText = (x, y, word, color) => words.Add((x, y, word, color));
+                ChaosMeta.State.SeenRippleTeach = true;
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var state = ChaosRunHost.State!;
+                var bubble = new AmbientBubble { Screen = 0, X = 80, Y = 80, Size = 40, Clickable = true,
+                    Spec = new EffectBubbleSpec() };
+                BubbleOverlay.Field.Bubbles.Add(bubble);
+                w.Show();
+                w.MouseDown(new Point(10, 10), global::Avalonia.Input.MouseButton.Right);
+                w.MouseUp(new Point(10, 10), global::Avalonia.Input.MouseButton.Right);
+                Assert.True(state.RippleReady);
+                Assert.Empty(cues);
+                w.MouseDown(new Point(100, 100), global::Avalonia.Input.MouseButton.Right);
+                w.MouseUp(new Point(100, 100), global::Avalonia.Input.MouseButton.Right);
+                Assert.Equal(state.RippleRechargeSec, state.RippleCooldown);
+                Assert.Equal(1, BubbleOverlay.PlayerRippleCount);
+                Assert.Contains(("ripple_cast", 0.6f), cues);
+                Assert.False(bubble.Popping);
+                Assert.True(ChaosRunHost.OnBubbleRightDown(new Point(200, 100), 2));
+                var word = Assert.Single(words);
+                Assert.Equal((100, 20, "gathering... 15s", global::Avalonia.Media.Color.FromRgb(0x7A, 0xE0, 0xFF)), word);
+                Assert.Contains(("toy_denied", 0.45f), cues);
+                Assert.Contains(state.RecentEvents, x => x.Contains("still water"));
+                state.RippleCooldown = 0.25;
+                Ticks(2);
+                Assert.Equal(1, cues.Count(x => x == ("toy_ready", 0.3f)));
+                ChaosRunHost.ToggleManualPause();
+                Assert.False(ChaosRunHost.OnBubbleRightDown(new Point(100, 100), 1));
+                ChaosRunHost.ForceShutdown();
+                Assert.Equal(0, BubbleOverlay.PlayerRippleCount);
+                Assert.False(ChaosRunHost.OnBubbleRightDown(new Point(100, 100), 1));
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown(); w.Close(); FreshMeta();
+                ChaosRunHost.RippleCue = oldCue; ChaosRunHost.PopText = oldPop;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Ripple_wave_expands_pays_treats_snaps_lives_and_stops_when_held()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var host = new Window();
+            int treats = 0, snaps = 0;
+            try
+            {
+                BubbleOverlay.BeginChaos(host, _ => treats++, _ => snaps++);
+                var treat = new AmbientBubble { X = 10, Y = -10, Size = 20, Spec = new EffectBubbleSpec() };
+                var live = new AmbientBubble { X = 40, Y = -10, Size = 20, FuseTotalMs = 5000, FuseRemainingMs = 5000,
+                    Spec = new EffectBubbleSpec { IsLive = true } };
+                var excluded = new AmbientBubble { X = 5, Y = -10, Size = 20, Spec = new EffectBubbleSpec { IsFreeze = true } };
+                BubbleOverlay.Field.Bubbles.AddRange(new[] { treat, live, excluded });
+                BubbleOverlay.TriggerPlayerRipple(new Point(0, 0), 100, 128);
+                BubbleOverlay.HoldChaos(true);
+                BubbleOverlay.StepPlayerRipples();
+                Assert.Equal((0, 0), (treats, snaps));
+                BubbleOverlay.HoldChaos(false);
+                BubbleOverlay.StepPlayerRipples();
+                Assert.Equal((1, 0), (treats, snaps));
+                BubbleOverlay.StepPlayerRipples();
+                Assert.Equal((1, 1), (treats, snaps));
+                Assert.True(live.Popping && !live.Deflating);   // a swept snap bursts (WPF Pop)
+                Assert.False(excluded.Popping);
+                BubbleOverlay.StepPlayerRipples();
+                BubbleOverlay.StepPlayerRipples();
+                Assert.Equal(0, BubbleOverlay.PlayerRippleCount);
+                Assert.Equal((1, 1), (treats, snaps));
+                BubbleOverlay.TriggerPlayerRipple(new Point(0, 0), 100, 128);
+                BubbleOverlay.EndChaos();
+                Assert.Equal(0, BubbleOverlay.PlayerRippleCount);
+                BubbleOverlay.BeginChaos(host, _ => BubbleOverlay.EndChaos());
+                BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { X = 0, Y = 0, Size = 10, Spec = new EffectBubbleSpec() });
+                BubbleOverlay.TriggerPlayerRipple(new Point(0, 0), 100, 128);
+                BubbleOverlay.StepPlayerRipples(); // the pop tears down during the wave tick
+                Assert.Equal(0, BubbleOverlay.PlayerRippleCount);
+            }
+            finally { BubbleOverlay.EndChaos(); host.Close(); }
+            return Task.CompletedTask;
+        });
+    }
+
     [Fact]
     public async Task A_run_counts_down_ticks_and_ends_on_the_recap()
     {
@@ -49,6 +638,8 @@ public sealed class ChaosRunHostTests
             Setup();
             FreshMeta();
             var meta = ChaosMeta.State;
+            var fieldNow = ChaosFieldFxOverlay.NowMs;
+            var fieldChecks = ChaosFieldFxOverlay.SkipPlatformChecksForTests;
             try
             {
                 ChaosRunHost.StartRun(Cfg());
@@ -76,19 +667,513 @@ public sealed class ChaosRunHostTests
                 Assert.Equal(21, state.ElapsedSec, 3);
                 ChaosRunHost.ToggleManualPause();
 
+                // WPF ChaosModeService.cs:3236: EndRun closes field FX before results.
+                // Freeze the FX clock so natural expiry cannot hide a missing EndRun close.
+                ChaosFieldFxOverlay.SkipPlatformChecksForTests = true;
+                ChaosFieldFxOverlay.NowMs = () => 0;
+                ChaosFieldFxOverlay.Ripple(new Point(100, 100), 430, 550);
+                var fieldFx = Assert.IsType<ChaosFieldFxOverlay>(ChaosFieldFxOverlay.Active);
+                Assert.True(fieldFx.IsVisible && fieldFx.Clock.IsEnabled);
+
                 Ticks(160);   // to 61 s: past the 60 s run
                 Assert.False(ChaosRunHost.IsDescending);
                 Assert.Null(ChaosRunHost.Hud);
                 Assert.True(overlay.FindControl<Border>("ResultsPanel")!.IsVisible);
+                Assert.Null(ChaosFieldFxOverlay.Active); // before ForceShutdown in finally
+                Assert.False(fieldFx.IsVisible);
+                Assert.False(fieldFx.Clock.IsEnabled);
+                Assert.True(fieldFx.Model.IsIdle(0, 0));
                 overlay.UpdateLayout();
                 Assert.Contains(overlay.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "BEST STREAK");
                 Assert.Equal(1, meta.RunsCompleted);   // the run counted (payout: see the FALL IN test)
                 Assert.Same(meta, ChaosMeta.State);
             }
-            finally { ChaosRunHost.ForceShutdown(); FreshMeta(); }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosFieldFxOverlay.NowMs = fieldNow;
+                ChaosFieldFxOverlay.SkipPlatformChecksForTests = fieldChecks;
+                FreshMeta();
+            }
             return Task.CompletedTask;
         });
     }
+
+    private static Task WithFreshRun(Action action) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup(); FreshMeta();
+        try { action(); }
+        finally { ChaosRunHost.ForceShutdown(); FreshMeta(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("ChaosRunStarted")]
+    [InlineData("ChaosWaveEscalated")]
+    [InlineData("ChaosGoldFirst")]
+    [InlineData("ChaosRunCompleted")]
+    public Task Run_lifecycle_barks_carry_WPF_context(string trigger) => WithFreshRun(() =>
+    {
+        var previous = BarkHead.Engine;
+        var settings = CoreSettings.Current;
+        var avatar = settings.AvatarEnabled; var volume = settings.MasterVolume;
+        int spoken = 0;
+        try
+        {
+            settings.AvatarEnabled = true; settings.MasterVolume = 50;
+            var cfg = Cfg();
+            void Listen(Dictionary<string, object>? conditions = null)
+            {
+                var rule = new BarkRule { Id = "run-test", Trigger = trigger, Conditions = conditions,
+                    VariantPool = new() { new BarkVariant("heard") } };
+                var engine = new BarkEngine(() => new BarkRuleSet(new[] { rule })) { Speak = _ => spoken++ };
+                engine.Start(); BarkHead.Engine = engine;
+            }
+            if (trigger == "ChaosRunStarted") Listen(new() { ["difficulty_eq"] = cfg.Difficulty.ToString() });
+            ChaosRunHost.StartRun(cfg); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            var state = ChaosRunHost.State!;
+            if (trigger == "ChaosWaveEscalated") Listen(new() { ["wave_eq"] = 2.0 });
+            if (trigger == "ChaosGoldFirst") Listen();
+            if (trigger is "ChaosWaveEscalated" or "ChaosGoldFirst") Ticks(80);
+            if (trigger == "ChaosGoldFirst")
+            {
+                Assert.Equal(1, spoken);
+                Listen(); Ticks(80); // a fresh gate proves the lifetime flag suppresses a second bark
+            }
+            if (trigger == "ChaosRunCompleted")
+            {
+                var (_, _, xp) = ChaosPayout.Xp(state.RunDurationSec, state.Config.DifficultyMult, state.Score, state.SkillMult);
+                Listen(new() { ["xp_eq"] = (double)(int)xp, ["difficulty_eq"] = cfg.Difficulty.ToString() });
+                ChaosRunHost.RequestStop();
+            }
+            Assert.Equal(1, spoken);
+        }
+        finally { BarkHead.Engine = previous; settings.AvatarEnabled = avatar; settings.MasterVolume = volume; }
+    });
+
+    [Fact]
+    public Task Relapse_raises_wave_escalation_like_WPF() => WithFreshRun(() =>
+    {
+        var previous = BarkHead.Engine; var settings = CoreSettings.Current;
+        var avatar = settings.AvatarEnabled; var volume = settings.MasterVolume; int spoken = 0;
+        try
+        {
+            settings.AvatarEnabled = true; settings.MasterVolume = 50;
+            ChaosRunHost.StartRun(Cfg()); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            ChaosRunHost.State!.RelapseLoopArmed = true;
+            Ticks(239);   // one tick short of the 60 s end
+            var rule = new BarkRule { Id = "relapse-test", Trigger = "ChaosWaveEscalated",
+                Conditions = new() { ["wave_eq"] = 4.0 }, VariantPool = new() { new BarkVariant("heard") } };
+            // Each read is two minutes on, so the 60 s global gap cannot hide the second raise.
+            var engine = new BarkEngine(() => new BarkRuleSet(new[] { rule })) { Speak = _ => spoken++, Clock = new LeapClock() };
+            engine.Start(); BarkHead.Engine = engine;
+            Ticks(1);
+            // WPF ChaosModeService.cs:1087 (Relapse) and :1453 (the boundary into loop 4) both raise wave 4.
+            Assert.Equal(2, spoken);
+        }
+        finally { BarkHead.Engine = previous; settings.AvatarEnabled = avatar; settings.MasterVolume = volume; }
+    });
+
+    private sealed class LeapClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _now = _now.AddMinutes(2);
+    }
+
+    [Fact]
+    public Task Panic_does_not_raise_run_completed() => WithFreshRun(() =>
+    {
+        var previous = BarkHead.Engine; var settings = CoreSettings.Current;
+        var avatar = settings.AvatarEnabled; var volume = settings.MasterVolume; int spoken = 0;
+        try
+        {
+            settings.AvatarEnabled = true; settings.MasterVolume = 50;
+            var rule = new BarkRule { Id = "panic-test", Trigger = "ChaosRunCompleted", VariantPool = new() { new BarkVariant("heard") } };
+            var engine = new BarkEngine(() => new BarkRuleSet(new[] { rule })) { Speak = _ => spoken++ };
+            engine.Start(); BarkHead.Engine = engine;
+            ChaosRunHost.StartRun(Cfg()); ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.ForceShutdown(); Assert.Equal(0, spoken);
+        }
+        finally { BarkHead.Engine = previous; settings.AvatarEnabled = avatar; settings.MasterVolume = volume; }
+    });
+
+    [Fact]
+    public Task Wave_draft_holds_clears_rerolls_picks_and_resumes() => WithFreshRun(() =>
+    {
+        ChaosMeta.State.LessonsComplete.Add("silk_touch");
+        var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = false;
+        ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+        overlay.FinishCountdown();
+        ChaosRunHost.StopTimerForTests();
+        var state = ChaosRunHost.State!;
+        state.RerollsLeft = 1;
+        state.AllLiveNextWave = true;
+        ChaosRunHost.SpawnTick();
+        Assert.True(BubbleOverlay.ChaosCount > 0);
+        Ticks(80);
+        Assert.Equal(1, state.WaveIndex);
+        Assert.False(state.AllLiveNextWave);
+        Assert.Equal(0, BubbleOverlay.ChaosCount);
+        double elapsed = state.ElapsedSec;
+        Ticks(4); ChaosRunHost.SpawnTick();
+        Assert.Equal(elapsed, state.ElapsedSec);
+        Assert.Equal(0, BubbleOverlay.ChaosCount);
+        overlay.FindControl<Button>("BtnReroll")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, state.RerollsLeft);
+        Assert.Null(ChaosRunHost.RerollDraft());
+        var cards = (System.Collections.IList)typeof(ChaosOverlayWindow).GetField("_draftCards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(overlay)!;
+        var card = cards[0]!;
+        var boon = (ChaosBoon)card.GetType().GetField("Boon")!.GetValue(card)!;
+        typeof(ChaosOverlayWindow).GetMethod("ChooseBoon", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(overlay, new object?[] { boon });
+        Assert.Single(state.ActiveBoons);
+        Assert.Equal(2, state.WaveIndex);
+        Ticks(4); Assert.Equal(elapsed, state.ElapsedSec);
+        overlay.FinishCountdown(); Ticks(4);
+        Assert.True(state.ElapsedSec > elapsed);
+    });
+
+    // WPF ChaosModeService.UseToy :2690: the draft holds the run, so a toy neither fires nor spends
+    // its cooldown until GO (restack b116, from #3556).
+    [Fact]
+    public Task Toys_wait_for_go_while_a_wave_draft_holds_the_run() => WithFreshRun(() =>
+    {
+        ChaosMeta.State.LessonsComplete.Add("silk_touch");
+        var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = false;
+        ChaosRunHost.StartRun(cfg);
+        var overlay = ChaosRunHost.Overlay!; overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+        var state = ChaosRunHost.State!;
+        var toy = new ChaosToyState { Id = "vibe_popping", CooldownSec = 20 };
+        state.ActiveToys.Add(toy);
+        Ticks(80);
+        Assert.Equal(1, state.WaveIndex);
+        ChaosRunHost.UseToyById(toy.Id);
+        Assert.Equal(0, toy.CooldownRemainingSec);
+        typeof(ChaosOverlayWindow).GetMethod("ChooseBoon", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(overlay, new object?[] { null });
+        ChaosRunHost.UseToyById(toy.Id);
+        Assert.Equal(0, toy.CooldownRemainingSec);   // still held for the GO beat
+        overlay.FinishCountdown(); Ticks(1);
+        ChaosRunHost.UseToyById(toy.Id);
+        Assert.Equal(20, toy.CooldownRemainingSec);
+    });
+
+    [Fact]
+    public Task Wave_draft_skip_and_panic_are_safe() => WithFreshRun(() =>
+    {
+        ChaosMeta.State.LessonsComplete.Add("silk_touch");
+        var cfg = Cfg(); cfg.BoonDraftEnabled = true;
+        ChaosRunHost.StartRun(cfg);
+        var overlay = ChaosRunHost.Overlay!; overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+        var state = ChaosRunHost.State!; Ticks(80);
+        int shields = state.Shields;
+        typeof(ChaosOverlayWindow).GetMethod("ChooseBoon", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(overlay, new object?[] { null });
+        Assert.Equal(shields + 1, state.Shields);
+        overlay.FinishCountdown(); Ticks(80);
+        Assert.Equal(2, state.WaveIndex);
+        ChaosRunHost.ForceShutdown();
+        Assert.False(ChaosRunHost.IsActive);
+        Assert.Null(ChaosRunHost.State);
+        Assert.Equal(0, ChaosMeta.State.RunsCompleted);
+        Assert.Equal(0, BubbleOverlay.ChaosCount);
+        Assert.Null(ChaosRunHost.RerollDraft());
+    });
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public Task Draft_picks_award_first_times_and_advance_lessons(bool sin) => WithFreshRun(() =>
+    {
+        var meta = ChaosMeta.State;
+        meta.LessonsComplete.Add("silk_touch");
+        var cfg = Cfg(); cfg.BoonDraftEnabled = true;
+        ChaosRunHost.StartRun(cfg);
+        ChaosRunHost.Overlay!.FinishCountdown();
+        ChaosRunHost.StopTimerForTests();
+        Ticks(80);
+        var card = ChaosBoonPool.All.First(b => b.IsCurse == sin);
+        ChaosRunHost.ChooseBoon(card);
+        Assert.True(ChaosFirstTimes.IsAwarded(ChaosFirstTimes.Whisper));
+        Assert.Equal(sin, ChaosFirstTimes.IsAwarded(ChaosFirstTimes.Yes));
+        Assert.Equal(sin ? 25 : 10, meta.Sparks);
+        Assert.Equal(1, ChaosLessons.Progress("draft4"));
+        Assert.Equal(sin ? 1 : 0, ChaosLessons.Progress("surrender"));
+    });
+
+    [Theory]
+    [InlineData(true), InlineData(false)]
+    public Task First_descent_deals_one_scripted_draft_after_the_threat_or_fallback(bool snapped) => WithFreshRun(() =>
+    {
+        ChaosMeta.State.LessonsComplete.Add("silk_touch");
+        ChaosMeta.Save();   // the boot-error fallback loads the save before routing
+        var web = new GameWindow(GameWindow.Games[GameWindow.DtrhId]); web.Show();
+        web.HandleMessage("{\"type\":\"boot-error\"}");
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(ChaosRunHost.State!.Config.ScriptedFirstRun);
+        var overlay = ChaosRunHost.Overlay!;
+        overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests(); Ticks(216);
+        var threat = Assert.Single(BubbleOverlay.Field.Bubbles.Where(b => b.Spec?.VariantId == "pink"));
+        if (snapped) ChaosRunHost.OnDefused(threat);
+        Ticks(180);
+        if (!snapped) { Assert.False(overlay.FindControl<Border>("DraftPanel")!.IsVisible); Ticks(108); }
+        Assert.True(overlay.FindControl<Border>("DraftPanel")!.IsVisible);
+        var cards = (System.Collections.IList)typeof(ChaosOverlayWindow).GetField("_draftCards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(overlay)!;
+        var ids = new[] { "extra_shield", "defuse_chain", "golden_touch", "welcome_shower", "heavy_drop" };
+        Assert.Equal(3, cards.Count);
+        Assert.All(cards.Cast<object>(), c => Assert.Contains(((ChaosBoon)c.GetType().GetField("Boon")!.GetValue(c)!).Id, ids));
+        var state = ChaosRunHost.State!; int wave = state.WaveIndex; double elapsed = state.ElapsedSec;
+        Ticks(4); Assert.Equal(elapsed, state.ElapsedSec);
+        ChaosRunHost.ChooseBoon(null); overlay.FinishCountdown();
+        Assert.Equal(wave, state.WaveIndex); Ticks(4); Assert.True(state.ElapsedSec > elapsed);
+        Ticks(60); Assert.False(overlay.FindControl<Border>("DraftPanel")!.IsVisible);
+    });
+
+    [Theory]
+    [InlineData(true, true), InlineData(false, true), InlineData(false, false)]
+    public Task Fourth_descent_rigs_first_sin_and_spends_demo_on_pick_or_skip(bool pick, bool allow) => WithFreshRun(() =>
+    {
+        var meta = ChaosMeta.State; meta.RunsCompleted = 3; meta.LessonsComplete.Add("silk_touch");
+        CoreSettings.Current.ChaosAnnouncerEnabled = true;
+        var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = allow; cfg.SinChance = 0;
+        ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+        overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests(); Ticks(80);
+        var cards = (System.Collections.IList)typeof(ChaosOverlayWindow).GetField("_draftCards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(overlay)!;
+        Assert.Equal(allow, cards.Cast<object>().Any(c => ((ChaosBoon)c.GetType().GetField("Boon")!.GetValue(c)!).Id == "double_or_nothing"));
+        Assert.False(meta.SeenFirstSin);
+        if (allow) { Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("chaos_first_sin_demo"), ChaosAnnouncerOverlay.Active!.Current!.Text); Assert.Equal(3000, ChaosAnnouncerOverlay.Active.Current.HoldMs); }
+        bool shielded = false, downside = false;
+        var sin = new ChaosBoon("double_or_nothing", "test", "", ChaosRarity.Rare, true, 0, _ => downside = true) { ApplyShielded = _ => shielded = true };
+        ChaosRunHost.ChooseBoon(pick ? sin : null);
+        Assert.Equal(allow, meta.SeenFirstSin); Assert.Equal(pick && allow, shielded); Assert.False(downside);
+        overlay.FinishCountdown(); Ticks(80);
+        cards = (System.Collections.IList)typeof(ChaosOverlayWindow).GetField("_draftCards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(overlay)!;
+        Assert.DoesNotContain(cards.Cast<object>(), c => ((ChaosBoon)c.GetType().GetField("Boon")!.GetValue(c)!).Id == "double_or_nothing");
+    });
+
+    [Fact]
+    public Task Eligible_loadout_deals_the_duo_demo_once() => WithFreshRun(() =>
+    {
+        var oldEngine = BarkHead.Engine; var settings = CoreSettings.Current;
+        var oldAvatar = settings.AvatarEnabled; var oldVolume = settings.MasterVolume;
+        int spoken = 0;
+        var rule = new BarkRule { Id = "duo", Trigger = "ChaosDuoDemo", VariantPool = new() { new BarkVariant("duo") } };
+        var engine = new BarkEngine(() => new BarkRuleSet(new[] { rule })) { Speak = _ => spoken++ };
+        engine.Start(); BarkHead.Engine = engine; settings.AvatarEnabled = true; settings.MasterVolume = 50;
+        try
+        {
+            var meta = ChaosMeta.State; meta.LessonsComplete.Add("silk_touch");
+            foreach (var id in new[] { "the_spanker", "e_stim" }) { meta.LifetimeBoonLevels[id] = 1; meta.ActiveLifetimeBoons.Add(id); }
+            CoreSettings.Current.ChaosAnnouncerEnabled = true;
+            var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = false;
+            ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+            overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests(); Ticks(80);
+            var cards = (System.Collections.IList)typeof(ChaosOverlayWindow).GetField("_draftCards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(overlay)!;
+            Assert.Contains(cards.Cast<object>(), c => ((ChaosBoon)c.GetType().GetField("Boon")!.GetValue(c)!).Id == "electrified_rabbits");
+            Assert.True(meta.SeenDuoDemo); Assert.Equal(1, spoken);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("chaos_duo_demo"), ChaosAnnouncerOverlay.Active!.Current!.Text);
+            Assert.Equal(3000, ChaosAnnouncerOverlay.Active.Current.HoldMs);
+            ChaosAnnouncerOverlay.CloseActive();
+            engine = new BarkEngine(() => new BarkRuleSet(new[] { rule })) { Speak = _ => spoken++ }; engine.Start(); BarkHead.Engine = engine;
+            ChaosRunHost.ChooseBoon(null); overlay.FinishCountdown(); Ticks(80);
+            Assert.True(meta.SeenDuoDemo); Assert.Equal(1, spoken); Assert.NotEqual(ConditioningControlPanel.Localization.Loc.Get("chaos_duo_demo"), ChaosAnnouncerOverlay.Active?.Current?.Text);   // the skip announces +1 resistance (#4776)
+            ChaosRunHost.ForceShutdown(); ChaosRunHost.StartRun(cfg); overlay = ChaosRunHost.Overlay!;
+            overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests(); Ticks(80);
+            Assert.Equal(1, spoken); Assert.Null(ChaosAnnouncerOverlay.Active);
+        }
+        finally { BarkHead.Engine = oldEngine; settings.AvatarEnabled = oldAvatar; settings.MasterVolume = oldVolume; }
+    });
+
+    [Fact]
+    public Task Draft_events_use_the_active_language() => WithFreshRun(() =>
+    {
+        var loc = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+        string language = loc.CurrentLanguage;
+        try
+        {
+            foreach (var (code, _, _) in ConditioningControlPanel.Localization.LocalizationManager.AvailableLanguages)
+            {
+                var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Localization", "Languages", code + ".json");
+                var strings = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(path));
+                foreach (var key in new[] { "chaos_draft_reroll", "chaos_welcome_shower", "chaos_first_sin_demo", "chaos_duo_demo",
+                    "chaos_event_skip", "chaos_event_sin_bonus", "chaos_event_sin_shielded", "chaos_event_sin_resistance", "chaos_announce_resist" }) Assert.False(string.IsNullOrWhiteSpace((string?)strings[key]));
+            }
+            loc.SetLanguage("de"); ChaosMeta.State.LessonsComplete.Add("silk_touch");
+            var cfg = Cfg(); cfg.BoonDraftEnabled = true;
+            ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+            overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            var state = ChaosRunHost.State!; state.RerollsLeft = 1; Ticks(80);
+            ChaosRunHost.RerollDraft(); Assert.Contains(loc.Get("chaos_draft_reroll"), state.RecentEvents);
+            state.WelcomeShowerEnabled = true; ChaosRunHost.ChooseBoon(null); overlay.FinishCountdown();
+            Assert.Contains(loc.Get("chaos_welcome_shower"), state.RecentEvents);
+        }
+        finally { loc.SetLanguage(language); }
+    });
+
+    // Hand-ported from #4776: WPF OnBoonChosen's feedback (ChaosModeService.cs:1546-1584).
+    [Fact]
+    public Task Draft_choices_report_resistance_and_sins() => WithFreshRun(() =>
+    {
+        var loc = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+        ChaosMeta.State.LessonsComplete.Add("silk_touch");
+        CoreSettings.Current.ChaosAnnouncerEnabled = true;
+        var cfg = Cfg(); cfg.BoonDraftEnabled = true;
+        ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+        overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests(); Ticks(80);
+        var state = ChaosRunHost.State!;
+        ChaosRunHost.ChooseBoon(null);
+        Assert.Contains(loc.Get("chaos_event_skip"), state.RecentEvents);
+        Assert.Equal(loc.Get("chaos_announce_resist"), ChaosAnnouncerOverlay.Active!.Current!.Text);
+        overlay.FinishCountdown(); ChaosAnnouncerOverlay.CloseActive();
+        state.SinExtraMult = 0.25; state.MaxedBoons.Add("surrender");
+        Ticks(80);
+        var sin = ChaosBoonPool.All.First(b => b.IsCurse);
+        ChaosRunHost.ChooseBoon(sin);
+        Assert.Contains(loc.GetF("chaos_event_sin_bonus", 0.25), state.RecentEvents);
+        Assert.Contains(loc.Get("chaos_event_sin_shielded"), state.RecentEvents);
+        Assert.Contains(loc.Get("chaos_event_sin_resistance"), state.RecentEvents);
+        Assert.EndsWith(sin.Name, ChaosAnnouncerOverlay.Active!.Current!.Text);
+        // WPF ChaosModeService.cs:1571 skull, as the curse icon (#3541); with word-art the picture carries it.
+        if (ChaosEffectBannerOverlay.ResolveArt(sin.Id) == null)
+            Assert.Equal(ChaosOverlayWindow.CurseIcon, Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions
+                .GetLogicalDescendants(ChaosAnnouncerOverlay.Active!).OfType<ConditioningControlPanel.Avalonia.Controls.IconGlyph>()).Kind);
+    });
+
+    // WPF ChaosModeService.cs:1454,1588,3104-3113: announce each depth crossing once.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Act_crossing_announces_depth_once(bool drafts) => WithFreshRun(() =>
+    {
+        ChaosMeta.State.LessonsComplete.Add("silk_touch");
+        CoreSettings.Current.ChaosAnnouncerEnabled = true;
+        var cfg = Cfg(); cfg.DurationSec = 140; cfg.WaveCount = 7; cfg.BoonDraftEnabled = drafts;
+        ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+        overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+        for (int wave = 2; wave <= 6; wave++)
+        {
+            ChaosAnnouncerOverlay.CloseActive();
+            Ticks(80);
+            if (drafts) ChaosRunHost.ChooseBoon(null);
+            if (wave < 6 && drafts) overlay.FinishCountdown();
+        }
+        var queue = (ChaosAnnounceQueue)typeof(ChaosAnnouncerOverlay).GetField("Queue", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var messages = new List<string>();
+        if (ChaosAnnouncerOverlay.Active?.Current is { } current) messages.Add(current.Text);
+        while (queue.TryDequeue(out var item)) messages.Add(item.Text);
+        Assert.Equal(2, ChaosRunHost.State!.ActIndex);
+        Assert.Single(messages.Where(x => x == "DEPTH 2"));
+        if (drafts) overlay.FinishCountdown();
+        Ticks(4);
+        Assert.False(queue.TryDequeue(out _));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Act_crossing_uses_the_selected_language(bool drafts) => WithFreshRun(() =>
+    {
+        var loc = LocalizationManager.Instance;
+        var previous = loc.CurrentLanguage;
+        try
+        {
+            loc.SetLanguage("de");
+            ChaosMeta.State.LessonsComplete.Add("silk_touch");
+            CoreSettings.Current.ChaosAnnouncerEnabled = true;
+            var cfg = Cfg(); cfg.DurationSec = 140; cfg.WaveCount = 7; cfg.BoonDraftEnabled = drafts;
+            ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+            overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            for (int wave = 2; wave <= 6; wave++)
+            {
+                ChaosAnnouncerOverlay.CloseActive(); Ticks(80);
+                if (drafts) ChaosRunHost.ChooseBoon(null);
+                if (wave < 6 && drafts) overlay.FinishCountdown();
+            }
+            var queue = (ChaosAnnounceQueue)typeof(ChaosAnnouncerOverlay).GetField("Queue", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+            var messages = new List<string>();
+            if (ChaosAnnouncerOverlay.Active?.Current is { } current) messages.Add(current.Text);
+            while (queue.TryDequeue(out var item)) messages.Add(item.Text);
+            Assert.Single(messages, x => x == "TIEFE 2");
+        }
+        finally { loc.SetLanguage(previous); }
+    });
+
+    [Theory]
+    [InlineData("en", "DEPTH 2")]
+    [InlineData("de", "TIEFE 2")]
+    [InlineData("es", "PROFUNDIDAD 2")]
+    [InlineData("fr", "PROFONDEUR 2")]
+    [InlineData("it", "PROFONDITÀ 2")]
+    [InlineData("ja", "深度 2")]
+    [InlineData("ko", "깊이 2")]
+    [InlineData("pt-BR", "PROFUNDIDADE 2")]
+    [InlineData("ru", "ГЛУБИНА 2")]
+    [InlineData("zh-CN", "深度 2")]
+    public Task Depth_copy_formats_in_every_language(string language, string expected) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup(); var loc = LocalizationManager.Instance; var previous = loc.CurrentLanguage;
+        try { loc.SetLanguage(language); Assert.Equal(expected, Loc.GetF("chaos_announce_depth", 2)); }
+        finally { loc.SetLanguage(previous); }
+        return Task.CompletedTask;
+    });
+
+    // Hand-ported from #3541: WPF AnnounceFinalLoopIfEntering (ChaosModeService.cs:1460,1625,1639-1647).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task The_last_loop_is_announced_once_when_it_begins(bool drafts) => WithFreshRun(() =>
+    {
+        var loc = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+        ChaosMeta.State.LessonsComplete.Add("silk_touch");
+        CoreSettings.Current.ChaosAnnouncerEnabled = true;
+        var cfg = Cfg(); cfg.BoonDraftEnabled = drafts;
+        ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+        overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+        var state = ChaosRunHost.State!;
+        int LastLoops() => state.RecentEvents.Count(e => e == loc.Get("chaos_event_last_loop"));
+        void Wave()
+        {
+            Ticks(80);
+            if (!drafts) return;
+            ChaosRunHost.ChooseBoon(null);
+            ChaosAnnouncerOverlay.CloseActive();
+            Assert.Equal(0, LastLoops());   // never under the draft table: the banner waits for GO
+            overlay.FinishCountdown();
+        }
+        Wave();
+        Assert.Equal(2, state.WaveIndex);
+        Assert.Equal(0, LastLoops());
+        ChaosAnnouncerOverlay.CloseActive();
+        Wave();
+        Assert.Equal(3, state.WaveIndex);
+        Assert.Equal(1, LastLoops());
+        Assert.Equal("final_loop", ChaosAnnouncerOverlay.Active!.Current!.ArtKey);
+        Assert.Equal(ChaosAnnounceKind.Depth, ChaosAnnouncerOverlay.Active.Current.Kind);
+        Ticks(20);
+        Assert.Equal(1, LastLoops());
+    });
+
+    // Hand-ported from #3541: WPF ResumeAfterDraft (ChaosModeService.cs:1614) plays one unlock cue for the deferred cards.
+    [Fact]
+    public Task Deferred_draft_cards_play_one_unlock_cue_at_go() => WithFreshRun(() =>
+    {
+        var cues = new List<string>();
+        var old = CoreAudio.PlayOneShotProvider;
+        CoreAudio.PlayOneShotProvider = (path, _, _, _, _) => cues.Add(System.IO.Path.GetFileNameWithoutExtension(path));
+        try
+        {
+            var meta = ChaosMeta.State; meta.LessonsComplete.Add("silk_touch");
+            meta.LessonsComplete.Remove("draft4");
+            meta.LessonProgress["draft4"] = ChaosLessons.ById("draft4")!.Target - 1;
+            var cfg = Cfg(); cfg.BoonDraftEnabled = true;
+            ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
+            overlay.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            Ticks(80);
+            ChaosRunHost.ChooseBoon(ChaosBoonPool.All.First(b => !b.IsCurse));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain("ui_unlock", cues);
+            overlay.FinishCountdown();
+            Assert.True(ChaosUnlockCardOverlay.IsShowing);
+            Assert.Single(cues, c => c == "ui_unlock");
+        }
+        finally { CoreAudio.PlayOneShotProvider = old; }
+    });
 
     /// <summary>WPF ChaosToyButtonWindow: one hero button per equipped toy; a real click fires the
     /// toy (cooldown starts, the status counts down on the run clock); the toy key rides the panic
@@ -204,7 +1289,11 @@ public sealed class ChaosRunHostTests
                 await ConditioningControlPanel.Avalonia.Views.Overlays.ChaosFlashOverlay.ShowPath(
                     new[] { new PixelRect(0, 0, 1920, 1080) }, gif, 60000, 0.30);
                 Assert.True(ConditioningControlPanel.Avalonia.Views.Overlays.ChaosFlashOverlay.IsShowing);
+                ChaosFieldFxOverlay.SkipPlatformChecksForTests = true;
+                ChaosFieldFxOverlay.SnapRipple(new Point(10, 10), 50, 60000);
+                Assert.NotNull(ChaosFieldFxOverlay.Active);
                 Ticks(244);   // past the 60 s run
+                Assert.Null(ChaosFieldFxOverlay.Active);
                 Assert.True(ChaosRunHost.Overlay!.FindControl<Border>("ResultsPanel")!.IsVisible);
                 Assert.False(ConditioningControlPanel.Avalonia.Views.Overlays.ChaosFlashOverlay.IsShowing);
             }
@@ -214,6 +1303,8 @@ public sealed class ChaosRunHostTests
                 ConditioningControlPanel.Avalonia.Views.Overlays.ChaosFlashOverlay.CloseActive();
                 ConditioningControlPanel.Avalonia.Views.Overlays.ChaosFlashOverlay.SkipPlatformChecksForTests = false;
                 ConditioningControlPanel.Avalonia.Views.Overlays.ChaosFlashOverlay.Schedule = schedule;
+                ChaosFieldFxOverlay.CloseActive();
+                ChaosFieldFxOverlay.SkipPlatformChecksForTests = false;
                 System.IO.Directory.Delete(dir, true);
             }
         });
@@ -237,6 +1328,31 @@ public sealed class ChaosRunHostTests
                 Assert.False(ChaosRunHost.IsActive || ChaosRunHost.IsDescending);
             }
             finally { ChaosRunHost.ForceShutdown(); shell.Close(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task PanicSurfaceClosesHudInputRegion()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                var hud = ChaosRunHost.Hud!;
+                int calls = 0;
+                hud.InputRegionOverride = _ => calls++;
+                hud.SetPreRunExpanded(true);
+                Assert.True(calls > 0);
+                ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(x => x.Id == "chaos").Stop(null);
+                Assert.False(hud.IsVisible);
+                int stopped = calls;
+                hud.SetPreRunExpanded(true);
+                Assert.Equal(stopped, calls);
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
             return Task.CompletedTask;
         });
     }
@@ -288,6 +1404,60 @@ public sealed class ChaosRunHostTests
                 Assert.Equal(at, state.ElapsedSec);
             }
             finally { ChaosRunHost.ForceShutdown(); shell.Close(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>The countdown skip and the panic key ride separate hooks in no fixed order: a skip that
+    /// lands while the panic is still queued must never start the run (no boons, HUD clock or toys).</summary>
+    [Fact]
+    public async Task A_skip_landing_before_a_queued_panic_never_starts_the_run()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var s = CoreSettings.Current;
+            (bool pe, string pk) = (s.PanicKeyEnabled, s.PanicKey);
+            var oldTeardown = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = () => { };
+            s.PanicKeyEnabled = true;
+            s.PanicKey = "F8";
+            var shell = new MainShellWindow();
+            shell.Show();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                var overlay = ChaosRunHost.Overlay!;
+                // Win32Input.OnPanicPress: the hook thread queues the panic...
+                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(
+                    () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1, 12, 0, 0)));
+                overlay.FinishCountdown();   // ...and the skip runs first
+                Assert.True(ChaosRunHost.IsActive);
+                Assert.False(ChaosRunHost.IsDescending);
+                Assert.Null(ConditioningControlPanel.Avalonia.Platform.X11PanicKey.ToyKeys);   // StartToys never ran
+                Assert.Null(ChaosRunHost.BoonBar);
+
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();   // the panic, then the deferred BeginRun
+                Assert.False(ChaosRunHost.IsActive || ChaosRunHost.IsDescending);
+                Assert.Null(ConditioningControlPanel.Avalonia.Platform.X11PanicKey.ToyKeys);
+                Assert.Null(ChaosRunHost.BoonBar);
+                Assert.False(ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.PanicPending);
+
+                // A queued press that stops nothing (a lock card took it) only delays the start.
+                ChaosRunHost.StartRun(Cfg());
+                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(() => { });
+                ChaosRunHost.Overlay!.FinishCountdown();
+                Assert.False(ChaosRunHost.IsDescending);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(ChaosRunHost.IsDescending);
+                ChaosRunHost.StopTimerForTests();
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown(); shell.Close();
+                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = oldTeardown;
+                (s.PanicKeyEnabled, s.PanicKey) = (pe, pk);
+            }
             return Task.CompletedTask;
         });
     }
@@ -417,12 +1587,17 @@ public sealed class ChaosRunHostTests
             ChaosHubWindow? hub = null;
             try
             {
+                var settings = new SettingsService();
+                CoreSettings.ServiceProvider = () => settings;
+                settings.Current.ChaosBoonDraftEnabled = false;
                 hub = new ChaosHubWindow();
                 hub.FindControl<Button>("BtnMenuFallIn")!
                     .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                 Assert.True(ChaosRunHost.IsActive);
                 Assert.Equal(ChaosPlayMode.Story, ChaosRunHost.State!.Config.PlayMode);
+                Assert.False(ChaosRunHost.State.Config.ScriptedFirstRun);
+                Assert.False(ChaosRunHost.State.Config.BoonDraftEnabled);
 
                 ChaosRunHost.Overlay!.FinishCountdown();
                 var state = ChaosRunHost.State!;
@@ -553,6 +1728,238 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    [Fact]
+    public async Task Held_snap_banks_lifetime_channel_seconds()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.State!.Focus = 100;
+                var now = DateTime.UnixEpoch;
+                BubbleOverlay.Field.Clock = () => now;
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { VariantId = "pink", IsLive = true, FuseMs = 5000, SizePx = 200, Payload = new FlashPayload() });
+                BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+                now = now.AddMilliseconds(1100);
+                BubbleOverlay.Field.Step();
+                Assert.True(b.DefusedViaChannel);
+                Assert.Equal(1.1, ChaosMeta.State.TotalChannelSeconds, 6);
+            }
+            finally { ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow; FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_end_banks_an_active_channel(bool fullCourse)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosRunHost.State!.Focus = 100;
+                var now = DateTime.UnixEpoch;
+                BubbleOverlay.Field.Clock = () => now;
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { VariantId = "pink", IsLive = true, FuseMs = 5000, SizePx = 200, Payload = new FlashPayload() });
+                BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+                now = now.AddMilliseconds(700);
+                if (fullCourse) ChaosRunHost.State.ElapsedSec = ChaosRunHost.State.RunDurationSec;
+                ChaosRunHost.RequestStop();
+                Assert.Equal(0.7, ChaosMeta.State.TotalChannelSeconds, 6);
+            }
+            finally { ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow; FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    private sealed class ChaperoneMissDice : Random
+    {
+        private bool _rolled;
+        public override double NextDouble() { if (_rolled) return 0; _rolled = true; return 0.99; }
+        public override int Next(int minValue, int maxValue) => minValue;
+    }
+    private sealed class TeaseDice : Random
+    {
+        public override double NextDouble() => 0;
+        public override int Next(int minValue, int maxValue) => minValue;
+    }
+    // Starts a German, announced, TeaseDice run; every hook set here is restored after the body.
+    private static Task TeaseRun(Action<ChaosRunState, List<string>> body, bool fx = false) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup(); FreshMeta();
+        var (rng, popText, language, announcer, bark, firer) = (ChaosRunHost.Rng, ChaosRunHost.PopText,
+            LocalizationManager.Instance.CurrentLanguage, CoreSettings.Current.ChaosAnnouncerEnabled, ChaosRunHost.TeaseBark, EffectPayload.Firer);
+        var (fxOn, composited, skipChecks) = (CoreSettings.Current.ChaosSkiaFxEnabled, ChaosSkiaFxOverlay.Composited, ChaosSkiaFxOverlay.SkipPlatformChecksForTests);
+        try
+        {
+            var barks = new List<string>(); ChaosRunHost.TeaseBark = (t, n) => barks.Add($"{t}:{n}");
+            ChaosRunHost.Rng = new TeaseDice(); if (fx) (CoreSettings.Current.ChaosSkiaFxEnabled, ChaosSkiaFxOverlay.Composited, ChaosSkiaFxOverlay.SkipPlatformChecksForTests) = (true, () => true, true);
+            ChaosRunHost.StartRun(Cfg()); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            LocalizationManager.Instance.SetLanguage("de"); CoreSettings.Current.ChaosAnnouncerEnabled = true; ChaosAnnouncerOverlay.CloseActive();
+            body(ChaosRunHost.State!, barks);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown(); (ChaosRunHost.Rng, ChaosRunHost.PopText, ChaosRunHost.TeaseBark, EffectPayload.Firer) = (rng, popText, bark, firer);
+            CoreSettings.Current.ChaosAnnouncerEnabled = announcer; LocalizationManager.Instance.SetLanguage(language);
+            (CoreSettings.Current.ChaosSkiaFxEnabled, ChaosSkiaFxOverlay.Composited, ChaosSkiaFxOverlay.SkipPlatformChecksForTests) = (fxOn, composited, skipChecks);
+            FreshMeta();
+        }
+        return Task.CompletedTask;
+    });
+    [Fact]
+    public Task Tease_spawn_respects_rank_and_scripted_run_and_replaces_a_slot() => TeaseRun((state, barks) =>
+    {
+        var cfg = state.Config; ChaosMeta.State.RunsCompleted = 0;
+        Assert.False(ChaosRunHost.TrySpawnTease(cfg, 0.5));
+        ChaosMeta.State.RunsCompleted = 10; cfg.ScriptedFirstRun = true;
+        Assert.False(ChaosRunHost.TrySpawnTease(cfg, 0.5));
+        // WPF rolls the Chaperone first (ChaosModeService.cs:1264): miss it, then the Tease roll hits.
+        cfg.ScriptedFirstRun = false; ChaosRunHost.Rng = new ChaperoneMissDice(); ChaosRunHost.SpawnTick();
+        Assert.Single(BubbleOverlay.Field.Bubbles, b => b.Spec?.IsTease == true);
+        Assert.True(ChaosMeta.State.SeenTease); Assert.Equal("Tease: nicht berühren", ChaosAnnouncerOverlay.Active!.Current!.Text);
+        Assert.Equal(new[] { "ChaosTeaseDebut:" }, barks);
+    });
+    [Fact]
+    public Task Tease_press_bursts_once_shield_blocks_payload_and_combo_halves() => TeaseRun((state, barks) =>
+    {
+        int fired = 0; EffectPayload.Firer = _ => fired++;
+        var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsTease = true, SizePx = 200, Payload = new FlashPayload() });
+        state.Combo = 9; state.Shields = 1; state.Heat = 0.5;
+        BubbleOverlay.PopChaos(b); Assert.False(b.Popping);
+        BubbleOverlay.HoldChaos(true); BubbleOverlay.Press(b, b.CenterX, b.CenterY); Assert.False(b.Popping);
+        BubbleOverlay.HoldChaos(false); BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+        var fx = ChaosSkiaFxOverlay.Active!; Assert.True(fx.Fx.ParticleCount > 0);
+        Assert.Equal((1, 0, 4, 0), (state.Detonated, state.Shields, state.Combo, fired)); Assert.Equal(0.3, state.Heat, 5);
+        int particles = fx.Fx.ParticleCount; BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+        Assert.Equal(particles, fx.Fx.ParticleCount);
+        var c = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsTease = true, SizePx = 200, Payload = new FlashPayload() });
+        state.Combo = 3; CoreSettings.Current.ChaosSkiaFxEnabled = false;
+        BubbleOverlay.Press(c, c.CenterX, c.CenterY);
+        Assert.Equal(particles, fx.Fx.ParticleCount);
+        Assert.Equal((2, 1, 1, 1), (state.Detonated, state.Combo, state.EffectsFired, fired));
+        Assert.Equal(new[] { "ChaosTeaseClicked:", "ChaosTeaseClicked:" }, barks);
+    }, fx: true);
+    [Theory]
+    [InlineData(true), InlineData(false)]
+    public Task Tease_expires_once_and_rewards_restraint(bool hint) => TeaseRun((state, barks) =>
+    {
+        state.Focus = 20; string? label = null;
+        ChaosRunHost.PopText = (_, _, text, _) => label = text;
+        var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsTease = true, SizePx = 200 });
+        double x = b.X, y = b.Y; BubbleOverlay.HoldChaos(true);
+        for (int i = 0; i < 200; i++) BubbleOverlay.Field.Step();
+        Assert.False(b.Popping); Assert.Equal((x, y), (b.X, b.Y));
+        BubbleOverlay.HoldChaos(false); for (int i = 0; i < 234; i++) BubbleOverlay.Field.Step();
+        Assert.False(b.Popping);
+        Assert.NotEqual((x, y), (b.X, b.Y)); Assert.True(BubbleOverlay.ShowsTeaseHint(b));
+        var other = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsTease = true, SizePx = 200 });
+        BubbleOverlay.Field.Step();
+        Assert.False(BubbleOverlay.ShowsTeaseHint(other));   // learned: retired from live bubbles too
+        Assert.True(b.Popping && b.Deflating);
+        Assert.Equal((30, "WIDERSTANDEN", 5, 0), (state.Focus, label, ChaosMeta.State.Gold, state.Detonated));
+        Assert.True(state.Score > 0);
+        if (hint) Assert.Contains("tease", ChaosMeta.State.BubbleHintsLearned);
+        else Assert.Equal("Widerstanden. +5 Gold", ChaosAnnouncerOverlay.Active!.Current!.Text);
+        double score = state.Score; for (int i = 0; i < 30; i++) BubbleOverlay.Field.Step();
+        Assert.Equal((score, 5), (state.Score, ChaosMeta.State.Gold));
+        for (int i = 0; i < 5; i++) ChaosRunHost.OnTeaseDenied(b);
+        Assert.Equal(new[] { "ChaosTeaseDenied:1", "ChaosTeaseDenied:2", "ChaosTeaseDenied:3", "ChaosTeaseDenied:4",
+            "ChaosTeaseDenied:5", "ChaosTeaseDeniedStreak:5", "ChaosTeaseDenied:6" }, barks);
+    });
+
+    [Fact]
+    public async Task No_focus_announcement_is_throttled_and_panic_clears_it()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            bool enabled = CoreSettings.Current.ChaosAnnouncerEnabled;
+            string language = LocalizationManager.Instance.CurrentLanguage;
+            try
+            {
+                CoreSettings.Current.ChaosAnnouncerEnabled = true;
+                LocalizationManager.Instance.SetLanguage("en");
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosAnnouncerOverlay.CloseActive();
+                var now = DateTime.UtcNow;
+                BubbleOverlay.Field.Clock = () => now;
+                ChaosRunHost.State!.Focus = 0;
+                void Press() { var b = BubbleOverlay.SpawnChaos(LiveSpec()); BubbleOverlay.Press(b, b.CenterX, b.CenterY); }
+                Press();
+                Assert.Equal("NO FOCUS TO DEFUSE", ChaosAnnouncerOverlay.Active!.Current!.Text);
+                Assert.Equal(1300, ChaosAnnouncerOverlay.Active.Current.HoldMs);
+                Assert.Equal(ChaosAnnounceKind.Temptation, ChaosAnnouncerOverlay.Active.Current.Kind);
+                Press();
+                Assert.Equal(0, ChaosAnnouncerOverlay.QueuedCount);
+                now = now.AddMilliseconds(1500);
+                Press();
+                Assert.Equal(1, ChaosAnnouncerOverlay.QueuedCount);
+                PanicSurfaces.All.Single(x => x.Id == "chaos").Stop(null);
+                Assert.Null(ChaosAnnouncerOverlay.Active);
+                Assert.Equal(0, ChaosAnnouncerOverlay.QueuedCount);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow;
+                CoreSettings.Current.ChaosAnnouncerEnabled = enabled;
+                LocalizationManager.Instance.SetLanguage(language); FreshMeta();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Unleashed_collar_save_announces_and_panic_clears_it()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            bool enabled = CoreSettings.Current.ChaosAnnouncerEnabled;
+            string language = LocalizationManager.Instance.CurrentLanguage;
+            try
+            {
+                CoreSettings.Current.ChaosAnnouncerEnabled = true;
+                LocalizationManager.Instance.SetLanguage("en");
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                ChaosAnnouncerOverlay.CloseActive();
+                var state = ChaosRunHost.State!;
+                state.Focus = 100; state.Shields = 0; state.CollarSaves = 1; state.UnleashedEnabled = true;
+                var b = BubbleOverlay.SpawnChaos(LiveSpec());
+                ChaosRunHost.OnDetonated(b);
+                Assert.Equal("UNLEASHED", ChaosAnnouncerOverlay.Active!.Current!.Text);
+                Assert.Equal("unleashed", ChaosAnnouncerOverlay.Active.Current.ArtKey);
+                Assert.Equal(ChaosAnnounceKind.PowerUp, ChaosAnnouncerOverlay.Active.Current.Kind);
+                PanicSurfaces.All.Single(x => x.Id == "chaos").Stop(null);
+                Assert.Null(ChaosAnnouncerOverlay.Active);
+                ChaosRunHost.OnDetonated(b);
+                Assert.Null(ChaosAnnouncerOverlay.Active);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown(); CoreSettings.Current.ChaosAnnouncerEnabled = enabled;
+                LocalizationManager.Instance.SetLanguage(language); FreshMeta();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     private static EffectBubbleSpec LiveSpec() => new()
         { VariantId = "pink", IsLive = true, FuseMs = 5000, SizePx = 200, Payload = new FlashPayload() };
 
@@ -627,11 +2034,14 @@ public sealed class ChaosRunHostTests
     }
 
     /// <summary>The run's juice hooks recorded in order: labels (PopText), cues (CoreAudio), pulses, shakes.</summary>
+    private static Action<double, double, string, global::Avalonia.Media.Color>? _previousPopText;
+
     private static System.Collections.Generic.List<string> Juice()
     {
         var log = new System.Collections.Generic.List<string>();
+        _previousPopText = ChaosRunHost.PopText;
         ChaosRunHost.PopText = (_, y, w, _) => log.Add("label:" + w);
-        ChaosRunHost.PulseFx = (c, s) => log.Add($"pulse:{c.R},{c.G},{c.B}@{s:0.00}");
+        ChaosRunHost.PulseFx = (c, s) => log.Add(FormattableString.Invariant($"pulse:{c.R},{c.G},{c.B}@{s:0.00}"));   // invariant: the expected strings use a dot on every culture
         ChaosRunHost.ShakeFx = (i, ms) => log.Add($"shake:{i:0.000}/{ms}");
         CoreAudio.PlayOneShotProvider = (p, _, _, _, _) => log.Add("sfx:" + System.IO.Path.GetFileNameWithoutExtension(p));
         return log;
@@ -639,8 +2049,17 @@ public sealed class ChaosRunHostTests
 
     private static void Unjuice()
     {
-        ChaosRunHost.PopText = null; ChaosRunHost.PulseFx = null; ChaosRunHost.ShakeFx = null;
+        ChaosRunHost.PopText = _previousPopText; ChaosRunHost.PulseFx = null; ChaosRunHost.ShakeFx = null;
         CoreAudio.PlayOneShotProvider = null;
+    }
+
+    [Fact]
+    public void Juice_restores_the_previous_pop_text_sink()
+    {
+        var previous = ChaosRunHost.PopText;
+        try { Juice(); }
+        finally { Unjuice(); }
+        Assert.Same(previous, ChaosRunHost.PopText);
     }
 
     /// <summary>WPF CompleteDefuse (SNAP, :4577) + the hiss (:1571) + OnDefused's green confirm (:2049);
@@ -667,7 +2086,8 @@ public sealed class ChaosRunHostTests
                 var b = BubbleOverlay.SpawnChaos(LiveSpec());
                 BubbleOverlay.Press(b, b.CenterX, b.CenterY);
                 for (int i = 0; i < 40 && !b.Popping; i++) BubbleOverlay.Field.Step();
-                Assert.Equal(new[] { "sfx:defuse_hiss", "label:SNAP", "pulse:90,255,150@0.16" }, log.Where(e => !e.StartsWith("label:+")));
+                Assert.Equal(new[] { "sfx:defuse_hiss", "label:SNAP", "pulse:90,255,150@0.16",
+                    "pulse:255,170,80@0.05" }, log.Where(e => !e.StartsWith("label:+")));
 
                 string[] Press(int shields, int collars)
                 {
@@ -684,7 +2104,7 @@ public sealed class ChaosRunHostTests
                 Assert.Equal("sfx:resist_crumble", Press(1, 0)[4]);   // the last point has its own cue
                 Assert.Equal(noFocus.Concat(new[] { "sfx:collar_save", "pulse:255,215,0@0.32",
                     $"shake:{(0.25 + s * 0.3) * 0.5:0.000}/280" }), Press(0, 1));
-                Assert.Equal(noFocus.Concat(new[] { "sfx:trigger", $"pulse:255,50,50@{0.4 + s * 0.35:0.00}",
+                Assert.Equal(noFocus.Concat(new[] { "sfx:trigger", FormattableString.Invariant($"pulse:255,50,50@{0.4 + s * 0.35:0.00}"),
                     $"shake:{(0.4 + s * 0.5) * 0.5:0.000}/380" }), Press(0, 0));
             }
             finally { Unjuice(); ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow; FreshMeta(); }
@@ -710,10 +2130,195 @@ public sealed class ChaosRunHostTests
                 var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
                     { VariantId = "spiral", SizePx = 200, Payload = new FlashPayload() });
                 BubbleOverlay.Press(b, b.CenterX, b.CenterY);
-                Assert.Equal(new[] { "sfx:", "label:SPIRAL" },
+                Assert.Equal(new[] { "sfx:", "label:SPIRAL", "pulse:255,200,235@0.10", "pulse:255,170,80@0.05" },   // + WPF benign pulse, combo micro pulse
                     log.Where(e => !e.StartsWith("label:+")).Select(e => e.StartsWith("sfx:Pop") ? "sfx:" : e));
             }
             finally { Unjuice(); ChaosRunHost.ForceShutdown(); FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF CheckComboMilestone (:3081-3084): crossing ×25 plays streak_milestone, announces
+    /// "STREAK ×25" and fires the big gold pulse once.</summary>
+    [Fact]
+    public async Task Crossing_a_big_combo_threshold_plays_the_cue_and_announces_the_streak()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            var log = Juice();
+            var s = CoreSettings.Current;
+            bool was = s.ChaosAnnouncerEnabled;
+            s.ChaosAnnouncerEnabled = true;
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosAnnouncerOverlay.CloseActive();
+                ChaosRunHost.State!.Combo = 24;
+                log.Clear();
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { VariantId = "spiral", SizePx = 200, Payload = new FlashPayload() });
+                BubbleOverlay.Press(b, b.CenterX, b.CenterY);
+                Assert.Equal(new[] { "sfx:streak_milestone", "pulse:255,230,120@0.55" },
+                    log.SkipWhile(e => e != "sfx:streak_milestone").Take(2));
+                Assert.Equal("STREAK ×25", ChaosAnnouncerOverlay.Active?.Current?.Text);
+            }
+            finally
+            {
+                ChaosAnnouncerOverlay.CloseActive();
+                s.ChaosAnnouncerEnabled = was;
+                Unjuice(); ChaosRunHost.ForceShutdown(); FreshMeta();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF OnDefused (:1984-2052): the first snap banks its first-time bonus with a feed line
+    /// (OnFirstTimeAwarded :209), each snap raises this loop's snap_field (ChaosLessonHooks :161) and
+    /// feeds Slow Recovery (CountRegenPop :2427); last_breath counts only a held brink snap.
+    /// Combo milestones are lane fin2-chaos-fx-window's.</summary>
+    [Fact]
+    public async Task Snaps_bank_the_first_time_raise_snap_field_and_regrow_resistance()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            var log = Juice();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                var state = ChaosRunHost.State!;
+                state.ShieldRegenPops = 2;
+                state.StartShields = 3; state.Shields = 2;
+                long sparks0 = ChaosMeta.State.Sparks;
+                void Snap() { log.Clear(); BubbleOverlay.SpawnChaos(LiveSpec()); BubbleOverlay.Field.DefuseAllLive(); }
+
+                Snap();
+                Assert.True(ChaosFirstTimes.IsAwarded(ChaosFirstTimes.Snap));
+                Assert.Equal(sparks0 + ChaosFirstTimes.Amounts[ChaosFirstTimes.Snap], ChaosMeta.State.Sparks);
+                Assert.Contains($"+10 {ChaosGlyphs.Drops} first snap", state.RecentEvents);
+                Assert.Equal(1, ChaosLessons.Progress("snap_field"));
+                Assert.Equal(2, state.Shields);
+                Snap();
+                Assert.Equal(sparks0 + 10, ChaosMeta.State.Sparks);   // once
+                Assert.Equal(2, ChaosLessons.Progress("snap_field"));
+                Assert.Equal(3, state.Shields);   // the second pop regrows one
+                Assert.Contains("pulse:120,220,160@0.18", log);
+                Assert.Contains("\u2665 resistance regrows", state.RecentEvents);
+
+                // last_breath (ChaosLessonHooks :159): only a HELD snap started with <= 0.8 s of fuse.
+                Assert.Equal(0, ChaosLessons.Progress("last_breath"));   // free snaps never count
+                state.Focus = 100;
+                var t = DateTime.UnixEpoch;
+                BubbleOverlay.Field.Clock = () => t = t.AddMilliseconds(32);
+                var brink = BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { VariantId = "pink", IsLive = true, FuseMs = 700, SizePx = 200, Payload = new FlashPayload() });
+                BubbleOverlay.Press(brink, brink.CenterX, brink.CenterY);
+                for (int i = 0; i < 40 && !brink.Popping; i++) BubbleOverlay.Field.Step();
+                Assert.True(brink.DefusedViaChannel);
+                Assert.Equal(1, ChaosLessons.Progress("last_breath"));
+            }
+            finally { Unjuice(); ChaosRunHost.ForceShutdown(); BubbleOverlay.Field.Clock = () => DateTime.UtcNow; FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    // WPF ChaosModeService :1768/:1844/:2427: treats share the snap counter,
+    // full resistance clears partial credit, and a fresh run starts at zero.
+    [Fact]
+    public async Task Treats_bank_once_and_regen_discards_full_shield_and_previous_run_credit()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            var log = Juice();
+            try
+            {
+                void Start()
+                {
+                    ChaosRunHost.StartRun(Cfg());
+                    ChaosRunHost.Overlay!.FinishCountdown();
+                    ChaosRunHost.State!.ShieldRegenPops = 2;
+                    ChaosRunHost.State.StartShields = 3;
+                    ChaosRunHost.State.Shields = 2;
+                }
+                void Pop() => BubbleOverlay.PopChaos(BubbleOverlay.SpawnChaos(
+                    new EffectBubbleSpec { VariantId = "flash", SizePx = 200, Payload = new FlashPayload() }));
+                Start();
+                long before = ChaosMeta.State.Sparks;
+                Pop();
+                Assert.Equal(before + 5, ChaosMeta.State.Sparks);
+                Assert.Contains("label:+5 " + ChaosGlyphs.Drops + " first taste", log);
+                var state = ChaosRunHost.State!;
+                Assert.Equal(2, state.Shields);
+                state.Shields = 3;
+                Pop();  // full clears partial credit
+                state.Shields = 2;
+                Pop();
+                Assert.Equal(2, state.Shields);
+                Pop();
+                Assert.Equal(3, state.Shields);
+                Assert.Equal(before + 5, ChaosMeta.State.Sparks);
+                state.Shields = 2;
+                Pop();  // leave one credit behind
+                ChaosRunHost.ForceShutdown();
+                Start();
+                Pop();
+                Assert.Equal(2, ChaosRunHost.State!.Shields);
+                Pop();
+                Assert.Equal(3, ChaosRunHost.State.Shields);
+            }
+            finally { Unjuice(); ChaosRunHost.ForceShutdown(); FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    // WPF ChaosModeService :2434: preserve English and localize the same regen event.
+    [Theory]
+    [InlineData("en", "♥ resistance regrows")]
+    [InlineData("de", "♥ Widerstand regeneriert sich")]
+    [InlineData("es", "♥ la resistencia se regenera")]
+    [InlineData("fr", "♥ la résistance se régénère")]
+    [InlineData("it", "♥ la resistenza si rigenera")]
+    [InlineData("ja", "♥ 抵抗力が回復")]
+    [InlineData("ko", "♥ 저항력 회복")]
+    [InlineData("pt-BR", "♥ a resistência se regenera")]
+    [InlineData("ru", "♥ сопротивление восстанавливается")]
+    [InlineData("zh-CN", "♥ 抵抗力恢复")]
+    public async Task Regen_feed_uses_the_selected_language(string language, string expected)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            var localization = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+            string previousLanguage = localization.CurrentLanguage;
+            try
+            {
+                localization.SetLanguage(language);
+                Assert.Equal(expected.Substring(2), localization.Get("chaos_resistance_regrows"));
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                var state = ChaosRunHost.State!;
+                state.ShieldRegenPops = 1;
+                state.StartShields = 3;
+                state.Shields = 2;
+                BubbleOverlay.PopChaos(BubbleOverlay.SpawnChaos(new EffectBubbleSpec
+                    { VariantId = "flash", SizePx = 200, Payload = new FlashPayload() }));
+                Assert.Equal(3, state.Shields);
+                Assert.Contains(expected, state.RecentEvents);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                FreshMeta();
+                localization.SetLanguage(previousLanguage);
+            }
             return Task.CompletedTask;
         });
     }
@@ -748,6 +2353,124 @@ public sealed class ChaosRunHostTests
                 Assert.Empty(log);
             }
             finally { Unjuice(); ChaosRunHost.ForceShutdown(); FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+    [Theory]
+    [InlineData(1, 1, 0.7, 0.8, "en", "Porn DVD", "📀 now loading")]
+    [InlineData(2, 1, 0.85, 0.9, "fr", "DVD porno", "📀 chargement")]
+    [InlineData(4, 2, 1.0, 1.0, "ja", "ポルノDVD", "📀 読み込み中")]
+    public async Task DvdToyKeyLaunchesRankedLogosAndGlowFollowsTheirLifetime(int level, int count, double speed, double scale, string language, string banner, string loading)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var saved = (ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.PrepareWindow, ChaosDvdOverlay.PlaySfx, ChaosEffectBannerOverlay.SkipPlatformChecksForTests, CoreSettings.Current.ChaosAccessoryKey1, CoreSettings.Current.PanicKey);
+            var previousLanguage = ConditioningControlPanel.Localization.LocalizationManager.Instance.CurrentLanguage;
+            var snapshot = ProcessStateSnapshot.Take();
+            try
+            {
+                Setup();
+                ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage(language);
+                FreshMeta();
+                var meta = ChaosMeta.State;
+                meta.ToyPockets = 1;
+                meta.ActiveLifetimeBoons.Add("porn_dvd");
+                meta.LifetimeBoonLevels["porn_dvd"] = level;
+                CoreSettings.Current.ChaosAccessoryKey1 = "Q";
+                CoreSettings.Current.PanicKey = "F8";
+                ChaosDvdOverlay.CanOverlay = () => true;
+                ChaosDvdOverlay.PrepareWindow = (_, _) => true;
+                ChaosDvdOverlay.PlaySfx = (_, _) => { };
+                ChaosEffectBannerOverlay.SkipPlatformChecksForTests = true;
+                try
+                {
+                    ChaosRunHost.StartRun(Cfg());
+                    ChaosRunHost.Overlay!.FinishCountdown();
+                    ChaosRunHost.StopTimerForTests();
+                    var toy = Assert.Single(ChaosRunHost.ToyButtons).Toy;
+                    ChaosRunHost.ToggleManualPause();
+                    ChaosRunHost.OnToyKey("Q");
+                    Assert.False(ChaosDvdOverlay.AnyActive);
+                    ChaosRunHost.ToggleManualPause();
+                    ChaosRunHost.OnToyKey("Q");
+                    Assert.Equal(count, ChaosDvdOverlay.Flock.Active.Count);
+                    foreach (var logo in ChaosDvdOverlay.Flock.Active)
+                    {
+                        Assert.Equal(scale, logo.FontScale);
+                        Assert.Equal(230 * speed, Math.Sqrt(logo.Vx * logo.Vx + logo.Vy * logo.Vy), 6);
+                        Assert.Equal(ChaosRunHost.State!.ToyPower["porn_dvd"], logo.RemainingSec);
+                    }
+                    Assert.True(ChaosEffectBannerOverlay.Active!.Strip.IsLive("dvd"));
+                    Assert.Equal(banner, ChaosEffectBannerOverlay.Active.Strip.Row.Single(e => e.Id == "dvd").Text);
+                    Assert.Contains(loading, ChaosRunHost.State!.RecentEvents);
+                    Assert.Equal(60, toy.CooldownRemainingSec);
+                    ChaosRunHost.OnToyKey("Q"); // cooldown must not spawn more
+                    Assert.Equal(count, ChaosDvdOverlay.Flock.Active.Count);
+                    ChaosRunHost.Tick();
+                    Assert.True(toy.IsEffectActive);
+                    ChaosDvdOverlay.Advance(30);
+                    ChaosDvdOverlay.Advance(0.3);
+                    ChaosRunHost.Tick();
+                    Assert.False(toy.IsEffectActive);
+                    Assert.False(ChaosEffectBannerOverlay.Active!.Strip.IsLive("dvd"));
+                    Assert.NotNull(ChaosDvdOverlay.Window);
+                    ChaosRunHost.ForceShutdown();
+                    Assert.Null(ChaosDvdOverlay.Window);
+                }
+                finally { ChaosRunHost.ForceShutdown(); FreshMeta(); }
+            }
+            finally
+            {
+                snapshot.Restore();
+                (ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.PrepareWindow, ChaosDvdOverlay.PlaySfx, ChaosEffectBannerOverlay.SkipPlatformChecksForTests, CoreSettings.Current.ChaosAccessoryKey1, CoreSettings.Current.PanicKey) = saved;
+                ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage(previousLanguage);
+            }
+            Assert.Equal(saved, (ChaosDvdOverlay.CanOverlay, ChaosDvdOverlay.PrepareWindow, ChaosDvdOverlay.PlaySfx, ChaosEffectBannerOverlay.SkipPlatformChecksForTests, CoreSettings.Current.ChaosAccessoryKey1, CoreSettings.Current.PanicKey));
+            Assert.Equal(previousLanguage, ConditioningControlPanel.Localization.LocalizationManager.Instance.CurrentLanguage);
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF ChaosModeService.cs:1844/1873/2025 + AchievementService.cs:570-609: prism, treat and defuse
+    /// pops each count toward the lifetime pop total (the 100-pop Sparkle) and credit quests (#3240).</summary>
+    [Fact]
+    public async Task Chaos_treat_prism_and_defuse_pops_count_toward_lifetime_pops_and_quests()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            var prop = typeof(global::ConditioningControlPanel.Avalonia.App).GetProperty("Achievements",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+            var (achWas, firerWas) = (prop.GetValue(null), EffectPayload.Firer);
+            var dir = System.IO.Directory.CreateTempSubdirectory("ccp-chaos-pops-").FullName;
+            var questsWas = global::ConditioningControlPanel.Avalonia.App.Quests;
+            using var quests = new QuestService(null, dir);
+            quests.Progress.DailyQuests = new List<ConditioningControlPanel.Models.ActiveQuest> { new("pop_parade_d") };
+            global::ConditioningControlPanel.Avalonia.App.Quests = quests;
+            try
+            {
+                var engine = new AchievementEngine(new AchievementStore(System.IO.Path.Combine(dir, "a.json")));
+                prop.SetValue(null, engine);
+                EffectPayload.Firer = null;
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.OnBubblePopped(new AmbientBubble { Spec = new EffectBubbleSpec { Payload = new FlashPayload() } });
+                Assert.Equal(1, quests.Progress.DailyQuests[0]!.CurrentProgress);
+                ChaosRunHost.OnBubblePopped(new AmbientBubble { Spec = new EffectBubbleSpec { Payload = new FlashPayload(), IsPrism = true } });
+                Assert.Equal(2, quests.Progress.DailyQuests[0]!.CurrentProgress);
+                ChaosRunHost.OnDefused(new AmbientBubble { Spec = new EffectBubbleSpec { Payload = new FlashPayload() } });
+                Assert.Equal(3, quests.Progress.DailyQuests[0]!.CurrentProgress);
+                Assert.Equal(3, engine.Progress.TotalBubblesPopped);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                global::ConditioningControlPanel.Avalonia.App.Quests = questsWas;
+                prop.SetValue(null, achWas);
+                EffectPayload.Firer = firerWas;
+                FreshMeta();
+            }
             return Task.CompletedTask;
         });
     }

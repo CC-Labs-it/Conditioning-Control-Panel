@@ -142,6 +142,23 @@ public sealed class ChasterTab2Tests
         Dispatcher.UIThread.RunJobs();
     }
 
+    [Fact]
+    public Task EndsTooltipNamesChastersEndAndPendingAdd() => AvaloniaTestDispatcher.RunAsync(() => Run((_, _, _) =>
+    {
+        var tab = new ChasterTabView();
+        var end = DateTime.UtcNow.AddDays(2);
+        var snapshot = new LockSnapshot("l1", "Cage", end, false, false, false, end);
+        var line = tab.FindControl<TextBlock>("TxtHeroEnds")!;
+        tab.PaintHeroEnds(snapshot, 3600);
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("chaster_hero_ends_tip",
+            end.ToLocalTime().ToString("ddd d MMM HH:mm"), CircesTab.Format(3600)), ToolTip.GetTip(line));
+        tab.PaintHeroEnds(snapshot, 0);
+        Assert.Null(ToolTip.GetTip(line));
+        tab.PaintHeroEnds(null, 3600);
+        Assert.Null(ToolTip.GetTip(line));
+        return Task.CompletedTask;
+    }));
+
     // WPF ChasterTabView.xaml.cs:99: the ticks run only while the page is on screen.
     [Fact]
     public Task HidingTheTabStopsBothTicksAndShowingResumesThem() => AvaloniaTestDispatcher.RunAsync(() => Run((_, _, _) =>
@@ -182,6 +199,29 @@ public sealed class ChasterTab2Tests
             Assert.True(title.IsVisible);
         }
         finally { w.Close(); }
+    }));
+
+    [Fact]
+    public Task PanicHoldRefreshesThePageEverySecond() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, _, _) =>
+    {
+        var tab = new ChasterTabView();
+        var w = new Window { Width = 1200, Height = 800, Content = tab };
+        var previous = ConditioningControlPanel.Services.Safety.PanicChasterHold.Service;
+        ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => chaster;
+        w.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(x => x.Id == "chaster-hold").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(TimeSpan.FromSeconds(1), tab.SlowTick.Interval);
+            var today = tab.FindControl<TextBlock>("TxtToday")!;
+            today.Text = "stale";
+            for (var i = 0; i < 100 && today.Text == "stale"; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+            Assert.NotEqual("stale", today.Text);
+            Assert.Contains(tab.PillTexts, text => text.StartsWith(ConditioningControlPanel.Localization.Loc.Get("chaster_stat_hold") + " "));
+        }
+        finally { w.Close(); ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = previous; }
     }));
 
     [Fact]
@@ -312,6 +352,69 @@ public sealed class ChasterTab2Tests
         }
         finally { detach(); }
         await Task.CompletedTask;
+    }));
+
+    private sealed class RemoteNoteRelay : System.Net.Http.HttpMessageHandler
+    {
+        internal string Poll = "{}";
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct)
+        {
+            var body = request.RequestUri!.AbsolutePath.EndsWith("/start") ? "{\"code\":\"ABC123\"}" : Poll;
+            Poll = "{}";
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(body) });
+        }
+    }
+
+    [Fact]
+    public Task RemoteCommandsBookOnlyLandedMedia() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, _, s) =>
+    {
+        s.ChasterTabEnabled = true;
+        s.ChasterPrices = new List<string> { "remote_media", "remote_video" };
+        var booked = new List<string>();
+        chaster.Booked += (id, _) => booked.Add(id);
+        using var server = new RemoteNoteRelay();
+        using var relay = ChasterHead.WireRemoteNotes(new RemoteRelay(() => "token", () => "subject", "test",
+            (action, _) => action == "show_spiral" ? "refused" : null, _ => { }, server) { AutoPoll = false });
+        Assert.Equal("ABC123", await relay.StartAsync("light"));
+        server.Poll = "{\"commands\":[{\"id\":\"1\",\"action\":\"trigger_flash\"},{\"id\":\"2\",\"action\":\"trigger_video\"},{\"id\":\"3\",\"action\":\"show_spiral\"}]}";
+        await relay.PollOnceAsync();
+        Assert.Equal(new[] { "remote_media", "remote_video" }, booked);
+    }));
+
+    private sealed class RemoteVideoHost : IMandatoryVideoHost
+    {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
+        public void Show(string path, bool strict) { }
+        public double CloseAll() => 0;
+        public void ShowMessage(AttentionVerdict verdict, int ms, Action then) => then();
+    }
+
+    [Fact]
+    public Task OverlappingRemoteVideoBooksEvenWhenPlaybackRefusesIt() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, _, s) =>
+    {
+        s.ChasterTabEnabled = true;
+        s.ChasterPrices = new List<string> { "remote_video" };
+        var booked = new List<string>();
+        chaster.Booked += (id, _) => booked.Add(id);
+        var previous = CoreEngine.Video;
+        using var video = new MandatoryVideoScheduler(new RemoteVideoHost());
+        using var server = new RemoteNoteRelay();
+        using var relay = ChasterHead.WireRemoteNotes(new RemoteRelay(() => "token", () => "subject", "test",
+            ChasterHead.ExecuteRemote, _ => { }, server) { AutoPoll = false });
+        try
+        {
+            CoreEngine.Video = video;
+            Assert.True(video.Trigger(path: "test.mp4"));
+            Assert.Equal("ABC123", await relay.StartAsync("light"));
+            server.Poll = "{\"commands\":[{\"id\":\"1\",\"action\":\"trigger_video\"}]}";
+            await relay.PollOnceAsync();
+            Assert.Equal(new[] { "remote_video" }, booked);
+            CoreEngine.Video = null;
+            server.Poll = "{\"commands\":[{\"id\":\"2\",\"action\":\"trigger_video\"}]}";
+            await relay.PollOnceAsync();
+            Assert.Single(booked);
+        }
+        finally { video.ForceCleanup(); CoreEngine.Video = previous; }
     }));
 
     /// <summary>WPF ChasterHooks.cs:65-69: a program day completed books program_done, a missed one program_skipped.</summary>

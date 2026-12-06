@@ -1,54 +1,110 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using Avalonia.Threading;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Platform;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Localization;
+using SettingsModel = ConditioningControlPanel.Models.AppSettings;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 {
-    /// <summary>
-    /// Brain Drain panel, ported from the WPF head.
-    ///
-    /// What is real here: both slider read-outs, the clip-library readout's format string and the
-    /// empty-state banner it drives.
-    ///
-    /// What is not, and WHY - the settings are the interesting case. BrainDrainEnabled, Intensity,
-    /// HighRefresh, BlurStrength, MeltEnabled and AllowOverlayCapture are all on
-    /// <c>CoreSettings.Current</c> today, so "needs App.Settings" would be a stale reading. They
-    /// stay unwired here on purpose: on WPF each of these writes is followed by a call into
-    /// App.BrainDrain (Start/Stop, ReloadAudioFiles, the overlay-capture re-arm), so a control
-    /// that wrote the setting alone would show BRAIN DRAIN as ON with nothing draining. The
-    /// genuinely absent pieces are App.BrainDrain, BrainDrainService's folder paths,
-    /// OverlayService.BrainDrainWithheld and the shell folder-open - all WPF-head services with
-    /// no seam. Mod art is NOT a blocker any more (CoreModArt plus Helpers.ModArt), but there is
-    /// no art in this panel's markup to write into.
-    ///
-    /// The clip count is a placeholder 0, which is also the honest default for a fresh install and
-    /// is what puts the empty-state banner on screen in the render.
-    /// </summary>
+    // WPF BrainDrainFeatureControl.xaml.cs:37-48,88-106,121-198,200-380,417-429.
+    // Clip library, art and every editor are live. The blur draws in Overlays/BrainDrainOverlay; the melt visual remains unported.
     public partial class BrainDrainFeatureControl : UserControl
     {
         public BrainDrainFeatureControl()
         {
             AvaloniaXamlLoader.Load(this);
+            // Owner call 2026-11-25: Undertow is not hosted here, so its rows stay folded behind "coming soon".
+            this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Super.SuperBox>("SuperBoxMain")!.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Undertow();
 
-            SliderLabel.Wire(this, "SliderIntensity", "TxtIntensity", v => $"{(int)v}%");
-            SliderLabel.Wire(this, "SliderBlurStrength", "TxtBlurStrength", v => $"{(int)v}%");
+            ModArt.BindFeaturePlates(this, "features/brain_drain.png",
+                this.FindControl<Border>("HeroArt"), this.FindControl<Border>("SideArt"));
+            // WPF .xaml.cs:161-175: both buttons create and open the primary folder.
+            foreach (var name in new[] { "BtnOpenAudioFolder", "BtnOpenAudioFolderEmpty" })
+                this.FindControl<Button>(name)!.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(BrainDrainAudioPolicy.AudioFolder);
+                        await ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), BrainDrainAudioPolicy.AudioFolder);
+                    }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "Brain Drain: open clip folder failed"); }
+                };
+
+            // WPF SliderIntensity_Changed (.xaml.cs:246-262): saves the clip rate BrainDrainPlayer.Tick reads.
+            _intensity = SliderLabel.Wire(this, "SliderIntensity", "TxtIntensity", v => $"{(int)v}%");
+            _intensity.ValueChanged += (_, e) =>
+            { if (!_loading && CoreSettings.Current.BrainDrainIntensity != (int)e.NewValue) { CoreSettings.Current.BrainDrainIntensity = (int)e.NewValue; CoreSettings.Save(); } };
+            _blur = SliderLabel.Wire(this, "SliderBlurStrength", "TxtBlurStrength", v => $"{(int)v}%");
+            _enable = this.FindControl<CheckBox>("ChkEnable")!;
+            _melt = this.FindControl<CheckBox>("ChkMelt")!;
+            _highRefresh = this.FindControl<CheckBox>("ChkHighRefresh")!;
+            _allowCapture = this.FindControl<CheckBox>("ChkAllowCapture")!;
 
             RefreshClipCount();
 
-            // ponytail: needs App.BrainDrain, Services.BrainDrainService and OverlayService -
-            // NOT App.Settings, which is CoreSettings.Current today. See the class summary for
-            // why the settings writes are still deliberately absent. ChkEnable, ChkMelt,
-            // ChkHighRefresh, ChkAllowCapture, both sliders' setting writes, BtnOpenAudioFolder
-            // (Empty) and BtnRefreshAudio are inert until the service lands, and WithheldNotice
-            // stays hidden (OverlayService.BrainDrainWithheld is false anyway).
+            // WPF ChkEnable_Changed (.xaml.cs:221-242): save, and start or stop the clips only
+            // while the engine runs (CoreEngine.ApplyLive, the same path as the wall toggle).
+            _enable.IsCheckedChanged += (_, _) =>
+            {
+                var on = _enable.IsChecked ?? false;
+                if (_loading || CoreSettings.Current.BrainDrainEnabled == on) return;
+                CoreSettings.Current.BrainDrainEnabled = on;
+                try { CoreEngine.ApplyLive("braindrain", on); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Brain Drain start/stop failed"); }
+                CoreSettings.Save();
+            };
+            // WPF SliderBlurStrength_Changed / ChkMelt_Changed / ChkAllowCapture_Changed
+            // (.xaml.cs:291-319,346-357): saved preferences. BrainDrainOverlay reads blur strength and capture
+            // visibility on its reconcile tick; the melt visual has not landed on this head.
+            _blur.ValueChanged += (_, e) =>
+            { if (!_loading && CoreSettings.Current.BrainDrainBlurStrength != (int)e.NewValue) { CoreSettings.Current.BrainDrainBlurStrength = (int)e.NewValue; CoreSettings.Save(); } };
+            _melt.IsCheckedChanged += (_, _) =>
+            {
+                var on = _melt.IsChecked ?? false;
+                if (_loading || CoreSettings.Current.BrainDrainMeltEnabled == on) return;
+                CoreSettings.Current.BrainDrainMeltEnabled = on;
+                CoreSettings.Save();
+            };
+            _allowCapture.IsCheckedChanged += (_, _) =>
+            {
+                var on = _allowCapture.IsChecked ?? false;
+                if (_loading || CoreSettings.Current.AllowOverlayCapture == on) return;
+                CoreSettings.Current.AllowOverlayCapture = on;
+                CoreSettings.Save();
+            };
+            // WPF ChkHighRefresh_Changed (.xaml.cs:359-380): the tick interval is read at Start, so a
+            // running player is bounced for the new interval to take effect.
+            _highRefresh.IsCheckedChanged += (_, _) =>
+            {
+                var on = _highRefresh.IsChecked ?? false;
+                if (_loading || CoreSettings.Current.BrainDrainHighRefresh == on) return;
+                CoreSettings.Current.BrainDrainHighRefresh = on;
+                if (CoreSession.IsEngineRunning && BrainDrainPlayer.Instance is { IsRunning: true } player)
+                {
+                    try { player.Stop(); player.Start(); }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "Brain Drain restart failed"); }
+                }
+                CoreSettings.Save();
+            };
             this.FindControl<Button>("BtnRefreshAudio")!.Click += (_, _) => RefreshClipCount();
 
+            // WPF .xaml.cs:106,346-355: "Show in screenshots" maps to WDA_EXCLUDEFROMCAPTURE.
+            // X11 has no capture-exclusion equivalent (Win32Overlay.SetCaptureAffinity), so the
+            // row shows on Windows only rather than offering a switch that does nothing.
+            this.FindControl<Grid>("CaptureRow")!.IsVisible = System.OperatingSystem.IsWindows();
+            this.FindControl<Border>("CaptureDivider")!.IsVisible = System.OperatingSystem.IsWindows();
+
             // Keep pictures clear is a pure preference (WPF ChkKeepClear_Changed writes and saves;
-            // OverlayService re-sorts on the settings hook), so unlike the rows above it shows no
-            // false "running" state and is wired now. This head has no Brain Drain blur overlay
-            // yet, so the z-order rule (Core BrainDrainKeepClear) has nothing to act on here.
+            // OverlayService re-sorts on the settings hook): BrainDrainOverlay reads it on its
+            // reconcile tick and sinks the blur under our sharp windows (Core BrainDrainKeepClear).
             _keepClear = this.FindControl<CheckBox>("ChkKeepClear")!;
             LoadKeepClear();
             _keepClear.IsCheckedChanged += (_, _) =>
@@ -58,39 +114,104 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 CoreSettings.Current.BrainDrainKeepPicturesClear = on;
                 CoreSettings.Save();
             };
+
+            // WPF SliderVolume_Changed (.xaml.cs:269-282): Brain Drain's own clip volume. BrainDrainPlayer
+            // follows BrainDrainVolume itself, so a playing clip picks the change up too.
+            _volume = this.FindControl<Slider>("SliderVolume")!;
+            _volumeText = this.FindControl<TextBlock>("TxtVolume")!;
+            LoadEditors();
+            _volume.ValueChanged += (_, e) =>
+            {
+                if (_loading) return;
+                var v = (int)e.NewValue;
+                _volumeText.Text = $"{v}%";
+                if (CoreSettings.Current.BrainDrainVolume == v) return;
+                CoreSettings.Current.BrainDrainVolume = v;
+                CoreSettings.Save();
+            };
         }
 
-        private readonly CheckBox _keepClear;
+        private readonly CheckBox _keepClear, _enable, _melt, _highRefresh, _allowCapture;
+        private readonly Slider _volume, _intensity, _blur;
+        private readonly TextBlock _volumeText;
+        private bool _loading;
+        private SettingsModel? _hooked;
+
+        // WPF LoadFromSettings (.xaml.cs:88-106): every editor on the panel paints from the settings.
+        private void LoadEditors()
+        {
+            var s = CoreSettings.Current;
+            var v = s.BrainDrainVolume;
+            _loading = true;
+            try
+            {
+                _enable.IsChecked = s.BrainDrainEnabled;
+                _volume.Value = v;
+                _intensity.Value = s.BrainDrainIntensity;
+                _volumeText.Text = $"{v}%";
+                if (v != 100) this.FindControl<MoreFold>("FoldMore")!.IsOpen = true; // never hide a changed setting
+                _highRefresh.IsChecked = s.BrainDrainHighRefresh;
+                _blur.Value = s.BrainDrainBlurStrength;
+                _melt.IsChecked = s.BrainDrainMeltEnabled;
+                _allowCapture.IsChecked = s.AllowOverlayCapture;
+            }
+            finally { _loading = false; }
+        }
+
+        // WPF OnSettingsPropertyChanged (.xaml.cs:200-218): DTRH, presets, remote and the wall
+        // toggle write these settings directly, so the panel follows live edits, on the instance it
+        // is hooked to (a reset or cloud restore swaps it; see Rehook).
+        private void Rehook()
+        {
+            if (_hooked != null) _hooked.PropertyChanged -= OnSettingsChanged;
+            _hooked = CoreSettings.Current;
+            _hooked.PropertyChanged += OnSettingsChanged;
+            LoadEditors();
+        }
+
+        private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(SettingsModel.BrainDrainEnabled) or nameof(SettingsModel.BrainDrainIntensity)
+                or nameof(SettingsModel.BrainDrainVolume) or nameof(SettingsModel.BrainDrainHighRefresh)
+                or nameof(SettingsModel.BrainDrainBlurStrength) or nameof(SettingsModel.BrainDrainMeltEnabled)
+                or nameof(SettingsModel.AllowOverlayCapture))
+                Dispatcher.UIThread.Post(() => { if (ReferenceEquals(sender, _hooked)) LoadEditors(); });
+        }
 
         // WPF re-reads on Loaded and on its settings rebind hook; the Studio tab keeps this control
         // alive, so a Reset or cloud restore (CurrentReplaced) must repaint the toggle.
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            if (CoreSettings.Service is { } svc) svc.CurrentReplaced += LoadKeepClear;
+            if (CoreSettings.Service is { } svc) { svc.CurrentReplaced += LoadKeepClear; svc.CurrentReplaced += Rehook; }
             LoadKeepClear();
+            Rehook();
+            RefreshClipCount(); // WPF .xaml.cs:40-43: re-scan whenever the rack is shown.
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= LoadKeepClear;
+            if (CoreSettings.Service is { } svc) { svc.CurrentReplaced -= LoadKeepClear; svc.CurrentReplaced -= Rehook; }
+            if (_hooked != null) _hooked.PropertyChanged -= OnSettingsChanged;
+            _hooked = null;
             base.OnDetachedFromVisualTree(e);
         }
 
         private void LoadKeepClear() => _keepClear.IsChecked = CoreSettings.Current.BrainDrainKeepPicturesClear;
 
-        /// <summary>
-        /// Repaint the clip-library readout. An empty pool makes the whole audio half a silent
-        /// no-op, so the count is shown even when it is fine - "0 clips" is the answer to "why is
-        /// nothing happening?". The resolved folder path is the service's to give; until then the
-        /// line stays empty rather than printing a folder that may not exist.
-        /// </summary>
         private void RefreshClipCount()
         {
-            // ponytail: needs BrainDrainService.AudioFileCount, wired when it moves to Core.
-            const int clips = 0;
+            // Reused from the old lane. WPF .xaml.cs:121-151,186-198.
+            try { Directory.CreateDirectory(BrainDrainAudioPolicy.AudioFolder); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Brain Drain: could not create clip folder"); }
+            var clips = BrainDrainAudioPolicy.Discover(BrainDrainAudioPolicy.AudioFolder, BrainDrainAudioPolicy.LegacyFolder).Length;
             this.FindControl<TextBlock>("TxtClipCount")!.Text = Loc.GetF("st4_braindrain_clips_loaded_0", clips);
             this.FindControl<Border>("NoAudioHint")!.IsVisible = clips == 0;
+            this.FindControl<TextBlock>("TxtAudioFolderPath")!.Text = BrainDrainAudioPolicy.AudioFolder;
+            var legacy = BrainDrainAudioPolicy.Enumerate(BrainDrainAudioPolicy.LegacyFolder).Length > 0;
+            this.FindControl<TextBlock>("TxtLegacyFolderNote")!.IsVisible = legacy;
+            this.FindControl<TextBlock>("TxtLegacyFolderPath")!.IsVisible = legacy;
+            this.FindControl<TextBlock>("TxtLegacyFolderPath")!.Text = legacy ? BrainDrainAudioPolicy.LegacyFolder : "";
         }
     }
 }

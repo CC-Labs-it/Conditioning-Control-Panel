@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using IOPath = System.IO.Path;
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
@@ -68,7 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// those arcs read a little looser than WPF's.</para>
     ///
     /// <para>The portrait slide-in is written and guarded exactly as WPF guards it, on a non-null
-    /// portrait; with no <c>ChaosArt</c> here that resolves null and nothing slides, which is the
+    /// portrait; when no portrait is present nothing slides, which is the
     /// same branch the original takes for an unbacked portrait id. The ken-burns drift runs off the
     /// backdrop the CALLER passes, not <c>ChaosArt</c>, so it is motion over real content whenever
     /// there is any.</para>
@@ -82,8 +84,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// CoreAudio + the master-volume curve), <c>ChaosTips</c> (40 lines of control composition),
     /// <c>ChaosBoonColors</c> (an id table, now ChaosBoonColors.cs beside this file),
     /// <c>ChaosRanks</c>/<c>ChaosRank</c>/<c>ChaosGlyphs</c> (Core, Services/Chaos/ChaosRanks.cs)
-    /// and <c>ChaosWindowZ.BornTopmost</c> (<c>AppSettings.ChaosPinOnTop</c>). <c>ChaosArt</c> and
-    /// <c>ChaosNarrator</c> still live in the WPF head and are stubbed in the Stubs region below;
+    /// and <c>ChaosWindowZ.BornTopmost</c> (<c>AppSettings.ChaosPinOnTop</c>). <c>ChaosArt</c> resolves optional images below;
+    /// <c>ChaosNarrator</c> is still stubbed;
     /// <c>ChaosAnnouncerOverlay</c> is the head's real overlay (ChaosAnnouncerOverlay.cs). <c>ChaosBoon</c>, <c>ChaosRunState</c>, <c>ChaosMeta</c>,
     /// <c>ChaosLessons</c>, <c>RevealService</c> and <c>ChaosConversation</c> are the real Core
     /// types; <see cref="ChaosRunHost"/> (the run-lifecycle slice of WPF ChaosModeService) drives
@@ -158,10 +160,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         /// <summary>WPF's <c>new ChaosOverlayWindow()</c>: every panel collapsed, the run host
         /// drives it (ChaosModeService.StartRun -> ShowCountdown).</summary>
-        internal static ChaosOverlayWindow ForRun() => new(renderSample: false);
+        internal static ChaosOverlayWindow ForRun(string[]? artRoots = null) => new(renderSample: false, artRoots);
 
-        private ChaosOverlayWindow(bool renderSample)
+        private readonly string[]? _artRoots;
+
+        private ChaosOverlayWindow(bool renderSample, string[]? artRoots = null)
         {
+            _artRoots = artRoots;
             AvaloniaXamlLoader.Load(this);
 
             _backdrop = Part<Rectangle>("Backdrop");
@@ -445,6 +450,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             else ChaosSfx.PlayBoonReveal(dc.Boon.Rarity == ChaosRarity.Rare);
         }
 
+        internal void CancelDraftAndCountdown()
+        {
+            _onBoonPick = null;
+            HideDraft();
+            _countdownComplete = null;
+            _countdownFinished = true;
+            _countdownTimer?.Stop();
+            _countdownTimer = null;
+            RemoveCountdownSkipHooks();
+        }
+
         private void HideDraft()
         {
             _revealTimer?.Stop();
@@ -548,7 +564,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // boon's art. Real art at assets/Chaos/boons/{id}.png is used when present; until then a
             // placeholder (dark fill + the boon's glyph) stands in.
             var artBorderBrush = new SolidColorBrush(accent);
-            var artFill = ChaosArt.Resolve("boons", boon.Id);
+            var artFill = ChaosArt.Resolve("boons", boon.Id, _artRoots);
             var art = new Border
             {
                 Width = 190,
@@ -779,7 +795,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _resultsPanel.IsVisible = true;
             BringToFront();
 
-            _resultsHero.Source = ChaosArt.ResolveRecap();   // null = the gradient wash shows instead
+            _resultsHero.Source = ChaosArt.ResolveRecap(_artRoots);   // null = the gradient wash shows instead
 
             // PB / delta-vs-best (best already updated by AwardRunRewards; compare run score to the prior best).
             double score = s.Score;
@@ -1088,13 +1104,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>Straight to run setup — recap → Settings tab without hunting through the hub.</summary>
         private void BtnAdjust_Click(object? sender, RoutedEventArgs e) => OpenHubAt("run");
 
-        /// <summary>
-        /// PORTED with two things missing, both because their owners are not on this head:
-        /// <c>App.Chaos.IsRunning</c> (the guard that stops the hub opening mid-run) and
-        /// <c>ChaosHubWindow.Current</c> plus <c>App.MainWindowRef</c> (the single-instance
-        /// registry and the owner). ponytail: needs ChaosService + the window registry, wired when
-        /// they move to Core - until then this opens a fresh hub every time.
-        /// </summary>
+        /// <summary>WPF ChaosOverlayWindow.xaml.cs:866-886: close before opening the
+        /// owned, single-instance hub; a new active run refuses the queued door.</summary>
         private void OpenHubAt(string? tab)
         {
             Close();   // OnDismissed → the service tears the run windows down first
@@ -1102,9 +1113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 try
                 {
-                    var hub = new ChaosHubWindow();
-                    hub.Show();
-                    if (tab != null) hub.NavigateTo(tab);
+                    ChaosHubWindow.OpenAt(tab);
                 }
                 catch (Exception ex) { Log.Warning("Recap dollhouse door failed ({E})", ex.Message); }
             });
@@ -1114,6 +1123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             base.OnClosed(e);
             _closed = true;
+            CancelDraftAndCountdown();
             // The three forever tweens (the boon pulse, the two ken-burns drifts) would otherwise
             // keep the 16ms pump awake on a dead window for the process's life.
             _tweens.Clear();
@@ -1151,7 +1161,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _storyBg.IsVisible = backdrop != null;
 
             // full-bleed hero + its entrance side
-            var portrait = ChaosArt.Resolve("portraits", convo.PortraitId);
+            var portrait = ChaosArt.Resolve("portraits", convo.PortraitId, _artRoots);
             _storyPortrait.Source = portrait;
             _storyPortrait.IsVisible = portrait != null;
             _storyPortrait.HorizontalAlignment = convo.PortraitOnLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
@@ -1175,10 +1185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             StartTween("story:fade", 180, t => _storyCardPanel.Opacity = t);
             BringToFront();
 
-            // Portrait slide-in (snappy, settles). Guarded exactly as WPF guards it: with no
-            // ChaosArt on this head the portrait resolves null and is hidden, so nothing slides -
-            // the same branch the original takes when a portrait id has no art behind it. When
-            // ChaosArt lands, this runs with no further edit.
+            // Portrait slide-in runs only when the optional art is present, as in WPF.
             if (portrait != null)
             {
                 double fromX = convo.PortraitOnLeft ? -260 : 260;
@@ -1499,15 +1506,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <c>CoreSettings.Current.MasterVolume</c>, which is the same property WPF reads. The
         /// candidate lists and scales below are copied cue for cue.
         ///
-        /// <para>ponytail: the one half still missing is the MOD OVERRIDE. WPF resolves through
-        /// <c>ModResourceResolver.ResolveAudioPath</c>, which probes the active mod's
-        /// <c>resources/sounds/</c> (with a .wav/.mp3 swap) before falling back to
-        /// ContentLocator. <c>CoreModArt.OverridePath</c> is NOT that seam - App.xaml.cs seeds it
-        /// from <c>ModResourceResolver.ResolveUri</c>, the IMAGE chain - so a mod's replacement
-        /// cue is not heard here. It needs a sounds twin of that provider in
-        /// CCP.Core/CoreModArt.cs, seeded from <c>ResolveAudioPath</c>; a stock install already
-        /// sounds right.</para>
-        ///
         /// <para>Unseeded <c>CoreAudio</c> is silence, which is what this head is until a backend
         /// lands - and exactly what the stub gave. Nothing here can be louder than the user's
         /// master volume, and a missing file is still a silent no-op.</para>
@@ -1525,7 +1523,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                      : new[] { "chaos/thud.mp3", "bubbles/Pop2.mp3" },
                 rare ? 0.6f : 0.65f);
 
+            /// <summary>WPF ChaosSfx.PlayWaveClear: the burst as a wave boundary clears the field.</summary>
+            public static void PlayWaveClear() => PlayFirstAvailable(new[] { "chaos/wave_clear.mp3", "lvup.mp3" }, 0.8f);
+
             public static void PlayBoonPicked() => PlayFirstAvailable(new[] { "chaos/boon_pick.mp3", "chime2.mp3" }, 0.7f);
+
+            public static void PlayRippleCast() => PlayFirstAvailable(new[] { "chaos/ripple_cast.mp3", "chaos/snap.mp3" }, 0.6f);
 
             /// <summary>First candidate that exists on disk wins; a miss in all of them is
             /// silence, never an exception.</summary>
@@ -1537,7 +1540,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     {
                         // Reject traversal before touching the disk, as ResolveAudioPath does.
                         if (rel.Contains("..") || System.IO.Path.IsPathRooted(rel)) continue;
-                        var path = ContentLocator.Resolve(System.IO.Path.Combine(
+                        var path = CoreModArt.AudioOverridePath(rel) ?? ContentLocator.Resolve(System.IO.Path.Combine(
                             "Resources", "sounds", rel.Replace('/', System.IO.Path.DirectorySeparatorChar)));
                         if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) continue;
                         CoreAudio.PlayOneShot(path, Volume(scale), "chaos-sfx");
@@ -1555,12 +1558,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
         }
 
-        private static class ChaosArt
+        internal static class ChaosArt
         {
-            // Bitmap, not IImage: an Image wants IImage and an ImageBrush wants
-            // IImageBrushSource, and Bitmap is both - which is what the real ChaosArt hands back.
-            public static Bitmap? Resolve(string folder, string id) => null;
-            public static Bitmap? ResolveRecap() => null;
+            private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Bitmap> Cache = new();
+
+            public static Bitmap? Resolve(string folder, string id, string[]? roots) => ResolveFromRoots(IOPath.Combine(folder, id + ".png"), roots);
+            public static Bitmap? ResolveRecap(string[]? roots) => ResolveFromRoots("recap.png", roots);
+
+            private static Bitmap? ResolveFromRoots(string relative, string[]? roots) => ResolvePath(relative,
+                roots ?? new[] { IOPath.Combine(CorePaths.UserData, "assets"), AppContext.BaseDirectory });
+
+            internal static Bitmap? ResolvePath(string relative, params string[] roots)
+            {
+                foreach (var root in roots)
+                {
+                    var path = IOPath.Combine(root, "assets", "Chaos", relative);
+                    try
+                    {
+                        if (Cache.TryGetValue(path, out var cached)) return cached;
+                        if (!File.Exists(path)) continue;
+                        var bitmap = new Bitmap(path);
+                        return Cache.GetOrAdd(path, bitmap);
+                    }
+                    catch { /* Optional art must not prevent the overlay from opening. */ }
+                }
+                return null;
+            }
         }
 
         /// <summary>Real now. <c>Services/Chaos/ChaosTips.cs</c> is 40 lines of WPF control

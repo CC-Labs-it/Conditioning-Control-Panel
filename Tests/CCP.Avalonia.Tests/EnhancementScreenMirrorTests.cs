@@ -25,7 +25,7 @@ public sealed class EnhancementScreenMirrorTests {
         public Action<bool>? OnApply { get; set; }
         public int Apply(bool clone) { Calls.Add(clone); OnApply?.Invoke(clone); return Result; }
     }
-    private static Screen MakeScreen(int x, bool primary) {
+    internal static Screen MakeScreen(int x, bool primary) {
         var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen),
             new object[] { new PlatformHandle(new IntPtr(x + 1), "headless-test") })!;
         var bounds = new PixelRect(x, 0, 1920, 1080);
@@ -65,10 +65,10 @@ public sealed class EnhancementScreenMirrorTests {
     [InlineData("audio")]
     public Task EveryExitRestoresExtendAndReturnsTheSameHost(string exit) => Run(true, (player, host, topo, mirror) => {
         topo.OnApply = clone => { if (clone) host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOffMessage); };
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage);
+        host.OnNativeFullscreenEntered();
         var window = Fullscreen(player);
         Assert.NotNull(window); Assert.Same(host, window.Content); Assert.True(mirror.IsMirroring);
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage); // duplicate signal must not clone twice
+        host.OnNativeFullscreenEntered(); // duplicate signal must not clone twice
         Assert.Equal(new[] { true }, topo.Calls);
         switch (exit) {
             case "audio":
@@ -92,14 +92,14 @@ public sealed class EnhancementScreenMirrorTests {
     public Task NavigationKeepsTheHostAndTheClone() => Run(true, (player, host, topo, mirror) => {
         var scripts = new List<string>();
         host.ScriptInvoker = js => { scripts.Add(js); return Task.FromResult<string?>(null); };
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage);
+        host.OnNativeFullscreenEntered();
         var window = Fullscreen(player);
         host.OnNavigationCompleted(new Uri("http://127.0.0.1:9/video"));
         Assert.Contains(scripts, js => js.Contains("fullscreenchange") && js.Contains("dblclick") && js.Contains("F11")); Assert.Contains("window._ccpForcedFs = true;", scripts);
         Assert.Same(window, Fullscreen(player)); Assert.Same(host, window!.Content); Assert.True(mirror.IsMirroring); Assert.Equal(new[] { true }, topo.Calls); });
     [Fact]
     public Task HostDropsTopmostWhileAnotherWindowHasFocus() => Run(true, (player, host, topo, mirror) => {
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage);
+        host.OnNativeFullscreenEntered();
         var window = Fullscreen(player)!;
         Assert.True(window.Topmost);
         static void Raise(Window w, string name) => typeof(WindowBase).GetMethod(name,
@@ -110,25 +110,25 @@ public sealed class EnhancementScreenMirrorTests {
         Assert.True(window.Topmost); });
     [Fact]
     public Task SingleScreenSelectionStillFullscreensWithoutCloning() => Run(false, (player, host, topo, mirror) => {
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage);
+        host.OnNativeFullscreenEntered();
         Assert.NotNull(Fullscreen(player));
         host.OnWebMessage(EnhancementPlayerWindow.BrowserExitFullscreenMessage);
         Assert.Null(Fullscreen(player)); Assert.Empty(topo.Calls); });
     [Fact]
     public Task CloneFailureStillAllowsFullscreenAndNeverRestoresAnUnchangedTopology() => Run(true, (player, host, topo, mirror) => {
         topo.Result = 50;
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage);
+        host.OnNativeFullscreenEntered();
         Assert.NotNull(Fullscreen(player)); Assert.False(mirror.IsMirroring);
         host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOffMessage);
         Assert.Equal(new[] { true }, topo.Calls); });
     [Fact]
     public Task OnePhysicalScreenNeverRequestsClone() => Run(true, (player, host, topo, mirror) => {
         ScreenList.QueryOverride = _ => new[] { MakeScreen(0, true) };
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage);
+        host.OnNativeFullscreenEntered();
         Assert.NotNull(Fullscreen(player)); Assert.Empty(topo.Calls); });
     [Fact]
     public Task PanicRetriesAFailedRestore() => Run(true, (player, host, topo, mirror) => {
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage);
+        host.OnNativeFullscreenEntered();
         topo.Result = 31;
         host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOffMessage);
         Assert.True(mirror.IsMirroring);
@@ -140,7 +140,7 @@ public sealed class EnhancementScreenMirrorTests {
     [InlineData("close")]
     [InlineData("cancel")]
     public Task FailedTeardownHidesAndRemainsRetryable(string failure) => Run(true, (player, host, topo, mirror) => {
-        host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage); var window = Fullscreen(player)!;
+        host.OnNativeFullscreenEntered(); var window = Fullscreen(player)!;
         EventHandler<WindowClosingEventArgs> broken = (_, e) => e.Cancel = true;
         if (failure == "reparent") player.VideoMoveOverride = () => throw new InvalidOperationException("move");
         else if (failure == "close") player.CloseVideoHost = _ => throw new InvalidOperationException("close"); else window.Closing += broken;
@@ -155,9 +155,14 @@ public sealed class EnhancementScreenMirrorTests {
         typeof(EnhancementPlayerWindow).GetField("_isVideoMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, true);
         typeof(EnhancementPlayerWindow).GetField("_videoNavigated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, true);
         typeof(EnhancementPlayerWindow).GetField("_durationSec", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, 100d);
+        var oldVolume = CoreSettings.Current.DeeperPlayerVolume; player.FindControl<Slider>("SliderVolume")!.Value = 50;
         foreach (var key in new[] { "Space", "Left", "Right", "Up", "Down", "M", "F" }) host.OnWebMessage("ccp_key:" + key + ":1:0");
+        Assert.Null(Fullscreen(player)); Assert.Empty(topo.Calls); // a page-relayed F never enters
+        player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F }); player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F });
         Assert.NotNull(Fullscreen(player)); Assert.Contains(scripts, x => x.Contains("l.play()")); Assert.Contains(scripts, x => x.Contains("(-30)")); Assert.Contains(scripts, x => x.Contains("(30)"));
-        Assert.Contains(scripts, x => x.Contains("volume+0.05")); Assert.Contains(scripts, x => x.Contains("volume+-0.05")); Assert.Contains(scripts, x => x.Contains("l.volume=0;"));
+        // WPF player:2811-2889: video keys move the slider, and the slider drives the page volume.
+        Assert.Contains(scripts, x => x.Contains("l.volume=0.55;")); Assert.Contains(scripts, x => x.Contains("l.volume=0.5;")); Assert.Contains(scripts, x => x.Contains("l.volume=0;"));
+        Assert.Equal(0, player.FindControl<Slider>("SliderVolume")!.Value); Assert.Equal(50, CoreSettings.Current.DeeperPlayerVolume);
         host.OnWebMessage("ccp_key:Right:0:0"); Assert.Contains(scripts, x => x.Contains("(5)"));
         var nativeCount = scripts.Count; player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space }); Assert.Equal(nativeCount + 1, scripts.Count); Assert.Contains(scripts, x => x.Contains("l.pause()"));
         typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(player, null); player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space }); Assert.Equal(nativeCount + 2, scripts.Count);
@@ -173,7 +178,50 @@ public sealed class EnhancementScreenMirrorTests {
         var volume = player.FindControl<Slider>("SliderVolume")!; volume.Value = 50; player.PlayerKey(Key.Up); Assert.Equal(55, volume.Value); player.PlayerKey(Key.Down); Assert.Equal(50, volume.Value);
         player.PlayerKey(Key.M); Assert.Equal(0, volume.Value); player.PlayerKey(Key.M); Assert.Equal(50, volume.Value);
         player.PlayerKey(Key.M); volume.Value = 60; player.PlayerKey(Key.M); Assert.Equal(0, volume.Value); player.PlayerKey(Key.M); Assert.Equal(60, volume.Value);
-        player.PlayerKey(Key.Right); Assert.Equal(5d, typeof(EnhancementPlayerWindow).GetField("_currentSec", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(player)); });
+        player.PlayerKey(Key.Right); Assert.Equal(5d, typeof(EnhancementPlayerWindow).GetField("_currentSec", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(player));
+        CoreSettings.Current.DeeperPlayerVolume = oldVolume; });
+    [Fact]
+    public Task VideoVolumeFollowsTheSliderAndAMuteIsNeverSaved() => RunAsync(false, async (player, host, topo, mirror) => {
+        // WPF EnhancementPlayerWindow.xaml.cs:1017-1029, 1361-1364, 1431, 1841.
+        var scripts = new List<string>(); host.ScriptInvoker = js => { scripts.Add(js); return Task.FromResult<string?>("\"1|10|1\""); };
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var oldVolume = CoreSettings.Current.DeeperPlayerVolume;
+        try {
+            typeof(EnhancementPlayerWindow).GetMethod("ShowMediaPaneFor", flags)!.Invoke(player, new object?[] { "video" });
+            Assert.True(player.FindControl<StackPanel>("VolumePanel")!.IsVisible);
+            typeof(EnhancementPlayerWindow).GetField("_isVideoMode", flags)!.SetValue(player, true);
+            typeof(EnhancementPlayerWindow).GetField("_videoNavigated", flags)!.SetValue(player, true);
+            var volume = player.FindControl<Slider>("SliderVolume")!;
+            volume.Value = 40; Assert.Contains(scripts, x => x.Contains("l.volume=0.4;l._ccpVol=0.4;")); Assert.Equal(40, CoreSettings.Current.DeeperPlayerVolume);
+            player.PlayerKey(Key.M); Assert.Equal(0, volume.Value); Assert.Contains(scripts, x => x.Contains("l.volume=0;")); Assert.Equal(40, CoreSettings.Current.DeeperPlayerVolume);
+            // A new page (or a player that mounts late) starts without the stamp, so the poll re-applies the slider.
+            scripts.Clear(); await (Task)typeof(EnhancementPlayerWindow).GetMethod("PollVideoTimeAsync", flags)!.Invoke(player, null)!;
+            Assert.Contains(scripts, x => x.Contains("if(l._ccpVol!==0){l.volume=0;l._ccpVol=0;}") && x.Contains("l.currentTime+"));
+            player.PlayerKey(Key.M); Assert.Equal(40, volume.Value);
+            player.PlayerKey(Key.M); volume.Value = 30; Assert.Equal(30, CoreSettings.Current.DeeperPlayerVolume); // a hand-moved slider ends the mute
+            player.PlayerKey(Key.M); Assert.Equal(0, volume.Value); player.PlayerKey(Key.M); Assert.Equal(30, volume.Value);
+        }
+        finally { CoreSettings.Current.DeeperPlayerVolume = oldVolume; }
+    });
+    [Fact]
+    public Task PageMessagesCannotEnterFullscreenButCanLeaveIt() => Run(true, (player, host, topo, mirror) => {
+        typeof(EnhancementPlayerWindow).GetField("_isVideoMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, true);
+        typeof(EnhancementPlayerWindow).GetField("_videoNavigated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, true);
+        foreach (var forged in new[] { "ccp_fullscreen_on", "\"ccp_fullscreen_on\"", "ccp_key:F:0:0", "ccp_key:F:1:0" }) host.OnWebMessage(forged);
+        Assert.Null(Fullscreen(player)); Assert.Empty(topo.Calls); Assert.False(mirror.IsMirroring);
+        Assert.DoesNotContain("ccp_fullscreen_on", EnhancementPlayerWindow.BrowserFullscreenScript);
+        host.OnNativeFullscreenEntered(); Assert.NotNull(Fullscreen(player)); Assert.True(mirror.IsMirroring);
+        host.OnWebMessage("ccp_key:F:0:0"); Assert.Null(Fullscreen(player)); Assert.False(mirror.IsMirroring); });
+    [Fact]
+    public Task ReassertRaisesOnlyTheEffectWindowsWpfSweeps() => Run(false, (player, host, topo, mirror) => {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow();
+        var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices(); var hidden = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var all = new Window[] { notices, stage, spiral, tint }; foreach (var w in all) w.Show();
+        var raised = new List<Window>(); player.EffectWindows = () => all.Append(hidden); player.RaiseEffect = raised.Add;
+        try { host.OnNativeFullscreenEntered(); Assert.Equal(new Window[] { tint, spiral, stage }, raised); }
+        finally { foreach (var w in all) w.Close(); hidden.Close(); } });
     [Fact]
     public Task EffectsAndCursorFollowFullscreenLifecycle() => Run(true, (player, host, topo, mirror) => {
         var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow(); tint.Show();
@@ -183,7 +231,7 @@ public sealed class EnhancementScreenMirrorTests {
         host.ScriptInvoker = js => { scripts.Add(js); return Task.FromResult<string?>(null); };
         var now = DateTimeOffset.UtcNow; player.InputNow = () => now;
         try {
-            host.OnWebMessage(EnhancementPlayerWindow.BrowserFullscreenOnMessage); Assert.Equal(new Window[] { tint, spiral }, raised); raised.Clear();
+            host.OnNativeFullscreenEntered(); Assert.Equal(new Window[] { tint, spiral }, raised); raised.Clear();
             typeof(WindowBase).GetMethod("HandleActivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(Fullscreen(player), null); Assert.Equal(new Window[] { tint, spiral }, raised);
             now += TimeSpan.FromMilliseconds(1999); player.TickPlayerInput(); Assert.DoesNotContain(scripts, x => x.Contains("cursor='none'"));
             now += TimeSpan.FromMilliseconds(1); player.TickPlayerInput(); Assert.Contains(scripts, x => x.Contains("cursor='none'")); scripts.Clear();

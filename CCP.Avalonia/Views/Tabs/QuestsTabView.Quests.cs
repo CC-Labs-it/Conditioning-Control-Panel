@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -33,12 +34,74 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private Windows.QuestCompletePopup? _questCompletePopup;
         private double _weeklyFraction;
         private IDisposable? _bannerTimer;
+        private QuestCardDoor[] _dailyDoors = null!;
+        private QuestCardDoor _weeklyDoor = null!;
+
+        // WPF DailyQuestCard.xaml.cs:99-121 and QuestsTabView.xaml.cs:35-70.
+        private sealed class QuestCardDoor
+        {
+            private readonly Control _card;
+            private readonly Action<QuestCategory> _open;
+            private QuestCategory? _category;
+            private IPointer? _armed;
+
+            internal QuestCardDoor(Control card, Action<QuestCategory> open)
+            {
+                _card = card;
+                _open = open;
+                card.PointerPressed += Press;
+                card.PointerReleased += Release;
+                card.PointerCaptureLost += (_, _) => _armed = null;
+            }
+
+            internal void Set(QuestCategory? category)
+            {
+                if (_category != category) _armed = null;
+                _category = category;
+                _card.Cursor = category == null ? null : new Cursor(StandardCursorType.Hand);
+            }
+
+            private void Press(object? sender, PointerPressedEventArgs e)
+            {
+                _armed = _category != null && e.GetCurrentPoint(_card).Properties.IsLeftButtonPressed ? e.Pointer : null;
+                if (_armed != null) e.Pointer.Capture(_card);
+            }
+
+            private void Release(object? sender, PointerReleasedEventArgs e)
+            {
+                var armed = _armed == e.Pointer;
+                _armed = null;
+                var inside = new Rect(_card.Bounds.Size).Contains(e.GetPosition(_card));
+                if (armed) e.Pointer.Capture(null);
+                if (!armed || e.InitialPressMouseButton != MouseButton.Left || !inside || _category is not { } category) return;
+                e.Handled = true;
+                _open(category);
+            }
+        }
+
+        private void InitQuestDoors()
+        {
+            _dailyDoors = _dailyCards.Select(card => new QuestCardDoor(card, OpenQuestDestination)).ToArray();
+            _weeklyDoor = new QuestCardDoor(WeeklyQuestCard, OpenQuestDestination);
+        }
+
+        private void OpenQuestDestination(QuestCategory category)
+        {
+            var destination = QuestDestinations.For(category);
+            if (destination == null || TopLevel.GetTopLevel(this) is not Windows.MainShellWindow shell) return;
+            Windows.SettingsPaletteWindow.Navigate(shell, destination.ToPaletteEntry(category));
+        }
+
+        internal static QuestCategory? DoorCategory(ActiveQuest? quest, QuestDefinition? definition) =>
+            quest != null && !quest.IsCompleted && definition != null && QuestDestinations.For(definition.Category) != null
+                ? definition.Category : null;
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
             UpdateAmbient(attached: true);
             CoreMods.ModChanged += OnJournalModChanged;
+            LocalizationManager.Instance.LanguageChanged += OnQuestLanguageChanged;
             ApplyBimboJournalModVisibility();
             if (App.Quests is not { } quests) return;
             WatchStreakFixCharges(attached: true);
@@ -54,6 +117,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             base.OnDetachedFromVisualTree(e);
             UpdateAmbient(attached: false);
             CoreMods.ModChanged -= OnJournalModChanged;
+            LocalizationManager.Instance.LanguageChanged -= OnQuestLanguageChanged;
             WatchStreakFixCharges(attached: false);
             if (App.Quests is not { } quests) return;
             quests.QuestCompleted -= OnQuestCompleted;
@@ -71,6 +135,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (change.Property != IsVisibleProperty) return;
             UpdateAmbient(TopLevel.GetTopLevel(this) != null);
             if (IsVisible && App.Quests != null) RefreshQuestUI();
+        }
+
+        private void OnQuestLanguageChanged(object? sender, EventArgs e) =>
+            Dispatcher.UIThread.Post(RepaintQuestIfVisible);
+
+        private void RepaintQuestIfVisible()
+        {
+            if (IsVisible) RefreshQuestUI();
         }
 
         private void OnQuestsRefreshed(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RefreshQuestUI);
@@ -130,7 +202,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Slot = slot,
                 Icon = def.Icon,
                 Name = CoreMods.MakeModAware(Localized(def.LocalizedName, def.Name)),
-                Description = CoreMods.MakeModAware(Localized(def.LocalizedDescription, def.Description)),
+                Description = CoreMods.MakeModAware(QuestVideoCopy.Describe(def.Category, Localized(def.LocalizedDescription, def.Description), Loc.Get)),
+                DescriptionTooltip = QuestVideoCopy.Tooltip(def.Category, Loc.Get),
                 Current = quest.CurrentProgress,
                 Target = def.TargetValue,
                 IsCompleted = quest.IsCompleted,
@@ -172,6 +245,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 var quest = i < board.Count ? board[i].Quest : null;
                 var def = i < board.Count ? board[i].Definition : null;
+                var category = DoorCategory(quest, def);
+                _dailyDoors[i].Set(category);
+                _dailyCards[i].SetNavigable(category != null);
                 if (quest == null || def == null)
                     _dailyCards[i].ShowEmpty(i, Loc.Get("quest_card_empty_title"), Loc.Get("quest_card_empty_body"));
                 else
@@ -186,13 +262,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var weeklyDef = quests.GetCurrentWeeklyDefinition();
             var weekly = quests.Progress.WeeklyQuest;
             var rerollText = TxtWeeklyReroll;
+            _weeklyDoor.Set(DoorCategory(weekly, weeklyDef));
             if (weeklyDef != null && weekly != null)
             {
                 ImgWeeklyQuest.Source = GetQuestArt(weeklyDef);
                 TxtWeeklyQuestIcon.Emoji = weeklyDef.Icon;   // collapsed, as in WPF
                 if (GetQuestArt(weeklyDef) is { } weeklyArt) ImgWeeklyQuest.Source = weeklyArt;
-                TxtWeeklyQuestName.Text = CoreMods.MakeModAware(weeklyDef.Name);
-                TxtWeeklyQuestDesc.Text = CoreMods.MakeModAware(weeklyDef.Description);
+                TxtWeeklyQuestName.Text = CoreMods.MakeModAware(Localized(weeklyDef.LocalizedName, weeklyDef.Name));
+                TxtWeeklyQuestDesc.Text = CoreMods.MakeModAware(QuestVideoCopy.Describe(weeklyDef.Category, Localized(weeklyDef.LocalizedDescription, weeklyDef.Description), Loc.Get));
+                ToolTip.SetTip(TxtWeeklyQuestDesc, QuestVideoCopy.Tooltip(weeklyDef.Category, Loc.Get));
                 TxtWeeklyProgress.Text = $"{weekly.CurrentProgress} / {weeklyDef.TargetValue}";
                 var (xp, _, _) = ComputeQuestXpDisplay(weeklyDef, s);
                 TxtWeeklyXP.Text = $"{xp} XP";
@@ -219,6 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 TxtWeeklyQuestIcon.Emoji = null;   // WPF wrote "✅" into the collapsed block
                 TxtWeeklyQuestName.Text = Loc.Get("quest_weekly_done_name");
                 TxtWeeklyQuestDesc.Text = Loc.Get("quest_weekly_done_desc");
+                ToolTip.SetTip(TxtWeeklyQuestDesc, null);
                 TxtWeeklyProgress.Text = TxtWeeklyXP.Text = "";
                 WeeklyXpIcon.IsVisible = false;
                 // Empties the icons too, not just hides them (#22339, see DailyQuestCard.SetBonus).

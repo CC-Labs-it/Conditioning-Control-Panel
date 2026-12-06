@@ -42,7 +42,7 @@ internal static class ChasterHead
         };
         var target = Target(userDataDir, overrideUrl);
         inner ??= new HttpClientHandler();
-        return new ChasterService(
+        var service = new ChasterService(
             new ChasterClient(new Route(target, inner), $"ConditioningControlPanel/{CoreReleaseContent.AppVersion}"),
             new SecretChasterTokenStore(),
             Path.Combine(CorePaths.UserData, "chaster_tab.json"),
@@ -62,6 +62,8 @@ internal static class ChasterHead
                                   && string.CompareOrdinal(dayKey, first) >= 0
                 ? log.ConditioningMinutesOn(dayKey) : null,
         };
+        service.WatchIdentity();
+        return service;
     }
 
     /// <summary>WPF ChasterHooks.Attach, for the events this head raises: quests (and the dailies
@@ -95,6 +97,27 @@ internal static class ChasterHead
             if (quests != null) { quests.QuestCompleted -= done; quests.QuestCompleted -= board; quests.QuestsRefreshed -= refreshed; }
             Attached.Remove(chaster);
         };
+    }
+
+    /// <summary>WPF RemoteControlService.cs:1280,1401: book only commands that ran.</summary>
+    internal static RemoteRelay WireRemoteNotes(RemoteRelay relay)
+    {
+        relay.CommandReceived += (_, action) => Safe(() =>
+        {
+            if (action == "trigger_flash") Service?.Note("remote_media");
+            else if (action == "trigger_video") Service?.Note("remote_video");
+        });
+        return relay;
+    }
+
+    /// <summary>WPF RemoteControlService.cs:1401 also books a video trigger dropped during playback.
+    /// The relay calls this only after its gate and leave/panic checks, on the command thread.</summary>
+    internal static string? ExecuteRemote(string action, Newtonsoft.Json.Linq.JObject? parameters)
+    {
+        var overlappingVideo = action == "trigger_video" && CoreEngine.Video?.IsPlaying == true;
+        var reason = RemoteCommands.Execute(action, parameters);
+        if (overlappingVideo && reason != null) Safe(() => Service?.Note("remote_video"));
+        return reason;
     }
 
     private static readonly HashSet<ChasterService> Attached = new();

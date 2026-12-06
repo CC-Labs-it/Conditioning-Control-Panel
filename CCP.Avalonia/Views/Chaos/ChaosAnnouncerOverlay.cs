@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -20,8 +21,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// in sequence; the envelope is <see cref="ChaosAnnounceTiming"/> (Core). Master-gated on
     /// <c>ChaosAnnouncerEnabled</c>. ONE window is created on first use and kept alive (hidden while idle),
     /// as WPF does; <see cref="CloseActive"/> drops the queue and closes it (run teardown and panic).
-    /// <para>ponytail: narrator/CutShort and mandatory-video re-stacking wait for their
-    /// Story narrator and video-orchestration callers on this head.</para>
+    /// <para>ponytail: narrator/CutShort waits for its Story narrator caller on this head.</para>
     /// </summary>
     internal sealed class ChaosAnnouncerOverlay : Window
     {
@@ -208,8 +208,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     Stroke = stroke,
                     StrokeThickness = StrokeDip,
                 };
-                label.Build();
-                content = label;
+                // WPF ChaosModeService.cs:434 prefixes a mantra with a diamond (#3528): the mark sits
+                // in the head as a Fluent icon, outside the outlined text, like the Chaperone heart.
+                var chaperone = a.Text.StartsWith(IconMap.Chaperone, StringComparison.Ordinal);
+                // WPF ChaosModeService.cs:1571 prefixes an accepted sin with a skull: the curse icon here.
+                var sin = a.Kind == ChaosAnnounceKind.Temptation && a.ArtKey != null && ChaosBoonPool.All.Any(b => b.Id == a.ArtKey && b.IsCurse);
+                if (chaperone || sin || a.Kind == ChaosAnnounceKind.Mantra)
+                {
+                    if (chaperone) label.Text = IconText.Bare(a.Text).ToUpperInvariant();
+                    label.Build();
+                    var panel = new StackPanel { Orientation = Orientation.Horizontal };
+                    panel.Children.Add(new IconGlyph { Kind = chaperone ? IconKind.Heart : sin ? ChaosOverlayWindow.CurseIcon : IconKind.Diamond, Variant = IconVariant.Filled,
+                        Foreground = fill, Size = FontSizeDip, VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 10, 0) });
+                    panel.Children.Add(label);
+                    content = panel;
+                }
+                else { label.Build(); content = label; }
             }
             content.HorizontalAlignment = HorizontalAlignment.Center;
             content.VerticalAlignment = VerticalAlignment.Top;

@@ -3,7 +3,7 @@
 // the live hero clock (:301), the ends line (:277), the pills (:372), the account chip (:871),
 // the link flow (:830-863) on the Core loopback OAuth, the lock pick (:962-1053) and the fact cap.
 // Circe's mood is the CircesMoodMeter heat row and her lines land in PageSays (WPF ChasterTabView.Mood.cs).
-// ponytail: the ground (spiral/glow/ambient), hero art, paper tag,
+// ponytail: the ground (spiral/glow/ambient), hero art drift,
 // LockTitle letters and most Fx. The numbers + receipt (Numbers.cs), calendar (Calendar.cs), keys (Keys.cs),
 // menu (Menu.cs), how-it-works/hint/reset (Help.cs), the price box (PriceEdit.cs) and the limits (Limits.cs) are partials.
 // The heads-up clock, raffle card and ladder scrap are ChasterTabView.Ladder.cs (ChasterTabView.Fx.cs: FxSwitch/FxConsentShown/FxConsentOk
@@ -50,20 +50,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             InitializeComponent();
             HookLinkComet();
+            InitializeCalendarFx();
             _tick.Tick += (_, _) => { PaintHeroClock(); PaintChasterChip(ChasterHead.Service); };
-            SlowTick.Tick += (_, _) => RefreshHero();
+            SlowTick.Tick += (_, _) => PageTick();
             // WPF (:99) only listens and ticks while the page is on screen; the shell hides tabs with IsVisible.
             AttachedToVisualTree += (_, _) => { _attached = true; Subscribe(IsVisible); };
             DetachedFromVisualTree += (_, _) => { _attached = false; Subscribe(false); };
             PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) Subscribe(_attached && IsVisible); };
             InitializeHeroSheen();
+            InitArrival();
             // WPF :102: a long lock name shrinks to the hero's inner width instead of clipping.
             HeroCard.SizeChanged += (_, _) => HeroTitle.FitWidth = Math.Max(0, HeroCard.Bounds.Width - 52);
             LadderInit();
             NumbersInit();
+            TagInit();
             MenuInit();
             KeysInit();
             TrailerInit();
+            NudgeInit();
             Refresh();
             LadderRenderSample();
         }
@@ -73,6 +77,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public void OnTabShown()
         {
             Refresh();
+            TrailerWeb.Start();
             LadderOnShown();
             RefreshHeroSheen();
             // WPF FxOnShown (Fx.cs:159-160): the word lands, then idles.
@@ -82,8 +87,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _ = ChasterHead.Service?.RefreshLockAsync();
         }
 
-        private void Subscribe(bool on)
+        internal void Subscribe(bool on)
         {
+            // Back on screen: a RaffleChanged missed while hidden may have dropped the card (another
+            // account), so it repaints from PageRaffleCard, as WPF's OpenLadder does before it opens.
+            if (on) PaintLadder();
+            if (!on) StopCalendarFx();
+            else RefreshCalendarLoops();
             if (!on) HeroTitle.Stop(); // WPF Fx.cs:262 on hide, linked or not
             if (on && _subscribed == null && ChasterHead.Service is { } c)
             {
@@ -91,6 +101,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 c.LinkChanged += OnLinkChanged;
                 c.LockChanged += OnLockChanged;
                 c.Booked += OnBooked;
+                c.RaffleChanged += OnRaffleChanged;
                 _tick.Start();
                 SlowTick.Start();
             }
@@ -99,6 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 s.LinkChanged -= OnLinkChanged;
                 s.LockChanged -= OnLockChanged;
                 s.Booked -= OnBooked;
+                s.RaffleChanged -= OnRaffleChanged;
                 _subscribed = null;
                 _tick.Stop();
                 SlowTick.Stop();
@@ -106,15 +118,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // All three arrive on whatever thread found out.
+        private void OnRaffleChanged() => Dispatcher.UIThread.Post(() =>
+        {
+            if (_raffleCard != null && PageRaffleCard == null)
+            {
+                _raffleCard = null;
+                PaintLadder();
+            }
+            RefreshCalendarRaffle();
+        });
         private void OnLinkChanged() => Dispatcher.UIThread.Post(OnTabShown);
         private void OnLockChanged() => Dispatcher.UIThread.Post(RepaintForLock);
 
         // WPF :173: stamps repaint when the lock changes, not on the 30 s tick (P07).
-        internal void RepaintForLock() { RefreshHero(); PaintStamps(); }
+        internal void RepaintForLock() { RefreshHero(); RefreshDay(false); if (ChasterHead.Service?.IsLinked == true) RefreshNumbers(animate: false); PaintStamps(); }
+
+        // WPF xaml.cs:93: the page tick also refreshes today and its cap.
+        internal void PageTick() { RefreshHero(); RefreshDay(false); }
         private void OnBooked(string eventId, TabBooking booking) => Dispatcher.UIThread.Post(() =>
         {
             RefreshHero(); RefreshAdded(); RefreshNumbers();
-            if (booking.AppliedSeconds != 0) HeroTitle.Jolt(); // WPF :157 -> Fx.cs:676, the padlocks take a tug
+            if (booking.AppliedSeconds != 0) { NudgeCalendarSheet(); HeroTitle.Jolt(); } // WPF :157 -> Fx.cs:676, the padlocks take a tug
         });
 
         internal void Refresh()
@@ -127,9 +151,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             FactRow.IsVisible = !linked;
             AccountStrip.IsVisible = linked;
             AddedRow.IsVisible = linked;
+            PaperTag.IsVisible = linked;
             NumbersPanel.IsVisible = linked;
             MenuPanel.IsVisible = linked; // WPF: the menu and limits sit inside LinkedPanel (ChasterTabView.xaml:642)
-            if (linked) { RefreshNumbers(); RefreshPresets(); }
+            if (linked) { RefreshNumbers(animate: false); RefreshPresets(); } // WPF :220 snaps on show
             if (linked) RefreshAdded(); else { HideLadder(); HideTrailer(); }
             SwitchPill.IsVisible = linked;
             PausePill.IsVisible = linked;
@@ -245,25 +270,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!linked)
             {
                 SetupHint.IsVisible = false;
+                NudgeKeys(false);
                 HeroClockRow.IsVisible = false;
                 TxtHeroEnds.IsVisible = false;
                 HeroPills.IsVisible = false;
                 BuildCalendar(null);
                 return;
             }
-            // WPF RefreshSetupHint (:265-273): adds switched off by the keyholder (61a331c1d) and
-            // nothing switched on to count (c8dead5b3) each get their own line.
-            var key = TabPageText.SetupHint(true, chaster!.LockLookup, snapshot != null, CoreSettings.Current.ChasterTabEnabled,
-                addsBlocked: chaster.AddsBlocked,
+            RefreshSetupHint();
+            PaintHeroClock();
+            PaintHeroEnds(snapshot, chaster!.BalanceSeconds);
+            RefreshPills(chaster.LockLookup, snapshot, chaster.SafetyHoldRemaining);
+            BuildCalendar(snapshot);
+            RefreshTag(chaster.BalanceSeconds);
+        }
+
+        // WPF ChasterTabView.xaml.cs:307: distinguish Chaster's end from the pending add.
+        internal void PaintHeroEnds(LockSnapshot? snapshot, int balance)
+        {
+            var ends = LiveLockClock.EndsAt(snapshot, balance, DateTime.UtcNow)?.ToLocalTime();
+            TxtHeroEnds.Text = ends is { } when ? Loc.GetF("chaster_hero_ends", when.ToString("ddd d MMM HH:mm")) : "";
+            TxtHeroEnds.IsVisible = ends != null;
+            var pending = LiveLockClock.PendingAdd(balance);
+            ToolTip.SetTip(TxtHeroEnds, ends != null && pending > 0 && snapshot?.EndsAtUtc is { } own
+                ? Loc.GetF("chaster_hero_ends_tip", own.ToLocalTime().ToString("ddd d MMM HH:mm"), CircesTab.Format(pending))
+                : null);
+        }
+
+        private void RefreshSetupHint()
+        {
+            var chaster = ChasterHead.Service;
+            var key = TabPageText.SetupHint(chaster?.IsLinked == true, chaster?.LockLookup ?? LockLookup.Unlinked,
+                chaster?.Lock != null, CoreSettings.Current.ChasterTabEnabled, addsBlocked: chaster?.AddsBlocked == true,
                 anyRowOn: TabPageText.AnyRowOn(CoreSettings.Current.ChasterPrices));
             SetupHint.Text = key == null ? "" : Loc.Get(key);
             SetupHint.IsVisible = key != null;
-            PaintHeroClock();
-            var ends = LiveLockClock.EndsAt(snapshot, chaster.BalanceSeconds, DateTime.UtcNow)?.ToLocalTime();
-            TxtHeroEnds.Text = ends is { } when ? Loc.GetF("chaster_hero_ends", when.ToString("ddd d MMM HH:mm")) : "";
-            TxtHeroEnds.IsVisible = ends != null;
-            RefreshPills(chaster.LockLookup, snapshot, chaster.SafetyHoldRemaining);
-            BuildCalendar(snapshot);
+            NudgeKeys(key == "chaster_setup_nothing");
         }
 
         /// <summary>WPF PaintHeroClock (:301), without the count-up on show: d h m s off the last snapshot.</summary>

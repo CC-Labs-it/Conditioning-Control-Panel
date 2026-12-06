@@ -35,6 +35,9 @@ public sealed partial class FriendsDrawerTests
     public Task RailOpenAndClosePlayTheDrawerSounds() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         ChipApp();
+        // FriendsLanding.Sfx stays silent while EMI holds, tails or sits in a panic silence (FriendsSfx.cs:66-69), and an
+        // earlier test in the shard can leave one behind: start from a clean engine so the cues below are about the drawer.
+        ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance.ResetForTests();
         var (svc, _) = Service();
         var chip = new FriendsRailChip(svc);
         var owner = new Window { Content = chip, Width = 400, Height = 400 };
@@ -143,7 +146,7 @@ public sealed partial class FriendsDrawerTests
 
     // WPF FriendsRailChip.cs:501-508: leaving folds the drawer; returning permits code input.
     [Fact]
-    public Task RailCodeInputAfterOwnerReturns() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task RailCodeInputAfterUnfocusedOwnerLeave() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         ChipApp();
         var (svc, _) = Service();
@@ -170,6 +173,40 @@ public sealed partial class FriendsDrawerTests
             Dispatcher.UIThread.RunJobs();
             box = Tagged<TextBox>(chip.Drawer, "friends-code-box")!;
             Assert.NotNull(box);
+            Click(TopLevel.GetTopLevel(box)!, box);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(owner.IsActive);
+            Assert.True(box.IsFocused);
+            Assert.True(chip.IsOpen);
+        }
+        finally { other.Close(); owner.Close(); svc.Dispose(); }
+    });
+
+    // WPF FriendsRailChip.cs:468-508: focused input survives leaving and restores focus on press.
+    [Fact]
+    public Task RailCodeInputAfterOwnerReturns() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        ChipApp();
+        var (svc, _) = Service();
+        var chip = new FriendsRailChip(svc);
+        var owner = new Window { Width = 500, Height = 600, Content = chip };
+        var other = new Window { Width = 100, Height = 100 };
+        owner.Show();
+        try
+        {
+            await svc.RefreshAsync();
+            chip.Toggle();
+            Click(chip.Drawer, "friends-add-open");
+            Dispatcher.UIThread.RunJobs();
+            var box = Tagged<TextBox>(chip.Drawer, "friends-code-box")!;
+            Assert.NotNull(box);
+            box.Focus();
+            Assert.True(chip.Drawer.IsKeyboardFocusWithin);
+            other.Show(); other.Activate();
+            OwnerActive(owner, false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(chip.IsOpen);
+            Assert.False(owner.IsActive);
             Click(TopLevel.GetTopLevel(box)!, box);
             Dispatcher.UIThread.RunJobs();
             Assert.True(owner.IsActive);

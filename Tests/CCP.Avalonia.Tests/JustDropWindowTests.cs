@@ -1,17 +1,21 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Skia;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.JustDrop;
+using ConditioningControlPanel.Services.EmiDesk;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -24,10 +28,10 @@ public sealed class JustDropWindowTests
 {
     private static void Run(Action<MainShellWindow> body)
     {
-        AvaloniaTestDispatcher.Run(() =>
+        AvaloniaTestDispatcher.Run(() => WithRestoredEmiUsage(() =>
         {
             if (Application.Current is null)
-                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                     .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                     .SetupWithoutStarting();
             var service = new SettingsService();
@@ -54,10 +58,279 @@ public sealed class JustDropWindowTests
                 CoreSettings.ServiceProvider = null;
                 try { File.Delete(ledger); } catch { }
             }
-        });
+        }));
+    }
+
+    private static readonly FieldInfo EmiSaveTimer = typeof(EmiState).GetField("_saveTimer", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly FieldInfo EmiSaveContext = typeof(EmiState).GetField("_saveCtx", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    // A shop open mutates the shared singleton and arms a timer whose callback can already be
+    // queued on the UI thread. Stop and join the timer, then drain queued saves after restoring
+    // the entries, so neither memory nor a delayed write carries the test's usage forward.
+    private static void WithRestoredEmiUsage(Action action, SynchronizationContext? saveContext = null)
+    {
+        const string id = GameWindow.JustDropId;
+        var state = EmiState.Current;
+        bool hadUsage = state.Usage.TryGetValue(id, out int usage);
+        bool hadScore = state.OpenScore.TryGetValue(id, out double score);
+        bool hadAt = state.UsageAt.TryGetValue(id, out long at);
+        var oldContext = EmiSaveContext.GetValue(null);
+        // Every save this test schedules posts back to the dispatcher we can drain.
+        EmiSaveContext.SetValue(null, saveContext ?? SynchronizationContext.Current);
+        try { action(); }
+        finally
+        {
+            try
+            {
+                if (EmiSaveTimer.GetValue(null) is Timer timer)
+                {
+                    using var stopped = new ManualResetEvent(false);
+                    if (timer.Dispose(stopped)) stopped.WaitOne();
+                    EmiSaveTimer.SetValue(null, null);
+                }
+                if (hadUsage) state.Usage[id] = usage; else state.Usage.Remove(id);
+                if (hadScore) state.OpenScore[id] = score; else state.OpenScore.Remove(id);
+                if (hadAt) state.UsageAt[id] = at; else state.UsageAt.Remove(id);
+                Dispatcher.UIThread.RunJobs(); // includes saves posted before the timer was joined
+                EmiState.SaveNow(); // replace any write that landed while the test was running
+            }
+            finally { EmiSaveContext.SetValue(null, oldContext); }
+        }
     }
 
     private static GameWindow? Open() => GameWindow.OpenForTests(GameWindow.JustDropId);
+
+    private static global::Avalonia.Platform.Screen FrameScreen(PixelRect bounds, bool primary)
+    {
+        var screen = (global::Avalonia.Platform.Screen)Activator.CreateInstance(typeof(global::Avalonia.Platform.PlatformScreen),
+            new object[] { new global::Avalonia.Platform.PlatformHandle(new IntPtr(bounds.X + 1), "headless-test") })!;
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Bounds")!.SetValue(screen, bounds);
+        typeof(global::Avalonia.Platform.Screen).GetProperty("WorkingArea")!.SetValue(screen, bounds);
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Scaling")!.SetValue(screen, 1d);
+        typeof(global::Avalonia.Platform.Screen).GetProperty("IsPrimary")!.SetValue(screen, primary);
+        return screen;
+    }
+
+    private static void Fullscreen(GameWindow window, bool on) => typeof(GameWindow)
+        .GetMethod("SetJustDropFullscreen", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, new object[] { on });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullscreenRestoresMovedFrameAndMaximizedState(bool maximized) => Run(shell =>
+    {
+        var old = ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride;
+        ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ => new[] { FrameScreen(new PixelRect(0, 0, 1600, 900), true) };
+        try
+        {
+            JustDropService.SetServerEnabledForTests(true);
+            shell.ShowTab("justdrop");
+            var w = Open()!;
+            w.Position = new PixelPoint(120, 80); w.Width = 800; w.Height = 600;
+            Dispatcher.UIThread.RunJobs();
+            if (maximized) { w.WindowState = global::Avalonia.Controls.WindowState.Maximized; w.Position = new PixelPoint(0, 0); }
+            Fullscreen(w, true); Fullscreen(w, false);
+            Assert.Equal(maximized ? global::Avalonia.Controls.WindowState.Maximized : global::Avalonia.Controls.WindowState.Normal, w.WindowState);
+            if (maximized) w.WindowState = global::Avalonia.Controls.WindowState.Normal;
+            Assert.Equal(new PixelPoint(120, 80), w.Position);
+            Assert.Equal(800, w.Width); Assert.Equal(600, w.Height);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = old; }
+    });
+
+    [Theory]
+    [InlineData(800, 600, 400, 150, 800, 600)]
+    [InlineData(1800, 1000, 0, 0, 1600, 900)]
+    public void RemovedScreenCentersRememberedFrame(int width, int height, int x, int y, int expectedWidth, int expectedHeight) => Run(shell =>
+    {
+        var old = ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride;
+        var primary = FrameScreen(new PixelRect(0, 0, 1600, 900), true);
+        var secondary = FrameScreen(new PixelRect(1600, 0, 1600, 900), false);
+        var screens = new[] { primary, secondary };
+        ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ => screens;
+        try
+        {
+            JustDropService.SetServerEnabledForTests(true); shell.ShowTab("justdrop");
+            var w = Open()!; w.Position = new PixelPoint(2000, 100); w.Width = width; w.Height = height;
+            Dispatcher.UIThread.RunJobs(); Fullscreen(w, true); screens = new[] { primary }; Fullscreen(w, false);
+            Assert.Equal(new PixelPoint(x, y), w.Position); Assert.Equal(expectedWidth, w.Width); Assert.Equal(expectedHeight, w.Height);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = old; }
+    });
+
+    [Theory]
+    [InlineData(1000, 700, 1000, 700, 1600, 0)]
+    [InlineData(2000, 1200, 1360, 765, 1920, 217)]
+    public void ShopDefaultUsesPrimarySizeClampedToPanelScreen(int screenWidth, int screenHeight,
+        int expectedWidth, int expectedHeight, int expectedX, int expectedY) => Run(shell =>
+    {
+        var old = ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride;
+        ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ => new[] {
+            FrameScreen(new PixelRect(0, 0, 1600, 900), true),
+            FrameScreen(new PixelRect(1600, 0, screenWidth, screenHeight), false) };
+        try
+        {
+            shell.Position = new PixelPoint(1700, 100);
+            JustDropService.SetServerEnabledForTests(true); shell.ShowTab("justdrop");
+            var w = Open()!;
+            Assert.Equal(expectedWidth, w.Width); Assert.Equal(expectedHeight, w.Height);
+            Assert.Equal(new PixelPoint(expectedX, expectedY), w.Position);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = old; }
+    });
+
+    [Fact]
+    public void ReplayStartsOnPanelScreenAndExitsToDefault() => Run(shell =>
+    {
+        var old = ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride;
+        ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ => new[] {
+            FrameScreen(new PixelRect(0, 0, 1600, 900), true), FrameScreen(new PixelRect(1600, 0, 1600, 900), false) };
+        try
+        {
+            shell.Position = new PixelPoint(1800, 100);
+            var w = GameWindow.LaunchJustDropReplay("order", shell)!;
+            Assert.True(w.Position.X >= 1600);
+            Fullscreen(w, false);
+            Assert.Equal(new PixelPoint(1720, 67), w.Position); Assert.Equal(1360, w.Width); Assert.Equal(765, w.Height);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = old; }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StraddlingPanelUsesScreenContainingMostOfWindow(bool replay) => Run(shell =>
+    {
+        var old = ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride;
+        ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = _ => new[] {
+            FrameScreen(new PixelRect(0, 0, 1600, 900), true), FrameScreen(new PixelRect(1600, 0, 1600, 900), false) };
+        try
+        {
+            shell.Position = new PixelPoint(1500, 100);
+            shell.Width = 800; shell.Height = 600;
+            Dispatcher.UIThread.RunJobs();
+            JustDropService.SetServerEnabledForTests(true);
+            GameWindow w;
+            if (replay) w = GameWindow.LaunchJustDropReplay("order", shell)!;
+            else { shell.ShowTab("justdrop"); w = Open()!; }
+            Assert.True(w.Position.X >= 1600);
+            if (replay) Fullscreen(w, false);
+            Assert.Equal(new PixelPoint(1720, 67), w.Position);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride = old; }
+    });
+
+    [Fact]
+    public void ShopAndReplayStayIndependentWhenThePanelIsMinimizedOrHidden() => Run(shell =>
+    {
+        JustDropService.SetServerEnabledForTests(true);
+        shell.ShowTab("justdrop");
+        var shop = Open()!;
+        Assert.Null(shop.Owner); // A plain native owner would hide the shop with the panel on Windows.
+        Assert.True(shop.ShowInTaskbar);
+        shell.WindowState = global::Avalonia.Controls.WindowState.Minimized;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(shop.IsVisible);
+        Assert.NotEqual(global::Avalonia.Controls.WindowState.Minimized, shop.WindowState);
+        shell.Hide();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(shop.IsVisible);
+        shell.Show();
+        shell.WindowState = global::Avalonia.Controls.WindowState.Normal;
+        shop.Close();
+        var replay = GameWindow.LaunchJustDropReplay("kept-order", shell)!;
+        Assert.Null(replay.Owner); // Replay ducks the panel itself, so it must not inherit its minimize.
+        Assert.True(replay.ShowInTaskbar);
+        Assert.Equal(global::Avalonia.Controls.WindowState.Minimized, shell.WindowState);
+        Assert.Equal(global::Avalonia.Controls.WindowState.FullScreen, replay.WindowState);
+        Assert.True(replay.IsVisible);
+        shell.Hide();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(replay.IsVisible);
+    });
+
+    // WPF JustDropHostService.cs:101,285 -> ChaosWebViewHost.FocusWeb (:877-883): the page gets the keyboard.
+    [Fact]
+    public void RefocusAndReplayDuckFocusThePage() => Run(shell =>
+    {
+        var focused = new System.Collections.Generic.List<GameWindow>();
+        GameWindow.JustDropFocusPageForTests = focused.Add;
+        try
+        {
+            JustDropService.SetServerEnabledForTests(true);
+            shell.ShowTab("justdrop");
+            var shop = Open()!;
+            focused.Clear();
+            shell.ShowTab("justdrop");
+            Assert.Same(shop, Assert.Single(focused));
+            focused.Clear();
+            Assert.Same(shop, GameWindow.LaunchJustDropReplay("kept-order", shell));
+            Assert.Same(shop, Assert.Single(focused));
+            shop.Close();
+            Dispatcher.UIThread.RunJobs();
+            focused.Clear();
+            var replay = GameWindow.LaunchJustDropReplay("kept-order", shell)!;
+            Assert.Same(replay, Assert.Single(focused));
+        }
+        finally { GameWindow.JustDropFocusPageForTests = null; }
+    });
+
+    [Fact]
+    public void BrowserFailureClosesShopAndReplayAndRestoresThePanel() => Run(shell =>
+    {
+        JustDropService.SetServerEnabledForTests(true);
+        shell.ShowTab("justdrop");
+        var shop = Open()!;
+        shop.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(shop.IsVisible);
+        Assert.Null(Open());
+
+        var replay = GameWindow.LaunchJustDropReplay("kept-order", shell)!;
+        Assert.Equal(global::Avalonia.Controls.WindowState.Minimized, shell.WindowState);
+        replay.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(replay.IsVisible);
+        Assert.Equal(global::Avalonia.Controls.WindowState.Normal, shell.WindowState);
+    });
+
+    [Theory]
+    [InlineData(global::Avalonia.Controls.WindowState.Normal, global::Avalonia.Controls.WindowState.Normal)]
+    [InlineData(global::Avalonia.Controls.WindowState.Maximized, global::Avalonia.Controls.WindowState.Maximized)]
+    [InlineData(global::Avalonia.Controls.WindowState.FullScreen, global::Avalonia.Controls.WindowState.Normal)]
+    public void ClosingReplayRestoresAndActivatesPanel(global::Avalonia.Controls.WindowState initial, global::Avalonia.Controls.WindowState expected) => Run(shell =>
+    {
+        shell.WindowState = initial;
+        var replay = GameWindow.LaunchJustDropReplay("kept-order", shell)!;
+        bool activated = false;
+        replay.JustDropActivatePanelForTests = () => { activated = true; shell.Activate(); };
+        replay.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(activated);
+        Assert.Equal(expected, shell.WindowState);
+        Assert.True(shell.IsActive);
+    });
+
+    [Fact]
+    public void ShopCountsEveryOpenOnceAndUsesItsOwnChromiumProfile() => Run(shell =>
+    {
+        var state = ConditioningControlPanel.Services.EmiDesk.EmiState.Current;
+        state.OpenScore.Remove("justdrop");
+        state.UsageAt.Remove("justdrop");
+        JustDropService.SetServerEnabledForTests(false);
+        shell.ShowTab("justdrop");
+        Assert.False(state.OpenScore.ContainsKey("justdrop"));
+        JustDropService.SetServerEnabledForTests(true);
+        shell.ShowTab("justdrop");
+        var w = Open()!;
+        double first = state.OpenScore["justdrop"];
+        Assert.Equal(1, first);
+        Assert.Equal(GameWindow.JustDropBrowserArguments, w.Web.WindowsBrowserArguments);
+        Assert.Equal(Path.Combine(CorePaths.UserData, "browser_data_avalonia_justdrop"), w.Web.WindowsUserDataFolder);
+        shell.ShowTab("justdrop");
+        Assert.Same(w, Open());
+        Assert.InRange(state.OpenScore["justdrop"], first + 0.99, first + 1);
+    });
 
     [Fact]
     public void ShowTab_OpensTheShopOnlyWhenTheDoorIsOpen_AndPanicClosesIt() => Run(shell =>
@@ -77,6 +350,9 @@ public sealed class JustDropWindowTests
         Assert.Equal(tab, shell.CurrentTab);              // a window, not a tab
         Assert.Equal("https://app.cclabs.app/dashboard/express", w!.PageUrl!.ToString());   // signed out: no handoff
         Assert.True(w.Web.InjectCarrier);                 // the remote page gets the shared chrome.webview carrier
+        Assert.Equal(GameWindow.JustDropEscapeScript, w.Web.WindowsDocumentStartScript);
+        Assert.Contains("keydown", w.Web.WindowsDocumentStartScript);
+        Assert.Contains("ccp-host-escape", w.Web.WindowsDocumentStartScript);
         Assert.False(w.Web.AllowNavigation!(new Uri("https://evil.example/")));
         Assert.True(w.Web.AllowNavigation!(new Uri("https://app.cclabs.app/express/play?order=A")));
 
@@ -87,6 +363,108 @@ public sealed class JustDropWindowTests
         PanicSurfaces.All.Single(x => x.Id == "games").Stop(shell);
         Dispatcher.UIThread.RunJobs();
         Assert.Null(Open());
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShopTestRestoresEmiUsageAndStopsThePendingSave(bool hadEntries) => AvaloniaTestDispatcher.Run(() =>
+        WithRestoredEmiUsage(() =>
+        {
+            var state = EmiState.Current;
+            const string id = GameWindow.JustDropId;
+            state.Usage.Remove(id); state.OpenScore.Remove(id); state.UsageAt.Remove(id);
+            if (hadEntries) { state.Usage[id] = 12; state.OpenScore[id] = 3.5; state.UsageAt[id] = 1234; }
+            Timer? scheduled = null;
+            Assert.Throws<InvalidOperationException>(() => Run(shell =>
+            {
+                JustDropService.SetServerEnabledForTests(true);
+                shell.ShowTab("justdrop");
+                Assert.NotEqual(hadEntries ? 12 : 0, state.Usage[id]);
+                scheduled = Assert.IsType<Timer>(EmiSaveTimer.GetValue(null));
+                throw new InvalidOperationException(); // cleanup must run after a failed assertion too
+            }));
+            Assert.Equal(hadEntries, state.Usage.ContainsKey(id));
+            Assert.Equal(hadEntries, state.OpenScore.ContainsKey(id));
+            Assert.Equal(hadEntries, state.UsageAt.ContainsKey(id));
+            if (hadEntries) { Assert.Equal(12, state.Usage[id]); Assert.Equal(3.5, state.OpenScore[id]); Assert.Equal(1234, state.UsageAt[id]); }
+            Assert.Null(EmiSaveTimer.GetValue(null));
+            Assert.False(scheduled!.Change(500, Timeout.Infinite));
+        }));
+
+    [Fact]
+    public void PostedEmiSaveRunsAfterUsageIsRestored() => AvaloniaTestDispatcher.Run(() =>
+        WithRestoredEmiUsage(() =>
+        {
+            var state = EmiState.Current;
+            const string id = GameWindow.JustDropId;
+            state.Usage[id] = 71;
+            bool ran = false;
+            int observed = 0;
+            using var posted = new ManualResetEvent(false);
+            var context = new SaveProbeContext(posted, () =>
+            {
+                ran = true;
+                state.Usage.TryGetValue(id, out observed);
+            });
+            WithRestoredEmiUsage(() =>
+            {
+                EmiState.NoteUsage(id);
+                Assert.True(posted.WaitOne(TimeSpan.FromSeconds(5))); // callback is queued, UI is still blocked here
+                Assert.False(ran);
+            }, context);
+            Assert.True(ran);
+            Assert.Equal(71, observed);
+        }));
+
+    [Fact]
+    public void EmiSaveThatAlreadyRanIsRewrittenAfterUsageRestoration() => AvaloniaTestDispatcher.Run(() =>
+        WithRestoredEmiUsage(() =>
+        {
+            var state = EmiState.Current;
+            const string id = GameWindow.JustDropId;
+            state.Usage[id] = 71;
+            WithRestoredEmiUsage(() =>
+            {
+                EmiState.NoteUsage(id);
+                EmiState.SaveNow(); // the timer may have fired before cleanup
+            });
+            var saved = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(EmiState.FilePath));
+            Assert.Equal(71, (int?)saved["usage"]?[id]);
+        }));
+
+    private sealed class SaveProbeContext(ManualResetEvent posted, Action beforeSave) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            Dispatcher.UIThread.Post(() => { beforeSave(); callback(state); });
+            posted.Set();
+        }
+    }
+
+    [Fact]
+    public void EscapeDuringTheFirstAllowedNavigationRestoresTheWindow() => Run(shell =>
+    {
+        JustDropService.SetServerEnabledForTests(true);
+        shell.ShowTab("justdrop");
+        var w = Open()!;
+        const string escape = "{\"type\":\"ccp-host-escape\"}";
+        w.WindowState = global::Avalonia.Controls.WindowState.FullScreen;
+        w.Web.OnWebMessage(escape); // no accepted navigation
+        Assert.Equal(global::Avalonia.Controls.WindowState.FullScreen, w.WindowState);
+        w.Web.RecordAllowedNavigation(new Uri("https://app.cclabs.app.evil.example/"));
+        w.Web.OnWebMessage(escape);
+        Assert.Equal(global::Avalonia.Controls.WindowState.FullScreen, w.WindowState);
+        w.Web.RecordAllowedNavigation(new Uri(JustDropHandoff.SiteOrigin + JustDropHandoff.ShopPath));
+        w.Web.OnWebMessage("{\"type\":\"ready\"}");
+        Assert.Equal(global::Avalonia.Controls.WindowState.FullScreen, w.WindowState);
+        Assert.Null(w.Web.CurrentUrl); // still loading, not a simulated completion
+        w.Web.OnWebMessage(escape);
+        Assert.Equal(global::Avalonia.Controls.WindowState.Normal, w.WindowState);
+        w.WindowState = global::Avalonia.Controls.WindowState.FullScreen;
+        w.Web.OnNavigationCompleted(null); // a completion without a URL clears the in-flight authority
+        w.Web.OnWebMessage(escape);
+        Assert.Equal(global::Avalonia.Controls.WindowState.FullScreen, w.WindowState);
     });
 
     [Fact]
@@ -117,6 +495,78 @@ public sealed class JustDropWindowTests
         Assert.Equal(40, paid);                           // untimed first play: a taste (Core settlement)
         Assert.Equal(0, posted);                          // the site never gets the local games' init
         Assert.True(w.IsVisible);                         // and no game frame closes it
+    });
+
+    /// <summary>WPF JustDropHostService.cs:105-108,249-253 keeps the site bridge after auth redirects;
+    /// ChaosWebViewHost.cs:238,1704 applies its document fence only to NavigatePage transfers.</summary>
+    [Theory]
+    [InlineData(JustDropHandoff.ShopPath)]
+    [InlineData(JustDropHandoff.PlayerPath)]
+    public void SignedInHandoffRedirect_StillDeliversSiteMessages(string destination) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        CoreAccount.UnifiedUserId = "handoff-test-user";
+        CoreSecrets.RetrieveProvider = name => name == CoreSecrets.AuthToken ? "test-token" : null;
+        (settings.Current.PlayerLevel, settings.Current.JustDropXpDayKey, settings.Current.JustDropCreditedToday) = (1, "", 0);
+        var root = Directory.CreateTempSubdirectory("jd-redirect-").FullName;
+        CreditedOrders.FilePathOverride = Path.Combine(root, "credited.json");
+        using var server = new WebAssetServer(root);
+        var w = new GameWindow(GameWindow.Games[GameWindow.JustDropId] with { Query = destination });
+        try
+        {
+            w.Load(server);
+            Assert.Equal(JustDropHandoff.HandoffPath, w.PageUrl!.AbsolutePath);
+            Assert.Contains(Uri.EscapeDataString(destination), w.PageUrl.Query);
+            double paid = 0;
+            CoreProgression.AddXPProvider = (xp, _) => paid += xp;
+            var complete = "{\"source\":\"justdrop\",\"v\":1,\"type\":\"session-complete\",\"payload\":{\"orderCode\":\"JD-"
+                + Guid.NewGuid().ToString("N") + "\",\"sizeId\":\"S\"}}";
+            w.Web.OnWebMessage(complete);   // no completed navigation yet
+            Assert.Equal(0, paid);
+            w.Web.RecordAllowedNavigation(w.PageUrl);
+            w.Web.OnWebMessage(complete);   // even an accepted in-flight page cannot send business frames yet
+            Assert.Equal(0, paid);
+            foreach (var foreign in new[]
+            {
+                "https://evil.example" + destination,
+                "https://app.cclabs.app.evil.example" + destination,
+                "http://app.cclabs.app" + destination,
+                "https://app.cclabs.app:444" + destination,
+            })
+            {
+                var url = new Uri(foreign);
+                Assert.False(w.Web.AllowNavigation!(url));
+                w.Web.OnNavigationCompleted(url);
+                w.Web.OnWebMessage(complete);
+                Assert.Equal(0, paid);
+            }
+            var redirected = new Uri(JustDropHandoff.SiteOrigin + destination);
+            Assert.True(w.Web.AllowNavigation!(redirected));
+            w.Web.OnNavigationCompleted(redirected);
+            w.Web.OnWebMessage(complete);
+            Assert.Equal(40, paid);   // Core's untimed first-play settlement proves completion reached it
+            Assert.Equal(JustDropHandoff.HandoffPath, w.PageUrl.AbsolutePath);   // the requested URL stays the handoff
+        }
+        finally { w.Close(); Directory.Delete(root, true); }
+    });
+
+    /// <summary>Declutter wave 2 (2026-11-15): Just Drop left Studio's strip for the launcher's Tools door.
+    /// No pill is drawn any more; the key still opens the shop and leaves the page on screen alone.</summary>
+    [Fact]
+    public void TheStripDrawsNoPillAndTheKeyStillOpensTheShop() => Run(shell =>
+    {
+        JustDropService.SetServerEnabledForTests(true);
+        shell.ShowTab("presets");
+        Dispatcher.UIThread.RunJobs();
+        var strip = shell.PageStrip!;
+        Assert.NotNull(strip.PillFor("presets"));
+        Assert.Null(strip.PillFor("justdrop"));
+        Assert.Null(Open());
+        shell.ShowTab("justdrop");                        // ShowTab -> OpenJustDrop -> GameWindow.Launch
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(Open());
+        Assert.Equal("presets", shell.CurrentTab);
     });
 
     [Fact]
