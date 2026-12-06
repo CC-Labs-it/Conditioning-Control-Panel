@@ -32,12 +32,16 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private const double RingSize = 40;
         private const string NavRailStaticTextTag = "navrailstatic";
 
-        private static readonly Geometry ShackleShut = Geometry.Parse("M7.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11");
-        private static readonly Geometry ShackleOpen = Geometry.Parse("M12.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11.5");
-        private static readonly Geometry BodyGeometry = Geometry.Parse(
+        private static Geometry? _shackleShut;
+        private static Geometry ShackleShut => _shackleShut ??= Geometry.Parse("M7.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11");
+        private static Geometry? _shackleOpen;
+        private static Geometry ShackleOpen => _shackleOpen ??= Geometry.Parse("M12.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11.5");
+        private static Geometry? _bodyGeometry;
+        private static Geometry BodyGeometry => _bodyGeometry ??= Geometry.Parse(
             "M5,10.5 h14 a2,2 0 0 1 2,2 v7.5 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7.5 a2,2 0 0 1 2,-2 Z "
             + "M12,13.6 a1.6,1.6 0 0 0 -0.8,3 v2 h1.6 v-2 a1.6,1.6 0 0 0 -0.8,-3 Z");
-        private static readonly Geometry BodyGlint = Geometry.Parse("M5.2,11.6 h13.6 a0.9,0.9 0 0 1 0,1.8 h-13.6 a0.9,0.9 0 0 1 0,-1.8 Z");
+        private static Geometry? _bodyGlint;
+        private static Geometry BodyGlint => _bodyGlint ??= Geometry.Parse("M5.2,11.6 h13.6 a0.9,0.9 0 0 1 0,1.8 h-13.6 a0.9,0.9 0 0 1 0,-1.8 Z");
 
         private static readonly Color Ink = Color.FromRgb(0xFF, 0x7A, 0xC0);
         private static readonly Color RingPink = Color.FromArgb(0xCC, 0xFF, 0x69, 0xB4);
