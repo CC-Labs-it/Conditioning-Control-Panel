@@ -336,6 +336,36 @@ public sealed class FriendsDrawerLookTests
         return Task.CompletedTask;
     });
 
+    // WPF LeashLevelHelp.cs:46-48 passes Transparent hover; WPF FriendNotices.cs:412-438 local Pill has no hover colour.
+    [Fact]
+    public Task LeashGuideToggleAndNoticeCloseKeepTransparentHover() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Init();
+        try
+        {
+            var help = new ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashLevelHelp(
+                ConditioningControlPanel.Services.Leash.LeashIntensity.Standard, lines: true);
+            ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Present(null,
+                new ConditioningControlPanel.Services.Friends.FriendNotice(
+                    ConditioningControlPanel.Services.Friends.NoticeKind.Poke, "a", "Friend", DateTimeOffset.UtcNow, 6000),
+                new ConditioningControlPanel.Avalonia.Views.Overlays.NoticeLook { Line = "poked you:" });
+            var notices = ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current!;
+            Dispatcher.UIThread.RunJobs();
+            var close = notices.GetLogicalDescendants().OfType<Button>().First(b => b.Tag as string == "friend-notice-close");
+            foreach (var button in new[] { Find<Button>(help, "leash-guide-toggle"), close })
+            {
+                Assert.Same(Brushes.Transparent, button.Resources["ButtonBackgroundPointerOver"]);
+                Assert.Same(Brushes.Transparent, button.Resources["ButtonBackgroundPressed"]);
+                Hover(button, true);
+                Assert.Same(Brushes.Transparent, button.Background);
+                Hover(button, false);
+                Assert.Same(Brushes.Transparent, button.Background);
+            }
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.CloseAll(); }
+        return Task.CompletedTask;
+    });
+
     private sealed class StepClock
     {
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic;

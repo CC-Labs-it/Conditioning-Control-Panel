@@ -201,7 +201,7 @@ internal sealed class FriendNotices : Window
             Grid.SetColumn(words, 1);
             grid.Children.Add(words);
             var close = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
-                Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close");
+                Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close", hoverBg: Brushes.Transparent);
             close.Focusable = false;
             close.VerticalAlignment = VerticalAlignment.Top;
             ToolTip.SetTip(close, Loc.Get("friends_notice_close"));
