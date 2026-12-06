@@ -19,6 +19,7 @@ internal sealed class Warden : IPossessionWarden, IDisposable
 {
     private readonly LockdownService _lockdown;
     private CancellationTokenSource? _active, _leaving;
+    private Task? _leaveFinished;
     private readonly object _leaveGate = new();
     private DateTime _lastAppearance = DateTime.MinValue, _lastStare = DateTime.MinValue;
     private bool _busy, _hasLeft, _stopped, _returning;
@@ -48,7 +49,10 @@ internal sealed class Warden : IPossessionWarden, IDisposable
 
     private void End(CancellationTokenSource cts)
     {
-        if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; }
+        lock (_leaveGate)
+        {
+            if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; }
+        }
         cts.Dispose();
     }
 
@@ -115,11 +119,14 @@ internal sealed class Warden : IPossessionWarden, IDisposable
     public async Task LeaveAsync(CancellationToken ct)
     {
         CancellationTokenSource? cts;
+        TaskCompletionSource finished;
         lock (_leaveGate)
         {
             if (_hasLeft) return;
             cts = Begin(ct); if (cts == null) return;
             _leaving = cts;
+            finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _leaveFinished = finished.Task;
         }
         var tube = _ownedTube!;
         try
@@ -143,30 +150,56 @@ internal sealed class Warden : IPossessionWarden, IDisposable
         catch (Exception ex) { Serilog.Log.Warning("Warden leave failed: {Error}", ex.Message); }
         finally
         {
-            lock (_leaveGate) { if (ReferenceEquals(_leaving, cts)) _leaving = null; End(cts); }
+            lock (_leaveGate)
+            {
+                if (ReferenceEquals(_leaving, cts))
+                {
+                    _leaving = null;
+                    _leaveFinished = null;
+                }
+                End(cts);
+            }
+            finished.SetResult();
         }
     }
 
     public async Task ReturnAsync(CancellationToken ct)
     {
-        if (_returning || _stopped) return;
-        _active?.Cancel();
-        var tube = _ownedTube;
-        if (tube == null) return;
-        tube.HidePossessionNote();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(WardenRules.VerbTimeout);
-        _active = cts;
-        _busy = _returning = true;
-        var epoch = _epoch;
+        AvatarTubeWindow tube;
+        Task? pendingLeave;
+        int epoch;
+        lock (_leaveGate)
+        {
+            if (_returning || _stopped || _ownedTube is not { } owned) return;
+            tube = owned;
+            pendingLeave = _leaveFinished;
+            epoch = _epoch;
+            cts.CancelAfter(WardenRules.VerbTimeout);
+            var active = _active;
+            _active = cts;
+            _busy = _returning = true;
+            active?.Cancel();
+        }
         try
         {
+            // Let the leave finish unwinding before the return clears the tube's captured home.
+            if (pendingLeave != null) await pendingLeave;
+            if (epoch != _epoch) return;
+            tube.HidePossessionNote();
             await tube.ReturnHomeAsync(cts.Token);
             if (!cts.IsCancellationRequested && _hasLeft) Bark(WardenRules.Return);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Serilog.Log.Debug("Warden return failed: {Error}", ex.Message); }
-        finally { if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; } if (epoch == _epoch) { _hasLeft = false; _returning = false; } }
+        finally
+        {
+            lock (_leaveGate)
+            {
+                if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; }
+                if (epoch == _epoch) { _hasLeft = false; _returning = false; }
+            }
+        }
     }
 
     private static void Bark(string verb)
@@ -182,7 +215,7 @@ internal sealed class Warden : IPossessionWarden, IDisposable
         lock (_leaveGate)
         {
             try { _leaving?.Cancel(); } catch (ObjectDisposedException) { }
-            _leaving = null; _hasLeft = false;
+            _leaving = null; _leaveFinished = null; _hasLeft = false;
         }
         _stopped = false;
         _lastAppearance = _lastStare = DateTime.MinValue;
@@ -200,16 +233,17 @@ internal sealed class Warden : IPossessionWarden, IDisposable
     // (MainWindow.RemoteControl.cs:1407, RemoteControlService.cs:953).
     internal void Stop()
     {
-        _stopped = true;
-        ++_epoch;
-        try { _active?.Cancel(); } catch (ObjectDisposedException) { }
+        AvatarTubeWindow? tube;
         lock (_leaveGate)
         {
-            _active = null; _leaving = null;
+            _stopped = true;
+            ++_epoch;
+            try { _active?.Cancel(); } catch (ObjectDisposedException) { }
+            _active = null; _leaving = null; _leaveFinished = null;
             _busy = false; _hasLeft = false; _returning = false;
+            tube = _ownedTube;
+            _ownedTube = null;
         }
-        var tube = _ownedTube;
-        _ownedTube = null;
         void Restore()
         {
             // The director books the fall before awaiting a knock. Cancel that booking too.
