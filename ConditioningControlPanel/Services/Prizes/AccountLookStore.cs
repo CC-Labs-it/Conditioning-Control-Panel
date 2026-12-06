@@ -69,7 +69,7 @@ public static class LookEquipRules
 {
     public static readonly IReadOnlyList<string> WearSlots = new[] { WornLooks.Bubble, WornLooks.Card, WornLooks.Behind, WornLooks.Word };
 
-    private static PrizeCounter.PreviewEffect? Row(string? id) => PrizeCounter.ShopPreviewRules.Effect(id);
+    private static PrizeCounter.PreviewEffect? Row(string? id) => PrizeCounter.ShopPreviewRules.Look(id);
 
     /// <summary>A looks block off the wire (<c>equip.looks</c> or a state's <c>equip</c>), clamped; null when it is none.</summary>
     public static LookSet? Read(JToken? t)
@@ -429,7 +429,7 @@ public sealed class AccountLookStore : ILookStore, PrizeCounter.IShopLookSink
     /// <summary>Keep the looks the grants say are owned now (nothing changes while no grants are held). True on a change.</summary>
     private bool RefreshOwned(LookCacheFile f)
     {
-        var known = LookWardrobe.Catalogue.Where(e => e.Price > 0).Select(e => (e.Id, Has: SafeGrant(e.Id))).ToList();
+        var known = LookWardrobe.Catalogue.Where(e => e.Price > 0).Concat(PrizeCounter.ShopPreviewRules.Gifts).Select(e => (e.Id, Has: SafeGrant(e.Id))).ToList();
         if (known.All(k => k.Has == null)) return false;
         var now = known.Where(k => k.Has == true).Select(k => k.Id).OrderBy(x => x, StringComparer.Ordinal).ToList();
         if (now.SequenceEqual(f.Owned)) return false;

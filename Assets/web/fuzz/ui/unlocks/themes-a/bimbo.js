@@ -211,6 +211,7 @@ export default {
       const box = counterEl(ctx), count = box.querySelector('#count'), cur = box.querySelector('#cur');
       const word = ctx.el('span', '', '', box);
       count.hidden = true;
+      box.setAttribute('data-count-hidden', '');   // says #count is hidden to the Rolling Counter's rule (basics/look.js), set and cleared with it
       if (cur) cur.hidden = true;
       let shown = -1;
       const paint = () => {
@@ -224,7 +225,7 @@ export default {
       };
       paint();
       ctx.every(200, paint);
-      return { off() { count.hidden = false; if (cur) cur.hidden = false; } };
+      return { off() { count.hidden = false; box.removeAttribute('data-count-hidden'); if (cur) cur.hidden = false; } };
     },
   },
 

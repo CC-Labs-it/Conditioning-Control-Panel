@@ -18,7 +18,7 @@ const engineOf = (run) => createEngine({ run, life: createLife(), ui: ui(), regi
 test('5 owned on a capped phone: wall counts stay whole and within one of the uncapped count', () => {
   const free = strays(5), capped = strays(5);
   const a = engineOf(free), b = engineOf(capped);
-  const plan = capPlan(5, PHONE_CAPS.bouncingButtons);
+  const plan = capPlan(5, 4);   // the stand-in rule at a cap below what is owned (the phone cap is 12 since round ten)
   assert.equal(plan.times, 1.25);
   for (let k = 1; k <= 23; k++) {
     for (let i = 0; i < 5; i++) a.wallHit({ x: 0, y: 0 });
