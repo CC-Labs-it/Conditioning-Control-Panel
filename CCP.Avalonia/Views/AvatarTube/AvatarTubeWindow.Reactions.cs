@@ -83,8 +83,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         internal void ReactToFlashClick(int roll)
         {
             if (ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() || roll != 0) return;
+            GiggleFromCategory("FlashClicked");
+        }
+
+        // WPF AvatarTubeWindow.Speech.cs:2346-2371.
+        private void GiggleFromCategory(string category)
+        {
             var phrases = CompanionPhraseEditorDialog.LoadPhrases()
-                .Where(p => p.Category == "FlashClicked" && p.IsEnabled).ToArray();
+                .Where(p => p.Category == category && p.IsEnabled).ToArray();
             if (phrases.Length == 0) return;
             var phrase = phrases[_random.Next(phrases.Length)];
             Giggle(phrase.Text, phraseAudioPath: phrase.AudioFilePath ?? CompanionEventAudio.Resolve(phrase.Text));
