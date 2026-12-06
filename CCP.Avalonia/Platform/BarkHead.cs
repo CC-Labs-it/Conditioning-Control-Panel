@@ -99,6 +99,13 @@ internal static class BarkHead
         Wire<Action<string, int, int>>(h => Views.Windows.LockCardWindow.ReactionCompleted += h,
             h => Views.Windows.LockCardWindow.ReactionCompleted -= h,
             (phrase, mistakes, repeats) => _ = LockCardReactionAsync(e, phrase, mistakes, repeats, Random.Shared.Next(2) == 0));
+        // WPF BarkService.cs:690-699: video lifecycle events (also mirrored to EmiBarkBridge).
+        if (CoreEngine.Video is { } video)
+        {
+            Wire<Action>(h => video.VideoAboutToStart += h, h => video.VideoAboutToStart -= h, () => e.Raise("VideoAboutToStart"));
+            Wire<Action>(h => video.VideoStarted += h, h => video.VideoStarted -= h, () => e.Raise("VideoStarted"));
+            Wire<Action>(h => video.VideoEnded += h, h => video.VideoEnded -= h, () => e.Raise("VideoEnded"));
+        }
         // WPF BarkService.cs:720-725: only the completed round reaches the companion.
         if (CoreEngine.BubbleCount is { } game)
         {
