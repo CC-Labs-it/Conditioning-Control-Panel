@@ -5,6 +5,7 @@ using System.Linq;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Video.Browser;
 using Xunit;
 
 namespace CCP.Core.Tests;
@@ -42,6 +43,25 @@ public sealed class PackMediaPoolTests : IDisposable
         public void ShowMessage(AttentionVerdict verdict, int ms, Action then) { }
         void IBubbleCountHost.CloseAll() => Release();
         double IMandatoryVideoHost.CloseAll() { Release(); return 0; }
+    }
+
+    [Fact]
+    public void VideoDecryptsShareStableUnsafeKeyButImagesDoNot()
+    {
+        // Only stable keys are read: the unsafe list itself is reset by BrowserUnsafeVideoCacheTests in parallel.
+        ContentPackStoreTests.WritePack(_root, "p1", "One", ("v.mp4", "video"), ("a.png", "image"));
+        var store = NewStore();
+        var videos = new PackMediaPool(ContentPackStore.VideoType, store: () => store);
+        var images = new PackMediaPool(ContentPackStore.ImageType, store: () => store);
+        var first = videos.TryDraw(0)!;
+        var second = videos.TryDraw(0)!;
+        var image = images.TryDraw(0)!;
+        Assert.NotEqual(first, second);
+        Assert.Equal("pack:p1|v.mp4", BrowserUnsafeVideoCache.ResolveStableKey(first));
+        Assert.Equal("pack:p1|v.mp4", BrowserUnsafeVideoCache.ResolveStableKey(second));
+        Assert.Null(BrowserUnsafeVideoCache.ResolveStableKey(image));
+        videos.CleanupTemps();
+        images.CleanupTemps();
     }
 
     [Fact]
