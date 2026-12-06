@@ -275,7 +275,8 @@ public sealed class ControlsLocTests
         {
             new PhraseBackupService().Export(CoreSettings.Current, tmp);
             var proxy = DispatchProxy.Create<IStorageProvider, BackupPickerProxy>(); var state = (BackupPickerProxy)(object)proxy;
-            (state.SaveFile, state.OpenFile) = (FakeFile("/nonexistent_ccp_dir/bad.ccpphrases.json"), FakeFile(tmp));
+            // The export target sits under a file, so the export fails on every OS (a missing folder would be created).
+            (state.SaveFile, state.OpenFile) = (FakeFile(Path.Combine(tmp, "bad.ccpphrases.json")), FakeFile(tmp));
             await WithHostAsync(() => new StackPanel { Children = { new DevicesSettingsSection(), new DataSettingsSection(), new UpdatesSettingsSection() } }, (panel, host) =>
             {
                 using var scope = NewEnhancementSourceTests.BindStorageProvider(new NewEnhancementSourceTests.Factory(proxy));
