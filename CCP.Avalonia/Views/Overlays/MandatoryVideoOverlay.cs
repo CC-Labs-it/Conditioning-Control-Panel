@@ -59,7 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Action? _refreshFloating;
         internal Action<Window> ApplyFloatingPassive { get; set; } = X11Overlay.SetPassive;
         internal Action<Window> DenyVideoMouseActivate { get; set; } = w => Win32Window.DenyMouseActivate(w);
-        internal Action<Window> MakeVideoNonActivating { get; set; } = Win32Window.MakeNonActivating;
+        internal Action<Window, bool> MakeVideoNonActivating { get; set; } = (w, tool) => Win32Window.MakeNonActivating(w, tool);
         /// <summary>One screen's window: blurred fill + scrim, the clip, and the attention plane.</summary>
         internal sealed record Surface(Window Window, Image Fill, Border Scrim, Image Video, Canvas Layer, Border Grace, TextBlock Countdown, VideoButtons Buttons, Panel Picture, FloatingVideoReveal? Reveal = null)
         {
@@ -73,6 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly List<Surface> _surfaces = new();
         private readonly List<Window> _messages = new();
         private readonly List<Target> _targets = new();
+        private readonly List<List<Target>> _attentionBatches = new();
         private readonly List<(List<Target> Targets, AttentionToyButtonBinding Binding)> _toyBatches = new();
         private List<double> _spawnTimes = new();
         private MediaPlayer? _player;
@@ -81,7 +82,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Media? _media;
         private VlcFrameSink? _sink;
         private WriteableBitmap? _fill;
-        private bool _closing, _didDuck, _attention, _gracePaused, _graceConsumed, _safetyLengthArmed;
+        private bool _closing, _attention, _gracePaused, _graceConsumed, _safetyLengthArmed;
+        private volatile bool _didDuck;
+        internal bool HoldsAudioDuck => _didDuck && Scheduler.IsPlaying;
         /// <summary>WPF _safetyTimer / _fallbackSafetyTimer: wall clock, length + 5 s (else the fallback).
         /// Only a grace pause suspends it; a voice pause (PausePrimary) does not.</summary>
         internal readonly ConditioningControlPanel.Services.Video.VideoSafetyDeadline SafetyDeadline = new();
@@ -346,7 +349,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF DecidePresentation: full screen or ONE floating window, on a random targeted screen.
             Floating = Floats(strict);
             _videoFadeSeconds = Floating ? Services.Safety.GentleVisuals.FadeSeconds : 0;
-            _revealAudioHeld = false;
+            _revealAudioHeld = _volumeHeld = false;
             // WPF LightsDownService.Attach: VideoStarted posts TryStart, after the windows exist.
             Dispatcher.UIThread.Post(() => LightsDownOverlay.Start(this));
 
@@ -392,7 +395,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _playingEngine = vlc;
             _player = new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding };
             _playback = new NativeMandatoryPlayback(_player);
+            // Silent until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015).
+            _volumeHeld = true;
+            _playback.SetAudioOff(true);
             ApplyVolume(_player);
+            var volume = _volumePlayer;
             var blur = s.VideoBlurredBackgroundEnabled;
             Media? sinkMedia = null;
             _sink = new VlcFrameSink(_player, () => sinkMedia, GuardPresentation<WriteableBitmap>(bmp =>
@@ -439,6 +446,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }));
             var live = _player;
+            _player.Playing += (_, _) => volume?.Reapply(() => Dispatcher.UIThread.Post(() => { if (_player == live) ReleaseVolumeHold(); }));
             // Teardown runs on the UI thread, so checking _player there never touches a disposed player.
             _player.Playing += (_, _) => Dispatcher.UIThread.Post(() => { if (OnPlayerPlaying(_player == live))
             {
@@ -522,7 +530,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// Settings · Audio live. UI thread (teardown runs there too).</summary>
         internal void UpdateVolume()
         {
-            if (_player is { } p) ApplyVolume(p);
+            PlayerVolume = EffectivePlayerVolume;
+            _sessionVolume.Push(PlayerVolume);
             foreach (var f in _floaters) ApplyInstanceVolume(f);
             _browser?.SetVolume(PlayerVolume = EffectivePlayerVolume);
             _refreshFloating?.Invoke();
@@ -587,7 +596,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var layer = new Canvas { ClipToBounds = true };
             var (grace, countdown) = GraceCard();
             var buttons = inst == null ? new VideoButtons(ToggleUserMute, CloseFromButton)
-                : new VideoButtons(() => ToggleInstanceMute(inst),   // WPF VideoService.Controls.cs:157-159: a lock refuses and hides the X
+                : new VideoButtons(ToggleUserMute,   // WPF VideoService.Controls.cs:67,157-159: the shared mute; a lock refuses and hides the X
                     () => { if (!CloseAllowed) HideCloseButtons(); else CloseInstance(inst, "close button"); });
             var w = new Window
             {
@@ -616,7 +625,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
                 Func<bool> audible = inst == null
                     ? () => _player?.IsPlaying == true && !_userMuted && PlayerVolume > 0 && HasFloatingSound(w)
-                    : () => inst.Playback?.IsPlaying == true && !inst.UserMuted && !inst.Held && HasFloatingSound(w);
+                    : () => inst.Playback?.IsPlaying == true && !_userMuted && !inst.Held && HasFloatingSound(w);
                 w.Opened += (_, _) =>
                 {
                     ApplyFloatingPassive(w);
@@ -631,7 +640,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.Opened += (_, _) =>
                 {
                     DenyVideoMouseActivate(w);
-                    if (Chaos.ChaosRunHost.IsActive) MakeVideoNonActivating(w);
+                    if (Chaos.ChaosRunHost.IsActive) MakeVideoNonActivating(w, false);
                 };
             }
             void OnKey(KeyEventArgs e)
@@ -1121,14 +1130,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!_attention || !Scheduler.IsPlaying || _surfaces.Count == 0) return;
             var s = CoreSettings.Current;
             var total = MandatoryVideoScheduler.AttentionTargetCount(s.AttentionDensity, s.RandomizeAttentionTargets, _random);
-            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_player?.Length ?? 0) / 1000.0, _random);
+            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_player?.Length ?? 0) / 1000.0, _random, s.AttentionLifespan);
             _lastFrame = null;
-            Log.Information("Attention: {Count} targets over {Duration}s", total, (_player?.Length ?? 0) / 1000);
+            Log.Information("Attention: {Count} targets over {Duration}s", _spawnTimes.Count, (_player?.Length ?? 0) / 1000);
             NextFrame();
         }
 
         /// <summary>Seconds on the spawn clock (WPF DateTime.Now - _startTime, the playback start).</summary>
-        private double Elapsed => _sinceShow.Elapsed.TotalSeconds;
+        internal double Elapsed => _sinceShow.Elapsed.TotalSeconds;
+
+        // One batch is one spawn even when it has a target on every screen.
+        internal int CutShortAttentionBatches(double elapsed) => _attentionBatches.Count(batch =>
+            batch.Count > 0 && batch[0].Due > elapsed && batch.Any(_targets.Contains));
 
         private TimeSpan? _lastFrame;
 
@@ -1156,11 +1169,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _spawnTimes.RemoveAt(0);
                 Spawn(elapsed);
             }
+            var expired = false;
             foreach (var t in _targets.ToList())
             {
-                if (elapsed >= t.Due) { t.Remove(); _targets.Remove(t); continue; }
+                if (elapsed >= t.Due) { t.Remove(); _targets.Remove(t); expired = true; continue; }
                 t.Move(dt);
             }
+            if (expired) _attentionBatches.RemoveAll(batch => !batch.Any(_targets.Contains));
             ReleaseToyBatches();
         }
 
@@ -1192,6 +1207,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 PlayPop();
                 Scheduler.NoteHit();
                 foreach (var o in batch) { _targets.Remove(o); if (o != t) o.Remove(); }
+                _attentionBatches.Remove(batch);
                 t.FadeOut();
                 ReleaseToyBatches();
                 Log.Information("ATTENTION: Hit {Hits}/{Spawned}", Scheduler.AttentionHits, Scheduler.AttentionSpawned);
@@ -1204,6 +1220,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 batch.Add(t);
                 _targets.Add(t);
             }
+            if (batch.Count > 0) _attentionBatches.Add(batch);
             var binding = AttentionToyButtonBinding.Arm(CoreHaptics.Service,
                 () => batch.Any(t => _targets.Contains(t)),
                 () => Hit(batch.First(t => _targets.Contains(t))));
@@ -1497,11 +1514,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 SafetyDeadline.Reset();
                 // WPF ResetUserMute: the next video has its sound (ShowMessage carries it into a verdict replay).
                 _mutedAtClose = _userMuted;
-                _userMuted = false;
+                if (!retire) _userMuted = false;
                 _graceTimer?.Stop();
                 _guard?.Stop();
                 _graceTimer = _guard = null;
                 _spawnTimes.Clear();
+                _attentionBatches.Clear();
                 _targets.Clear();
                 ReleaseToyBatches();
                 // WPF VideoService.cs:7536-7580, 7731-7787: vmem has no native
@@ -1511,6 +1529,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var owner = _playingEngine;
                 var media = _media;
                 var sink = _sink;
+                sink?.Detach();
+                if (playback is NativeMandatoryPlayback native) native.PrepareForTeardown();
+                var volumeClose = _volumePlayer?.CloseAsync() ?? Task.CompletedTask;
+                _volumePlayer = null;
                 _playback = null;
                 _browser = null;
                 CloseControlHosts();
@@ -1557,6 +1579,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         try
                         {
                             await stop.ConfigureAwait(false);
+                            await volumeClose.ConfigureAwait(false);
                             playback.Dispose();
                             media?.Dispose();
                             Dispatcher.UIThread.Post(() => sink?.Free());
