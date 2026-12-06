@@ -175,8 +175,13 @@ public sealed class QuickRecalHotkeyTests
         => AvaloniaTestDispatcher.Run(() =>
     {
         Init();
+        // The capture saves settings: give it its own file, never the shared settings.json.
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-qr-rebind-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        var settings = new SettingsService(System.IO.Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
         var s = CoreSettings.Current;
-        var old = (s.WebcamQuickRecalHotkeyEnabled, s.PanicKeyEnabled, s.PanicKey, s.PauseKey);
         var shell = new MainShellWindow { QuickRecalWayland = false, QuickRecalPlatformSupported = true };
         var firstRegistration = new Registration();
         int attempts = 0;
@@ -215,7 +220,9 @@ public sealed class QuickRecalHotkeyTests
             shell.Close();
             MainShellWindow.CapturingPanicKey = false;
             DevicesSettingsSection.CapturingPauseKey = false;
-            (s.WebcamQuickRecalHotkeyEnabled, s.PanicKeyEnabled, s.PanicKey, s.PauseKey) = old;
+            settings.SealForReset();
+            CoreSettings.ServiceProvider = oldProvider;
+            System.IO.Directory.Delete(dir, recursive: true);
         }
     });
 
