@@ -154,13 +154,14 @@ const CSS = `
 let host = null;   // the live page's transmission, for the wormhole
 
 /** Mounts the transmission for this run: the first offer, the pen sign, the llama-8 card and the host frames.
- *  cards: ui.cards. on/send: the bridge. pen: the llama pen's element (the sign sits beside it). llamas: the herd, a
+ *  cards: ui.cards. on/send: the bridge. pen: the llama pen's element or a function answering it (the sign sits beside it). llamas: the herd, a
  *  number or a function (it may grow mid-run). clock: the run clock in ms (autoCardDue). Answers { open, close, tick }. */
 export function mountTransmission({ doc = document, win = doc.defaultView, cards, on = () => () => {}, send = () => {}, llamas = 0, clock = () => 0, extras = {}, save = () => {}, pen = null }) {
   host?.close();
   host = null;
   if (!doc.getElementById('tx-css')) { const st = doc.createElement('style'); st.id = 'tx-css'; st.textContent = CSS; doc.head.appendChild(st); }
   const herd = typeof llamas === 'function' ? llamas : () => llamas;
+  const penEl = typeof pen === 'function' ? pen : () => pen;   // a function when the pen may be remounted mid-run
   const inPress = (ev) => realPress(win, ev)();
   const offs = [];
   let kind = null, tx = null, card = null, sign = null, waiters = [];
@@ -179,6 +180,7 @@ export function mountTransmission({ doc = document, win = doc.defaultView, cards
 
   const drawSign = () => {
     const due = tx && penSignDue({ llamas: herd(), extras, open: !!card, state: tx.view.state });
+    const pen = penEl();
     if (due && !sign && pen?.isConnected) {
       sign = doc.createElement('button');
       sign.id = 'llama-sign'; sign.type = 'button'; sign.textContent = TRANSMISSION_LINES.penSign;

@@ -32,8 +32,10 @@
                          feather duster), as a pixel sprite split into two layers over a 954x995 canvas:
                          the body and the waving arm. EMI stays planted, only the arm layer turns, about
                          its shoulder (the RenderTransformOrigin). Her glass is blank in the sprite so the
-                         EmiFace renderer draws the face, exactly as the desk and the Arcademy do. -->
-                    <Grid Width="954" Height="995">
+                         EmiFace renderer draws the face, exactly as the desk and the Arcademy do.
+                         Winter (Services/Season): WinterHats puts a pixel Santa hat in this grid by its name,
+                         and the panel's light string leaves a gap over this whole wallet (WinterLayer). -->
+                    <Grid x:Name="CroupierBody" Width="954" Height="995">
                         <Image Source="pack://application:,,,/Resources/emi/wallet_croupier_body.png"
                                Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <Image x:Name="WaveArm" Source="pack://application:,,,/Resources/emi/wallet_croupier_arm.png"

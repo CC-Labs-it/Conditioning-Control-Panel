@@ -56,8 +56,9 @@ export function createTip({ doc, buyLabel, onBuy }) {
 
   function sync() {
     const src = cur.el;
-    const parts = ['.tag', 'b', '.rep', 'small', '.also', '.cost'].map((sel) => src.querySelector(sel));
-    const [tag, name, rep, what, also, cost] = parts;
+    const parts = ['.tag', 'b', '.rep', 'small', '.fate-pick', '.fate-seen', '.also', '.cost'].map((sel) => src.querySelector(sel));
+    // T&C 1.0.1: pick = a seed's "decides how this run ends", seen = the "Already seen" sticker (hidden ones are left out)
+    const [tag, name, rep, what, pick, seen, also, cost] = parts;
     // The shop redraws this several times a second. Computed visibility (a style pass per part) is re-read at most
     // twice a second; class, hidden and text changes are seen at once.
     const t = doc.defaultView.performance.now();
@@ -66,7 +67,7 @@ export function createTip({ doc, buyLabel, onBuy }) {
     if (next === stamp) return;
     stamp = next;
     el.className = `row tip${touch ? ' touch' : ''}${src.classList.contains('short') ? ' tip-short' : ''} ${[...src.classList].filter((c) => c !== 'row' && !NOT_COPIED.has(c)).join(' ')}`;
-    words.replaceChildren(...[tag, name, rep, what, also, cost].filter((p) => p && !gone(p)).map((p) => p.cloneNode(true)));
+    words.replaceChildren(...[tag, name, rep, what, pick, seen, also, cost].filter((p) => p && !gone(p)).map((p) => p.cloneNode(true)));
     buy.hidden = !touch || !!cur.ghost;   // a Next up ghost (ui/shop.js) is only read, never bought
     buy.textContent = buyLabel(cur);
     buy.disabled = src.classList.contains('short');

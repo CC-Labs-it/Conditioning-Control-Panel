@@ -44,6 +44,8 @@ public partial class LauncherWindow : Window, ConditioningControlPanel.Services.
         InitializeComponent();
 
         try { DataContext = App.Settings?.Current; } catch { }
+        // Winter dressing (handoff-1201/WINTER-BRIEF.md lane 1): idle outside the season.
+        Services.Season.WinterLayer.Attach(this, RootGrid, Services.Season.WinterWindowKind.Launcher);
 
         _statusTimer.Tick += (_, _) => { RefreshStatus(); RefreshStats(); };
         _shortcutTextTimer.Tick += (_, _) =>
