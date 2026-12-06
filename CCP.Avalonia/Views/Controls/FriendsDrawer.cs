@@ -206,8 +206,7 @@ public sealed partial class FriendsDrawer : Border
     public void OnClosed()
     {
         try { _svc?.SetDrawerOpen(false); } catch { }
-        Unsubscribe(); // a folded drawer redraws nothing (OnOpened re-subscribes); also stops the tables poll
-        FeedFolded();
+        Unsubscribe(); // a folded drawer redraws nothing (OnOpened re-subscribes); also stops tables, feed, and timers
         LeashSection?.SetDrawerOpen(false);
         (_isOpen, _openId, _confirm, _picker, _addBox.IsVisible) = (false, null, null, null, false);
     }
@@ -225,7 +224,15 @@ public sealed partial class FriendsDrawer : Border
         if (_subscribed && _svc != null) { _svc.SnapshotChanged -= OnSnapshot; _svc.SentTrailsChanged -= OnTrailsChanged; }
         _subscribed = false;
         StopTables();
+        FeedFolded();
+        _linkNoteTimer?.Stop();
+        (_linkNoteTimer, _linkNoteText, _linkNote) = (null, null, null);
+        _copyReset?.Dispose();
+        _copyReset = null;
+        var timers = _resultTimers.Values.ToArray(); _resultTimers.Clear(); _results.Clear();
+        foreach (var t in timers) t.Dispose();
     }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { if (_isOpen) OnClosed(); else Unsubscribe(); base.OnDetachedFromVisualTree(e); }
     private void OnSnapshot(FriendsSnapshot _) => Render();
     private async Task SafeRefreshAsync()
     {

@@ -122,9 +122,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             SetButtonLabel(BtnSetPttKey, Loc.Get("rf_btn_press_a_key"));
             top.AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
             if (top is Window window) window.Deactivated += OnCancel;
+            _cancelPttCapture = Detach;
 
             void Detach()
             {
+                _cancelPttCapture = null;
                 top.RemoveHandler(KeyDownEvent, OnKey);
                 if (top is Window w) w.Deactivated -= OnCancel;
                 _capturingPttKey = false;

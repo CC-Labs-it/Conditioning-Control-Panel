@@ -70,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             InitializeComponent();
             BuildStateStrip();
             ShowVariant(DefaultVariantKey);
+            Closed += (_, _) => Content = null;
         }
 
         /// <summary>The page state the harness opens on.</summary>
