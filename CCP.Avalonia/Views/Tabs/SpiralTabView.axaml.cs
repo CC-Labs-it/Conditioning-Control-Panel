@@ -439,9 +439,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     CoreSettings.Current,
                     fuse?.LastAnnouncedPhase ?? DescentFusePhase.Dark,
                     fuse?.IsArmed == true,
-                    // SyncPush does not request live migration offers. Keep the persisted hold;
-                    // WPF's ceremony-open input is always false (DescentMigrationService.cs:67).
-                    spiralWithheld: SpiralRoom.SpiralWithheldFor(CoreSettings.Current, false, false),
+                    // WPF SpiralTabView.xaml.cs:419 and DescentMigrationService.cs:66,84-100.
+                    spiralWithheld: SpiralRoom.SpiralWithheldFor(
+                        CoreSettings.Current,
+                        Platform.AccountSeed.Sync?.HasLiveMigrationOffer(CoreSettings.Current) == true,
+                        false),
                     hasBlock: App.Descent?.Current != null));
             }
             catch (Exception ex)

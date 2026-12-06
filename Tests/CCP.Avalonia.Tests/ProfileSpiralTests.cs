@@ -1,5 +1,9 @@
 using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -11,6 +15,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -176,4 +181,163 @@ public sealed class ProfileSpiralTests
         settings.Current.DescentMigrationOffered = true; Dispatcher.UIThread.RunJobs();
         Assert.True(Row(s).IsVisible);
     });
+
+    private static Task RunWithOfferSync(string futureIso, Func<MainShellWindow, DescentService, SettingsService, DescentCountdownService, SyncPush, StaticReplyHandler, Task> body, bool armInitial = true)
+        => AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current == null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var dir = Path.Combine(Path.GetTempPath(), "ccp-profile-spiral-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var old = (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreAccount.UnifiedUserId, AccountSeed.Sync, AvApp.Descent, AvApp.DescentCountdown, CoreDispatch.PostProvider);
+            var settings = new SettingsService(Path.Combine(dir, "settings.json"));
+            (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreAccount.UnifiedUserId) = (() => settings, () => true, "spiral-offer");
+            var s = settings.Current;
+            (s.UnifiedId, s.AuthToken, s.OfflineMode, s.PlayerLevel, s.PlayerXP) = ("spiral-offer", "tok", true, 40, 250);
+            (s.DescentMigrationCompleted, s.DescentMigrationOffered, s.PendingDescentMigrationChoice, s.DescentSpiralRailEnabled, s.DescentCeremonyAtUtc) = (false, false, null, false, armInitial ? futureIso : null);
+            var service = new DescentService(_ => Task.FromResult<JObject?>(null));
+            using var fuse = new DescentCountdownService();
+            (AvApp.Descent, AvApp.DescentCountdown) = (service, fuse);
+            var handler = new StaticReplyHandler("{\"success\":true,\"descent_countdown\":{\"ceremony_at\":\"" + futureIso + "\"},\"descent_migration\":{\"required\":true,\"total_xp_earned\":16343,\"restore_basis_xp\":70343,\"devotion_days\":180}}");
+            var sync = AccountSeed.Sync = AccountSeed.NewSync(() => Array.Empty<string>(), () => false, handler);
+            fuse.Start(); s.OfflineMode = false;
+            var shell = new MainShellWindow();
+            try { shell.Show(); shell.ShowTab("discord"); Dispatcher.UIThread.RunJobs(); await body(shell, service, settings, fuse, sync, handler); }
+            finally
+            {
+                shell.Close(); sync.Reset();
+                (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreAccount.UnifiedUserId, AccountSeed.Sync, AvApp.Descent, AvApp.DescentCountdown, CoreDispatch.PostProvider) = old;
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        });
+
+    private static void PumpUi() { Dispatcher.UIThread.RunJobs(); Dispatcher.UIThread.RunJobs(); }
+
+    [Fact]
+    public Task HeldLiveMigrationOfferWithholdsBothDoorsUntilFuseReachesZero()
+    {
+        var futureIso = DateTime.UtcNow.AddHours(2).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        return RunWithOfferSync(futureIso, async (shell, service, settings, fuse, sync, _) =>
+        {
+            Block(service, 12);
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+            sync.MarkLoaded(Array.Empty<string>());
+            Assert.True(await sync.PushAsync("pre-zero-offer")); PumpUi();
+            Assert.Null(settings.Current.PendingDescentMigrationChoice);
+            Assert.False(settings.Current.DescentMigrationOffered);
+            Assert.False(Plate(shell).IsVisible); Assert.False(Row(shell).IsVisible);
+            // Account scope: other account is not withheld; restoring offered account withholds again.
+            settings.RestoreFrom(new AppSettings { UnifiedId = "other-user", AuthToken = "tok", OfflineMode = false, DescentCeremonyAtUtc = futureIso }); PumpUi();
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+            settings.RestoreFrom(new AppSettings { UnifiedId = "spiral-offer", AuthToken = "tok", OfflineMode = false, DescentCeremonyAtUtc = futureIso }); PumpUi();
+            Assert.False(Plate(shell).IsVisible); Assert.False(Row(shell).IsVisible);
+            // Zero releases the hold, applies restore, and opens both doors.
+            settings.Current.DescentCeremonyAtUtc = DateTime.UtcNow.AddSeconds(-1).ToString("o");
+            fuse.OnTimerTick(); PumpUi();
+            Assert.Equal(DescentMigrationChoices.Restore, settings.Current.PendingDescentMigrationChoice);
+            Assert.Equal(70343, ProfileAdopt.TotalXp(settings.Current), 5);
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+        });
+    }
+
+    [Fact]
+    public Task HeldLiveMigrationOfferHonorsAnsweredWinsKillSwitchAndLogout()
+    {
+        var futureIso = DateTime.UtcNow.AddHours(2).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        return RunWithOfferSync(futureIso, async (shell, service, settings, fuse, sync, _) =>
+        {
+            Block(service, 12); sync.MarkLoaded(Array.Empty<string>());
+            Assert.True(await sync.PushAsync("pre-zero-offer")); PumpUi();
+            Assert.False(Plate(shell).IsVisible); Assert.False(Row(shell).IsVisible);
+            // Answered wins even while the live offer is still held.
+            settings.Current.DescentMigrationCompleted = true; PumpUi();
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+            settings.Current.DescentMigrationCompleted = false; PumpUi();
+            Assert.False(Plate(shell).IsVisible); Assert.False(Row(shell).IsVisible);
+            // Fuse kill switch releases the hold and opens both doors.
+            fuse.ApplyCeremonyAt(null); PumpUi();
+            Assert.Equal(DescentMigrationChoices.Restore, settings.Current.PendingDescentMigrationChoice);
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+            // Re-arming pre-zero and logging out drops any held offer.
+            (settings.Current.PendingDescentMigrationChoice, settings.Current.DescentMigrationCompleted) = (null, false);
+            fuse.ApplyCeremonyAt(futureIso); sync.UtcNow = () => DateTime.UtcNow.AddMinutes(5);
+            Assert.True(await sync.PushAsync("second-pre-zero-offer")); PumpUi();
+            Assert.False(Plate(shell).IsVisible); Assert.False(Row(shell).IsVisible);
+            sync.Reset(); Block(service, 12); PumpUi();
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+        });
+    }
+
+    [Fact]
+    public Task BackgroundSyncNewlyArmedFuseHoldsOfferAndResetDropsStaleSession()
+    {
+        var futureIso = DateTime.UtcNow.AddHours(2).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        return RunWithOfferSync(futureIso, async (shell, service, settings, fuse, sync, handler) =>
+        {
+            CoreDispatch.PostProvider = a => Dispatcher.UIThread.Post(a);
+            Block(service, 12);
+            // Background sync with dark fuse while unloaded: reply arms future ceremony_at and offers migration.
+            Assert.True(await Task.Run(() => sync.PushAfterFailedReadAsync())); PumpUi();
+            Assert.Null(settings.Current.PendingDescentMigrationChoice);
+            Assert.False(Plate(shell).IsVisible); Assert.False(Row(shell).IsVisible);
+            // Reaching zero releases even while unloaded and opens both doors.
+            settings.Current.DescentCeremonyAtUtc = DateTime.UtcNow.AddSeconds(-1).ToString("o");
+            fuse.OnTimerTick(); PumpUi();
+            Assert.Equal(DescentMigrationChoices.Restore, settings.Current.PendingDescentMigrationChoice);
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+            // A Reset while a sync is in flight invalidates the stale session so its offer cannot stick.
+            settings.Current.PendingDescentMigrationChoice = null;
+            (handler.Seen, handler.Gate) = (new(TaskCreationOptions.RunContinuationsAsynchronously), new(TaskCreationOptions.RunContinuationsAsynchronously));
+            sync.UtcNow = () => DateTime.UtcNow.AddMinutes(5);
+            var inflight = Task.Run(() => sync.PushAfterFailedReadAsync());
+            await handler.Seen.Task; sync.Reset(); handler.Gate.SetResult(); await inflight;
+            Block(service, 12); PumpUi();
+            Assert.False(sync.HasLiveMigrationOffer(settings.Current));
+            Assert.True(Plate(shell).IsVisible); Assert.True(Row(shell).IsVisible);
+        }, armInitial: false);
+    }
+
+    [Fact]
+    public Task BackgroundSyncApplyAndHeldReleaseAtZeroRewriteTheLedgerOnce()
+    {
+        var futureIso = DateTime.UtcNow.AddHours(2).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        return RunWithOfferSync(futureIso, async (shell, service, settings, fuse, sync, handler) =>
+        {
+            CoreDispatch.PostProvider = a => Dispatcher.UIThread.Post(a);
+            Block(service, 12); sync.MarkLoaded(Array.Empty<string>());
+            Assert.True(await sync.PushAsync("pre-zero-offer")); PumpUi();
+            Assert.True(sync.HasLiveMigrationOffer(settings.Current));
+            // The next reply is past zero, so the sync thread applies it while the UI releases the held offer.
+            var pastIso = DateTime.UtcNow.AddSeconds(-1).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            handler.Body = handler.Body.Replace(futureIso, pastIso);
+            var s = settings.Current;
+            var inApply = new ManualResetEventSlim();
+            var uiThread = Environment.CurrentManagedThreadId;
+            CoreSettings.ServiceProvider = () =>
+            {
+                // Park the sync thread between the ledger rewrite and its pending choice.
+                if (Environment.CurrentManagedThreadId != uiThread && s.DescentEpoch == DescentEpochs.AccountDescent
+                    && s.PendingDescentMigrationChoice == null && !inApply.IsSet) { inApply.Set(); Thread.Sleep(500); }
+                return settings;
+            };
+            sync.UtcNow = () => DateTime.UtcNow.AddMinutes(5);
+            var inflight = Task.Run(() => sync.PushAsync("post-zero-offer"));
+            Assert.True(await Task.Run(() => inApply.Wait(TimeSpan.FromSeconds(10))));
+            s.DescentCeremonyAtUtc = pastIso;
+            fuse.OnTimerTick();
+            Assert.True(await inflight); PumpUi();
+            Assert.Equal(DescentMigrationChoices.Restore, s.PendingDescentMigrationChoice);
+            Assert.Equal(40, s.DescentPreMigrationLevel);
+            Assert.False(sync.HasLiveMigrationOffer(s));
+        });
+    }
+
+    private sealed class StaticReplyHandler(string body) : HttpMessageHandler
+    {
+        internal TaskCompletionSource? Seen, Gate;
+        internal string Body = body;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        { Seen?.TrySetResult(); if (Gate != null) await Gate.Task; return new(HttpStatusCode.OK) { Content = new StringContent(Body) }; }
+    }
 }
