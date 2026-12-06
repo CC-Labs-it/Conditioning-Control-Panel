@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Services.PrizeCounter;
 using ConditioningControlPanel.Services.Safety;
 using Serilog;
@@ -48,7 +49,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private readonly Panel _slot, _pageSlot;
         private readonly TranslateTransform _slide = new();
         private readonly ScaleTransform _starPulse = new(1, 1);
-        private readonly DispatcherTimer _clock = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+        private readonly FrameClock _clock;   // the window's own frames, never a per-view timer (AmbientBeatLoopsTests)
         private readonly Stopwatch _watch = new();
         private bool _down, _disposed;
 
@@ -105,11 +106,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             Children.Add(_scrim);
             Children.Add(_shadow);
             Children.Add(_slot);
+            _clock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / 60) };
             _clock.Tick += (_, _) => Step();
             WirePage();
             SizeChanged += (_, _) => OnResized();
             door.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && e.NewValue is false) OnDoorHidden(); };
             door.Closed += (_, _) => OnDoorClosed();
+        }
+
+        /// <summary>RenderProof sample (--render-all builds every view): the sheet down over an empty door with its
+        /// waiting card showing. Internal, so no production caller can ship it.</summary>
+        internal CounterSheetView() : this(new Window(), new Border(), "render", null)
+        {
+            IsVisible = true;
+            _slot.Margin = new Thickness(CounterSheetRules.SideInsetDip, 0, 0, 0);
+            (_slot.Width, _slot.Height) = (CounterSheetRules.MinWidthDip, CounterSheetRules.MinHeightDip);
+            _p = _scrimP = 1;
+            Apply(0);
         }
 
         /// <summary>WPF Mount: lay a sheet over <paramref name="host"/> (the window's root panel) under <paramref name="bar"/>.</summary>
