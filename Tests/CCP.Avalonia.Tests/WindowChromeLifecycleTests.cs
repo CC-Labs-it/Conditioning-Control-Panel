@@ -73,6 +73,26 @@ public sealed class WindowChromeLifecycleTests
     }
 
     [Fact]
+    public void MainWindowNativeMoveAndDpiMessagesDriveDisplayCoordinator()
+    {
+        try
+        {
+            ConditioningControlPanel.Avalonia.Platform.Win32Overlay.RouteMainDisplayMessage(0x0231); // WM_ENTERSIZEMOVE
+            Assert.True(ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.InteractiveMoveActive);
+            ConditioningControlPanel.Avalonia.Platform.Win32Overlay.RouteMainDisplayMessage(0x0232); // WM_EXITSIZEMOVE
+            Assert.False(ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.InteractiveMoveActive);
+            Assert.False(ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.SpawnsSuppressed);
+            ConditioningControlPanel.Avalonia.Platform.Win32Overlay.RouteMainDisplayMessage(0x02E0); // WM_DPICHANGED
+            Assert.True(ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.SpawnsSuppressed);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.EndInteractiveMove();
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.ResetForTests();
+        }
+    }
+
+    [Fact]
     public Task WindowManagerMaximizeUpdatesChromeGlyph() => WithShell(false, shell =>
     {
         shell.WindowState = WindowState.Maximized;
