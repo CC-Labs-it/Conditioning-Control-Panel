@@ -160,11 +160,15 @@ public sealed class WinterLayerTests
         var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now;
         s.WinterLook = true; WinterSeason.RaiseChanged(); layer.Tick(0.033f);
         Assert.True(layer.IsVisible && !layer.TimerRunning && layer.FlakeCount == 0 && layer.LedgeCount == 2);
+        // calm caps keep following layout on the WPF idle clock (250 ms, 1000 ms stood down)
+        Assert.True(layer.IdleRunning); Assert.Equal(TimeSpan.FromMilliseconds(250), layer.IdleInterval);
         using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) { surf.Canvas.Clear(SKColors.Transparent); layer.Draw(surf, surf.Canvas); Assert.True(AlphaSum(surf) > 0); }
         var fl = layer.Ledges.Single(l => ReferenceEquals(l.Key, fade)); var g0 = fl.GroundSrc; Assert.NotNull(g0); Assert.True(fl.Fade < 0.5f);
         fade.Opacity = 1; now += 1.0; layer.Tick(0.033f); Assert.NotSame(g0, fl.GroundSrc); Assert.Equal(1f, fl.Fade);
-        Dispatcher.UIThread.Post(() => layer.Wake(show: true)); WinterSeason.RaisePanic(); Assert.Equal(0, layer.LedgeCount);
-        Dispatcher.UIThread.RunJobs(); Assert.Equal(0, layer.LedgeCount);
+        WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged(); Assert.True(layer.IdleRunning && !layer.TimerRunning); Assert.Equal(TimeSpan.FromMilliseconds(1000), layer.IdleInterval);
+        WinterSeason.AllowAmbientLoopsProvider = () => true; WinterSeason.RaiseChanged(); Assert.Equal(TimeSpan.FromMilliseconds(250), layer.IdleInterval);
+        Dispatcher.UIThread.Post(() => layer.Wake(show: true)); WinterSeason.RaisePanic(); Assert.Equal(0, layer.LedgeCount); Assert.False(layer.IdleRunning);
+        Dispatcher.UIThread.RunJobs(); Assert.Equal(0, layer.LedgeCount); Assert.False(layer.IdleRunning);
     });
 
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }

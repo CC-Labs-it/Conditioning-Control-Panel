@@ -32,12 +32,14 @@ public sealed class WinterLayer : Control
     private readonly List<SnowEdges.Found> _found = new(); private readonly Dictionary<Control, (double W, double H, float[] G)> _ground = new();
     private readonly Dictionary<Control, (int Tries, double At)> _retry = new(); private readonly Dictionary<Control, string> _ids = new();
     private readonly SKPath _cp = new(), _ct = new(); private readonly SKPaint _cf = new() { IsAntialias = true }, _cl = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round }, _ci = new() { IsAntialias = true };
-    private readonly DispatcherTimer _timer; private DispatcherTimer? _panicTimer;
+    private readonly DispatcherTimer _timer, _idle; private DispatcherTimer? _panicTimer;
     private double _last, _panicUntil, _lastWalk = -100, _settleUntil; private int _stopGen, _nextSeed = 1;
     private SKSurface? _off; private int _offW, _offH; // CPU surface for the fine-snow splat when the lease surface is GPU-backed, rebuilt only on size change
     private float _w, _h, _fallA, _mx = -999, _my = -999; private bool _seeded, _snapIn, _detached, _mouseIn, _walkSoon, _capsOn;
     internal Func<double> Clock { get; set; }
     internal bool TimerRunning => _timer.IsEnabled;
+    internal bool IdleRunning => _idle.IsEnabled;
+    internal TimeSpan IdleInterval => _idle.Interval;
     internal int FlakeCount { get { lock (_gate) return _fall.Count; } }
     internal int SplatDots { get { lock (_gate) return _splat.Drawn; } }
     internal float Density { get { lock (_gate) return _fall.Density; } }
@@ -50,6 +52,8 @@ public sealed class WinterLayer : Control
         IsHitTestVisible = false; Focusable = false; ZIndex = 9990; // WPF WinterLayer.cs:186 IsVisible = false;
         Grid.SetRowSpan(this, 99); Grid.SetColumnSpan(this, 99);
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Tick());
+        // WPF WinterLayer.cs:80,156-157: with no snow falling the caps still follow layout on a slow idle clock
+        _idle = new DispatcherTimer(DispatcherPriority.Background); _idle.Tick += (_, _) => Tick();
     }
 
     public static WinterLayer? Attach(Window win, Panel root, WinterWindowKind kind)
@@ -73,7 +77,9 @@ public sealed class WinterLayer : Control
     private bool Showing => !_detached && _win.IsVisible && _win.WindowState != WindowState.Minimized;
     private void ClearFall() { if (_timer.IsEnabled) _timer.Stop(); lock (_gate) { _fall.Clear(); _fallA = 0; _seeded = false; } }
     private void ClearLedges() { lock (_gate) { foreach (var l in _ledges) l.DisposeCap(); _ledges.Clear(); _byKey.Clear(); _capsOn = false; } _ground.Clear(); _retry.Clear(); _ids.Clear(); _lastWalk = -100; _walkSoon = false; }
-    private void StopAndClear() { ClearFall(); ClearLedges(); }
+    private void StopAndClear() { _idle.Stop(); ClearFall(); ClearLedges(); }
+    // WPF WinterLayer.cs:165-168 StandsDown: panel and card dressing idles slower while ambient loops are off
+    private bool Quiet => _kind != WinterWindowKind.Launcher && !(WinterSeason.AllowAmbientLoopsProvider?.Invoke() ?? true);
     private void StopPanicTimer() { _panicTimer?.Stop(); _panicTimer = null; }
     internal void Wake(bool show = false) { if (_detached) return; double now = Clock(); if (show && now >= _panicUntil) { _snapIn = true; _walkSoon = true; _settleUntil = Math.Max(_settleUntil, now + 2.5); } _last = now; Tick(0f); }
 
@@ -115,11 +121,14 @@ public sealed class WinterLayer : Control
                     if (fading = _fallA > 0) { _w = w; _h = h; _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now); _fall.Step(now, dt, w, h, spawn: false, start: false, _mouseIn, _mx, _my, null); }
                 }
             }
-            if (fading) { IsVisible = true; if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual(); return; }
-            IsVisible = active; if (active) ClearFall(); else StopAndClear(); InvalidateVisual(); return;
+            if (fading) { IsVisible = true; _idle.Stop(); if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual(); return; }
+            IsVisible = active;
+            if (active) { ClearFall(); var every = TimeSpan.FromMilliseconds(Quiet ? 1000 : 250); if (_idle.Interval != every) _idle.Interval = every; if (!_idle.IsEnabled) _idle.Start(); }
+            else StopAndClear();
+            InvalidateVisual(); return;
         }
         IsVisible = true;
-        if (w <= 0 || h <= 0) { if (!_timer.IsEnabled) _timer.Start(); return; }
+        if (w <= 0 || h <= 0) { _idle.Stop(); if (!_timer.IsEnabled) _timer.Start(); return; }
         lock (_gate)
         {
             _w = w; _h = h; _fall.Density = CoreSettings.Current.WinterHeavySnow ? SnowFall.Heavy : 1f;
@@ -127,11 +136,11 @@ public sealed class WinterLayer : Control
             _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now);
             _fall.Step(now, dt, w, h, spawn: true, start: !_seeded, _mouseIn, _mx, _my, null); _seeded = true;
         }
-        if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual();
+        _idle.Stop(); if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual();
     }
     private void StepLedges(double now, float dt, bool snap)
     {
-        bool due = _walkSoon || _lastWalk < 0 || now - _lastWalk >= (now < _settleUntil ? 0.25 : 1.0);
+        bool due = _walkSoon || _lastWalk < 0 || now - _lastWalk >= (Quiet ? 4.0 : now < _settleUntil ? 0.25 : 1.2); // WPF WinterLayer.cs:35,158
         if (!due) foreach (var rt in _retry.Values) if (rt.Tries < MaxTries && now >= rt.At) { due = true; break; }
         if (due) Discover(now, snap);
         lock (_gate) { _capsOn = true; foreach (var l in _ledges) { var b = l.Found && l.Key is Control c ? SnowEdges.BoundsIn(c, this) : default; bool ok = SnowEdges.HasArea(b); if (l.Key is Control kc) { bool vis = kc.IsEffectivelyVisible; if ((l.Found && !ok) || (!l.Found && vis && !l.SeenVisible)) _walkSoon = true; l.SeenVisible = vis; if (l.Found && ok) l.Fade = (float)Math.Clamp(OpacityOf(kc) / 0.6, 0, 1); } if (!l.Found || !ok) l.Shown = false; else { l.Shown = !l.Clip.IsEmpty && b.Top >= l.Clip.Top - 2 && b.Top <= l.Clip.Bottom; l.Place((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height); } float t = l.Shown && !l.Occluded ? 1f : 0f; if (l.SnapNext && t > 0) { l.Alpha = 1f; l.SnapNext = false; } float d = dt > 0 ? dt / 0.25f : 1f; l.Alpha = t > l.Alpha ? Math.Min(t, l.Alpha + d) : Math.Max(t, l.Alpha - d); if (l.Shown && dt > 0) { l.Relax(); l.Grow(dt); } } }
