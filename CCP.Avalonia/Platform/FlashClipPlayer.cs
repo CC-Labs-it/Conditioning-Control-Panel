@@ -32,13 +32,14 @@ internal sealed class FlashClipPlayer : IDisposable
 
     private FlashClipPlayer(ClipSlotBudget.Lease lease) => _lease = lease;
 
-    internal static FlashClipPlayer? TryStart(string? path, int width, double speed, Action<Bitmap> show, Action evicted, out bool atCap)
+    // WPF FlashClipPlayer.cs:19-22,53-78: non-flash clips share MaxSharedPlayers; flashes may use the rest.
+    internal static FlashClipPlayer? TryStart(string? path, int width, double speed, Action<Bitmap> show, Action evicted, out bool atCap, bool flash = false)
     {
         atCap = false;
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
         if (TearingDown >= MaxTearingDown) { atCap = true; return null; }
         FlashClipPlayer? result = null;
-        var lease = Budget.TryAcquire(() => { try { evicted(); } finally { result?.Dispose(); } }, out _, reserved: true);
+        var lease = Budget.TryAcquire(() => { try { evicted(); } finally { result?.Dispose(); } }, out _, reserved: flash);
         if (lease == null) { atCap = true; return null; }
         result = new FlashClipPlayer(lease);
         try
