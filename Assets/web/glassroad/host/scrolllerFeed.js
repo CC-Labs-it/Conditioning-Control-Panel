@@ -86,6 +86,12 @@ export function feedCatalog(msg) {
   return out.length ? out : null;
 }
 
+/** Require an explicit host capability. Browser defaults after init timeout grant no remote pictures. */
+export async function createHostScrolllerFeed(options = {}) {
+  const init = await options.bridge.init;
+  return init?.caps?.scrolller ? createScrolllerFeed(options) : null;
+}
+
 export function createScrolllerFeed({ bridge, makeImage = () => new Image(), makeVideo = () => displayVideo(), now = () => Date.now() } = {}) {
   // stills: the flash burst's pictures, the image rows plus each clip's poster. The host sends a clip's poster on
   // its row and never again as a still, so in a GIF niche the posters are the only stills (2026-10-30).

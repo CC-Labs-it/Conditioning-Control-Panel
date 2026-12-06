@@ -22,7 +22,7 @@ import { createBridge, songCharts, isPreviewSongHost, wantLobbySongs, lobbySongC
 import { createHostEscape } from './host/hostEscape.js';
 import { showSlip, hideSlip, releaseSlip } from './sparkles-slip.js';
 import { createCardMedia, PHONE_READY_CLIPS } from './host/cardMedia.js';
-import { createScrolllerFeed } from './host/scrolllerFeed.js';
+import { createHostScrolllerFeed } from './host/scrolllerFeed.js';
 import { createDevicePictures, decodeClip, decodeInto } from './host/devicePictures.js';
 import { loadCustomization, saveCustomization, selectedSongCharts } from './host/courseCustomization.js';
 import { nichesFor, isDefault, savePick } from './host/scrolllerNiches.js';
@@ -206,8 +206,8 @@ function receiptSlip(m) {
 }
 shared.bridge.on('sparkles-receipt', receiptSlip);
 // The web host's Scrolller pictures (host/scrolllerFeed.js): display only. Built once so a feed
-// that lands before the first course is kept; the desktop host never sends one.
-shared.scrolllerFeed = createScrolllerFeed({ bridge: shared.bridge });
+// that lands before the first course is kept, after the host's capability check.
+shared.scrolllerFeedTask = createHostScrolllerFeed({ bridge: shared.bridge });
 // The desktop's own library (host/localLibrary.js libraryRows): kept for every course; only a host with caps.ownMedia answers.
 shared.bridge.on('own-media', m => { shared.ownMedia = m; try { shared.onOwnMedia?.(); } catch (e) { console.warn('[own-media]', e); } });
 const controller = createCourseController({
@@ -386,6 +386,7 @@ async function boot(course, options, lifetime, isCurrent) {
   cardEl.innerHTML = cardTemplate;
   const bridge = scopedBridge(shared.bridge, lifetime), hostEscape = shared.hostEscape;
   const init = await bridge.init;
+  shared.scrolllerFeed = await shared.scrolllerFeedTask;
   if (!lifetime.alive) return;
   loaded('host');
   shared.owned.setAccount(init.identity?.unifiedId);
