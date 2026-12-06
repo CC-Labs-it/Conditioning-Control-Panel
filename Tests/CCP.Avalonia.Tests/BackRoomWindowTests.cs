@@ -79,6 +79,12 @@ public sealed class BackRoomWindowTests
         Assert.Null(GameWindow.Launch(GameWindow.BackRoomId));
         Assert.Equal(1, signIns);
         CoreSettings.Current.OfflineMode = false;
+        var getHandle = NativeWindowOwner.HandleForTests;
+        var set = NativeWindowOwner.SetForTests;
+        NativeWindowOwner.HandleForTests = _ => new global::Avalonia.Platform.PlatformHandle(new IntPtr(42), "HWND");
+        NativeWindowOwner.SetForTests = (_, _) => true;
+        try
+        {
         using var shell = new ShellLifetime();
         var wallet = shell.Window.Named<SparkleWallet>("HeaderSparkleWallet")!;
         wallet.FindControl<Button>("WalletButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -86,10 +92,23 @@ public sealed class BackRoomWindowTests
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var room = GameWindow.OpenForTests(GameWindow.BackRoomId);
         Assert.NotNull(room);
-        Assert.Same(shell.Window, room.Owner);
+        // WPF BackRoomHostService.cs:367-370 via AttachMainWindowGlue: attached, not an Avalonia owned window.
+        Assert.Null(room.Owner);
+        Assert.True(room.JustDropOwnerLinked);
+        shell.Window.WindowState = WindowState.Minimized;
+        Assert.False(room.JustDropOwnerLinked);
+        Assert.True(room.IsVisible);
+        shell.Window.WindowState = WindowState.Normal;
+        Assert.True(room.JustDropOwnerLinked);
         Assert.Contains("backroom/index.html", room.PageUrl!.AbsolutePath);
         Assert.Same(room, GameWindow.Launch(GameWindow.BackRoomId));
         Assert.False(wallet.InviteOpen);
+        }
+        finally
+        {
+            NativeWindowOwner.HandleForTests = getHandle;
+            NativeWindowOwner.SetForTests = set;
+        }
     });
     // WPF BackRoomHostService.cs:399-447,590-648,560-574 and BackRoomBridge.Handle.
     [Fact]
@@ -142,6 +161,9 @@ public sealed class BackRoomWindowTests
         CoreSettings.Current.UnifiedId = "other-account";
         adopt(99); Dispatcher.UIThread.RunJobs();
         Assert.Equal(30, CoreSettings.Current.SkillPoints);
+        // WPF BackRoomHostService.cs:367-380 keeps the room open on an account change.
+        Assert.DoesNotContain(sent, x => (string?)x["type"] == "close");
+        Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
         Send("{\"type\":\"exit-done\"}");
         Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
     });

@@ -184,19 +184,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 }
                 else window.Load(Server(), room);
                 if (spec.Id == JustDropId) window.CenterJustDrop(panel ?? Windows.MainShellWindow.Current ?? (global::Avalonia.Visual)window);
-                else window.CenterDefaultFrame();
-                var shell = panel ?? Windows.MainShellWindow.Current;
-                // WPF BackRoomHostService.cs:369-370: the room is owned by and centred on the panel.
-                if (spec.Id == BackRoomId && shell != null)
-                {
-                    window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                    window.Show(shell);
-                    return window;
-                }
+                else window.CenterDefaultFrame(onMain: spec.Id == BackRoomId);
                 window.Show();
                 // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
-                if (shell != null)
-                    window.AttachEligibleGameOwner(shell);
+                // The room too (WPF BackRoomHostService.cs:367-370), so a minimized panel never takes it down.
+                if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
+                {
+                    if (spec.Id == BackRoomId) window.AttachJustDropOwner(shell);
+                    else window.AttachEligibleGameOwner(shell);
+                }
                 return window;
             }
             catch

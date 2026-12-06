@@ -126,8 +126,8 @@ internal sealed partial class GameWindow
     // WPF BackRoomHostService.cs:689-720: external balance and settings changes reach an open room.
     private void RoomSettingChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (!SameRoomAccount()) { _room?.RequestClose("account-change"); return; }
-        if (!IsReady) return;
+        // WPF BackRoomHostService.cs:367-380 keeps the room open on an account change; writes stay pinned.
+        if (!SameRoomAccount() || !IsReady) return;
         if (e.PropertyName == nameof(AppSettings.SkillPoints))
             _room?.OnSpChanged(CoreSettings.Current.SkillPoints, "settings");
         else if (e.PropertyName?.StartsWith("BackRoom", StringComparison.Ordinal) == true ||
