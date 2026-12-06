@@ -288,6 +288,37 @@ public sealed class ServerAnnouncementInboxTests
         }
         finally { shell.Close(); foreach (var p in opened) p.Close(); }
     });
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AnnouncementLinkRecordsAccountDismissalOnlyWhenOpened(bool opened) => Run(fake =>
+    {
+        const string url = "https://127.0.0.1/mod";
+        const string dismissal = "POST /v2/announcement/dismiss {\"unified_id\":\"u1\",\"announcement_id\":\"a1\"}";
+        var localDismissal = CoreSettings.Current.DismissedAnnouncementId;
+        var launches = new List<string>();
+        var (oldShell, oldIsWindows) = (ExternalOpener.Shell, ExternalOpener.IsWindows);
+        var popup = new AnnouncementPopup("a1", "Announcement", "A mod is available", imageUrl: null, linkUrl: url);
+        try
+        {
+            ExternalOpener.Shell = target => { launches.Add(target); return opened; };
+            ExternalOpener.IsWindows = () => false;
+            popup.Show();
+            Click(popup.FindControl<Button>("BtnDownload")!);
+
+            Assert.Equal(url, Assert.Single(launches));
+            Assert.Equal(opened, fake.Calls.Contains(dismissal));
+            Assert.Equal(localDismissal, CoreSettings.Current.DismissedAnnouncementId);
+            Assert.True(popup.IsVisible);
+        }
+        finally
+        {
+            (ExternalOpener.Shell, ExternalOpener.IsWindows) = (oldShell, oldIsWindows);
+            popup.Close();
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task StartupCheckWaitsSevenSecondsAndClosingReleasesIt() => Run(async fake =>
     {
