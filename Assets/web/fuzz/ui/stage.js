@@ -83,7 +83,9 @@ export function createStage({ doc = null, engine, lite = LITE, gentle = () => fa
     const r = doc.getElementById('btn')?.getBoundingClientRect?.();
     const w = t.offsetWidth || 120, h = t.offsetHeight || 26, vw = win?.innerWidth || 800, vh = win?.innerHeight || 600;
     const x = Math.max(8, Math.min(vw - w - 8, r ? r.right - w * 0.35 : vw / 2 - w / 2));
-    const y = Math.max(52, Math.min(vh - h - 8, r ? r.top - h * 0.6 : 72));
+    /* round six: on the phone cockpit the button is the thumb's whole target, so the sticker sits just above it, clear */
+    const above = !!doc.documentElement?.hasAttribute?.('data-phone-cockpit');
+    const y = Math.max(52, Math.min(vh - h - 8, r ? (above ? r.top - h - 10 : r.top - h * 0.6) : 72));
     t.style.left = `${x}px`; t.style.top = `${y}px`;
     tag = { el: t, x: x + w / 2, y: y + 14 };
     const calm = gentle() || reduced();
