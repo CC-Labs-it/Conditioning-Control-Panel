@@ -115,11 +115,11 @@ public sealed class DiscordRichPresenceTests
     [InlineData(false)]
     public async Task UnlinkedEnableResetsBothSwitchesEvenWithASavedPreference(bool fromProfile)
     {
-        await WithRuntimeDir(_ => AvaloniaTestDispatcher.RunAsync(() =>
+        await WithRuntimeDir(dir => AvaloniaTestDispatcher.RunAsync(() =>
         {
             Setup();
             DiscordRichPresenceService.Sandboxed = () => true;
-            var service = new SettingsService();
+            var service = new SettingsService(Path.Combine(dir, "settings.json"));   // never the shared settings.json
             CoreSettings.ServiceProvider = () => service;
             var s = CoreSettings.Current;
             (s.DiscordRichPresenceEnabled, s.HasLinkedDiscord, s.OfflineMode) = (true, false, false);
