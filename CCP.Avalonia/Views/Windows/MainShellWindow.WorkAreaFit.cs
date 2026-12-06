@@ -124,7 +124,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         private void FitToCurrentMonitorWorkArea(string reason)
         {
-            if (_workAreaFitInProgress) return;
+            // The next Show fits a hidden panel after the tray has read its saved position.
+            if (!IsVisible || _workAreaFitInProgress) return;
             try
             {
                 // Maximized/minimized windows are sized by the shell against this same work area,

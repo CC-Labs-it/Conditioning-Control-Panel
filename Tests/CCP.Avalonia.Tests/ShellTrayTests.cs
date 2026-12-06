@@ -2,6 +2,7 @@ using System;
 using ConditioningControlPanel.Services.Notifications;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -283,6 +284,45 @@ public sealed class ShellTrayTests
             return Task.CompletedTask;
         });
     }
+
+    [Fact]
+    public Task TrayShowCentersThePanelAfterItsMonitorDisappears() => WithListedTray(shell =>
+    {
+        var avatarEnabled = CoreSettings.Current.AvatarEnabled;
+        CoreSettings.Current.AvatarEnabled = false;
+        try
+        {
+            shell.TrayHostPresent = () => true;
+            var primary = shell.Screens.Primary ?? shell.Screens.All[0];
+            var workArea = primary.WorkingArea;
+            var show = Assert.IsType<NativeMenuItem>(shell.Tray!.Menu!.Items[0]);
+
+            shell.Position = new PixelPoint(workArea.X, workArea.Y);
+            shell.Close();
+            Assert.False(shell.IsVisible);
+            show.Command!.Execute(null);
+            Assert.Equal(new PixelPoint(workArea.X, workArea.Y), shell.Position);
+
+            shell.Close();
+            Assert.False(shell.IsVisible);
+            // Model a display change with the saved position outside the remaining work areas.
+            shell.Position = new PixelPoint(shell.Screens.All.Max(screen => screen.Bounds.Right) + 100, workArea.Y);
+            var screenImplType = typeof(global::Avalonia.Platform.IScreenImpl);
+            var screens = shell.PlatformImpl!.TryGetFeature(screenImplType);
+            var changed = screenImplType.GetProperty("Changed",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Assert.IsType<Action>(changed!.GetValue(screens)).Invoke();
+            show.Command.Execute(null);
+
+            Assert.True(shell.IsVisible);
+            var width = (int)Math.Round(shell.Bounds.Width * primary.Scaling);
+            var height = (int)Math.Round(shell.Bounds.Height * primary.Scaling);
+            Assert.Equal(new PixelPoint(workArea.X + (workArea.Width - width) / 2,
+                workArea.Y + (workArea.Height - height) / 2), shell.Position);
+            return Task.CompletedTask;
+        }
+        finally { CoreSettings.Current.AvatarEnabled = avatarEnabled; }
+    });
 
     [Fact]
     public void FirstTrayMinimizeRequestsOnlyOneBalloon() => AvaloniaTestDispatcher.Run(() =>
