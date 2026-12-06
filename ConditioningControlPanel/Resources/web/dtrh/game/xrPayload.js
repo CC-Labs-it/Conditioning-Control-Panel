@@ -44,6 +44,7 @@
 import { onPayloadFx } from './payloadFx.js';
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
+import { textBodyKind, makeTextBody, createTumble, driftDepth, poseBody, measureTextBox, TEXT3D } from '../engine/xr/text/text3d.js';
 
 /** Where each world version sits (degrees, metres) and how big it is. */
 export const LAYOUT = Object.freeze({
@@ -148,7 +149,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
   let freeze = null;      // { text, lacquer, born, outAt, end }
   let sub = null;         // { word, born, life, inMs, outMs } (a picture blip is a tile)
   const bounces = [];
-  for (let i = 0; i < MAX_BOUNCE; i++) bounces.push({ active: false, id: 0, text: '', x: 0, y: 0, vx: 0, vy: 0, born: 0, endAt: 0, hue: 0, hueFrom: 0, hueTo: 0, hueT0: -1e9, panel: null, widget: null });
+  for (let i = 0; i < MAX_BOUNCE; i++) bounces.push({ active: false, id: 0, text: '', x: 0, y: 0, vx: 0, vy: 0, born: 0, endAt: 0, hue: 0, hueFrom: 0, hueTo: 0, hueT0: -1e9, panel: null, widget: null, body: null, tumble: null, boxText: null, phase: 0 });
   let video = null;       // { url, born, endAt, failed }
   const surf = { melt: 0, drain: 0, next: 0 };
   const surfOut = { melt: 0, drain: 0 };
@@ -319,7 +320,47 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
     return b.panel;
   }
   function dropBouncePanel(b) {
+    dropBounceBody(b);
     if (b.panel) { b.panel.dispose(); b.panel = null; b.widget = null; }
+  }
+  // wave 9b (lane T): the phrase with a body (engine/xr/text/text3d.js, option `text`, family `text3d`). The body is
+  // drawn from the panel's own canvas in the panel's place, so it costs the panel's one draw; 'flat' is today's panel.
+  let bodyBroken = false;
+  function dropBounceBody(b) {
+    if (!b.body) return;
+    b.body.dispose(); b.body = null; b.boxText = null;
+    if (b.panel) b.panel.setVisible(true);
+  }
+  /** The body this bounce wears now (made, reshaped or dropped as the option says), or null for today's panel. */
+  function bounceBody(b) {
+    const kind = textBodyKind();
+    if (kind === 'flat' || !rig() || bodyBroken) { dropBounceBody(b); return null; }
+    if (!b.body) {
+      // a body that cannot be built never takes the phrase away: today's panel stays, for the rest of the session
+      try { b.body = makeTextBody(THREE, { map: b.panel.texture, canvasW: WORD_W, canvasH: WORD_H, kind, renderOrder: ORDER.text }); }
+      catch (e) { bodyBroken = true; return null; }
+      rig().add(b.body.mesh);
+      b.panel.setVisible(false);   // its canvas still redraws; only the body is drawn
+      if (!b.tumble) b.tumble = createTumble();
+    } else if (b.body.kind !== kind) b.body.setKind(kind);
+    if (b.boxText !== b.text) {
+      b.boxText = b.text;
+      b.body.setBox(measureTextBox(b.panel.ctx, { text: b.text, px: WORD_TEXT_PX, weight: 900, maxW: WORD_W, letterSpacing: 0.05,
+        cx: WORD_W / 2, cy: WORD_H / 2 }));
+      b.body.setScale(b.panel.mesh.scale.x * b.panel.widthM / b.panel.width);
+    }
+    return b.body;
+  }
+  /** Place the body: its own slow depth round the flat sheet's 2.2 m, half turned down the tube, tumbling into its motion. */
+  function poseBounceBody(b, body, t, step, still, alpha) {
+    const P = TEXT3D.payload;
+    const d = driftDepth(t / 1000, b.phase, LAYOUT.bounce.distanceM, P.ampM, P.periodS, still ? 0 : 1);
+    F.placeFacing(body.mesh, ang.az, ang.el, d, 0);
+    b.tumble.step(step, b.vx / 14, b.vy / 12, still ? 0 : 1, t / 1000, b.phase);   // the DOM's 14 vw/s and 12 vh/s
+    poseBody(body.mesh, b.tumble.yaw, b.tumble.pitch);
+    body.uniforms.uInk.value.setHSL(b.hue, 0.9, 0.7);    // the letters: today's tint
+    body.uniforms.uBody.value.setHSL(b.hue, 0.55, 0.16, THREE.SRGBColorSpace);  // a plaque: the same hue, deep
+    body.setOpacity(alpha);
   }
 
   // ---------------- video ----------------
@@ -434,6 +475,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
         b.x = Number(d.x) || 0; b.y = Number(d.y) || 0; b.vx = Number(d.vx) || 0; b.vy = Number(d.vy) || 0;
         b.born = t; b.endAt = t + Math.max(500, Number(d.durMs) || 8000);
         b.hue = b.hueFrom = b.hueTo = Math.random(); b.hueT0 = -1e9;
+        b.phase = Math.random(); if (b.tumble) b.tumble.reset();
         if (mounted) bouncePanel(b);
         break;
       }
@@ -699,8 +741,11 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
       const mat = b.panel.material;
       if (mat && mat.color && mat.color.setHSL) mat.color.setHSL(b.hue, 0.9, 0.7);
       F.screenToAngles((b.x + 4) / 100, (b.y + 3) / 100, ang);
-      F.placeFacing(b.panel.mesh, ang.az, ang.el, LAYOUT.bounce.distanceM, 0);
-      b.panel.setOpacity(F.lifeAlpha(t - b.born, b.endAt - b.born, F.COMFORT.minRiseMs, TIMING.bounceOutMs) * mul);
+      const ba = F.lifeAlpha(t - b.born, b.endAt - b.born, F.COMFORT.minRiseMs, TIMING.bounceOutMs) * mul;
+      const body = bounceBody(b);
+      if (body) poseBounceBody(b, body, t, step, still, ba);
+      else F.placeFacing(b.panel.mesh, ang.az, ang.el, LAYOUT.bounce.distanceM, 0);
+      b.panel.setOpacity(ba);
       b.panel.update(t);
     }
 

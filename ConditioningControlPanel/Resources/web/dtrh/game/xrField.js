@@ -78,6 +78,7 @@ import { DEPTH, baseDepth, targetDepth, easeDepth, hudFloor, metresForPx, dirFro
 import { LEGIBILITY } from '../engine/xr/ui/theme.js';
 import { sendRipple } from '../engine/xr/hands/ripple.js';
 import { createHandFeel } from '../engine/xr/hands/handFeel.js';
+import { textBodyKind, makeTextBody, createTumble, driftDepth, poseBody, boxOfMetrics, EM_OF_PICTURE, TEXT3D } from '../engine/xr/text/text3d.js';
 
 /* Hands (VR wave 9, lane H): the grip and the lower face button of either controller cast the Ripple at the
  * point where THAT controller's ray meets the field, through the right-click entry chaosRun already has
@@ -485,6 +486,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   const dvdSlots = [];
   const dvdBy = new Map();
   let dvdSeq = 0;
+  const DVD_REF_PXS = 320;   // chaosField's logo speed at speed 1, px a second: the tumble's full lean
   function dvdSlotFor(d) {
     let s = dvdBy.get(d);
     if (s) return s;
@@ -505,12 +507,32 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       mesh.name = 'xr-logo';
       mesh.frustumCulled = false;
       root.add(mesh);
-      s = { canvas, ctx: canvas.getContext('2d'), tex, mat, mesh, d: null, drawnAs: '', seq: 0 };
+      // wave 9b (lane T): s.mesh is whichever draws the logo, the hull (today's) or its body (text3d.js), never both
+      s = { canvas, ctx: canvas.getContext('2d'), tex, mat, mesh, hull: mesh, body: null, tumble: null, box: { x0: 0, y0: 0, x1: 1, y1: 1, em: 1 },
+        px: 0, py: 0, tT: 0, d: null, drawnAs: '', seq: 0 };
       dvdSlots.push(s);
     }
     s.d = d; s.drawnAs = ''; s.seq = ++dvdSeq;
+    s.px = d.x; s.py = d.y; s.tT = t;
+    if (s.tumble) s.tumble.reset();
     dvdBy.set(d, s);
     return s;
+  }
+  /** The body this logo wears now (made, reshaped or dropped as option `text` says), or null for today's hull. */
+  function dvdBody(s) {
+    const kind = textBodyKind();
+    const want = kind === 'flat' ? null : kind;
+    if (want && !s.body) {
+      s.body = makeTextBody(THREE, { map: s.tex, canvasW: 512, canvasH: 256, kind: want, field: shared.uField });
+      s.body.setBox(s.box);
+      s.body.uniforms.uBody.value.setRGB(0.3, 0.06, 0.18, THREE.SRGBColorSpace);   // a deep plum: .cf-dvd's pink, in shadow
+      root.add(s.body.mesh);
+      if (!s.tumble) s.tumble = createTumble();
+    } else if (want && s.body.kind !== want) s.body.setKind(want);
+    const m = want ? s.body.mesh : s.hull;
+    if (s.mesh !== m) { m.visible = s.mesh.visible; s.mesh.visible = false; s.mesh = m; }
+    if (!want && s.body) { s.body.dispose(); s.body = null; }
+    return want ? s.body : null;
   }
   function drawDvd(s, d) {
     const art = d.text ? null : spriteFor(DVD_ART);
@@ -525,13 +547,18 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       const k = Math.min(512 / iw, 256 / ih);
       c.save(); c.shadowColor = 'rgba(255, 105, 180, 0.6)'; c.shadowBlur = 20;   // .cf-dvd drop-shadow
       c.drawImage(img, (512 - iw * k) / 2, (256 - ih * k) / 2, iw * k, ih * k); c.restore();
+      const bx = s.box;   // the body's box: the picture as drawn, its em a part of its height
+      bx.x0 = (512 - iw * k) / 2; bx.x1 = (512 + iw * k) / 2; bx.y0 = (256 - ih * k) / 2; bx.y1 = (256 + ih * k) / 2; bx.em = ih * k * EM_OF_PICTURE;
     } else {
       const text = want.slice(2);
       c.save(); c.font = `900 64px 'Segoe UI', system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.shadowColor = 'rgba(255, 105, 180, 0.9)'; c.shadowBlur = 24; c.fillStyle = '#ff8fc8';   // .cf-dvd--text
       let px = 64; while (px > 24 && c.measureText(text).width > 492) { px -= 4; c.font = `900 ${px}px 'Segoe UI', system-ui, sans-serif`; }
-      c.fillText(text, 256, 128); c.restore();
+      c.fillText(text, 256, 128);
+      boxOfMetrics(c.measureText(text), 256, 128, px, s.box);   // the body's box: the words as drawn
+      c.restore();
     }
+    if (s.body) s.body.setBox(s.box);
     s.tex.needsUpdate = true;
     s.mesh.visible = true;
   }
@@ -544,6 +571,8 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
         if (!s) continue;
         s.keep = true;
         drawDvd(s, d);
+        const body = dvdBody(s);
+        if (body) { poseDvdBody(s, d, body); continue; }
         pxToAngles(d.x, d.y, view.w, view.h, _a);
         const want = d.text ? THOUGHT_DEPTH_M : LOGO_DEPTH_M;
         const dep = Math.max(want, floorAt(_a.az, _a.el, want, d.w * 0.5 * degPerPx(view.w, view.h)));
@@ -562,6 +591,29 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       if (s.keep || !s.d) continue;
       dvdBy.delete(s.d); s.d = null; s.mesh.visible = false;
     }
+  }
+  /**
+   * A logo with a body: where the field puts it, at a slow depth of its own round today's (never nearer than 1.2 m
+   * or the HUD floor), its world size the flat logo's at that middle depth (so nearer it looks bigger, as a thing
+   * does), half turned down the tube and tumbling into its own motion (read from how far it moved, so a thought
+   * orbiting the cursor leans round with it).
+   */
+  function poseDvdBody(s, d, body) {
+    pxToAngles(d.x, d.y, view.w, view.h, _a);
+    const mid = d.text ? THOUGHT_DEPTH_M : LOGO_DEPTH_M;
+    const P = d.text ? TEXT3D.thought : TEXT3D.logo;
+    const ph = (s.seq * 0.3819660112501051) % 1, mm = Math.min(1, env.m);
+    const drift = driftDepth(t, ph, mid, P.ampM, P.periodS, mm);
+    const dep = Math.max(drift, floorAt(_a.az, _a.el, drift, d.w * 0.5 * degPerPx(view.w, view.h)));
+    anglesToLocal(_a.az, _a.el, dep, s.mesh.position);
+    body.setScale(metresForPx(d.w, view.w, view.h, mid) / 512);   // the 512 px canvas spans the logo's d.w
+    s.mesh.renderOrder = orderAt(s.mesh.position, s.seq);
+    const dtS = t - s.tT;
+    if (dtS > 0) {
+      s.tumble.step(dtS, (d.x - s.px) / dtS / DVD_REF_PXS, (d.y - s.py) / dtS / DVD_REF_PXS, mm, t, ph);
+      s.px = d.x; s.py = d.y; s.tT = t;
+    }
+    poseBody(s.mesh, s.tumble.yaw, s.tumble.pitch);
   }
 
   // ---- where an effect sits in depth: the bubble (live or on its way out) or logo drawn nearest a px point ----
@@ -1009,7 +1061,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     for (const e of spriteTex.values()) if (e.tex) e.tex.dispose();
     spriteTex.clear();
     dirtyUrls.clear(); cleanUrls.clear();
-    for (const s of dvdSlots) { s.tex.dispose(); s.mat.dispose(); root.remove(s.mesh); }
+    for (const s of dvdSlots) { if (s.body) s.body.dispose(); s.tex.dispose(); s.mat.dispose(); root.remove(s.hull); }
     dvdSlots.length = 0; dvdBy.clear();
     fx.dispose(); words.dispose(); drops.dispose(); atlas.dispose(); geometry.dispose();
     disposed = true;
