@@ -268,6 +268,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             InitWindowing();
             WireQuickMenu();   // the right-click menu's handlers (AvatarTubeWindow.QuickMenu.cs)
             LoadPortrait();
+            _maxUnlockedSet = AvatarSetForLevel(CoreSettings.Current.PlayerLevel);
             _currentAvatarSet = ResolveStartAvatarSet();
             ApplyAvatarSet();
             WatchRainSettings();
@@ -1130,8 +1131,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // the confusion WPF hides it for.
             _txtAvatarLevel.IsVisible = false;
         }
-
-        internal void RefreshTitleDisplay() => RunOnAvatar(UpdateTitleDisplay);
 
         private void OnTubeLanguageChanged(object? sender, EventArgs e) => RunOnAvatar(UpdateTitleDisplay);
 
