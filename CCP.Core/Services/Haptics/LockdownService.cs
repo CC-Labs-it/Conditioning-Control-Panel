@@ -27,6 +27,17 @@ public class LockdownService : IDisposable
     /// and the Settings ▸ Devices checkbox, MainWindow.SyncNoPanicState). Run on the UI thread.</summary>
     public static Action? PanicKeyUiSync { get; set; }
 
+    /// <summary>Told true when a lockdown starts and false when it ends, before the Activated /
+    /// Deactivated events. WPF: MotionFx.SetLockdownRunning, so panel chrome stands down while a
+    /// lockdown runs (7.4.4, ccp-bugs #1808). Null on a head that has no such gate.</summary>
+    public static Action<bool>? RunningChanged { get; set; }
+
+    private static void RaiseRunningChanged(bool running)
+    {
+        try { RunningChanged?.Invoke(running); }
+        catch (Exception ex) { Log.Debug("Lockdown running sink failed: {Msg}", ex.Message); }
+    }
+
     /// <summary>The lockdown clock. UTC, not local: a DST fall-back or a clock set back must never
     /// lengthen a lockdown (WPF used DateTime.Now; docs/avalonia-decisions.html). Tests swap it.</summary>
     internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
@@ -200,6 +211,7 @@ public class LockdownService : IDisposable
         _activatedAt = UtcNow();
         _startedAt = _activatedAt;
         _isActive = true;
+        RaiseRunningChanged(true);   // panel chrome stands down (#1808): WPF MotionFx.SetLockdownRunning
         _escapeRepeats.Clear();
         _escapeTotal = 0;
         // The syskey tripwire is throttled to one per 2 s. Without this reset, a lockdown started
@@ -247,6 +259,7 @@ public class LockdownService : IDisposable
         // Emergency Exit restarts could ever earn the long-lockdown achievement.
         LastActiveDuration = UtcNow() - _startedAt;
         _isActive = false;
+        RaiseRunningChanged(false);
 
         Log.Information("Lockdown deactivated after {Minutes:F1} minutes", LastActiveDuration.TotalMinutes);
         RaiseEach(LockdownDeactivated, trace);
