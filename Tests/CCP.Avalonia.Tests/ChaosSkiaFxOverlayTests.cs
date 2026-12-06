@@ -11,6 +11,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
@@ -747,4 +748,59 @@ public sealed class ChaosSkiaFxOverlayTests
         Assert.True(active.IsRendering);
         Assert.Single(Assert.IsType<Grid>(stages[1].Content).Children);
     });
+
+    /// <summary>WPF CompositorLayers.Fx (120) sits over PinkTint (70): while a tint shows over the effects,
+    /// the sparkles keep their own window, because a shared stage is put under the tint window.</summary>
+    [Fact]
+    public Task FxStaysOverPinkTintOffTheSharedStage() => RunSharedStageTest((_, stages) =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects);
+        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        var host = new Window();
+        try
+        {
+            s.UnifiedOverlayHost = true;
+            ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { new PixelRect(0, 0, 200, 200) };
+            PinkFilterOverlay.SkipPlatformChecksForTests = true; PinkFilterOverlay.PulseHold = true;
+            ScreenList.QueryOverride = _ => new[] { TestScreen() };
+            (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = (true, false);
+            host.Show(); PinkFilterOverlay.Refresh(host);
+            Assert.True(PinkFilterOverlay.IsShowing);
+            ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+            Assert.Empty(stages); Assert.Single(ChaosSkiaFxOverlay.Active!.Hosts);
+
+            s.PinkFilterUnderEffects = true;
+            ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+            Assert.Single(stages); Assert.Empty(ChaosSkiaFxOverlay.Active!.Hosts);
+        }
+        finally
+        {
+            PinkFilterOverlay.Stop(); host.Close();
+            (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = saved;
+            (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold) = (skip, query, hold);
+        }
+    });
+
+    /// <summary>No compositor: the shared host would refuse too, so no stage window is opened per call.</summary>
+    [Fact]
+    public Task NoCompositorOpensNoSharedStage() => RunSharedStageTest((_, stages) =>
+    {
+        CoreSettings.Current.UnifiedOverlayHost = true;
+        ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { new PixelRect(0, 0, 200, 200) };
+        ChaosSkiaFxOverlay.Composited = () => false;
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        Assert.Empty(stages); Assert.Null(ChaosSkiaFxOverlay.Active);
+    });
+
+    private static global::Avalonia.Platform.Screen TestScreen()
+    {
+        var s = (global::Avalonia.Platform.Screen)Activator.CreateInstance(typeof(global::Avalonia.Platform.PlatformScreen),
+            new object[] { new global::Avalonia.Platform.PlatformHandle(new IntPtr(1), "headless-test") })!;
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Scaling")!.SetValue(s, 1.0);
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Bounds")!.SetValue(s, new PixelRect(0, 0, 800, 600));
+        typeof(global::Avalonia.Platform.Screen).GetProperty("WorkingArea")!.SetValue(s, new PixelRect(0, 0, 800, 600));
+        typeof(global::Avalonia.Platform.Screen).GetProperty("IsPrimary")!.SetValue(s, true);
+        return s;
+    }
 }

@@ -72,7 +72,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         public static void ArmCursorGlow() => OnFx(w => w.Fx.ArmCursor());
 
-        private static bool UseSharedHost => CoreSettings.Current?.UnifiedOverlayHost == true;
+        // WPF CompositorLayers.Fx (120) is over PinkTint (70), but SyncOrder raises the tint window over
+        // every shared stage unless PinkFilterUnderEffects, so FX keeps its own window, which OnFx raises.
+        private static bool UseSharedHost => CoreSettings.Current is { UnifiedOverlayHost: true } s
+            && !(PinkFilterOverlay.IsShowing && !s.PinkFilterUnderEffects);
 
         /// <summary>WPF run-start prewarm (ChaosSkiaFxOverlay.cs:55-59): realize the idle surface and
         /// hide it if visible, without hiding a shared stage window.</summary>
@@ -132,7 +135,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>The window, or null when the platform cannot host a transparent click-through overlay.</summary>
         private static ChaosSkiaFxOverlay? Create()
         {
-            if (_refused || (!UseSharedHost && !Composited()))
+            if (_refused || !Composited())
             {
                 Log.Debug("ChaosSkiaFx: no composited click-through overlay on this platform, so no chaos sparkle field");
                 return null;
