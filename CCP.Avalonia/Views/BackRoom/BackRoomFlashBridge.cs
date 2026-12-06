@@ -86,9 +86,10 @@ internal sealed class BackRoomFlashBridge
     private static readonly string[] DrawableExtensions =
         { ".gif", ".webp", ".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".tif", ".tiff" };
 
-    // WPF BackRoomFxServices.cs:183-191.
+    // WPF BackRoomFxServices.cs:183-191. The extension is read from the path, so a loopback ?ccp_t= token does not hide it.
     internal static bool IsDrawablePicture(string? url) =>
-        DrawableExtensions.Contains(Path.GetExtension(url ?? string.Empty), StringComparer.OrdinalIgnoreCase);
+        DrawableExtensions.Contains(Path.GetExtension(Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.AbsolutePath : url ?? string.Empty),
+            StringComparer.OrdinalIgnoreCase);
 
     private const int StandInProbes = 8;
     private const int FallbackLoops = 4; // WPF BackRoomMedia.Slots
