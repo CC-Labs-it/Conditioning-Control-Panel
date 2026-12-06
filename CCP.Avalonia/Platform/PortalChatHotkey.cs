@@ -8,12 +8,12 @@ using Tmds.DBus.Protocol;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
-/// <summary>One owned GlobalShortcuts connection for the chat chord.</summary>
+/// <summary>One owned GlobalShortcuts connection for one chord (chat, or the EMI Desk summon).</summary>
 internal sealed class PortalChatHotkey : IDisposable
 {
     private const string Iface = "org.freedesktop.portal.GlobalShortcuts";
     private const string Desktop = "/org/freedesktop/portal/desktop";
-    private const string Id = "chat";
+    private readonly string Id;
     private readonly object _gate = new();
     private readonly Action _pressed;
     private readonly PanicKeyHold _hold = new();
@@ -24,7 +24,7 @@ internal sealed class PortalChatHotkey : IDisposable
     internal string Trigger { get; private set; } = "";
     internal bool IsBound { get { lock (_gate) return _bound && !_disposed; } }
 
-    internal PortalChatHotkey(Action pressed) => _pressed = pressed;
+    internal PortalChatHotkey(Action pressed, string id = "chat") => (_pressed, Id) = (pressed, id);
     internal static Func<DBusConnection> OpenConnection = () => new DBusConnection(DBusAddress.Session!);
     internal void SetSessionForTests(string session)
     {
@@ -54,7 +54,7 @@ internal sealed class PortalChatHotkey : IDisposable
             var (code, result) = await PortalPanicShortcut.RequestAsync(bus, "CreateSession", "a{sv}",
                 (ref MessageWriter w, string token) => w.WriteDictionary(new Dictionary<string, VariantValue>
                 {
-                    ["handle_token"] = token, ["session_handle_token"] = "ccp_chat_" + Guid.NewGuid().ToString("N")
+                    ["handle_token"] = token, ["session_handle_token"] = "ccp_" + Id.Replace('-', '_') + "_" + Guid.NewGuid().ToString("N")
                 }));
             if (code != 0 || !result.TryGetValue("session_handle", out var handle)) { Dispose(); return; }
             var session = handle.Type == VariantValueType.ObjectPath ? handle.GetObjectPathAsString() : handle.GetString();

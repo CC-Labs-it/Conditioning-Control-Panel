@@ -37,7 +37,9 @@ public sealed class EmiDeskChordTests
         var svc = EmiDeskService.Instance;
         var (oldReg, oldUnreg, oldAsk) = (svc.RegisterChord, svc.UnregisterChord, svc.AskMute);
         var oldWindows = svc.IsWindows;
+        var oldWayland = svc.IsWayland;
         svc.IsWindows = () => false;
+        svc.IsWayland = () => false;
         var grabs = new List<Grab>();
         int unregs = 0;
         bool accept = true;
@@ -59,9 +61,71 @@ public sealed class EmiDeskChordTests
             if (svc.IsOut) svc.Dismiss();
             (svc.RegisterChord, svc.UnregisterChord, svc.AskMute) = (oldReg, oldUnreg, oldAsk);
             svc.IsWindows = oldWindows;
+            svc.IsWayland = oldWayland;
             CoreSettings.ServiceProvider = oldSettings;
         }
     });
+
+    /// <summary>The X grab only fires while an XWayland window has focus, so a Wayland session binds
+    /// the chord through the GlobalShortcuts portal, as chat and camera do (WPF GlobalHotkeyService.cs:44,86
+    /// is system-wide). Rebind, panic clash and switch-off release the portal session.</summary>
+    [Fact]
+    public Task WaylandChordBindsThroughThePortal() => Run((svc, grabs, _, _) =>
+    {
+        var oldPortal = svc.RegisterPortalChord;
+        var calls = new List<Grab>();
+        int releases = 0;
+        try
+        {
+            svc.IsWayland = () => true;
+            svc.RegisterPortalChord = (mods, key, press) =>
+            {
+                calls.Add(new Grab(mods, key, press));
+                return new Release(() => releases++);
+            };
+            svc.ApplyHotkey();
+            Assert.Empty(grabs);
+            Assert.Equal((ChordMods.Ctrl | ChordMods.Alt, "E"), (calls[0].Mods, calls[0].Key));
+            Assert.True(svc.HotkeyArmed);
+            calls[0].OnPress();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(svc.IsOut);
+
+            CoreSettings.Current.EmiDeskHotkey = "Ctrl+Shift+K";
+            svc.ApplyHotkey();
+            Assert.Equal(2, calls.Count);
+            Assert.Equal(1, releases);
+
+            CoreSettings.Current.PanicKey = "K";
+            svc.ApplyHotkey();
+            Assert.Equal(2, releases);
+            Assert.False(svc.HotkeyArmed);
+
+            CoreSettings.Current.PanicKey = "Escape";
+            svc.ApplyHotkey();
+            CoreSettings.Current.EmiDeskEnabled = false;
+            svc.ApplyHotkey();
+            Assert.Equal(3, calls.Count);
+            Assert.Equal(3, releases);
+            Assert.False(svc.HotkeyArmed);
+            Assert.Empty(grabs);
+        }
+        finally { svc.RegisterPortalChord = oldPortal; }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void EmiPortalSessionOnlyAnswersItsOwnShortcutId()
+    {
+        int presses = 0;
+        using var portal = new ConditioningControlPanel.Avalonia.Platform.PortalChatHotkey(() => presses++, "emi-desk");
+        portal.SetSessionForTests("/s");
+        portal.Route("/s", "chat", true);
+        Assert.Equal(0, presses);
+        portal.Route("/s", "emi-desk", true);
+        portal.Route("/s", "emi-desk", false);
+        Assert.Equal(1, presses);
+    }
 
     [Fact]
     public Task CapturedChordIsValidatedPersistedAndArmed() => Run((svc, grabs, _, accept) =>
