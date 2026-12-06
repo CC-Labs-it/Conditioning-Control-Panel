@@ -23,8 +23,10 @@ namespace CCP.Avalonia.Tests;
 /// card while a lock card is up waits (no game, no Bambi Freeze) and plays once the card closes.</summary>
 public sealed class BubbleCountQueueTests
 {
-    [Fact]
-    public Task VideoTestNowWaitsForTheBubbleRound() => AvaloniaTestDispatcher.RunAsync(async () =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task VideoTestDuringABubbleRoundAsksFirst(bool yes) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
@@ -50,11 +52,18 @@ public sealed class BubbleCountQueueTests
             window.Show();
             card.FindControl<Button>("BtnTestVideo")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
-            // WPF VideoFeatureControl.xaml.cs:539-553: the round holds the slot, so Test asks first;
-            // Yes frees the slot and the clip still waits for the round (WPF VideoService.cs:2305-2313).
+            // WPF VideoFeatureControl.xaml.cs:539-553: the round holds the slot, so Test asks first.
+            // Yes runs InteractionQueue.ForceReset (InteractionQueueService.cs:246-257) and TriggerVideo
+            // plays at once; No leaves the round alone and starts nothing.
             var prompt = window.OwnedWindows.OfType<global::ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>().Single();
-            prompt.FindControl<Button>("BtnOk")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            prompt.FindControl<Button>(yes ? "BtnOk" : "BtnCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await card.TestVideoRun;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(yes, video.IsPlaying);
+            if (yes) return;
+            Assert.True(b.IsBusy);
+            // A normal (unforced) trigger still waits for the round (WPF VideoService.cs:2305-2313).
+            Assert.True(video.Trigger(userInitiated: true));
             Dispatcher.UIThread.RunJobs();
             Assert.False(video.IsPlaying);
             b.ForceCleanup();
