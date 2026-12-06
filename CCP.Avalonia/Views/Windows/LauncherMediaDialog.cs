@@ -15,6 +15,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -196,9 +197,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Application.Current != null && Application.Current.TryFindResource(key, Application.Current.ActualThemeVariant, out var v) && v is IBrush b
                 ? b : Brushes.Transparent;
 
-        private static readonly IBrush ChipOff = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-        private static readonly IBrush ChipOn = new SolidColorBrush(Color.FromArgb(0x33, 0x5E, 0xC8, 0xF2));
-        private static readonly IBrush ChipOnRim = new SolidColorBrush(Color.FromRgb(0x5E, 0xC8, 0xF2));
+        private static readonly IBrush ChipOff = new ImmutableSolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+        private static readonly IBrush ChipOn = new ImmutableSolidColorBrush(Color.FromArgb(0x33, 0x5E, 0xC8, 0xF2));
+        private static readonly IBrush ChipOnRim = new ImmutableSolidColorBrush(Color.FromRgb(0x5E, 0xC8, 0xF2));
 
         /// <summary>WPF MediaChip (xaml :39): 13 px semibold, radius 15, 14,6 padding, off = a faint wash
         /// with the glass rim; hover and on are the ChipState styles.</summary>

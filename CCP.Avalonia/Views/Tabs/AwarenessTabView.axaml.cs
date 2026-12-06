@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Awareness;
 using Serilog;
@@ -41,13 +42,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool _isLoading = true;
 
         /// <summary>The off-state dot fill, straight out of the WPF XAML (Fill="#606060").</summary>
-        private static readonly IBrush OffDot = new SolidColorBrush(Color.FromRgb(0x60, 0x60, 0x60));
+        private static readonly IBrush OffDot = new ImmutableSolidColorBrush(Color.FromRgb(0x60, 0x60, 0x60));
 
         /// <summary>The off-state status label colour (UpdateAwarenessStatusIndicator, "#A0A0A0").</summary>
-        private static readonly IBrush OffLabel = new SolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0));
+        private static readonly IBrush OffLabel = new ImmutableSolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0));
 
         /// <summary>Unselected swatch outline, from SyncAwarenessHighlightSwatchUi.</summary>
-        private static readonly IBrush SwatchIdle = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x5A));
+        private static readonly IBrush SwatchIdle = new ImmutableSolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x5A));
 
         private Border[] Swatches => new[]
         {
