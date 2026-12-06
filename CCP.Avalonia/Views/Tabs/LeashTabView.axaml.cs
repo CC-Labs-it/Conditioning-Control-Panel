@@ -25,6 +25,8 @@ public partial class LeashTabView : UserControl
     private LeashSelfCard? _self;
     private readonly Dictionary<string, LeashHolderCard> _holders = new();
 
+    internal Button Help { get; }
+
     public LeashTabView() : this(() => LeashHead.Service) { }
     internal LeashTabView(Func<ILeashService?> service, bool asDrawer = false)
     {
@@ -37,12 +39,19 @@ public partial class LeashTabView : UserControl
             Content = SectionHost;
         }
         // WPF LeashTabView.xaml.cs:36: LeashLook.Help(LeashExplainRole.Leashed) in the HelpHost.
-        HelpHost.Child = LeashExplainWindow.HelpButton("leashed", () => TopLevel.GetTopLevel(this) as Window);
+        Help = LeashExplainWindow.HelpButton("leashed", () => TopLevel.GetTopLevel(this) as Window);
+        HelpHost.Child = Help;
         EmptyButton.Click += (_, _) => (TopLevel.GetTopLevel(this) as MainShellWindow)?.ShowTab("friends");
-        // WPF Controls/Leash/LeashDrawerSection.cs:37-59: bind when hosted and release when detached.
+        // WPF Controls/Leash/LeashDrawerSection.cs:37-59, 92-111: bind when hosted, release when hidden/detached,
+        // and re-subscribe + repaint + report seen when becoming visible again.
         AttachedToVisualTree += (_, _) => { LeashHead.ServiceChanged += OnServiceChanged; OnServiceChanged(); };
-        DetachedFromVisualTree += (_, _) => { LeashHead.ServiceChanged -= OnServiceChanged; Unsubscribe(); };
-        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !IsVisible) Unsubscribe(); };
+        DetachedFromVisualTree += (_, _) => { LeashHead.ServiceChanged -= OnServiceChanged; Unsubscribe(fold: true); };
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty) return;
+            if (!IsVisible) Unsubscribe(fold: true);
+            else if (!_asDrawer && VisualRoot != null && IsEffectivelyVisible) OnShown();
+        };
     }
 
     internal bool ShowingEmpty => EmptyPanel.IsVisible;
@@ -52,21 +61,21 @@ public partial class LeashTabView : UserControl
     internal void SetDrawerOpen(bool open)
     {
         _drawerOpen = open;
-        if (open) OnShown(); else Unsubscribe();
+        if (open) OnShown(); else Unsubscribe(fold: true);
     }
 
     internal void OnShown()
     {
-        Unsubscribe();
+        Unsubscribe(fold: false);
         try { _service = _resolve(); } catch { _service = null; }
-        if (_service != null) { _service.SnapshotChanged += OnSnapshot; _service.ReceiptsChanged += Render; }
-        Render();
+        if (_service != null) { _service.SnapshotChanged += OnSnapshot; _service.ReceiptsChanged += OnReceipts; }
+        SafeRender();
     }
 
-    private void Unsubscribe()
+    private void Unsubscribe(bool fold)
     {
-        if (_service != null) { _service.SnapshotChanged -= OnSnapshot; _service.ReceiptsChanged -= Render; }
-        foreach (var card in _holders.Values) card.Fold();
+        if (_service != null) { _service.SnapshotChanged -= OnSnapshot; _service.ReceiptsChanged -= OnReceipts; }
+        if (fold) foreach (var card in _holders.Values) card.Fold();
     }
     private void OnServiceChanged()
     {
@@ -77,27 +86,28 @@ public partial class LeashTabView : UserControl
         }
         if (VisualRoot != null && (_asDrawer ? _drawerOpen : IsEffectivelyVisible)) OnShown();
     }
-    private void OnSnapshot(LeashSnapshot _) => Render();
+    private void OnSnapshot(LeashSnapshot _) => SafeRender();
+    private void OnReceipts() => SafeRender();
+    private void SafeRender()
+    {
+        try { Render(); }
+        catch (Exception ex) { Serilog.Log.Debug("[Leash] page repaint failed: {E}", ex.Message); }
+    }
 
     private void Render()
     {
-        MyLeash? me = null;
         var snap = LeashSnapshot.Empty;
-        try { if (_service?.Available == true) snap = _service.Snapshot; me = snap.Me; } catch { }
+        try { if (_service?.Available == true) snap = _service.Snapshot ?? LeashSnapshot.Empty; }
+        catch { snap = LeashSnapshot.Empty; }
+        var me = snap.Me;
         var cards = new List<Control>();
         // WPF LeashDrawerSection.cs:118, :94: offers precede the own card and are seen on screen.
-        foreach (var offer in snap.Offers)
-        {
-            cards.Add(OfferRow(offer));
-            if (IsEffectivelyVisible) _service?.NoteShown(offer.Id);
-        }
+        foreach (var offer in snap.Offers) cards.Add(OfferRow(offer));
         if (me != null)
         {
             if (_self == null) _self = new LeashSelfCard(me, () => _service);
             else _self.Update(me);
             cards.Add(_self);
-            // WPF NoteOnScreen: assignments are seen here; punishments are seen on the gate.
-            if (IsEffectivelyVisible && me.Assignment is { } a) _service?.NoteShown(a.Aid);
         }
         else _self = null;
         // WPF LeashDrawerSection.cs:113-150: keep each held card and its open sheet across polls.
@@ -116,14 +126,29 @@ public partial class LeashTabView : UserControl
                 SectionHost.Children.Remove(cards[i]);
                 SectionHost.Children.Insert(i, cards[i]);
             }
+        SectionHost.IsVisible = cards.Count > 0;
         EmptyPanel.IsVisible = cards.Count == 0;
+        NoteShownIfVisible(snap);
+    }
+
+    // WPF LeashDrawerSection.cs:92-111: offers and today's assignment are seen here; punishments are seen on the gate.
+    private void NoteShownIfVisible(LeashSnapshot snap)
+    {
+        var svc = _service;
+        if (svc == null || !IsEffectivelyVisible) return;
+        try
+        {
+            foreach (var offer in snap.Offers) svc.NoteShown(offer.Id);
+            if (snap.Me?.Assignment is { } a) svc.NoteShown(a.Aid);
+        }
+        catch (Exception ex) { Serilog.Log.Debug("[Leash] seen note failed: {E}", ex.Message); }
     }
 
     // WPF LeashDrawerSection.cs:159-196: sender, copy and Look pill.
     private Control OfferRow(LeashOffer o)
     {
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-        var av = F.Avatar(o.From.Name, 34, null);
+        var av = F.Avatar(o.From.Name, 34, null, o.From.Look, o.From.AvatarUrl);
         av.Margin = new Thickness(0, 0, 8, 0);
         g.Children.Add(av);
         var t = new TextBlock { FontSize = 12.5, Foreground = F.Text, FontFamily = F.Display, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -134,13 +159,26 @@ public partial class LeashTabView : UserControl
         };
         Grid.SetColumn(t, 1);
         g.Children.Add(t);
-        var look = F.Pill(Loc.Get("leash_offer_look"), F.Gold, LeashAskCard.Ink, "leash-offer-look", F.Gold, F.Gold);
-        look.Margin = new Thickness(6, 0, 0, 0);
-        look.Padding = new Thickness(12, 5);
-        look.CornerRadius = new CornerRadius(10);
+        // WPF LeashLook.Chunky gold: lit top, pale rim and soft gold glow.
+        var gold = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Color.Parse("#FFE3A0"), 0), new GradientStop(Color.Parse("#FFCF6B"), 1) },
+        };
+        var look = F.Pill(Loc.Get("leash_offer_look"), gold, LeashAskCard.Ink, "leash-offer-look", new SolidColorBrush(Color.Parse("#33FFFFFF")), gold);
+        look.Padding = new Thickness(8, 7);
+        look.CornerRadius = new CornerRadius(11);
+        if (look.Content is TextBlock label) label.FontWeight = FontWeight.SemiBold;
         look.Click += (_, _) => LeashAskWindow.Open(o, () => _service, TopLevel.GetTopLevel(this) as Window);
-        Grid.SetColumn(look, 2);
-        g.Children.Add(look);
+        // A sibling shadow keeps the glow without re-blurring the button on every frame (P82).
+        var glow = new Border
+        {
+            Tag = "leash-offer-look-glow", IsHitTestVisible = false, Background = gold, CornerRadius = new CornerRadius(11),
+            BoxShadow = new BoxShadows(new BoxShadow { Blur = 12, Color = Color.FromArgb(89, 0xFF, 0xCF, 0x6B) }),
+        };
+        var lookHost = new Grid { Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { glow, look } };
+        Grid.SetColumn(lookHost, 2);
+        g.Children.Add(lookHost);
         return new Border
         {
             Background = LeashAskCard.Card, BorderBrush = LeashAskCard.GoldDeep, BorderThickness = new Thickness(1),
