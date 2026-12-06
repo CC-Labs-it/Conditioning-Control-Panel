@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services;
 using LibVLCSharp.Shared;
 using Serilog;
 
@@ -76,18 +77,33 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static readonly object _engineGate = new(), _rebuildGate = new();
         private static readonly List<LibVLC> _retired = new();
         internal static bool IsRetired(LibVLC? engine) { lock (_engineGate) return engine != null && _retired.Any(item => ReferenceEquals(item, engine)); }
-        // WPF VideoService.cs:1139-1163, 7769-7779: never dispose a retired instance; rebuild off-thread.
-        internal static void Retire(LibVLC? engine)
+        /// <summary>Test seam: empties the retired list; the returned scope restores it.</summary>
+        internal static IDisposable IsolateRetiredForTests()
         {
-            if (engine == null) return;
+            LibVLC[] saved;
+            lock (_engineGate) { saved = _retired.ToArray(); _retired.Clear(); }
+            return new RetiredRestore(saved);
+        }
+        private sealed class RetiredRestore(LibVLC[] saved) : IDisposable
+        { public void Dispose() { lock (_engineGate) { _retired.Clear(); _retired.AddRange(saved); } } }
+        // WPF VideoService.cs:1139-1163, 7769-7779: never dispose a retired instance; rebuild off-thread.
+        internal static bool Retire(LibVLC? engine)
+        {
+            if (engine == null) return true;
             lock (_engineGate)
             {
-                if (IsRetired(engine)) return;
+                if (IsRetired(engine)) return true;
+                if (_retired.Count >= VideoWedgeLadder.MaxRetiresPerSession)
+                {
+                    Log.Warning("LibVLC retire cap reached; keeping the current engine");
+                    return false;
+                }
                 _retired.Add(engine);
-                if (!ReferenceEquals(_shared, engine)) return;
+                if (!ReferenceEquals(_shared, engine)) return true;
                 (_shared, _rebuildPending) = (null, true);
             }
             RebuildInBackground();
+            return true;
         }
         private static void RebuildInBackground()
         {

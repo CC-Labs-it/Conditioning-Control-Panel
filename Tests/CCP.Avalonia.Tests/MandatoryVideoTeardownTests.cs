@@ -174,7 +174,7 @@ public class MandatoryVideoTeardownTests
     [Fact]
     public Task QuarantineRetiresSharedEngineEvenIfStopLaterReturns() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
-        var oldShared = LibVlcAudio.Shared; var oldFactory = LibVlcAudio.VideoFactory;
+        var oldShared = LibVlcAudio.Shared; var oldFactory = LibVlcAudio.VideoFactory; var retired = LibVlcAudio.IsolateRetiredForTests();
         var suspect = Token(); var fresh = Token(); var first = new Decoder(); var second = new Decoder();
         var count = 0; LibVLCSharp.Shared.LibVLC? nextOwner = null;
         var audio = new LibVlcAudio(_ => ""); LibVlcAudio.Shared = suspect; LibVlcAudio.VideoFactory = _ => fresh;
@@ -191,7 +191,7 @@ public class MandatoryVideoTeardownTests
         finally
         {
             first.Release.Set(); second.Release.Set(); overlay.CloseAll();
-            LibVlcAudio.Shared = oldShared; LibVlcAudio.VideoFactory = oldFactory; BubbleCountWindow.ClearMandatoryNativePoisoningForTests();
+            LibVlcAudio.Shared = oldShared; LibVlcAudio.VideoFactory = oldFactory; retired.Dispose(); BubbleCountWindow.ClearMandatoryNativePoisoningForTests();
         }
     });
 
@@ -212,7 +212,7 @@ public class MandatoryVideoTeardownTests
     [Fact]
     public void RetiredSharedEngineRebuildIsAwaitedAndRetriedByTheNextAcquisition()
     {
-        var oldShared = LibVlcAudio.Shared; var oldFactory = LibVlcAudio.VideoFactory; var suspect = Token(); var fresh = Token(); var later = Token();
+        var oldShared = LibVlcAudio.Shared; var oldFactory = LibVlcAudio.VideoFactory; var retired = LibVlcAudio.IsolateRetiredForTests(); var suspect = Token(); var fresh = Token(); var later = Token();
         var audio = new LibVlcAudio(_ => ""); var file = System.IO.Path.GetTempFileName(); using var gate = new ManualResetEventSlim();
         try
         {
@@ -223,6 +223,6 @@ public class MandatoryVideoTeardownTests
             var waiting = Task.Run(() => audio.Vlc); Assert.False(waiting.Wait(200));   // mid-rebuild acquisition waits
             gate.Set(); Assert.Same(later, waiting.Result);
         }
-        finally { gate.Set(); LibVlcAudio.Shared = oldShared; LibVlcAudio.VideoFactory = oldFactory; System.IO.File.Delete(file); }
+        finally { gate.Set(); LibVlcAudio.Shared = oldShared; LibVlcAudio.VideoFactory = oldFactory; retired.Dispose(); System.IO.File.Delete(file); }
     }
 }
