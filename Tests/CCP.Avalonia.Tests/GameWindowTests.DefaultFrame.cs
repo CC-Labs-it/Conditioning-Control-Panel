@@ -67,7 +67,7 @@ public sealed partial class GameWindowTests
             typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                 .Invoke(launcher, null);
             Assert.True(launcher.IsVisible); Assert.True(shell.IsVisible); Assert.False(launcher.IsActive);
-            var game = counter ? GameWindow.LaunchPrizeCounter()! : GameWindow.Launch("breakoutdemo")!;
+            var game = counter ? GameWindow.LaunchPrizeCounter("glassroad")! : GameWindow.Launch("breakoutdemo")!;   // a game door: wallet doors get the sheet
             Assert.Equal(1700, game.Width); Assert.Equal(850, game.Height);
             if (!counter) Assert.Equal(new PixelPoint(1750, 75), game.Position);
             else
@@ -92,7 +92,7 @@ public sealed partial class GameWindowTests
         try
         {
             launcher.Hide(); shell.Show(); shell.Position = new PixelPoint(200, 100);
-            var game = GameWindow.LaunchPrizeCounter()!;
+            var game = GameWindow.LaunchPrizeCounter("glassroad")!;   // a game door: wallet doors get the sheet
             var size = shell.FrameSize ?? shell.ClientSize;
             Assert.Equal(1360, game.Width); Assert.Equal(765, game.Height);
             Assert.Equal(new PixelPoint((int)Math.Round(Math.Clamp(200 + (size.Width * shell.RenderScaling - 1360) / 2, 0, 240)),

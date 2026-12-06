@@ -148,6 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _session = ++_sessions;
             _wantsClose = wantsClose;
             _down = true;
+            HideAdorners(true);
             _scrim.IsHitTestVisible = true;
             ShowCard();
             ShowPage(false);
@@ -211,6 +212,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             ShowEdge(false);
             _down = false;
             IsVisible = false;
+            HideAdorners(false);
             KeepPage();
             try { if (DoorWindow.IsActive) DoorWindow.Focus(); } catch (Exception ex) { Log.Debug("PrizeSheet: refocus: {E}", ex.Message); }
         }
@@ -276,6 +278,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             if (!PlaceSlot()) { _wantsClose?.Invoke("no-room"); return; }
             Apply(CounterSheetRules.SlideOffset(_p, _slot.Bounds.Height));
             OnLanded();
+        }
+
+        private global::Avalonia.Controls.Primitives.AdornerLayer? _adorners;
+
+        /// <summary>The door's adorner layer draws over its whole tree, the sheet too (the launcher's card sheens sit
+        /// there): it goes while the sheet is down and comes back when it is up (WPF hid the door's floating cards).</summary>
+        private void HideAdorners(bool down)
+        {
+            if (down) _adorners = global::Avalonia.Controls.Primitives.AdornerLayer.GetAdornerLayer(this);
+            if (_adorners != null) _adorners.IsVisible = !down;
+            if (!down) _adorners = null;
         }
 
         // ============================== the page (CounterSheetView.Page.cs) ==============================

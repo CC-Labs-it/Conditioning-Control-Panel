@@ -52,7 +52,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("tour", _ => Tours.TutorialHead.OnPanic()),                // a guided tour ends by the abandon route (never latched as walked)
             new("nav-window-confirm", sh => sh?.PageStrip?.CloseConfirm()),
             // WPF GameSurfaces.cs:53-55 backroom/breakout: every web game window (Views/Games/GameWindow).
-            new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.GameWindow.CloseAllForPanic(); }, Games.GameWindow.IsAnyOpen),
+            new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.PrizeSheetHost.CloseForPanic(); Games.GameWindow.CloseAllForPanic(); },
+                () => Games.GameWindow.IsAnyOpen() || Games.PrizeSheetHost.IsOpen),   // the counter sheet too (WPF GameSurfaces.cs:66)
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch
