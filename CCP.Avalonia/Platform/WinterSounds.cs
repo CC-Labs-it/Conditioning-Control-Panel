@@ -82,8 +82,10 @@ internal sealed class WinterSounds : IDisposable
         if (_disposed || !Audible || gain <= 0) return;
         if (!_clips.TryGetValue(file, out var clip))
         {
-            try { _clips[file] = clip = _load(file); }
-            catch (Exception ex) { Log.Debug(ex, "[Winter] cue {File} failed", file); return; }
+            // WPF WinterSounds.Load caches a failed load as null, so a bad file is decoded and logged once.
+            try { clip = _load(file); }
+            catch (Exception ex) { Log.Debug(ex, "[Winter] {File} not loaded", file); }
+            _clips[file] = clip;
         }
         if (clip == null) return;
         _mix.MasterTarget = GentleGain;
@@ -168,12 +170,28 @@ internal sealed class WinterSounds : IDisposable
         }
     }
 
-    private static WinterClip? LoadClip(string file)
+    internal static WinterClip? LoadClip(string file)
     {
         var path = CoreModArt.AudioOverridePath("winter/" + file)
             ?? ContentLocator.Resolve(Path.Combine("Resources", "sounds", "winter", file));
         if (!File.Exists(path)) return null;
-        using var wav = new WaveFileReader(path!);
+        // CoreModArt.ModAudioFile falls back to the mod's .mp3; WPF AudioFileReader decodes both.
+        if (!path!.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)) return LoadWav(path);
+        using var mp3 = new NLayer.MpegFile(path);
+        int channels = mp3.Channels, rate = mp3.SampleRate, cap = 10 * rate * channels;
+        var all = new List<float>();
+        var buffer = new float[rate * channels];
+        int n;
+        while ((n = mp3.ReadSamples(buffer, 0, buffer.Length)) > 0)
+        {
+            all.AddRange(buffer.AsSpan(0, n));
+            if (all.Count > cap) return null;
+        }
+        return all.Count == 0 ? null : WinterClip.FromInterleaved(all.ToArray(), channels, rate);
+    }
+    private static WinterClip? LoadWav(string path)
+    {
+        using var wav = new WaveFileReader(path);
         var format = wav.WaveFormat;
         var frames = wav.Length / format.BlockAlign;
         if (frames <= 0 || frames > 10L * format.SampleRate) return null;

@@ -142,6 +142,39 @@ public sealed class WinterSoundsTests
     }
 
     [Fact]
+    public void ModMp3OverrideDecodes()
+    {
+        // CoreModArt.ModAudioFile falls back to the mod's .mp3 when it has no .wav (WPF decodes either).
+        var oldResolver = CoreModArt.AudioOverridePathProvider;
+        var root = Directory.CreateTempSubdirectory("ccp-winter-mod-").FullName;
+        try
+        {
+            var mp3 = Path.Combine(root, "resources", "sounds", "winter", "tink.mp3");
+            Directory.CreateDirectory(Path.GetDirectoryName(mp3)!);
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Assets", "quiz-drone-boundary.mp3"), mp3);
+            CoreModArt.AudioOverridePathProvider = rel => CoreModArt.ModAudioFile(rel, root);
+            Assert.NotNull(WinterSounds.LoadClip("tink.wav"));
+        }
+        finally
+        {
+            CoreModArt.AudioOverridePathProvider = oldResolver;
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void FailedLoadIsCachedAndNotRetriedPerCue()
+    {
+        using var sc = new Scope(new DateTime(2026, 12, 20));
+        int loads = 0;
+        using var sounds = new WinterSounds(mix => new Output(mix),
+            _ => { loads++; throw new InvalidDataException("bad clip"); }, new Clock());
+        SeasonCues.RaiseGiftOpened();
+        SeasonCues.RaiseGiftOpened();
+        Assert.Equal(1, loads);
+    }
+
+    [Fact]
     public void LauncherSpeakerFlipsWinterMuteSyncsExternallyAndSuppressesWinterClick()
     {
         AvaloniaTestDispatcher.Run(() =>
