@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Services;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -20,17 +21,15 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// as they do today rather than losing a feature — but Avalonia.X11 12.1.1 binds neither, which
 /// was verified by extracting the assembly's symbols rather than assumed.</para>
 ///
-/// <para><b>Topmost is deliberately absent from this class.</b> Avalonia already maps
-/// <c>Window.Topmost</c> to <c>_NET_WM_STATE_ABOVE</c>, which is the correct X11 mechanism, so
-/// the 34 <c>HWND_TOPMOST</c> sites port to that property and need nothing here. Wrapping it
-/// would add an indirection that only obscures where the behaviour comes from. The one case it
+/// <para>Avalonia maps <c>Window.Topmost</c> to <c>_NET_WM_STATE_ABOVE</c>. Managed windows
+/// use <see cref="RaiseManaged"/> to reassert their order without focus. The case that state
 /// does NOT cover — sitting above ANOTHER app's focused fullscreen window, which KWin promotes
 /// above the keep-above layer — is what <see cref="SetOverrideRedirect"/> is for: an
 /// override-redirect window is never managed by the WM at all, so no WM layer policy applies.</para>
 ///
 /// <para><b>Windows goes through the same entry points.</b> A window whose platform handle is an
 /// "HWND" is routed to <see cref="Win32Overlay"/> (<see cref="BackendOf"/>), so no call site
-/// branches on the OS. <c>RestackAbove</c> has no Windows half yet and returns false there.</para>
+/// branches on the OS. <c>RestackAbove</c> uses the sibling's Win32 predecessor to insert above it.</para>
 ///
 /// <para><b>Everything in here fails silently if written carelessly</b>, which is why each guard
 /// below is explicit rather than defensive habit:</para>
@@ -54,6 +53,7 @@ internal static class X11Overlay
     // then silently addresses the wrong thing.
     private const int ShapeInput = 2;        // X11/extensions/shapeconst.h
     private const int ClientMessage = 33;    // X11/X.h
+    private const int Below = 1;
     private const int Above = 0;             // X11/X.h
     private const long SubstructureMask = 1572864;  // SubstructureRedirect|SubstructureNotify
     private const long SourcePager = 2;      // netwm_def.h RequestSource::FromTool
@@ -74,18 +74,35 @@ internal static class X11Overlay
     [DllImport(LibX11)] private static extern IntPtr XDefaultRootWindow(IntPtr display);
     [DllImport(LibX11)] private static extern IntPtr XInternAtom(IntPtr display, string name, bool onlyIfExists);
     [DllImport(LibX11)] private static extern int XChangeProperty(IntPtr display, IntPtr window, IntPtr property, IntPtr type, int format, int mode, IntPtr[] data, int count);
+    [DllImport(LibX11)] private static extern int XChangeProperty(IntPtr display, IntPtr window, IntPtr property, IntPtr type, int format, int mode, byte[] data, int count);
     [DllImport(LibX11)] private static extern IntPtr XGetSelectionOwner(IntPtr display, IntPtr selection);
     [DllImport(LibX11)] private static extern int XDefaultScreen(IntPtr display);
     [DllImport(LibX11)] private static extern int XSetInputFocus(IntPtr display, IntPtr window, int revertTo, nuint time);
     [DllImport(LibX11)] private static extern int XRaiseWindow(IntPtr display, IntPtr window);
     [DllImport(LibX11)] private static extern int XSendEvent(IntPtr display, IntPtr window, bool propagate, long mask, IntPtr sendEvent);
+    [DllImport(LibX11)] private static extern int XSetTransientForHint(IntPtr display, IntPtr window, IntPtr owner);
+    [DllImport(LibX11)] private static extern int XDeleteProperty(IntPtr display, IntPtr window, IntPtr property);
+    [DllImport(LibX11)] private static extern int XGetWindowProperty(IntPtr display, IntPtr window, IntPtr property, IntPtr longOffset, IntPtr longLength,
+        bool delete, IntPtr reqType, out IntPtr actualType, out int actualFormat, out IntPtr nItems, out IntPtr bytesAfter, out IntPtr prop);
+    [DllImport(LibX11)] private static extern int XFree(IntPtr data);
+    [DllImport(LibX11)] private static extern int XMapWindow(IntPtr display, IntPtr window);
+    [DllImport(LibX11)] private static extern int XUnmapWindow(IntPtr display, IntPtr window);
+    [DllImport(LibX11)] private static extern int XGetWindowProperty(IntPtr display, IntPtr window, IntPtr property,
+        long offset, long length, bool delete, IntPtr reqType, out IntPtr actualType, out int actualFormat,
+        out ulong nItems, out ulong bytesAfter, out IntPtr prop);
+    [DllImport(LibX11)] private static extern bool XTranslateCoordinates(IntPtr display, IntPtr src, IntPtr dest, int srcX, int srcY,
+        out int destX, out int destY, out IntPtr child);
 
     [DllImport(LibXfixes)] private static extern int XFixesQueryExtension(IntPtr display, out int eventBase, out int errorBase);
     [DllImport(LibXfixes)] private static extern IntPtr XFixesCreateRegion(IntPtr display, IntPtr rectangles, int count);
+    [DllImport(LibXfixes)] private static extern void XFixesUnionRegion(IntPtr display, IntPtr destination, IntPtr first, IntPtr second);
     [DllImport(LibXfixes)] private static extern void XFixesSetWindowShapeRegion(IntPtr display, IntPtr window, int shapeKind, int xOffset, int yOffset, IntPtr region);
     [DllImport(LibXfixes)] private static extern void XFixesDestroyRegion(IntPtr display, IntPtr region);
 
     private static readonly object Gate = new();
+
+    // Serialize X grab setup with overlay requests that inspect the shared X error flag.
+    internal static void Synchronize(Action action) { lock (Gate) action(); }
 
     // Held in a static field on purpose: Xlib keeps the raw function pointer, so letting the
     // delegate be collected turns the next X error into a jump into freed memory.
@@ -120,16 +137,17 @@ internal static class X11Overlay
         }
     }
 
-    [DllImport(LibX11)] private static extern int XGetWindowProperty(IntPtr d, IntPtr w, IntPtr atom, nint offset, nint length,
-        bool delete, IntPtr type, out IntPtr actualType, out int format, out nuint count, out nuint remaining, out IntPtr data);
-    [DllImport(LibX11)] private static extern int XQueryTree(IntPtr d, IntPtr w, out IntPtr root, out IntPtr parent, out IntPtr children, out uint count);
-    [DllImport(LibX11)] private static extern int XFree(IntPtr data);
+    internal static void SetPassive(TopLevel window)
+    {
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd)) Win32Overlay.SetPassive(window, hwnd);
+    }
+
     [DllImport(LibX11)] private static extern int XRestackWindows(IntPtr d, IntPtr[] windows, int count);
     internal static bool HasKwinBlur() // KWin advertises the atom on the root, even with zero data.
     {
         lock (Gate) {
             if (!OperatingSystem.IsLinux() || !EnsureDisplay()) return false; var data = IntPtr.Zero;
-            try { return XGetWindowProperty(_display, XDefaultRootWindow(_display), XInternAtom(_display, "_KDE_NET_WM_BLUR_BEHIND_REGION", false), 0, 0, false, IntPtr.Zero, out var type, out _, out _, out _, out data) == 0 && type != IntPtr.Zero; }
+            try { return XGetWindowProperty(_display, XDefaultRootWindow(_display), XInternAtom(_display, "_KDE_NET_WM_BLUR_BEHIND_REGION", false), 0L, 0L, false, IntPtr.Zero, out var type, out _, out ulong _, out ulong _, out data) == 0 && type != IntPtr.Zero; }
             finally { if (data != IntPtr.Zero) XFree(data); }
         }
     }
@@ -202,17 +220,19 @@ internal static class X11Overlay
         {
             if (!EnsureDisplay()) return false;
 
+            _xErrored = false;
             var region = IntPtr.Zero;             // None
             if (clickThrough)
                 region = XFixesCreateRegion(_display, IntPtr.Zero, 0);
 
+            if (clickThrough && region == IntPtr.Zero) return false;
             XFixesSetWindowShapeRegion(_display, xid, ShapeInput, 0, 0, region);
 
             if (region != IntPtr.Zero)
                 XFixesDestroyRegion(_display, region);
 
-            XFlush(_display);
-            return true;
+            XSync(_display, false); // apply the input shape before Avalonia can map the window
+            return !_xErrored;
         }
     }
 
@@ -279,7 +299,16 @@ internal static class X11Overlay
                 Marshal.WriteInt16(_rectBuf, i * 8 + 4, (short)(ushort)Math.Max(0, r.Width));
                 Marshal.WriteInt16(_rectBuf, i * 8 + 6, (short)(ushort)Math.Max(0, r.Height));
             }
-            var region = XFixesCreateRegion(_display, count > 0 ? _rectBuf : IntPtr.Zero, count);
+            // The bubble field sends one band per pixel row of every hit disc: build big regions in
+            // 1024-rectangle requests and union them, so no single request outgrows a server without
+            // BIG-REQUESTS (restack b131, #4015).
+            var region = XFixesCreateRegion(_display, count > 0 ? _rectBuf : IntPtr.Zero, Math.Min(count, 1024));
+            for (int i = 1024; i < count; i += 1024)
+            {
+                var chunk = XFixesCreateRegion(_display, IntPtr.Add(_rectBuf, i * 8), Math.Min(count - i, 1024));
+                XFixesUnionRegion(_display, region, region, chunk);
+                XFixesDestroyRegion(_display, chunk);
+            }
             XFixesSetWindowShapeRegion(_display, xid, ShapeInput, 0, 0, region);
             XFixesDestroyRegion(_display, region);
             XFlush(_display);
@@ -307,26 +336,29 @@ internal static class X11Overlay
     /// configured the real one - measured on XWayland: 537x358 overlays on the non-primary
     /// screens in 14 of 25 runs, 0 of 25 with this order. So override-redirect goes on before
     /// any geometry, and geometry is set here so no caller can get the order wrong. Width/Height
-    /// use the window's own scaling after the move, i.e. the exact factor Avalonia multiplies back
-    /// by in Show().</para></summary>
+    /// use the target screen scaling, including when it differs from the initial window monitor.</para></summary>
     /// <param name="bounds">Where the overlay goes, in screen pixels (e.g. <c>Screen.Bounds</c>).
     /// Applied on every platform; only the override-redirect part is X11-only.</param>
     /// <returns>False when the platform cannot do this (no XID, no display, not 64-bit) or the server refused it.</returns>
     /// <param name="passive">A toast that takes clicks but never focus: Windows keeps WS_EX_NOACTIVATE
     /// (X11 override-redirect already never takes focus).</param>
-    internal static bool SetOverrideRedirect(Window window, PixelRect bounds, bool passive = false)
+    /// <param name="topmost">Windows stacking band; false demotes as WPF ChaosWindowZ.cs:50 does.</param>
+    internal static bool SetOverrideRedirect(Window window, PixelRect bounds, bool passive = false, bool topmost = true)
     {
-        var ok = SetOverrideRedirect(window, passive);
+        var ok = SetOverrideRedirect(window, passive, topmost);
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Position = bounds.Position;
-        window.Width = bounds.Width / window.DesktopScaling;
-        window.Height = bounds.Height / window.DesktopScaling;
+        var center = new PixelPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var screen = ScreenList.Enumerate(window).FirstOrDefault(s => s.Bounds.Contains(center));
+        var scale = screen is { Scaling: > 0 } ? screen.Scaling : window.DesktopScaling;
+        window.Width = bounds.Width / scale;
+        window.Height = bounds.Height / scale;
         return ok;
     }
 
-    private static bool SetOverrideRedirect(TopLevel window, bool passive)
+    internal static bool SetOverrideRedirect(TopLevel window, bool passive, bool topmost = true)
     {
-        if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.SetOverrideRedirect(window, hwnd, passive);
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.SetOverrideRedirect(window, hwnd, passive, topmost);
         // The struct offsets below are the LP64 layout (x86_64, arm64).
         if (IntPtr.Size != 8 || !TryGetXid(window, out var xid)) return false;
 
@@ -341,12 +373,271 @@ internal static class X11Overlay
             {
                 for (var i = 0; i < XSetWindowAttributesSize; i += IntPtr.Size) Marshal.WriteIntPtr(attrs, i, IntPtr.Zero);
                 Marshal.WriteInt32(attrs, 88, 1);
+                var type = OverlayWindowType(WindowManagerName);   // before the error flag: its reads are not this request
                 _xErrored = false;
                 XChangeWindowAttributes(_display, xid, CWOverrideRedirect, attrs);
+                var cls = System.Text.Encoding.ASCII.GetBytes(OverlayWmClass + "\0" + OverlayWmClass + "\0");
+                XChangeProperty(_display, xid, (IntPtr)67 /* XA_WM_CLASS */, (IntPtr)31 /* XA_STRING */, 8, 0 /* PropModeReplace */, cls, cls.Length);
+                if (type != null)
+                    XChangeProperty(_display, xid, XInternAtom(_display, "_NET_WM_WINDOW_TYPE", false), (IntPtr)4 /* XA_ATOM */, 32, 0,
+                        new[] { XInternAtom(_display, type, false) }, 1);
                 XSync(_display, false);
                 return !_xErrored; // e.g. BadWindow: the server refused the request
             }
             finally { Marshal.FreeHGlobal(attrs); }
+        }
+    }
+
+    /// <summary>WM_CLASS (name and class) of every override-redirect overlay, so blur / rounded-corner
+    /// effects' window-class exclude lists can name the overlays without the app's main window.</summary>
+    internal const string OverlayWmClass = "ccp-overlay";
+
+    /// <summary>The <c>_NET_WM_WINDOW_TYPE</c> an override-redirect overlay gets under <paramref name="wmName"/>,
+    /// null = keep Avalonia's NORMAL (ccp-bugs#1609). KWin takes an unmanaged window's type straight from
+    /// this property (x11window.cpp X11Window::windowType), and third-party KWin effects decorate every
+    /// NORMAL window: KDE-Rounded-Corners outlines Normal/Dialog (Window.cpp hasEffect), Better Blur DX's
+    /// force blur skips only desktop, dock and popup types (window.cpp neverForceBlur). A tooltip is a
+    /// popup to both, and stock KWin effects already treat unmanaged windows as popups (fadingpopups).
+    /// KWin only: picom's sample config dims tooltips, and no other WM runs these effects.</summary>
+    internal static string? OverlayWindowType(string? wmName)
+        => wmName == "KWin" ? "_NET_WM_WINDOW_TYPE_TOOLTIP" : null;
+
+    /// <summary>X11 ownership, the form of Win32 GWL_HWNDPARENT that window managers keep: a
+    /// window with WM_TRANSIENT_FOR set is stacked directly above its owner, raised and lowered
+    /// with it, and goes behind other applications with it (ICCCM 4.1.2.6). Null clears it.
+    /// X11-only: false on Windows, headless and native Wayland, where nothing is changed.</summary>
+    internal static bool SetTransientFor(TopLevel window, TopLevel? owner)
+    {
+        if (!TryGetXid(window, out var xid)) return false;
+        var ownerXid = IntPtr.Zero;
+        if (owner != null && !TryGetXid(owner, out ownerXid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            if (ownerXid != IntPtr.Zero) XSetTransientForHint(_display, xid, ownerXid);
+            else XDeleteProperty(_display, xid, (IntPtr)68 /* XA_WM_TRANSIENT_FOR, X11/Xatom.h */);
+            XSync(_display, false);   // a different connection from Avalonia's: land before its XMapWindow
+            return !_xErrored;
+        }
+    }
+
+    /// <summary>Native ownership on either backend: WM_TRANSIENT_FOR on X11, GWL_HWNDPARENT on
+    /// Windows (<see cref="Win32Overlay.SetOwner"/>). Null clears it. For a window whose Windows
+    /// behaviour is meant to match WPF's raw-owner windows (the tube's speech bubble); the tube itself
+    /// keeps the X11-only <see cref="SetTransientFor"/>. False headless and before either has a handle.</summary>
+    internal static bool SetOwner(TopLevel window, TopLevel? owner)
+    {
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd))
+        {
+            var ownerHwnd = IntPtr.Zero;
+            if (owner != null && !TryGet(owner, OverlayBackend.Win32, out ownerHwnd)) return false;
+            return Win32Overlay.SetOwner(hwnd, ownerHwnd);
+        }
+        return SetTransientFor(window, owner);
+    }
+
+    /// <summary>The name the running EWMH window manager gives itself (<c>_NET_SUPPORTING_WM_CHECK</c> →
+    /// <c>_NET_WM_NAME</c>), e.g. "Weston WM" under WSLg, "Openbox", "Xfwm4". Null when there is no X
+    /// display or no EWMH manager yet; a found name is cached, a miss is asked again next time.</summary>
+    internal static string? WindowManagerName
+    {
+        get
+        {
+            if (OperatingSystem.IsWindows()) return null;
+            lock (Gate)
+            {
+                if (_wmName != null) return _wmName;
+                if (!EnsureDisplay()) return null;
+                var root = XDefaultRootWindow(_display);
+                var check = ReadLongs(root, XInternAtom(_display, "_NET_SUPPORTING_WM_CHECK", false), (IntPtr)33 /* XA_WINDOW */);
+                if (check.Length == 0 || check[0] == IntPtr.Zero) return null;
+                var name = ReadString(check[0], XInternAtom(_display, "_NET_WM_NAME", false), XInternAtom(_display, "UTF8_STRING", false));
+                return _wmName = string.IsNullOrEmpty(name) ? null : name;
+            }
+        }
+    }
+    private static string? _wmName;
+
+    /// <summary>Asks a Weston-family X window manager (WSLg's, plain Weston's) to draw NO shadow around
+    /// <paramref name="window"/>: appends <c>_KDE_NET_WM_WINDOW_TYPE_OVERRIDE</c> to its
+    /// <c>_NET_WM_WINDOW_TYPE</c>, keeping any type already there first.
+    ///
+    /// <para><b>Why.</b> Weston's xwm (xwayland/window-manager.c, weston_wm_window_draw_decoration)
+    /// reparents every managed window into a frame 32 px larger on each side and, for an
+    /// undecorated window, paints a blurred shadow tile across that frame. Under a per-pixel
+    /// transparent client the tile shows through: the dim "ghost" rectangle with a shadow around the
+    /// tube, EMI and every transparent card. The only per-window switch in that code is this KDE
+    /// type (read_properties sets <c>no_shadow</c> and the frame is then left fully transparent).
+    /// A bounding shape does not help: it clips the client, not the frame, and exposes more of the
+    /// tile (measured on WSLg 1.0.79, 11-06).</para>
+    ///
+    /// <para><b>Before <c>Show()</c>.</b> xwm reads the type when the window maps and draws the
+    /// frame then; set later, the shadow already painted stays. XSync so it lands before Avalonia's
+    /// XMapWindow on its own connection. Weston takes the FIRST atom as the window's type, and no
+    /// type and an unknown type behave the same there, so map, focus and transient handling are
+    /// unchanged. X11-only: false on Windows, headless and native Wayland.</para></summary>
+    internal static bool SetNoFrameShadow(TopLevel window)
+    {
+        if (!TryGetXid(window, out var xid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            var typeAtom = XInternAtom(_display, "_NET_WM_WINDOW_TYPE", false);
+            var kde = XInternAtom(_display, "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE", false);
+            _xErrored = false;
+            var types = WithAtom(ReadLongs(xid, typeAtom, (IntPtr)4 /* XA_ATOM */), kde);
+            if (types == null) return true;   // already there
+            XChangeProperty(_display, xid, typeAtom, (IntPtr)4, 32, 0 /* PropModeReplace */, types, types.Length);
+            XSync(_display, false);
+            return !_xErrored;
+        }
+    }
+
+    /// <summary>Where <paramref name="window"/>'s client area is on the root RIGHT NOW, asked of the server
+    /// (XTranslateCoordinates). Avalonia's cached Position only moves when the WM sends a ConfigureNotify,
+    /// which openbox and others do only when an interactive move ENDS. False when not X11.</summary>
+    internal static bool TryGetRootOrigin(TopLevel window, out PixelPoint origin)
+    {
+        origin = default;
+        if (!TryGetXid(window, out var xid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            if (!XTranslateCoordinates(_display, xid, XDefaultRootWindow(_display), 0, 0, out var x, out var y, out _) || _xErrored)
+                return false;
+            origin = new PixelPoint(x, y);
+            return true;
+        }
+    }
+
+    /// <summary>Read back from the server: <paramref name="window"/>'s <c>_NET_WM_WINDOW_TYPE</c> carries the
+    /// no-shadow type (probes). False when not X11.</summary>
+    internal static bool HasNoFrameShadowHint(TopLevel window)
+    {
+        if (!TryGetXid(window, out var xid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            var kde = XInternAtom(_display, "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE", false);
+            return Array.IndexOf(ReadLongs(xid, XInternAtom(_display, "_NET_WM_WINDOW_TYPE", false), (IntPtr)4), kde) >= 0;
+        }
+    }
+
+    /// <summary><paramref name="existing"/> with <paramref name="atom"/> appended, or null when it is
+    /// already in the list (nothing to write). Pure, so the merge is testable without a server.</summary>
+    internal static IntPtr[]? WithAtom(System.Collections.Generic.IReadOnlyList<IntPtr> existing, IntPtr atom)
+    {
+        foreach (var a in existing) if (a == atom) return null;
+        var list = new IntPtr[existing.Count + 1];
+        for (var i = 0; i < existing.Count; i++) list[i] = existing[i];
+        list[existing.Count] = atom;
+        return list;
+    }
+
+    /// <summary>A format-32 property as C longs (Xlib hands 32-bit items back in longs). Empty when
+    /// unset. Caller holds <see cref="Gate"/>.</summary>
+    private static IntPtr[] ReadLongs(IntPtr xid, IntPtr property, IntPtr type)
+    {
+        if (XGetWindowProperty(_display, xid, property, IntPtr.Zero, (IntPtr)64, false, type,
+                out _, out var format, out var n, out _, out var data) != 0) return Array.Empty<IntPtr>();
+        try
+        {
+            if (format != 32 || data == IntPtr.Zero) return Array.Empty<IntPtr>();
+            var items = new IntPtr[(int)n];
+            for (var i = 0; i < items.Length; i++) items[i] = Marshal.ReadIntPtr(data, i * IntPtr.Size);
+            return items;
+        }
+        finally { if (data != IntPtr.Zero) XFree(data); }
+    }
+
+    private static string? ReadString(IntPtr xid, IntPtr property, IntPtr type)
+    {
+        if (XGetWindowProperty(_display, xid, property, IntPtr.Zero, (IntPtr)256, false, type,
+                out _, out var format, out var n, out _, out var data) != 0) return null;
+        try { return format == 8 && data != IntPtr.Zero ? Marshal.PtrToStringUTF8(data, (int)n) : null; }
+        finally { if (data != IntPtr.Zero) XFree(data); }
+    }
+
+    internal static Action<TopLevel>? RaiseRequestedForTests; // Headless call-order observation only.
+
+    /// <summary>Test seam: stands in for <see cref="WmCannotKeepAbove"/> (headless has no window manager).</summary>
+    internal static Func<bool>? WmCannotKeepAboveForTests;
+    /// <summary>Headless call-order observation of <see cref="Remap"/>.</summary>
+    internal static Action<TopLevel>? RemapRequestedForTests;
+    private static bool? _wmCannotKeepAbove;
+
+    /// <summary>
+    /// The running window manager publishes <c>_NET_SUPPORTED</c> WITHOUT <c>_NET_WM_STATE_ABOVE</c>,
+    /// so <c>Window.Topmost</c> holds nothing: any click on a normal window brings it over a "topmost"
+    /// one. That is WSLg's Weston (measured 11-06: MOVERESIZE, STATE with FULLSCREEN/MAXIMIZED only,
+    /// ACTIVE_WINDOW, FRAME_EXTENTS), where each X window is a Windows RAIL window whose z-order
+    /// Windows decides; there XRaiseWindow, _NET_RESTACK_WINDOW, _NET_ACTIVE_WINDOW and
+    /// WM_TRANSIENT_FOR all leave the Windows z-order alone and only a fresh map lands on top
+    /// (scratchpad showquiet/xprobe.py). False with no WM at all, on a WM that keeps the layer
+    /// (openbox, xfwm4, KWin, Mutter), on Windows and headless. Read once per process.
+    /// </summary>
+    internal static bool WmCannotKeepAbove
+    {
+        get
+        {
+            if (WmCannotKeepAboveForTests is { } seam) return seam();
+            if (OperatingSystem.IsWindows()) return false;
+            lock (Gate)
+            {
+                if (_wmCannotKeepAbove is bool known) return known;
+                if (!EnsureDisplay()) return false;   // not cached: no display yet is not an answer
+                var supported = XInternAtom(_display, "_NET_SUPPORTED", false);
+                var above = XInternAtom(_display, "_NET_WM_STATE_ABOVE", false);
+                bool listed = false, any = false;
+                if (XGetWindowProperty(_display, XDefaultRootWindow(_display), supported, 0L, 4096L, false, (IntPtr)4 /* XA_ATOM */,
+                        out _, out var format, out var n, out _, out var prop) == 0 && prop != IntPtr.Zero)
+                {
+                    try
+                    {
+                        any = format == 32 && n > 0;
+                        for (ulong i = 0; any && i < n && !listed; i++)
+                            listed = Marshal.ReadIntPtr(prop, (int)i * IntPtr.Size) == above;   // format-32 items are longs
+                    }
+                    finally { XFree(prop); }
+                }
+                _wmCannotKeepAbove = any && !listed;
+                if (_wmCannotKeepAbove == true)
+                    Log.Information("X11: the window manager does not keep windows above others (no _NET_WM_STATE_ABOVE); topmost windows are re-mapped to stay on top");
+                return _wmCannotKeepAbove.Value;
+            }
+        }
+    }
+
+    /// <summary>Unmap and map <paramref name="window"/> again, so it lands on top of the stack where
+    /// the window manager cannot keep a window above (<see cref="WmCannotKeepAbove"/>). The window's
+    /// attributes, override-redirect, input shape and properties survive; nothing is activated.
+    /// False on Windows, headless and native Wayland.</summary>
+    internal static bool Remap(TopLevel window)
+    {
+        RemapRequestedForTests?.Invoke(window);
+        if (!TryGetXid(window, out var xid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            XUnmapWindow(_display, xid);
+            XSync(_display, false);   // the unmap lands (and reaches the WM) before the new map
+            XMapWindow(_display, xid);
+            XFlush(_display);
+            return !_xErrored;
+        }
+    }
+
+    // Called on the watchdog worker with a cached XID, never through Avalonia's dispatcher.
+    internal static void ReleaseWedgedWindow(IntPtr xid)
+    {
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return;
+            XUnmapWindow(_display, xid);
+            XFlush(_display);
         }
     }
 
@@ -355,7 +646,8 @@ internal static class X11Overlay
     /// root-level frame. Override-redirect windows are already children of root.</summary>
     internal static bool Raise(TopLevel window)
     {
-        if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.SetOverrideRedirect(window, hwnd);
+        RaiseRequestedForTests?.Invoke(window);
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.Raise(hwnd);
         return TryGetXid(window, out var xid) && RaiseX11(xid);
     }
 
@@ -377,6 +669,39 @@ internal static class X11Overlay
             XSync(_display, false);
             return !_xErrored;
         }
+    }
+
+    /// <summary>Raise a WM-managed topmost window without activating it. The window manager
+    /// raises its frame, including on reparenting X11 desktops. Override-redirect windows use Raise.</summary>
+    internal static bool RaiseManaged(TopLevel window)
+    {
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.Raise(hwnd);
+        if (IntPtr.Size != 8 || !TryGetXid(window, out var xid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            var e = Marshal.AllocHGlobal(XEventSize);
+            try
+            {
+                for (var i = 0; i < XEventSize; i += IntPtr.Size) Marshal.WriteIntPtr(e, i, IntPtr.Zero);
+                Marshal.WriteInt32(e, 0, ClientMessage);
+                Marshal.WriteIntPtr(e, 24, _display);
+                Marshal.WriteIntPtr(e, 32, xid);
+                Marshal.WriteIntPtr(e, 40, XInternAtom(_display, "_NET_WM_STATE", false));
+                Marshal.WriteInt32(e, 48, 32);
+                Marshal.WriteIntPtr(e, 64, XInternAtom(_display, "_NET_WM_STATE_ABOVE", false));
+                Marshal.WriteIntPtr(e, 80, new IntPtr(SourcePager));
+                var root = XDefaultRootWindow(_display);
+                // Some WMs ignore restack requests with no sibling. Remove and add ABOVE as
+                // separate messages so they reassert the topmost band without activating.
+                XSendEvent(_display, root, false, SubstructureMask, e); // remove ABOVE
+                Marshal.WriteIntPtr(e, 56, new IntPtr(1));             // add ABOVE
+                XSendEvent(_display, root, false, SubstructureMask, e);
+                XFlush(_display);
+            }
+            finally { Marshal.FreeHGlobal(e); }
+        }
+        return RestackXid(xid, IntPtr.Zero);
     }
 
     /// <summary>Explicit subliminal focus opt-in, after Show. Windows removes NOACTIVATE while
@@ -456,9 +781,101 @@ internal static class X11Overlay
     /// after this call can legitimately still see the old one.</para></summary>
     internal static bool RestackAbove(TopLevel window, TopLevel sibling)
     {
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd))
+            return TryGet(sibling, OverlayBackend.Win32, out var siblingHwnd)
+                && Win32Overlay.RestackAbove(hwnd, siblingHwnd);
         if (!TryGetXid(window, out var xid)) return false;
         if (!TryGetXid(sibling, out var siblingXid)) return false;
+        return RestackXid(xid, siblingXid);
+    }
 
+    /// <summary>WPF OverlayService.cs:3247: insert directly below the anchor without activation,
+    /// movement or resizing. Called by BrainDrainOverlay with the shared BrainDrainKeepClear.Sink ordering.
+    /// On X11 it restacks the root FRAMES in server order (override-redirect pictures included), unlike
+    /// <see cref="RestackBelow"/>, which reads _NET_CLIENT_LIST_STACKING for the tunnel.
+    /// Unsupported backends return false; they must not pretend to have reordered anything.</summary>
+    internal static bool InsertBelow(TopLevel window, TopLevel sibling)
+    {
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd))
+            return TryGet(sibling, OverlayBackend.Win32, out var after) && Win32Overlay.RestackBelow(hwnd, after);
+        if (!TryGetXid(window, out var xid) || !TryGetXid(sibling, out var anchor)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            XRestackWindows(_display, new[] { Frame(anchor), Frame(xid) }, 2);
+            XSync(_display, false);
+            return !_xErrored;
+        }
+    }
+
+    // WPF ChaosTunnelService.SinkToBottom: leave run chrome above the opaque background.
+    internal static bool Sink(TopLevel window)
+    {
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.Sink(hwnd);
+        return TryGetXid(window, out var xid) && RestackXid(xid, IntPtr.Zero, Below);
+    }
+
+    internal static bool RestackBelow(TopLevel window, TopLevel sibling)
+    {
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd))
+            return TryGet(sibling, OverlayBackend.Win32, out var other) && Win32Overlay.RestackBelow(hwnd, other);
+        if (!TryGetXid(window, out var xid) || !TryGetXid(sibling, out var target)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            var root = XDefaultRootWindow(_display); var atom = XInternAtom(_display, "_NET_CLIENT_LIST_STACKING", false);
+            if (XGetWindowProperty(_display, root, atom, 0L, 4096L, false, (IntPtr)33, out _, out var format,
+                out ulong count, out ulong remaining, out var data) != 0 || data == IntPtr.Zero) return false;
+            try
+            {
+                if (format != 32 || remaining != 0) return false;
+                int main = -1, tunnel = -1;
+                for (int i = 0; i < (int)count; i++)
+                {
+                    var id = Marshal.ReadIntPtr(data, i * IntPtr.Size);
+                    if (id == xid) main = i; if (id == target) tunnel = i;
+                }
+                return main >= 0 && tunnel >= 0 && (main <= tunnel || RestackXid(xid, target, Below));
+            }
+            finally { XFree(data); }
+        }
+    }
+
+    /// <summary>Lights Down (floating): keep the dim <paramref name="window"/> under every one of
+    /// <paramref name="above"/> in the WM's stacking list (<c>_NET_CLIENT_LIST_STACKING</c>, bottom to top).
+    /// Wrong = the dim sat over one of them, and a restack under the lowest was asked (the WM answers
+    /// asynchronously, so the next check tells); Unknown = the order cannot be read, so nobody can promise
+    /// it (the caller refuses). Core <c>LightsDownStackGuard</c> decides; this only reads and asks.</summary>
+    internal static ConditioningControlPanel.SuperCore.LightsDownStack StackUnder(TopLevel window, IReadOnlyList<TopLevel> above)
+    {
+        const ConditioningControlPanel.SuperCore.LightsDownStack unknown = ConditioningControlPanel.SuperCore.LightsDownStack.Unknown;
+        if (!TryGetXid(window, out var xid)) return unknown;
+        var want = new List<IntPtr>();
+        foreach (var a in above) if (TryGetXid(a, out var x)) want.Add(x);
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return unknown;
+            var atom = XInternAtom(_display, "_NET_CLIENT_LIST_STACKING", false);
+            if (XGetWindowProperty(_display, XDefaultRootWindow(_display), atom, 0L, 4096L, false, (IntPtr)33, out _, out var format,
+                out ulong count, out ulong remaining, out var data) != 0 || data == IntPtr.Zero) return unknown;
+            var list = new List<IntPtr>();
+            try
+            {
+                if (format != 32 || remaining != 0) return unknown;
+                for (int i = 0; i < (int)count; i++) list.Add(Marshal.ReadIntPtr(data, i * IntPtr.Size));
+            }
+            finally { XFree(data); }
+            var at = new List<int>(want.Count);
+            foreach (var w in want) at.Add(list.IndexOf(w));
+            var order = ConditioningControlPanel.SuperCore.LightsDownStackGuard.Order(list.IndexOf(xid), at, out var lowest);
+            if (order == ConditioningControlPanel.SuperCore.LightsDownStack.Wrong) RestackXid(xid, list[lowest], Below);
+            return order;
+        }
+    }
+
+    private static bool RestackXid(IntPtr xid, IntPtr siblingXid, int detail = Above)
+    {
         lock (Gate)
         {
             if (!EnsureDisplay()) return false;
@@ -491,24 +908,117 @@ internal static class X11Overlay
         }
     }
 
-    /// <summary>WPF OverlayService.cs:3247: insert directly below the anchor without activation,
-    /// movement or resizing. Called by BrainDrainOverlay with the shared BrainDrainKeepClear.Sink ordering.
-    /// Unsupported backends return false; they must not pretend to have reordered anything.</summary>
-    internal static bool RestackBelow(TopLevel window, TopLevel sibling)
+    /// <summary>Slot above video while preserving higher windows. Native Win32/X11 only.</summary>
+    internal static bool SlotAboveVideo(Window card, IReadOnlyList<Window> videos)
     {
-        if (TryGet(window, OverlayBackend.Win32, out var hwnd)
-            && TryGet(sibling, OverlayBackend.Win32, out var after))
-            return Win32Overlay.RestackBelow(hwnd, after);
-        if (!TryGetXid(window, out var xid) || !TryGetXid(sibling, out var anchor)) return false;
+        if (videos.Count == 0) return true;
+        if (TryGet(card, OverlayBackend.Win32, out var hwnd))
+        {
+            var clips = new List<(IntPtr, IntPtr)>();
+            foreach (var v in videos)
+                if (v.IsVisible && TryGet(v, OverlayBackend.Win32, out var h))
+                    clips.Add((h, Win32Overlay.MonitorFromWindow(h, 2)));
+            return Win32Overlay.SlotAboveVideo(hwnd, clips);
+        }
+        if (!TryGetXid(card, out var xid)) return false;
         lock (Gate)
         {
             if (!EnsureDisplay()) return false;
             _xErrored = false;
-            XRestackWindows(_display, new[] { Frame(anchor), Frame(xid) }, 2);
+            var root = XDefaultRootWindow(_display);
+            var band = QueryChildren(root);
+            band.Reverse(); // XQueryTree is bottom to top.
+            var monitors = new List<PixelRect>();
+            IntPtr Monitor(Window w)
+            {
+                var bounds = w.Screens.ScreenFromWindow(w)?.Bounds ?? default;
+                var i = monitors.IndexOf(bounds);
+                if (i < 0) { i = monitors.Count; monitors.Add(bounds); }
+                return new IntPtr(i + 1);
+            }
+            IntPtr RootChild(IntPtr h) => RootChildOf(h, root);
+            var clips = new List<(IntPtr, IntPtr)>();
+            foreach (var v in videos)
+                if (v.IsVisible && TryGetXid(v, out var h)) clips.Add((RootChild(h), Monitor(v)));
+            if (clips.Count == 0) return true;
+            var self = RootChild(xid);
+            if (self == IntPtr.Zero || _xErrored) return false;
+            var slot = SubliminalOverVideo.ResolveSlot(band, clips, self, Monitor(card));
+            if (slot.Kind == SubliminalOverVideo.SlotKind.Keep) return true;
+            if (slot.Kind == SubliminalOverVideo.SlotKind.TopOfBand) XRaiseWindow(_display, self);
+            else
+            {
+                var changes = new StackChanges { Sibling = slot.InsertAfter, StackMode = 1 /* Below */ };
+                // These override-redirect cards bypass the WM; configure their root sibling order.
+                XConfigureWindow(_display, self, (1u << 5) | (1u << 6), ref changes);
+            }
             XSync(_display, false);
             return !_xErrored;
         }
     }
+    /// <summary>WPF OverlayService.ReassertOne PinBelowVideo (#497, #1016): put an override-redirect overlay
+    /// directly below the anchor on its own screen, else below the first visible anchor. Native Win32/X11 only.</summary>
+    internal static bool StackBelow(Window window, IReadOnlyList<Window> anchors)
+    {
+        var bounds = window.Screens.ScreenFromWindow(window)?.Bounds;
+        Window? anchor = null;
+        foreach (var a in anchors)
+        {
+            if (!a.IsVisible) continue;
+            if (a.Screens.ScreenFromWindow(a)?.Bounds == bounds) { anchor = a; break; }
+            anchor ??= a;
+        }
+        if (anchor == null) return true;
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd))
+            return TryGet(anchor, OverlayBackend.Win32, out var anchorHwnd) && Win32Overlay.StackBelow(hwnd, anchorHwnd);
+        if (!TryGetXid(window, out var xid) || !TryGetXid(anchor, out var anchorXid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            var root = XDefaultRootWindow(_display);
+            var (self, sibling) = (RootChildOf(xid, root), RootChildOf(anchorXid, root));
+            if (self == IntPtr.Zero || sibling == IntPtr.Zero || self == sibling) return false;
+            var changes = new StackChanges { Sibling = sibling, StackMode = 1 /* Below */ };
+            XConfigureWindow(_display, self, (1u << 5) | (1u << 6), ref changes);
+            XSync(_display, false);
+            return !_xErrored;
+        }
+    }
+
+    // Managed video windows can be reparented into WM frames; stack the root children. Caller holds Gate.
+    private static IntPtr RootChildOf(IntPtr h, IntPtr root)
+    {
+        for (var i = 0; i < 32; i++)
+        {
+            if (XQueryTree(_display, h, out _, out var parent, out var children, out _) == 0) return IntPtr.Zero;
+            if (children != IntPtr.Zero) XFree(children);
+            if (parent == root) return h;
+            if (parent == IntPtr.Zero || parent == h) return IntPtr.Zero;
+            h = parent;
+        }
+        return IntPtr.Zero;
+    }
+
+    private static List<IntPtr> QueryChildren(IntPtr root)
+    {
+        var result = new List<IntPtr>();
+        if (XQueryTree(_display, root, out _, out _, out var children, out var count) == 0) return result;
+        try { for (var i = 0; i < count; i++) result.Add(Marshal.ReadIntPtr(children, i * IntPtr.Size)); }
+        finally { if (children != IntPtr.Zero) XFree(children); }
+        return result;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StackChanges
+    {
+        public int X, Y, Width, Height, BorderWidth;
+        public IntPtr Sibling;
+        public int StackMode;
+    }
+    [DllImport(LibX11)] private static extern int XQueryTree(IntPtr display, IntPtr window,
+        out IntPtr root, out IntPtr parent, out IntPtr children, out uint count);
+    [DllImport(LibX11)] private static extern int XConfigureWindow(IntPtr display, IntPtr window, uint mask, ref StackChanges changes);
+
     /// <summary>The window's X11 id, or false when there is not one to have.
     ///
     /// <para>Gating on the descriptor rather than on the OS is what lets the call sites stay

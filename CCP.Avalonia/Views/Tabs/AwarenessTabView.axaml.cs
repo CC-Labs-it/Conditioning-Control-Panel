@@ -25,8 +25,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// and write <c>AppSettings</c> for real and save.</para>
     ///
     /// <para>The master and keyboard switches drive the Windows keyboard/audio runtime.
-    /// ponytail: ScreenOcr, highlight windows, other response actions and recent-app chips remain
-    /// wire-shell-keyword-triggers-b; Linux has no keyword source yet.</para>
+    /// Haptic/XP/Chaster actions and the Last Detected feed run on it too.
+    /// ponytail: the OCR engine (KeywordTriggerHead.OcrSource), highlight windows, visual/avatar actions and recent-app chips remain
+    /// wire-shell-keyword-triggers-b-next; Linux has no keyword source yet.</para>
     /// </summary>
     public partial class AwarenessTabView : UserControl
     {
@@ -59,6 +60,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns the
             // x:Name fields this code-behind reads.
             InitializeComponent();
+            void PaintArt()
+            {
+                var art = Helpers.ModArt.TryLoad("features/awareness.png", 800);
+                if (art == null) return;
+                ImgAwarenessFeature.Source = art;
+                AwarenessHeroArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right };
+                AwarenessSideArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+            }
+            void ModChanged(object? sender, ConditioningControlPanel.Models.ModPackage mod) =>
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(PaintArt);
+            AttachedToVisualTree += (_, _) => { CoreMods.ModChanged += ModChanged; PaintArt(); };
+            DetachedFromVisualTree += (_, _) => CoreMods.ModChanged -= ModChanged;
 
             // WPF's Slider.ValueChanged forwards to MainWindow, which writes the setting AND the
             // label. Wired here rather than in XAML so the seed below can move the sliders before
@@ -95,7 +108,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             // Tabs are shown and hidden rather than rebuilt, so re-read on every show: the master
             // switch is [JsonIgnore] session state and the app list can be edited elsewhere.
-            AttachedToVisualTree += (_, _) => SyncAwarenessTabUi();
+            AttachedToVisualTree += (_, _) => { AttachPulseFeed(); AttachPresetEvents(); SyncAwarenessTabUi(); };
+            DetachedFromVisualTree += (_, _) => { DetachPulseFeed(); DetachPresetEvents(); };
             PropertyChanged += (_, e) =>
             {
                 if (e.Property == IsVisibleProperty && IsVisible) SyncAwarenessTabUi();
@@ -117,6 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
                 var masterOn = s.KeywordTriggersEnabled;
                 Set(ChkAwarenessMaster, masterOn);
+                Set(ChkAwarenessStartOnLaunch, s.AwarenessStartOnLaunch);
                 Set(ChkAwarenessOcr, s.ScreenOcrEnabled);
                 // The keyboard sub-toggle mirrors the master, as on WPF: it is one signal source,
                 // and the master is what actually arms it.
@@ -147,7 +162,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 AwarenessAppListPanel.IsVisible = s.KeywordTriggerAppScope != AwarenessAppScope.Everywhere;
 
                 UpdateStatusIndicator(masterOn);
+                RefreshAwarenessPulseFeed();
                 RefreshAwarenessPresetCards();
+                RefreshAwarenessSeenAppChips();
             }
             catch (Exception ex)
             {
@@ -180,6 +197,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // ------------------------------------------------------------------ live editors
 
+        /// <summary>WPF ChkAwarenessStartOnLaunch: re-arm the master at the next launch (MainShellWindow ctor).</summary>
+        private void ChkAwarenessStartOnLaunch_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            CoreSettings.Current.AwarenessStartOnLaunch = ChkAwarenessStartOnLaunch.IsChecked == true;
+            CoreSettings.Save();
+        }
+
         /// <summary>
         /// Master switch. Writes the setting, keeps the keyboard sub-toggle and the status
         /// indicator in step, and saves - the whole of ChkAwarenessMaster_Changed except starting
@@ -193,20 +218,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var on = ChkAwarenessMaster.IsChecked == true;
 
                 // WPF MainWindow.Awareness.cs:395: ON needs premium or the awareness free day
-                // (KeywordTriggerService.HasAccess); the box bounces back. TierGate's toast stands
-                // in for WPF's message box.
-                if (on && !ConditioningControlPanel.Services.TierGate.DemandPremium(ConditioningControlPanel.Localization.Loc.Get("tab_awareness"), "awareness"))
+                // (KeywordTriggerService.HasAccess); the box bounces back and WPF's message box
+                // says why, the same prompt the OCR toggle below shows.
+                if (on && !ConditioningControlPanel.Services.TierGate.RequiresPremium(ConditioningControlPanel.Localization.Loc.Get("tab_awareness"), "awareness").Allowed)
                 {
                     _isLoading = true;
                     try { ChkAwarenessMaster.IsChecked = false; }
                     finally { _isLoading = false; }
+                    _ = Controls.Companion.KeywordTriggersPanel.Inform(TopLevel.GetTopLevel(this) as Window,
+                        ConditioningControlPanel.Localization.Loc.Get("title_patreon_feature"),
+                        ConditioningControlPanel.Localization.Loc.Get("msg_keyword_triggers_patreon_only"));
                     return;
                 }
 
                 CoreSettings.Current.KeywordTriggersEnabled = on;
 
                 Platform.KeywordTriggerHead.Sync();
-                // ponytail: OCR/highlights and non-audio actions remain wire-shell-keyword-triggers-b.
+                // ponytail: highlights and visual/avatar actions remain wire-shell-keyword-triggers-b-next.
 
                 _isLoading = true;
                 try { if ((ChkAwarenessKeyboard.IsChecked ?? false) != on) ChkAwarenessKeyboard.IsChecked = on; }
@@ -232,7 +260,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (ChkAwarenessKeyboard.IsChecked == true && ChkAwarenessMaster.IsChecked != true)
                 ChkAwarenessMaster.IsChecked = true;   // deliberately outside the guard: routes through the master handler
 
-            if (ChkAwarenessKeyboard.IsChecked == true) Platform.KeywordTriggerHead.Sync();
+            if (ChkAwarenessKeyboard.IsChecked == true) Platform.KeywordTriggerHead.AttachKeyboard();
             else Platform.KeywordTriggerHead.DetachKeyboard();   // WPF :493: master, engine and clip stay
             // The shared hook stays available to panic, pause and push-to-talk.
         }
@@ -252,8 +280,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     ConditioningControlPanel.Localization.Loc.Get("msg_screen_ocr_patreon_only"));
                 return;
             }
-            // ponytail: WPF starts/stops App.ScreenOcr here; no OCR engine on this head.
             WriteFlag(v => CoreSettings.Current.ScreenOcrEnabled = v, ChkAwarenessOcr, "ScreenOcrEnabled");
+            if (!_isLoading) Platform.KeywordTriggerHead.SyncOcr();   // WPF :465-468 starts/stops the scanner
             if (!_isLoading) KeywordPanel?.SyncFromSettings();   // WPF :475 SyncKeywordRescuePanelUi
         }
 
@@ -279,9 +307,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void ChkAwarenessHighlightVisibleInCapture_Changed(object? sender, RoutedEventArgs e)
         {
-            // ponytail: WPF then flips display affinity on the live overlay windows
-            // (App.KeywordHighlight.RefreshCaptureVisibility) - WDA_EXCLUDEFROMCAPTURE, Win32,
-            // head-side. The setting is stored either way, so a later head reads the right value.
+            // The overlay watches this setting and refreshes the live window affinities (WPF :755).
             WriteFlag(v => CoreSettings.Current.OcrHighlightVisibleInCapture = v,
                       ChkAwarenessHighlightVisibleInCapture, "OcrHighlightVisibleInCapture");
         }
@@ -328,9 +354,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Log.Warning(ex, "Awareness tab: failed to write KeywordTriggerAppScope");
             }
 
-            // ponytail: WPF also rebuilds the "recently focused" chips from
-            // KeywordTriggerService.GetRecentForegroundApps(). That ring is fed by a foreground-
-            // window poll (Win32) and lives with the service, so the chip row stays empty here.
+            RefreshAwarenessSeenAppChips();
+        }
+
+        // WPF MainWindow.Awareness.cs:575-637. Names come only from the running keyboard source.
+        internal void RefreshAwarenessSeenAppChips()
+        {
+            AwarenessSeenAppsPanel.Children.Clear();
+            var listed = CoreSettings.Current.KeywordTriggerApps;
+            foreach (var app in Platform.KeywordTriggerHead.Engine.GetRecentForegroundApps()
+                .Where(a => !AwarenessAppScopeRules.MatchesAppList(listed, a)))
+            {
+                var chip = new Button
+                {
+                    Content = new TextBlock { Text = "+ " + app }, Tag = app, FontSize = 10,
+                    Padding = new Thickness(7, 3), Margin = new Thickness(0, 0, 5, 5),
+                    Cursor = new Cursor(StandardCursorType.Hand), Foreground = Brushes.White,
+                    Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x44)),
+                    BorderBrush = SwatchIdle, BorderThickness = new Thickness(1),
+                };
+                ToolTip.SetTip(chip, ConditioningControlPanel.Localization.Loc.GetF("awareness_add_app_tip", app));
+                chip.Click += (_, _) =>
+                {
+                    var apps = new System.Collections.Generic.List<string>(CoreSettings.Current.KeywordTriggerApps ?? new());
+                    if (!AwarenessAppScopeRules.MatchesAppList(apps, app)) apps.Add(app);
+                    CoreSettings.Current.KeywordTriggerApps = apps;
+                    CoreSettings.Save();
+                    // WPF MainWindow.Awareness.cs:637 refreshes only app-scope controls.
+                    TxtAwarenessAppList.Text = string.Join(", ", apps);
+                    RefreshAwarenessSeenAppChips();
+                };
+                AwarenessSeenAppsPanel.Children.Add(chip);
+            }
+            TxtAwarenessSeenAppsLabel.IsVisible = AwarenessSeenAppsPanel.Children.Count > 0;
         }
 
         private void TxtAwarenessAppList_LostFocus(object? sender, RoutedEventArgs e) => CommitAppList();
@@ -354,6 +410,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 settings.KeywordTriggerApps = parsed;
                 CoreSettings.Save();
                 TxtAwarenessAppList.Text = string.Join(", ", parsed);
+                RefreshAwarenessSeenAppChips();
                 Log.Information("Awareness app scope list set to {Count} app(s) ({Mode})",
                     parsed.Count, settings.KeywordTriggerAppScope);
             }

@@ -31,6 +31,165 @@ namespace CCP.Avalonia.Tests;
 /// Avalonia Assets tab, entered through the shell's Library door like a user.</summary>
 public sealed class AssetsTabTests
 {
+    // WPF MainWindow.Assets.cs:910-948: videos load too; failures leave a usable placeholder.
+    [Fact]
+    public Task VideoThumbnailsLoadAndAStaleFolderCannotReceiveTheirResult() => RunThumbnails(async (tab, s) =>
+    {
+        var pending = new TaskCompletionSource<global::Avalonia.Media.Imaging.Bitmap?>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        tab.LoadVideoThumbnail = path =>
+        {
+            if (System.Threading.Interlocked.Increment(ref calls) == 2) started.TrySetResult();
+            return pending.Task;
+        };
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        var loads = tab.ThumbnailLoads;
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var videos = tab.CurrentFolderFiles.ToArray();
+        Assert.All(videos, v => Assert.True(v.IsLoadingThumbnail));
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images");
+        var bmp = new global::Avalonia.Media.Imaging.Bitmap(Path.Combine(ConditioningControlPanel.CorePaths.EffectiveAssets, "images", "a.png"));
+        pending.SetResult(bmp);
+        await loads;
+        Assert.All(videos, v => { Assert.Null(v.Thumbnail); Assert.False(v.IsLoadingThumbnail); });
+        await tab.ThumbnailLoads;
+        tab.LoadVideoThumbnail = path => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(
+            new global::Avalonia.Media.Imaging.Bitmap(Path.Combine(ConditioningControlPanel.CorePaths.EffectiveAssets, "images", "a.png")));
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        await tab.ThumbnailLoads;
+        Assert.All(tab.CurrentFolderFiles, v => { Assert.NotNull(v.Thumbnail); Assert.False(v.IsLoadingThumbnail); });
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images");
+        await tab.ThumbnailLoads;
+        tab.LoadVideoThumbnail = _ => throw new InvalidDataException();
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        await tab.ThumbnailLoads;
+        Assert.All(tab.CurrentFolderFiles, v => { Assert.Null(v.Thumbnail); Assert.False(v.IsLoadingThumbnail); });
+    });
+
+    // WPF MainWindow.Assets.cs:799-807: decrypt for the thumbnail, then remove the temporary video.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PackVideoThumbnailAlwaysDeletesItsDecryptedTemporaryFile(bool fail) => RunThumbnails(async (tab, s) =>
+    {
+        var oldStore = ContentPackStore.Current;
+        var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
+        var guid = Guid.NewGuid().ToString("N");
+        var dir = Path.Combine(assets, ".packs", guid);
+        Directory.CreateDirectory(Path.Combine(dir, "content"));
+        var bytes = new byte[] { 1, 2, 3, 4 };
+        File.WriteAllBytes(Path.Combine(dir, "content", "video.enc"), PackEncryptionService.Encrypt(bytes));
+        var manifest = new InstalledPackManifest
+        {
+            PackId = guid, PackGuid = guid, PackName = "Thumbnail pack",
+            Files = new List<PackFileEntry> { new() { OriginalName = "v.mp4", ObfuscatedName = "video.enc", FileType = "video", Extension = ".mp4" } }
+        };
+        PackEncryptionService.SaveEncryptedManifest(JsonConvert.SerializeObject(manifest), Path.Combine(dir, ContentPackStore.ManifestFileName));
+        ContentPackStore.Current = new ContentPackStore(() => assets, () => s, () => { });
+        string? extracted = null;
+        var decrypted = false;
+        tab.LoadVideoThumbnail = path =>
+        {
+            extracted = path;
+            decrypted = File.ReadAllBytes(path).SequenceEqual(bytes);
+            if (fail) throw new InvalidDataException();
+            return Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(new global::Avalonia.Media.Imaging.Bitmap(Path.Combine(assets, "images", "a.png")));
+        };
+        try
+        {
+            tab.RefreshAssetTree();
+            tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.IsPackFolder).Children.Single().Children.Single();
+            await tab.ThumbnailLoads;
+            Assert.NotNull(extracted);
+            Assert.True(decrypted);
+            Assert.False(File.Exists(extracted));
+            var video = Assert.Single(tab.CurrentFolderFiles);
+            Assert.Equal(!fail, video.Thumbnail != null);
+            Assert.False(video.IsLoadingThumbnail);
+        }
+        finally { ContentPackStore.Current = oldStore; }
+    });
+
+    // No shell or layout is needed to exercise a real TreeView selection. This also keeps
+    // thumbnail fail-proofs usable on Linux images without the shell's Segoe UI Black face.
+    private static Task RunThumbnails(Func<AssetsTabView, AppSettings, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        LocalizationManager.Instance.SetLanguage("en");
+        var root = Directory.CreateTempSubdirectory("ccp-video-thumbs-").FullName;
+        var provider = ConditioningControlPanel.CorePaths.EffectiveAssetsProvider;
+        var settings = ConditioningControlPanel.CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        try
+        {
+            ConditioningControlPanel.CorePaths.EffectiveAssetsProvider = () => root;
+            ConditioningControlPanel.CoreSettings.ServiceProvider = () => service;
+            service.Current.DisabledAssetPaths.Clear();
+            service.Current.DisabledAssetFolders.Clear();
+            Png(Path.Combine(root, "images", "a.png"));
+            Directory.CreateDirectory(Path.Combine(root, "videos"));
+            File.WriteAllBytes(Path.Combine(root, "videos", "v.mp4"), new byte[16]);
+            File.WriteAllBytes(Path.Combine(root, "videos", "w.mp4"), new byte[16]);
+            var tab = new AssetsTabView();
+            tab.OnTabShown();
+            await body(tab, service.Current);
+            await tab.ThumbnailLoads;
+        }
+        finally
+        {
+            service.SealForReset();
+            ConditioningControlPanel.CorePaths.EffectiveAssetsProvider = provider;
+            ConditioningControlPanel.CoreSettings.ServiceProvider = settings;
+            try { Directory.Delete(root, true); } catch { }
+        }
+    });
+
+    // WPF Resources/Theme/MainWindow.xaml:502-522 and Views/Tabs/AssetsTabView.xaml:793.
+    [Fact]
+    public Task FolderTreeUsesPixelScrollChromeAndStillSelectsFolders() => Run(async (shell, tab, s) =>
+    {
+        var tree = tab.AssetTreeView;
+        tree.Height = 140;
+        tree.Padding = new Thickness(7);
+        tree.ItemsSource = Enumerable.Range(0, 40).Select(i => new AssetTreeItem
+        {
+            Name = new string('x', 100) + i,
+            FullPath = Path.Combine(ConditioningControlPanel.CorePaths.EffectiveAssets, "images")
+        }).ToArray();
+        shell.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var scroll = tree.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(v => v.Name == "PART_ScrollViewer");
+        Assert.False(scroll.Focusable);
+        Assert.Equal(tree.Padding, scroll.Padding);
+        Assert.Equal(ScrollBarVisibility.Auto, scroll.HorizontalScrollBarVisibility);
+        Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+        Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
+        Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+        // Fractional offsets prove pixel scrolling, rather than item-at-a-time scrolling.
+        scroll.Offset = new Vector(10.5, 12.5);
+        shell.UpdateLayout();
+        Assert.Equal(new Vector(10.5, 12.5), scroll.Offset);
+        var bar = scroll.GetVisualDescendants().OfType<ScrollBar>()
+            .Single(b => b.Orientation == global::Avalonia.Layout.Orientation.Vertical);
+        Assert.True(bar.IsVisible);
+        Assert.Equal(8, bar.Bounds.Width);
+        Assert.Contains(bar.GetVisualDescendants().OfType<Border>(), b => b.Name == "TrackBg");
+        scroll.Offset = default;
+        shell.UpdateLayout();
+        var row = tree.GetVisualDescendants().OfType<TreeViewItem>().First();
+        var label = row.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text!.StartsWith("xxx"));
+        var point = label.TranslatePoint(new Point(5, 5), shell)!.Value;
+        shell.MouseDown(point, MouseButton.Left);
+        shell.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(row.DataContext, tree.SelectedItem);
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task ActivePackFoldersExposeEncryptedImagesAndPersistSelection() => Run(async (shell, tab, s) =>
     {
@@ -323,6 +482,46 @@ public sealed class AssetsTabTests
     });
 
     [Fact]
+    public Task LibraryMediaLogMarksHistorySeenAndStopsPulse() => Run(async (shell, tab, s) =>
+    {
+        var old = global::ConditioningControlPanel.Avalonia.App.MediaHistory;
+        var dir = Directory.CreateTempSubdirectory("ccp-assets-log-").FullName;
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        global::ConditioningControlPanel.Avalonia.App.MediaHistory = history;
+        try
+        {
+            history.RecordImages(new[] { "/x/a.png" });
+            shell.ShowTab("settings");
+            global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            shell.ShowTab("assets");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tab.MediaLogPulsing);
+            shell.OpenNavSection("library");
+            shell.PageStrip!.PillFor("medialog")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(shell.OwnedWindows, w => w is MediaHistoryWindow);
+            Assert.False(tab.MediaLogPulsing);
+            Assert.Equal(1.0, tab.BtnMediaLog.Opacity);
+            shell.ShowTab("settings");
+            shell.ShowTab("assets");
+            Assert.False(tab.MediaLogPulsing);
+            history.RecordImages(new[] { "/x/b.png" });
+            shell.ShowTab("settings");
+            global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            shell.ShowTab("assets");
+            Assert.True(tab.MediaLogPulsing);
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            global::ConditioningControlPanel.Avalonia.App.MediaHistory = old;
+            history.Dispose();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+        await Task.CompletedTask;
+    });
+
+    [Fact]
     public Task UntickingVideosDropsTheDealtVideoAndBubbleQueues() => Run(async (shell, tab, s) =>
     {
         var overlay = global::ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
@@ -564,6 +763,10 @@ public sealed class AssetsTabTests
                 AssetsTabView.AppInFront = () => inFront;
                 tile.ContextMenu!.Open(tile);
                 Dispatcher.UIThread.RunJobs();
+                Assert.Same(Application.Current!.FindResource("InputContextMenuTheme"), tile.ContextMenu.Theme);
+                var divider = tile.ContextMenu.Items.OfType<Separator>().Single();
+                Assert.Same(Application.Current.FindResource("InputSeparatorTheme"), divider.Theme);
+                Assert.Equal(new Thickness(6, 4), divider.Margin);
                 var item = tile.ContextMenu.Items.OfType<MenuItem>().First();
                 item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 tile.ContextMenu.Close();
@@ -584,6 +787,29 @@ public sealed class AssetsTabTests
             }
         }
         finally { AssetsTabView.AppInFront = oldInFront; }
+    });
+
+    [Fact]
+    public Task ContextMenuRevealsSelectedFile() => Run(async (shell, tab, s) =>
+    {
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
+        await tab.ThumbnailLoads;
+        var tile = await Thumbnail(shell, tab);
+        var old = ConditioningControlPanel.Avalonia.Platform.ExternalOpener.SelectInFileManager;
+        string? selected = null;
+        try
+        {
+            ConditioningControlPanel.Avalonia.Platform.ExternalOpener.SelectInFileManager = path => { selected = path; return true; };
+            tile.ContextMenu!.Open(tile);
+            Dispatcher.UIThread.RunJobs();
+            tile.ContextMenu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(Path.GetFullPath(tab.CurrentFolderFiles[0].FullPath), selected);
+        }
+        finally
+        {
+            tile.ContextMenu?.Close();
+            ConditioningControlPanel.Avalonia.Platform.ExternalOpener.SelectInFileManager = old;
+        }
     });
 
     // ---- harness ----------------------------------------------------------------------
@@ -635,7 +861,7 @@ public sealed class AssetsTabTests
     private static Task Run(Func<MainShellWindow, AssetsTabView, AppSettings, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         LocalizationManager.Instance.SetLanguage("en");
         var root = Directory.CreateTempSubdirectory("ccp-assets-tab-").FullName;
