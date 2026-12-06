@@ -51,15 +51,19 @@ internal sealed class BrowserVideoSurface : IDisposable
     private DispatcherTimer? _startup;
     private bool _closed, _loaded, _primary, _paused, _failed;
     private string _url = "";
+    private double _rate = 1.0;
+    private int _fadeMs;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
         View.AllowNavigation = uri => uri.ToString() == "about:blank";
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
     }
-    internal void Start(string url, bool primary, int masterVolume) {
+    internal void Start(string url, bool primary, int masterVolume, double playbackRate = 1.0, int fadeInMs = 0) {
         _url = url;
         _primary = primary;
+        _rate = playbackRate;
+        _fadeMs = fadeInMs;
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
@@ -70,7 +74,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         if (_closed || _loaded || uri.ToString() != "about:blank") return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _rate, _fadeMs));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
         }
@@ -145,7 +149,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, double rate = 1.0, int fadeMs = 0) =>
         "(function(c){" + """
         const send=m=>{m.session=c.id; const s=JSON.stringify(m);
           if(typeof window.invokeCSharpAction==='function') window.invokeCSharpAction(s);
@@ -153,7 +157,16 @@ internal sealed class BrowserVideoSurface : IDisposable
         document.body.style='margin:0;background:black;overflow:hidden';
         const v=document.createElement('video'); v.playsInline=true; v.preload='auto';
         v.style='width:100vw;height:100vh;object-fit:contain';
-        v.muted=c.volume===0; v.volume=c.volume; document.body.replaceChildren(v);
+        v.muted=c.volume===0; v.volume=c.volume;
+        const stage=document.createElement('div'); stage.id='stage'; stage.append(v); document.body.replaceChildren(stage);
+        // WPF player.js:419,954-976: gentle visuals set rate before v.src and fade #stage in from black on first frame.
+        const rate=Number.isFinite(c.rate)&&c.rate>0&&c.rate<1?c.rate:1;
+        v.defaultPlaybackRate=rate; v.playbackRate=rate;
+        const fadeMs=Number.isFinite(c.fadeMs)&&c.fadeMs>0?c.fadeMs:0;
+        stage.style.transition=''; stage.style.opacity=fadeMs>0?'0':'';
+        let faded=false;
+        const reveal=()=>{if(faded||fadeMs<=0) return; faded=true; stage.style.transition='opacity '+fadeMs+'ms linear'; stage.style.opacity='1';};
+        if(fadeMs>0) setTimeout(reveal,3000);
         let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance;
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') send({type:'error',code:v.error?.code||0});});};
@@ -165,7 +178,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         };
         const meta=()=>send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0});
         v.onloadedmetadata=meta; v.ondurationchange=meta;
-        v.onplaying=()=>{started=true; lastAdvance=performance.now(); send({type:'playing'});};
+        v.onplaying=()=>{started=true; lastAdvance=performance.now(); reveal(); send({type:'playing'});};
         // WPF player.js:445: played ranges exclude seeks and pauses from watch credit.
         v.ontimeupdate=()=>{
           let played=0;
@@ -187,7 +200,8 @@ internal sealed class BrowserVideoSurface : IDisposable
           send({type:'key',key:e.key,alt:e.altKey});},true);
         // WPF player.js:719-907 and player.css:70-144: attention targets. The host decides text, style, lifetime
         // and scoring; the page paints and bounces them, reports a click once and waits for attentionHide.
-        const css=document.createElement('style'); css.textContent='#attn{position:fixed;inset:0;overflow:hidden;pointer-events:none}'
+        const css=document.createElement('style'); css.textContent='#stage{position:fixed;inset:0;background:#000;overflow:hidden}'
+          +'#attn{position:fixed;inset:0;overflow:hidden;pointer-events:none}'
           +'.attn{position:absolute;left:0;top:0;min-width:150px;min-height:60px;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;will-change:transform,opacity;transition:opacity .3s linear}'
           +'.attn.attn-hit,body.attn-paused .attn,.attn.gone{pointer-events:none}.attn.gone{opacity:0}'
           +'.attn-box{padding:10px 20px;border-radius:20px;border:0 solid transparent;box-shadow:0 5px 15px rgba(0,0,0,.6)}'
@@ -265,5 +279,5 @@ internal sealed class BrowserVideoSurface : IDisposable
           t.hit=true; t.el.classList.add('attn-hit'); send({type:'attentionClick',id:t.id});
         },true);
         v.src=c.url; play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused }) + ");";
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, rate, fadeMs }) + ");";
 }

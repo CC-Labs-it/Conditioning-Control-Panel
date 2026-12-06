@@ -99,6 +99,7 @@ internal sealed partial class MandatoryVideoOverlay
     {
         _gentleBackstop?.Dispose();
         _gentleBackstop = null;
+        foreach (var cover in _entranceCurtains) (cover.Parent as Panel)?.Children.Remove(cover);
         _entranceCurtains.Clear();
     }
 

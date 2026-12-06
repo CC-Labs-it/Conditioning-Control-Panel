@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const source = readFileSync(process.env.CCP_BROWSER_SCRIPT_SOURCE || new URL('../../CCP.Avalonia/Platform/BrowserVideoSurface.cs', import.meta.url), 'utf8');
 const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""'));
-function page(play = () => Promise.resolve(), primary = true, paused = false) {
-  let now = 0, nextId = 0;
+function page(play = () => Promise.resolve(), primary = true, paused = false, rate = 1, fadeMs = 0) {
+  let now = 0, nextId = 0, rateAtSrc;
   const timers = new Map(), messages = [], listeners = new Map();
-  const video = { paused: false, ended: false, currentTime: 0, play, pause() { this.paused = true; } };
+  const video = { paused: false, ended: false, currentTime: 0, play, pause() { this.paused = true; },
+    set src(u) { this._src = u; rateAtSrc = { defaultPlaybackRate: this.defaultPlaybackRate, playbackRate: this.playbackRate }; },
+    get src() { return this._src; } };
   const frames = new Map();
   let nextFrame = 0;
   const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener) => listeners.set(type, listener),
@@ -21,18 +23,19 @@ function page(play = () => Promise.resolve(), primary = true, paused = false) {
       getBoundingClientRect: () => ({ width: 200, height: 100 }) };
     return el;
   };
-  const body = Object.assign(element(), { replaceChildren() {} });
+  const body = Object.assign(element(), { replaceChildren(...nodes) { body.children = []; body.append(...nodes); } });
   const schedule = (f, ms, repeat) => {
     const id = ++nextId;
     timers.set(id, { f, due: now + ms, period: repeat ? ms : 0 });
     return id;
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
-    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused },
+    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, rate, fadeMs },
     { body, createElement: tag => tag === 'video' ? video : element() },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
   return { video, messages, listeners, body, controls: window.ccpVideo,
+    stage: body.children.find(n => n.id === 'stage'), rateAtSrc,
     frame(ts) { const due = [...frames.values()]; frames.clear(); due.forEach(f => f(ts)); return due.length; },
     targets: () => body.children.find(n => n.id === 'attn').children, advance(ms) {
     const end = now + ms;
@@ -224,3 +227,39 @@ test('a page loaded under a host pause starts with attention frozen', () => {
   p.controls.attentionShow({ id: 'a' });
   assert.equal(p.frame(1000), 0);
 });
+
+test('gentle visuals sets playback rate before src and clamps out-of-range rates to 1', () => {
+  const slowed = page(() => Promise.resolve(), true, false, 0.5, 0);
+  assert.deepEqual(slowed.rateAtSrc, { defaultPlaybackRate: 0.5, playbackRate: 0.5 });
+  assert.equal(slowed.stage.style.opacity, '');
+  assert.equal(slowed.stage.style.transition, '');
+  for (const bad of [0, -0.5, 1, 1.5, NaN, undefined]) {
+    const normal = page(() => Promise.resolve(), true, false, bad, 0);
+    assert.deepEqual(normal.rateAtSrc, { defaultPlaybackRate: 1, playbackRate: 1 });
+  }
+});
+
+test('gentle visuals fades the stage in from black on first playing and leaves attention outside the fade', () => {
+  const p = page(() => Promise.resolve(), true, false, 1, 750);
+  assert.equal(p.stage.style.opacity, '0');
+  assert.equal(p.stage.style.transition, '');
+  assert.notEqual(p.body.children.find(n => n.id === 'attn').parentNode, p.stage);
+  p.video.onplaying();
+  assert.equal(p.stage.style.transition, 'opacity 750ms linear');
+  assert.equal(p.stage.style.opacity, '1');
+  p.stage.style.transition = 'kept';
+  p.video.onplaying();
+  p.advance(5000);
+  assert.equal(p.stage.style.transition, 'kept');
+});
+
+test('gentle visuals reveals the stage at the three-second backstop when playing never arrives', () => {
+  const p = page(() => Promise.resolve(), true, false, 0.75, 500);
+  assert.equal(p.stage.style.opacity, '0');
+  p.advance(2999);
+  assert.equal(p.stage.style.opacity, '0');
+  p.advance(1);
+  assert.equal(p.stage.style.transition, 'opacity 500ms linear');
+  assert.equal(p.stage.style.opacity, '1');
+});
+
