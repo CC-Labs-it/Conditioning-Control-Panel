@@ -15,6 +15,7 @@ import { STAR_BY_ID, LANES, P_RUN, MAX_DEPTH } from '../data/prestige.js';
 import * as E from '../sim/economy.js';
 import { EXTRAS } from '../sim/journey.js';
 import { takeActivity, bankRate, trunkBoost, toyLift, TOY_PLAY } from '../sim/journey-effects.js';
+import { livePagesHost } from './live-hosts.js';
 
 export const WARPS = Object.freeze([1, 4, 16, 60]);
 export const SKIPS = Object.freeze([5, 15]);
@@ -32,7 +33,8 @@ const hostOf = (url) => { try { return new URL(url).hostname.toLowerCase(); } ca
 export function previewBarAllowed(loc, { framed = false, framedBy = '', hosted = false, automated = false } = {}) {
   const host = String(loc?.hostname || '').toLowerCase();
   const local = host === 'localhost' || host === '127.0.0.1';
-  const pages = host.endsWith('.pages.dev') && host.length > '.pages.dev'.length;
+  /* Phone beta (2026-11-30): never on a pages.dev address that serves a build players reach (ui/live-hosts.js). */
+  const pages = host.endsWith('.pages.dev') && host.length > '.pages.dev'.length && !livePagesHost(host);
   if (!local && !pages) return false;
   if (hosted) return false;
   let q;
