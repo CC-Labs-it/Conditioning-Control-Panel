@@ -47,6 +47,8 @@ public partial class AvailableSubjectsTabView : UserControl
         AvailableSubjectsList.ItemsSource = _open;
         LobbyPlayingList.ItemsSource = _playing;
         LobbyFriendsList.ItemsSource = _friends;
+        // Same rule as the Goon row door: the host pills open only once GameWindow.Games registers "goon".
+        BtnHostGoon.IsEnabled = BtnEmptyHostGoon.IsEnabled = GameWindow.Games.ContainsKey("goon");
         Repaint();
         InitializeSubjectsMotion();
         SizeChanged += (_, e) => SetNarrow(LobbyPageRules.IsNarrowWidth(e.NewSize.Width));
@@ -165,8 +167,6 @@ public partial class AvailableSubjectsTabView : UserControl
         RemoteHostLock.IsVisible = !gates.CanHost(LobbyGame.Remote);
         BtnBecomeASubject.Opacity = gates.CanHost(LobbyGame.Remote) ? 1 : 0.7;
         TxtBecomeASubjectSubtitle.IsVisible = gates.SignedIn && !gates.CanHost(LobbyGame.Remote);
-        // Goon doors remain part B.
-        // Keep those destinations disabled instead of constructing a made-up game or remote claim flow.
     }
 
     private static void UpdateCards(ObservableCollection<LobbyCardView> cards, IReadOnlyList<LobbyRow> rows, LobbyGates gates)
@@ -185,6 +185,17 @@ public partial class AvailableSubjectsTabView : UserControl
         if (TopLevel.GetTopLevel(this) is not MainShellWindow shell) return;
         if (!ReadGates().SignedIn) { _ = shell.OpenUnifiedLoginDialog(); return; }
         GameWindow.OpenChessLobby("host");
+    }
+
+    // WPF MainWindow.Lobby.cs:290-312: sign-in first, then DemandPremium("Goon Game"), then LaunchToHost.
+    private void BtnHostGoon_Click(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not MainShellWindow shell) return;
+        if (!ReadGates().SignedIn) { _ = shell.OpenUnifiedLoginDialog(); return; }
+        if (!TierGate.DemandPremium(Loc.Get("lobby_game_goon"))) return;
+        // shortcut: GoonHostService.LaunchToHost (auto-host / host-now) is not on base yet; swap when GameWindow.Goon registers.
+        try { PlayTabView.LaunchGame("goon"); }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] host {Game} failed", LobbyGame.Goon); }
     }
 
     private void BtnLobbyRow_Click(object? sender, RoutedEventArgs e)
