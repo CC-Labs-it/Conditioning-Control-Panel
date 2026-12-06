@@ -419,12 +419,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _clock.Start();
         }
 
-        protected override void OnDetachedFromVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
-        {
-            _clock?.Stop();
-            base.OnDetachedFromVisualTree(e);
-        }
-
         /// <summary>One frame at <see cref="Time"/>'s now; stops the timer once nothing is in flight.</summary>
         internal void Step()
         {

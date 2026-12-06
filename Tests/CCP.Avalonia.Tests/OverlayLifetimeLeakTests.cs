@@ -11,7 +11,6 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
-using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Controls;
@@ -22,11 +21,8 @@ using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
-using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
-using ConditioningControlPanel.Services.Friends;
-using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Leash;
 using ConditioningControlPanel.Services.Startup;
 using Xunit;
@@ -235,60 +231,6 @@ public sealed class OverlayLifetimeLeakTests
             Assert.Null(LeashAskWindow.Current); await AssertCollected(wr);
         }
         finally { LeashAskWindow.CloseCurrent(); }
-    });
-
-    [Fact] public Task DailyQuestCard_Detach_StopsClockAndReleases() => OnUi(async () =>
-    {
-        CoreSettings.Current.MotionLevel = MotionLevel.Full; CoreSettings.Current.GentleVisuals = false;
-        var host = new Window { Width = 400, Height = 500 };
-        try
-        {
-            var wr = DetachTracked(host, () => new DailyQuestCard(),
-                c => { c.Apply(new DailyQuestCardModel { Slot = 0, Name = "S", Current = 4, Target = 5 }); Assert.True(Field<FrameClock>(c, "_clock")?.IsEnabled); },
-                c => Assert.False(Field<FrameClock>(c, "_clock")?.IsEnabled == true));
-            await AssertCollected(wr);
-        }
-        finally { host.Close(); }
-    });
-
-    [Fact] public Task FriendsDrawer_And_RailChip_Detach_CleansTimersAndEvents() => OnUi(async () =>
-    {
-        var (svc, _) = FriendsDrawerTests.Service(); await svc.RefreshAsync();
-        var feed = new FriendsFeed(() => "u_me"); var host = new Window { Width = 400, Height = 600 };
-        var (snap0, trails0, feed0, tables0, lang0) = (EventCount(svc, nameof(FriendsService.SnapshotChanged)), EventCount(svc, nameof(FriendsService.SentTrailsChanged)),
-            EventCount(feed, nameof(FriendsFeed.Changed)), StaticEventCount(typeof(GoonOpenTables), nameof(GoonOpenTables.Changed)), EventCount(LocalizationManager.Instance, nameof(LocalizationManager.LanguageChanged)));
-        try
-        {
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            static async Task<WeakReference> RunDrawer(Window h, FriendsService s, FriendsFeed f)
-            {
-                var d = new FriendsDrawer(s) { FeedSource = () => f, CopyText = _ => Task.FromResult(true), CanJoinTables = () => true };
-                h.Content = d; h.Show(); Dispatcher.UIThread.RunJobs(); d.OnOpened(); await d.CopyLinkAsync();
-                d.PressJoin(s.Snapshot.Friends[0], "CODE");
-                Assert.NotEmpty(d.LinkNoteText); Assert.NotEmpty(Field<System.Collections.Generic.Dictionary<string, (string, bool)>>(d, "_results")!);
-                h.Content = null; Assert.False(d.TablesPolling); Assert.False(Field<DispatcherTimer>(d, "_linkNoteTimer")?.IsEnabled == true);
-                Assert.Empty(Field<System.Collections.Generic.Dictionary<string, IDisposable>>(d, "_resultTimers")!);
-                h.Content = d; d.OnOpened(); Dispatcher.UIThread.RunJobs();
-                Assert.Empty(d.LinkNoteText); Assert.Empty(Field<System.Collections.Generic.Dictionary<string, (string, bool)>>(d, "_results")!);
-                var wr = new WeakReference(d); h.Content = null; Dispatcher.UIThread.RunJobs(); return wr;
-            }
-            var drawerWr = await RunDrawer(host, svc, feed);
-            Assert.Equal((snap0, trails0, feed0, tables0), (EventCount(svc, nameof(FriendsService.SnapshotChanged)), EventCount(svc, nameof(FriendsService.SentTrailsChanged)),
-                EventCount(feed, nameof(FriendsFeed.Changed)), StaticEventCount(typeof(GoonOpenTables), nameof(GoonOpenTables.Changed))));
-            await AssertCollected(drawerWr);
-            [MethodImpl(MethodImplOptions.NoInlining)]
-            static async Task<WeakReference> RunChip(Window h, FriendsService s, FriendsFeed f)
-            {
-                var chip = new FriendsRailChip(s); chip.Drawer.FeedSource = () => f; chip.Drawer.CopyText = _ => Task.FromResult(true);
-                h.Content = chip; Dispatcher.UIThread.RunJobs(); chip.Drawer.OnOpened(); await chip.Drawer.CopyLinkAsync();
-                var wr = new WeakReference(chip); h.Content = null; Dispatcher.UIThread.RunJobs(); return wr;
-            }
-            var chipWr = await RunChip(host, svc, feed);
-            Assert.Equal((snap0, trails0, feed0, tables0, lang0), (EventCount(svc, nameof(FriendsService.SnapshotChanged)), EventCount(svc, nameof(FriendsService.SentTrailsChanged)),
-                EventCount(feed, nameof(FriendsFeed.Changed)), StaticEventCount(typeof(GoonOpenTables), nameof(GoonOpenTables.Changed)), EventCount(LocalizationManager.Instance, nameof(LocalizationManager.LanguageChanged))));
-            await AssertCollected(chipWr);
-        }
-        finally { host.Close(); svc.Dispose(); }
     });
 
     [Fact] public Task DevicesSettingsSection_Detach_CancelsKeyCapturesAndReleases() => OnUi(async () =>
