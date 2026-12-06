@@ -14,6 +14,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -31,12 +32,16 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private const double RingSize = 40;
         private const string NavRailStaticTextTag = "navrailstatic";
 
-        private static readonly Geometry ShackleShut = Geometry.Parse("M7.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11");
-        private static readonly Geometry ShackleOpen = Geometry.Parse("M12.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11.5");
-        private static readonly Geometry BodyGeometry = Geometry.Parse(
+        private static Geometry? _shackleShut;
+        private static Geometry ShackleShut => _shackleShut ??= Geometry.Parse("M7.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11");
+        private static Geometry? _shackleOpen;
+        private static Geometry ShackleOpen => _shackleOpen ??= Geometry.Parse("M12.5,11 V7.6 a4.5,4.5 0 0 1 9,0 V11.5");
+        private static Geometry? _bodyGeometry;
+        private static Geometry BodyGeometry => _bodyGeometry ??= Geometry.Parse(
             "M5,10.5 h14 a2,2 0 0 1 2,2 v7.5 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-7.5 a2,2 0 0 1 2,-2 Z "
             + "M12,13.6 a1.6,1.6 0 0 0 -0.8,3 v2 h1.6 v-2 a1.6,1.6 0 0 0 -0.8,-3 Z");
-        private static readonly Geometry BodyGlint = Geometry.Parse("M5.2,11.6 h13.6 a0.9,0.9 0 0 1 0,1.8 h-13.6 a0.9,0.9 0 0 1 0,-1.8 Z");
+        private static Geometry? _bodyGlint;
+        private static Geometry BodyGlint => _bodyGlint ??= Geometry.Parse("M5.2,11.6 h13.6 a0.9,0.9 0 0 1 0,1.8 h-13.6 a0.9,0.9 0 0 1 0,-1.8 Z");
 
         private static readonly Color Ink = Color.FromRgb(0xFF, 0x7A, 0xC0);
         private static readonly Color RingPink = Color.FromArgb(0xCC, 0xFF, 0x69, 0xB4);
@@ -47,7 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private static readonly Color RingGrey = Color.FromArgb(0x88, 0x9A, 0xA0, 0xB8);
         private static readonly Color BadgeRed = Color.FromRgb(0xFF, 0x2D, 0x55);
         private static readonly Color CreditMint = Color.FromRgb(0x5F, 0xFF, 0xD0);
-        private static readonly IBrush Keyline = new SolidColorBrush(Color.FromRgb(0x17, 0x12, 0x2A));
+        private static readonly IBrush Keyline = new ImmutableSolidColorBrush(Color.FromRgb(0x17, 0x12, 0x2A));
         private static readonly FontFamily Display = new("Fredoka, Segoe UI");
         private static readonly Color DebtRed = Color.FromRgb(0xFF, 0x6B, 0x8A);
         private static readonly Color PeekMuted = Color.FromRgb(0xB8, 0xB0, 0xCC);

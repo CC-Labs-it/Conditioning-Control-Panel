@@ -3,6 +3,7 @@
 using System;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Brush = Avalonia.Media.IBrush;
 using DrawingContext = ConditioningControlPanel.Avalonia.Controls.Billboard.Wdc;
 using Matrix = ConditioningControlPanel.Avalonia.Controls.Billboard.WMatrix;
@@ -397,8 +398,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             }
         }
 
-        private static readonly Geometry PointerShape = MakePointer();
-        private static readonly Pen PointerPen = InkPen(0.06);
+        private static Geometry? _pointerShape;
+        private static Geometry PointerShape => _pointerShape ??= MakePointer();
+        private static readonly IPen PointerPen = InkPen(0.06);
 
         private static Geometry MakePointer()
         {
@@ -535,20 +537,23 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
 
         // ---- the prize icons: frozen unit drawings, radius 1, "up" is -y --------------------------
 
-        private static readonly Drawing[] Icons = BuildIcons();
-        private static readonly Drawing GemBit = Unit(d => Gem(d, new Point(0, 0), 1, Color.FromRgb(0xdf, 0xf8, 0xff)));
-        private static readonly Drawing StarBit = Unit(d => Star(d, new Point(0, 0), 1, Color.FromRgb(0xff, 0xf3, 0xc4)));
-        private static readonly Drawing Coin = Unit(d =>
+        // DrawingGroup/GeometryDrawing inherit AvaloniaObject, so build once on first UI paint rather than in .cctor.
+        private static Drawing[]? _icons;
+        private static Drawing? _gemBit, _starBit, _coin, _leaf, _bubble;
+        private static Drawing[] Icons => _icons ??= BuildIcons();
+        private static Drawing GemBit => _gemBit ??= Unit(d => Gem(d, new Point(0, 0), 1, Color.FromRgb(0xdf, 0xf8, 0xff)));
+        private static Drawing StarBit => _starBit ??= Unit(d => Star(d, new Point(0, 0), 1, Color.FromRgb(0xff, 0xf3, 0xc4)));
+        private static Drawing Coin => _coin ??= Unit(d =>
         {
-            d.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xb8, 0x7a, 0x14)), null, new Point(0, 0), 1, 1);
-            d.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xff, 0xd0, 0x4a)), null, new Point(-0.06, -0.06), 0.86, 0.86);
-            d.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromRgb(0xc9, 0x8a, 0x1c)), 0.12), new Point(-0.06, -0.06), 0.55, 0.55);
-            d.DrawEllipse(new SolidColorBrush(Color.FromArgb(0xc0, 255, 255, 255)), null, new Point(-0.35, -0.38), 0.16, 0.16);
+            d.DrawEllipse(B(Color.FromRgb(0xb8, 0x7a, 0x14)), null, new Point(0, 0), 1, 1);
+            d.DrawEllipse(B(Color.FromRgb(0xff, 0xd0, 0x4a)), null, new Point(-0.06, -0.06), 0.86, 0.86);
+            d.DrawEllipse(null, new ImmutablePen(B(Color.FromRgb(0xc9, 0x8a, 0x1c)), 0.12), new Point(-0.06, -0.06), 0.55, 0.55);
+            d.DrawEllipse(B(Color.FromArgb(0xc0, 255, 255, 255)), null, new Point(-0.35, -0.38), 0.16, 0.16);
         });
-        private static readonly Drawing Leaf = Unit(d => LeafShape(d, new Point(0, 0.8), 1.7, 0, Color.FromRgb(0x4f, 0xe3, 0x9a)));
-        private static readonly Drawing Bubble = Unit(d =>
+        private static Drawing Leaf => _leaf ??= Unit(d => LeafShape(d, new Point(0, 0.8), 1.7, 0, Color.FromRgb(0x4f, 0xe3, 0x9a)));
+        private static Drawing Bubble => _bubble ??= Unit(d =>
         {
-            d.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x40, 0xe8, 0xdc, 0xff)), new Pen(new SolidColorBrush(Color.FromArgb(0xe0, 255, 255, 255)), 0.16), new Point(0, 0), 0.9, 0.9);
+            d.DrawEllipse(B(Color.FromArgb(0x40, 0xe8, 0xdc, 0xff)), new ImmutablePen(B(Color.FromArgb(0xe0, 255, 255, 255)), 0.16), new Point(0, 0), 0.9, 0.9);
             d.DrawEllipse(Brushes.White, null, new Point(-0.35, -0.35), 0.18, 0.18);
         });
 
@@ -565,12 +570,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             return g;
         }
 
-        private static Pen InkPen(double th)
-        {
-            var p = new Pen(new SolidColorBrush(Ink), th) { LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round };
-            p.Freeze();
-            return p;
-        }
+        private static ImmutablePen InkPen(double th) => new(B(Ink), th, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
         private static Geometry Poly(params Point[] pts)
         {
@@ -584,7 +584,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             return g;
         }
 
-        private static Brush B(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+        private static ImmutableSolidColorBrush B(Color c) => new(c);
+
+        private static ImmutableLinearGradientBrush StaticLinear(Color a, Color b, Point start, Point end) =>
+            new(new[] { new ImmutableGradientStop(0, a), new ImmutableGradientStop(1, b) }, startPoint: Rel(start.X, start.Y), endPoint: Rel(end.X, end.Y));
 
         /// <summary>A cut gem, lit from the top left: table, crown and pavilion facets, inked outline.</summary>
         private static void Gem(DrawingContext d, Point c, double s, Color tint)
@@ -638,7 +641,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             m.Translate(baseAt.X, baseAt.Y);
             d.PushTransform(new MatrixTransform(m));
             d.DrawGeometry(B(hue), InkPen(0.09 * len), g);
-            d.DrawLine(new Pen(B(Mix(hue, Ink, 0.45)), 0.05 * len), new Point(0, -len * 0.1), new Point(0, -len * 0.82));
+            d.DrawLine(new ImmutablePen(B(Mix(hue, Ink, 0.45)), 0.05 * len), new Point(0, -len * 0.1), new Point(0, -len * 0.82));
             d.DrawEllipse(B(Color.FromArgb(0x90, 255, 255, 255)), null, new Point(-len * 0.1, -len * 0.62), len * 0.06, len * 0.12);
             d.Pop();
         }
@@ -665,12 +668,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
                     }
                 }
                 g.Freeze();
-                d.DrawGeometry(null, new Pen(B(Color.FromArgb(0x60, 4, 4, 12)), 0.3) { LineJoin = PenLineJoin.Round }, ((Geometry)g).Clone());
+                d.DrawGeometry(null, new ImmutablePen(B(Color.FromArgb(0x60, 4, 4, 12)), 0.3, lineJoin: PenLineJoin.Round), ((Geometry)g).Clone());
                 d.PushTransform(new TranslateTransform(-0.06, -0.08));
                 d.DrawGeometry(null, InkPen(0.3), g);
-                var white = new Pen(B(Color.FromRgb(0xf6, 0xee, 0xff)), 0.16) { LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round };
-                white.Freeze();
-                d.DrawGeometry(null, white, g);
+                d.DrawGeometry(null, new ImmutablePen(B(Color.FromRgb(0xf6, 0xee, 0xff)), 0.16, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), g);
                 d.Pop();
             });
             // 30 SP: two gems.
@@ -688,11 +689,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
                 LeafShape(d, new Point(0, 0.22), 1.05, 0, leaf);
                 var pot = Poly(new Point(-0.46, 0.2), new Point(0.46, 0.2), new Point(0.34, 0.92), new Point(-0.34, 0.92));
                 d.DrawGeometry(B(Color.FromArgb(0x60, 4, 4, 12)), null, Poly(new Point(-0.38, 0.3), new Point(0.54, 0.3), new Point(0.42, 1.02), new Point(-0.26, 1.02)));
-                var clay = LinearBrush(Color.FromRgb(0xff, 0xa8, 0x78), Color.FromRgb(0xc2, 0x5a, 0x34), new Point(0, 0), new Point(1, 0));
-                clay.Freeze();
+                var clay = StaticLinear(Color.FromRgb(0xff, 0xa8, 0x78), Color.FromRgb(0xc2, 0x5a, 0x34), new Point(0, 0), new Point(1, 0));
                 d.DrawGeometry(clay, InkPen(0.09), pot);
                 d.DrawRoundedRectangle(B(Color.FromRgb(0xe8, 0x82, 0x5a)), InkPen(0.09), new Rect(-0.54, 0.12, 1.08, 0.24), 0.06, 0.06);
-                d.DrawLine(new Pen(B(Color.FromArgb(0x90, 255, 255, 255)), 0.06), new Point(-0.44, 0.18), new Point(0.1, 0.18));
+                d.DrawLine(new ImmutablePen(B(Color.FromArgb(0x90, 255, 255, 255)), 0.06), new Point(-0.44, 0.18), new Point(0.1, 0.18));
             });
             // 60 SP: three gems.
             icons[KeepChange] = Unit(d =>
@@ -720,11 +720,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
                 d.DrawGeometry(B(Color.FromRgb(0xff, 0xf3, 0xc8)), InkPen(0.05), StarGeometry(new Point(0, 0), 1.05, 0.74, 12, 0.13));
                 var crown = Poly(new Point(-0.62, 0.32), new Point(-0.74, -0.42), new Point(-0.32, -0.04), new Point(0, -0.62), new Point(0.32, -0.04), new Point(0.74, -0.42), new Point(0.62, 0.32));
                 d.DrawGeometry(B(Color.FromArgb(0x70, 4, 4, 12)), null, Poly(new Point(-0.52, 0.44), new Point(-0.64, -0.3), new Point(-0.22, 0.08), new Point(0.1, -0.5), new Point(0.42, 0.08), new Point(0.84, -0.3), new Point(0.72, 0.62), new Point(-0.52, 0.62)));
-                var ruby = LinearBrush(Color.FromRgb(0xff, 0x6a, 0x9a), Color.FromRgb(0xa8, 0x14, 0x48), new Point(0, 0), new Point(1, 1));
-                ruby.Freeze();
+                var ruby = StaticLinear(Color.FromRgb(0xff, 0x6a, 0x9a), Color.FromRgb(0xa8, 0x14, 0x48), new Point(0, 0), new Point(1, 1));
                 d.DrawGeometry(ruby, InkPen(0.09), crown);
-                var band = LinearBrush(Color.FromRgb(0xff, 0xf0, 0xb8), Color.FromRgb(0xc9, 0x8a, 0x1c), new Point(0, 0), new Point(0, 1));
-                band.Freeze();
+                var band = StaticLinear(Color.FromRgb(0xff, 0xf0, 0xb8), Color.FromRgb(0xc9, 0x8a, 0x1c), new Point(0, 0), new Point(0, 1));
                 d.DrawRoundedRectangle(band, InkPen(0.09), new Rect(-0.66, 0.26, 1.32, 0.3), 0.06, 0.06);
                 foreach (var (x, y) in new[] { (-0.74, -0.46), (0.0, -0.66), (0.74, -0.46) })
                 {
@@ -732,7 +730,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
                     d.DrawEllipse(B(Colors.White), null, new Point(x - 0.04, y - 0.04), 0.04, 0.04);
                 }
                 d.DrawEllipse(B(Color.FromRgb(0x5f, 0xe3, 0xff)), InkPen(0.05), new Point(0, 0.41), 0.09, 0.09);
-                d.DrawLine(new Pen(B(Color.FromArgb(0x90, 255, 255, 255)), 0.07), new Point(-0.5, -0.2), new Point(-0.38, 0.18));
+                d.DrawLine(new ImmutablePen(B(Color.FromArgb(0x90, 255, 255, 255)), 0.07), new Point(-0.5, -0.2), new Point(-0.38, 0.18));
             });
             return icons;
         }

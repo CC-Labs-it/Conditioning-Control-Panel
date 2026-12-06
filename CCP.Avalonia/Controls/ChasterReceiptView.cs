@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Chaster;
 
@@ -16,12 +17,12 @@ namespace ConditioningControlPanel.Avalonia.Controls
 {
     public sealed class ChasterReceiptView : ContentControl
     {
-        private static readonly IBrush Paper = new SolidColorBrush(Color.FromRgb(0xF4, 0xEE, 0xE2));
-        private static readonly IBrush PaperEdge = new SolidColorBrush(Color.FromRgb(0xD8, 0xCE, 0xBB));
-        private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x2E, 0x2A, 0x26));
-        private static readonly IBrush FadedInk = new SolidColorBrush(Color.FromRgb(0x6B, 0x63, 0x59));
-        private static readonly IBrush StampInk = new SolidColorBrush(Color.FromRgb(0xB2, 0x3A, 0x48));
-        private static readonly IBrush CreditInk = new SolidColorBrush(Color.FromRgb(0x1F, 0x6B, 0x5A));
+        private static readonly IBrush Paper = new ImmutableSolidColorBrush(Color.FromRgb(0xF4, 0xEE, 0xE2));
+        private static readonly IBrush PaperEdge = new ImmutableSolidColorBrush(Color.FromRgb(0xD8, 0xCE, 0xBB));
+        private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.FromRgb(0x2E, 0x2A, 0x26));
+        private static readonly IBrush FadedInk = new ImmutableSolidColorBrush(Color.FromRgb(0x6B, 0x63, 0x59));
+        private static readonly IBrush StampInk = new ImmutableSolidColorBrush(Color.FromRgb(0xB2, 0x3A, 0x48));
+        private static readonly IBrush CreditInk = new ImmutableSolidColorBrush(Color.FromRgb(0x1F, 0x6B, 0x5A));
         private static readonly FontFamily Mono = new("Consolas, Courier New, monospace");
 
         private readonly StackPanel _lines = new();

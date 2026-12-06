@@ -23,6 +23,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Models;
@@ -36,10 +37,10 @@ namespace ConditioningControlPanel.Avalonia.Possession
         /// <summary>Ember. Possession only. Never reuse for theme (that is crimson #DC143C).</summary>
         public static readonly Color Ember = Color.FromRgb(0xFF, 0x8A, 0x5C);
 
-        private static readonly IBrush EmberSolid = new SolidColorBrush(Ember);
-        private static readonly IBrush EmberOutline = new SolidColorBrush(Color.FromArgb(191, Ember.R, Ember.G, Ember.B)); // 75%
-        private static readonly IBrush EmberTint12 = new SolidColorBrush(Color.FromArgb(31, Ember.R, Ember.G, Ember.B));   // 12%
-        private static readonly IBrush EmberTint08 = new SolidColorBrush(Color.FromArgb(20, Ember.R, Ember.G, Ember.B));   // 8%
+        private static readonly IBrush EmberSolid = new ImmutableSolidColorBrush(Ember);
+        private static readonly IBrush EmberOutline = new ImmutableSolidColorBrush(Color.FromArgb(191, Ember.R, Ember.G, Ember.B)); // 75%
+        private static readonly IBrush EmberTint12 = new ImmutableSolidColorBrush(Color.FromArgb(31, Ember.R, Ember.G, Ember.B));   // 12%
+        private static readonly IBrush EmberTint08 = new ImmutableSolidColorBrush(Color.FromArgb(20, Ember.R, Ember.G, Ember.B));   // 8%
 
         internal const int MaxLivePulses = 3;
         private const double RingFadeMs = 250;
