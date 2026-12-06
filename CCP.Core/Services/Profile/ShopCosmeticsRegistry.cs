@@ -13,6 +13,10 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>Loc key of the item's shop name (<c>shop_item_&lt;id with dots and dashes as _&gt;_name</c>).</summary>
         public string NameKey => "shop_item_" + Id.Replace('.', '_').Replace('-', '_') + "_name";
+
+        /// <summary>A gift (registry <c>"gift": true</c>, 7.4.4 Year One frame): never sold at the Prize Counter, so
+        /// a picker lists it only for an account that holds it and never as a locked tile.</summary>
+        public bool Gift { get; init; }
     }
 
     // Shared registry rules; image decoding and ownership services stay in each head.
@@ -40,7 +44,10 @@ namespace ConditioningControlPanel.Services
                     var grant = (string?)row["unlock"];
                     if (string.IsNullOrWhiteSpace(grant) || !grant.StartsWith(GrantPrefix, StringComparison.Ordinal))
                         grant = GrantPrefix + id;
-                    list.Add(new ShopProfileItem(id, type!, file, grant, (string?)row["needs"] == "prime"));
+                    list.Add(new ShopProfileItem(id, type!, file, grant, (string?)row["needs"] == "prime")
+                    {
+                        Gift = row["gift"] is { Type: JTokenType.Boolean } gift && (bool)gift,
+                    });
                 }
             }
             catch { list.Clear(); }
