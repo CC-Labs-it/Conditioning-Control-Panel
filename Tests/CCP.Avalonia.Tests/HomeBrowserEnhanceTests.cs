@@ -618,6 +618,7 @@ public class HomeBrowserEnhanceTests
             foreach (var surface in PanicSurfaces.All.Where(x => x.Id is "bubble-host" or "voice-overlays")) surface.Stop(null);
             Assert.Null(PinkFilterOverlay.VoiceOpacity);
             Assert.False(SpiralOverlay.HasTimedPayload);
+            live.ResetOverlayBands(); // its band must not hold the z-order sweep above video for later tests
         }
         finally
         {
