@@ -111,6 +111,10 @@ internal static class BarkHead
             (_, action) => e.Raise("RemoteCommandReceived", c => c.Set("command", action ?? "")));
         Wire<EventHandler>(h => relay.ControllerConnectedChanged += h, h => relay.ControllerConnectedChanged -= h,
             (_, _) => e.Raise("ControllerConnectedChanged"));
+        // WPF BarkService.cs:939-941: TutorialHead.Service is the head's App.Tutorial singleton.
+        var tutorial = Tours.TutorialHead.Service;
+        Wire<EventHandler>(h => tutorial.TutorialCompleted += h, h => tutorial.TutorialCompleted -= h,
+            (_, _) => e.Raise("TutorialCompleted"));
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Popped += h, h => Views.Overlays.BubbleOverlay.Popped -= h, () => e.Raise("BubblePopped"));
         // WPF AttachSessionEngine (BarkService.cs:956-1003, MainWindow.Presets.cs:1627). Stopped fuses WPF's
         // SessionStopped and SessionCompleted, which WPF raises in that order (SessionEngine.cs:395, :438).
