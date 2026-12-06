@@ -738,6 +738,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Width = 640;
             Height = 400;
             Content = _layers = new Panel { ClipToBounds = true, Children = { Spiral } };
+            ScalingChanged += (_, _) => TintOverlayWindow.RestoreBoundsAfterScaling(this, _px);
         }
 
         /// <summary>The monitor this window covers, in device pixels, for the pool.</summary>
