@@ -34,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         public int FrameIndex => _index;
         public event Action<RainClipPlayer>? Completed;
         public Func<long> Now { get; set; } = static () => Environment.TickCount64;
-        internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal long FrameStarted => _frameStartMs;
+        internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal long FrameStarted => _frameStartMs; internal int Decodes { get; private set; }
         public async Task Load(Uri source) {
             int gen = ++_generation;
             IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec();
@@ -107,6 +107,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         public void Tick(long nowMs) {
             if (!IsReady || IsComplete || _pausedAtMs != null || (_codec == null && _strip == null)) return;
             bool moved = false;
+            if (Loop && _durations.Length > 1) { // skip whole cycles after a long gap (sleep): WPF shows the next frame, never replays missed ones
+                long cycle = 0; foreach (int ms in _durations) cycle += ms;
+                long gap = nowMs - _frameStartMs; if (gap >= cycle) _frameStartMs += gap / cycle * cycle;
+            }
             while (nowMs - _frameStartMs >= _durations[_index]) {
                 if (_index >= _durations.Length - 1) {
                     if (!Loop) { Finish(moved); return; }
@@ -128,6 +132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             if (moved) Show(); Completed?.Invoke(this);
         }
         private bool DecodeInto(int frame) {
+            Decodes++;
             if (_strip != null) return CopyStripFrame(frame);
             if (_codec == null || _bitmap == null) return false;
             int req = frame < _required.Length ? _required[frame] : -1;

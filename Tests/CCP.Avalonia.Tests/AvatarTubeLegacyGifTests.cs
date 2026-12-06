@@ -73,6 +73,8 @@ public sealed class AvatarTubeLegacyGifTests
             clock++; player.Tick(clock); Assert.Equal(1, player.FrameIndex); Assert.Equal((255, 0, 0), Pixel(animated));
             clock += 100; player.Tick(clock);
             Assert.Equal(0, player.FrameIndex); Assert.False(player.IsComplete); Assert.True(player.TimerRunning); Assert.Equal((0, 0, 255), Pixel(animated));
+            int decodes = player.Decodes; clock += 10_000_000 + 150; player.Tick(clock); // long sleep: no replay of missed frames
+            Assert.Equal(1, player.FrameIndex); Assert.True(player.Decodes - decodes <= player.FrameCount); Assert.Equal((255, 0, 0), Pixel(animated));
 
             parent.WindowState = WindowState.Minimized; Assert.False(player.TimerRunning);
             tube.Detach(); Assert.True(player.TimerRunning); // WPF #744: detached stays animated
