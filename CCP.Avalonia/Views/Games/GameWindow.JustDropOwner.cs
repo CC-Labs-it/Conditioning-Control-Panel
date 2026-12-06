@@ -25,7 +25,7 @@ internal sealed partial class GameWindow
             Dispatcher.UIThread.Post(() =>
             {
                 if (_closing || !IsVisible || WindowState == WindowState.Minimized) return;
-                ResyncJustDropRender();
+                ResyncWebRender();
             }, DispatcherPriority.Background);
         }
         return IntPtr.Zero;
@@ -38,8 +38,10 @@ internal sealed partial class GameWindow
             AttachJustDropOwner(shell);
     }
 
-    private void ResyncJustDropRender()
+    private void ResyncWebRender()
     {
+        // WPF ChaosWebViewHost.cs:1163,1169: never kick a closing, hidden, or minimized window.
+        if (_closing || !IsVisible || WindowState == WindowState.Minimized) return;
         if (RenderVisibilityResyncForTests is { } resync) resync();
         else NativeWindowOwner.ResyncRenderVisibility(this, Web.NativeView?.TryGetPlatformHandle());
     }
@@ -99,7 +101,7 @@ internal sealed partial class GameWindow
                 if (_closing || !IsVisible || (shell.IsVisible && shell.WindowState != WindowState.Minimized)) return;
                 // WPF ChaosWebViewHost.cs:1111-1118: a healed hide re-drives the WebView render chain.
                 if (NativeWindowOwner.RepairVisibility(this))
-                    Dispatcher.UIThread.Post(() => { if (!_closing && IsVisible) ResyncJustDropRender(); }, DispatcherPriority.Background);
+                    Dispatcher.UIThread.Post(() => { if (!_closing && IsVisible) ResyncWebRender(); }, DispatcherPriority.Background);
             }, DispatcherPriority.Background);
         }
         void OwnerChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
