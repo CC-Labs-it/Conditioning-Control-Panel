@@ -168,6 +168,7 @@ internal sealed partial class EmiDeskService
     }
     internal void PanicSilence()
     {
+        CancelQueuedHotkey();
         _window?.CloseGlassForPanic();
         System.Threading.Interlocked.Increment(ref _summonGen);
         _pendingMuteMoment = null;

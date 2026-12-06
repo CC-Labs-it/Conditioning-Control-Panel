@@ -9,7 +9,7 @@ namespace ConditioningControlPanel.Services.PrizeCounter;
 
 /// <summary>One effect row the live server does not know yet (BRIEF "The preview wire").</summary>
 internal sealed record PreviewEffect(string Id, string Slot, string Name, int Price,
-    string? How = null, bool IsNew = false, bool Todo = false, bool Special = false);
+    string? How = null, bool IsNew = false, bool Todo = false, bool Special = false, bool Gift = false);
 
 /// <summary>An owned mark as the server body writes it.</summary>
 internal sealed class PreviewOwned
@@ -126,6 +126,16 @@ internal static class ShopPreviewRules
     };
 
     public static PreviewEffect? Effect(string? id) => id == null ? null : Effects.FirstOrDefault(e => e.Id == id);
+
+    /// <summary>Looks that are GIVEN, never sold (the Year One band, owner 2026-12-02). No shelf lists them and the
+    /// preview shop never sells one: a Studio row shows a gift only to an account that owns it.</summary>
+    public static readonly IReadOnlyList<PreviewEffect> Gifts = new PreviewEffect[]
+    {
+        new(SuperCore.DeckLooks.YearOneRow, "card", "Year One", 0, "it moves", Gift: true),
+    };
+
+    /// <summary>A look the wardrobe may wear: a shelf row or a gift.</summary>
+    public static PreviewEffect? Look(string? id) => Effect(id) ?? (id == null ? null : Gifts.FirstOrDefault(e => e.Id == id));
 
     public static string IsoWeek(DateTimeOffset now)
     {
