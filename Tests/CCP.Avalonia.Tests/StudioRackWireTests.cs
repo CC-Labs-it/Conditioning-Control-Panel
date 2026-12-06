@@ -19,7 +19,7 @@ using AvApp = global::ConditioningControlPanel.Avalonia.App;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF StudioTabView.xaml.cs + .Haptics.cs: the Haptics row's right-click flips the
-/// page's own master box (premium gate included) and its dot follows the box live; the flash and
+/// page's own master box (open to free accounts since toys went free) and its dot follows the box live; the flash and
 /// bubbles rows wear the v2 pill from prize ownership, beside the dot, never under it.</summary>
 public sealed class StudioRackWireTests
 {
@@ -51,17 +51,58 @@ public sealed class StudioRackWireTests
             Assert.False(s.Enabled);
             Assert.True(IsRing(dot));
 
-            CoreEntitlement.HasPremiumProvider = () => false;   // the page's premium gate refuses
+            CoreEntitlement.HasPremiumProvider = () => false;   // toys are free (HapticsAccess.IsOpen, 2026-11-11)
             RightClick(shell, rack, "haptics");
-            Assert.False(s.Enabled);
-            Assert.False(box.IsChecked);
-            Assert.True(IsRing(dot));
+            Assert.True(s.Enabled);
+            Assert.True(box.IsChecked);
+            Assert.False(IsRing(dot));
         }
         finally
         {
             foreach (var w in shell.OwnedWindows.ToList()) w.Close();
             (s.Enabled, CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider) =
                 (oldEnabled, oldPremium, oldFree);
+        }
+    });
+
+    /// <summary>WPF StudioTabView.xaml.cs:1405 Announce on the popup's keys (Haptics none), :292 Preselect
+    /// and :321 mod repaint (on a mod switch) silent, :304 OnTabShown re-announces; TabNavigation.cs:713/:723 reroute haptics and ramp.</summary>
+    [Fact]
+    public Task RackBarksOnThePopupKeysAndNavKeysFocusTheirModule() => Run((shell, rack) =>
+    {
+        var heard = new System.Collections.Generic.List<string?>();
+        var old = CoreBark.FeatureOpened;
+        CoreBark.FeatureOpened = heard.Add;
+        try
+        {
+            rack.FocusRackEntry("bubbles");
+            rack.FocusRackEntry("ramp");
+            rack.FocusRackEntry("haptics");
+            Assert.Equal(new[] { "BubblePop", "SchedulerRamp" }, heard);
+
+            heard.Clear();
+            rack.PreselectRackEntry("flash");
+            var door = rack.FindControl<Image>("ImgStudioDoorArt")!;
+            var art = door.Source;
+            CoreMods.RaiseModChanged(null, null!);   // WPF UiUpdates.cs:294 mod-switch sweep
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotSame(art, door.Source);
+            Assert.Empty(heard);
+            Assert.Equal("flash", rack.SelectedRackKey);
+
+            shell.ShowTab("settings");
+            shell.ShowTab("studio");
+            Assert.Equal(new[] { "Flash" }, heard);
+
+            shell.ShowTab("haptics");
+            Assert.Equal("haptics", rack.SelectedRackKey);
+            shell.ShowTab("ramp");
+            Assert.Equal("scheduler", rack.SelectedRackKey);
+        }
+        finally
+        {
+            CoreBark.FeatureOpened = old;
+            foreach (var w in shell.OwnedWindows.ToList()) w.Close();
         }
     });
 

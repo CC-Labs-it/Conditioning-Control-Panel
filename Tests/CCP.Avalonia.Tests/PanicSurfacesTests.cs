@@ -232,6 +232,7 @@ public sealed class PanicSurfacesTests
     /// ordering pairs below retain both lanes' safety contracts.</summary>
     private static readonly string[] SafetyCritical =
     {
+        "foreground-grab",
         "lights-down",
         "emergency-exit",
         "companion-audio",
@@ -310,6 +311,7 @@ public sealed class PanicSurfacesTests
         "engine",
         "bubble-host",
         "super-stage",
+        "brain-drain",
         "flash",
         "pink-rush",
         "corner-gif",
