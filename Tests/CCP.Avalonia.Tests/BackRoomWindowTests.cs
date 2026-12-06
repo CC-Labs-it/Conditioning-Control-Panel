@@ -358,6 +358,43 @@ public sealed class BackRoomWindowTests
         Assert.Null(GameWindow.OpenForTests(GameWindow.DtrhId));
         Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
     });
+    // Stricter than WPF: the room and Breakout are two windows here, so press 1 reaches both.
+    [Fact]
+    public void LegacyPanicReachesBreakoutOpenNextToTheRoom() => Run(() =>
+    {
+        using var shell = new ShellLifetime();
+        var s = CoreSettings.Current;
+        s.PanicKeyEnabled = true; s.PanicKey = "F8"; s.PanicOverridesAll = false;
+        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+        var breakout = GameWindow.Launch(GameWindow.BreakoutDemoId)!;
+        Assert.NotSame(room, breakout);
+        var pulses = new List<BackRoomHaptic>();
+        breakout.BreakoutHaptic = pulses.Add;
+        var roomFrames = new List<JObject>();
+        room.Posted += json => roomFrames.Add(JObject.Parse(json));
+        shell.Window.HandlePanicKeyPress(DateTime.Now); Dispatcher.UIThread.RunJobs();
+        Assert.True(Assert.Single(pulses).IsStop);
+        Assert.Equal("suspend", (string?)Assert.Single(roomFrames)["type"]);
+        Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
+    });
+    // WPF MainWindow.xaml.cs:1763-1772: the counter closes before the room's rung takes the press.
+    [Fact]
+    public void LegacyPanicClosesTheCounterOpenNextToTheRoom() => Run(() =>
+    {
+        using var shell = new ShellLifetime();
+        var s = CoreSettings.Current;
+        s.PanicKeyEnabled = true; s.PanicKey = "F8"; s.PanicOverridesAll = false;
+        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+        var heard = new List<string>();
+        Assert.NotNull(GameWindow.LaunchPrizeCounter(onClosed: heard.Add));
+        var roomFrames = new List<JObject>();
+        room.Posted += json => roomFrames.Add(JObject.Parse(json));
+        shell.Window.HandlePanicKeyPress(DateTime.Now); Dispatcher.UIThread.RunJobs();
+        Assert.Null(GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+        Assert.Equal("panic", Assert.Single(heard));
+        Assert.Equal("suspend", (string?)Assert.Single(roomFrames)["type"]);
+        Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
+    });
     private sealed class Relay : IBackRoomRelay
     {
         public int Calls;

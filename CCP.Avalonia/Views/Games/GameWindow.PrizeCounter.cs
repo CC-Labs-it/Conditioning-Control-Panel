@@ -74,6 +74,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static void CloseCounterForExit() => OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseAppExit);
         private static GameWindow? OpenCounterWindow() { lock (Open) return Open.Find(x => x.Spec.Id == PrizeCounterId); }
 
+        /// <summary>WPF MainWindow.xaml.cs:1763-1772 (PanicPolicy.CounterClosesBeforeHandOff): the legacy ladder closes
+        /// an open counter before a hand-off rung (DtRH, the Back Room room or Breakout, the feed) takes the press.</summary>
+        internal static void CloseCounterBeforeHandOff()
+        {
+            GameWindow? counter; bool handOff;
+            lock (Open)
+            {
+                counter = Open.Find(x => x.Spec.Id == PrizeCounterId);
+                handOff = Open.Any(x => x.IsDtrh || x.IsBreakout || x.Spec.Id == FypId || (x.Spec.Id == BackRoomId && x._room != null));
+            }
+            if (!PanicPolicy.CounterClosesBeforeHandOff(counter != null, handOff)) return;
+            try { counter!.CloseFor(PrizeCounterRules.ClosePanic); }
+            catch (Exception ex) { Log.Warning(ex, "PrizeCounter: panic close before the hand-off failed"); }
+        }
+
         /// <summary>WPF CloseFor (:412): the first reason named wins.</summary>
         internal void CloseFor(string reason) { _closeReason ??= reason; Close(); }
         private void WireCounter()
