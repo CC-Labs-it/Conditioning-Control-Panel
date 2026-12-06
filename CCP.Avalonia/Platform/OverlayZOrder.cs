@@ -58,7 +58,9 @@ internal static class OverlayZOrder
         if (quiesced) return;
         var anchors = videos.Count > 0 ? videos : holdsEffects ? bubbles : Array.Empty<Window>();
         var fallback = anchors.FirstOrDefault(primary) ?? anchors.FirstOrDefault();
-        if (anchors.Count > 0)
+        if (anchors.Count > 0 && Deeper.BrowserEnhancementDispatcher.OverlayBandActive)
+            foreach (var effect in effects) raise(effect); // WPF :3282, :3453 PinTopmost: a band is the video's own effect.
+        else if (anchors.Count > 0)
             Pin(effects, anchors, fallback, monitor, below);
         else if (hadAnchor)
             foreach (var effect in effects) raise(effect); // WPF :3396-3406, after a top window closes.

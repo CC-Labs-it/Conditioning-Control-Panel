@@ -19,12 +19,17 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
     private readonly HashSet<Action> _audioStops = new();
     private volatile bool _retired;
     private readonly Dictionary<string, string> _overlayBands = new(); // WPF RealActionDispatcher.cs:27
+    // WPF OverlayService.cs:72-95 DeeperOverlayBandActive: while a band is live the z-order sweep keeps
+    // the tint and spiral above the enhanced video instead of pinning them below it.
+    private static int _liveBands;
+    internal static bool OverlayBandActive => Volatile.Read(ref _liveBands) > 0;
 
     // EnhancementEngine.Stop calls this on unbind and panic.
     public void ResetOverlayBands()
     {
         Action[] stops;
         lock (_audioGate) { _retired = true; stops = _audioStops.ToArray(); _audioStops.Clear(); }
+        Interlocked.Exchange(ref _liveBands, 0); // WPF EnhancementEngine.cs:502
         foreach (var stop in stops) { try { stop(); } catch { } }
         // A band whose Stop was dropped must not keep its overlay hold (WPF OverlayService.cs:95 safety belt).
         OnUi(() =>
@@ -142,14 +147,16 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
     {
         var kind = effect.OverlayKind ?? OverlayKinds.PinkFilter;
         var key = effect.EffectId ?? kind;
-        if (Host is not { } host) return;
         if (effect.Phase == EffectPhase.Stop)
         {
+            if (Interlocked.Decrement(ref _liveBands) < 0) Interlocked.Exchange(ref _liveBands, 0); // WPF IActionDispatcher.cs:420
             lock (_overlayBands) { if (_overlayBands.Remove(key, out var remembered)) kind = remembered; }
-            Sustain(host, kind, null);
+            if (Host is { } h) Sustain(h, kind, null);
             return;
         }
         if (_retired || ct.IsCancellationRequested) return;
+        if (effect.Phase == EffectPhase.Start) Interlocked.Increment(ref _liveBands); // WPF IActionDispatcher.cs:402
+        if (Host is not { } host) return;
         switch (effect.Phase)
         {
             case EffectPhase.Start:

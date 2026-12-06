@@ -6,6 +6,10 @@ using Avalonia.Headless;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Platform.Deeper;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Models.Deeper;
+using ConditioningControlPanel.Services.Deeper;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -68,6 +72,45 @@ public class OverlayZOrderTests
         finally { X11Overlay.StackBelowRequestedForTests = previous; video.Close(); tint.Close(); }
         Assert.Equal(new[] { tint, spiral, blur, corner },
             OverlayZOrder.Effects(new[] { tint }, new[] { spiral }, new[] { blur }, new[] { corner }));
+        return Task.CompletedTask;
+    });
+
+    // Review P2: WPF OverlayService.cs:3282 keeps a live Deeper band's tint above the enhanced video
+    // (ResolveZOrderAction :3453 PinTopmost); when the band ends the effects pin below it again.
+    [Fact]
+    public Task LiveDeeperBandRaisesEffectsAboveVideoUntilItEnds() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var video = new Window(); var tint = new Window();
+        var moves = new List<(Window, Window)>(); var raises = new List<Window>(); bool hadAnchor = false;
+        var dispatcher = new BrowserEnhancementDispatcher();
+        using var source = new WebHostVideoTimeSource(new WebHost());
+        var ctx = new EnhancementDispatchContext(new Enhancement(), source, 0, null);
+        void Send(EffectPhase phase) => dispatcher.DispatchAsync(new TriggerEffectAction
+            { EffectType = EffectTypes.Overlay, OverlayKind = OverlayKinds.PinkFilter, Phase = phase, EffectId = "band" }, ctx).GetAwaiter().GetResult();
+        void Run() => OverlayZOrder.Reconcile(new[] { tint }, new[] { video }, System.Array.Empty<Window>(), false, false,
+            _ => 0, _ => true, (w, a) => moves.Add((w, a)), raises.Add, () => { }, ref hadAnchor);
+        try
+        {
+            Send(EffectPhase.Start);
+            Run();
+            Assert.Equal(new[] { tint }, raises);
+            Assert.Empty(moves);
+            Send(EffectPhase.Stop);
+            raises.Clear();
+            Run();
+            Assert.Empty(raises);
+            Assert.Equal(new[] { (tint, video) }, moves);
+            Send(EffectPhase.Start);
+            dispatcher.ResetOverlayBands();
+            moves.Clear();
+            Run();
+            Assert.Empty(raises);
+            Assert.Equal(new[] { (tint, video) }, moves);
+        }
+        finally { dispatcher.ResetOverlayBands(); }
         return Task.CompletedTask;
     });
 
