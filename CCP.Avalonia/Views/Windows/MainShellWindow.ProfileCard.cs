@@ -28,8 +28,7 @@
 //                                 descent-bonus suffix (Core DescentReceipt).
 //   RefreshProfileDescentReceipt / OwnDescentReceiptKind - ported below (Core DescentReceipt,
 //                                 DescentCycleXp.XpBonusFor), called from SetProfileViewingSelf as WPF.
-//   FindNextAchievementName     - Models.Achievement.All
-//                                 (ConditioningControlPanel/Models/Achievement.cs).
+//   FindNextAchievementName     - ported below (Core Models.Achievement.All).
 //   RefreshProfileSpiralPlate   - MainShellWindow.ProfileSpiral.cs.
 //
 // Callers: DiscordTabView (own card, search, lookup) calls SetProfileViewingSelf and
@@ -127,10 +126,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// Updates the Showcase's expander header, unlock bar, summary and "next up" line.
         ///
         /// <para><paramref name="unlockedIds"/> is only available for the viewer's own card (the
-        /// leaderboard hands out a count, not a list). It is carried unused for now because the
-        /// only thing that reads it is FindNextAchievementName, which needs Models.Achievement.All
-        /// - so the "next up" line is HIDDEN rather than guessed at, exactly as WPF hides it when
-        /// the list is null.</para>
+        /// leaderboard hands out a count, not a list); without it the "next up" line is hidden, as
+        /// WPF.</para>
         /// </summary>
         internal void UpdateProfileShowcase(int unlocked, int total, HashSet<string>? unlockedIds)
         {
@@ -166,12 +163,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var nextUp = page.FindControl<TextBlock>("TxtProfileNextUp");
                 if (nextUp is not null)
                 {
-                    // ponytail: FindNextAchievementName needs Models.Achievement.All
-                    // (ConditioningControlPanel/Models/Achievement.cs). Until it is reachable the
-                    // answer is "unknown", and WPF's own rule for unknown is to say nothing.
-                    _ = unlockedIds;
-                    nextUp.Text = string.Empty;
-                    nextUp.IsVisible = false;
+                    var next = unlockedIds == null ? null : FindNextAchievementName(unlockedIds);
+                    nextUp.Text = string.IsNullOrEmpty(next) ? string.Empty : Loc.GetF("profile_showcase_next_up", next);
+                    nextUp.IsVisible = !string.IsNullOrEmpty(next);
                 }
 
                 // The four empty pin plates step aside as soon as something is pinned - and never
@@ -185,6 +179,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
             }
             catch (Exception ex) { Log.Debug("UpdateProfileShowcase: {E}", ex.Message); }
+        }
+
+        /// <summary>WPF FindNextAchievementName: first still-locked achievement in declaration order,
+        /// mod-aware, hidden and patron-exclusive entries skipped.</summary>
+        private static string? FindNextAchievementName(HashSet<string> unlockedIds)
+        {
+            var next = Models.Achievement.All.Values
+                .FirstOrDefault(a => !a.IsHidden && !a.IsExclusive && !unlockedIds.Contains(a.Id));
+            return next == null ? null : CoreMods.MakeModAware(next.Name);
         }
 
         /// <summary>
