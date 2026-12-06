@@ -95,6 +95,15 @@
 .tc .folder-row { margin: -2px 0 2px 12px; font-size: 12.5px; color: var(--tc-mute); }
 .tc .src .folder-row button { display: inline; width: auto; padding: 0; background: none; border: 0; color: var(--tc-ink); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .tc .win.dropping { outline: 3px dashed var(--tc-ink); outline-offset: -8px; }
+/* Keep them on this device (ui/keep-files.js, T&C 1.0.1): a tick box under Use local files, on the plain web page only.
+   The box and its two small buttons are 44 px tall for a thumb. */
+.tc .keep-row { margin: -2px 0 2px 12px; }
+.tc .keep-row label { display: flex; gap: 9px; align-items: flex-start; min-height: 44px; cursor: pointer; }
+.tc .keep-row input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--tc-ink); cursor: pointer; }
+.tc .keep-row b { font-size: 13px; }
+.tc .keep-acts { margin: 0 0 0 31px; font-size: 12.5px; }
+.tc .src .keep-acts button { display: inline-block; width: auto; min-height: 44px; padding: 0 10px 0 0; background: none; border: 0; color: var(--tc-ink); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.tc .src .keep-acts button[hidden] { display: none; }
 
 @media (max-width: 480px) {
   .tc h1 { font-size: 22px; }

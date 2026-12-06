@@ -471,6 +471,22 @@ namespace ConditioningControlPanel.Services.Season
             _nChunks = _nPuffs = _nMotes = _nMelts = 0;
         }
 
+        /// <summary>The panel stood down while the show runs (MotionFx.AllowAmbientLoops): everything in flight
+        /// is gone and every edge sits at its end state now, so one still frame holds and nothing keeps the
+        /// layer on its frame clock.</summary>
+        public void Still()
+        {
+            Clear();
+            _plowUntil = 0;
+            foreach (var l in Ledges)
+            {
+                l.Alpha = l.Shown && !l.Occluded ? 1 : 0;
+                l.SnapNext = false;
+                l.WobbleAt = -10;
+                l.DisposeOld();
+            }
+        }
+
         public void DisposeCaps() { foreach (var l in Ledges) l.DisposeCap(); }
 
         /// <summary>The layer parked: forget every edge (list and key map together) and free their pictures.</summary>

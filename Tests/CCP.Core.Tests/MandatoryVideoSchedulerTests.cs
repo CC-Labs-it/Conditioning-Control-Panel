@@ -1044,11 +1044,21 @@ public sealed class MandatoryVideoSchedulerTests
     });
 
     [Fact]
+    public void Attention_plan_fits_the_full_default_lifespan()
+    {
+        var times = MandatoryVideoScheduler.AttentionSpawnTimes(8, 30, new Random(1));
+        Assert.NotEmpty(times);
+        Assert.All(times, t => Assert.InRange(t, 3, 17));
+        Assert.Empty(MandatoryVideoScheduler.AttentionSpawnTimes(8, 10, new Random(1)));
+        Assert.Empty(MandatoryVideoScheduler.AttentionSpawnTimes(8, 30, new Random(1), 27));
+    }
+
+    [Fact]
     public void Attention_rules_match_WPF()
     {
         var r = new Random(1);
         var t = MandatoryVideoScheduler.AttentionSpawnTimes(8, 30, r);
-        Assert.Equal(8, t.Count);
+        Assert.InRange(t.Count, 1, 8);
         Assert.True(t[0] >= 3);
         for (var i = 1; i < t.Count; i++) Assert.True(t[i] - t[i - 1] >= 3 - 1e-9, "3 s apart");
         Assert.Equal(3, MandatoryVideoScheduler.AttentionTargetCount(3, false, r));
@@ -1342,6 +1352,17 @@ public sealed class MandatoryVideoSchedulerTests
     [InlineData(false, "A", false, VideoKeyAction.None)]
     public void Strict_keys(bool strict, string key, bool alt, VideoKeyAction expected) =>
         Assert.Equal(expected, MandatoryVideoScheduler.KeyAction(strict, key, alt, panicEnabled: true, panicKey: "F12"));
+
+    [Theory]
+    [InlineData("Escape")]
+    [InlineData("F12")]
+    public void Strict_lockdown_swallows_keys_without_panic_listener(string key)
+    {
+        Assert.Equal(VideoKeyAction.Swallow, MandatoryVideoScheduler.KeyAction(true, key, false, false, "F12", false, lockdownActive: true));
+        Assert.Null(MandatoryVideoScheduler.GraceKey(true, key, false, "F12", false, lockdownActive: true));
+        Assert.Null(MandatoryVideoScheduler.GraceKey(true, key, true, "F12", true, lockdownActive: true));
+        Assert.Equal(VideoKeyAction.ForceStop, MandatoryVideoScheduler.KeyAction(true, key, false, false, "F12", false));
+    }
 
     // #875: no live global panic listener -> strict must not trap; panic key and Esc force-stop.
     [Theory]
