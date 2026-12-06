@@ -243,7 +243,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         var primary = screens.Primary ?? screens.All[0];
                         var workArea = primary.WorkingArea;
                         if (workArea.Width > 0 && workArea.Height > 0)
+                        {
                             Position = Platform.StartupPlacement.CenterIn(workArea, Bounds.Width, Bounds.Height, primary.Scaling);
+                            Serilog.Log.Information("Tray restore: window was off-screen, re-centered on primary");
+                        }
                     }
                 }
             }
