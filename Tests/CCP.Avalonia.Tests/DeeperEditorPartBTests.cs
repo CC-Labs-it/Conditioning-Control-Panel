@@ -174,6 +174,21 @@ public sealed class DeeperEditorPartBTests
     });
 
     [Fact]
+    public Task SaveAfterMediaSwapKeepsStoredDurationNotPreviousClip() => RunEditorAsync(new Enhancement { MediaSource = "*", Metadata = new EnhancementMetadata { MediaDurationSeconds = 42.0 } }, async editor =>
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-editor-swap-").FullName; var path = IOPath.Combine(dir, "swapped.ccpenh.json");
+        try
+        {
+            SetField(editor, "_totalSeconds", 123.4d); SetField(editor, "_currentSeconds", 50d);
+            Call(editor, "TeardownPreview"); // WPF xaml.cs:5252 zeroes the clip length here
+            Assert.Equal(0d, (double)Field(editor, "_totalSeconds")!); Assert.Equal(0d, (double)Field(editor, "_currentSeconds")!);
+            await (Task)Call(editor, "SaveToAsync", path)!;
+            Assert.Equal(42.0, EnhancementSerializer.LoadFromFile(path)!.Metadata.MediaDurationSeconds);
+        }
+        finally { Directory.Delete(dir, true); }
+    });
+
+    [Fact]
     public Task PreviewFullscreenReparentsAndExitsOnSignalMessageAndEscape() => RunEditor(new Enhancement { MediaSource = "https://example.com/video" }, editor =>
     {
         var scripts = new List<string>(); int reparentScopes = 0, activeScopes = 0; bool shownInScope = false;

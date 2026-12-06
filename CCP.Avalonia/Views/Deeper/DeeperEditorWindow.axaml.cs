@@ -3472,6 +3472,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             try { _validationTimer?.Stop(); } catch { }
             try { _htFetchCts?.Cancel(); _htFetchCts?.Dispose(); } catch { }
             _htFetchCts = null;
+            // WPF xaml.cs:5252: a save before the next source reports its length must not keep this clip's.
+            _totalSeconds = 0;
+            _currentSeconds = 0;
         }
 
         /// <summary>WPF disposed MediaPlayer, Media, WaveOutEvent and AudioFileReader here. The
