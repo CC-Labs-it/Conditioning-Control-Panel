@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Chaos;
 using Serilog;
 
@@ -164,7 +165,7 @@ internal sealed class ChaosUnlockCardOverlay : Window
         panel.Children.Add(_card.Root);
         panel.Children.Add(new TextBlock
         {
-            Text = "click to continue", FontSize = 12, Margin = new Thickness(0, 14, 0, 0),
+            Text = Loc.Get("chaos_unlock_click_continue"), FontSize = 12, Margin = new Thickness(0, 14, 0, 0),
             Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)),
             HorizontalAlignment = HorizontalAlignment.Center,
         });

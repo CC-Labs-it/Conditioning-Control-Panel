@@ -291,7 +291,7 @@
                     </Button>
                     <StackPanel Orientation="Horizontal">
                         <fx:IconGlyph Kind="AnimalRabbit" Variant="Filled" Foreground="White" Size="24" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock Text="DOWN THE RABBIT HOLE" Foreground="White" FontSize="22" FontWeight="Bold">
+                        <TextBlock Text="{loc:Str chaos_intro_title}" Foreground="White" FontSize="22" FontWeight="Bold">
                             <TextBlock.Effect><DropShadowEffect Color="#FFE84393" BlurRadius="20" OffsetX="0" OffsetY="0" Opacity="0.7"/></TextBlock.Effect>
                         </TextBlock>
                         <TextBlock Text="the dollhouse" Foreground="{StaticResource Pink}" FontFamily="Consolas, Courier New" FontWeight="Bold" FontSize="12" VerticalAlignment="Bottom" Margin="10,0,0,4"/>
