@@ -43,7 +43,7 @@ public sealed class BubbleCountBrowserTests {
         var durations = new List<double>();
         BubbleCountHost.Instance.Show(game.Clip, 0, true, _ => { }, () => { }, durations.Add);
         var browser = Assert.Single(BubbleCountWindow.OpenWindows).Browser!;
-        browser.View.OnNavigationCompleted(new Uri("about:blank"));
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         Send(browser, "meta", durationMs: 600000);
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.Equal(600, Assert.Single(durations));
@@ -121,7 +121,7 @@ public sealed class BubbleCountBrowserTests {
         BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, true, _ => game.Completed++);
         var w = Assert.Single(BubbleCountWindow.OpenWindows);
         var browser = w.Browser!;
-        browser.View.OnNavigationCompleted(new Uri("about:blank"));
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         Assert.Equal(0.75, browser.Volume);
         Send(browser, "playing"); Send(browser, terminal); Send(browser, terminal);
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -148,7 +148,7 @@ public sealed class BubbleCountBrowserTests {
         var credits = new List<double>();
         w.WatchNow = () => now;
         w.WatchCredit = credits.Add;
-        browser.View.OnNavigationCompleted(new Uri("about:blank"));
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         Send(browser, "meta", durationMs: 30000);
         Send(browser, "playing");
         now += elapsed;
@@ -181,7 +181,7 @@ public sealed class BubbleCountBrowserTests {
         var credits = new List<double>();
         w.WatchNow = () => now;
         w.WatchCredit = credits.Add;
-        browser.View.OnNavigationCompleted(new Uri("about:blank"));
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         Send(browser, "meta", durationMs: 60000);
         var events = new FakePlaybackEvents();
         w.BindPlaybackEvents(events, () => true);
@@ -302,7 +302,7 @@ public sealed class BubbleCountBrowserTests {
             ok => { Assert.False(ok); game.Completed++; });
         var primary = Assert.Single(BubbleCountWindow.OpenWindows);
         var (browser, create) = (primary.Browser!, BrowserVideoSurface.Create);
-        browser.View.OnNavigationCompleted(new Uri("about:blank"));
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         var secondary = new BubbleCountWindow(game.Clip, BubbleCountScheduler.Difficulty.Easy, true,
             _ => game.Completed++, isPrimary: false);
         typeof(BubbleCountWindow).GetField("_useBrowser", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(secondary, true);
@@ -310,7 +310,7 @@ public sealed class BubbleCountBrowserTests {
         secondary.Show();
         BrowserVideoSurface.Create = create;
         if (code != -1) {
-            secondary.Browser!.View.OnNavigationCompleted(new Uri("about:blank"));
+            secondary.Browser!.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             Assert.Equal(0, secondary.Browser!.Volume);
             if (code == -2) typeof(BrowserVideoSurface).GetMethod("Fail", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(secondary.Browser, new object[] { false });
             else if (code == -3) secondary.Browser.View.OnBrowserProcessFailed();
@@ -347,7 +347,7 @@ public sealed class BubbleCountBrowserTests {
             ok => { Assert.False(ok); game.Completed++; });
         var w = Assert.Single(BubbleCountWindow.OpenWindows);
         var browser = w.Browser!;
-        browser.View.OnNavigationCompleted(new Uri("about:blank"));
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         if (nativeClose) w.Close();
         pending.SetResult(null);
         for (var i = 0; i < 100 && game.Completed == 0; i++) await Task.Delay(10);
@@ -373,7 +373,7 @@ public sealed class BubbleCountBrowserTests {
         BubbleCountWindow.PanicListenerLive = () => listener;
         BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, strict, _ => game.Completed++);
         var browser = Assert.Single(BubbleCountWindow.OpenWindows).Browser!;
-        browser.View.OnNavigationCompleted(new Uri("about:blank"));
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         browser.View.OnWebMessage(JsonSerializer.Serialize(new { session = browser.SessionId, type = "key", key }));
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.Equal(dismiss ? 1 : 0, game.Completed);

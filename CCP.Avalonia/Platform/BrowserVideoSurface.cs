@@ -55,9 +55,11 @@ internal sealed class BrowserVideoSurface : IDisposable
     private DispatcherTimer? _startup;
     private bool _closed, _loaded, _primary, _paused, _failed;
     private string _url = "";
+    private string? _sinkLabel;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
-        View.AllowNavigation = uri => uri.ToString() == "about:blank";
+        View.AllowNavigation = IsPage;
+        View.HandleVideoPermissions = true;
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
         View.BrowserProcessFailed += OnProcessFailed;
@@ -65,17 +67,22 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal void Start(string url, bool primary, int masterVolume) {
         _url = url;
         _primary = primary;
+        _sinkLabel = BrowserSinkLabel.Resolve();
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
         if (!_paused) _startup.Start();
-        View.Navigate(new Uri("about:blank"));
+        View.Navigate(Page);
     }
+    // WPF BrowserVideoSurface.cs:223-228 grants the sink-label mic probe to the player's own origin; about:blank has
+    // an opaque one, so the page lives on the asset server, which WebAssetServer.AllowsSharedMicrophone already covers.
+    internal static Uri Page => new(WebAssetServer.Shared.Url("player/surface.html"));
+    private static bool IsPage(Uri uri) => uri.GetLeftPart(UriPartial.Path) == Page.GetLeftPart(UriPartial.Path);
     private async void Navigated(Uri uri) {
-        if (_closed || _loaded || uri.ToString() != "about:blank") return;
+        if (_closed || _loaded || !IsPage(uri)) return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _sinkLabel));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
         }
@@ -152,7 +159,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, string? sinkLabel = null) =>
         "(function(c){" + """
         const send=m=>{m.session=c.id; const s=JSON.stringify(m);
           if(typeof window.invokeCSharpAction==='function') window.invokeCSharpAction(s);
@@ -161,6 +168,29 @@ internal sealed class BrowserVideoSurface : IDisposable
         const v=document.createElement('video'); v.playsInline=true; v.preload='auto';
         v.style='width:100vw;height:100vh;object-fit:contain';
         v.muted=c.volume===0; v.volume=c.volume; document.body.replaceChildren(v);
+        // WPF player.js:279-361: route asynchronously and leave playback on the default on failure.
+        const wanted=(c.sinkLabel||'').trim();
+        const reportSink=(ok,detail)=>send({type:'sink',ok,label:wanted,detail:detail||''});
+        if(wanted){
+          const md=navigator.mediaDevices;
+          if(!md||typeof md.enumerateDevices!=='function'||typeof v.setSinkId!=='function') reportSink(false,'setSinkId unsupported');
+          else Promise.resolve().then(()=>md.enumerateDevices()).then(devices=>{
+            if(devices.some(d=>d.kind==='audiooutput'&&d.label)) return devices;
+            return md.getUserMedia({audio:true}).then(stream=>{
+              stream.getTracks().forEach(t=>{try{t.stop();}catch(e){}});
+              return md.enumerateDevices();
+            });
+          }).then(devices=>{
+            const norm=s=>(s||'').trim().toLowerCase(), w=norm(wanted);
+            const outs=devices.filter(d=>d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications');
+            let hit=outs.find(d=>norm(d.label)===w);
+            const open=w.indexOf('('), close=w.lastIndexOf(')');
+            const driver=open>=0&&close>open?w.substring(open+1,close).trim():w;
+            if(!hit) hit=outs.find(d=>{const l=norm(d.label); return !!l&&(l.startsWith(driver)||driver.startsWith(l)||l.includes(driver)||w.includes(l));});
+            if(!hit){reportSink(false,'no audiooutput label matched'); return;}
+            return v.setSinkId(hit.deviceId).then(()=>reportSink(true,hit.label));
+          }).catch(e=>reportSink(false,(e&&(e.name||e.message))||'error'));
+        }
         let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance;
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') send({type:'error',code:v.error?.code||0});});};
@@ -192,6 +222,85 @@ internal sealed class BrowserVideoSurface : IDisposable
         window.addEventListener('contextmenu',e=>e.preventDefault());
         window.addEventListener('keydown',e=>{e.preventDefault(); if(!e.repeat)
           send({type:'key',key:e.key,alt:e.altKey});},true);
+        // WPF player.js:719-907 and player.css:70-144: attention targets. The host decides text, style, lifetime
+        // and scoring; the page paints and bounces them, reports a click once and waits for attentionHide.
+        const css=document.createElement('style'); css.textContent='#attn{position:fixed;inset:0;overflow:hidden;pointer-events:none}'
+          +'.attn{position:absolute;left:0;top:0;min-width:150px;min-height:60px;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;will-change:transform,opacity;transition:opacity .3s linear}'
+          +'.attn.attn-hit,body.attn-paused .attn,.attn.gone{pointer-events:none}.attn.gone{opacity:0}'
+          +'.attn-box{padding:10px 20px;border-radius:20px;border:0 solid transparent;box-shadow:0 5px 15px rgba(0,0,0,.6)}'
+          +'.attn-floating .attn-box{padding:0;border-radius:0;border-width:0;background:none;box-shadow:none}'
+          +'.attn-text span{display:block;white-space:pre-line;text-align:center;font-weight:700;line-height:.95;paint-order:stroke fill;-webkit-text-stroke:7.5px #000}';
+        const layer=document.createElement('div'); layer.id='attn'; document.body.append(css,layer);
+        const attn=new Map(); let raf=0, lastTs=0, lastReport=0, attnPaused=false;
+        const pump=()=>{if(!raf&&!attnPaused&&attn.size) raf=window.requestAnimationFrame(frame);};
+        const place=t=>{t.el.style.transform='translate3d('+t.x+'px,'+t.y+'px,0)';};
+        function frame(ts){
+          raf=0;
+          if(attnPaused||!attn.size){lastTs=0; return;}
+          // A dropped frame nudges a target, never teleports it.
+          const dt=lastTs?Math.min(0.25,Math.max(0,(ts-lastTs)/1000)):1/60; lastTs=ts;
+          const report=ts-lastReport>=100; if(report) lastReport=ts;
+          const vw=window.innerWidth||1, vh=window.innerHeight||1;
+          attn.forEach(t=>{
+            t.x+=t.vx*dt; t.y+=t.vy*dt;
+            if(t.x<t.minX){t.x=t.minX; t.vx=Math.abs(t.vx);}
+            if(t.x+t.w>t.maxX){t.x=t.maxX-t.w; t.vx=-Math.abs(t.vx);}
+            if(t.y<t.minY){t.y=t.minY; t.vy=Math.abs(t.vy);}
+            if(t.y+t.h>t.maxY){t.y=t.maxY-t.h; t.vy=-Math.abs(t.vy);}
+            place(t);
+            // Gaze hit-testing is host-side; moves are only posted when the host asked for them.
+            if(report&&t.report&&!t.hit) send({type:'attentionMove',id:t.id,xPct:t.x/vw,yPct:t.y/vh,wPct:t.w/vw,hPct:t.h/vh});
+          });
+          pump();
+        }
+        const hide=d=>{
+          const t=attn.get(d&&d.id!=null?String(d.id):''); if(!t) return;
+          attn.delete(t.id); if(!attn.size) lastTs=0;
+          if(d.fade){t.el.classList.add('gone'); setTimeout(()=>t.el.remove(),400);} else t.el.remove();
+        };
+        const show=d=>{
+          const id=d&&d.id!=null?String(d.id):''; if(!id) return;
+          hide({id}); // a repeated id replaces, never stacks
+          const el=document.createElement('div'); el.className='attn'+(d.floating?' attn-floating':''); el.dataset.id=id;
+          const box=document.createElement('div'); box.className='attn-box';
+          if(!d.floating){
+            box.style.background='linear-gradient(180deg,'+(d.color1||'#FF1493')+','+(d.color2||'#FF69B4')+')';
+            if(d.showBorder){box.style.borderWidth='3px'; box.style.borderColor=d.borderColor||'#FF1493';}
+          }
+          const text=document.createElement('div'); text.className='attn-text';
+          text.style.fontSize=(Number(d.size)>0?Number(d.size):40)+'px';
+          text.style.fontFamily='"'+String(d.font||'Segoe UI')+'","Segoe UI",Arial,sans-serif';
+          const fill=document.createElement('span');
+          fill.textContent=typeof d.text==='string'?d.text:''; // never innerHTML: the trigger is user data
+          fill.style.color=d.textColor||'#FF1493';
+          text.append(fill); box.append(text); el.append(box); layer.append(el);
+          // Only the page knows the measured size, so it resolves the host's 0..1 spawn position.
+          const r=el.getBoundingClientRect(), w=r.width||150, h=r.height||60;
+          const vw=window.innerWidth||w, vh=window.innerHeight||h;
+          const minX=Math.min(150,vw*0.08), minY=Math.min(100,vh*0.08);
+          const maxX=Math.max(minX+w,vw-minX), maxY=Math.max(minY+h,vh-minY);
+          const unit=p=>Number.isFinite(p)?Math.min(1,Math.max(0,p)):Math.random();
+          const t={id,el,w,h,minX,minY,maxX,maxY,
+            x:minX+unit(d.xPct)*Math.max(0,maxX-w-minX), y:minY+unit(d.yPct)*Math.max(0,maxY-h-minY),
+            vx:Number.isFinite(d.vx)?d.vx:130, vy:Number.isFinite(d.vy)?d.vy:130, report:!!d.reportMotion, hit:false};
+          place(t); attn.set(id,t); pump();
+        };
+        // WPF player.js:883-893 (#735): targets freeze with the host pause, even before playback starts.
+        const freeze=p=>{
+          attnPaused=p; document.body.classList.toggle('attn-paused',p);
+          if(p){if(raf){window.cancelAnimationFrame(raf); raf=0;} lastTs=0;} else pump();
+        };
+        const {pause,resume}=window.ccpVideo;
+        Object.assign(window.ccpVideo,{attentionShow:show,attentionHide:hide,
+          pause:()=>{freeze(true); pause();}, resume:()=>{freeze(false); resume();}});
+        if(hostPaused) freeze(true);
+        // WPF player.js:1034-1041: a press on a target is that target's alone; a hit reports once.
+        window.addEventListener('pointerdown',e=>{
+          const t=attn.get(e.target?.closest?.('.attn')?.dataset.id); if(!t) return;
+          e.preventDefault(); e.stopPropagation();
+          if(t.hit) return;
+          t.hit=true; t.el.classList.add('attn-hit'); send({type:'attentionClick',id:t.id});
+        },true);
         v.src=c.url; play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused }) + ");";
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, sinkLabel = BrowserSinkLabel.ForWindow(primary, sinkLabel) }) + ");";
 }

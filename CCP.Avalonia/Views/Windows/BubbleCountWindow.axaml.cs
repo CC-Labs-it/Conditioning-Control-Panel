@@ -541,6 +541,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!_isPrimary) return;
             switch (message.GetProperty("type").GetString())
             {
+                case "sink":
+                    var label = message.TryGetProperty("label", out var sinkLabel) && sinkLabel.ValueKind == JsonValueKind.String ? sinkLabel.GetString() : "";
+                    var detail = message.TryGetProperty("detail", out var sinkDetail) && sinkDetail.ValueKind == JsonValueKind.String ? sinkDetail.GetString() : "";
+                    if (message.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
+                        Serilog.Log.Information("BubbleCountWindow: audio routed to output device {Label} via setSinkId", label);
+                    else
+                        Serilog.Log.Warning("BubbleCountWindow: could not route audio to {Label} ({Detail}), staying on the default output", label, detail);
+                    break;
                 case "playing":
                     MarkWatchPlaying();
                     break;
