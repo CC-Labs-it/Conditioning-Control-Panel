@@ -74,7 +74,12 @@ internal sealed partial class EmiDeskService
                 if (engine.IsHoldMoment(moment)) engine.Draw(moment, EmiLineEngine.ToCtx(context));
                 return;
             }
-            if (UtcNow() < _farewellUntilUtc && moment is not ("dismissed" or "appClosing")) return;
+            if (UtcNow() < _farewellUntilUtc && moment is not ("dismissed" or "appClosing"))
+            {
+                // Stricter than WPF (:740 drops it): a panic during the farewell still arms her silence.
+                if (engine.IsHoldMoment(moment)) engine.Draw(moment, EmiLineEngine.ToCtx(context));
+                return;
+            }
             // WPF :677-689: safety holds arm even while the widget is away.
             if (_window?.PresentationActive == true && !engine.IsHoldMoment(moment)) return;
             if (_window?.AskLive == true)

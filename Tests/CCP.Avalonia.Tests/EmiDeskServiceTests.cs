@@ -40,7 +40,7 @@ public sealed class EmiDeskServiceTests
         GameWindow.Games["arcademy"] = new GameWindow.Game("arcademy", "tab_fyp", "arcademy/index.html");
         var desk = EmiDeskService.Instance;
         var oldEngine = desk.LineEngine;
-        desk.LineEngine = EmiLineEngine.FromJson("""{"version":1,"moments":{"arcademyBye":{"priority":3,"pools":["bye"]},"resized":{"priority":3,"pools":["other"]}},"pools":{"bye":[{"id":"bye","t":"school goodbye","spice":0}],"other":[{"id":"other","t":"other moment","spice":0}]}}""");
+        desk.LineEngine = EmiLineEngine.FromJson("""{"version":1,"moments":{"arcademyBye":{"priority":3,"pools":["bye"]},"resized":{"priority":3,"pools":["other"]},"panicPressed":{"priority":3,"pools":["bye"],"hold":true,"tailMs":300000}},"pools":{"bye":[{"id":"bye","t":"school goodbye","spice":0}],"other":[{"id":"other","t":"other moment","spice":0}]}}""");
         try
         {
             await desk.Summon();
@@ -52,6 +52,8 @@ public sealed class EmiDeskServiceTests
             Assert.Equal("school goodbye", desk.Window.BubbleText);
             desk.Fire("resized");
             Assert.Equal("school goodbye", desk.Window.BubbleText);
+            desk.PanicSilence();
+            Assert.True(desk.LineEngine.HoldActive);
             for (int t = 0; t < 6000; t += 20)
             {
                 await Task.Delay(20);
