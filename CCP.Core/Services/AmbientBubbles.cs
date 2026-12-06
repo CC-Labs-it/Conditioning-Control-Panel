@@ -729,8 +729,8 @@ namespace ConditioningControlPanel.Services
             return null;
         }
 
-        /// <summary>One logical step. Missed and finished bubbles are removed; returns the misses.
-        /// Allocation-free.</summary>
+        /// <summary>One logical step. Missed and finished bubbles are removed; returns the player's misses
+        /// (WPF BubbleService.cs:4458: a chaos bubble leaving is not one). Allocation-free.</summary>
         public int Step()
         {
             var missed = 0;
@@ -757,7 +757,7 @@ namespace ConditioningControlPanel.Services
                 if (r == AmbientBubble.Result.Defused) { ChaosDefused?.Invoke(b); continue; }
                 if (r == AmbientBubble.Result.TeaseDenied) { ChaosTeaseDenied?.Invoke(b); continue; }
                 if (r == AmbientBubble.Result.TreatExpired) { ChaosTreatExpired?.Invoke(b); continue; }
-                if (r == AmbientBubble.Result.Missed) missed++;
+                if (r == AmbientBubble.Result.Missed && b.Spec == null) missed++;
                 Bubbles.RemoveAt(i);
             }
             FreezeVibrateRemainingMs = Math.Max(0, FreezeVibrateRemainingMs - 32);

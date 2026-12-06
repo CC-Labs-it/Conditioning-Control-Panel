@@ -176,6 +176,15 @@ public sealed class AmbientBubblesTests
     }
 
     [Fact]
+    public void A_chaos_bubble_leaving_is_not_a_miss()
+    {
+        var f = new AmbientBubbleField();
+        f.Bubbles.Add(new AmbientBubble { Y = -1000, Size = 100, Spec = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec() });
+        Assert.Equal(0, f.Step());                              // WPF BubbleService.cs:4458: only a plain bubble misses
+        Assert.Empty(f.Bubbles);
+    }
+
+    [Fact]
     public void Step_and_hit_test_allocate_nothing_with_a_full_field()
     {
         var s = new AppSettings();
