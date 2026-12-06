@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Services;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -89,6 +90,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     FollowTakeoverQuestTick(false);
                     UpdateAutonomyButtonState(false);
                 }
+                // WPF MainWindow.Patreon.cs:279-290: the live window has no setting to clear.
+                if (!CoreAccount.HasLabAccess) GameWindow.CloseArcademy();
                 // WPF Patreon.cs:152 - the mirror case: entitlement resolving late re-arms what the
                 // settings (and consent) already ask for. Start() re-checks everything itself.
                 var s = CoreSettings.Current;
