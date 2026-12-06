@@ -9,7 +9,7 @@
 
 import {
   BG_PALETTES, HOUSE_PALETTE, applyIntensity, readIntensity, paletteFor, mixHue, mixPalette, glide, heatParams,
-  readBgQuery, heatFromDetail, DEFAULT_HEAT, MAX_STRANDS, MAX_MOTES,
+  readBgQuery, heatFromDetail, DEFAULT_HEAT, SPIRAL_ARMS, MAX_MOTES,
 } from '../exec/background.js';
 import { FLAVOURS, MINE } from '../ui/flavours.js';
 
@@ -62,25 +62,21 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 /* ---- heat -> params: total, monotone, bounded */
 {
   const keys = Object.keys(heatParams(0));
-  const falling = new Set(['grain']);
   for (let h = 0; h < 1; h += 0.05) {
     const a = heatParams(h), b = heatParams(h + 0.05);
-    for (const k of keys) {
-      if (falling.has(k)) ok(b[k] <= a[k] + 1e-12, `${k} falls with heat at ${h.toFixed(2)}`);
-      else ok(b[k] >= a[k] - 1e-12, `${k} rises with heat at ${h.toFixed(2)}`);
-    }
+    for (const k of keys) ok(b[k] >= a[k] - 1e-12, `${k} rises with heat at ${h.toFixed(2)}`);
   }
   const cold = heatParams(0), hot = heatParams(1);
-  ok(hot.strands <= MAX_STRANDS && cold.strands >= 1, 'strand count in range');
+  ok(SPIRAL_ARMS >= 2 && SPIRAL_ARMS <= 8, 'spiral arms inside the Loom range');
   ok(hot.motes <= MAX_MOTES && cold.motes > 0, 'mote count in range');
-  ok(cold.beads === 0 && cold.clusters === 0 && cold.trails === 0, 'calm has no pearls, trails or clusters');
-  ok(hot.beads === 1 && hot.clusters === 1 && hot.trails === 1, 'hot has all of them');
+  ok(hot.spiral <= 0.2 && cold.spiral > 0, 'the spiral stays faint at any heat');
+  ok(cold.pools < hot.pools && cold.spiral < hot.spiral, 'heat brightens the pools and the spiral');
   ok(cold.sat < hot.sat && cold.room < hot.room && cold.rate < hot.rate, 'calm is greyer, darker, slower');
   ok(cold.rate > 0, 'calm still breathes (rate > 0)');
   const junk = heatParams('x'), neg = heatParams(-4), huge = heatParams(9);
   ok(Object.values(junk).every(Number.isFinite), 'junk heat is total');
   ok(near(neg.heat, 0) && near(huge.heat, 1), 'heat clamps');
-  ok(heatParams(DEFAULT_HEAT).beads === 0, 'the idle default heat has no pearls yet');
+  ok(heatParams(DEFAULT_HEAT).spiral < hot.spiral, 'the idle default heat sits below hot');
 }
 
 /* ---- dev hooks and the gg-heat event */
@@ -100,10 +96,10 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
   const hot = heatParams(1);
   ok(applyIntensity(hot, 1) === hot, 'intensity 1 is exactly as built');
   const off = applyIntensity(hot, 0);
-  ok(off.strands === 0 && off.motes === 0 && off.rate === 0 && off.line === 0 && off.clusters === 0, 'intensity 0 is a still field');
+  ok(off.spiral === 0 && off.motes === 0 && off.rate === 0 && off.pools === 0, 'intensity 0 is a still field');
   ok(off.room > 0, 'intensity 0 keeps the dark room gradient');
   const half = applyIntensity(hot, 0.5);
-  ok(half.strands < hot.strands && half.strands > off.strands, 'half intensity sits between');
+  ok(half.spiral < hot.spiral && half.spiral > off.spiral, 'half intensity sits between');
   ok(readIntensity(null) === 1 && readIntensity('') === 1 && readIntensity('x') === 1, 'absent or junk attribute = full');
   ok(readIntensity('0.25') === 0.25 && readIntensity('7') === 1 && readIntensity('-1') === 0, 'attribute read clamps');
 }
