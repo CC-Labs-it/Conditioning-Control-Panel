@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
 using ConditioningControlPanel;
@@ -97,16 +99,24 @@ public sealed class ChaosCursorGlowOverlayTests
     [Fact]
     public Task Every_arm_restacks_the_same_precreated_window() => WithSeams(() => true, (_, _) =>
     {
-        var raise = ChaosCursorGlowOverlay.Raise;
+        // WPF ChaosWindowZ.cs:47-66: an arm raises the halo only over a playing video while pinned.
+        var settings = CoreSettings.Current;
+        var (oldPin, oldRaise, oldVideo) = (settings.ChaosPinOnTop, ChaosRunHost.RaiseOverlayWindow, CoreEngine.Video);
+        var scheduler = MandatoryVideoOverlay.Instance.Scheduler;
+        var playing = scheduler.GetType().GetField("_playing", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var oldPlaying = playing.GetValue(scheduler);
         try
         {
             int raised = 0;
-            ChaosCursorGlowOverlay.Raise = w =>
+            ChaosRunHost.RaiseOverlayWindow = w =>
             {
                 Assert.Same(ChaosCursorGlowOverlay.Active, w);
                 Assert.True(ChaosCursorGlowOverlay.Active!.HaloVisible);
                 raised++;
             };
+            settings.ChaosPinOnTop = true;
+            CoreEngine.Video = scheduler;
+            playing.SetValue(scheduler, false);
             ChaosCursorGlowOverlay.EnsureCreated();
             var retained = ChaosCursorGlowOverlay.Active;
             Assert.NotNull(retained);
@@ -118,9 +128,24 @@ public sealed class ChaosCursorGlowOverlayTests
             ChaosCursorGlowOverlay.Disarm();
             ChaosCursorGlowOverlay.Arm();
             Assert.Same(retained, ChaosCursorGlowOverlay.Active);
-            Assert.Equal(2, raised);
+            Assert.Equal(0, raised);   // no video: never raised
+
+            playing.SetValue(scheduler, true);
+            ChaosCursorGlowOverlay.Disarm();
+            ChaosCursorGlowOverlay.Arm();
+            Assert.Equal(1, raised);
+            ChaosCursorGlowOverlay.Disarm();
+            ChaosCursorGlowOverlay.Arm();
+            Assert.Same(retained, ChaosCursorGlowOverlay.Active);
+            Assert.Equal(2, raised);   // video + pin: once per arm
         }
-        finally { ChaosCursorGlowOverlay.Raise = raise; }
+        finally
+        {
+            playing.SetValue(scheduler, oldPlaying);
+            CoreEngine.Video = oldVideo;
+            ChaosRunHost.RaiseOverlayWindow = oldRaise;
+            settings.ChaosPinOnTop = oldPin;
+        }
     });
 
     [Fact]

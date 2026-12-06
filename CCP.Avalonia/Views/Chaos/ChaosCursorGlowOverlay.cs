@@ -51,9 +51,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>Breath clock. Test seam (P08).</summary>
         internal static TimeProvider Clock = TimeProvider.System;
 
-        // WPF ChaosCursorGlowOverlay.cs:57, focus-free re-stack on every arm.
-        internal static Action<Window> Raise = w => X11Overlay.Raise(w);
-
         private readonly Ellipse _halo;
         private readonly ScaleTransform _scale = new(1, 1);
         private DispatcherTimer? _timer;
@@ -83,7 +80,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
         });
 
-        /// <summary>WPF ChaosCursorGlowOverlay.cs:46-60: show and re-stack the retained halo.</summary>
+        /// <summary>WPF ChaosCursorGlowOverlay.cs:46-60: show the retained halo, raised only over a playing video.</summary>
         public static void Arm() => OnUi(() =>
         {
             // Refuse a stationary halo if the compositor cannot supply desktop coordinates.
@@ -98,7 +95,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             EnsureCreated();
             if (_active == null) return;
             _active.StartTracking(pointer.At);
-            Raise(_active);
         });
 
         /// <summary>Hide the halo (the whistle was answered or cancelled) and stop tracking.</summary>
@@ -132,7 +128,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             IsHitTestVisible = false;
             WindowStartupLocation = WindowStartupLocation.Manual;
             Width = Height = ChaosCursorGlowMath.Size;
-            _breathStart = Clock.GetTimestamp(); // WPF ChaosCursorGlowOverlay.cs:155-163: animation starts at construction
 
             var brush = new RadialGradientBrush
             {
@@ -171,6 +166,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             _halo.IsVisible = true;
             MoveTo(pointer.X, pointer.Y);
+            // WPF Arm (:56) re-stacks the keep-alive halo over a playing video (ChaosWindowZ.RaiseAboveVideo).
+            if (CoreSettings.Current.ChaosPinOnTop && CoreEngine.Video?.IsPlaying == true) ChaosRunHost.RaiseOverlayWindow(this);
             _timer ??= new DispatcherTimer(ChaosCursorGlowMath.FollowInterval, DispatcherPriority.Render, (_, _) => Tick());
             _timer.Start();
             Tick();
