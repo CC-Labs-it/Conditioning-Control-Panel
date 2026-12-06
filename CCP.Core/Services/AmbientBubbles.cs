@@ -674,6 +674,8 @@ namespace ConditioningControlPanel.Services
         public Action<AmbientBubble>? ChaosDefused;
         public Action<AmbientBubble>? ChaosTeaseDenied;
         public Action<AmbientBubble>? ChaosTreatExpired;
+        /// <summary>WPF BubbleService.cs:4454,1469: a plain ambient bubble (Spec == null) exited unpopped.</summary>
+        public Action<AmbientBubble>? AmbientMissed;
 
         /// <summary>A press on a live bubble (WPF OnPlayerPress): starts its channel, or sets it off.</summary>
         public void PressLive(AmbientBubble b, bool canChannel, double cursorX, double cursorY)
@@ -757,8 +759,12 @@ namespace ConditioningControlPanel.Services
                 if (r == AmbientBubble.Result.Defused) { ChaosDefused?.Invoke(b); continue; }
                 if (r == AmbientBubble.Result.TeaseDenied) { ChaosTeaseDenied?.Invoke(b); continue; }
                 if (r == AmbientBubble.Result.TreatExpired) { ChaosTreatExpired?.Invoke(b); continue; }
-                if (r == AmbientBubble.Result.Missed) missed++;
                 Bubbles.RemoveAt(i);
+                if (r == AmbientBubble.Result.Missed)
+                {
+                    missed++;
+                    if (b.Spec == null) AmbientMissed?.Invoke(b);
+                }
             }
             FreezeVibrateRemainingMs = Math.Max(0, FreezeVibrateRemainingMs - 32);
             return missed;

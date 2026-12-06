@@ -39,6 +39,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Raised with the loop's length in seconds once it has played 60 s (WPF Clean Slate).</summary>
         internal Action<double>? CleanSlate;
 
+        /// <summary>WPF MindWipeService.MindWipeTriggered: raised on interval and TriggerOnce playback, never on loop.</summary>
+        internal static event Action? Triggered;
+
         /// <param name="play">Starts a clip (path, 0..1 volume, loop, called once when it ends or errors)
         /// or returns null when it cannot.</param>
         internal MindWipePlayer(Func<string, double, bool, Action, IVoice?> play, Func<string, Action, LibVlcAudio.IPreparedVoice?> prepare, TimeProvider? time = null, Func<double>? roll = null)
@@ -263,6 +266,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (!started) { voice?.Dispose(); return; }
             // WPF App.xaml.cs:750-752: a played one-shot feeds the memory favourite.
             App.NoteFeatureUsed(Services.Companion.Brain.MemorySignalWriter.FeatureMindWipe);
+            // WPF MindWipeService.cs:827: notify avatar/UI listeners after one-shot playback starts.
+            try { Triggered?.Invoke(); } catch (Exception ex) { Log.Debug("MindWipe triggered handler: {E}", ex.Message); }
             // The bug report's recent sounds (WPF MindWipeService.cs:918, via EngineOffAudioLog).
             ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("mindwipe", clip, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
             Log.Debug("MindWipe: Playing {File} at {Heard}% after master", Path.GetFileName(clip), Math.Round(volume * 100));

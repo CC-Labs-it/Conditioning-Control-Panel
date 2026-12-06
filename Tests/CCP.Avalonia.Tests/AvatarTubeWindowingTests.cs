@@ -19,7 +19,7 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>User report: the tube never moved on Detach and never sat on main's left edge.</summary>
-public sealed class AvatarTubeWindowingTests
+public sealed partial class AvatarTubeWindowingTests
 {
     /// <summary>WPF's left dock: tube's right art edge (353*s in, less 3 px daylight) on main's left edge.</summary>
     private static PixelPoint Docked(Window main, AvatarTubeWindow tube)
