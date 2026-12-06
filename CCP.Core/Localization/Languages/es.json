@@ -3601,6 +3601,8 @@
   "login_checking_availability": "Verificando disponibilidad...",
   "login_could_not_check": "No se pudo verificar: {0}",
   "title_error": "Error",
+  "title_please_wait": "Espera",
+  "msg_video_interaction_busy_0": "Hay otra interacción en curso ({0}).\n\nSi parece atascada, pulsa Sí para forzar el reinicio e intentarlo de nuevo.",
   "title_trigger_phrases": "Frases de activación",
   "title_invalid_name": "Nombre Inválido",
   "title_success": "Éxito",

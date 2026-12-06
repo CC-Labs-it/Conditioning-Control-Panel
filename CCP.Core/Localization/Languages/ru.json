@@ -3601,6 +3601,8 @@
   "login_checking_availability": "Проверка доступности...",
   "login_could_not_check": "Не удалось проверить: {0}",
   "title_error": "Ошибка",
+  "title_please_wait": "Подожди",
+  "msg_video_interaction_busy_0": "Сейчас идёт другое взаимодействие ({0}).\n\nЕсли оно зависло, нажми Да, чтобы принудительно сбросить его и попробовать снова.",
   "title_trigger_phrases": "Триггерные фразы",
   "title_invalid_name": "Недопустимое имя",
   "title_success": "Успех",

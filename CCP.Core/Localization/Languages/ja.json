@@ -3601,6 +3601,8 @@
   "login_checking_availability": "利用可能か確認中...",
   "login_could_not_check": "確認できませんでした：{0}",
   "title_error": "エラー",
+  "title_please_wait": "お待ちください",
+  "msg_video_interaction_busy_0": "別の操作が進行中です ({0})。\n\n止まっているようなら、「はい」をクリックして強制リセットし、もう一度お試しください。",
   "title_trigger_phrases": "トリガーフレーズ",
   "title_invalid_name": "無効な名前",
   "title_success": "成功",

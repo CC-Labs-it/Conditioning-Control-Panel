@@ -24,7 +24,7 @@ namespace CCP.Avalonia.Tests;
 public sealed class BubbleCountQueueTests
 {
     [Fact]
-    public Task VideoTestNowWaitsForTheBubbleRound() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task VideoTestNowWaitsForTheBubbleRound() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
@@ -40,12 +40,21 @@ public sealed class BubbleCountQueueTests
         CoreEngine.BubbleCount = b;
         CoreEngine.Video = video;
         CoreSubliminal.BambiFreezeProvider = () => { };
+        Window? window = null;
         try
         {
             b.Trigger(forceTest: true);
             Assert.True(b.IsBusy); // the round owns even its Freeze lead-in
             var card = new VideoFeatureControl();
+            window = new Window { Content = card };
+            window.Show();
             card.FindControl<Button>("BtnTestVideo")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            // WPF VideoFeatureControl.xaml.cs:539-553: the round holds the slot, so Test asks first;
+            // Yes frees the slot and the clip still waits for the round (WPF VideoService.cs:2305-2313).
+            var prompt = window.OwnedWindows.OfType<global::ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>().Single();
+            prompt.FindControl<Button>("BtnOk")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await card.TestVideoRun;
             Dispatcher.UIThread.RunJobs();
             Assert.False(video.IsPlaying);
             b.ForceCleanup();
@@ -56,10 +65,11 @@ public sealed class BubbleCountQueueTests
         finally
         {
             video.Stop(); b.ForceCleanup();
+            foreach (var w in window?.OwnedWindows.ToArray() ?? Array.Empty<Window>()) w.Close();
+            window?.Close();
             (CoreEngine.BubbleCount, CoreEngine.Video, CoreSubliminal.BambiFreezeProvider) =
                 (oldBubble, oldVideo, oldFreeze);
         }
-        return Task.CompletedTask;
     });
 
     [Fact]
