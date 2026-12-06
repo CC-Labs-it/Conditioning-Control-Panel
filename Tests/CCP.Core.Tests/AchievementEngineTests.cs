@@ -33,9 +33,7 @@ public sealed class AchievementEngineTests : IDisposable
     public void AltTabTrackingSetsDirtyAndDoesNotSurviveRestart()
     {
         var engine = new AchievementEngine(new AchievementStore(MainPath));
-        var track = typeof(AchievementEngine).GetMethod("TrackAltTab");
-        Assert.NotNull(track);
-        track.Invoke(engine, null);
+        engine.TrackAltTab();
         Assert.True(engine.Progress.AltTabPressedThisSession);
         Assert.True(engine.IsDirty);
         engine.Save();

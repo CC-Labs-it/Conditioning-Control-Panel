@@ -42,8 +42,9 @@ internal static class Win32Input
         });
         Win32PanicKey.KeyDown += (vk, _) =>
         {
-            if (vk == VirtualKeys.Tab && Win32PanicKey.AltDown && CoreEngine.IsRunning
-                && !MainShellWindow.LockdownActive)
+            // WPF MainWindow.xaml.cs:934-947: Alt+Tab while the engine runs, never under Lockdown.
+            if (vk == VirtualKeys.Tab && CoreEngine.IsRunning && !MainShellWindow.LockdownActive
+                && Win32PanicKey.AltDown)
                 App.Achievements?.TrackAltTab();
             OnPauseKeyDown(vk);
             if (vk != VirtualKeys.Escape || _escDown) return;   // a held Esc is one press here too

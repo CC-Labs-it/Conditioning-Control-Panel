@@ -25,7 +25,7 @@ internal sealed class AchievementEngine
         _store = store;
         _canUnlockExclusive = canUnlockExclusive ?? (() => CanUnlockExclusive);
         Progress = store.Load();
-        Progress.AltTabPressedThisSession = false;
+        Progress.AltTabPressedThisSession = false; // WPF AchievementService.cs:145
         ResetContinuousSpiral(); // WPF AchievementService.cs:85-86: a saved run never resumes.
     }
 
@@ -64,6 +64,7 @@ internal sealed class AchievementEngine
         if (!_store.Write(() => Progress)) _isDirty = true;
     }
 
+    // WPF AchievementService.cs:855-859.
     public void TrackAltTab()
     {
         Progress.AltTabPressedThisSession = true;

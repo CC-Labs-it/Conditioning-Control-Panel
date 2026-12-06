@@ -39,7 +39,6 @@ public partial class App
             }
             return xp;
         };
-        if (runner != null) runner.Started += () => Achievements?.Progress.ResetSessionTracking();
         if (runner != null) runner.Stopped += (_, completed) =>
         {
             if (completed) Quests?.TrackSessionCompleted();
