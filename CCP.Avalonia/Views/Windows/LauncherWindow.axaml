@@ -254,6 +254,7 @@
                     </Rectangle>
                 </Grid>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="UpdateChipPressHost" RenderTransformOrigin="50%,50%">
                     <Button x:Name="UpdateChip" Theme="{StaticResource LauncherBarPill}" IsVisible="False"
                             Padding="10,0,13,0" Margin="0,0,6,0" Click="UpdateChip_Click"
                             AutomationProperties.Name="{loc:Str launcher_update_ready}" RenderTransformOrigin="50%,50%">
@@ -262,6 +263,7 @@
                             <TextBlock Text="{loc:Str launcher_update_ready}" Margin="7,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    </Border>
                     <!-- signed out: a sign-in pill where the chip would be -->
                     <Button x:Name="SignInPill" Theme="{StaticResource LauncherSignInPill}" Margin="0,0,6,0"
                             IsVisible="False" Click="SignIn_Click">
@@ -356,7 +358,7 @@
                         </Border>
                     </Panel>
                     <StackPanel Grid.Row="1" Margin="32,20,32,0">
-                        <TextBlock Text="{loc:Str launcher_section_panel}" Classes="eyebrow"/>
+                        <TextBlock x:Name="PanelEyebrow" Classes="eyebrow"/>
                         <TextBlock Text="{loc:Str launcher_panel_title}" Margin="0,8,0,0" TextWrapping="Wrap"
                                    FontFamily="Fredoka, Segoe UI" FontSize="30" FontWeight="SemiBold"
                                    LineHeight="34" Foreground="{DynamicResource TextLightBrush}"/>
