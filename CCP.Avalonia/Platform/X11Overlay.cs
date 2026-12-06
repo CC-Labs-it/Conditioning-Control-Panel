@@ -351,12 +351,19 @@ internal static class X11Overlay
         var ok = SetOverrideRedirect(window, passive, topmost);
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Position = bounds.Position;
-        var center = new PixelPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-        var screen = ScreenList.Enumerate(window).FirstOrDefault(s => s.Bounds.Contains(center));
-        var scale = screen is { Scaling: > 0 } ? screen.Scaling : window.DesktopScaling;
+        var scale = BoundsScaling(window, bounds);
         window.Width = bounds.Width / scale;
         window.Height = bounds.Height / scale;
         return ok;
+    }
+
+    /// <summary>The DIP factor <see cref="SetOverrideRedirect(Window, PixelRect, bool, bool)"/> sizes a
+    /// window spanning <paramref name="bounds"/> with: the scaling of the screen under its centre.</summary>
+    internal static double BoundsScaling(Window window, PixelRect bounds)
+    {
+        var center = new PixelPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var screen = ScreenList.Enumerate(window).FirstOrDefault(s => s.Bounds.Contains(center));
+        return screen is { Scaling: > 0 } ? screen.Scaling : window.DesktopScaling;
     }
 
     internal static bool SetOverrideRedirect(TopLevel window, bool passive, bool topmost = true)
