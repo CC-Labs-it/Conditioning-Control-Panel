@@ -1527,6 +1527,317 @@ public sealed class ChaosGifCascadeOverlayTests
         });
     }
 
+    [Fact]
+    public async Task RunWhenClear_fires_immediately_when_not_raining_and_handles_edge_cases()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var oldDispatch = ChaosGifCascadeOverlay.CanDispatchForTests;
+            try
+            {
+                ChaosGifCascadeOverlay.CloseActive();
+                Assert.False(ChaosGifCascadeOverlay.IsRaining);
+
+                int ran = 0, expired = 0;
+                ChaosGifCascadeOverlay.RunWhenClear(() => ran++, TimeSpan.FromSeconds(5), "immediate", () => expired++);
+                Assert.Equal(1, ran);
+                Assert.Equal(0, expired);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+
+                // Immediate exception is caught and does not invoke onExpired (WPF lines 154-159).
+                ChaosGifCascadeOverlay.RunWhenClear(() => throw new InvalidOperationException("boom"),
+                    TimeSpan.FromSeconds(5), "immediate-throw", () => expired++);
+                Assert.Equal(0, expired);
+
+                // Null action is a silent no-op.
+                ChaosGifCascadeOverlay.RunWhenClear(null!, TimeSpan.FromSeconds(5), "null", () => expired++);
+                Assert.Equal(0, expired);
+
+                // Unavailable dispatcher invokes onExpired unconditionally to release caller latches.
+                ChaosGifCascadeOverlay.CanDispatchForTests = () => false;
+                ChaosGifCascadeOverlay.RunWhenClear(() => ran++, TimeSpan.FromSeconds(5), "no-dispatcher", () => expired++);
+                Assert.Equal(1, ran);
+                Assert.Equal(1, expired);
+            }
+            finally
+            {
+                ChaosGifCascadeOverlay.CanDispatchForTests = oldDispatch;
+                ChaosGifCascadeOverlay.CloseActive();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task RunWhenClear_waits_while_raining_and_fires_once_cascade_clears()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var clock = new SteppedClock();
+            var oldClock = ChaosGifCascadeOverlay.Clock;
+            var oldSkip = ChaosGifCascadeOverlay.SkipPlatformChecksForTests;
+            var oldManual = ChaosGifCascadeOverlay.ManualFramesForTests;
+            try
+            {
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.Clock = clock;
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
+                ChaosGifCascadeOverlay.ManualFramesForTests = true;
+
+                Show("missing.gif");
+                var w = ChaosGifCascadeOverlay.Active!;
+                Assert.True(ChaosGifCascadeOverlay.IsRaining);
+
+                int ran = 0, expired = 0;
+                ChaosGifCascadeOverlay.RunWhenClear(() => ran++, TimeSpan.FromSeconds(10), "wait-clear", () => expired++);
+                Assert.Equal(0, ran);
+                Assert.Equal(0, expired);
+                Assert.Equal(1, ChaosGifCascadeOverlay.PendingClearWaiters);
+
+                clock.Advance(2);
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.Equal(0, ran);
+                Assert.Equal(0, expired);
+                Assert.Equal(1, ChaosGifCascadeOverlay.PendingClearWaiters);
+
+                // Drain naturally without CloseActive, then poll.
+                w.Cascade.Clear();
+                Assert.False(ChaosGifCascadeOverlay.IsRaining);
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.Equal(1, ran);
+                Assert.Equal(0, expired);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+
+                // WPF lines 173-182: clearing right at the exact deadline still fires action, not onExpired.
+                Show("missing.gif");
+                w = ChaosGifCascadeOverlay.Active!;
+                int atDeadlineRan = 0, atDeadlineExpired = 0;
+                ChaosGifCascadeOverlay.RunWhenClear(() => atDeadlineRan++, TimeSpan.FromSeconds(5), "at-deadline", () => atDeadlineExpired++);
+                clock.Advance(5);
+                w.Cascade.Clear();
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.Equal(1, atDeadlineRan);
+                Assert.Equal(0, atDeadlineExpired);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+            }
+            finally
+            {
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.Clock = oldClock;
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = oldSkip;
+                ChaosGifCascadeOverlay.ManualFramesForTests = oldManual;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task RunWhenClear_invokes_onExpired_on_timeout_and_on_deferred_exception()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var clock = new SteppedClock();
+            var oldClock = ChaosGifCascadeOverlay.Clock;
+            var oldSkip = ChaosGifCascadeOverlay.SkipPlatformChecksForTests;
+            var oldManual = ChaosGifCascadeOverlay.ManualFramesForTests;
+            try
+            {
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.Clock = clock;
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
+                ChaosGifCascadeOverlay.ManualFramesForTests = true;
+
+                Show("missing.gif");
+                var w = ChaosGifCascadeOverlay.Active!;
+                int ran = 0, expired = 0;
+                ChaosGifCascadeOverlay.RunWhenClear(() => ran++, TimeSpan.FromSeconds(5), "timeout", () => expired++);
+                clock.Advance(4.9);
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.Equal(0, ran);
+                Assert.Equal(0, expired);
+
+                clock.Advance(0.1);
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.Equal(0, ran);
+                Assert.Equal(1, expired);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+
+                // Deferred action throwing invokes onExpired once (WPF lines 184-189).
+                int throwExpired = 0;
+                ChaosGifCascadeOverlay.RunWhenClear(() => throw new InvalidOperationException("deferred"),
+                    TimeSpan.FromSeconds(5), "deferred-throw", () => throwExpired++);
+                w.Cascade.Clear();
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.Equal(1, throwExpired);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+            }
+            finally
+            {
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.Clock = oldClock;
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = oldSkip;
+                ChaosGifCascadeOverlay.ManualFramesForTests = oldManual;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task RunWhenClear_survives_CloseActive_and_panic_drops_the_BubblePayloadHost_deferral()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var clock = new SteppedClock();
+            var oldClock = ChaosGifCascadeOverlay.Clock;
+            var oldSkip = ChaosGifCascadeOverlay.SkipPlatformChecksForTests;
+            var oldManual = ChaosGifCascadeOverlay.ManualFramesForTests;
+            var oldVideo = CoreEngine.Video;
+            var runningField = typeof(BubbleOverlay).GetField("_running",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            var oldRunning = (bool)runningField.GetValue(null)!;
+            var video = new global::ConditioningControlPanel.Services.MandatoryVideoScheduler(
+                new GateVideoHost(), clock, () => new[] { "/v/deferred.mp4" });
+            try
+            {
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.Clock = clock;
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
+                ChaosGifCascadeOverlay.ManualFramesForTests = true;
+                CoreEngine.Video = video;
+                runningField.SetValue(null, true);
+
+                // 1. WPF CloseActive (:120) leaves the poll running: the next tick sees no rain and fires.
+                Show("missing.gif");
+                int ran = 0, expired = 0;
+                ChaosGifCascadeOverlay.RunWhenClear(() => ran++, TimeSpan.FromSeconds(30), "close-test", () => expired++);
+                Assert.Equal(1, ChaosGifCascadeOverlay.PendingClearWaiters);
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.Equal(1, ran);
+                Assert.Equal(0, expired);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+
+                // 2. BubblePayloadHost defers a VideoPayload via RunWhenClear and fires when rain drains.
+                Show("missing.gif");
+                var w = ChaosGifCascadeOverlay.Active!;
+                BubblePayloadHost.Run(new VideoPayload());
+                Assert.False(video.IsPlaying);
+                Assert.Equal(1, ChaosGifCascadeOverlay.PendingClearWaiters);
+                w.Cascade.Clear();
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.True(video.IsPlaying);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+                video.ForceCleanup();
+
+                // 3. Panic ("bubble-host" surface -> BubblePayloadHost.Stop) drops a deferred video without firing it.
+                Show("missing.gif");
+                BubblePayloadHost.Run(new VideoPayload());
+                Assert.Equal(1, ChaosGifCascadeOverlay.PendingClearWaiters);
+                PanicSurfaces.All.Single(x => x.Id == "bubble-host").Stop(null);
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(video.IsPlaying);
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+
+                runningField.SetValue(null, true);   // the panic surface stopped the bubble field
+                // 4. BubblePayloadHost.Stop() disposes its waiter cleanly while rain keeps running.
+                Show("missing.gif");
+                w = ChaosGifCascadeOverlay.Active!;
+                BubblePayloadHost.Run(new VideoPayload());
+                Assert.Equal(1, ChaosGifCascadeOverlay.PendingClearWaiters);
+                BubblePayloadHost.Stop();
+                Assert.Equal(0, ChaosGifCascadeOverlay.PendingClearWaiters);
+                w.Cascade.Clear();
+                ChaosGifCascadeOverlay.PollClearWaitersForTests();
+                Assert.False(video.IsPlaying);
+            }
+            finally
+            {
+                BubblePayloadHost.Stop();
+                ChaosGifCascadeOverlay.CloseActive();
+                video.Stop();
+                CoreEngine.Video = oldVideo;
+                runningField.SetValue(null, oldRunning);
+                ChaosGifCascadeOverlay.Clock = oldClock;
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = oldSkip;
+                ChaosGifCascadeOverlay.ManualFramesForTests = oldManual;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task ChaosPinOnTop_controls_topmost_in_run_and_non_run_show_forces_topmost()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var oldSkip = ChaosGifCascadeOverlay.SkipPlatformChecksForTests;
+            var oldManual = ChaosGifCascadeOverlay.ManualFramesForTests;
+            var oldPin = CoreSettings.Current.ChaosPinOnTop;
+            try
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosGifCascadeOverlay.CloseActive();
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
+                ChaosGifCascadeOverlay.ManualFramesForTests = true;
+
+                // During a Chaos run with ChaosPinOnTop=false, the cascade is born and stays non-topmost.
+                CoreSettings.Current.ChaosPinOnTop = false;
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                Show("missing.gif");
+                var w = ChaosGifCascadeOverlay.Active!;
+                Assert.False(w.Topmost);
+                w.Topmost = true;
+                ChaosGifCascadeOverlay.RaiseActive();
+                Assert.False(w.Topmost);
+
+                // Turning ChaosPinOnTop on lets RaiseActive re-pin it.
+                CoreSettings.Current.ChaosPinOnTop = true;
+                ChaosGifCascadeOverlay.RaiseActive();
+                Assert.True(w.Topmost);
+
+                // Leave it unpinned, end the run, then trigger outside a run (dashboard/Emi/BackRoom):
+                // WPF line 108 forces Topmost=true even when ChaosPinOnTop is false.
+                CoreSettings.Current.ChaosPinOnTop = false;
+                ChaosGifCascadeOverlay.RaiseActive();
+                Assert.False(w.Topmost);
+                ChaosRunHost.ForceShutdown();
+                Show("missing.gif");
+                Assert.True(ChaosGifCascadeOverlay.Active!.Topmost);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosGifCascadeOverlay.CloseActive();
+                CoreSettings.Current.ChaosPinOnTop = oldPin;
+                ChaosGifCascadeOverlay.SkipPlatformChecksForTests = oldSkip;
+                ChaosGifCascadeOverlay.ManualFramesForTests = oldManual;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     private static void Show(string gif) => ChaosGifCascadeOverlay.ShowWithFiles(new() { gif },
         GifCascade.PayloadSpawnRatePerSec, GifCascade.PayloadDurationSec, GifCascade.PayloadGifSize,
         GifCascade.PayloadFallSpeed, GifCascade.PayloadOpacity, GifCascade.PayloadStartScale);

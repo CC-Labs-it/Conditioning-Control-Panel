@@ -38,6 +38,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal static bool SkipPlatformChecksForTests;
         /// <summary>Tests drive <see cref="Frame"/> themselves; the frame clock stays off (P08).</summary>
         internal static bool ManualFramesForTests;
+        internal static Func<Window, PixelRect, bool, bool, bool> ConfigureWindow = X11Overlay.SetOverrideRedirect;
+        /// <summary>Poll interval for <see cref="RunWhenClear"/> (WPF 500 ms).</summary>
+        internal static TimeSpan RunWhenClearPollInterval = TimeSpan.FromMilliseconds(500);
+        /// <summary>Tests override to simulate a missing/shutting-down dispatcher (WPF ChaosGifCascadeOverlay.cs:146-152).</summary>
+        internal static Func<bool>? CanDispatchForTests;
         internal static bool Refused;
         internal static long RunId { get; private set; }
         // WPF Services/Media/AnimatedWebp.cs:89-96,167-195 and :399-401.
@@ -45,11 +50,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private const long MaxFrameBytes = 24L * 1024 * 1024, MaxSourcePixels = 4096L * 4096;
         private static ChaosGifCascadeOverlay? _active;
         private static int _generation;
+        private static readonly List<ClearWaiter> _clearWaiters = new();
         // NUL cannot occur in a file name: mark a remote poster and optionally carry its cached clip.
         private const string RemotePoster = "\0";
         internal static Func<int, AppSettings, List<string>> PickForTests = PickFiles;
 
         internal static ChaosGifCascadeOverlay? Active => _active;
+        internal static int PendingClearWaiters => _clearWaiters.Count;
         internal static Task? LastPick { get; private set; }
         /// <summary>The newest clip decode (tests await it, then run the posted attach).</summary>
         internal static Task? LastDecode { get; private set; }
@@ -57,6 +64,117 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         /// <summary>WPF IsRaining: a cascade is spawning or clips are still falling.</summary>
         public static bool IsRaining => _active?._cascade.IsRaining == true;
+
+        /// <summary>Tests drive pending <see cref="RunWhenClear"/> polls deterministically.</summary>
+        internal static void PollClearWaitersForTests()
+        {
+            foreach (var waiter in _clearWaiters.ToArray()) waiter.Poll();
+        }
+
+        /// <summary>
+        /// WPF ChaosGifCascadeOverlay.cs:143-193: run <paramref name="action"/> as soon as the rain stops.
+        /// Fires immediately when not raining; otherwise polls the UI dispatcher until clear or
+        /// <paramref name="maxWait"/> elapses. <paramref name="onExpired"/> is the unconditional give-up
+        /// callback on every path where <paramref name="action"/> will not run (no dispatcher, timeout,
+        /// or deferred exception). Like WPF, <see cref="CloseActive"/> leaves pending waits alone; callers
+        /// re-check their own preconditions at fire time and <c>BubblePayloadHost.Stop</c> disposes its handle.
+        /// </summary>
+        public static void RunWhenClear(Action action, TimeSpan maxWait, string tag, Action? onExpired = null)
+        {
+            _ = RunWhenClearHandle(action, maxWait, tag, onExpired);
+        }
+
+        internal static IDisposable? RunWhenClearHandle(Action action, TimeSpan maxWait, string tag, Action? onExpired = null)
+        {
+            if (action == null) return null;
+            bool canDispatch = CanDispatchForTests?.Invoke() ?? (Application.Current != null);
+            if (!canDispatch)
+            {
+                try { onExpired?.Invoke(); } catch { }
+                return null;
+            }
+
+            if (!Dispatcher.UIThread.CheckAccess())
+            {
+                Dispatcher.UIThread.Post(() => RunWhenClear(action, maxWait, tag, onExpired), DispatcherPriority.Normal);
+                return null;
+            }
+
+            if (!IsRaining)
+            {
+                try { action(); }
+                catch (Exception ex) { Log.Debug("GifCascade.RunWhenClear({Tag}) immediate: {E}", tag, ex.Message); }
+                return null;
+            }
+
+            var waiter = new ClearWaiter(action, maxWait, tag, onExpired);
+            _clearWaiters.Add(waiter);
+            Log.Information("GifCascade: deferring {Tag} until the cascade clears", tag);
+            return waiter;
+        }
+
+        private sealed class ClearWaiter : IDisposable
+        {
+            private readonly Action _action;
+            private readonly Action? _onExpired;
+            private readonly string _tag;
+            private readonly TimeSpan _maxWait;
+            private readonly long _started;
+            private readonly DispatcherTimer _timer;
+            private bool _done;
+
+            public ClearWaiter(Action action, TimeSpan maxWait, string tag, Action? onExpired)
+            {
+                _action = action;
+                _onExpired = onExpired;
+                _tag = tag;
+                _maxWait = maxWait;
+                _started = Clock.GetTimestamp();
+                _timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = RunWhenClearPollInterval };
+                _timer.Tick += (_, _) => Poll();
+                _timer.Start();
+            }
+
+            public void Poll()
+            {
+                if (_done) return;
+                bool expiredInvoked = false;
+                try
+                {
+                    if (IsRaining && Clock.GetElapsedTime(_started, Clock.GetTimestamp()) < _maxWait) return;
+                    _done = true;
+                    _timer.Stop();
+                    _clearWaiters.Remove(this);
+                    if (IsRaining)
+                    {
+                        Log.Information("GifCascade: deferred {Tag} expired - still raining after {Sec:F0}s", _tag, _maxWait.TotalSeconds);
+                        expiredInvoked = true;
+                        _onExpired?.Invoke();
+                        return;
+                    }
+                    Log.Information("GifCascade: cascade cleared - firing deferred {Tag}", _tag);
+                    _action();
+                }
+                catch (Exception ex)
+                {
+                    _done = true;
+                    try { _timer.Stop(); } catch { }
+                    _clearWaiters.Remove(this);
+                    if (!expiredInvoked)
+                    {
+                        try { _onExpired?.Invoke(); } catch { }
+                    }
+                    Log.Debug("GifCascade.RunWhenClear({Tag}): {E}", _tag, ex.Message);
+                }
+            }
+
+            public void Dispose()
+            {
+                _done = true;
+                _timer.Stop();
+                _clearWaiters.Remove(this);
+            }
+        }
 
         /// <summary>WPF Show: draws a batch from the enabled flash pool off the UI thread, then rains it.</summary>
         public static void Show(double spawnRatePerSec, double durationSec, double gifSize, double fallSpeed, double opacity, double startScale = 1.0)
@@ -130,18 +248,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (files.Count == 0) { Log.Debug("GifCascade: no images in pool - nothing to rain"); return; }
             var w = Create();
             if (w == null) return;
+            bool chaosRun = ChaosRunHost.IsActive;
+            bool topmost = !chaosRun || CoreSettings.Current.ChaosPinOnTop;
+            w.Topmost = topmost;
             if (!w.IsVisible) w.Show();   // idles hidden between cascades
-            if (!SkipPlatformChecksForTests) X11Overlay.Raise(w);   // WPF ChaosWindowZ.RaiseAboveVideo / ForceTopmost
+            if (!SkipPlatformChecksForTests)
+            {
+                if (topmost) X11Overlay.Raise(w);   // WPF ChaosWindowZ.RaiseAboveVideo / ForceTopmost
+                else ConfigureWindow(w, w._bounds, false, false);
+            }
             w.Restart(files, spawnRatePerSec, durationSec, gifSize, fallSpeed, opacity, startScale);
             RunId++;
-            Log.Information("GifCascade: raining (pool={N}, spread=[{L:F0}..{R:F0}])",
-                files.Count, w._cascade.SpawnLeft, w._cascade.SpawnLeft + w._cascade.SpawnWidth);
+            Log.Information("GifCascade: raining (pool={N}, spread=[{L:F0}..{R:F0}], chaos={Chaos})",
+                files.Count, w._cascade.SpawnLeft, w._cascade.SpawnLeft + w._cascade.SpawnWidth, chaosRun);
         }
 
-        /// <summary>Re-stack the live window above a mandatory video.</summary>
+        /// <summary>Re-stack the live window above a mandatory video (or demote when ChaosPinOnTop is off).</summary>
         public static void RaiseActive()
         {
-            if (_active != null && !SkipPlatformChecksForTests) X11Overlay.Raise(_active);
+            if (_active == null) return;
+            bool topmost = !ChaosRunHost.IsActive || CoreSettings.Current.ChaosPinOnTop;
+            _active.Topmost = topmost;
+            if (SkipPlatformChecksForTests) return;
+            if (topmost) X11Overlay.Raise(_active);
+            else ConfigureWindow(_active, _active._bounds, false, false);
         }
 
         /// <summary>Close any cascade immediately (run teardown, panic). Safe when idle.</summary>
@@ -164,7 +294,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 return null;
             }
             var w = new ChaosGifCascadeOverlay();
-            if ((!X11Overlay.SetClickThrough(w, true) | !X11Overlay.SetOverrideRedirect(w, w._bounds)) && !SkipPlatformChecksForTests)
+            if ((!X11Overlay.SetClickThrough(w, true) | !ConfigureWindow(w, w._bounds, false, w.Topmost)) && !SkipPlatformChecksForTests)
             {
                 Log.Warning("GifCascade: the platform refused a click-through topmost window, so no gif rain");
                 Refused = true;
@@ -213,7 +343,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             SystemDecorations = WindowDecorations.None;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             Background = Brushes.Transparent;
-            Topmost = true;
+            Topmost = !ChaosRunHost.IsActive || CoreSettings.Current.ChaosPinOnTop;
             ShowInTaskbar = false;
             ShowActivated = false;
             CanResize = false;
