@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -18,12 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
     /// and the settings hook is inlined for the reason spelled out in
     /// <see cref="BubbleCountFeatureControl"/>.
     ///
-    /// <para>The font combo is real rather than two placeholders:
-    /// <c>FontManager.Current.SystemFonts</c> is the cross-platform half of the WPF
-    /// <c>Helpers.FontPickerHelper</c>, and each row previews in its own face exactly as
-    /// <c>Populate</c> did. What does not carry over is that helper's <c>Fredoka (bundled)</c>
-    /// sentinel: the face ships as a WPF <c>pack://</c> Resource and is not packed on this head,
-    /// so offering it would name a font nothing can resolve.</para>
+    /// <para>Installed fonts preview per row; the bundled Fredoka sentinel resolves through AppFonts.</para>
     ///
     /// <para>Still head-side: the flash SURFACE (Views/Overlays/SubliminalOverlay) and the
     /// mod-aware feature art. The loop itself is not - the enable toggle, the interval and the
@@ -42,8 +38,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public SubliminalFeatureControl()
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
+            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Afterglow();   // the gold box's own rows (WPF SuperRows)
 
             PopulateFonts();
+            // WPF FontPickerHelper.cs:246: preview the selected face in the closed picker.
+            // Scope the face to its text so sibling icons retain their inherited font.
+            CmbFont.SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
+            {
+                Text = name,
+                FontFamily = CmbFont.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, name))?.FontFamily ?? FontFamily.Default,
+            });
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             SliderPerMin.ValueChanged += SliderPerMin_Changed;
@@ -56,6 +60,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnManageMessages.Click += BtnManageMessages_Click;
             BtnAdvanced.Click += BtnAdvanced_Click;
 
+            // WPF OnLoaded/OnUnloaded (:30/:36): one ModChanged subscription per loaded control.
+            // RebindToCurrentSettings hooks it (IsLoaded is true inside Loaded) and Unhook drops it.
             Loaded += (_, _) => RebindToCurrentSettings();
             Unloaded += (_, _) => Unhook();
 
@@ -73,6 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 _hooked = CoreSettings.Current;
                 _hooked.PropertyChanged += OnSettingsPropertyChanged;
+                CoreMods.ModChanged += OnModChanged;
             }
             LoadFromSettings();
         }
@@ -81,6 +88,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             if (_hooked != null) _hooked.PropertyChanged -= OnSettingsPropertyChanged;
             _hooked = null;
+            CoreMods.ModChanged -= OnModChanged;
         }
 
         /// <summary>
@@ -100,7 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             }
             if (names.Length == 0) names = new[] { FontFallback };
 
-            foreach (var name in names)
+            foreach (var name in new[] { "Fredoka (bundled)" }.Concat(names))
             {
                 // Tag carries the value that gets stored; Content is what the row shows. Each row
                 // renders in its own face, so the list reads as a real preview, as on WPF.
@@ -108,7 +116,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 {
                     Content = name,
                     Tag = name,
-                    FontFamily = new FontFamily($"{name}, {FontFallback}"),
+                    FontFamily = name == "Fredoka (bundled)" ? new FontFamily(Platform.AppFonts.Fredoka) : new FontFamily($"{name}, {FontFallback}"),
                     FontSize = 14,
                 });
             }
@@ -117,12 +125,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         /// <summary>
         /// Moves the selection to the stored family, else to the fallback, else row 0 - WPF's
         /// <c>match ?? fallbackItem</c> chain.
-        ///
-        /// <para>WPF's <c>ApplySelectedFamily</c> (repainting the CLOSED box in the picked face) is
-        /// deliberately not ported: setting the ComboBox's own FontFamily shifts which face
-        /// Avalonia's fallback chain picks for the emoji on the sibling buttons, and a render
-        /// proved it turns the colour glyphs monochrome. The per-row preview below is the part
-        /// that carries the information.</para>
         /// </summary>
         private void SelectFont(string? wanted)
         {
@@ -163,7 +165,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 SelectFont(s.SubliminalFont);
             }
             finally { _isLoading = false; }
+            RefreshSilentHint();
         }
+
+        private void OnModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(RefreshSilentHint);
+
+        internal void RefreshSilentHint() => TxtWhispersSilentHint.IsVisible =
+            ChkWhispers.IsChecked == true && ConditioningControlPanel.Services.SpokenClipRule.AnySilent(
+                CoreSettings.Current.SubliminalPool.Where(x => x.Value).Select(x => x.Key),
+                Overlays.SubliminalWhisperShow.HasRecordedVoice);
 
         private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
@@ -174,7 +184,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 e.PropertyName == nameof(AppSettings.SubAudioEnabled) ||
                 e.PropertyName == nameof(AppSettings.SubAudioVolume) ||
                 e.PropertyName == nameof(AppSettings.SubliminalSolidMode) ||
-                e.PropertyName == nameof(AppSettings.SubliminalFont))
+                e.PropertyName == nameof(AppSettings.SubliminalFont) ||
+                e.PropertyName == nameof(AppSettings.SubliminalPool))
             {
                 Dispatcher.UIThread.Post(LoadFromSettings);
             }
@@ -237,6 +248,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (s.SubAudioEnabled == on) return;
             s.SubAudioEnabled = on;
             CoreSettings.Save();
+            RefreshSilentHint();
         }
 
         private void SliderWhisperVol_Changed(object? sender, RangeBaseValueChangedEventArgs e)
@@ -292,6 +304,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 CoreMods.GetDefaultSubliminalPool().Keys, StringComparer.OrdinalIgnoreCase);
 
             var dialog = new Dialogs.TextEditorDialog("Subliminal Messages", s.SubliminalPool);
+            dialog.MarkSilentLines(Overlays.SubliminalWhisperShow.HasRecordedVoice);
             if (await dialog.ShowDialogSafe<bool?>(owner) != true || dialog.ResultData == null) return;
 
             // Remember hand-added phrases (and forget removed ones) so the cross-mod prune
@@ -313,6 +326,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
             s.SubliminalPool = dialog.ResultData;
             CoreSettings.Save();
+            RefreshSilentHint();
             Log.Information("Subliminal pool updated: {Count} items", dialog.ResultData.Count);
         }
 

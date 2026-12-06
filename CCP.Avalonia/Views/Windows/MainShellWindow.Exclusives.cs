@@ -65,7 +65,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void RefreshExclusivesTab()
         {
             Named<Tabs.ExclusivesTabView>("ExclusivesTab")?.RefreshVault();
-            RefreshInvites();
+            AppSettingsPage?.SectionAccount.PlansView.RefreshVault();   // WPF MainWindow/MainWindow.Exclusives.cs:960 repaints every built view, the Plans copy too (and its throttled invites read)
         }
 
         /// <summary>WPF OpenExclusiveFeature (main 2e9080399): each card opens the door the launcher or the Play
@@ -77,12 +77,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             switch (key)
             {
                 case "gazeminigame": Named<Tabs.PlayTabView>("PlayTab")?.OpenGazeMinigame(); break;
+                case "backroom": LaunchPlayBackRoom(); break;                          // WPF :204 BtnStartBackRoom_Click
+                case "breakout": LaunchPlayBreakout(); break;                          // WPF :205, the Play wall's door
+                case "goon": LaunchPlayGoon(); break;                                  // WPF :206, sign-in first
+                case "dtrh": LaunchPlayLauncherGame(Games.GameWindow.DtrhId); break;   // WPF :208 LaunchExclusiveGame
+                case "arcademy": LaunchPlayLauncherGame("arcademy"); break;            // WPF :209 LaunchExclusiveGame
+                case "focusgaze": OpenFocusGazeSwitch(); break;                       // WPF :242
                 default: ShowTab(key); break;
             }
         }
 
-        /// <summary>WPF _invitePanel.RefreshAsync(): throttled inside, so a repaint storm costs one read.</summary>
-        internal void RefreshInvites() => _ = Named<Tabs.ExclusivesTabView>("ExclusivesTab")
-            ?.FindControl<Controls.Invites.InvitePanel>("InvitesHost")?.RefreshAsync();
+        /// <summary>WPF OpenFocusGazeSwitch (MainWindow.Exclusives.cs:257): Focus Gaze is a switch on the Play
+        /// wall, not a window, so go there and show it. The switch's own handler asks the tier gate;
+        /// navigating never turns it on.</summary>
+        private void OpenFocusGazeSwitch()
+        {
+            ShowTab("playeyes");   // "play" is the launcher's Games door now (declutter wave 2)
+            var slot = Named<Tabs.PlayTabView>("PlayTab")?.FindControl<Control>("SlotFocusGaze");
+            if (slot == null) return;
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                try { slot.BringIntoView(); }
+                catch (System.Exception ex) { Serilog.Log.Debug("Focus Gaze bring-into-view: {E}", ex.Message); }
+            }, global::Avalonia.Threading.DispatcherPriority.Background);   // after the Play tab's first layout
+        }
     }
 }

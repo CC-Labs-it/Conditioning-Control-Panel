@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Serilog;
+using ConditioningControlPanel.Services.BackRoom;
 
 namespace ConditioningControlPanel.Services.Chaos
 {
@@ -32,7 +33,7 @@ namespace ConditioningControlPanel.Services.Chaos
             public bool Truncated { get; set; }
         }
 
-        internal static Manifest Build(string? root, Func<string, string> url, IEnumerable<string>? disabledPaths, bool videos = true)
+        internal static Manifest Build(string? root, Func<string, string> url, IEnumerable<string>? disabledPaths, bool videos = true, IEnumerable<string>? disabledFolders = null, int maxEntries = MaxEntries)
         {
             var m = new Manifest();
             if (string.IsNullOrEmpty(root)) return m;
@@ -60,7 +61,7 @@ namespace ConditioningControlPanel.Services.Chaos
                         string rel;
                         try { rel = Path.GetRelativePath(root, f).Replace('\\', '/'); }
                         catch { rel = Path.GetFileName(f); }
-                        if (disabled.Count > 0 && disabled.Contains(rel)) continue;
+                        if ((disabled.Count > 0 && disabled.Contains(rel)) || AssetFolderExclusion.IsUnderAny(rel, disabledFolders)) continue;
                         long len;
                         try { len = new FileInfo(f).Length; } catch { continue; }
                         if (len <= 0 || len > cap) { m.Skipped++; continue; }
@@ -69,12 +70,12 @@ namespace ConditioningControlPanel.Services.Chaos
                     }
                 }
                 int total = m.Images.Count + m.Videos.Count;
-                if (total > MaxEntries)
+                if (total > maxEntries)
                 {
                     var rng = new Random();
-                    int imgKeep = (int)Math.Round(MaxEntries * (double)m.Images.Count / total);
+                    int imgKeep = (int)Math.Round(maxEntries * (double)m.Images.Count / total);
                     Downsample(m.Images, imgKeep, rng);
-                    Downsample(m.Videos, MaxEntries - imgKeep, rng);
+                    Downsample(m.Videos, maxEntries - imgKeep, rng);
                     m.Truncated = true;
                 }
                 Log.Information("[Game] manifest: {I} images, {V} videos, {S} skipped{T}",
@@ -126,6 +127,35 @@ namespace ConditioningControlPanel.Services.Chaos
                 type = "media", reqId, seed, source = gifs.Count > 0 ? "local" : "bundled",
                 gifs, words = Array.Empty<object>(),
             };
+        }
+
+        // WPF BackRoomMedia.cs:151-170, 275-311, 419-445. Remote clips are already
+        // materialized on the head's asset origin; an empty remote pool falls back to local.
+        internal static BackRoomMediaDeal BreakoutMedia(Manifest library, int seed, int count,
+            string source, int ratio, IReadOnlyList<Entry> remote, IReadOnlyList<BackRoomWord> words)
+        {
+            var local = library.Images
+                .Where(e => e.Url.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) || e.Url.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(e => e.Url, StringComparer.Ordinal).ToList();
+            var localRng = new Random(seed);
+            for (int i = local.Count - 1; i > 0; i--) { int j = localRng.Next(i + 1); (local[i], local[j]) = (local[j], local[i]); }
+            var online = remote.ToList();
+            var onlineRng = new Random(unchecked(seed * 23 + 5));
+            for (int i = 0; i < online.Count; i++) { int j = onlineRng.Next(i, online.Count); (online[i], online[j]) = (online[j], online[i]); }
+            if (source == "online" && online.Count > 0) local.Clear();
+            var picks = new List<(Entry Entry, string Src)>();
+            var rng = new Random(unchecked(seed * 7 + 11));
+            int li = 0, ri = 0;
+            while (source != "bundled" && picks.Count < count && (li < local.Count || ri < online.Count))
+            {
+                bool useRemote = source == "online" || (source == "mixed" && rng.Next(100) < Math.Clamp(ratio, 0, 100));
+                if (source is not ("online" or "mixed")) ri = online.Count;
+                if (useRemote && ri < online.Count) picks.Add((online[ri++], "online"));
+                else if (li < local.Count) picks.Add((local[li++], "pool"));
+                else if (ri < online.Count) picks.Add((online[ri++], "online"));
+            }
+            return new BackRoomMediaDeal(seed,
+                picks.Select((p, i) => new BackRoomGif("g" + i, p.Entry.Url, 0, 0, p.Src)).ToArray(), words, source);
         }
 
         private static IEnumerable<string> Walk(string dir, int depth)

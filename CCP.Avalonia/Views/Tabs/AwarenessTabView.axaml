@@ -82,12 +82,7 @@
                 <Border Grid.Row="0" Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
                         BorderBrush="{StaticResource TabHueBorderBrush}" BorderThickness="2" Margin="0,0,0,12">
                     <Grid>
-                        <!-- MOD-ART CARRIER. On WPF, MainWindow.xaml.cs (descImageMap) writes
-                             AwarenessTab.ImgAwarenessFeature.Source when a mod overrides
-                             features/awareness.png, and the hero/side plates take their
-                             ImageSource from it by ElementName binding. This head ships no
-                             bitmap yet, so the carrier stays as a zero-size Image with no
-                             Source and the two plates draw the hue wash. -->
+                        <!-- Mod-aware carrier shared by the two plates. -->
                         <Image x:Name="ImgAwarenessFeature" Width="0" Height="0" IsVisible="False"
                                Source="avares://CCP.Avalonia/Resources/features/awareness.png"/>
 
@@ -97,7 +92,7 @@
                              what this head drew before rather than to a hole. -->
                         <Border CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right"
                                 Background="{StaticResource TabHueWashBrush}">
-                            <Border CornerRadius="0,16,16,0">
+                            <Border x:Name="AwarenessHeroArt" CornerRadius="0,16,16,0">
                                 <Border.Background>
                                     <ImageBrush Source="avares://CCP.Avalonia/Resources/features/awareness.png"
                                                 Stretch="UniformToFill" AlignmentX="Right"/>
@@ -115,7 +110,7 @@
                             <fx:IconGlyph Kind="Eye" Size="22" VerticalAlignment="Center" Margin="0,0,10,0"/>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Theme="{StaticResource Type.CardTitle}" Text="Awareness Engine"/>
-                                <TextBlock Text="She's watching your screen and your typing. React in real time."
+                                <TextBlock Text="{loc:Str awareness_hero_subtitle}"
                                            FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,1,0,0"/>
                             </StackPanel>
                         </StackPanel>
@@ -137,10 +132,13 @@
                             <TextBlock x:Name="TxtAwarenessStatus" Text="Off"
                                        Foreground="{DynamicResource TextMutedBrush}"
                                        FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <TextBlock Text="{loc:Str label_awareness_start_on_launch}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <CheckBox x:Name="ChkAwarenessStartOnLaunch" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" Margin="0,0,12,0" IsCheckedChanged="ChkAwarenessStartOnLaunch_Changed"/>
                             <Border CornerRadius="99" Background="#8C131320" VerticalAlignment="Center"
                                     BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
                                     Padding="12,5,12,5">
-                                <CheckBox x:Name="ChkAwarenessMaster" sessionLock:SessionLock.Owned="True"
+                                <!-- WPF 7.2.3 a31c8002b (#1533): not session-locked, so Awareness always turns off. -->
+                                <CheckBox x:Name="ChkAwarenessMaster"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                           IsCheckedChanged="ChkAwarenessMaster_Changed">
                                     <ToolTip.Tip>
@@ -210,7 +208,7 @@
                             <Grid Margin="4,0,4,10">
                                 <TextBlock Text="PRESETS" Foreground="{StaticResource TabHueBrush}" FontSize="10" FontWeight="Bold"
                                            VerticalAlignment="Center"/>
-                                <TextBlock Text="One-click packs — click any card to preview or install"
+                                <TextBlock Text="{loc:Str awareness_presets_hint}"
                                            HorizontalAlignment="Right"
                                            Foreground="{DynamicResource TextDimBrush}" FontSize="10" FontStyle="Italic"/>
                             </Grid>
@@ -632,13 +630,15 @@
                          Border clips its Background to CornerRadius but does NOT clip child content,
                          so a child Image would square off the rounded corners (round-2 lesson).
                          Pinned to the top with a fixed height - this is a very tall page and a
-                         stretched plate would be a 2000px column of upscaled art. The bitmap is not
-                         on this head yet, so the plate keeps its frame, its scrim and its geometry
-                         and stands the feature glyph in for the art. -->
-                    <Border hover:HoverPop.IsEnabled="True" Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
+                         stretched plate would be a 2000px column of upscaled art. WPF
+                         AwarenessTabView.xaml:625-648: the feature art is the plate's background. -->
+                    <Border x:Name="AwarenessSideArt" hover:HoverPop.IsEnabled="True" Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
                             BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                            Background="{StaticResource TabHueWashBrush}"
                             VerticalAlignment="Top" Height="520">
+                        <Border.Background>
+                            <ImageBrush Source="avares://CCP.Avalonia/Resources/features/awareness.png"
+                                        Stretch="UniformToFill"/>
+                        </Border.Background>
                         <!-- Scrim so the plate sits under the page instead of fighting it. -->
                         <Border CornerRadius="12">
                             <Border.Background>
@@ -647,8 +647,6 @@
                                     <GradientStop Color="#00000000" Offset="0.45"/>
                                 </LinearGradientBrush>
                             </Border.Background>
-                            <fx:IconGlyph Kind="Eye" Size="72" Opacity="0.45"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </Border>
                 </Grid>

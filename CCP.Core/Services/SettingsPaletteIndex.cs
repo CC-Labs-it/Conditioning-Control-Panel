@@ -145,6 +145,10 @@ namespace ConditioningControlPanel.Services
         /// (head-only, reads App). Unset (Avalonia): the game has a Core LauncherCards card.</summary>
         public static volatile Func<string, bool>? GameAvailableProvider;
 
+        /// <summary>A head with no Wallpaper door (Dynamic is DirectComposition, Static and Own write
+        /// through a Windows API) says false here. Unseeded: the row stays.</summary>
+        public static volatile Func<bool>? WallpaperDoorAvailableProvider;
+
         internal static bool JustDropDoorAvailable()
         {
             try { return JustDropDoorAvailableProvider?.Invoke() ?? false; }
@@ -436,7 +440,7 @@ namespace ConditioningControlPanel.Services
             Door("companion", "nav_door_companion", "🤖", "companion", "companion ai avatar");
             // Phase 6: the Play door's default destination is the card wall's own key. "lab" is
             // still a working alias but is no longer the name of anything that exists.
-            Door("play", "nav_door_play", "🎮", "play", "play games lab");
+            Door("play", "nav_door_play", "🎮", "playeyes", "play lab experiments gaze focus blink trainer intake lockdown remote control loom gaze minigame eyes sessions");
             Door("you", "nav_door_you", "👤", "discord", "you profile progress");
             Door("social", "nav_section_social", "🫂", "availablesubjects", "social lobby friends leash remote leaderboard together");
             Door("library", "nav_door_library", "📚", "assets", "library assets media");
@@ -503,16 +507,17 @@ namespace ConditioningControlPanel.Services
             // Nav rework polish (2026-10-06): this row is the Games pill ("Go to > Play", caption
             // Games) and lands on the Games zone, so it is the navigation twin of the game.* rows
             // below, which LAUNCH. The Play door row above keeps the "Play" caption.
+            // Declutter wave 2: "play" opens the launcher's Games door now, so the row names no
+            // Play zone (it would scroll and glow a collapsed header behind the launcher).
             list.Add(new SettingsPaletteEntry
             {
                 Id = "tab.play",
                 LabelKey = "nav_tab_games",
                 Glyph = "🕹️",
                 TabKey = "play",
-                PlayZone = "games",
                 ContextKeys = new[] { GroupNav, "nav_door_play" },
-                Aliases = "play games lab experiments gaze focus blink trainer intake lockdown remote control loom tier 2 " +
-                          "gaze minigame haptics vibration",
+                Aliases = "play games launcher " +
+                          "arcade",
             });
 
             // DECLARED AFTER Play on purpose, and the order is the whole point. Score() gives every
@@ -716,6 +721,7 @@ namespace ConditioningControlPanel.Services
             Setting("enable_deeper", "setting_deeper_enable", "🌊", "general",
                     new[] { "ChkEnableDeeper" }, "set2_section_general", "deeper enable tab");
 
+
             // Devices - webcam
             Setting("webcam_device", "set2_palette_webcam_device", "📷", "devices",
                     new[] { "CmbWebcamDevice" }, "set2_section_devices", "webcam camera device select");
@@ -770,8 +776,8 @@ namespace ConditioningControlPanel.Services
             Setting("intake_nudge", "label_intake_nudge_enabled", "🔔", "notifications",
                     new[] { "ChkIntakeNudge" }, "set2_section_notifications", "intake pass reminder nudge weekly");
             Setting("suppress_perk_notifications", "label_suppress_perk_notifications", "🔕", "notifications",
-                    new[] { "ChkSuppressPerkNotifications" }, "set2_section_notifications",
-                    "silence mute perk popup toast lucky 10x 20x xp multiplier pink rush quest complete ping sound immersion");
+                    new[] { "CmbPerkEffects" }, "set2_section_notifications",
+                    "perk effects silence mute popup toast lucky 10x 20x xp multiplier pink rush wash glow sparkle sparkly quest complete ping sound immersion off");
             Setting("banner_pool", "banner_pool_enabled", "💬", "notifications",
                     new[] { "ChkBannerPool" }, "set2_section_notifications",
                     "banner header line pool taglines trivia rotating message");
@@ -819,7 +825,10 @@ namespace ConditioningControlPanel.Services
             {
                 var e = list[i];
                 var old = e.Id.StartsWith("set.", StringComparison.Ordinal) ? Array.Empty<string>() : OldNamesFor(e.TabKey, e.SectionKey);
-                bool retired = !string.IsNullOrEmpty(e.TabKey) && UI.NavSections.Redirects.ContainsKey(e.TabKey);
+                // A key that opens a launcher door ("play", declutter wave 2) is filed under its old
+                // section for the chrome but still does something: it stays searchable.
+                bool retired = !string.IsNullOrEmpty(e.TabKey) && UI.NavSections.Redirects.ContainsKey(e.TabKey)
+                    && UI.NavSections.LauncherDoorFor(e.TabKey) == null;
                 if (old.Length == 0 && !retired) continue;
                 list[i] = new SettingsPaletteEntry
                 {
@@ -896,7 +905,7 @@ namespace ConditioningControlPanel.Services
             // ---- Studio rack modules ---------------------------------------------------
             // One row per module so "bubble pop" opens Bubble Pop, not the rack's first module.
             // Haptics and Scheduler/Ramp are not here: they are pills with rows of their own.
-            void Rack(string key, string labelKey, string glyph, string aliases) =>
+            void Rack(string key, string labelKey, string glyph, string aliases, Func<bool>? available = null) =>
                 list.Add(new SettingsPaletteEntry
                 {
                     Id = "rack." + key,
@@ -905,6 +914,7 @@ namespace ConditioningControlPanel.Services
                     TabKey = "studio",
                     RackKey = key,
                     StripLeadingGlyph = true,
+                    IsAvailable = available,
                     ContextKeys = new[] { GroupNav, "nav_door_studio" },
                     Aliases = aliases,
                 });
@@ -914,6 +924,11 @@ namespace ConditioningControlPanel.Services
             Rack("subliminal", "section_subliminals_2", "💭", "subliminal subliminals words");
             Rack("spiral", "label_spiral_overlay", "🌀", "spiral overlay");
             Rack("pinkfilter", "label_pink_filter", "💗", "pink filter tint");
+            Rack("wallpaper", "set2_section_wallpaper", "🖼️",
+                 "wallpaper desktop background collage live wallpaper engine static dynamic moving animated gif webp " +
+                 "own image pick my own picture browse file rotate new wallpaper every interval seconds " +
+                 "run with ccp always on all the time while open keep",
+                 () => WallpaperDoorAvailableProvider?.Invoke() ?? true);
             Rack("visuals", "section_visuals", "👁", "visuals");
             Rack("bubbles", "label_bubble_pop", "🫧", "bubbles bubble pop");
             Rack("bubblecount", "label_bubble_count", "🔢", "bubble count counting");
@@ -941,6 +956,7 @@ namespace ConditioningControlPanel.Services
 
             Game("backroom", "🎰", "back room casino slots slot machine wheel blackjack roulette sparkle points");
             Game("race", "🏎️", "racing racing thoughts race kart");
+            Game("raceclassic", "🏁", "racing thoughts classic 2d race original old race");
             Game("dtrh", "🕳️", "rabbit hole down the rabbit hole descent dtrh");
             Game("arcademy", "🎓", "arcademy academy campus school");
             Game("goon", "🎮", "goon goon game 1v1 duel");

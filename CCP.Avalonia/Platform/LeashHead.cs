@@ -2,9 +2,10 @@
 // Services/Leash/LeashServiceApp.cs CreateForApp + AppDayInputs, LeashCutSafetyApp.cs AppTargets and
 // ChasterLeashTab.cs. The service itself is Core (CCP.Core/Services/Leash); this is the head's half.
 // The task runner is Platform/LeashTaskHost (gate card: MainShellWindow.LeashGate).
-// ponytail: the explainer/drawer UI lands with the Drawer unit.
+// Friend offer state is shared by the rail drawer and the Friends page.
 using System;
 using System.IO;
+using System.Collections.Generic;
 using Avalonia.Threading;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Friends;
@@ -16,7 +17,57 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 internal static class LeashHead
 {
     /// <summary>WPF App.Leash. Null until startup built it and after exit.</summary>
-    internal static ILeashService? Service { get; set; }
+    private static ILeashService? _service;
+    internal static event Action? ServiceChanged;
+    private static string? _offerAccount;
+    internal static HashSet<string> SentOffers = new(), PendingOffers = new();
+    internal static event Action? OffersChanged;
+    internal static ILeashService? Service
+    {
+        get => _service;
+        set
+        {
+            if (ReferenceEquals(_service, value)) return;
+            if (_service != null) { _service.SnapshotChanged -= OfferSnapshot; _service.EventArrived -= OfferEvent; }
+            _service = value;
+            ResetOffers();
+            if (_service != null) { _service.SnapshotChanged += OfferSnapshot; _service.EventArrived += OfferEvent; }
+            ServiceChanged?.Invoke();
+        }
+    }
+    private static void ResetOffers()
+    {
+        _offerAccount = CoreSettings.Current.UnifiedId;
+        SentOffers = new(); PendingOffers = new();
+        OffersChanged?.Invoke();
+    }
+    internal static void CheckOfferAccount()
+    {
+        if (_offerAccount != CoreSettings.Current.UnifiedId) ResetOffers();
+    }
+    internal static void OfferChanged() => OffersChanged?.Invoke();
+
+    /// <summary>WPF LeashSurfaces._iCut: a cut pressed here already sounded and was said, so the Ended
+    /// event it brings back is swallowed once (MainShellWindow.LeashAsks OnLeashEvent).</summary>
+    internal static bool SelfCut;
+    /// <summary>WPF LeashSurfaces.NoteCut (:268-273): the cut sound plays once, before the service cut runs.</summary>
+    internal static void NoteCut()
+    {
+        SelfCut = true;
+        LeashSound.Cut(DateTime.UtcNow);
+    }
+    private static void OfferSnapshot(LeashSnapshot snap)
+    {
+        CheckOfferAccount();
+        bool changed = false;
+        foreach (var held in snap.Holding) changed |= SentOffers.Remove(held.Who.Id);
+        if (changed) OfferChanged();
+    }
+    private static void OfferEvent(LeashEvent e)
+    {
+        CheckOfferAccount();
+        if (e.Kind is LeashEventKind.Answered or LeashEventKind.Ended && SentOffers.Remove(e.From.Id)) OfferChanged();
+    }
 
     // The Wayland portal may be unbound, rebound, or unable to prove a key release.
     internal static bool WaylandSession => OperatingSystem.IsLinux()
@@ -112,6 +163,12 @@ internal static class LeashHead
     /// <summary>WPF LeashServiceApp.AppDayInputs: R's numbers, read fresh.</summary>
     internal static LeashDayInputs? DayInputs()
     {
+        // WPF Services/Leash/LeashServiceApp.cs:32-38: use today's day log, not the lifetime total.
+        var local = DateTime.Now;
+        int minutes = 0;
+        try { minutes = App.FeatureDayLog?.ConditioningMinutesOn(local) ?? 0; }
+        catch (Exception ex) { Serilog.Log.Debug("Leash minutes read failed: {E}", ex.Message); }
+
         int done = 0, total = 0;
         try
         {
@@ -147,10 +204,7 @@ internal static class LeashHead
         }
         catch (Exception ex) { Serilog.Log.Debug("Leash chaster read failed: {E}", ex.Message); }
 
-        // ponytail: WPF reads today's conditioning minutes from App.FeatureDayLog; that log is not on
-        // this head, so minutes report 0 and a Minutes assignment cannot complete (LeashAssignRule.Met)
-        // until lane feature-day-log-core moves it to Core writing the same feature_day_log.json.
-        return new LeashDayInputs(DateTime.Now, 0, done, total, streak, linked, ends, hidden, tab);
+        return new LeashDayInputs(local, minutes, done, total, streak, linked, ends, hidden, tab);
     }
 
     /// <summary>WPF ChasterLeashTab: the same NoteSeconds path, literal row ids.</summary>
