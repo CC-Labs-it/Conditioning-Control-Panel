@@ -210,6 +210,94 @@ public sealed class MandatoryVideoBrowserTests
         finally { o.RoutedPlaybackForTests = null; }
     });
 
+    /// <summary>WPF VideoService.Browser.cs:172,175,630 and BrowserVideoEngine.cs:552-553: Gentle Visuals
+    /// clips stay on the browser engine, send rate and fadeMs to primary and mirrors, delay controls until
+    /// the page fade completes, and keep the natural soft exit curtain.</summary>
+    [Fact]
+    public Task GentleVisualsClipsStayOnTheBrowserEngineAndDelayControlsUntilFadeCompletes() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.TwoScreens();
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        rig.Settings.Current.GentleVisuals = true;
+        rig.Settings.Current.GentleFadeSeconds = 0.25;
+        rig.Settings.Current.GentleSpeed = 0.5;
+        var o = MandatoryVideoOverlay.Instance;
+        var oldClickThrough = o.MakeGentleClickThrough;
+        o.MakeGentleClickThrough = _ => true;
+        try
+        {
+            await rig.Open(strict: false, windows: 2);
+            var browser = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser);
+            Assert.Null(o.Sink);
+            Assert.Equal(2, browser.Views.Count);
+            foreach (var x in o.Surfaces)
+                Assert.DoesNotContain(((Panel)x.Window.Content!).Children.OfType<Border>(), b => ReferenceEquals(b.Background, global::Avalonia.Media.Brushes.Black));
+
+            foreach (var v in browser.Views) v.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            Assert.Equal(2, scripts.Count);
+            Assert.All(scripts, s => { Assert.Contains("\"rate\":1", s); Assert.Contains("\"fadeMs\":250", s); });
+
+            Send(browser.Views[0], new { type = "playing" });
+            Assert.Empty(o.ControlHosts);                                   // controls wait for the page fade
+            Assert.Equal(1.0, o.Surfaces[0].Picture.Opacity);
+
+            for (var i = 0; i < 40 && o.ControlHosts.Count < 2; i++)
+            {
+                await Task.Delay(25);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Equal(2, o.ControlHosts.Count);
+            Assert.All(o.ControlHosts, host => Assert.True(host.IsVisible));
+
+            Send(browser.Views[0], new { type = "ended" });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(o.Windows);
+            Assert.Null(o.Browser);
+            Assert.Equal(2, o.ExitCurtains.Count);
+            o.CloseAll();
+            Assert.Empty(o.ExitCurtains);
+        }
+        finally { o.CloseAll(); o.MakeGentleClickThrough = oldClickThrough; }
+    });
+
+    /// <summary>Safety: panic during the browser gentle fade cancels the queued controls reveal and closes
+    /// immediately with no soft exit curtain.</summary>
+    [Fact]
+    public Task PanicDuringGentleBrowserFadeCancelsQueuedControlsAndDropsCurtains() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.Settings.Current.GentleVisuals = true;
+        rig.Settings.Current.GentleFadeSeconds = 0.25;
+        var o = MandatoryVideoOverlay.Instance;
+        var oldClickThrough = o.MakeGentleClickThrough;
+        o.MakeGentleClickThrough = _ => true;
+        try
+        {
+            await rig.Open(strict: false);
+            var browser = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser);
+            var page = browser.Views[0];
+            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            Send(page, new { type = "playing" });
+            Assert.Empty(o.ControlHosts);
+
+            PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+            await Task.Delay(300);
+            for (var i = 0; i < 5; i++) { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
+
+            Assert.Empty(o.Windows);
+            Assert.Null(o.Browser);
+            Assert.Empty(o.ControlHosts);
+            Assert.Empty(o.ExitCurtains);
+            Assert.False(BrowserVideoSurface.SessionActive);
+        }
+        finally { o.CloseAll(); o.MakeGentleClickThrough = oldClickThrough; }
+    });
+
     [Theory]
     [InlineData(false, false, 4, true)]    // media error before playing: LibVLC replay, the file is marked
     [InlineData(false, false, 0, true)]    // engine failure before playing: LibVLC replay, the engine stands down
