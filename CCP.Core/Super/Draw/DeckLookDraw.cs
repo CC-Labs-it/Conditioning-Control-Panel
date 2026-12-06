@@ -27,7 +27,7 @@ public sealed class DeckLookDraw : IDisposable
     /// sides of it. Plain, or a card too small for a band, draws nothing. Returns the band's width (0 = none),
     /// so a caller can keep a badge inside it.
     /// </summary>
-    public float DrawFrame(SKCanvas canvas, SKRect r, float radius, DeckBack back, byte alpha)
+    public float DrawFrame(SKCanvas canvas, SKRect r, float radius, DeckBack back, byte alpha, double t = 0, bool gentle = false)
     {
         if (!DeckLooks.FrameShows(back) || alpha == 0) return 0;
         float band = (float)DeckLooks.FrameBand(r.Width, r.Height);
@@ -39,11 +39,29 @@ public sealed class DeckLookDraw : IDisposable
         using (var outer = new SKRoundRect(new SKRect(0, 0, w, h), outerR))
         using (var inner = new SKRoundRect(new SKRect(band, band, w - band, h - band), innerR))
         {
-            _band.Shader = Tile(back, DeckLooks.FrameTile(back, band));
-            _band.Color = new SKColor(255, 255, 255, alpha);
-            canvas.DrawRoundRectDifference(outer, inner, _band);
-            _band.Shader = null;
+            if (back == DeckBack.YearOne)
+            {
+                _band.Color = Colour(DeckLooks.Gilt, alpha);
+                canvas.DrawRoundRectDifference(outer, inner, _band);
+                // the foil: a rainbow sweep turning about the card's centre, seen only through the band
+                int clip = canvas.Save();
+                canvas.ClipRoundRect(outer, SKClipOperation.Intersect, true);
+                canvas.ClipRoundRect(inner, SKClipOperation.Difference, true);
+                canvas.Translate(w / 2, h / 2);
+                canvas.RotateDegrees((float)DeckLooks.GiltFoilDeg(t));
+                _foil.Color = new SKColor(255, 255, 255, (byte)(alpha * (gentle ? 0.5f : 0.72f)));
+                canvas.DrawCircle(0, 0, (float)Math.Sqrt(w * w + h * h) / 2 + 2, _foil);
+                canvas.RestoreToCount(clip);
+            }
+            else
+            {
+                _band.Shader = Tile(back, DeckLooks.FrameTile(back, band));
+                _band.Color = new SKColor(255, 255, 255, alpha);
+                canvas.DrawRoundRectDifference(outer, inner, _band);
+                _band.Shader = null;
+            }
         }
+        if (back == DeckBack.YearOne) DrawGilt(canvas, w, h, band, outerR, alpha, t);
         if (back == DeckBack.Lace)
         {
             // a fine thread down the middle of the lace band
@@ -60,6 +78,119 @@ public sealed class DeckLookDraw : IDisposable
         canvas.DrawRoundRect(new SKRect(band - o, band - o, w - band + o, h - band + o), innerR + o, innerR + o, _line);
         canvas.RestoreToCount(save);
         return band;
+    }
+
+    /// <summary>The rainbow foil under the Year One band: a sweep about the origin, two turns of the house hues.</summary>
+    private readonly SKPaint _foil = new()
+    {
+        IsAntialias = true,
+        Shader = SKShader.CreateSweepGradient(new SKPoint(0, 0), new[]
+        {
+            new SKColor(0xFF, 0x5F, 0xA8), new SKColor(0xB9, 0x6B, 0xFF), new SKColor(0x4F, 0xB4, 0xFF), new SKColor(0x35, 0xE0, 0xB0), new SKColor(0xFF, 0xD7, 0x5A), new SKColor(0xFF, 0x8A, 0x4F),
+            new SKColor(0xFF, 0x5F, 0xA8), new SKColor(0xB9, 0x6B, 0xFF), new SKColor(0x4F, 0xB4, 0xFF), new SKColor(0x35, 0xE0, 0xB0), new SKColor(0xFF, 0xD7, 0x5A), new SKColor(0xFF, 0x8A, 0x4F),
+            new SKColor(0xFF, 0x5F, 0xA8),
+        }, null),
+    };
+
+    /// <summary>A four-point star about the origin, one unit to its tips.</summary>
+    private readonly SKPath _star = BuildStar();
+    private static SKPath BuildStar()
+    {
+        var p = new SKPath();
+        for (int i = 0; i < 8; i++)
+        {
+            double a = i * Math.PI / 4 - Math.PI / 2, r = i % 2 == 0 ? 1 : 0.3;
+            var pt = new SKPoint((float)(r * Math.Cos(a)), (float)(r * Math.Sin(a)));
+            if (i == 0) p.MoveTo(pt); else p.LineTo(pt);
+        }
+        p.Close();
+        return p;
+    }
+
+    private static readonly SKColor[] SparkHues =
+    {
+        new(0xFF, 0xFF, 0xFF), new(0xFF, 0xF4, 0xC2), new(0xFF, 0x9A, 0xC8), new(0x9B, 0xE8, 0xFF), new(0xD9, 0xB8, 0xFF), new(0xA8, 0xF5, 0xD8),
+    };
+
+    private void Star(SKCanvas canvas, float x, float y, float size, float turn, SKColor colour)
+    {
+        if (size < 0.4f || colour.Alpha == 0) return;
+        int save = canvas.Save();
+        canvas.Translate(x, y);
+        canvas.RotateRadians(turn);
+        canvas.Scale(size);
+        _fill.Color = colour;
+        canvas.DrawPath(_star, _fill);
+        canvas.RestoreToCount(save);
+    }
+
+    /// <summary>The Year One band over its gold and foil (rules: DeckLooks.Gilt*): a light line toward the outside, a
+    /// deep one toward the picture, beads with a wave of light running round them, a pink boss with a turning star on
+    /// each corner, and sparkles that leave the band and drift off the card. <paramref name="t"/> is the band's own
+    /// clock; 0 is the rest pose.</summary>
+    private void DrawGilt(SKCanvas canvas, float w, float h, float band, float outerR, byte alpha, double t)
+    {
+        float lineW = Math.Max(1f, band * 0.14f);
+        _line.StrokeWidth = lineW;
+        _line.Color = Colour(DeckLooks.GiltLight, alpha);
+        float off = band * 0.25f, rr = Math.Max(0, outerR - off);
+        canvas.DrawRoundRect(new SKRect(off, off, w - off, h - off), rr, rr, _line);
+        _line.Color = Colour(DeckLooks.GiltDeep, alpha);
+        off = band * 0.77f; rr = Math.Max(0, outerR - off);
+        canvas.DrawRoundRect(new SKRect(off, off, w - off, h - off), rr, rr, _line);
+
+        float mid = band / 2, bead = (float)(band * DeckLooks.GiltBeadShare), boss = (float)(band * DeckLooks.GiltBossShare);
+        if (band >= 8)
+        {
+            // one bead every band and a bit, evenly round the whole card; the corners belong to the bosses
+            double round = 2 * (w - band + h - band);
+            int count = Math.Max(8, (int)Math.Round(round / (band * 1.05)));
+            for (int i = 0; i < count; i++)
+            {
+                double u = (i + 0.5) / count;
+                var (x, y, _, _) = DeckLooks.GiltPoint(u, w, h, mid);
+                if ((x < band * 1.1 || x > w - band * 1.1) && (y < band * 1.1 || y > h - band * 1.1)) continue;
+                float lit = (float)DeckLooks.GiltWave(u, t);
+                _fill.Color = Colour(DeckLooks.GiltDeep, alpha);
+                canvas.DrawCircle((float)x + bead * 0.2f, (float)y + bead * 0.2f, bead, _fill);
+                _fill.Color = new SKColor(255, (byte)(244 + 11 * lit), (byte)(194 + 61 * lit), alpha);
+                canvas.DrawCircle((float)x, (float)y, bead * (0.72f + 0.42f * lit), _fill);
+            }
+        }
+        // corner bosses: an ink ring, pink enamel, a white star turning slowly
+        float cInk = Math.Max(1f, band * 0.09f);
+        for (int k = 0; k < 4; k++)
+        {
+            float x = (k & 1) == 0 ? mid : w - mid, y = (k & 2) == 0 ? mid : h - mid;
+            _fill.Color = Colour(DeckLooks.InkBlack, alpha);
+            canvas.DrawCircle(x, y, boss + cInk, _fill);
+            _fill.Color = Colour(DeckLooks.Pink, alpha);
+            canvas.DrawCircle(x, y, boss, _fill);
+            float swell = 0.78f + 0.16f * (float)Math.Sin(t * 2.1 + k * 1.6);
+            Star(canvas, x, y, boss * swell, (float)(t * (k % 2 == 0 ? 0.9 : -0.9)), new SKColor(255, 255, 255, alpha));
+        }
+    }
+
+    /// <summary>The Year One sparkles for the card box <paramref name="r"/>: born on the band, drifting off the card,
+    /// turning and fading as they go. They leave the card, so the caller draws them AFTER it drops the card's clip
+    /// (still inside the card's own lift and turn).</summary>
+    public void DrawGiltSparks(SKCanvas canvas, SKRect r, byte alpha, double t)
+    {
+        float band = (float)DeckLooks.FrameBand(r.Width, r.Height);
+        if (band <= 0 || alpha == 0) return;
+        float w = r.Width, h = r.Height, mid = band / 2;
+        int save = canvas.Save();
+        canvas.Translate(r.Left, r.Top);
+        for (int i = 0; i < DeckLooks.GiltSparks; i++)
+        {
+            var (u, life, turn) = DeckLooks.GiltSpark(i, t);
+            var (outBy, size, a) = DeckLooks.GiltSparkPose(life);
+            var (x, y, nx, ny) = DeckLooks.GiltPoint(u, w, h, mid);
+            float d = (float)(outBy * band);
+            var hue = SparkHues[i % SparkHues.Length];
+            Star(canvas, (float)(x + nx * d), (float)(y + ny * d), (float)(size * band), (float)turn, hue.WithAlpha((byte)(a * alpha)));
+        }
+        canvas.RestoreToCount(save);
     }
 
     private SKShader Tile(DeckBack back, int s)
@@ -263,6 +394,8 @@ public sealed class DeckLookDraw : IDisposable
         _fill.Dispose();
         _line.Dispose();
         _band.Dispose();
+        _foil.Shader?.Dispose(); _foil.Dispose();
+        _star.Dispose();
         _shade.Shader?.Dispose(); _shade.Dispose();
         _dim.Shader?.Dispose(); _dim.Dispose();
         _spiral.Dispose();

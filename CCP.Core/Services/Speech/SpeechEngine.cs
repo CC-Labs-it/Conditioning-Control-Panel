@@ -548,7 +548,9 @@ namespace ConditioningControlPanel.Services.Speech
                 }
                 finally
                 {
-                    IsListening = false;
+                    // IsListening flips false in the outer finally, together with the session guard:
+                    // a caller waiting for "not listening" (the Graded Intake borrowing the mic from the
+                    // wake word) used to open its own session in the gap and be refused as busy.
                     // Mark done so no in-flight/late callback enters the recognizer, stop the mic (ends
                     // DataAvailable delivery), THEN dispose the recognizer under the same lock its callers
                     // take — guaranteeing no native call races the free.
@@ -568,6 +570,7 @@ namespace ConditioningControlPanel.Services.Speech
             }
             finally
             {
+                IsListening = false;
                 Interlocked.Exchange(ref _sessionActive, 0);
             }
         }
