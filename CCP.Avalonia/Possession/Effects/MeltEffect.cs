@@ -67,7 +67,6 @@ internal sealed class MeltEffect : PossessionEffectBase
                     _blur = new BlurEffect();
                     _effectValue = element.SetValue(Visual.EffectProperty, _blur, BindingPriority.Animation);
                 }
-                _frames?.Subscribe(Frame);
             }
             AnimateTo(1, 900);
         }
@@ -83,6 +82,7 @@ internal sealed class MeltEffect : PossessionEffectBase
     private void AnimateTo(double target, double duration)
     {
         _from = _amount; _to = target; _duration = duration; _start = null;
+        if (_lease != null) _frames?.Subscribe(Frame);
     }
 
     private void Frame(TimeSpan now)
@@ -97,7 +97,10 @@ internal sealed class MeltEffect : PossessionEffectBase
         _lease.Scale.ScaleY = 1 - 0.08 * amount;
         _lease.Translate.Y = 6 * amount;
         if (_blur != null) _blur.Radius = 2 * amount;
-        if (_returning && t >= 1) _returned?.TrySetResult();
+        if (t < 1) return;
+        // Park once settled; a raw subscriber keeps TopLevelFrameSource at full refresh for the 25 s hold.
+        _frames?.Unsubscribe(Frame);
+        if (_returning) _returned?.TrySetResult();
     }
 
     protected override async Task UndoCoreAsync(TimeSpan duration)

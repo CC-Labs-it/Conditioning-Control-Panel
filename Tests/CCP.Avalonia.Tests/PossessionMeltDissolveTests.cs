@@ -141,16 +141,21 @@ public sealed class PossessionMeltDissolveTests
             Assert.True(effect.CanApply(context, target));
             effect.ApplyAsync(context, target, CancellationToken.None).GetAwaiter().GetResult();
             window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, frames.Count);
             frames.Frame(TimeSpan.FromMilliseconds(1000)); frames.Frame(TimeSpan.FromMilliseconds(1900));
+            Assert.Equal(0, frames.Count); // settled melt parks instead of requesting frames for the 25 s hold
             var group = Assert.IsType<TransformGroup>(card.RenderTransform);
             var move = Assert.IsType<TranslateTransform>(group.Children.Last());
             Assert.Equal(photosafe ? 3 : 6, move.Y, 3);
             if (prior != null) Assert.Same(prior, card.Effect);
             else Assert.Equal(photosafe ? 1 : 2, Assert.IsType<BlurEffect>(card.Effect).Radius, 3);
             window.MouseMove(new Point(5, 5)); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, frames.Count);
             frames.Frame(TimeSpan.FromMilliseconds(2000)); frames.Frame(TimeSpan.FromMilliseconds(2600));
             Assert.Equal(0, move.Y, 3);
+            Assert.Equal(0, frames.Count);
             window.MouseMove(new Point(150, 100)); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, frames.Count);
             frames.Frame(TimeSpan.FromMilliseconds(2700)); frames.Frame(TimeSpan.FromMilliseconds(3600));
             Assert.True(move.Y > 0);
             effect.UndoAsync(TimeSpan.Zero).GetAwaiter().GetResult();
@@ -188,7 +193,9 @@ public sealed class PossessionMeltDissolveTests
             var scale = Assert.IsType<ScaleTransform>(group.Children[1]);
             var skew = Assert.IsType<SkewTransform>(group.Children[2]);
             var blur = Assert.IsType<BlurEffect>(card.Effect);
+            Assert.Equal(0, frames.Count);
             var returning = effect.UndoAsync(TimeSpan.FromMilliseconds(requestedMs));
+            Assert.Equal(1, frames.Count);
             Assert.False(returning.IsCompleted);
             Assert.Equal(6, move.Y, 3);
             frames.Frame(TimeSpan.FromMilliseconds(2000));
