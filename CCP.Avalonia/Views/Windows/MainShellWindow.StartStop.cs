@@ -20,8 +20,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Bumped by every Stop, so a Start still waiting on the portal bind (up to 30 s) is dropped
         // if the user stopped or panicked meanwhile.
         private static int _engineGen;
-        // The generation of a user engine or session start, or a remote session start, waiting on the
-        // portal: the dose keeper never starts over it (its own start would bump _engineGen and drop it).
+        // The generation of a user engine or session start still waiting on the portal: the Lockdown
+        // dose keeper never starts over it (its own start would bump _engineGen and drop the user's).
         private static int? _pendingUserEngineGen;
         private System.DateTime? _emiEngineStartedUtc;
         internal System.Action<string, object> EmiMoment = (name, context) => EmiDesk.EmiDeskService.Instance.Fire(name, context);
@@ -141,6 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SpiralOverlay.Refresh(this);
                 CornerGifOverlay.Refresh(this);
                 EmiEngineStarted(systemInitiated); // WPF StartStop.cs:420-421
+                BrainDrainOverlay.Start(this);
                 StartConditioningTimeTracker();    // WPF StartEngine :423
                 UpdateStartButton();
                 if (!systemInitiated) _ = MaybePromptMandatoryVideoEnhancement(this, () => CoreEngine.IsRunning,   // WPF StartStop.cs:443
@@ -152,6 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.StartStop.cs:365-367: Audio Only forces the existing layered bed.</summary>
         internal void OnEngineStarted()
         {
+            global::ConditioningControlPanel.Services.Super.SuperStageHost.Sync();
             Possession.PossessionAvaloniaHead.Warden?.ResumeForEngineStart();
             var settings = CoreSettings.Current;
             Services.EngineCrashSentinel.Mark(
@@ -163,10 +165,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.
         /// A running session is paused first, not ended (panic, tray Stop): WPF MainWindow.xaml.cs:1726.</summary>
-        internal static void StopEngine()
+        internal static void StopEngine(bool onlyIfRunning = false)
         {
             _engineGen++;
             _pendingUserEngineGen = null;
+            if (onlyIfRunning && !CoreEngine.IsRunning) return;
             App.Sessions?.Pause();
             CoreEngine.Stop();
         }
@@ -174,6 +177,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary><see cref="CoreEngine.StoppedHook"/>: the head half of StopEngineCore.</summary>
         internal void OnEngineStopped()
         {
+            global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
             StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
             // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.

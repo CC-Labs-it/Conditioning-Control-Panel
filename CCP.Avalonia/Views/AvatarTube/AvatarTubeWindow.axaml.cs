@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Animation;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,7 +16,6 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -342,7 +339,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // target and method, which is what makes "is the sink still MINE?" answerable at all;
             // ReferenceEquals would be false every time because the conversion allocates.
             if (OpenChatSink == (Action)OpenChatInput) OpenChatSink = null;
-            CancelPoseFade();
             StopAvatarGlow();
             _avatarSetsClosed = true;
             LockReactionGeneration++;
@@ -565,47 +561,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <para>ponytail: WPF's PoseTimer_Tick also picks a TALKING pose while a bubble is up.
         /// That lives in Avatar.cs with the pose-to-mouth mapping and did not port.</para>
         /// </summary>
-        private CancellationTokenSource? _poseFade;
-
-        private void CancelPoseFade()
-        {
-            _poseFade?.Cancel();
-            _poseFade?.Dispose();
-            _poseFade = null;
-        }
-
-        internal void AdvancePose()
+        private void AdvancePose()
         {
             for (int i = 1; i <= _avatarPoses.Length; i++)
             {
                 int next = (_currentPoseIndex + i) % _avatarPoses.Length;
                 if (_avatarPoses[next] == null) continue;
                 _currentPoseIndex = next;
-                _ = FadeToCurrentPose();
+                ShowCurrentPose();
                 return;
             }
-        }
-
-        private async Task FadeToCurrentPose()
-        {
-            CancelPoseFade();
-            var run = _poseFade = new CancellationTokenSource();
-            var fade = new Animation
-            {
-                Duration = TimeSpan.FromMilliseconds(150),
-                Children =
-                {
-                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 1d) } },
-                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0.3d) } }
-                }
-            };
-            try { await fade.RunAsync(_imgAvatar, run.Token); }
-            catch (OperationCanceledException) { return; }
-            if (run.IsCancellationRequested) return;
-            ShowCurrentPose();
-            _imgAvatar.Opacity = 1;
-            _poseFade = null;
-            run.Dispose();
         }
 
         private void ShowCurrentPose()
@@ -1077,8 +1042,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// more than one pose to rotate between.</summary>
         private void ApplyAvatarSet()
         {
-            CancelPoseFade();
-            _imgAvatar.Opacity = 1;
             _poseTimer.Stop();
             if (PaintPortrait()) return;
             ClearPortraitImage();
@@ -1242,6 +1205,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         ///
         /// <para><b>What it drops, and why each is safe to drop rather than fake.</b></para>
         /// <list type="bullet">
+        ///   <item>The typewriter. Cosmetic, and WPF adds its runtime to the display duration - so
+        ///         dropping it shortens the window rather than truncating the line. The reading
+        ///         floor below is kept, which is the half that protects a long reply.</item>
         ///   <item>The voice lead-in timer, except a preset portrait line, whose expression leads by 0.6 s.</item>
         ///   <item>Her <c>AvatarMuted</c> IS honoured below, as WPF
         ///         ShowGiggle (Speech.cs:461): the line still reaches the chat log, no bubble, no voice.</item>
@@ -1468,10 +1434,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     }
 
                     SyncAskButtonsFor(text);
-                    // WPF Speech.cs:515,559: only non-AI sources type slowly; priority lines are SpeechSource.AI
-                    // (Speech.cs:373) even when canned. Triggers type after their lead-in.
-                    if (!trigger) TypeBubble(text, static () => true, slow: preset);
-                    else RenderSpeechLinks(_txtSpeech, text);
+                    // WPF Speech.cs:513,559: non-AI bubbles type slowly; triggers type after their lead-in.
+                    if (preset && !trigger) TypeBubble(text, static () => true);
+                    else RenderSpeechLinks(_txtSpeech, text);   // WPF Speech.cs:1351 PopulateSpeechBubble
                     // WPF AdjustBubbleSize (Speech.cs:857-881): real DIPs now, 14 only for long replies.
                     _txtSpeech.FontSize = text.Length > 250 ? 14 : 15;
                     if (!_isShowingChatHistory) _speechBubble.MaxWidth = SpeechBubbleMaxWidth;
@@ -1482,7 +1447,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     _currentSpeechSource = source;
                     _currentSpeechLength = text.Length;
 
-                    StartBubbleHideTimer(text, trigger ? TriggerDisplaySeconds(text) : preset ? PresetDisplaySeconds(text) : PriorityDisplaySeconds(text));
+                    StartBubbleHideTimer(text, trigger ? TriggerDisplaySeconds(text) : preset ? PresetDisplaySeconds(text) : null);
                     Log.Debug("Companion says ({Chars} chars, ai={Ai})", text.Length, aiGenerated);   // never the text
                     return handled;
                 }

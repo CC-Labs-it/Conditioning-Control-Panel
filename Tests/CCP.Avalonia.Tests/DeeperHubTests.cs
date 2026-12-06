@@ -535,7 +535,7 @@ public sealed class DeeperHubTests
             Assert.True(File.Exists(promoted));
             Assert.Contains(vm.FilteredEntries, r => DeeperTabViewModel.PathsEqual(r.Entry.FilePath, promoted));
 
-            shell.ShowTab("play");
+            shell.ShowTab("playeyes");
             Assert.False(view.IsVisible);
             player.OpenLocalMediaFile(hiddenMedia);
             Dispatcher.UIThread.RunJobs(); // a hidden tab still skips the reload
@@ -545,27 +545,6 @@ public sealed class DeeperHubTests
             Assert.Contains(vm.FilteredEntries, r => DeeperTabViewModel.PathsEqual(r.Entry.FilePath, hiddenPromoted));
         }
         finally { shell.Close(); File.Delete(promoted); File.Delete(hiddenPromoted); Directory.Delete(dir, true); }
-        return Task.CompletedTask;
-    });
-
-    [Fact]
-    public Task DismissedWelcomeRemainsHiddenOnNewShell() => AvaloniaTestDispatcher.RunAsync(() =>
-    {
-        Setup();
-        var settings = CoreSettings.Current;
-        var old = settings.HasSeenDeeperWelcome;
-        MainShellWindow? shell = null;
-        try
-        {
-            settings.HasSeenDeeperWelcome = true;
-            shell = new MainShellWindow();
-            shell.Show();
-            shell.ShowTab("deeper");
-            Dispatcher.UIThread.RunJobs();
-            var view = shell.Named<DeeperTabView>("DeeperTab")!;
-            Assert.False(view.FindControl<Border>("DeeperWelcomeCard")!.IsVisible);
-        }
-        finally { shell?.Close(); settings.HasSeenDeeperWelcome = old; }
         return Task.CompletedTask;
     });
 
@@ -615,8 +594,6 @@ public sealed class DeeperHubTests
 
             // The welcome card's dismiss folds it and remembers it.
             var card = view.FindControl<Border>("DeeperWelcomeCard")!;
-            Assert.False(card.IsVisible);
-            w.StartDeeperTabTutorial();
             Assert.True(card.IsVisible);
             Click(view.FindControl<Button>("BtnDeeperWelcomeDismiss")!);
             Assert.False(card.IsVisible);

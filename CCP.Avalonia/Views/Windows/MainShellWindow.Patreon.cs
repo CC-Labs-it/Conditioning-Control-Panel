@@ -36,7 +36,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Named<Tabs.AvailableSubjectsTabView>("AvailableSubjectsTab")?.Repaint();
             RefreshTierDependentViews();
             var haptics = StudioRack?.HapticsPanel;
-            var hapticsOpen = CoreEntitlement.HasPremium || CoreEntitlement.IsFreeToday("haptics");
+            var hapticsOpen = ConditioningControlPanel.Services.Haptics.HapticsAccess.IsOpen;
             if (haptics?.FindControl<Control>("HapticsContentGrid") is { } grid)
             {
                 grid.Opacity = hapticsOpen ? 1.0 : 0.3;
@@ -46,7 +46,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (haptics?.FindControl<Control>(box) is { } b) b.IsEnabled = hapticsOpen;
 
             RefreshPremiumGate(Named<Control>("BambiTakeoverTab"), "BambiTakeoverGate", "takeover");
-            RefreshPremiumGate(haptics, "HapticsGate", "haptics");
+            // Toys are free: the padlock veil is never drawn, whatever the tier.
+            if (haptics?.FindControl<Control>("HapticsGate") is { } hapticsGate) hapticsGate.IsVisible = !hapticsOpen;
             RefreshPremiumGate(Named<Control>("RemoteControlTab"), "RemoteControlGate", "remote");
             RefreshPremiumGate(Named<Control>("AwarenessTab"), "AwarenessGate", "awareness");
             RefreshLockdownGate();
@@ -184,14 +185,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// otherwise the refusal with "See tiers" opening the vault card at the tier this door needs.</summary>
         internal void ShowTierDenied(TierVerdict verdict, Helpers.NotificationService toasts)
         {
-            // WPF App.xaml.cs:650: the denial is the single premium tease moment.
-            // A queued denial must not start speech after panic has silenced the desk.
-            try
-            {
-                if (!ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())
-                    EmiMoment("premiumTeaseSeen", new { target = verdict.Feature?.ToLowerInvariant() });
-            }
-            catch (System.Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] premium denial moment failed"); }
             if (TierGate.ReconnectIsTheAnswer())
                 toasts.Show(Loc.Get("tiergate_denied_reconnect"), Helpers.NotificationType.Warning, System.TimeSpan.FromSeconds(10),
                     Loc.Get("tiergate_reconnect_action"), () => { if (!LockdownActive) _ = ReconnectFromGate(); });

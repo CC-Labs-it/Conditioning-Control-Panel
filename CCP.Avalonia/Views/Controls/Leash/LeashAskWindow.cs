@@ -111,11 +111,10 @@ public sealed class LeashAskWindow : Window
         }
         catch (Exception ex)
         {
-            if (ReferenceEquals(Current, w)) Current = null;
             Serilog.Log.Debug("[Leash] overlay window failed: {E}", ex.Message);
+            if (ReferenceEquals(Current, w)) Current = null;
             return false;
         }
-        if (!ReferenceEquals(Current, w) || !w.IsVisible) return false;
         w.PlayThud();
         return true;
     }

@@ -34,8 +34,7 @@ public partial class MainShellWindow
             // WPF DoseKeeper:246-247: switching Lockdown on is the user's own act, so an old panic no longer holds the engine.
             PanicAftermath.ReleaseEngineHold();
             _doseEngineKickoff?.Stop();
-            // A background-priority timer can be starved by a busy UI after its deadline.
-            _doseEngineKickoff = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(2) };
+            _doseEngineKickoff = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             _doseEngineKickoff.Tick += (_, _) =>
             {
                 _doseEngineKickoff?.Stop();
@@ -70,7 +69,7 @@ public partial class MainShellWindow
     // WPF DoseKeeper:81-90,107-116 through the shared Core census (wall flags + the off-wall dose).
     private bool HasLockdownDose() => !LockdownDoseRules.DoseIsEmpty(CoreSettings.Current, Autonomy.IsEnabled);
 
-    // A pending user start or remote session start owns the portal request until it runs or Stop invalidates it.
+    // A pending user engine or session start owns the portal request until it runs or Stop invalidates it.
     private bool CanStartLockdownDoseEngine() => _doseEngineArmed && LockdownActive
         && _pendingUserEngineGen != _engineGen
         && CoreSettings.Current.LockdownDoseKeeperEnabled && !IsSessionFeatureLockActive

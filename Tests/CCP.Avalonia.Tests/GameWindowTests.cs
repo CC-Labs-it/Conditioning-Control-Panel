@@ -575,7 +575,7 @@ public sealed partial class GameWindowTests
         {
             case WindowsWebView2EnvironmentRequestedEventArgs windows:
                 Assert.Equal(folder, windows.UserDataFolder);
-                Assert.Equal("--autoplay-policy=no-user-gesture-required --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
+                Assert.Equal(GameWindow.ChromiumCompositionArguments + " --autoplay-policy=no-user-gesture-required --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
                 break;
             case GtkWebViewEnvironmentRequestedEventArgs gtk:
                 Assert.Equal(folder, gtk.BaseDataDirectory);
@@ -594,7 +594,7 @@ public sealed partial class GameWindowTests
         {
             case WindowsWebView2EnvironmentRequestedEventArgs windows:
                 Assert.Null(windows.UserDataFolder);
-                Assert.Equal("--force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
+                Assert.Equal(GameWindow.ChromiumCompositionArguments + " --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
                 break;
             case GtkWebViewEnvironmentRequestedEventArgs gtk: Assert.Null(gtk.BaseDataDirectory); break;
             case LinuxWpeWebViewEnvironmentRequestedEventArgs wpe: Assert.Null(wpe.DataDirectory); break;
@@ -991,78 +991,9 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
-    public void RaceDoors_TakenSavedPort_OpenOnTheNewOriginWithOneNotice() => RunGlassroad((_, _, _) =>
-    {
-        var dir = Directory.CreateTempSubdirectory("race-origin-").FullName;
-        var preference = Path.Combine(dir, "port");
-        var held = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        var (oldServer, oldNotice, oldOwns) = (GameWindow.Server, GameWindow.PageOriginNotice, RacingAccess.IsGrantedProvider);
-        GameWindow? race = null;
-        try
-        {
-            held.Start();
-            File.WriteAllText(preference, ((System.Net.IPEndPoint)held.LocalEndpoint).Port.ToString());
-            using var fallback = new WebAssetServer(dir, preference);
-            Assert.True(fallback.SavedPortTaken);
-            GameWindow.Server = () => fallback;
-            var notices = new List<string>();
-            GameWindow.PageOriginNotice = (_, message) => notices.Add(message);
-            RacingAccess.IsGrantedProvider = id => id == "rt.original.03";
-            race = GameWindow.Launch("raceclassic");
-            Assert.NotNull(race);   // no dead end: the game opens without waiting on the notice
-            Assert.Equal(fallback.Port, race!.PageUrl!.Port);
-            Assert.Equal(fallback.Port.ToString(), File.ReadAllText(preference));
-            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("page_origin_moved"), Assert.Single(notices));
-            race.Close();
-            race = GameWindow.Launch("raceclassic");
-            Assert.NotNull(race);
-            Assert.Single(notices);
-        }
-        finally
-        {
-            race?.Close();
-            held.Stop();
-            (GameWindow.Server, GameWindow.PageOriginNotice, RacingAccess.IsGrantedProvider) = (oldServer, oldNotice, oldOwns);
-            Directory.Delete(dir, true);
-        }
-    });
-
-    [Fact]
-    public void RaceDoors_UnwritablePortFile_OpenWithOneUnsavedNotice() => RunGlassroad((_, _, _) =>
-    {
-        var dir = Directory.CreateTempSubdirectory("race-origin-").FullName;
-        var notADirectory = Path.Combine(dir, "not-a-directory");
-        File.WriteAllText(notADirectory, "x");
-        var (oldServer, oldNotice, oldOwns) = (GameWindow.Server, GameWindow.PageOriginNotice, RacingAccess.IsGrantedProvider);
-        GameWindow? race = null;
-        try
-        {
-            using var unsaved = new WebAssetServer(dir, Path.Combine(notADirectory, "port"));
-            Assert.True(unsaved.PortUnsaved);
-            GameWindow.Server = () => unsaved;
-            var notices = new List<string>();
-            GameWindow.PageOriginNotice = (_, message) => notices.Add(message);
-            RacingAccess.IsGrantedProvider = id => id == "rt.original.03";
-            race = GameWindow.Launch("raceclassic");
-            Assert.NotNull(race);   // never blocked by the lost port file
-            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("page_origin_unsaved"), Assert.Single(notices));
-            race!.Close();
-            race = GameWindow.Launch("raceclassic");
-            Assert.NotNull(race);
-            Assert.Single(notices);
-        }
-        finally
-        {
-            race?.Close();
-            (GameWindow.Server, GameWindow.PageOriginNotice, RacingAccess.IsGrantedProvider) = (oldServer, oldNotice, oldOwns);
-            Directory.Delete(dir, true);
-        }
-    });
-
-    [Fact]
     public void ClassicDoor_OpensThe2DHostAndLauncherTile() => RunRace("rt.original.03", (launcher, _, _) =>
     {
-        launcher.BuildTiles();
+        launcher.SeatDoorPage(LauncherDoor.Games);   // declutter: the tiles live behind the Games door
         Assert.Contains(launcher.FindControl<global::Avalonia.Controls.Primitives.UniformGrid>("GamesGrid")!.Children,
             c => Equals(c.Tag, "raceclassic"));
         var w = Assert.IsType<GameWindow>(GameWindow.Launch("raceclassic"));
@@ -1178,7 +1109,7 @@ public sealed partial class GameWindowTests
     {
         var tracks = new HashSet<string> { "rt.original.03" };
         RacingAccess.IsGrantedProvider = tracks.Contains;
-        launcher.BuildTiles();
+        launcher.SeatDoorPage(LauncherDoor.Games);   // declutter: the tiles live behind the Games door
         var w = OpenRetiredRace();
         var sent = new List<JObject>();
         w.Posted += json => sent.Add(JObject.Parse(json));
@@ -1959,7 +1890,7 @@ public sealed partial class GameWindowTests
             // DtRH is a Basic door now (DtrhGate demands premium), so a lapse drops Basic too.
             CoreEntitlement.HasLabProvider = () => false;   // RunDtrh restores it
             CoreEntitlement.HasPremiumProvider = () => false;   // RunDtrh restores it
-            shell.ShowTab("play");
+            shell.ShowTab("playeyes");
             Dispatcher.UIThread.RunJobs();
             shell.Named<global::Avalonia.Controls.Control>("PlayTab")!
                 .FindControl<global::Avalonia.Controls.Button>("BtnPlayDtrh")!
@@ -1981,7 +1912,7 @@ public sealed partial class GameWindowTests
         CoreEntitlement.HasPremiumProvider = () => premium;
         CoreEntitlement.IsFreeTodayProvider = key => key == freeKey;
         shell.Show();
-        shell.ShowTab("play");
+        shell.ShowTab("playeyes");
         Dispatcher.UIThread.RunJobs();
         var play = shell.Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView>("PlayTab")!;
         var band = play.FindControl<global::Avalonia.Controls.Border>("PlayLockDtrh")!;

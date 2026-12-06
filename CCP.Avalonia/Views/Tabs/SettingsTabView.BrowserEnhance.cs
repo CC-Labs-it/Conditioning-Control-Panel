@@ -31,7 +31,7 @@ public partial class SettingsTabView
         BrowserWebHost.NavigationCompleted += url => EvaluateBrowserEnhancement(url.ToString());
         BrowserWebHost.NavigationFinished += (url, success) => { if (success) _ = DiscoverBrowserEnhancementAsync(url); };
         AttachedToVisualTree += (_, _) => { if (BrowserEnhanceResumeToken == null) EvaluateBrowserEnhancement(BrowserWebHost.CurrentUrl?.ToString()); };
-        DetachedFromVisualTree += (_, _) => { ResetBrowserDiscoveryOnDetach(); StopBrowserEnhancement(); };
+        DetachedFromVisualTree += (_, _) => { StopBrowserDiscovery(); StopBrowserEnhancement(); };
         UpdateBrowserEnhanceStatus(null);
     }
 

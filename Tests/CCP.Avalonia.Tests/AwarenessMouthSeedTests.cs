@@ -23,6 +23,33 @@ namespace CCP.Avalonia.Tests;
 public sealed class AwarenessMouthSeedTests
 {
     [Fact]
+    public void SeedReadsTheLiveForegroundAndStopClearsIt()
+    {
+        var seams = (AvatarAwarenessSpeaker.ForegroundTitle, AvatarAwarenessSpeaker.RaiseBark,
+            AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy, AvatarAwarenessSpeaker.LineSpoken,
+            AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider, BrainAwarenessLineSource.AiProvider,
+            WindowAwarenessService.V2OwnsReactionsProvider);
+        try
+        {
+            BarkHead.SeedAwarenessMouth(new BarkEngine(() => BarkRuleSet.Empty));
+            Assert.NotNull(AvatarAwarenessSpeaker.ForegroundTitle);
+            var expected = OperatingSystem.IsWindows()
+                ? Win32Windows.ReadAwarenessForeground().Title : X11ActiveWindow.ReadForeground().Title;
+            Assert.Equal(expected, AvatarAwarenessSpeaker.ForegroundTitle!());
+            BarkHead.Stop();
+            Assert.Null(AvatarAwarenessSpeaker.ForegroundTitle);
+        }
+        finally
+        {
+            BarkHead.Stop();
+            (AvatarAwarenessSpeaker.ForegroundTitle, AvatarAwarenessSpeaker.RaiseBark,
+                AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy, AvatarAwarenessSpeaker.LineSpoken,
+                AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider, BrainAwarenessLineSource.AiProvider,
+                WindowAwarenessService.V2OwnsReactionsProvider) = seams;
+        }
+    }
+
+    [Fact]
     public Task SeededMouthSpeaksThroughTheTubeAndTheBarkEngine() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
@@ -33,7 +60,7 @@ public sealed class AwarenessMouthSeedTests
         CoreSettings.ServiceProvider = () => service;
         var s = service.Current;
         var seams = (AvatarAwarenessSpeaker.RaiseBark, AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy,
-            AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider,
+            AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, AvatarAwarenessSpeaker.ForegroundTitle, BrainAwarenessLineSource.BrainProvider,
             BrainAwarenessLineSource.AiProvider, WindowAwarenessService.V2OwnsReactionsProvider);
         var (oldEntitlement, oldTube, oldEcho) = (AwarenessObserver.EntitlementProvider, BarkHead.TubeProvider, BarkHead.EchoTarget);
         var (wasRunning, oldArbiter) = (AvApp.WindowAwareness.IsRunning, AwarenessV2Routing.Arbiter);
@@ -63,7 +90,6 @@ public sealed class AwarenessMouthSeedTests
             var speaker = new AvatarAwarenessSpeaker(() => null);
             Assert.True(speaker.TrySpeakLine("you again", RarityTier.Rare));
             Dispatcher.UIThread.RunJobs();
-            while (tube.TypewriterFrame is { } typed) typed();   // priority lines type (WPF Speech.cs:373,515)
             Assert.Equal("you again", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
             Assert.Equal(1, echoes);
             // Her AI bubble is up, so the tube now reads busy and the next quip defers (WPF IsCompanionBusy).
@@ -83,7 +109,7 @@ public sealed class AwarenessMouthSeedTests
             tube.Close();
             CoreSettings.ServiceProvider = oldSettings;
             (AvatarAwarenessSpeaker.RaiseBark, AvatarAwarenessSpeaker.DeliverLine, AvatarAwarenessSpeaker.CompanionBusy,
-                AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, BrainAwarenessLineSource.BrainProvider,
+                AvatarAwarenessSpeaker.LineSpoken, AvatarAwarenessSpeaker.MuteKeywordEcho, AvatarAwarenessSpeaker.ForegroundTitle, BrainAwarenessLineSource.BrainProvider,
                 BrainAwarenessLineSource.AiProvider, WindowAwarenessService.V2OwnsReactionsProvider) = seams;
             (AwarenessObserver.EntitlementProvider, BarkHead.TubeProvider, BarkHead.EchoTarget) = (oldEntitlement, oldTube, oldEcho);
             AwarenessV2Routing.Attach(oldArbiter);

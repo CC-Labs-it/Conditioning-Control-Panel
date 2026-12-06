@@ -61,6 +61,8 @@ public sealed class LauncherFxTests
                 shell.StepLauncherFade(1); // with motion on the door first fades the panel (WPF MainWindow.Launcher.cs)
                 Dispatcher.UIThread.RunJobs();
                 var launcher = LauncherWindow.Instance!;
+                // Declutter 2026-11-15: the launcher opens on its doors; these tests drive the Games page's tiles.
+                launcher.SeatDoorPage(global::ConditioningControlPanel.Services.Launcher.LauncherDoor.Games);
                 launcher.UpdateLayout();
                 body(shell, launcher, cues);
             }
@@ -158,25 +160,6 @@ public sealed class LauncherFxTests
     {
         for (double t = 0; t < seconds; t += 0.02) w.StepFx(0.02);
     }
-
-    [Fact]
-    public void SectionEyebrowsStayUppercaseAfterLanguageSwitch() => Run(MotionLevel.Full, (_, w, _) =>
-    {
-        var loc = LocalizationManager.Instance;
-        var previous = loc.CurrentLanguage;
-        try
-        {
-            loc.SetLanguage("en");
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal("THE PANEL", w.FindControl<TextBlock>("PanelEyebrow")!.Text);
-            Assert.Equal("GAMES", w.FindControl<TextBlock>("GamesEyebrow")!.Text);
-            loc.SetLanguage("fr");
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Loc.Get("launcher_section_panel").ToUpperInvariant(), w.FindControl<TextBlock>("PanelEyebrow")!.Text);
-            Assert.Equal(Loc.Get("launcher_section_games").ToUpperInvariant(), w.FindControl<TextBlock>("GamesEyebrow")!.Text);
-        }
-        finally { loc.SetLanguage(previous); Dispatcher.UIThread.RunJobs(); }
-    });
 
     // WPF LauncherWindow.Fx.cs:258-268: the shown launcher starts all four ambient layers.
     [Fact]

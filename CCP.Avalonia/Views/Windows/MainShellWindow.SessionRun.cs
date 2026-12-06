@@ -55,21 +55,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF StartSession: the engine start (through the portal wrapper, so the panic key is
         /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.</summary>
-        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null)
+        internal void StartSession(Session session)
         {
             var gen = ++_engineGen;
             _pendingUserEngineGen = gen;
             StartEffect(() =>
             {
                 if (_pendingUserEngineGen == gen) _pendingUserEngineGen = null;
-                if (gen != _engineGen || (remote && (stillCurrent?.Invoke() == false || LocalPanicHoldsSession))
-                    || App.Sessions is not { } runner) return;
-                if (runner.IsRunning)
-                {
-                    if (!remote) return;
-                    runner.Stop(completed: false);
-                }
-                ClearRemoteStartedSession();
+                if (gen != _engineGen || App.Sessions is not { IsRunning: false } runner) return;
                 try
                 {
                     Named<Tabs.PresetsTabView>("PresetsTab")?.ApplyCornerGifOption(session);   // WPF StartSession :1588
@@ -80,20 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     StartEngineRamp(); // WPF Presets.cs:1618: capture user values before session overrides.
                     _suppressSessionSummaryUntil = DateTime.MinValue;
                     bool engineWasRunning = CoreEngine.IsRunning;
-                    if (remote && !engineWasRunning)
-                    {
-                        CoreEngine.Start();
-                        PinkFilterOverlay.Stop();
-                        SpiralOverlay.Stop();
-                    }
                     runner.Start(session);
-                    if (remote)
-                    {
-                        _remoteStartedSession = session;
-                        _remoteStartedRunner = runner;
-                        _remoteStartedRun = runner.RunNumber;
-                        runner.Stopped += OnRemoteStartedSessionStopped;
-                    }
                     Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF ApplySessionSettings -> LoadSettings
                     if (!engineWasRunning && CoreEngine.IsRunning)
                     {
@@ -105,7 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Platform.ProgramEngineBridge.RaiseSessionChanged();   // the Programs session row (WPF OnSessionStarted)
                     PinkRushHost.Start();          // WPF: a session starts through StartEngine -> SkillTree.Start()
                     StartConditioningTimeTracker();   // ... and StartEngine :423
-                    PinkFilterOverlay.Refresh(this);
+                    PinkFilterOverlay.Refresh(this); BrainDrainOverlay.Start(this);
                     SpiralOverlay.Refresh(this);
                     Log.Information("Started session: {Name} ({Difficulty}, +{XP} XP)", session.Name, session.Difficulty, session.BonusXP);
                 }
@@ -176,7 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (App.Sessions is not { IsPaused: true } r) return;
                     if (SessionClockSafety.ResumeStartsEngine(CoreEngine.IsRunning, RemoteControllerConnected)) StartEngineFromUser();
                     else r.Resume();
-                    PinkFilterOverlay.Refresh(this);
+                    PinkFilterOverlay.Refresh(this); BrainDrainOverlay.Start(this);
                     SpiralOverlay.Refresh(this);
                     SetPauseButton(false);
                     OnSessionTick();
@@ -204,7 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF SessionEngine.cs:530 -> OverlayService.Stop:471: pause drops sustained holds too.
             SpiralOverlay.Stop();
             PinkFilterOverlay.Stop();
-            PinkFilterOverlay.Refresh(this);   // WPF App.Overlay.Stop()
+            PinkFilterOverlay.Refresh(this); BrainDrainOverlay.Start(this);   // WPF App.Overlay.Stop()
             SpiralOverlay.Refresh(this);
             SetPauseButton(true);
             OnSessionTick();
@@ -288,7 +268,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF Session/SessionEngine.cs:799,814: ramps reclaim opacity after a voice command.
             PinkFilterOverlay.ApplySessionOpacity(runner.PinkOpacity);
             var voiceSpiralChanged = SpiralOverlay.ApplySessionOpacity(runner.SpiralOpacity);
-            PinkFilterOverlay.Refresh(this);   // the delayed start and the ramp (SessionRunner.PinkOpacity)
+            PinkFilterOverlay.Refresh(this); BrainDrainOverlay.Start(this);   // the delayed start and the ramp (SessionRunner.PinkOpacity)
             // The same for SessionRunner.SpiralOpacity (SessionEngine.cs:731, 823), only when the start or the
             // ramp moved it: a Refresh enumerates screens and probes the file. A landing decode refreshes itself.
             var spiralKey = (CoreSettings.Current.SpiralEnabled, runner.SpiralOpacity);

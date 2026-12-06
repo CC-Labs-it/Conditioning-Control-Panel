@@ -3,7 +3,6 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls;
-using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 
@@ -28,17 +27,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += ReplaceSparkleWalletSettings;
             SparklePointRewards.Awarded += OnSparklePointAwarded;
             wallet.VisitRequested += VisitFromSparkleWallet;
-            wallet.CounterRequested += OpenCounterFromSparkleWallet;
             Closed += (_, _) => ShutdownSparkleWallet();
             Deactivated += (_, _) => HeaderWallet?.ClosePopup();
-            AccountSeed.ProfileLoaded += OnSparkleWalletProfileLoaded;
             ReplaceSparkleWalletSettings();
-            SparkleWalletBootRead.Refresh();
-        }
-
-        private void OnSparkleWalletProfileLoaded()
-        {
-            if (_sparkleWalletActive) SparkleWalletBootRead.Refresh();
         }
 
         private void ReplaceSparkleWalletSettings()
@@ -81,17 +72,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// billboard's Back Room door (sign-in first, else Play, where its door will live).</summary>
         private void VisitFromSparkleWallet(object? sender, EventArgs e) => OpenBillboardBackRoom();
 
-        private void OpenCounterFromSparkleWallet(object? sender, EventArgs e) => Games.GameWindow.LaunchPrizeCounter(from: "wallet");
-
         private void ShutdownSparkleWallet()
         {
             _sparkleWalletActive = false;
-            AccountSeed.ProfileLoaded -= OnSparkleWalletProfileLoaded;
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= ReplaceSparkleWalletSettings;
             SparklePointRewards.Awarded -= OnSparklePointAwarded;
             if (_sparkleWalletSettings != null) _sparkleWalletSettings.PropertyChanged -= OnSparkleWalletSettingChanged;
             _sparkleWalletSettings = null;
-            if (HeaderWallet is { } wallet) { wallet.VisitRequested -= VisitFromSparkleWallet; wallet.CounterRequested -= OpenCounterFromSparkleWallet; wallet.ClosePopup(); }
+            if (HeaderWallet is { } wallet) { wallet.VisitRequested -= VisitFromSparkleWallet; wallet.ClosePopup(); }
         }
     }
 }

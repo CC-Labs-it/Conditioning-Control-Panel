@@ -222,6 +222,25 @@ public sealed class CompanionBarkHeadTests
         finally { BarkHead.Stop(); CoreEngine.BubbleCount = previous; game.Dispose(); }
     });
 
+    [Fact]   // WPF BarkService.cs:757-761
+    public void KeywordTriggerFiredReachesBarkWithKeywordAndEffect() => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var rule = Rule("KeywordTriggerFired", "heard", ("keyword", "good girl"));
+        rule.Conditions!["kw_effect"] = "ImageFlash";
+        var e = Seeded(rule, out var spoken);
+        var field = typeof(KeywordAudioRuntime).GetField("TriggerFired", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        try
+        {
+            BarkHead.WireSources(e);
+            ((System.Action<ConditioningControlPanel.Models.KeywordTrigger>?)field.GetValue(KeywordTriggerHead.Engine))?.Invoke(
+                new ConditioningControlPanel.Models.KeywordTrigger { Keyword = "good girl", VisualEffect = ConditioningControlPanel.Models.KeywordVisualEffect.ImageFlash });
+            Assert.Equal("heard", spoken());
+        }
+        finally { BarkHead.Stop(); }
+        Assert.Null(field.GetValue(KeywordTriggerHead.Engine));
+    });
+
     [Fact]
     public void BrainDrainTriggerReachesBarkAndStopDetaches() => WithSeamsRestored(_ =>
     {

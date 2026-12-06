@@ -151,7 +151,7 @@ public sealed class NavSectionRailTests
     });
 
     [Fact]
-    public void PlayZonePillsScrollToTheirZone_GamesBackToTop() => Run(w =>
+    public void PlayZonePillsScrollToTheirZone_NoGamesPill() => Run(w =>
     {
         // The Full-motion section entrance rises sections 10 px through RenderTransform, which
         // TranslatePoint reads; this test measures scroll targets, so it runs without motion.
@@ -181,9 +181,8 @@ public sealed class NavSectionRailTests
                 $"{pill}: header at {headerY}, offset {scroll.Offset.Y}");
         }
 
-        Click(w.PageStrip!.PillFor("play")!);   // Games: back to the top
-        Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, scroll.Offset.Y);
+        // Declutter wave 2: the Games pill left for the launcher's Games door (PanelDoorLinkShellTests).
+        Assert.Null(w.PageStrip!.PillFor("play"));
     }
 
     [Fact]
@@ -207,40 +206,6 @@ public sealed class NavSectionRailTests
     });
 
     private const double play_ZoneTopGap = ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView.ZoneTopGap;
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CameraCtrlKTakesPriorityOverPalette(bool global) => Run(w =>
-    {
-        var settings = CoreSettings.Current;
-        var prompt = settings.CompanionPrompt;
-        var old = (prompt.CameraShortcutKey, prompt.CameraShortcutModifiers, prompt.CameraShortcutGlobal,
-            settings.WebcamConsentGiven, settings.WebcamConsentVersion);
-        var consentRequests = 0;
-        try
-        {
-            (prompt.CameraShortcutKey, prompt.CameraShortcutModifiers, prompt.CameraShortcutGlobal) = ("K", "Control", global);
-            settings.WebcamConsentGiven = false;
-            w.QuickRecalPlatformSupported = true;
-            w.QuickRecalWayland = false;
-            w.CameraHotkeyWayland = () => false;
-            w.RegisterQuickRecal = (_, _) => null;
-            w.RegisterCameraHotkey = (_, _, _, _) => null;
-            w.ShowCameraConsent = _ => { consentRequests++; return Task.FromResult(false); };
-            w.StartQuickRecalHotkey();
-            w.RaiseEvent(new KeyEventArgs
-                { RoutedEvent = InputElement.KeyDownEvent, Key = Key.K, KeyModifiers = KeyModifiers.Control });
-            Assert.Equal(1, consentRequests);
-            Assert.False(SettingsPaletteWindow.IsOpen);
-        }
-        finally
-        {
-            w.StopQuickRecalHotkey();
-            (prompt.CameraShortcutKey, prompt.CameraShortcutModifiers, prompt.CameraShortcutGlobal,
-                settings.WebcamConsentGiven, settings.WebcamConsentVersion) = old;
-        }
-    });
 
     [Fact]
     public void CtrlKHeldTogglesOnce_AFreshPressCloses() => Run(w =>

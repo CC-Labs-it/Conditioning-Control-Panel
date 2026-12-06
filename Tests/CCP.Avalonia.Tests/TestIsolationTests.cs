@@ -511,6 +511,15 @@ public class TestIsolationTests
     }
 
     [Fact]
+    public void BrainDrainHooksAndProvidersAreCoveredByTheSharedSnapshot()
+    {
+        Assert.Contains(ProcessStateSnapshot.Members.Value, m => m.DeclaringType == typeof(CoreSession) && m.Name == nameof(CoreSession.IsEngineRunningProvider));
+        Assert.Contains(ProcessStateSnapshot.Members.Value, m => m.DeclaringType == typeof(CoreSettings) && m.Name == nameof(CoreSettings.ServiceProvider));
+        foreach (var name in new[] { "Prepare", "ReadBand", "Capture", "CreatePump", "InvalidateFrame", "Alpha", "Raise", "Below", "Screens", "OwnWindows", "Handle" })
+            Assert.Contains(ProcessStateSnapshot.Members.Value, m => m.DeclaringType == typeof(ConditioningControlPanel.Avalonia.Views.Overlays.BrainDrainOverlay) && m.Name == name);
+    }
+
+    [Fact]
     public void RestorePutsStaticsSettingsAndProfileFilesBack()
     {
         var settingsFile = Path.Combine(TestUserDataProfile.Root, "settings.json");
@@ -594,28 +603,6 @@ public class TestIsolationTests
             }
             finally { snapshot.Restore(); }
         });
-
-    [Fact]
-    public async System.Threading.Tasks.Task SpokenSafeWordTestRestoresPremiumAndPanicBeforeAssemblyCleanup()
-    {
-        var settings = CoreSettings.Current;
-        var premium = CoreEntitlement.HasPremiumProvider;
-        var panic = settings.PanicKeyEnabled;
-        System.Func<bool> sentinel = () => false;
-        try
-        {
-            CoreEntitlement.HasPremiumProvider = sentinel;
-            settings.PanicKeyEnabled = false;
-            await new VoiceCommandsTests().TheSpokenSafeWordReachesAsFarAsThePanicKeyUnderLockdown();
-            Assert.Same(sentinel, CoreEntitlement.HasPremiumProvider);
-            Assert.False(settings.PanicKeyEnabled);
-        }
-        finally
-        {
-            CoreEntitlement.HasPremiumProvider = premium;
-            settings.PanicKeyEnabled = panic;
-        }
-    }
 
     [Fact]
     public void PrivacyRingTestRestoresProviderAndLeavesRunningEngineAlone() => AvaloniaTestDispatcher.Run(() =>

@@ -58,14 +58,11 @@ public partial class LauncherWindow
         }
     }
 
-    private static void HookPress(Button button, ScaleTransform? scale = null)
+    private static void HookPress(Button button)
     {
-        if (scale == null)
-        {
-            scale = new ScaleTransform(1, 1);
-            button.RenderTransform = scale;
-        }
+        var scale = new ScaleTransform(1, 1);
         button.RenderTransformOrigin = RelativePoint.Center;
+        button.RenderTransform = scale;
         void Set(bool down)
         {
             scale.Transitions = Env.AllowTransitions ? new Transitions
