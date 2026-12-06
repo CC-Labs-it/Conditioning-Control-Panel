@@ -109,6 +109,8 @@ public class DevicesQuickRecalHintTests
         }
         finally
         {
+            MainShellWindow.CapturingPanicKey = false;           // the 300 ms latches outlive the test (P02)
+            DevicesSettingsSection.CapturingPauseKey = false;
             shell.StopQuickRecalHotkey();
             shell.Close();
             service.SealForReset();
