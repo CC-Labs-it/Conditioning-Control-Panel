@@ -136,6 +136,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 // Invalidate a summon parked behind the mute prompt before anything else.
                 _summonGen++;
                 CancelGreeting();
+                CancelEmptyLibraryBeat();
                 _pendingMuteMoment = null;
                 EmiMutePromptWindow.Cancel();
                 _window?.StopDeskEquipment();
@@ -190,6 +191,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     if (!ReferenceEquals(_window, win)) return;
                     _window = null;
                     CancelGreeting();
+                    CancelEmptyLibraryBeat();
                     IsOut = false;
                     RaiseOutChanged();
                 };
