@@ -266,7 +266,9 @@ test('each veil kind mounts its world piece: the payload disc, a wash shell, the
   assert.equal(tiles.length, 1, 'a picture tile from the pool');
   const tl = tiles[0];
   const p = tl.mesh.position;
-  assert.ok(Math.abs(Math.hypot(p.x, p.y, p.z) - VEIL_LAYOUT.clip.distanceM) < 1e-6, 'at 2 m');
+  // wave 10: drawn its layer's small step nearer (engine/xr/fx/tiles.js tileLayer), at most 12 cm
+  assert.ok(tl.near > 0 && tl.near < 0.12, 'the veil pool sits on a stepped layer');
+  assert.ok(Math.abs(Math.hypot(p.x, p.y, p.z) - (VEIL_LAYOUT.clip.distanceM - tl.near)) < 1e-6, 'at 2 m, less its layer step');
   assert.ok(p.x < 0 && p.y > 0, 'left of and above the centre, where the DOM put it');
   assert.ok(tl.mesh.visible && tl.material.opacity > 0.9);
   assert.equal(tl.mesh.parent, w.xr.rigLocked);

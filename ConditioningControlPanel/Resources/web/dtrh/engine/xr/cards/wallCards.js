@@ -50,6 +50,7 @@ import { createHoldBody, SPRING, SPRINGS, HOLD } from './heldCard.js';
 import { PADDLE, coversFromHead, nudgeRect, outlineHalf } from './paddle.js';
 import { familyOff, option, onOption } from '../switches.js';
 import { localToPx } from '../field/shell.js';
+import { createStand, standOn, rigUp } from './stand.js';
 
 const C = XR_BUDGET.cards;
 const FLAT_GLOW_Z = -0.06;   // spawner.js dressCard puts the glow here
@@ -491,9 +492,32 @@ export function createWallCardsXR({ layout, xr, fieldOf = null }) {
     }
   }
 
+  // wave 10 (lane F): a veil plane (the spawner's full-bore wash the fall passes through) fades out over its last
+  // metre and a half before the eye instead of being cut by the near plane; 1 with ?off=flashfix (the old layering)
+  const _vn = new THREE.Vector3(), _vp = new THREE.Vector3();
+  const veilFadeOn = !familyOff('flashfix');
+  function veilFade(mesh, camera) {
+    if (!veilFadeOn || !mesh || !camera) return 1;
+    _vn.set(0, 0, 1).applyQuaternion(mesh.quaternion);            // the plane's normal (it faces down the tube)
+    const d = Math.abs(_vp.subVectors(camera.position, mesh.position).dot(_vn));
+    return veilNearFade(d);
+  }
+
+  // wave 10 (lane F): a card the spawner billboards outside a seat (a pickup, the spotlight stage) stands in the
+  // world, facing the head's position with the player's up kept, eased (stand.js). False with ?off=billboard: the
+  // spawner then copies the head's rotation as before.
+  let stander = null;
+  const _sUp = new THREE.Vector3();
+  function stand(group, camera, dt) {
+    if (!standOn()) return false;
+    if (!stander) stander = createStand(THREE);
+    group.quaternion.copy(stander.face(group, camera.position, rigUp(xr && xr.rig, _sUp), dt));
+    return true;
+  }
+
   return {
     presenting: () => !!(xr && xr.presenting),
-    step, seat, place, turn, tick, release,
+    step, seat, place, turn, tick, release, stand, veilFade,
     holdStart, hold: holdStep, isHeld, letGo, sweepHeld,
     speed: () => v,
     resetSpeed: () => { lastDepth = null; },
@@ -501,3 +525,12 @@ export function createWallCardsXR({ layout, xr, fieldOf = null }) {
 }
 
 export { CARD_DEPTH };
+
+/** Wave 10: a veil plane's opacity factor at `d` metres from the eye: 1 from VEIL_NEAR.startM out, 0 at endM (just past the near plane), eased between. */
+export const VEIL_NEAR = Object.freeze({ startM: 1.5, endM: 0.15 });
+export function veilNearFade(d) {
+  const u = (Number(d) - VEIL_NEAR.endM) / (VEIL_NEAR.startM - VEIL_NEAR.endM);
+  if (!(u > 0)) return 0;
+  if (u >= 1) return 1;
+  return u * u * (3 - 2 * u);
+}

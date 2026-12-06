@@ -57,6 +57,7 @@ import { onPayloadFx } from './payloadFx.js';
 import { ORDER, LAYOUT as PAYLOAD_LAYOUT, TIMING as PAYLOAD_TIMING } from './xrPayload.js';
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
+import { familyOff } from '../engine/xr/switches.js';
 
 /** Timings in ms. DOM values are named; where the headset softens one, the comment says so. */
 export const VEIL_TIMING = Object.freeze({
@@ -149,9 +150,11 @@ export function sameOriginUrl(url) {
  * payload = the xrPayload presenter (its handle() and state), or null. Returns
  * { mount(), unmount(), tick(dt), handle(type, data), setSource(seam), setSurfacing(src), debug(), state, stats, mounted }.
  */
-export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNow, loadImage = F.createImageLoader(),
+export function createXrVeil({ THREE, xr = null, payload = null, now = null, loadImage = F.createImageLoader(),
   createCanvas = defaultCanvas, createVideo = defaultVideo, motion = motionLevel, accent = null,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) } = {}) {
+  // wave 10: the headset's own frame clock (xr.now(); the wall clock with ?off=xrclock or off a session)
+  if (typeof now !== 'function') now = (xr && typeof xr.now === 'function') ? () => xr.now() : defaultNow;
 
   // ---------------- state (kept whether or not a session is up) ----------------
   const washes = {};
@@ -510,7 +513,9 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
     if (head) head.add(shells.pic.mesh);
     for (const k of WASH_KINDS) if (head) head.add(shells[k].mesh);
     const mask = featherTexture();
-    const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: mask, createCanvas, renderOrder: ORDER.tile, parent: rig() });
+    // wave 10: the veil's clips are layer 1 of the stepped tiles, above and nearer than every payload tile (?off=flashfix)
+    const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: mask, createCanvas, renderOrder: ORDER.tile, parent: rig(),
+      layer: 1, stepped: !familyOff('flashfix') });
     W = { shellGeo, quadGeo, shells, looks, mask, pool, picMap: null, picVideo: null };
     mounted = true;
     poolIdleAt = 0;
@@ -619,8 +624,9 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = defaultNo
       const u = age <= 0 ? 0 : age / tl.life;
       const a = F.lifeAlpha(age, tl.life, tl.inMs, tl.outMs) * tl.peak * mul;
       const s = tl.s0 + (tl.s1 - tl.s0) * u;
-      F.placeFacing(tl.mesh, tl.az, tl.el, tl.dist, 0);
-      tl.mesh.scale.set(tl.w * s, tl.h * s, 1);
+      const near = tl.near || 0, keep = near ? tl.keep(tl.dist) : 1;   // the slot's layer (tiles.js), same size in view
+      F.placeFacing(tl.mesh, tl.az, tl.el, tl.dist - near, 0);
+      tl.mesh.scale.set(tl.w * s * keep, tl.h * s * keep, 1);
       tl.material.opacity = a;
       tl.mesh.visible = a > 0.002;
     }

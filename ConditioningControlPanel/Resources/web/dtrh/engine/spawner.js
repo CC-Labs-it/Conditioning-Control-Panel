@@ -2113,7 +2113,8 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
         rec.group.position.copy(camera.position)
           .addScaledVector(_dir, rec.spotDist)
           .add(rec.spotLat);
-        rec.group.quaternion.copy(camera.quaternion);
+        // headset (wave 10): the stage stands facing the head's position, never rolling with it (?off=billboard)
+        if (!(xon && typeof xc.stand === 'function' && xc.stand(rec.group, camera, dt))) rec.group.quaternion.copy(camera.quaternion);
         rec.depth = camDepth; // pinned: never crosses the despawn line
 
         if (!paused && !document.hidden && rec.videoEl && !rec.videoEl.paused) rec.clipLeft -= dt;
@@ -2226,7 +2227,10 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
 
       if (rec.billboard) {
         if (rec.xrSeat && xon && !rec.isGrabbed) { xc.turn(rec, camera); xc.tick(rec, dt); }
-        else if (!(xon && xc.isHeld(rec))) rec.group.quaternion.copy(camera.quaternion);   // (the held card's pose is the hold's)
+        else if (!(xon && xc.isHeld(rec))) {   // (the held card's pose is the hold's)
+          // headset (wave 10): a pickup or any unseated card stands facing the head's position, no roll (?off=billboard)
+          if (!(xon && typeof xc.stand === 'function' && xc.stand(rec.group, camera, dt))) rec.group.quaternion.copy(camera.quaternion);
+        }
       }
       // hypnotic swirl on the user's photo/gif wall cards - accumulates a twist
       // about the card's own axis, applied AFTER the billboard reset so it reads
@@ -2269,7 +2273,8 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       // veil opacity follows the live settings sliders; fire its effect + snap
       // the instant the camera punches through the plane (once per veil)
       if (rec.veilMat) {
-        rec.veilMat.opacity = veilOpacity(rec.veilKind);
+        // headset (wave 10): the plane fades over its last 1.5 m before the eye instead of being cut by the near plane
+        rec.veilMat.opacity = veilOpacity(rec.veilKind) * (xon && typeof xc.veilFade === 'function' ? xc.veilFade(rec.group, camera) : 1);
         if (!rec.passed && camDepth >= rec.depth) {
           rec.passed = true;
           if (onVeilPass) { try { onVeilPass(rec.veilKind); } catch (e) { /* ignore */ } }
@@ -2545,6 +2550,9 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     isGrabbing: () => !!grabbed,
     liveCount: () => live.length,
     liveKinds: () => live.map((r) => r.kind),
+    // e2e probes only (scene.js exposes it under ?e2e): a veil plane `ahead` units in front now, instead of after
+    // FIRST_VEIL_SEC and a gap of 180 to 280
+    debugVeil: (ahead = 20) => { addCard(buildVeil(camDepthNow + ahead)); return true; },
     liveVideoCount: () => liveVideos,
     prefetchCount: () => ready.length,
     spotlightActive: () => !!spotlight,

@@ -18,6 +18,8 @@
  *                     value comes from ?opt=<name>:<choice>,<name>:<choice>,
  *                     then from the last pick saved on this device, then from
  *                     `fallback` (else the first choice).
+ *                     Wave 10: option(name, choices, fallback, { label }) gives
+ *                     the picker a few words to show instead of the name.
  *   optionValue(name) the live value (null if nobody registered it).
  *   onOption(name, fn) hear changes; fn(value, name). Returns an unsubscribe.
  *   cycleOption(name, step = 1)  next choice, saved, listeners told.
@@ -106,8 +108,11 @@ export function familyOff(name) {
   return flags().off.has(String(name).toLowerCase());
 }
 
-/** Register a named choice and get its live value. Registering twice keeps the first registration's value. */
-export function option(name, choices, fallback) {
+/**
+ * Register a named choice and get its live value. Registering twice keeps the first registration's value.
+ * `label` (wave 10, optional) is what the picker shows instead of the name (listOptions carries it only when given).
+ */
+export function option(name, choices, fallback, { label = null } = {}) {
   const key = String(name).toLowerCase();
   const list = (choices || []).map((c) => String(c).toLowerCase());
   let o = options.get(key);
@@ -119,7 +124,7 @@ export function option(name, choices, fallback) {
   if (fb && list.includes(fb)) value = fb;
   if (typeof fromSave === 'string' && list.includes(fromSave)) value = fromSave;
   if (fromUrl && list.includes(fromUrl)) value = fromUrl;
-  o = { name: key, choices: list, value, listeners: new Set() };
+  o = { name: key, choices: list, value, listeners: new Set(), label: label == null ? null : String(label) };
   options.set(key, o);
   return o.value;
 }
@@ -163,7 +168,9 @@ export function cycleOption(name, step = 1) {
 
 /** Every registered option, in registration order. */
 export function listOptions() {
-  return [...options.values()].map((o) => ({ name: o.name, choices: o.choices.slice(), value: o.value }));
+  return [...options.values()].map((o) => (o.label != null
+    ? { name: o.name, choices: o.choices.slice(), value: o.value, label: o.label }
+    : { name: o.name, choices: o.choices.slice(), value: o.value }));
 }
 
 // ---- sliders ----------------------------------------------------------------

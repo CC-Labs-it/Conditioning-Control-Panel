@@ -728,10 +728,10 @@ test('the fall speed eases to every new value over more than 400 ms, without ove
   e.snap(4); assert.equal(e.value, 4); assert.equal(e.moving, false);
 });
 
-test('the default fall is 2, the slider\'s saved value or ?opt=speed: comes next, and the ?speed= knob beats everything', async () => {
+test('the default fall is 1.5, the slider\'s saved value or ?opt=speed: comes next, and the ?speed= knob beats everything', async () => {
   const { readKnobs } = await import('../engine/xr/session.js');
   switches._reset('');
-  assert.equal(readKnobs('').speed, 2, 'never touched: 2 (was 2.5)');
+  assert.equal(readKnobs('').speed, 1.5, 'never touched: 1.5 (wave 10; was 2, before that 2.5)');
   assert.equal(readKnobs('').speedFromUrl, false);
   assert.equal(switches.listRanges()[0].label, 'fall speed', 'reading the knobs registers the slider');
   assert.equal(switches.listRanges()[0].stops, 15);

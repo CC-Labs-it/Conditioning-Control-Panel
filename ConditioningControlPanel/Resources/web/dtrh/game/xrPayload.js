@@ -45,7 +45,7 @@ import { onPayloadFx } from './payloadFx.js';
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
 import { textBodyKind, makeTextBody, createTumble, driftDepth, poseBody, measureTextBox, TEXT3D } from '../engine/xr/text/text3d.js';
-import { option, optionValue, onOption } from '../engine/xr/switches.js';
+import { option, optionValue, onOption, familyOff } from '../engine/xr/switches.js';
 
 /** Where each world version sits (degrees, metres) and how big it is. */
 export const LAYOUT = Object.freeze({
@@ -201,8 +201,11 @@ function defaultCanvas(w, h) {
  * kit = the engine/xr/ui exports. Returns { mount(), unmount(), tick(dt), handle(type, data), setSource(fx), state, mounted }.
  * State is kept from the first event on, mounted or not, so a session that starts mid-effect shows it.
  */
-export function createXrPayload({ THREE, kit, xr = null, source = null, now = defaultNow, loadImage = F.createImageLoader(),
+export function createXrPayload({ THREE, kit, xr = null, source = null, now = null, loadImage = F.createImageLoader(),
   createCanvas = defaultCanvas, createVideo = null, fieldFactory = undefined, motion = motionLevel, accent = null } = {}) {
+  // wave 10: everything animates on the headset's own frame clock (xr.now(), the XR frame's time while presenting,
+  // the wall clock with ?off=xrclock or off a session), so a late frame callback no longer shows as a jump
+  if (typeof now !== 'function') now = (xr && typeof xr.now === 'function') ? () => xr.now() : defaultNow;
 
   // ---------------- state (kept whether or not a session is up) ----------------
   const holds = {};
@@ -656,7 +659,9 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
       spiral: disc({ ...LAYOUT.spiral, ...spiralPlace() }, masks.spiral, 'xr-spiral-hold', ORDER.spiral),
     };
     if (rig()) { rig().add(discs.pinned.mesh); rig().add(discs.spiral.mesh); }
-    const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: masks.tile, createCanvas, renderOrder: ORDER.tile, parent: rig() });
+    // wave 10: each slot its own draw order and a small step nearer, so overlapping flashes never swap (?off=flashfix)
+    const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: masks.tile, createCanvas, renderOrder: ORDER.tile, parent: rig(),
+      layer: 0, stepped: !familyOff('flashfix') });
     let measure = null;
     try { measure = createCanvas(8, 8).getContext('2d'); } catch (e) { measure = null; }
     W = { shellGeo, quadGeo, shells, looks, masks, weaver, discs, pool, words: { sub: null, freeze: null }, washMaps: { braindrain: null, gifwash: null }, video: null, measure };
@@ -863,8 +868,9 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = de
       const u = age <= 0 ? 0 : age / tl.life;
       const a = F.lifeAlpha(age, tl.life, tl.inMs, tl.outMs) * tl.peak * mul;
       const s = tl.s0 + (tl.s1 - tl.s0) * u;
-      F.placeFacing(tl.mesh, tl.az, tl.el0 + (tl.el1 - tl.el0) * u, tl.dist, tl.roll);
-      tl.mesh.scale.set(tl.w * s, tl.h * s, 1);
+      const near = tl.near || 0, keep = near ? tl.keep(tl.dist) : 1;   // the slot's layer (tiles.js), same size in view
+      F.placeFacing(tl.mesh, tl.az, tl.el0 + (tl.el1 - tl.el0) * u, tl.dist - near, tl.roll);
+      tl.mesh.scale.set(tl.w * s * keep, tl.h * s * keep, 1);
       tl.material.opacity = a;
       tl.mesh.visible = a > 0.002;
     }

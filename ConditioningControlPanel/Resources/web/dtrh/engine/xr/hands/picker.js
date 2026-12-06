@@ -160,9 +160,10 @@ export function createPicker({ THREE, xr, kit, switches, createCanvas } = {}) {
       }
       const k = o.choices.indexOf(o.value);
       const pos = `${k + 1} of ${o.choices.length}`;
+      const label = o.label || o.name;   // wave 10: an option may carry a label (switches.option's fourth argument)
       return i === hi
-        ? { text: o.name, sub: `‹  ${o.value}  ›     ${pos}`, ring: kit.COLORS.pink, bg: kit.COLORS.btnHoverBg }
-        : { text: o.name, sub: `${o.value}     ${pos}`, alpha: 0.8 };
+        ? { text: label, sub: `‹  ${o.value}  ›     ${pos}`, ring: kit.COLORS.pink, bg: kit.COLORS.btnHoverBg }
+        : { text: label, sub: `${o.value}     ${pos}`, alpha: 0.8 };
     }) });
     barsW.set({ key: bars });
   }
