@@ -14,6 +14,7 @@ namespace ConditioningControlPanel.Services.Season
     internal sealed class SnowSplat
     {
         private SKPixmap? _pm;
+        private IntPtr _px;
         private int _w, _h, _stride;
         private float _ppd;
         private readonly float[] _wts = new float[64];
@@ -24,20 +25,14 @@ namespace ConditioningControlPanel.Services.Season
         {
             cv.Flush();
             _pm = surface.PeekPixels();
-            if (_pm == null || _pm.ColorType != SKColorType.Bgra8888) { _pm = null; return false; }
+            if (_pm == null || _pm.ColorType != SKColorType.Bgra8888 || (_px = _pm.GetPixels()) == IntPtr.Zero) { _pm?.Dispose(); _pm = null; return false; }
             _w = _pm.Width; _h = _pm.Height; _stride = _pm.RowBytes / 4;
             var m = cv.TotalMatrix;
             _ppd = m.ScaleX;
-            return _ppd > 0;
+            if (_ppd > 0) return true; End(); return false;
         }
 
-        public void End() { _pm?.Dispose(); _pm = null; }
-
-        private Span<uint> Pixels()
-        {
-            var ro = _pm!.GetPixelSpan();
-            return MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(MemoryMarshal.Cast<byte, uint>(ro)), _stride * _h);
-        }
+        public void End() { _pm?.Dispose(); _pm = null; _px = IntPtr.Zero; }
 
         /// <summary>One soft dot at layer DIP (x, y), <paramref name="diamDip"/> across, white-ish tint, 0..1 alpha.</summary>
         public void Dot(float x, float y, float diamDip, float alpha, byte r, byte g, byte b)
@@ -66,7 +61,6 @@ namespace ConditioningControlPanel.Services.Season
             // total light = alpha times the dot's area (at least a pixel's worth for the visible ones)
             float mass = alpha * Math.Max(0.35f, MathF.PI * d * d * 0.25f);
             float k = mass / sum;
-            var pix = Pixels();
             for (int j = 0; j < kh; j++)
             {
                 int yy = y0 + j;
@@ -79,13 +73,13 @@ namespace ConditioningControlPanel.Services.Season
                     float a = _wts[j * kw + i] * k;
                     if (a <= 0.002f) continue;
                     if (a > alpha) a = alpha;
-                    ref uint p = ref pix[row + xx];
-                    uint v = p;
+                    int ofs = (row + xx) * 4;
+                    uint v = (uint)Marshal.ReadInt32(_px, ofs);
                     float inv = 1 - a;
                     uint db = v & 0xFF, dg = (v >> 8) & 0xFF, dr = (v >> 16) & 0xFF, da = v >> 24;
                     uint nb = (uint)(b * a + db * inv + 0.5f), ng = (uint)(g * a + dg * inv + 0.5f);
                     uint nr = (uint)(r * a + dr * inv + 0.5f), na = (uint)(255 * a + da * inv + 0.5f);
-                    p = Math.Min(255u, nb) | Math.Min(255u, ng) << 8 | Math.Min(255u, nr) << 16 | Math.Min(255u, na) << 24;
+                    Marshal.WriteInt32(_px, ofs, (int)(Math.Min(255u, nb) | Math.Min(255u, ng) << 8 | Math.Min(255u, nr) << 16 | Math.Min(255u, na) << 24));
                 }
             }
             Drawn++;

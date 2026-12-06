@@ -102,6 +102,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public LauncherWindow()
         {
             InitializeComponent();
+            Overlays.WinterLayer.Attach(this, RootGrid, Overlays.WinterWindowKind.Launcher);
             // A page swap shows the scroller with no layout yet: seat the tiles once it has a height.
             GamesScroller.SizeChanged += (_, _) => SeatGrid();
             AddHandler(DragDrop.DragOverEvent, Launcher_DragOver);
