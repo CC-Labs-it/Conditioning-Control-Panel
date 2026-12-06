@@ -498,6 +498,12 @@ namespace ConditioningControlPanel
             Services.Chaos.ChaosRunState.SkillMultProvider = () => SkillTree?.GetTotalXpMultiplier() ?? 1.0;
             Services.Chaos.ChaosRunState.IconResolver = (cat, id) => Services.Chaos.ChaosArt.Resolve(cat, id);
             Services.Chaos.ChaosRunConfig.AllVariantIds = Services.Chaos.ChaosBubbleVariants.AllIds;
+            // The narrative director and hooks moved to Core; voice, cards and the tutorial gate stay here.
+            Services.Chaos.ChaosNarrativeDirector.ActiveMode = () => Services.Chaos.ChaosModeService.ActiveMode;
+            Services.Chaos.ChaosNarrativeDirector.OnSpeak = Services.Chaos.ChaosNarrator.Speak;
+            Services.Chaos.ChaosNarrativeDirector.OnPlayConversation = Services.Chaos.ChaosStoryCards.Play;
+            Services.Chaos.ChaosNarrativeHooks.IsScripting = () => Services.Chaos.ChaosHappyPath.IsScripting;
+            Services.Chaos.ChaosNarrativeHooks.OnResetNarrator = Services.Chaos.ChaosNarrator.Reset;
             CoreQuests.PatreonVerifyingProvider = () => Patreon?.IsVerifying;
             CoreQuests.SubscribeStarVerifyingProvider = () => SubscribeStar?.IsVerifying == true;
             CoreQuests.UseStreakShieldProvider = () => SkillTree?.UseStreakShield() == true;
