@@ -15,7 +15,8 @@ internal static class EmiOffers
     {
         try
         {
-            if (!string.Equals(CoreSettings.Current?.MediaSource, "local", StringComparison.OrdinalIgnoreCase)) return false;
+            // WPF :354 UsesRemoteMedia: unconsented mixed/online still draws only local files.
+            if (CoreSettings.Current?.UsesRemoteMedia == true) return false;
             bool Has(string folder, string[] extensions)
             {
                 var dir = Path.Combine(CorePaths.EffectiveAssets, folder);

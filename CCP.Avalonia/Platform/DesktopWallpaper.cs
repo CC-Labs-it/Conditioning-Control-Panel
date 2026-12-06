@@ -111,7 +111,14 @@ internal static class WallpaperHead
     {
         if (!OperatingSystem.IsLinux()) return;
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"))) return;
-        Service = new WallpaperHost(new LinuxWallpaperPlatform(), () => RemoteMediaOffer.Offer("wallpaper"));
+        Service = new WallpaperHost(new LinuxWallpaperPlatform(), EmptyPool);
         _ = Service.RestoreStaleAsync();
+    }
+
+    // WPF WallpaperService.cs:203-208. Fire hands off to the UI thread, so the host's worker may call this.
+    internal static void EmptyPool()
+    {
+        RemoteMediaOffer.Offer("wallpaper");
+        Views.Windows.EmiDesk.EmiOffers.AnnounceEmptyLibrary();
     }
 }

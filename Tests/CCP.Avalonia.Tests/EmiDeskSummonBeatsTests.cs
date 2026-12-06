@@ -126,6 +126,7 @@ public class EmiDeskSummonBeatsTests
         var root = Directory.CreateTempSubdirectory("ccp-emi-empty-").FullName;
         var previous = CorePaths.EffectiveAssetsProvider;
         var source = CoreSettings.Current.MediaSource;
+        var consent = (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented);
         _ = EmiDeskService.Instance;
         var oldAsk = EmiLineEngine.AskSituationProbe;
         var oldEffect = EmiLineEngine.EffectFeasibleProbe;
@@ -159,7 +160,14 @@ public class EmiDeskSummonBeatsTests
             desk.EmptyLibraryDue();
             Assert.Empty(seen);
             File.Delete(Path.Combine(root, "images", "new.png"));
+            // WPF EmiOffers.cs:354 stays quiet only when remote media is consented: without it only local files draw.
+            (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = (false, false);
+            CoreSettings.Current.MediaSource = "mixed";
+            desk.GreetNow(); desk.EmptyLibraryDue();
+            Assert.Equal(new[] { "noMediaYet" }, seen);
+            seen.Clear();
             CoreSettings.Current.MediaSource = "online";
+            CoreSettings.Current.RemoteMediaConsented = true;
             desk.GreetNow(); desk.EmptyLibraryDue();
             Assert.Empty(seen);
             CoreSettings.Current.MediaSource = "local";
@@ -176,6 +184,7 @@ public class EmiDeskSummonBeatsTests
             EmiLineEngine.EffectFeasibleProbe = oldEffect;
             CorePaths.EffectiveAssetsProvider = previous;
             CoreSettings.Current.MediaSource = source;
+            (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = consent;
             Directory.Delete(root, true);
         }
     });

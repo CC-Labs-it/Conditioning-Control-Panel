@@ -157,13 +157,17 @@ public sealed class RemoteMediaOfferModalTests
                 for (var i = 0; i < 500 && FlashOverlay.IsBusy; i++) { Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
                 Assert.False(FlashOverlay.IsBusy);
             }
+            // No consent yet: only local files draw, so Emi still says it (WPF EmiOffers.cs:354), the offer does not.
+            var consent = (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented);
+            (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = (false, false);
             CoreSettings.Current.MediaSource = "online";
-            Burst();
+            try { Burst(); }
+            finally { (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = consent; }
             Assert.Equal(0, opened());
             CoreSettings.Current.MediaSource = "local";
             Burst();
             Assert.Equal(1, opened());
-            Assert.Equal(new[] { "noMediaYet" }, moments);
+            Assert.Equal(new[] { "noMediaYet", "noMediaYet" }, moments);
         }
         finally
         {
@@ -303,6 +307,29 @@ public sealed class RemoteMediaOfferModalTests
         CoreSettings.Current.MediaSource = "online";
         StartupLadder.Inbox.Open(row);
         Assert.Equal(0, opened());
+    });
+
+    [Fact]
+    public Task An_empty_wallpaper_pool_offers_and_announces() => WithOffer(opened =>
+    {
+        // WPF WallpaperService.cs:203-208: the offer and the noMediaYet beat sit side by side.
+        var desk = EmiDeskService.Instance;
+        var (oldMoment, oldAssets) = (desk.EmptyLibraryMoment, CorePaths.EffectiveAssetsProvider);
+        var moments = new System.Collections.Generic.List<string>();
+        desk.EmptyLibraryMoment = moments.Add;
+        var empty = Directory.CreateTempSubdirectory("ccp-wallpaper-empty-").FullName;
+        try
+        {
+            CorePaths.EffectiveAssetsProvider = () => empty;
+            WallpaperHead.EmptyPool();
+            Assert.Equal(1, opened());
+            Assert.Equal(new[] { "noMediaYet" }, moments);
+        }
+        finally
+        {
+            (desk.EmptyLibraryMoment, CorePaths.EffectiveAssetsProvider) = (oldMoment, oldAssets);
+            Directory.Delete(empty, true);
+        }
     });
 
     private static Task WithOffer(Action<Func<int>> body) => AvaloniaTestDispatcher.RunAsync(() =>
