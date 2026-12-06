@@ -76,7 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// video. The Arcademy is not on this head.</summary>
         private static string? ScreenOwningWebHostName() =>
             Games.GameWindow.IsDtrhOpen() ? "Down the Rabbit Hole"
-            : IntakeHostWindow.IsAnyOpen() ? Loc.Get("tab_gradedintake") : null;
+            : IntakeHostWindow.IsAnyOpen() ? "Graded Intake" : null;
 
         /// <summary>WPF PlayHypnotubeFromRemote (Browser.cs:3188): the URL is already allowlisted by Core
         /// RemoteCommands. Null = handed to the browser, else the reason the controller sees.</summary>

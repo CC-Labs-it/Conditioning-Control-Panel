@@ -38,7 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal static Action<Window?, string> ShowWarning = (owner, message) =>
         {
-            var dialog = new Views.Dialogs.MessageDialog(Loc.Get("tab_gradedintake"), message, showCancel: false);
+            var dialog = new Views.Dialogs.MessageDialog("Graded Intake", message, showCancel: false);
             _ = dialog.ShowDialogSafe<bool?>(owner);   // OwnedDialog: a hidden owner falls back to a shown window
         };
         internal Window? WarningOwner { get; init; }
@@ -66,7 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         public IntakeHostWindow()
         {
-            Title = Loc.Get("tab_gradedintake");   // WPF IntakeHostService.ProductName
+            Title = "Graded Intake";   // WPF IntakeHostService.ProductName
             Width = 1280;
             Height = 800;
             Web.EnvironmentRequested += Views.Games.GameWindow.ConfigureHostedPageMotion;
@@ -154,7 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 case "boot-error":
                     Log.Warning("IntakeHost: page boot-error: {Msg}", (string?)o["msg"]);
                     Close();
-                    ShowWarning(WarningOwner, Loc.GetF("arcademy_boot_error_body", Loc.Get("tab_gradedintake"), (string?)o["msg"] ?? ""));
+                    ShowWarning(WarningOwner, Loc.GetF("arcademy_boot_error_body", "Graded Intake", (string?)o["msg"] ?? ""));
                     break;
                 case "exit":   // page-initiated wind-down: its own exit-done, or the watchdog
                     ReportWalkOutIfUnfinished();
