@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
@@ -80,11 +81,13 @@ public class OverlayPerMonitorBoundsTests
         }
         return Task.CompletedTask;
     });
+
     [Fact]
     public Task BouncingTextRebuildsOnScreenChange() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var provider = CoreSettings.ServiceProvider;
-        var settings = new ConditioningControlPanel.Services.SettingsService();
+        var dir = Directory.CreateTempSubdirectory("ccp-bt-screens-");
+        var settings = new ConditioningControlPanel.Services.SettingsService(Path.Combine(dir.FullName, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         var (skip, manual, query) = (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, ScreenList.QueryOverride);
         var host = new Window();
@@ -110,14 +113,15 @@ public class OverlayPerMonitorBoundsTests
             Assert.False(first.IsVisible);
             Assert.True(BouncingTextOverlay.IsRunning);
             Assert.True(BouncingTextOverlay.IsPaused);
+            BouncingTextOverlay.Stop();
+            Assert.Null(typeof(BouncingTextOverlay).GetField("_screenOwner", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null));
         }
         finally
         {
-            BouncingTextOverlay.Stop(); host.Close();
+            BouncingTextOverlay.Stop(); host.Close(); dir.Delete(true);
             (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, ScreenList.QueryOverride) = (skip, manual, query);
             CoreSettings.ServiceProvider = provider;
         }
         return Task.CompletedTask;
     });
-
 }
