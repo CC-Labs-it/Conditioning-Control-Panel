@@ -4,67 +4,53 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.4.1 - Terms & Conditioning\n" +
+            "v7.4.5 - The Naughty List\n" +
             "\n" +
-            "everything since 7.3.8, in one place.\n" +
+            "a small hotfix for 7.4.4. the new fix comes first, and everything 7.4.4 and 7.4.3 brought is recapped under it for anyone who skipped them.\n" +
+            "\n" +
+            "NEW IN 7.4.5\n" +
+            "- opening EMI's present no longer ends in a stuttering noise: the winter sounds had a fast audio line of their own that tripped over itself, and they now play like every other sound in the app.\n" +
+            "\n" +
+            "FROM 7.4.4\n" +
+            "- the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again, and the frame rate under a busy show went from about 22 to about 72 on our test PC.\n" +
+            "- the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine.\n" +
+            "- a freeze in the app no longer holds up your mouse everywhere else.\n" +
+            "- the Graded Intake no longer says the mic is busy when the wake word was just letting go of it.\n" +
+            "- everything that listens to your voice works straight after install: the speech model comes with the installer now, so there is nothing to download and unpack by hand.\n" +
+            "- floating videos cost less while they move.\n" +
+            "- a running Lockdown now shows how to leave it, and the Dares cards stop saying the panic key ends one early.\n" +
+            "- Terms & Conditioning 1.0.1: the map stopped pointing somewhere you can no longer go.\n" +
+            "\n" +
+            "FROM 7.4.3, IN CASE YOU MISSED IT\n" +
+            "\n" +
+            "EMI is keeping a list this year, and she checks it every day you open the panel. sit still, stare at the snow, pop what she hangs in front of you, and there is a present waiting each day until the year runs out.\n" +
             "\n" +
             "TERMS & CONDITIONING\n" +
-            "just your ordinary clicker game about accepting stuff - nothing sus about it :3\n" +
+            "- the game is 1.0 now, and the notepad on its main menu confesses what changed.\n" +
             "\n" +
-            "- it has its own tile in the launcher now. there is a button, you press it, and sometimes it asks you to agree to something small. you can stop any time, probably.\n" +
-            "- free for everyone. subscribers get the full version, which is the same harmless clicker, only with more of it.\n" +
-            "- it can borrow your pictures and your toy if you say yes, and your save follows your account between the app and the website.\n" +
-            "- at some point the game may ask to download something, about 135 MB. it is not a virus. it is, at most, a commitment.\n" +
-            "- that is all there is to say about it. really.\n" +
+            "BEING GOOD FOR EMI\n" +
+            "- EMI, in a hat like the logo, wraps a gift every day of the season and leaves it in the title bar with Sparkles inside, one a day while signed in. some days she is more generous than others.\n" +
+            "- a holiday card arrives once, carrying her thank-you for a year of doing as you were told.\n" +
             "\n" +
-            "PRESETS AND SESSIONS\n" +
-            "- the Presets tab is now Presets and sessions. presets are pink and sessions are blue, and a line under Sessions says what starting one does: it turns on only its own effects and hands yours back when it ends.\n" +
-            "- an Import button sits beside Export, so a preset file someone sent you no longer has to be dragged onto the window to get in.\n" +
+            "SNOW ON EVERYTHING\n" +
+            "- winter runs until 6 January, then packs itself up. snow settles on the buttons and tiles of the panel and launcher while you stare, frost creeps in from the corners and lights hang along the top.\n" +
+            "- a click knocks the snow off and frost wipes away where your pointer goes, so fidgeting shows.\n" +
+            "- a Baubles bubble skin is free for everyone: pick it on the Bubbles page beside Soap.\n" +
+            "- the Winter card in Settings switches the whole look, falling snow, heavier snow and winter sounds. falling snow holds still during a session or with Gentle visuals on.\n" +
             "\n" +
-            "READABLE ROWS\n" +
-            "- every option row in Studio and Settings got bigger text, a small picture that says what the option is about (a stopwatch for how often, dice for random, a stack for how many) and a number you can read from across the desk. the same meaning wears the same picture everywhere.\n" +
-            "- a switch that is off greys its picture, so a page shows at a glance what is on.\n" +
-            "- the Studio rack and the Settings list wear the same big tinted names, and the little row pictures got a dark outline so they stop melting into the panel.\n" +
-            "\n" +
-            "LIVE PREVIEW\n" +
-            "- each of the twelve effect pages now has a slice of a pretend desktop beside its options, where the effect plays as you change them. it wakes when you touch an option and settles again after a few seconds. it uses drawn stand-in pictures, never yours, and it changes nothing.\n" +
-            "- Takeover, Haptics and Voice swapped their side picture for a live preview of their own. the Haptics one never reaches your toy and the Voice one never opens your microphone.\n" +
-            "\n" +
-            "SUPER EFFECTS\n" +
-            "- Deck: Fewest flips and Most flips, so each card breaks after a random number of flips between the two.\n" +
-            "- Whirlpool: Smallest size sets how far the pool can shrink, and Restless pool turns it around so it grows while you move and calms when you rest.\n" +
-            "- the Whirlpool box shows four rows and keeps the rest behind More options.\n" +
-            "- Brain Drain started from a bubble follows your Super switch, and the first picture of a bubble flash moves when flash motion is on.\n" +
-            "\n" +
-            "FRIENDS\n" +
-            "- the drawer folds. the leash, What happened and Dares each sit under a header: folded you see the newest two lines and a bubble for what you have not read, opened you see everything. a leash offer opens its fold by itself.\n" +
-            "- a settled dare can be dismissed, and corner notices come two at a time at most.\n" +
-            "\n" +
-            "COMFORT\n" +
-            "- Settings > Performance has a pink filter limit for light-sensitive eyes. switched on, the pink filter and the Super fog never get stronger than the limit you set, whatever a preset, session or mod asks for.\n" +
-            "\n" +
-            "SMALL THINGS\n" +
-            "- a bell with your recent notifications, newest first.\n" +
-            "- Racing Thoughts 3D can play the pictures you ticked in your own library.\n" +
-            "- dropping a pack shows its progress while it unpacks.\n" +
-            "- the video quest says which videos count: the ones the app plays, not the browser.\n" +
-            "- the Mod Creator keeps a draft on this PC and offers it back when you open it again.\n" +
-            "- a video you put fullscreen by hand goes to your content screen, like Takeover does.\n" +
-            "- your own AI (Ollama or another endpoint) keeps more of the chat in mind.\n" +
+            "A RADIO TO KEEP YOU UNDER\n" +
+            "- a radio lives in the title bar all year: the game's lo-fi stations, a Mix of them all and, for now, Winter Holidays with new Christmas songs.\n" +
+            "- it starts on the station that fits your mod until you pick one, then remembers yours. it never starts itself, and pauses for a session and returns after.\n" +
+            "- songs outside the installer download on first play and stay on your PC, and Offline Mode keeps to the ones you have.\n" +
+            "- one mute button covers the radio and every winter sound, the launcher's speaker included.\n" +
             "\n" +
             "FIXES\n" +
-            "- videos play through a newer LibVLC, which closes a security hole in the way some video files were read.\n" +
-            "- the file box in the Deeper player shows the file's name instead of a line of code.\n" +
-            "- attention checks no longer appear so close to the end of a video that you cannot answer them.\n" +
-            "- a lockdown of 20 minutes or more counts as a session for Daily and Weekly Devotion.\n" +
-            "- the \"prompt too long\" notice only shows when the cloud AI is the one answering.\n" +
-            "- the companion remembers what the avatar said out loud, so you can answer it.\n" +
-            "- keyword sounds play only for words that were just highlighted.\n" +
-            "- closing CCP no longer waits on a camera that is stuck starting.\n" +
-            "- changing the language now reaches the page you have open: its title, its breadcrumb and the haptics status follow at once.\n" +
-            "- the Haptics tab no longer wears a lock for free accounts. toys are free.\n" +
-            "- a failed toy connection keeps its hint on screen until you try again.\n" +
-            "- dates on the invite card follow the app's language.\n" +
-            "- Terms & Conditioning: the spot where you could get stuck, look around and not move is fixed.";
+            "- fullscreen web videos show on every content screen you picked again.\n" +
+            "- Wallpaper Save goes to the wallpapers folder in your CCP assets, and Dynamic says why it has nothing to save.\n" +
+            "- the in-app browser takes fullscreen, takeover and audio sync requests from the page itself only, never an ad or frame.\n" +
+            "- toy audio sync listens only to Hypnotube and BambiCloud, over public https, up to 1.5 GB.\n" +
+            "- EMI's desk bubble no longer buzzes under her greeting.\n" +
+            "- the app is about 300 MB smaller, and an update clears about 240 MB of old files earlier installs left behind.\n" +
+            "- the Mod Creator links to the full modding guide.";
     }
 }

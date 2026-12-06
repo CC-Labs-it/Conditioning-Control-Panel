@@ -38,3 +38,22 @@ test('the guided shop offers the radio with the first themed purchases', {skip: 
   }
   assert.fail('Pick a Theme was never offered');
 });
+
+/* Owner 2026-11-30 (phone beta): on the Watch path the plain shop's tiles filled with eye rows and the radio never showed.
+ * main.js features it, so from the moment it is open and revealed it takes the first tile, whatever the window size. */
+test('the plain shop puts the radio on the first tile on the Watch path', async () => {
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /featuredShop: \['lofi_radio'/);
+  const E = await import('../sim/economy.js');
+  for (const f1 of ['eyes', 'ears']) {
+    const run = createRun();
+    grant(run, 'fpsv');
+    E.choose(run, 'f1', f1);
+    for (const id of ['ticker', 'lo_head']) grant(run, id);
+    assert.equal(isOpen(run, BY_ID.lofi_radio), true, f1);
+    run.total = Math.max(run.total, E.price(run, 'lofi_radio'));
+    const w = E.shopWindow(run, null, 3, ['lofi_radio']);
+    assert.equal(w.rows[0]?.id, 'lofi_radio', f1);
+  }
+});
