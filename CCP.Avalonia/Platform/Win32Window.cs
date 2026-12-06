@@ -60,6 +60,12 @@ internal static class Win32Window
         SetWindowLong(hwnd, -20, Apply(Win32Overlay.GetWindowLong(hwnd, -20)));
     }
 
+    internal static bool RaiseNonActivating(TopLevel window)
+    {
+        var hwnd = Hwnd(window);
+        return hwnd != IntPtr.Zero && Win32Overlay.Raise(hwnd);
+    }
+
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
     private static extern uint SetWindowLong(IntPtr hwnd, int index, uint value);
 
