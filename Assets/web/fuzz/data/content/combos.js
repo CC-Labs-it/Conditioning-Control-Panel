@@ -112,15 +112,15 @@ export const INDUCTION = Object.freeze([
 /* m_* Run Moods: the first card of a run. Names from copy.json. */
 const mood = (id, name, rule, line) => Object.freeze({ id, name, rule, line });
 export const MOODS = Object.freeze([
-  mood('m_static', 'Busy', 'Bouncing buttons move twice as fast. Words appear half as often.', 'Busy day.'),
-  mood('m_pink', 'Pink Day', 'Colour is free. Looks are half price. Everything else costs a bit more.', 'It is one of those days.'),
-  mood('m_quiet', 'Quiet', 'No sound until Headphones or Rain. Rest pays more.', 'Shh.'),
-  mood('m_rush', 'Rush', 'Everything is cheaper. The shop shows three items at once.', 'Hurry. For no reason.'),
-  mood('m_lucky', 'Lucky', 'The golden button comes twice as often. Lucky taps are weaker.', 'Could be worse.'),
-  mood('m_broke', 'Broke', 'Ads pay double. Everything else pays a little less.', 'Sponsored by need.'),
-  mood('m_watch', 'Watched', 'EMI shows up far too early and talks about everything.', 'Hi. I am early.'),
+  mood('m_static', 'Busy', 'Bouncing buttons pay 25% more, and move a little faster.', 'Busy day.'),
+  mood('m_pink', 'Pink Day', 'Looks cost half and Colour is free.', 'It is one of those days.'),
+  mood('m_quiet', 'Hushed', 'Rest pays 25% more, and the music sits a little softer.', 'Shh.'),
+  mood('m_rush', 'Rush', 'Everything costs 15% less.', 'Hurry. For no reason.'),
+  mood('m_lucky', 'Lucky', 'The Golden Button comes twice as often.', 'Could be worse.'),
+  mood('m_broke', 'Sponsored', 'Ad cards pay double.', 'Brought to you by you.'),
+  mood('m_watch', 'Watched', 'EMI shows up early, and every comment tips you a little {cur}.', 'Hi. I am early.'),
 ]);
-export const MOOD_CARD = Object.freeze({ title: 'Today you feel like this', button: 'Fine' });
+export const MOOD_CARD = Object.freeze({ title: 'Today you feel like this', button: 'Fine', none: 'No mood' });
 
 /* z_* After the Run */
 export const AFTER_RUN = Object.freeze({

@@ -972,6 +972,9 @@
                                        HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Opacity="1">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
                                 <InlineUIContainer BaselineAlignment="Center">
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Left" FontSize="14" FontStyle="Italic"
@@ -994,7 +997,11 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Opacity="0" IsHitTestVisible="False"
-                                       Text="{loc:Str login_welcome_back}"/>
+                                       Text="{loc:Str login_welcome_back}">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
+                            </TextBlock>
                             <!-- v6.8.0 One Account beat. In the rotation ONLY until acted on:
                                  InitializeBannerRotation includes it while SeenFeatureIntros lacks
                                  "banner-web", and RetireWebBannerBeat spends that key from the
@@ -1010,6 +1017,9 @@
                                        HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Opacity="0" IsHitTestVisible="False">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
                                 <!-- WPF Hyperlink + RequestNavigate (MainWindow.xaml:1174) -> an inline
                                      SafeHyperlinkButton (ExternalOpener); Click retires the beat.
                                      WPF's CharacterEllipsis trims the whole line, Hyperlink included,
@@ -1042,7 +1052,11 @@
                                        FontSize="14" FontStyle="Italic"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Opacity="0" IsHitTestVisible="False"/>
+                                       Opacity="0" IsHitTestVisible="False">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                                </TextBlock.Effect>
+                            </TextBlock>
                             </Grid>
                             </Grid>
                             <!-- Chrome FX (PR-1): one-shot sheen pass over the banner when the
@@ -1254,8 +1268,8 @@
                             </ControlTheme>
                         </ComboBox.ItemContainerTheme>
                     </ComboBox>
-                    <Button x:Name="BtnUpdateAvailable" Content="{loc:Str btn_v7_4_2_is_out}"
-                            Click="BtnUpdateAvailable_Click" ToolTip.Tip="{loc:Str tooltip_v7_4_2_terms_and_conditioning}"
+                    <Button x:Name="BtnUpdateAvailable" Content="{loc:Str btn_v7_4_5_is_out}"
+                            Click="BtnUpdateAvailable_Click" ToolTip.Tip="{loc:Str tooltip_v7_4_5_the_naughty_list}"
                             FontSize="11" FontWeight="Bold" Cursor="Hand">
                         <Button.Theme>
                             <ControlTheme TargetType="Button">
@@ -2537,7 +2551,10 @@
                         <!-- Header -->
                         <Border Grid.Row="0" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="10,10,0,0" Padding="20,15">
                             <Grid>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Button x:Name="BtnHelpStartHere" Grid.Row="3" Content="{loc:Str help_starthere}" Click="BtnStartHereReplay_Click"
+                                        Theme="{StaticResource SecondaryButton}" FontSize="14"
+                                        HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
                                 <!-- WPF MainWindow.xaml:2683 (nav rework): replay the current What moved card. -->
                                 <Button x:Name="BtnFirstShowReplay" Grid.Row="1" Content="{loc:Str first_show_replay}" Click="BtnFirstShowReplay_Click"
                                         Theme="{StaticResource PinkButton}" FontSize="20" FontWeight="Bold"
