@@ -40,6 +40,7 @@ public sealed class PanelQuietTests
         {
             Env.SetShowRunning(false);
             Env.SetLockdownRunning(false);
+            Flush();
             (s.MotionLevel, s.PerformanceMode, s.AutoPerformanceMode) = old;
         }
     });
@@ -51,13 +52,13 @@ public sealed class PanelQuietTests
     {
         CoreSettings.Current.AutoPerformanceMode = auto;
         Assert.True(Env.AllowAmbientLoops);
-        Env.SetShowRunning(true);
+        Env.SetShowRunning(true); Flush();
         Assert.True(Env.PanelQuiet);
         Assert.True(Env.ShowOnScreen);
         Assert.False(Env.AllowAmbientLoops);
         Assert.False(Env.AllowParticles);
         Assert.True(Env.AmbientAllowedByLevel);
-        Env.SetShowRunning(false);
+        Env.SetShowRunning(false); Flush();
         Assert.False(Env.PanelQuiet);
         Assert.True(Env.AllowAmbientLoops);
     });
@@ -70,14 +71,49 @@ public sealed class PanelQuietTests
         Env.MotionGateChanged += Count;
         try
         {
-            Env.SetShowRunning(true); Assert.Equal(1, raised);
-            Env.SetShowRunning(true); Assert.Equal(1, raised);   // no change, no event
-            Env.SetLockdownRunning(true); Assert.Equal(2, raised);
-            Env.SetLockdownRunning(true); Assert.Equal(2, raised);
-            Env.SetShowRunning(false); Assert.Equal(3, raised);
-            Env.SetLockdownRunning(false); Assert.Equal(4, raised);
+            Env.SetShowRunning(true); Assert.Equal(0, raised);   // queued, never inline (WPF BeginInvoke)
+            Flush(); Assert.Equal(1, raised);
+            Env.SetShowRunning(true); Flush(); Assert.Equal(1, raised);   // no change, no event
+            Env.SetLockdownRunning(true); Flush(); Assert.Equal(2, raised);
+            Env.SetLockdownRunning(true); Flush(); Assert.Equal(2, raised);
+            Env.SetShowRunning(false); Flush(); Assert.Equal(3, raised);
+            Env.SetLockdownRunning(false); Flush(); Assert.Equal(4, raised);
         }
         finally { Env.MotionGateChanged -= Count; }
+    });
+
+    private static void Flush() => Dispatcher.UIThread.RunJobs();
+
+    /// <summary>WPF MotionFx.RaiseAmbientChanged queues the event and logs a throwing handler, so a broken
+    /// panel handler can neither cut the engine-stop teardown short nor stop Lockdown arming its other
+    /// listeners.</summary>
+    [Fact]
+    public void A_throwing_gate_handler_does_not_stop_engine_stop_or_lockdown() => Run(() =>
+    {
+        void Boom() => throw new InvalidOperationException("panel handler");
+        var shell = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+        using var lockdown = new LockdownService();
+        Env.WatchLockdown(lockdown);
+        bool armed = false, stopped = false;
+        lockdown.LockdownActivated += () => armed = true;   // subscribed after the watch, as Possession is
+        shell.EngineStopped += (_, _) => stopped = true;
+        Env.MotionGateChanged += Boom;
+        try
+        {
+            Env.SetShowRunning(true); Flush();
+            shell.OnEngineStopped();
+            Assert.True(stopped, "OnEngineStopped was cut short");
+            Assert.False(Env.ShowRunning);
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            Assert.True(armed, "a later Lockdown listener never ran");
+            Flush();   // the queued raise swallows the throw
+        }
+        finally
+        {
+            Env.MotionGateChanged -= Boom;
+            if (lockdown.IsActive) lockdown.Deactivate();
+            shell.Close();
+        }
     });
 
     private static Window Host(Control c)
@@ -97,9 +133,9 @@ public sealed class PanelQuietTests
         try
         {
             Assert.True(chip.Breathing, "the idle loop never started - the test proves nothing");
-            Env.SetShowRunning(true);
+            Env.SetShowRunning(true); Flush();
             Assert.False(chip.Breathing);
-            Env.SetShowRunning(false);
+            Env.SetShowRunning(false); Flush();
             Assert.True(chip.Breathing);
         }
         finally { w.Close(); }
@@ -115,9 +151,9 @@ public sealed class PanelQuietTests
             orb.Restart();
             Dispatcher.UIThread.RunJobs();
             Assert.True(orb.IsRunning, "the orb never ran - the test proves nothing");
-            Env.SetShowRunning(true);
+            Env.SetShowRunning(true); Flush();
             Assert.True(orb.IsRunning);
-            Env.SetLockdownRunning(true);
+            Env.SetLockdownRunning(true); Flush();
             Assert.True(orb.IsRunning);
         }
         finally { w.Close(); }
@@ -133,11 +169,11 @@ public sealed class PanelQuietTests
         try
         {
             Assert.True(chip.Breathing);
-            lockdown.Activate(TimeSpan.FromMinutes(30));
+            lockdown.Activate(TimeSpan.FromMinutes(30)); Flush();
             Assert.True(Env.LockdownRunning);
             Assert.True(Env.PanelQuiet);
             Assert.False(chip.Breathing);
-            lockdown.Deactivate();
+            lockdown.Deactivate(); Flush();
             Assert.False(Env.PanelQuiet);
             Assert.True(chip.Breathing);
         }

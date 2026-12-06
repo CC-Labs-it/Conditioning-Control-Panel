@@ -1524,11 +1524,19 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 lockdown.LockdownDeactivated += () => SetLockdownRunning(false);
             }
 
-            // WPF RaiseAmbientChanged: always on the UI dispatcher (an engine start can come from a remote thread).
+            // WPF MotionFx.RaiseAmbientChanged (:138-150): always queued, never inline, and a throwing handler is
+            // logged, so engine stop, panic and Lockdown activation never run panel UI code on their own path.
             private static void RaiseGateOnUiThread()
             {
-                if (Dispatcher.UIThread.CheckAccess()) RaiseMotionGateChanged();
-                else Dispatcher.UIThread.Post(RaiseMotionGateChanged);
+                try
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        try { RaiseMotionGateChanged(); }
+                        catch (Exception ex) { Log.Debug("AmbientFxCanvas.MotionGateChanged: {E}", ex.Message); }
+                    });
+                }
+                catch (Exception ex) { Log.Debug("AmbientFxCanvas.RaiseGateOnUiThread: {E}", ex.Message); }
             }
 
             /// <summary>
