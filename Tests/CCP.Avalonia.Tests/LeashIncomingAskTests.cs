@@ -74,6 +74,34 @@ public sealed class LeashIncomingAskTests
         });
 
     [Fact]
+    public void SignOutWhileAwayDropsTheQueuedOfferBeforeTheNextTickShowsIt() =>
+        LeashGateCardTests.Run(false, (shell, launcher, _) =>
+        {
+            string? account = "u_me";
+            var svc = new LeashService(new LeashHeadTests.NoLeashWire(), () => account);
+            LeashHead.Service = svc;
+            shell.RebindLeashAsks();
+            try
+            {
+                svc.ApplyBlock(Block((First, "juno")));
+                Assert.Null(LeashAskWindow.Current); // Queued: both windows are hidden.
+                account = null;
+                launcher.Show();
+                shell.LeashGateTick();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(LeashAskWindow.Current);
+                Assert.Empty(svc.Snapshot.Offers);
+            }
+            finally
+            {
+                LeashHead.Service = null;
+                shell.RebindLeashAsks();
+                LeashAskWindow.CloseCurrent();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
     public void UnopenedShellDoesNotQueueDuplicateIncomingOffers() =>
         LeashGateCardTests.Run(false, (shell, launcher, _) =>
         {
