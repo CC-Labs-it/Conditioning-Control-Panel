@@ -198,6 +198,39 @@ public sealed class CompanionBarkHeadTests
         }
     });
 
+    [Fact]
+    public void LuckyProcsReachBarkOnceEachAndStopDetaches() => WithSeamsRestored(settings =>
+    {
+        BarkHead.Stop();
+        var oldPerkEffects = settings.PerkEffects;
+        var oldProc = FlashOverlay.LuckyProc;
+        var engine = new BarkEngine(() => BarkRuleSet.Empty);
+        var moments = new List<string>();
+        ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire = () => (name, _) => moments.Add(name);
+        try
+        {
+            settings.PerkEffects = ConditioningControlPanel.Models.PerkEffectsMode.NoCards;
+            FlashOverlay.LuckyProc = LuckyFlashToast.ShowLucky;
+            BarkHead.WireSources(engine);
+
+            FlashOverlay.LuckyProc("Lucky Flash", 10);
+            Assert.Equal(new[] { "luckyProc" }, moments);
+            BubbleOverlay.Field.LuckyProc?.Invoke(20);
+            Assert.Equal(new[] { "luckyProc", "luckyProc" }, moments);
+
+            BarkHead.Stop();
+            ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire = () => (name, _) => moments.Add(name);
+            FlashOverlay.LuckyProc("Lucky Flash", 10);
+            Assert.Equal(new[] { "luckyProc", "luckyProc" }, moments);
+        }
+        finally
+        {
+            BarkHead.Stop();
+            FlashOverlay.LuckyProc = oldProc;
+            settings.PerkEffects = oldPerkEffects;
+        }
+    });
+
     [Theory]
     [InlineData("GameCompleted", "BubbleCountCompleted")]
     [InlineData("GameFailed", "BubbleCountFailed")]
