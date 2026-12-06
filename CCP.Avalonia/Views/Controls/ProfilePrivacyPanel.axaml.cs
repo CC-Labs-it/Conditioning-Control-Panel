@@ -134,7 +134,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             var rp = this.FindControl<CheckBox>("ChkDiscordTabRichPresence");
             var lvl = this.FindControl<CheckBox>("ChkDiscordTabShowLevel");
-            PaintPresence();
+            PaintPresence(CoreSettings.Current.DiscordRichPresenceEnabled);
             if (rp != null) rp.IsCheckedChanged += (_, _) =>
             {
                 if (_paintingPresence) return;
@@ -142,7 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 bool on = rp.IsChecked == true;
                 if (on && !s.HasLinkedDiscord)
                 {
-                    PaintPresence();
+                    App.RepaintRichPresenceSwitches(false);
                     if (TopLevel.GetTopLevel(this) is Window { IsVisible: true } owner && !Tabs.SettingsTabView.SuppressDialogsForTest)
                         _ = Dialogs.MessageDialog.ShowAsync(owner, "Discord Not Linked",
                             Loc.Get("msg_discord_rich_presence_requires_a_linked_disco"));
@@ -164,12 +164,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             DetachedFromVisualTree += (_, _) => App.RichPresenceChanged -= PaintPresence;
         }
 
-        private void PaintPresence()
+        private void PaintPresence(bool enabled)
         {
             _paintingPresence = true;
             try
             {
-                if (this.FindControl<CheckBox>("ChkDiscordTabRichPresence") is { } rp) rp.IsChecked = CoreSettings.Current.DiscordRichPresenceEnabled;
+                if (this.FindControl<CheckBox>("ChkDiscordTabRichPresence") is { } rp) rp.IsChecked = enabled;
                 if (this.FindControl<CheckBox>("ChkDiscordTabShowLevel") is { } lvl) lvl.IsChecked = CoreSettings.Current.DiscordShowLevelInPresence;
             }
             finally { _paintingPresence = false; }
@@ -181,7 +181,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             base.OnAttachedToVisualTree(e);
             RefreshPrivacy();
-            PaintPresence();
+            PaintPresence(CoreSettings.Current.DiscordRichPresenceEnabled);
             Views.Windows.MainShellWindow.SetOfflineDisabled(
                 this.FindControl<Button>("BtnDiscordTabLogin"), CoreSettings.Current.OfflineMode);
         }
