@@ -284,6 +284,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _hud?.SetClockVisible(_state.ShowWaveTimer);
             // WPF :450 Pocket Watch: birth the wave-countdown window now (keep-alive contract).
             if (_state.ShowWaveTimer) ChaosWaveTimerWindow.EnsureCreated();
+            // WPF ChaosModeService.cs:452: birth the classic halo only for an equipped Caller.
+            if (ChaosMeta.IsBoonActive("rabbit_caller") && !ChaosSkiaFxOverlay.Enabled)
+                ChaosCursorGlowOverlay.EnsureCreated();
             if (ChaosMeta.IsBoonActive("e_stim")) ChaosEStimOverlay.EnsureCreated();   // WPF ChaosModeService.cs:453
             _state.StartShields = _state.Shields;
             _thoughtAccumSec = 0;
