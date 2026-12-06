@@ -93,6 +93,9 @@ public sealed class LeashIncomingAskTests
                 LeashAskWindow.Current!.Card.Dismiss();
                 Dispatcher.UIThread.RunJobs();
                 Assert.Null(LeashAskWindow.Current);
+                var fresh = new LeashService(new LeashHeadTests.NoLeashWire(), () => "u_me");
+                fresh.ApplyBlock(Block((First, "juno"), (Second, "vex")));
+                LeashHead.Service = fresh; // A new service makes the hidden shell queue offers it has not seen.
                 other.RebindLeashAsks(); // Its delayed gate tick must not use another shell's launcher.
                 Assert.Null(LeashAskWindow.Current);
             }
