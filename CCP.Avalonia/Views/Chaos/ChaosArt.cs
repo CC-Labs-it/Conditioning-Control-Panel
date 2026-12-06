@@ -71,7 +71,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
 
         /// <summary>WPF UserAssetsPath/assets/Chaos first, then shipped assets/Chaos.</summary>
-        private static IEnumerable<string> Roots()
+        internal static IEnumerable<string> Roots()
         {
             if (RootsOverride != null) { foreach (var r in RootsOverride()) yield return r; yield break; }
             // WPF App.xaml.cs:192; Services/Chaos/ChaosArt.cs:64,142-147.
