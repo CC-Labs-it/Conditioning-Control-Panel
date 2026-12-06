@@ -55,8 +55,7 @@ public sealed class WinterGiftApi
     public static WinterGiftStatus? ParseStatus(JObject? reply)
     {
         if (reply == null) return null;
-        if (reply["ok"]?.Type != JTokenType.Boolean) return null;
-        if (reply.Value<bool?>("ok") != true)
+        if (!IsOk(reply))
         {
             var reason = reply["reason"]?.Type == JTokenType.String ? reply.Value<string>("reason") : null;
             return reason is "disabled" or "signin" ? WinterGiftStatus.Off : null;
@@ -80,22 +79,20 @@ public sealed class WinterGiftApi
     public static WinterGiftClaimOutcome ParseClaim(JObject? reply)
     {
         if (reply == null) return WinterGiftClaimOutcome.Refused("unreachable");
-        if (reply["ok"]?.Type == JTokenType.Boolean && reply.Value<bool>("ok") && reply["receipt"] is JObject r)
+        if (IsOk(reply) && reply["receipt"] is JObject r)
         {
-            if (r["sp"]?.Type != JTokenType.Integer || r["credited"]?.Type != JTokenType.Integer)
+            // WPF: a missing sp books nothing to the wallet, a missing or negative credit reads as 0.
+            if (!Valid(r, "sp", JTokenType.Integer) || !Valid(r, "credited", JTokenType.Integer))
                 return WinterGiftClaimOutcome.Refused("bad");
-            try
-            {
-                var sp = r.Value<int>("sp");
-                var credited = r.Value<int>("credited");
-                return sp >= 0 && credited >= 0 ? new(sp, credited, null) : WinterGiftClaimOutcome.Refused("bad");
-            }
+            try { return new(r.Value<int?>("sp"), Math.Max(r.Value<int?>("credited") ?? 0, 0), null); }
             catch (Exception ex) when (ex is OverflowException or FormatException or InvalidCastException)
             { return WinterGiftClaimOutcome.Refused("bad"); }
         }
         var reason = reply["reason"]?.Type == JTokenType.String ? reply.Value<string>("reason") : null;
         return WinterGiftClaimOutcome.Refused(string.IsNullOrEmpty(reason) ? "bad" : reason!);
     }
+
+    private static bool IsOk(JObject reply) => reply["ok"] is JValue { Type: JTokenType.Boolean } ok && (bool)ok;
 
     private static bool Valid(JObject obj, string name, JTokenType type) =>
         obj[name] == null || obj[name]!.Type == JTokenType.Null || obj[name]!.Type == type;
