@@ -8,14 +8,17 @@ namespace ConditioningControlPanel.Services.Companion
     /// The settings half of WPF 7.1.5 <c>Services/Companion/CompanionService.cs</c>, same numbers: switching
     /// (:185), the perk XP modifier (:226), companion XP and its level loop (:276), the Brain Parasite drain
     /// (:393) and active time (:429). The head owns the timers and the reactions. Named apart from WPF's type.
-    /// ponytail: the autonomy bonus's IsActionInProgress waits for an autonomy service.
     /// </summary>
     public static class CompanionCore
     {
+        public static Func<bool>? AutonomyActionInProgress { get; set; }
+
         public const double DrainXpPerTick = 3.0;          // WPF DRAIN_XP_PER_TICK
         public const double DrainIntervalSeconds = 2.0;    // WPF DRAIN_INTERVAL_SECONDS
 
         public static event Action<CompanionId, int>? LevelUp;   // WPF CompanionLevelUp, once per level
+        public static event Action<CompanionId, double, double>? XPAwarded; // id, final amount, modifier
+        public static event Action<double>? XPDrained;
         public static event Action<CompanionId>? Switched;       // WPF CompanionSwitched
 
         private static DateTime _lastActiveTimeUpdate = DateTime.Now;
@@ -87,7 +90,7 @@ namespace ConditioningControlPanel.Services.Companion
             var id = ActiveCompanion;
             var progress = s.ActiveCompanionProgress;
             if (progress.IsMaxLevel) return;
-            var modifier = CalculateXPModifier(ActivePerk, false, s.StrictLockEnabled, !s.PanicKeyEnabled,
+            var modifier = CalculateXPModifier(ActivePerk, AutonomyActionInProgress?.Invoke() == true, s.StrictLockEnabled, !s.PanicKeyEnabled,
                 s.AttentionChecksEnabled, s.PinkFilterEnabled ? s.PinkFilterOpacity : 0);
             var finalAmount = baseAmount * modifier;
             Log.Debug("Companion XP: {Companion} +{Amount:F1} (base: {Base}, modifier: {Modifier:F2}x, source: {Source})",
@@ -98,8 +101,14 @@ namespace ConditioningControlPanel.Services.Companion
                 try { LevelUp?.Invoke(id, level); } catch (Exception ex) { Log.Debug("CompanionLevelUp handler: {E}", ex.Message); }
                 _ = CoreHaptics.Service?.LevelUpPatternAsync();
             });
+            try { XPAwarded?.Invoke(id, finalAmount, modifier); } catch (Exception ex) { Log.Debug("CompanionXPAwarded handler: {E}", ex.Message); }
             CoreSettings.Save();
         }
+
+        /// <summary>WPF MainWindow.Companion: only decades and the maximum celebrate.</summary>
+        public static (string Title, string Body)? MilestoneNotification(string name, int level) =>
+            level == CompanionProgress.MaxLevel ? (Localization.Loc.Get("companion_milestone_max_title"), string.Format(Localization.Loc.Get("companion_milestone_max_body"), name))
+            : level % 10 == 0 ? (Localization.Loc.Get("companion_milestone_title"), string.Format(Localization.Loc.Get("companion_milestone_body"), name, level)) : null;
 
         /// <summary>WPF AddCompanionXP's credit and level loop (:298-317), shared by both heads; one call per level.</summary>
         public static void Credit(CompanionProgress progress, double amount, Action<int> onLevelUp)
@@ -126,6 +135,7 @@ namespace ConditioningControlPanel.Services.Companion
                 _lastDrainSaveUtc = nowUtc;
                 CoreSettings.Save();
             }
+            try { XPDrained?.Invoke(DrainXpPerTick); } catch (Exception ex) { Log.Debug("CompanionXPDrained handler: {E}", ex.Message); }
             return true;
         }
 

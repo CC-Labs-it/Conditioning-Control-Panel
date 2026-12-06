@@ -344,6 +344,11 @@ public sealed class CompanionRosterSwitchTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var previous = CoreSettings.ServiceProvider;
+        var previousMod = CoreMods.ActiveModIdProvider;
+        var previousPackage = CoreMods.ActiveModPackageProvider;
+        // A single-emote built-in pins its look; this test exercises static roster sets.
+        CoreMods.ActiveModIdProvider = () => "roster-static-test";
+        CoreMods.ActiveModPackageProvider = () => null;
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
@@ -374,6 +379,8 @@ public sealed class CompanionRosterSwitchTests
             Click(shell, switchButton, MouseButton.Left); // the user's Switch chip opens Roster
             Assert.True(((WorkshopRuntimeVm)room.FindControl<WorkshopAccordion>("WorkshopZone")!.DataContext!).IsExpanded);
             var roster = room.GetVisualDescendants().OfType<WorkshopRosterCell>().Single();
+            // Assignment is live: the pointer test cancels the native picker without touching the desktop.
+            room.FindControl<WorkshopAccordion>("WorkshopZone")!.RosterPromptPicker = (_, _) => Task.FromResult<string?>(null);
             test(shell, room, roster);
         }
         finally
@@ -389,6 +396,8 @@ public sealed class CompanionRosterSwitchTests
             s.MotionLevel = oldMotion;
             service.SaveImmediate();
             CoreSettings.ServiceProvider = previous;
+            CoreMods.ActiveModIdProvider = previousMod;
+            CoreMods.ActiveModPackageProvider = previousPackage;
         }
         return Task.CompletedTask;
     });

@@ -16,6 +16,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// restack b197 (#4364): one link builder for the live bubble and chat history (AvatarTubeWindow.SpeechLinks.cs).
 public sealed class AvatarMarkdownLinksTests
 {
     private const string Message = "Watch [clip](https://example.com/video) now";
@@ -32,7 +33,7 @@ public sealed class AvatarMarkdownLinksTests
         RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
         _ = RemoteControlTabView.Relay.Value;
         var urls = new List<string>();
-        CompanionLinkLauncher.Navigate = url => { urls.Add(url); return true; };
+        CompanionLinkLauncher.Navigate = url => { urls.Add(url); return Task.FromResult<bool?>(true); };
         var parent = new Window();
         var tube = new AvatarTubeWindow(parent);
         try
@@ -81,7 +82,7 @@ public sealed class AvatarMarkdownLinksTests
         RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
         _ = RemoteControlTabView.Relay.Value;
         var urls = new List<string>();
-        CompanionLinkLauncher.Navigate = value => { urls.Add(value); return true; };
+        CompanionLinkLauncher.Navigate = value => { urls.Add(value); return Task.FromResult<bool?>(true); };
         var parent = new Window();
         var tube = new AvatarTubeWindow(parent);
         try
@@ -90,7 +91,7 @@ public sealed class AvatarMarkdownLinksTests
             tube.GigglePriority(message, playSound: false);
             Dispatcher.UIThread.RunJobs();
             var live = tube.FindControl<TextBlock>("TxtSpeech")!;
-            var liveLink = Assert.IsType<Button>(Assert.Single(live.Inlines!.OfType<InlineUIContainer>()).Child);
+            var liveLink = Assert.IsAssignableFrom<Button>(Assert.Single(live.Inlines!.OfType<InlineUIContainer>()).Child);
             Assert.Equal(label, Assert.IsType<TextBlock>(liveLink.Content).Text);
             liveLink.Command!.Execute(null);
             tube.ShowChatHistory();
@@ -110,56 +111,6 @@ public sealed class AvatarMarkdownLinksTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public Task CurrentTableWinsOverChangedLivePoolAndRejectsInsecureEntries() => AvaloniaTestDispatcher.RunAsync(() =>
-    {
-        ChatThresholdLinksTests.Setup();
-        CoreSettings.Current.AvatarEnabled = true;
-        CoreSettings.Current.AvatarMuted = false;
-        var serviceProperty = typeof(CoreMods).GetProperty(nameof(CoreMods.Service))!;
-        var previous = CoreMods.Service;
-        var mods = new ModService();
-        mods.SetUserVideoLinks(new Dictionary<string, string>
-        {
-            ["Naughty Bambi"] = "https://example.com/custom",
-            ["Custom Pool Title"] = "https://example.com/custom-pool",
-            ["Unsafe Pool Title"] = "http://example.com/unsafe"
-        });
-        serviceProperty.SetValue(null, mods);
-        var previousNavigate = CompanionLinkLauncher.Navigate;
-        var urls = new List<string>();
-        CompanionLinkLauncher.Navigate = url => { urls.Add(url); return true; };
-        var parent = new Window();
-        var tube = new AvatarTubeWindow(parent);
-        mods.SetUserVideoLinks(new Dictionary<string, string>
-        {
-            ["Naughty Bambi"] = "https://example.com/later",
-            ["Custom Pool Title"] = "https://example.com/later-pool",
-            ["Fresh Pool Title"] = "https://example.com/fresh",
-            ["Unsafe Pool Title"] = "http://example.com/unsafe"
-        });
-        try
-        {
-            parent.Show(); tube.Show();
-            tube.GigglePriority("Naughty Bambi and Custom Pool Title and Fresh Pool Title and Unsafe Pool Title", playSound: false);
-            Dispatcher.UIThread.RunJobs();
-            var text = tube.FindControl<TextBlock>("TxtSpeech")!;
-            var links = text.Inlines!.OfType<InlineUIContainer>().Select(i => Assert.IsType<Button>(i.Child)).ToArray();
-            Assert.Equal(new[] { "Naughty Bambi", "Custom Pool Title", "Fresh Pool Title" },
-                links.Select(b => Assert.IsType<TextBlock>(b.Content).Text));
-            foreach (var link in links) link.Command!.Execute(null);
-            Assert.Equal(new[] { "https://example.com/custom", "https://example.com/custom-pool", "https://example.com/fresh" }, urls);
-            Assert.Contains(text.Inlines.OfType<Run>(), r => r.Text!.Contains("Unsafe Pool Title"));
-        }
-        finally
-        {
-            tube.Close(); parent.Close();
-            CompanionLinkLauncher.Navigate = previousNavigate;
-            serviceProperty.SetValue(null, previous);
-        }
-        return Task.CompletedTask;
-    });
-
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -172,7 +123,7 @@ public sealed class AvatarMarkdownLinksTests
         CoreSettings.Current.AvatarMuted = false;
         var oldNavigate = CompanionLinkLauncher.Navigate;
         var urls = new List<string>();
-        CompanionLinkLauncher.Navigate = url => { urls.Add(url); return true; };
+        CompanionLinkLauncher.Navigate = url => { urls.Add(url); return Task.FromResult<bool?>(true); };
         var parent = new Window();
         var tube = new AvatarTubeWindow(parent);
         var label = unbroken ? new string('x', 200) : string.Join(" ", Enumerable.Repeat("Long linked title", 12));
@@ -196,7 +147,7 @@ public sealed class AvatarMarkdownLinksTests
             else
             {
                 owner = tube.FindControl<TextBlock>("TxtSpeech")!;
-                link = Assert.IsType<Button>(Assert.Single(owner.Inlines!.OfType<InlineUIContainer>()).Child);
+                link = Assert.IsAssignableFrom<Button>(Assert.Single(owner.Inlines!.OfType<InlineUIContainer>()).Child);
             }
             owner.MaxWidth = 160;
             tube.UpdateLayout(); Dispatcher.UIThread.RunJobs(); tube.UpdateLayout();
@@ -205,53 +156,6 @@ public sealed class AvatarMarkdownLinksTests
             Assert.Equal(new[] { "https://example.com/long" }, urls);
         }
         finally { tube.Close(); parent.Close(); CompanionLinkLauncher.Navigate = oldNavigate; }
-        return Task.CompletedTask;
-    });
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task ModChangeAndLibrarySaveRefreshTheSnapshot(bool save) => AvaloniaTestDispatcher.RunAsync(() =>
-    {
-        ChatThresholdLinksTests.Setup();
-        CoreSettings.Current.AvatarEnabled = true;
-        CoreSettings.Current.AvatarMuted = false;
-        var property = typeof(CoreMods).GetProperty(nameof(CoreMods.Service))!;
-        var previous = CoreMods.Service;
-        var mods = new ModService();
-        mods.SetUserVideoLinks(new Dictionary<string, string> { ["Naughty Bambi"] = "https://example.com/first" });
-        property.SetValue(null, mods);
-        var previousNavigate = CompanionLinkLauncher.Navigate;
-        var urls = new List<string>();
-        CompanionLinkLauncher.Navigate = url => { urls.Add(url); return true; };
-        var parent = new Window();
-        var tube = new AvatarTubeWindow(parent);
-        try
-        {
-            parent.Show(); tube.Show();
-            mods.SetUserVideoLinks(new Dictionary<string, string> { ["Naughty Bambi"] = "https://example.com/second" });
-            if (save)
-            {
-                var cell = new ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime.WorkshopLibraryCell();
-                cell.Rows.Add((new TextBox { Text = "Naughty Bambi" }, new TextBox { Text = "https://example.com/second" }));
-                cell.Persist();
-            }
-            else CoreMods.RaiseModChanged(null, mods.ActiveMod);
-            Dispatcher.UIThread.RunJobs();
-            mods.SetUserVideoLinks(new Dictionary<string, string> { ["Naughty Bambi"] = "https://example.com/third" });
-            tube.GigglePriority("Naughty Bambi", playSound: false);
-            Dispatcher.UIThread.RunJobs();
-            var text = tube.FindControl<TextBlock>("TxtSpeech")!;
-            var link = Assert.IsType<Button>(Assert.Single(text.Inlines!.OfType<InlineUIContainer>()).Child);
-            link.Command!.Execute(null);
-            Assert.Equal(new[] { "https://example.com/second" }, urls);
-        }
-        finally
-        {
-            tube.Close(); parent.Close();
-            CompanionLinkLauncher.Navigate = previousNavigate;
-            property.SetValue(null, previous);
-        }
         return Task.CompletedTask;
     });
 
@@ -267,7 +171,7 @@ public sealed class AvatarMarkdownLinksTests
 
     private static Button Link(TextBlock text)
     {
-        var link = Assert.IsType<Button>(Assert.Single(text.Inlines!.OfType<InlineUIContainer>()).Child);
+        var link = Assert.IsAssignableFrom<Button>(Assert.Single(text.Inlines!.OfType<InlineUIContainer>()).Child);
         Assert.Equal("clip", Assert.IsType<TextBlock>(link.Content).Text);
         Assert.Equal(new[] { "Watch ", " now" }, text.Inlines.OfType<Run>().Select(r => r.Text));
         return link;

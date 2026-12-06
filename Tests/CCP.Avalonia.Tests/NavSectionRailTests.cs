@@ -32,7 +32,7 @@ public sealed class NavSectionRailTests
     private static void Run(Action<MainShellWindow> body) => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var s = CoreSettings.Current;
@@ -114,6 +114,20 @@ public sealed class NavSectionRailTests
     });
 
     [Fact]
+    public void HomeRowAndShortcutReturnFromPremiumToDashboard() => Run(w =>
+    {
+        w.ShowTab("premium");
+        Assert.Equal("premium", w.CurrentTab);
+        Click(w.Named<Button>("DoorHome")!);
+        Assert.Equal("settings", w.CurrentTab);
+
+        w.ShowTab("premium");
+        w.KeyPress(Key.D1, RawInputModifiers.Control, PhysicalKey.Digit1, "1");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("settings", w.CurrentTab);
+    });
+
+    [Fact]
     public void CtrlDigitJumpsToTheRailSection() => Run(w =>
     {
         w.KeyPress(Key.D5, RawInputModifiers.Control, PhysicalKey.Digit5, "5");
@@ -137,7 +151,17 @@ public sealed class NavSectionRailTests
     });
 
     [Fact]
-    public void PlayZonePillsScrollToTheirZone_GamesBackToTop() => Run(w =>
+    public void PlayZonePillsScrollToTheirZone_NoGamesPill() => Run(w =>
+    {
+        // The Full-motion section entrance rises sections 10 px through RenderTransform, which
+        // TranslatePoint reads; this test measures scroll targets, so it runs without motion.
+        var motion = CoreSettings.Current.MotionLevel;
+        CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+        try { PlayZonePills(w); }
+        finally { CoreSettings.Current.MotionLevel = motion; }
+    });
+
+    private static void PlayZonePills(MainShellWindow w)
     {
         w.OpenNavSection(NavSections.Play);
         Dispatcher.UIThread.RunJobs();
@@ -157,9 +181,28 @@ public sealed class NavSectionRailTests
                 $"{pill}: header at {headerY}, offset {scroll.Offset.Y}");
         }
 
-        Click(w.PageStrip!.PillFor("play")!);   // Games: back to the top
-        Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, scroll.Offset.Y);
+        // Declutter wave 2: the Games pill left for the launcher's Games door (PanelDoorLinkShellTests).
+        Assert.Null(w.PageStrip!.PillFor("play"));
+    }
+
+    [Fact]
+    public void RealRailFitsThe901PixelCanvasWithSettingsUnclipped() => Run(w =>
+    {
+        w.Width = 1585;
+        w.Height = 901;
+        w.UpdateLayout();
+        var sidebar = w.Named<Border>("NavSidebar")!;
+        var rows = w.Named<StackPanel>("NavSectionRows")!;
+        var gear = w.Named<Button>("DoorSettings")!;
+        var inner = Assert.IsType<Grid>(sidebar.Child);
+        inner.Measure(new Size(sidebar.Bounds.Width, double.PositiveInfinity));
+        Assert.True(inner.DesiredSize.Height <= sidebar.Bounds.Height,
+            $"natural {inner.DesiredSize.Height}, available {sidebar.Bounds.Height}");
+        w.UpdateLayout();
+        double Bottom(Control c) => c.TranslatePoint(new Point(0, c.Bounds.Height), sidebar)!.Value.Y;
+        Assert.Equal(7, rows.Children.Count);
+        Assert.True(Bottom(gear) <= sidebar.Bounds.Height);
+        Assert.True(Bottom(rows) <= ((Control)gear.Parent!).TranslatePoint(default, sidebar)!.Value.Y);
     });
 
     private const double play_ZoneTopGap = ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView.ZoneTopGap;

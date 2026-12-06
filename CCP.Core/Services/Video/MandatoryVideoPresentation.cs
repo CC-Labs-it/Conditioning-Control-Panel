@@ -9,6 +9,15 @@ namespace ConditioningControlPanel.Services.Video
     /// </summary>
     internal static class MandatoryVideoPresentation
     {
+        /// <summary>Floating video's gentle rise from black, starting at the first decoded frame.
+        /// Videos keep normal playback speed, as on the current WPF head.</summary>
+        public static double PictureOpacity(bool hasFrame, double sinceFrameSeconds, double fadeSeconds)
+        {
+            if (fadeSeconds <= 0) return 1;
+            if (!hasFrame) return 0;
+            return Math.Clamp(sinceFrameSeconds / fadeSeconds, 0, 1);
+        }
+
         /// <summary>
         /// Floating is a comfort option for an ordinary video only. Anything that covers the screen
         /// ON PURPOSE keeps covering it: a strict video (Strict Lock, Lock Card, Possession, a
@@ -22,6 +31,14 @@ namespace ConditioningControlPanel.Services.Video
         /// <summary>The most floating windows that may be up at once (AppSettings.MandatoryVideoFloatingCount).
         /// One trigger opens ONE window; this is only the limit.</summary>
         public const int MaxWindows = 4;
+
+        public enum FirstFrameVerdict { Wait, Reveal, Skip }
+
+        /// <summary>WPF FloatingFirstFrame: reveal a playing clip at the four-second budget even
+        /// without a frame; skip only a clip that never started playing.</summary>
+        public static FirstFrameVerdict DecideFirstFrame(double readySeconds, bool frameSeen, bool playing) =>
+            frameSeen ? FirstFrameVerdict.Reveal : readySeconds < 4 ? FirstFrameVerdict.Wait :
+            playing ? FirstFrameVerdict.Reveal : FirstFrameVerdict.Skip;
 
         public const int MinSizePercent = 15, MaxSizePercent = 60, DefaultSizePercent = 33;
         public const int MinSpeedPercent = 10, MaxSpeedPercent = 100, DefaultSpeedPercent = 35;
@@ -98,6 +115,18 @@ namespace ConditioningControlPanel.Services.Video
         /// <summary>Attention checks belong to a full-screen video only. A floating one has no
         /// targets, no mini-game, no verdict and no replay, on either engine.</summary>
         public static bool AttentionChecksApply(bool attentionSetting, bool floating) => attentionSetting && !floating;
+
+        /// <summary>
+        /// The mini game as the options page shows it (owner, 2026-11-17): it does not work with
+        /// floating videos, so while "Floating" is the pick it reads as off and its row is greyed.
+        /// Gated at read time only: the saved setting is never written, so going back to full
+        /// screen brings the player's own choice back. A video that still takes the screen (strict,
+        /// Lockdown, a Chaos run) keeps its checks through <see cref="AttentionChecksApply"/>.
+        /// </summary>
+        public static bool MiniGameShownOn(bool attentionSetting, bool floatingSetting) => attentionSetting && !floatingSetting;
+
+        /// <summary>The mini game's row and options can be changed: not while "Floating" is the pick.</summary>
+        public static bool MiniGameEditable(bool floatingSetting) => !floatingSetting;
 
         /// <summary>
         /// A floating window on a <paramref name="areaW"/> x <paramref name="areaH"/> work area, in

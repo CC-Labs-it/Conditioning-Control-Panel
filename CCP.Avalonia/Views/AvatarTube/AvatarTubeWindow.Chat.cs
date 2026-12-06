@@ -19,7 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     /// </summary>
     public partial class AvatarTubeWindow
     {
-        private bool _isWaitingForAi;   // blocks nothing here but IsCompanionBusy, as WPF's bark gate
+        private bool _isWaitingForAi;   // blocks preset speech and contributes to IsCompanionBusy
         private DispatcherTimer? _thinkingTimer;
         private string _thinkingPhraseBase = string.Empty;
         private int _thinkingTickCount;
@@ -36,6 +36,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>WPF StartThinkingAnimation: phrase + 0-3 dots every 500ms until the reply lands.</summary>
         internal void StartThinkingAnimation()
         {
+            CancelTriggerAnimation(); // thinking takes ownership of the bubble too
             StopThinkingAnimation();
             _isWaitingForAi = true;
             _thinkingPhraseBase = ThinkingPhrases.Pick(Random.Shared);
@@ -44,9 +45,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
             // The first frame as WPF ShowGiggle(source: AI) draws it: unbadged, silent, no chat-log
             // entry and no auto-dismiss - the reply pre-empts it.
-            CancelTriggerLead();
-            StopTriggerTypewriter();
             _speechTimer?.Stop();
+            // #4071, WPF Speech.cs:2867: thinking is a ShowGiggle, which tells EMI before the mute gate (:442).
+            Windows.EmiDesk.EmiDeskService.Instance.NoteAvatarSpeaking(this);
             if (!Windows.EmiDesk.EmiDeskService.Instance.AvatarMuted)
             {
                 if (_isShowingChatHistory)
@@ -129,8 +130,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             };
         }
 
-        /// <summary>WPF ShowAskCard (Asks.cs): says the card's question and puts its answers under it.</summary>
-        internal void ShowAskCard(AskCard card)
+        /// <summary>WPF ShowAskCard (Asks.cs): says the card's question and puts its answers under it. An
+        /// unprompted card (the service's 60 s pacing) obeys the idle-voice hold (WPF 7.2.3 0729c3644).</summary>
+        internal void ShowAskCard(AskCard card, bool unprompted = false)
         {
             if (_askHook == null)
             {
@@ -140,7 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _askCardId = card.Id;
             _askQuestion = card.Question;
             RenderAskButtons(card);
-            GigglePriority(card.Question, playSound: true, aiGenerated: false);
+            GigglePriority(card.Question, playSound: true, aiGenerated: false, unprompted: unprompted);
         }
 
         /// <summary>OnClosed: the singleton must not keep a closed tube alive (P41).</summary>

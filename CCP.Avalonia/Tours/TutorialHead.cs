@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using Window = global::Avalonia.Controls.Window;
 
@@ -40,12 +41,12 @@ namespace ConditioningControlPanel.Avalonia.Tours
         {
             "BtnProgression",
             "BtnSettings",          // trunk's shell names it; this tip's does not yet
-            "TutorialActionIntensityField",
-            "TutorialTriggerTimeField",
         };
 
         private static bool _seeded;
         private static TutorialOverlay? _shellOverlay;
+        private static bool _shellStarting;
+        internal static Task ShellStartup { get; private set; } = Task.CompletedTask;
         internal static TutorialOverlay? ShellOverlay => _shellOverlay;
         private static readonly ConditionalWeakTable<TutorialStep, CoreTutorial.Step> Projected = new();
 
@@ -61,11 +62,17 @@ namespace ConditioningControlPanel.Avalonia.Tours
             CoreTutorial.SkipAction = Service.Skip;
             CoreTutorial.StartAction = StartByName;
 
+            // WPF Services/TutorialService.cs:927: one 1600 ms demo flash.
+            TutorialHeadHooks.FlashDemo ??= () =>
+            {
+                if (TutorialHeadHooks.Shell is { } shell) Views.Overlays.FlashOverlay.TriggerOnce(shell, amount: 1, durationMs: 1600, suppressHaptic: true);
+            };
+
             if (_seeded) return;      // the seam is re-pointed every call, the events are wired once
             _seeded = true;
 
             Service.StepChanged += (s, step) => CoreTutorial.RaiseStepChanged(s, Project(step));
-            Service.TutorialFinished += (s, e) => CoreTutorial.RaiseFinished(s, e.Completed);
+            Service.TutorialFinished += (s, e) => { _shellOverlay = null; CoreTutorial.RaiseFinished(s, e.Completed); };
         }
 
         /// <summary>The seam's Start: a WPF TutorialType name. An unknown name starts nothing.</summary>
@@ -80,42 +87,85 @@ namespace ConditioningControlPanel.Avalonia.Tours
         /// shell the overlay sits on, then the overlay.</summary>
         internal static void StartOnShell(TutorialType type)
         {
-            if (_shellOverlay != null) return;
+            // WPF MainWindow.Settings.cs:542: one shell tour at a time, including modal startup.
+            if (_shellStarting || _shellOverlay != null) return;
+            ShellStartup = StartOnShellAsync(type);
+        }
+
+        private static async Task StartOnShellAsync(TutorialType type)
+        {
             var shell = TutorialHeadHooks.Shell;
             if (shell == null) return;
 
-            Service.ConfigureCallbacks(
-                showSettings: () => shell.ShowTab("settings"),
-                showPresets: () => shell.ShowTab("presets"),
-                showProgression: () => shell.ShowTab("progression"),
-                showAchievements: () => shell.ShowTab("achievements"),
-                showCompanion: () => shell.ShowTab("companion"),
-                // WPF routes the dead "patreon" key to the App Info popup; no step asks for it
-                // since the account cards moved to Settings, Account.
-                showPatreon: () => shell.ShowTab("appsettings"),
-                showAwareness: () => shell.ShowTab("awareness"),
-                showDeeper: () => shell.ShowTab("deeper"),
-                showTab: key => shell.ShowTab(key));
-
-            Service.Start(type);
-            if (!Service.IsActive) return;
-
-            var browser = shell.Named<Views.Tabs.SettingsTabView>("SettingsTab")?.BrowserContainer;
-            if (browser != null) browser.IsVisible = false;
-            var overlay = new TutorialOverlay(shell);
-            _shellOverlay = overlay;
-            overlay.Closed += (_, _) =>
+            _shellStarting = true;
+            bool shellClosed = false;
+            void OnShellClosed(object? sender, EventArgs e)
             {
-                if (ReferenceEquals(_shellOverlay, overlay)) _shellOverlay = null;
-                if (browser != null) browser.IsVisible = true;
-            };
-            overlay.Show();
+                // WPF Windows/TutorialOverlay.xaml.cs:194-204: closing the host abandons the tour.
+                shellClosed = true;
+                OnPanic();
+            }
+            shell.Closed += OnShellClosed;
+            try
+            {
+                ConfigureShellCallbacks(shell);
+
+                // WPF MainWindow/MainWindow.Settings.cs:570-577: attach before Start, detach on close.
+                EmiTourPresence.Attach(Service);
+                var presence = EmiTourPresence.Active!;
+                // WPF EmiTourNarrator.cs:134-139 and MainWindow.Settings.cs:572-573:
+                // finish the mute modal and summon before activating a card or showing its overlay.
+                await Service.StartAsync(type, () => presence.PendingSummon);
+                if (!Service.IsActive || shellClosed) return;
+
+                var browser = shell.Named<Views.Tabs.SettingsTabView>("SettingsTab")?.BrowserContainer;
+                if (browser != null) browser.IsVisible = false;
+                var overlay = new TutorialOverlay(shell);
+                _shellOverlay = overlay;
+                overlay.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_shellOverlay, overlay)) _shellOverlay = null;
+                    EmiTourPresence.Detach();
+                    // Through the shell's one rule: never back over the remote overlay or a leash gate;
+                    // never while another tour card is staged on the same shell.
+                    if (browser != null && _shellOverlay?.StageWindow != shell) shell.RestoreBrowser();
+                };
+                overlay.Show();
+            }
+            finally
+            {
+                shell.Closed -= OnShellClosed;
+                _shellStarting = false;
+                if (_shellOverlay == null) EmiTourPresence.Detach();
+            }
+        }
+
+        // The process-wide service and its last step list outlive the overlay. Keep their navigation
+        // callbacks from retaining a closed shell; each new shell tour installs its own target.
+        private static void ConfigureShellCallbacks(MainShellWindow shell)
+        {
+            var weak = new WeakReference<MainShellWindow>(shell);
+            void Show(string tab) { if (weak.TryGetTarget(out var target)) target.ShowTab(tab); }
+            Service.ConfigureCallbacks(
+                showSettings: () => Show("settings"),
+                showPresets: () => Show("presets"),
+                showProgression: () => Show("progression"),
+                showAchievements: () => Show("achievements"),
+                showCompanion: () => Show("companion"),
+                showPatreon: () => Show("appsettings"),
+                showAwareness: () => Show("awareness"),
+                showDeeper: () => Show("deeper"),
+                showTab: Show);
         }
 
         /// <summary>Panic: a tour ends at once, by the abandon route (never latched as walked).</summary>
+        internal static bool EndingInstantly { get; private set; }
         internal static void OnPanic()
         {
+            EndingInstantly = true;
+            try { Views.Deeper.DeeperEditorWindow.StopTutorialsForPanic(); } catch { /* still skip below */ }
             try { if (Service.IsActive) Service.Skip(); } catch { /* panic never throws */ }
+            finally { TutorialOverlay.CloseForPanic(); EndingInstantly = false; }
         }
 
         /// <summary>One snapshot per head step, so the overlay's "is this still my step" check holds.</summary>
@@ -159,6 +209,8 @@ namespace ConditioningControlPanel.Avalonia.Tours
         {
             try { if (Service.IsActive) Service.Skip(); } catch { }
             _shellOverlay = null;
+            EmiTourPresence.Detach();
+            Views.Windows.EmiDesk.EmiBookOffer.Stop();
         }
     }
 }

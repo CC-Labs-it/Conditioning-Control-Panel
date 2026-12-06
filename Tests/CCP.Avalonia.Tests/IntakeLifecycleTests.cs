@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using Avalonia.Skia;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -24,7 +29,7 @@ public sealed class IntakeLifecycleTests
     private static void Setup()
     {
         if (Application.Current is null)
-            AppBuilder.Configure<AvApp>().UseSkia()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
     }
@@ -50,6 +55,213 @@ public sealed class IntakeLifecycleTests
     }
 
     [Fact]
+    public Task IntakeOwnerTracksShellAndUnhooksOnClose() => WithCleanState(() =>
+    {
+        var get = NativeWindowOwner.HandleForTests;
+        var set = NativeWindowOwner.SetForTests;
+        var visible = NativeWindowOwner.NativeVisibleForTests;
+        var show = NativeWindowOwner.ShowForTests;
+        var owners = new List<Window?>();
+        var repaired = new List<Window>();
+        NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+        NativeWindowOwner.SetForTests = (_, owner) => { owners.Add(owner); return true; };
+        NativeWindowOwner.NativeVisibleForTests = _ => false;
+        NativeWindowOwner.ShowForTests = repaired.Add;
+        var main = new Window();
+        main.Show();
+        try
+        {
+            var intake = GradedIntakeTabView.OpenIntake(main, duckMain: false);
+            Assert.Same(main, owners.Last());
+            Assert.True(intake.IntakeOwnerLinked);
+            main.WindowState = WindowState.Minimized;
+            Assert.Null(owners.Last());
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(intake, repaired);
+            main.WindowState = WindowState.Normal;
+            Assert.Same(main, owners.Last());
+            main.Hide();
+            Assert.Null(owners.Last());
+            main.Show();
+            Assert.Same(main, owners.Last());
+            intake.Close();
+            int count = owners.Count;
+            main.Hide();
+            Assert.Equal(count, owners.Count);
+        }
+        finally
+        {
+            main.Close();
+            NativeWindowOwner.HandleForTests = get;
+            NativeWindowOwner.SetForTests = set;
+            NativeWindowOwner.NativeVisibleForTests = visible;
+            NativeWindowOwner.ShowForTests = show;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task HealedWindowsCascadeRestoresWebViewControllerVisibility() => WithCleanState(() =>
+    {
+        var get = NativeWindowOwner.HandleForTests;
+        var set = NativeWindowOwner.SetForTests;
+        var visible = NativeWindowOwner.NativeVisibleForTests;
+        var show = NativeWindowOwner.ShowForTests;
+        var table = Marshal.AllocHGlobal(5 * IntPtr.Size);
+        var controller = Marshal.AllocHGlobal(IntPtr.Size);
+        int calls = 0, value = 0;
+        WebHost.WindowsVisibleSetter setter = (IntPtr ptr, int on) =>
+        {
+            Assert.Equal(controller, ptr);
+            calls++;
+            value = on;
+            return 0;
+        };
+        Marshal.WriteIntPtr(table, 4 * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(setter));
+        Marshal.WriteIntPtr(controller, table);
+        bool nativeVisible = true;
+        NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+        NativeWindowOwner.SetForTests = (_, _) => true;
+        NativeWindowOwner.NativeVisibleForTests = _ => nativeVisible;
+        NativeWindowOwner.ShowForTests = _ => nativeVisible = true;
+        var main = new Window();
+        main.Show();
+        try
+        {
+            var intake = GradedIntakeTabView.OpenIntake(main, duckMain: false);
+            intake.Web.WindowsRenderControllerForTests = () => controller;
+            main.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, calls); // already visible, no cascade was healed
+            main.WindowState = WindowState.Normal;
+            nativeVisible = false;
+            main.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, calls);
+            Assert.Equal(1, value); // WebView2 BOOL true
+
+            // A cascade may land before main is restored, before the queued repair runs.
+            main.WindowState = WindowState.Normal;
+            nativeVisible = false;
+            main.WindowState = WindowState.Minimized;
+            main.WindowState = WindowState.Normal;
+            Assert.True(intake.IntakeOwnerLinked);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(nativeVisible);
+            Assert.Equal(2, calls);
+            Assert.Equal(1, value);
+
+            intake.Close();
+            nativeVisible = false;
+            main.WindowState = WindowState.Normal;
+            main.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, calls);
+        }
+        finally
+        {
+            main.Close();
+            NativeWindowOwner.HandleForTests = get;
+            NativeWindowOwner.SetForTests = set;
+            NativeWindowOwner.NativeVisibleForTests = visible;
+            NativeWindowOwner.ShowForTests = show;
+            Marshal.FreeHGlobal(controller);
+            Marshal.FreeHGlobal(table);
+            GC.KeepAlive(setter);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task IntakeEnablesAutoplay() => WithCleanState(() =>
+    {
+        var intake = GradedIntakeTabView.OpenIntake(null, duckMain: false);
+        Assert.Contains("--autoplay-policy=no-user-gesture-required", intake.Web.WindowsBrowserArguments);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task OpeningRecordsOnceAndHoldEndsOnCloseAndRecovery() => WithCleanState(() =>
+    {
+        var state = ConditioningControlPanel.Services.EmiDesk.EmiState.Current;
+        var engine = ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance;
+        state.Usage.TryGetValue("intake", out var before);
+        IntakeHostWindow.RelaunchedOnce = false;
+        var first = GradedIntakeTabView.OpenIntake(null, duckMain: false);
+        Assert.Equal(before + 1, state.Usage["intake"]);
+        Assert.Equal("intakeRunning", engine.HeldBy);
+        Assert.Same(first, GradedIntakeTabView.OpenIntake(null, duckMain: false));
+        Assert.Equal(before + 1, state.Usage["intake"]);
+        first.Web.OnBrowserProcessFailed(); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(before + 2, state.Usage["intake"]);
+        Assert.Equal("intakeRunning", engine.HeldBy);
+        Only().HandleMessage("{\"type\":\"intake-close\"}");
+        Assert.Null(engine.HeldBy);
+        var next = GradedIntakeTabView.OpenIntake(null, duckMain: false);
+        next.Close();
+        Assert.Null(engine.HeldBy);
+        GradedIntakeTabView.OpenIntake(null, duckMain: false);
+        IntakeHostWindow.CloseAllForPanic();
+        Assert.Null(engine.HeldBy);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task AFailedLaunchReleasesTheHold() => WithCleanState(() =>
+    {
+        var engine = ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance;
+        var show = GradedIntakeTabView.LoadAndShowIntake;
+        GradedIntakeTabView.LoadAndShowIntake = _ => throw new InvalidOperationException("no engine");
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => GradedIntakeTabView.OpenIntake(null, duckMain: false));
+            Assert.Null(engine.HeldBy);
+            Assert.Empty(IntakeHostWindow.Snapshot());
+        }
+        finally { GradedIntakeTabView.LoadAndShowIntake = show; }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task NativeDeathBeforeReadyRetriesWindowedOnceAndIgnoresClosedEngines() => WithCleanState(() =>
+    {
+        IntakeHostWindow.RelaunchedOnce = false;
+        CoreSettings.Current.IntakeFullscreen = true;
+        var first = GradedIntakeTabView.OpenIntake(null, duckMain: false);
+        first.Web.OnBrowserProcessFailed(); Dispatcher.UIThread.RunJobs(); // a crash during boot has no heartbeat yet
+        var second = Only();
+        Assert.NotSame(first, second);
+        Assert.NotEqual(WindowState.FullScreen, second.WindowState);
+        Assert.True(CoreSettings.Current.IntakeFullscreen); // recovery does not overwrite the preference
+        first.Web.OnBrowserProcessFailed(); Dispatcher.UIThread.RunJobs();
+        Assert.Same(second, Only());
+        second.Web.OnBrowserProcessFailed(); Dispatcher.UIThread.RunJobs();
+        Assert.Empty(IntakeHostWindow.Snapshot());
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task NativeRecoveryKeepsDuckChoiceAndRestoresMainOnSecondDeath() => WithCleanState(() =>
+    {
+        IntakeHostWindow.RelaunchedOnce = false;
+        var main = new Window();
+        main.Show();
+        try
+        {
+            var first = GradedIntakeTabView.OpenIntake(main, duckMain: true);
+            first.Web.OnBrowserProcessFailed(); Dispatcher.UIThread.RunJobs();
+            var second = Only();
+            Assert.NotSame(first, second);
+            Assert.Equal(WindowState.Minimized, main.WindowState);
+            second.Web.OnBrowserProcessFailed(); Dispatcher.UIThread.RunJobs();
+            Assert.Empty(IntakeHostWindow.Snapshot());
+            Assert.NotEqual(WindowState.Minimized, main.WindowState);
+        }
+        finally { main.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task TheRunDucksTheControlPanelAndEveryCloseGivesItBack() => WithCleanState(() =>
     {
         var main = new Window();
@@ -69,6 +281,41 @@ public sealed class IntakeLifecycleTests
         GradedIntakeTabView.OpenIntake(main, duckMain: false);     // first-ever run: no duck
         Assert.Equal(WindowState.Maximized, main.WindowState);
         main.Close();
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task BeginUsesUnsavedIntakeHistoryToDuck() => WithCleanState(() =>
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("intake-history-");
+        using var card = new ConditioningControlPanel.Services.IntakePunchCardService(
+            System.IO.Path.Combine(dir.FullName, "card.json"));
+        var previous = AvApp.IntakePunchCard;
+        AvApp.IntakePunchCard = card;
+        CoreAccount.IsLoggedInProvider = () => true;
+        CoreAccount.HasPremiumAccessProvider = () => true;
+        CoreAi.IsAvailableProvider = () => true;
+        var view = new GradedIntakeTabView();
+        var main = new Window { Content = view };
+        main.Show();
+        try
+        {
+            view.BtnStartIntake_Click(null, new global::Avalonia.Interactivity.RoutedEventArgs());
+            Assert.NotEqual(WindowState.Minimized, main.WindowState);
+            Only().Close();
+            card.NotifyIntakeCompleted("draft"); // pending save: the live service must win over disk
+            Assert.False(System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "card.json")));
+            view.BtnStartIntake_Click(null, new global::Avalonia.Interactivity.RoutedEventArgs());
+            Assert.Equal(WindowState.Minimized, main.WindowState);
+        }
+        finally
+        {
+            IntakeHostWindow.CloseAllForPanic();
+            main.Close();
+            AvApp.IntakePunchCard = previous;
+            card.Dispose();
+            dir.Delete(true);
+        }
         return Task.CompletedTask;
     });
 

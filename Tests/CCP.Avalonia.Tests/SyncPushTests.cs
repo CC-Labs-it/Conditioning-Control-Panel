@@ -23,7 +23,7 @@ namespace CCP.Avalonia.Tests;
 /// </summary>
 public sealed partial class AccountSeedTests
 {
-    private static readonly string[] Allowed = { "unified_id", "xp", "level", "descent_epoch", "achievements" };
+    private static readonly string[] Allowed = { "unified_id", "xp", "level", "descent_epoch", "descent_auto", "achievements", "total_conditioning_minutes", "reset_daily_quest", "reset_weekly_quest" };
 
     /// <summary>Records every request with its body; profile GET answers <see cref="Profile"/> (500 when null).</summary>
     private sealed class SyncWire : HttpMessageHandler
@@ -32,7 +32,12 @@ public sealed partial class AccountSeedTests
         public string? Profile;
         public HttpStatusCode SyncStatus = HttpStatusCode.OK;
         public string SyncReply = "{\"success\":true}";
+        public TaskCompletionSource? HeartbeatHold;
+        public TaskCompletionSource? HeartbeatStarted;
+        public TaskCompletionSource? ReadHold;
+        public readonly TaskCompletionSource ReadSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? Hold;   // a sync answer that waits until released
+        public readonly TaskCompletionSource SyncSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly Queue<(HttpStatusCode, string)> Next = new();   // one-shot sync answers, then SyncStatus
         // A snapshot under the lock: the heartbeat LoadProfile starts can still be adding while a test reads.
         public IEnumerable<JObject> Syncs { get { lock (Seen) return Seen.Where(r => r.Path == "POST /v2/user/sync").Select(r => r.Body!).ToList(); } }
@@ -43,10 +48,21 @@ public sealed partial class AccountSeedTests
             var path = $"{r.Method} {r.RequestUri!.AbsolutePath}";
             lock (Seen) Seen.Add((path, body));
             if (path == "GET /v2/user/profile")
+            {
+                ReadSeen.TrySetResult();
+                if (ReadHold is { } readHold) await readHold.Task;
                 return Profile == null ? new(HttpStatusCode.InternalServerError) { Content = new StringContent("{}") }
                     : new(HttpStatusCode.OK) { Content = new StringContent(Profile) };
+            }
+            if (path == "POST /v2/user/heartbeat" && HeartbeatHold is { } heartbeatHold)
+            {
+                HeartbeatStarted?.TrySetResult();
+                await heartbeatHold.Task;
+                return new(HttpStatusCode.OK) { Content = new StringContent("{\"effective_tier\":2}") };
+            }
             if (path == "POST /v2/user/sync")
             {
+                SyncSeen.TrySetResult();
                 var (status, reply) = Next.Count > 0 ? Next.Dequeue() : (SyncStatus, SyncReply);
                 if (Hold is { } hold) await hold.Task;
                 return new(status) { Content = new StringContent(reply) };
@@ -64,8 +80,7 @@ public sealed partial class AccountSeedTests
         wire ??= new SyncWire();
         wire.Profile = profile;
         var local = new List<string>();
-        var sync = new SyncPush(() => local, () => true, wire,
-            global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.SanitizeOwnWardrobe);   // as App seeds it
+        var sync = AccountSeed.NewSync(() => local, () => true, wire);   // as App seeds it: NewSync carries the wardrobe sanitizer and PrizeOwnership.Feed
         var now = T0;
         sync.UtcNow = () => now;
         AccountSeed.Sync = sync;
@@ -85,13 +100,17 @@ public sealed partial class AccountSeedTests
 
     private async Task Fresh(Func<Task> body)
     {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldPost = CoreDispatch.PostProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
         var saved = Touched.ToDictionary(n => n, n => Get(s, n));
         var (oldToken, oldNew, oldOffline) = (s.AuthToken, AccountSeed.NewV2, s.OfflineMode);
         try
         {
             Assert.True(AccountSeed.Seed(Make, p => new DiscordAccount(() => p, () => new AppSettings())));
-            ProgressionClear.Apply(s);
+            ProgressionClear.Apply(s, clearMigration: true);
             s.DescentMigrationCompleted = false;
             await body();
         }
@@ -102,8 +121,76 @@ public sealed partial class AccountSeedTests
             foreach (var n in Touched) Set(s, n, saved[n]);
             (s.AuthToken, AccountSeed.NewV2, s.OfflineMode) = (oldToken, oldNew, oldOffline);
             CoreAccount.UnifiedUserId = null;
+            CoreSettings.ServiceProvider = oldSettings;
+            CoreDispatch.PostProvider = oldPost;
         }
     }
+
+    [Fact]
+    public void Heartbeat_response_keeps_the_identity_used_for_the_request() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", null);
+        wire.HeartbeatHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        wire.HeartbeatStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? id = null, token = null, body = null;
+        sync.HeartbeatIdentityBody = (i, t, b) => (id, token, body) = (i, t, b);
+        var pending = sync.HeartbeatAsync();
+        await wire.HeartbeatStarted.Task;
+        (CoreSettings.Current.UnifiedId, CoreSettings.Current.AuthToken) = ("second", "new-token");
+        wire.HeartbeatHold.SetResult();
+        Assert.True(await pending);
+        Assert.Equal("first", id);
+        Assert.Equal("tok", token);
+        Assert.Equal(2, EntitlementTierRule.ParseHeartbeatTier(body!));
+    });
+
+    // WPF sync body: the outgoing loadout is clamped to known cosmetics; the local loadout keeps
+    // unknown ids (restack b232, #3859).
+    [Fact]
+    public void ProductionSyncFactorySanitizesTheOutgoingLoadout() => WithFreshInstall(async () =>
+    {
+        var settings = CoreSettings.Current;
+        var original = settings.ProfileCosmetics;
+        try
+        {
+            settings.ProfileCosmetics = new ProfileCosmetics
+            {
+                AvatarDeco = "bambi_silk_bow",
+                Charms = { "bambi_plush_bunny", "not_a_real_charm" }
+            };
+            var (wire, _, _) = SignIn("u1", L40Profile("u1"));
+            Assert.True(await AccountSeed.LoadProfileAsync());
+            var cosmetics = Assert.IsType<JObject>(Assert.Single(wire.Syncs)["cosmetics"]);
+            Assert.Equal("bambi_silk_bow", (string?)cosmetics["avatar_deco"]);
+            Assert.Equal(new[] { "bambi_plush_bunny" }, cosmetics["charms"]!.Values<string>());
+            Assert.Contains("not_a_real_charm", settings.ProfileCosmetics.Charms);
+        }
+        finally { settings.ProfileCosmetics = original; }
+    });
+
+    [Fact]
+    public void ProfileRead_DiscardedAfterIdentityChanges() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("u1", L40Profile("u1"));
+        var hold = wire.ReadHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var notifications = 0;
+        void OnLoaded() => notifications++;
+        AccountSeed.ProfileLoaded += OnLoaded;
+        try
+        {
+            var loading = AccountSeed.LoadProfileAsync();
+            await wire.ReadSeen.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            CoreSettings.Current.UnifiedId = "u2";
+            CoreAccount.UnifiedUserId = "u2";
+            hold.SetResult();
+            Assert.False(await loading);
+            Assert.Equal(1, CoreSettings.Current.PlayerLevel);
+            Assert.False(sync.Loaded);
+            Assert.Empty(wire.Syncs);
+            Assert.Equal(0, notifications);
+        }
+        finally { hold.TrySetResult(); AccountSeed.ProfileLoaded -= OnLoaded; }
+    });
 
     [Fact]
     public void NoPush_BeforeASuccessfulLoad_NorAfterLogout_UntilTheNextLoad() => WithFreshInstall(async () =>
@@ -137,14 +224,70 @@ public sealed partial class AccountSeedTests
         var body = Assert.Single(wire.Syncs);
         Assert.All(body.Properties(), p => Assert.Contains(p.Name, Allowed));
         foreach (var k in new[] { "stats", "allow_discord_dm", "public_share_avatar", "web_xp_claim_ack", "install_date",
-                     "reset_weekly_quest", "reset_daily_quest", "force_streak_override", "force_skills_reset", "cosmetics" })
+                     "force_streak_override", "force_skills_reset", "cosmetics" })
             Assert.Null(body[k]);
+        Assert.False(body.Value<bool>("reset_daily_quest"));
+        Assert.False(body.Value<bool>("reset_weekly_quest"));
+        Assert.Equal(CoreSettings.Current.TotalConditioningMinutes, body.Value<double>("total_conditioning_minutes"));
         Assert.Equal("u1", (string?)body["unified_id"]);
         Assert.True((int)body["xp"]! >= L40Xp, $"xp {body["xp"]} < {L40Xp}");
         Assert.Equal(40, (int)body["level"]!);
         Assert.Equal(1, (int)body["descent_epoch"]!);
         Assert.Superset(new HashSet<string> { "first_steps", "night_owl", "linux_only" },
             body["achievements"]!.Values<string>().ToHashSet()!);
+    });
+
+    [Fact]
+    public void CompanionAndTimePushOnlyAfterReadAndDisarmOnLogout() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("u1", L40Profile("u1"));
+        var s = CoreSettings.Current;
+        s.TotalConditioningMinutes = 0;
+        s.CompanionProgressData = new Dictionary<int, CompanionProgress>();
+        wire.SyncReply = """{"success":true,"total_conditioning_minutes":15,"companion_progress":{"0":{"Level":3,"TotalXPEarned":90}}}""";
+        Assert.True(await AccountSeed.LoadProfileAsync());
+        Assert.Null(wire.Syncs.Last()["companion_progress"]);
+        Assert.Null(wire.Syncs.Last()["total_conditioning_minutes"]);
+        s.CompanionProgressData[0].TotalXPEarned = 100;
+        s.TotalConditioningMinutes = 16;
+        sync.UtcNow = () => T0.AddSeconds(31);
+        Assert.True(await sync.PushAsync("progress"));
+        var sent = wire.Syncs.Last();
+        Assert.Equal(16, (double)sent["total_conditioning_minutes"]!);
+        Assert.Equal(100, (double)sent["companion_progress"]!["0"]!["TotalXPEarned"]!);
+        await AccountSeed.Logout();
+        (s.UnifiedId, s.AuthToken) = ("u1", "tok");
+        CoreAccount.UnifiedUserId = "u1";
+        wire.SyncReply = """{"success":true}""";
+        sync.UtcNow = () => T0.AddSeconds(62);
+        Assert.True(await AccountSeed.LoadProfileAsync());
+        Assert.Null(wire.Syncs.Last()["companion_progress"]);
+        Assert.Null(wire.Syncs.Last()["total_conditioning_minutes"]);
+    });
+
+    [Fact]
+    public void ProfileLoadAndSyncRebaselineMinutesBeforeTheNextPush() => WithFreshInstall(async () =>
+    {
+        var profile = JObject.Parse(L40Profile("u1"));
+        profile["user"]!["total_conditioning_minutes"] = 60;
+        var (wire, sync, _) = SignIn("u1", profile.ToString());
+        wire.SyncReply = "{\"success\":true,\"total_conditioning_minutes\":75}";
+        var s = CoreSettings.Current;
+        s.TotalConditioningMinutes = 25;
+        var lifts = new List<double>();
+        void OnLift(AppSettings lifted) { if (ReferenceEquals(lifted, s)) lifts.Add(lifted.TotalConditioningMinutes); }
+        ProfileAdopt.ConditioningMinutesLifted += OnLift;
+        try
+        {
+            Assert.True(await AccountSeed.LoadProfileAsync());
+            Assert.Equal(60, Assert.Single(wire.Syncs).Value<double>("total_conditioning_minutes"));
+            Assert.Equal(75, s.TotalConditioningMinutes);
+            sync.UtcNow = () => T0.AddMinutes(16);
+            Assert.True(await sync.PushAsync("after conditioning merge"));
+            Assert.Equal(75, wire.Syncs.Last().Value<double>("total_conditioning_minutes"));
+            Assert.Equal(new double[] { 60, 75 }, lifts);
+        }
+        finally { ProfileAdopt.ConditioningMinutesLifted -= OnLift; }
     });
 
     [Fact]
@@ -267,7 +410,7 @@ public sealed partial class AccountSeedTests
         sync.UtcNow = () => T0.AddSeconds(31);
         var push = sync.PushAsync("level-up");
         sync.Reset();                                             // a logout that did not wait (the 5 s bound ran out)
-        ProgressionClear.Apply(s);
+        ProgressionClear.Apply(s, clearMigration: true);
         (s.UnifiedId, s.CurrentSeason) = ("u2", "2026-08");
         wire.Hold.SetResult();
         Assert.False(await push);
@@ -281,6 +424,37 @@ public sealed partial class AccountSeedTests
         local.Add("linux_only");
         Assert.True(await AccountSeed.LoadProfileAsync());
         Assert.Null(Assert.Single(wire.Syncs)["achievements"]);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReadProgressNotification_PrecedesThePushOnlyWhenProgressChanged(bool changed) => WithFreshInstall(async () =>
+    {
+        // WPF ProfileSyncService RaiseProfileLoadedIfProgressionChanged("read-before-write"): a read that
+        // moved level or XP repaints before the push answers, even when that push then fails.
+        var profile = changed ? L40Profile("u1")
+            : """{"user":{"unified_id":"u1","level":1,"xp":0,"current_season":"2026-08"}}""";
+        var (wire, _, _) = SignIn("u1", profile);
+        wire.SyncStatus = (HttpStatusCode)429;
+        var hold = wire.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var notifications = 0;
+        void OnLoaded() => notifications++;
+        AccountSeed.ProfileLoaded += OnLoaded;
+        try
+        {
+            var loading = AccountSeed.LoadProfileAsync();
+            await wire.SyncSeen.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(changed ? 1 : 0, notifications);
+            hold.SetResult();
+            Assert.True(await loading);
+            Assert.Equal(changed ? 2 : 1, notifications); // plus the load's own notification
+        }
+        finally
+        {
+            hold.TrySetResult();
+            AccountSeed.ProfileLoaded -= OnLoaded;
+        }
     });
 
     [Fact]

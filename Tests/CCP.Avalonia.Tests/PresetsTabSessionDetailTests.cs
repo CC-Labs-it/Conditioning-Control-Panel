@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
+using CCP.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
@@ -29,6 +30,7 @@ public sealed class PresetsTabSessionDetailTests
     [Fact]
     public Task RowFillsDetailRevealAsksThriceAndCatalogueChipOpens() => Run(shell =>
     {
+        using var culture = new CultureScope();   // the "(1.1x)" XP label is display text in the user's culture
         CoreSettings.Current.PlayerLevel = 40;   // multiplier 1.1 (SessionXp.Multiplier)
         shell.ShowTab("presets");
         Dispatcher.UIThread.RunJobs();
@@ -54,6 +56,12 @@ public sealed class PresetsTabSessionDetailTests
         MessageDialog Dialog() => Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
         void Answer(bool ok)
         {
+            var dialog = Dialog();
+            var yes = dialog.FindControl<Button>("BtnOk")!;
+            var no = dialog.FindControl<Button>("BtnCancel")!;
+            Assert.True(Grid.GetColumn(yes) < Grid.GetColumn(no));
+            Assert.False(yes.IsDefault);
+            Assert.False(no.IsDefault);
             Dialog().FindControl<Button>(ok ? "BtnOk" : "BtnCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
         }
@@ -107,7 +115,7 @@ public sealed class PresetsTabSessionDetailTests
     private static Task Run(System.Action<MainShellWindow> body) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<AvApp>()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var level = CoreSettings.Current.PlayerLevel;

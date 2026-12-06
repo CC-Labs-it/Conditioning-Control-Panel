@@ -27,7 +27,7 @@
 //   - The keys that are WINDOWS, not tabs, and the one launcher door: "patreon" (Settings · Account,
 //     as WPF ShowAppInfoPopup - wired), "fyp" (OpenFypFeed), "justdrop" (the shop host).
 //     fyp opens the feed (GameWindow.Fyp.cs); justdrop opens its GameWindow (MainShellWindow.JustDrop.cs). The "webapp" door is
-//     wired (DoorWebApp_Click opens it through the Launcher).
+//     wired through the Play Games card (OpenPlayWebApp).
 //
 // Every panel and door is resolved by x:Name through FindControl, never by generated field, so
 // a panel this head does not carry is skipped rather than a compile error.
@@ -104,6 +104,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ["personality"] = "CompanionPersonalityTab", ["permissions"] = "CompanionPermissionsTab", ["companionlinks"] = "CompanionLinksTab",
         };
 
+        internal Control? TabRoot(string tab) => TabPanels.TryGetValue(tab, out var name) ? Named<Control>(name) : null;
+
         /// <summary>Keys that open a window or a service rather than a tab. ShowTab leaves the
         /// current tab alone for them, as WPF does; the launch itself is not on this head yet.</summary>
         private static readonly HashSet<string> WindowKeys = new(StringComparer.Ordinal)
@@ -139,12 +141,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void ShowTab(string? tab)
         {
             tab = (tab ?? string.Empty).ToLowerInvariant();
+            using var timing = TabSwitchTiming.Start(tab, TabSwitchMeasured);
             // WPF :228 TryRedirectSilentTab, at the door before anything counts the old key.
             if (Array.IndexOf(SilentRedirectKeys, tab) >= 0
                 && Services.UI.NavSections.Redirects.TryGetValue(tab, out var moved)) { ShowTab(moved.Tab); return; }
+            if (TryRedirectMovedTab(tab)) return;   // WPF :229, "together" -> Social > Lobby with the note
+            // Declutter wave 2 (WPF TabNavigation.cs:257): a key whose page moved to the launcher
+            // ("play", the old Games pill) opens that launcher door through the one seam and
+            // leaves the tab on screen alone, like the window keys below.
+            if (Services.UI.NavSections.LauncherDoorFor(tab) is { } launcherDoor)
+            {
+                // Refused during Lockdown: the panel stays, so the strip says where the games went.
+                if (!Services.UI.PanelDoorLink.Open(launcherDoor) && launcherDoor == Services.UI.PanelDoorLink.Games)
+                    global::Avalonia.Threading.Dispatcher.UIThread.Post(ShowGamesMovedNote);
+                return;
+            }
+            // "lab" (bark rules, tutorial steps, deep links) was the Lab page: gaze, blink,
+            // lockdown. Those live on Play > Eyes and Sessions, so it lands on Play's first pill.
+            if (tab == "lab") tab = "playeyes";
             // The dashboard's RECENT rail, at the door before the intercepts (WPF :121), so a
             // window key counts as an open like any tab (MainShellWindow.FavoritesRail.cs).
-            NoteDestinationOpened(tab);
+            NoteDestinationOpened(tab, deferRail: TabPanels.ContainsKey(tab));
+            timing?.Mark("recent");
             // WPF ShowTab("patreon") -> ShowAppInfoPopup -> ShowAccountSettings (MainWindow.TabNavigation.cs:126,
             // MainWindow.AccountShell.cs:73): Settings, scrolled to Account. Before the bark, as there.
             if (tab == "patreon") { OpenAppSettingsSection("account"); return; }
@@ -167,48 +185,83 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CoreBark.NotifyTabNavigated(BarkTabAliases.TryGetValue(tab, out var barkTab) ? barkTab : tab);
 
             EmiDesk.EmiTargets.NoteTabOpened(tab); // WPF counts after the bark hook (TabNavigation.cs:298).
+            timing?.Mark("bark-and-routing");
 
+            FadeLeavingTab(target);
             foreach (var name in new HashSet<string>(TabPanels.Values))
             {
                 var panel = this.FindControl<Control>(name);
                 if (panel is not null) panel.IsVisible = name == target;
             }
+            timing?.Mark("visibility");
             // WPF AnimateTabIn on every arm of the switch (MainShellWindow.TabTransitions.cs).
             AnimateTabIn(this.FindControl<Control>(target), tab);
+            StartLeavingTabFade();
+            timing?.Mark("tab-transition");
             NoteTabHistory(tab); // back/forward (MainShellWindow.TabHistory.cs); unknown keys never reach it
             _tabBefore = CurrentTab;
             CurrentTab = tab;
+            timing?.Mark("history");
             RefreshSectionRail(tab); // the lit rail row (MainShellWindow.NavRail.cs)
+            timing?.Mark("nav-rail");
             SwitchTabFx(tab);
+            timing?.Mark("ambient-fx");
             SyncSectionChrome(tab); // the pill strip + breadcrumb (MainShellWindow.SectionChrome.cs)
+            timing?.Mark("section-chrome");
             // A tooltip opened by a stationary pointer outlives the tab it belongs to, because
             // nothing ever moved the pointer off its owner. Same call, same place, as WPF's
             // MainWindow.TabNavigation.cs:186 (MainShellWindow.ToolTipHygiene.cs).
             CloseStaleToolTip();
-            OnTabShown(tab);
+            timing?.Mark("tooltip");
+            OnTabShown(tab, timing);
+            timing?.Mark("tab-hooks");
+            // Declutter wave 1: the header banner is Home's alone (Core HeaderBannerRule.ShowsOnTab).
+            ApplyHeaderBannerForTab(tab);
         }
 
         /// <summary>
         /// The per-tab side effects that resolve on this head. Guarded as a whole: an entry-time
         /// repaint must never cost the navigation that asked for it.
         /// </summary>
-        private void OnTabShown(string tab)
+        private void OnTabShown(string tab, TabSwitchTiming? timing)
         {
             try
             {
                 RefreshEntitlementVeils();
+                timing?.Mark("entitlements");
                 switch (tab)
                 {
                     // WPF re-derives the session feature lock on the way into each of these
                     // three (MainWindow.TabNavigation.cs:260/476/501): the Dashboard and the rack
                     // both host real dose dials, so a lock that was latched rather than re-derived
                     // could survive a crash, an abort or an out-of-order session event.
-                    case "settings": RefreshFavoritesRail(); RefreshSessionFeatureLock(); RefreshIntakePassTile(); MaybeShowFeatureIntro("daily-free", "settings"); break;
-                    case "progression": RefreshFavoritesRail(); break; // WPF TabNavigation.cs:308 (RefreshDashboardRail)
+                    case "settings":
+                        RefreshFavoritesRail(reuseChips: true);
+                        timing?.Mark("settings-favorites");
+                        // Re-derive on entry, but do not sweep the off-screen rack and tabs
+                        // again when the last complete paint was already unlocked. Active
+                        // locks still repaint so their reason/dose changes remain visible.
+                        RefreshSessionFeatureLock(force: IsSessionFeatureLockActive);
+                        timing?.Mark("settings-session-lock");
+                        RefreshIntakePassTile();
+                        timing?.Mark("settings-intake");
+                        MaybeShowFeatureIntro("daily-free", "settings");
+                        timing?.Mark("settings-intro");
+                        break;
+                    case "progression": RefreshFavoritesRail(reuseChips: true); break; // WPF TabNavigation.cs:308 (RefreshDashboardRail)
                     case "studio": StudioRack?.OnTabShown(); RefreshSessionFeatureLock(); MaybeShowFeatureIntro("studio-rack", "studio"); break;
                     case "haptics": StudioRack?.FocusRackEntry("haptics"); RefreshSessionFeatureLock(); MaybeShowFeatureIntro("haptics"); break;
                     // WPF :666, the "Scheduler & Ramp" zone pill: the rack's scheduler module.
                     case "ramp": StudioRack?.FocusRackEntry("scheduler"); RefreshSessionFeatureLock(); break;
+                    // WPF ShowTab -> SyncCompanionTabUI (CompanionTab.cs:67,79) re-reads the hero and the engine,
+                    // even on a re-selection where the room sees no visibility edge (#3971, #4010).
+                    case "companion":
+                        if (RoomView() is { } room)
+                        {
+                            room.HeroZone.ApplyAvatarArt();
+                            if (room.EngineZone.DataContext is Controls.Companion.EngineRoomVm engine) engine.Sync();
+                        }
+                        break;
                     // WPF MainWindow.CompanionTabs.cs NavTabHost(..., OnShown): each page adopts the collapsed room's live zones.
                     case "personality": Named<Controls.Companion.Pages.PersonalityPage>("CompanionPersonalityTab")?.OnShown(RoomView()); break;
                     case "permissions": Named<Controls.Companion.Pages.PermissionsPage>("CompanionPermissionsTab")?.OnShown(RoomView()); break;
@@ -217,21 +270,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF MainWindow.TabNavigation.cs:420/457/527/534 - the door tour cards (studio-rack: :505, case "studio").
                     case "play": case "lab": case "playeyes": case "playsessions":
                         MaybeShowFeatureIntro("play-wall", "play");
-                        // WPF :550: Sessions and Eyes are places on the wall; Games scrolls back up
-                        // only when the previous pill was another zone (a plain return keeps its scroll).
-                        var zone = tab switch
-                        {
-                            "playsessions" => "sessions",
-                            "playeyes" => "eyes",
-                            _ => _tabBefore is "playsessions" or "playeyes" ? "games" : null,
-                        };
-                        if (zone != null) Named<Tabs.PlayTabView>("PlayTab")?.ScrollToZone(zone);
+                        // Declutter wave 2 (WPF :589): Eyes is the landing, so only its pill scrolls
+                        // to it; a rail door or default landing shows the page from the top.
+                        var zone = Services.UI.NavSections.PlayLandingScroll(tab, _playZoneFromPill);
+                        if (zone == "top") Named<Tabs.PlayTabView>("PlayTab")?.ScrollToTop();
+                        else if (zone != null) Named<Tabs.PlayTabView>("PlayTab")?.ScrollToZone(zone);
+                        // Someone who came for the games (Play's remembered tab was the old Games
+                        // pill) is told where it went, on the shared three-hit budget.
+                        if (_playCameForGames) global::Avalonia.Threading.Dispatcher.UIThread.Post(ShowGamesMovedNote);
                         break;
                     // WPF AwarenessTabView.Companion.cs HostCompanionPrivacy: the collapsed room's privacy card.
                     case "awareness": Named<Tabs.AwarenessTabView>("AwarenessTab")?.HostCompanionPrivacy(RoomView()); MaybeShowFeatureIntro("awareness"); break;
                     // WPF MainWindow.CompanionTabs.cs NavTabHost("companionai", OnShown): borrow the room's live zones.
                     case "companionai":
                         Named<Controls.Companion.Pages.AiPage>("CompanionAiTab")?.OnShown(RoomView());
+                        break;
+                    // WPF MainWindow.TabNavigation.cs:698-702 refreshes both on every visit.
+                    case "gradedintake":
+                        if (Named<Tabs.GradedIntakeTabView>("GradedIntakeTab") is { } intake)
+                        {
+                            intake.RefreshGradedIntakeGate();
+                            intake.RefreshPastQuizzes();
+                        }
                         break;
                     case "lockdown": MaybeShowFeatureIntro("lockdown"); break;
                     case "blinktrainer":
@@ -242,6 +302,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         break;
                     // WPF :581 - only once the room shows the map (its IsVisible hook re-read the gates).
                     case "spiral":
+                        // WPF MainWindow.TabNavigation.cs:725: also refresh on same-tab navigation.
+                        Named<Tabs.SpiralTabView>("SpiralTab")?.OnTabShown();
                         if (Named<Tabs.SpiralTabView>("SpiralTab")?.IsShowingSpiral == true)
                             MaybeShowFeatureIntro("descent-spiral", "spiral");
                         break;
@@ -253,7 +315,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                     // WPF MainWindow.TabNavigation.cs:292/367: throttled share-status polls on tab open.
                     case "presets":
-                        RefreshTakeawayShelf();
+                        // Arrival refresh runs in the view before its stagger. A visible-tab revisit has no visibility event.
+                        if (_tabBefore == "presets") RefreshTakeawayShelf();
                         _ = CheckCatalogueSubmissionStatusesAsync(CatalogueKindPresets);
                         _ = CheckCatalogueSubmissionStatusesAsync(CatalogueKindSessions);
                         break;
@@ -267,7 +330,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     case "leash": Named<Tabs.LeashTabView>("LeashTab")?.OnShown(); break;
 
                     // WPF MainWindow.Exclusives.cs RefreshExclusivesTab "on tab show": gates can move between visits.
-                    case "premium": RefreshExclusivesTab(); break;
+                    case "premium": RefreshExclusivesTab(); Named<Tabs.ExclusivesTabView>("ExclusivesTab")?.PlayVaultEntrance(); break;
                     // WPF MainWindow.TabNavigation.cs:588-593 (AnimateTabIn is the header's ponytail).
                     case "chaster": Named<Tabs.ChasterTabView>("ChasterTab")?.OnTabShown(); break;
                     // WPF MainWindow.TabNavigation.cs:433-438: rescan the library, re-sync presets, AssetsFx entrance.
@@ -328,25 +391,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static string? NavDoorForTab(string tab) =>
             NavSections.SectionForTab(tab == "lab" ? "play" : tab) is { } s ? (s == NavSections.Settings ? "appsettings" : s) : null;
 
-        // WPF MainWindow.TabNavigation.cs:986-994: open the web app, retire the banner beat.
+        // WPF MainWindow.PlayTab.cs:79-86: open the web app, retire the banner beat.
         // No browser -> show the URL, as WPF's BrowserLauncher.OpenUrlOrPrompt does.
-        private async void DoorWebApp_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+        internal async void OpenPlayWebApp()
         {
             const string url = "https://app.cclabs.app";
             try
             {
-                if (!await Platform.ExternalOpener.OpenAsync(this, url))
+                if (!await OpenWebAppLink(this, url))
                     await Dialogs.MessageDialog.ShowLinkCopiedAsync(this, url, "open the CC Labs web app");
                 RetireWebBannerBeat();
             }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "DoorWebApp_Click failed"); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "OpenPlayWebApp failed"); }
         }
+
+        internal static System.Func<global::Avalonia.Controls.TopLevel, string, System.Threading.Tasks.Task<bool>> OpenWebAppLink =
+            (top, url) => Platform.ExternalOpener.OpenAsync(top, url);
 
         // WPF MainWindow.TabNavigation.cs:1066: the Media Log is a window, deliberately no ShowTab.
         private void BtnNavMediaLog_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         {
-            try { new MediaHistoryWindow().Show(this); }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "BtnNavMediaLog_Click failed"); }
+            Named<Tabs.AssetsTabView>("AssetsTab")?.OpenMediaLog();
         }
     }
 }

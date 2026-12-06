@@ -12,9 +12,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion;
 internal static class CompanionLinkLauncher
 {
     // Small host seam: tests capture navigation without creating a native browser or real desktop.
-    internal static Func<MainShellWindow?> Shell = () => MainShellWindow.Current;
-    internal static Func<string, bool> Navigate = url =>
-        Shell()?.NavigateToUrlInBrowser(url, autoPlayFullscreen: true) == true;
+    internal static Func<string, Task<bool?>> Navigate = url =>
+        MainShellWindow.Current?.NavigateCompanionUrlAsync(url) ?? Task.FromResult<bool?>(false);
 
     internal static ICommand CommandFor(string url) => new OpenCommand(url);
 
@@ -25,14 +24,10 @@ internal static class CompanionLinkLauncher
             if (RemoteControlTabView.Relay.IsValueCreated && RemoteControlTabView.Relay.Value.ControllerConnected)
                 return;
             if (!CompanionLinkNavigation.TryBrowserUri(url, out var uri)) return;
-            // WPF AvatarTubeWindow.Speech.cs:1512-1529: user clicks replace the prior session.
-            var shell = Shell();
-            shell?.ClaimAvatarBrowserSession();
-            bool issued;
-            try { issued = Navigate(url!); }
-            catch { shell?.EndAvatarBrowserSession(); throw; }
-            if (issued) return;
-            shell?.EndAvatarBrowserSession();
+            // The shell claims the browser interaction and requests video autoplay after the page loads.
+            if (await Navigate(url!) != false) return;
+            // WPF MainWindow/MainWindow.Browser.cs:657-667: offline also blocks external fallback.
+            if (CoreSettings.Current.OfflineMode) return;
             if (CompanionLinkNavigation.CanOpenExternally(uri!))
                 await AppUpdater.OpenUrl(MainShellWindow.Current, url!);
         }

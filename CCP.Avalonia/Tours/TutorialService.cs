@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using global::Avalonia.Controls.ApplicationLifetimes;
 using global::Avalonia.VisualTree;
 using ConditioningControlPanel.Localization;
@@ -17,9 +18,6 @@ using Visual = global::Avalonia.Visual;
 // app: TutorialHeadHooks (shell, demos, folder reveal) and the three prep helpers.
 //
 // not ported: EMI narrating a tour (WPF Services/EmiDesk/EmiTourNarrator.cs is not in Core).
-// not ported: the short walk's one demo flash on "sw-flash" (no one-shot flash entry on this head;
-//             TutorialHeadHooks.FlashDemo is the seam, unassigned = the card reads the same, WPF's
-//             own fallback when the assets folder is empty).
 namespace ConditioningControlPanel.Avalonia.Tours
 {
     public enum TutorialStepPosition { Top, Bottom, Left, Right, Center }
@@ -68,7 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
 
         internal static MainShellWindow? Shell { get { try { return ShellProvider(); } catch { return null; } } }
 
-        /// <summary>WPF App.Flash.TriggerFlashOnce(1, 1600, suppressHaptic: true). Unassigned on this head.</summary>
+        /// <summary>WPF App.Flash.TriggerFlashOnce(1, 1600, suppressHaptic: true). Seeded by TutorialHead.</summary>
         internal static Action? FlashDemo;
 
         internal static bool HasCloudIdentity => !string.IsNullOrEmpty(CoreAccount.UnifiedUserId);
@@ -121,8 +119,10 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 try { enh = ConditioningControlPanel.Services.Deeper.EnhancementSerializer.LoadFromFile(path); }
                 catch (Exception ex) { Serilog.Log.Debug("TutorialService: failed to load tutorial enhancement {Path}: {Error}", path, ex.Message); }
             }
-            var player = new EnhancementPlayerWindow(enh, enh != null ? "tutorial-followup" : null);
-            if (Shell is { } owner) player.Show(owner); else player.Show();
+            // WPF EnhancementPlayerWindow.ShowOrActivate: the shell's one player, reused.
+            var player = Shell?.ShowOrActivateDeeperPlayer();
+            if (player == null) { player = new EnhancementPlayerWindow(null, null); player.Show(); }
+            if (enh != null) player.LoadEnhancementFromMemory(enh, "tutorial-followup");
         }
 
         internal static T? FindDescendant<T>(Visual? root) where T : class
@@ -281,7 +281,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
             // to "play" when Phase 6 retired the Lab page into the Play door's card wall.
             // ("lab" would still resolve - ExpandDoorForTab canonicalises the alias - but a door
             // map that names a deleted view is how the next reader learns the wrong thing.)
-            ["BtnLab"] = "play",
+            ["BtnLab"] = "playeyes",   // declutter wave 2: "play" opens the launcher now
             ["BtnPatreonExclusives"] = "exclusives",
 
             // The rest of the rail, backfilled. Every key below is a live x:Name in
@@ -412,6 +412,22 @@ namespace ConditioningControlPanel.Avalonia.Tours
         /// </summary>
         public void Start(TutorialType type = TutorialType.FullTour)
         {
+            Begin(type);
+            ActivateFirstStep();
+        }
+
+        // WPF Services/TutorialService.cs:356-361 waits for TutorialStarted before activation.
+        // A shell handler can show an async modal on this head, so preserve that ordering explicitly.
+        internal async Task StartAsync(TutorialType type, Func<Task> afterStarted)
+        {
+            Begin(type);
+            var steps = _currentSteps;
+            await afterStarted();
+            if (IsActive && ReferenceEquals(steps, _currentSteps)) ActivateFirstStep();
+        }
+
+        private void Begin(TutorialType type)
+        {
             // A tutorial is nothing but spotlight cut-outs positioned over MainWindow's controls.
             // If the window is minimized, or tucked in the tray by Settings > "Start hidden", every
             // step resolves a target with no on-screen rectangle and the tour draws its boxes over
@@ -426,7 +442,10 @@ namespace ConditioningControlPanel.Avalonia.Tours
             _currentStepIndex = 0;
             IsActive = true;
             TutorialStarted?.Invoke(this, EventArgs.Empty);
+        }
 
+        private void ActivateFirstStep()
+        {
             if (CurrentStep != null)
             {
                 CurrentStep.OnActivate?.Invoke();
@@ -791,7 +810,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                                   "Locked cards stay visible on purpose - the card tells you what it is before you " +
                                   "ever decide whether you want it.",
                     TargetElementName = "DoorPlay",
-                    RequiresTab = "play",
+                    RequiresTab = "playeyes",
                     TextPosition = TutorialStepPosition.Right
                 },
                 new TutorialStep
@@ -1133,7 +1152,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                                   "Locked cards stay visible on purpose, so you can see what a thing is before " +
                                   "you decide whether you want it.",
                     TargetElementName = "DoorPlay",
-                    RequiresTab = "play",
+                    RequiresTab = "playeyes",
                     TextPosition = TutorialStepPosition.Right
                 },
                 new TutorialStep

@@ -35,14 +35,15 @@ namespace ConditioningControlPanel.Avalonia.Helpers
     ///
     /// <para>ponytail: <see cref="TryLoad"/> keeps no decode cache, and that is a measured decision.
     /// The one exception is <see cref="FirstOf"/> (program art chains), which caches hits AND
-    /// misses per (active mod, path, width), so a mod switch reads fresh without invalidation.
+    /// misses per (active mod, path, width), cleared on mod switches and pack installs.
     /// All 42 call sites on this head were read: every one sits in a constructor, a one-shot
     /// build (BubbleCountWindow.LoadBubbleImage, AvatarTubeWindow.LoadAvatarPoses), or a
     /// user-driven repaint (SetTubeStyle, a ModChanged handler) that stores the Bitmap it gets.
     /// Nothing decodes inside a render or a tick, so a cache would buy nothing and would need
     /// invalidating on every mod switch. WPF's resolver keys one on (event skin, mod id, path)
     /// because it also serves per-frame bubble sprites; this head does not. Add one the first
-    /// time a caller loads inside a render or a tick. <c>Controls/TierBadge</c> keeps its own
+    /// time a caller loads inside a render or a tick. (A launch's first loads are prewarmed off the UI thread by
+    /// <see cref="StartupArt"/>, which hands each decode out once: not a cache.) <c>Controls/TierBadge</c> keeps its own
     /// three-bitmap cache and does NOT come through here on purpose - tier livery is commerce chrome that a mod must
     /// not be able to restyle, which is why the WPF badge also reaches past ModResourceResolver.</para>
     /// </summary>
@@ -53,27 +54,84 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         /// </summary>
         /// <param name="resourceName">
         /// Forward-slash path relative to <c>Resources/</c>, e.g. "bubble.png",
-        /// "features/flash.png", "achievements/lv_10.png". Traversal is rejected inside
-        /// <see cref="CoreModArt.OverridePath"/>.
+        /// "features/flash.png", "achievements/lv_10.png". Traversal (a ".." segment or a rooted
+        /// path) is rejected before resolution.
         /// </param>
-        internal static Bitmap? TryLoad(string? resourceName, int? decodeWidth = null)
+        internal static Bitmap? TryLoad(string? resourceName, int? decodeWidth = null) =>
+            TryLoad(resourceName, out _, decodeWidth);
+
+        internal static Bitmap? TryLoad(string? resourceName, out bool modApplied, int? decodeWidth = null)
         {
+            modApplied = false;
             if (string.IsNullOrWhiteSpace(resourceName)) return null;
+            // Traversal is refused before any resolution, shipped twin and default included (#3918).
+            resourceName = resourceName.Replace('\\', '/');
+            if (resourceName.Contains("..") || Path.IsPathRooted(resourceName)) return null;
 
             var overridePath = CoreModArt.OverridePath(resourceName);
+            // A launch's first loads come decoded off the UI thread when the last launch listed them (StartupArt).
+            if (StartupArt.Take(new("o", resourceName, decodeWidth), overridePath, out var warm))
+            {
+                // The warm decode ran Load with this same override path (Play framing reads modApplied).
+                modApplied = warm != null && overridePath != null && File.Exists(overridePath);
+                return warm;
+            }
+            return Load(resourceName, overridePath, decodeWidth, out modApplied);
+        }
+
+        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth) =>
+            Load(resourceName, overridePath, decodeWidth, out _);
+
+        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth, out bool modApplied)
+        {
+            modApplied = false;
             if (overridePath != null)
             {
-                try { if (File.Exists(overridePath)) { using var file = File.OpenRead(overridePath); return Decode(file, decodeWidth); } }
+                try
+                {
+                    if (File.Exists(overridePath))
+                    {
+                        using var file = File.OpenRead(overridePath);
+                        var bitmap = Decode(file, decodeWidth);
+                        modApplied = true;
+                        return bitmap;
+                    }
+                }
                 catch (Exception ex) { Log.Warning(ex, "[ModArt] mod override {Path} would not load", overridePath); }
             }
 
-            return TryLoadBuiltIn(resourceName, decodeWidth);
+            // WPF ModResourceResolver.EmbeddedModTwin (polish wave 11): after the pack override, a nav/ path
+            // takes the active mod's embedded twin (nav/mods/<mod-id>/...), then our own default.
+            var modId = CoreMods.ActiveModId;
+            if (resourceName.StartsWith("nav/", StringComparison.Ordinal)
+                && !resourceName.StartsWith("nav/mods/", StringComparison.Ordinal)
+                && !string.IsNullOrEmpty(modId) && !modId.Contains("..")
+                && !modId.Contains('/') && !modId.Contains('\\') && !Path.IsPathRooted(modId))
+            {
+                var twin = LoadBuiltIn("nav/mods/" + modId + "/" + resourceName.Substring(4), decodeWidth);
+                if (twin != null) return twin;
+            }
+            return LoadBuiltIn(resourceName, decodeWidth);
         }
+
+        /// <summary>The StartupArt prewarm's decode: exactly what <see cref="TryLoad"/> / <see cref="TryLoadBuiltIn"/>
+        /// would have done on the UI thread for this request and override.</summary>
+        internal static Bitmap? Prewarm(StartupArt.Request r, string? overridePath) =>
+            r.Kind == "b" ? LoadBuiltIn(r.Name, r.Width) : Load(r.Name, overridePath, r.Width);
+
+        /// <summary>The override path <see cref="TryLoad"/> would resolve for this request right now.</summary>
+        internal static string? PrewarmOverride(StartupArt.Request r) => r.Kind == "b" ? null : CoreModArt.OverridePath(r.Name);
 
         /// <summary>Compiled art only, for WPF surfaces that bind pack:// directly rather than use a mod resolver.</summary>
         internal static Bitmap? TryLoadBuiltIn(string? resourceName, int? decodeWidth = null)
         {
             if (string.IsNullOrWhiteSpace(resourceName)) return null;
+            if (StartupArt.Take(new("b", resourceName, decodeWidth), null, out var warm)) return warm;
+            return LoadBuiltIn(resourceName, decodeWidth);
+        }
+
+        private static Bitmap? LoadBuiltIn(string resourceName, int? decodeWidth)
+        {
             try
             {
                 var uri = new Uri($"avares://CCP.Avalonia/Resources/{resourceName}");
@@ -150,7 +208,8 @@ namespace ConditioningControlPanel.Avalonia.Helpers
                 Bitmap? art = null;
                 try
                 {
-                    var path = ConditioningControlPanel.Services.CosmeticsPool.AvatarPath(id);
+                    var shop = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Find(id);
+                    var path = shop is { IsAvatar: true } ? ShopPath(shop) : ConditioningControlPanel.Services.CosmeticsPool.AvatarPath(id);
                     if (path != null && File.Exists(path)) { using var file = File.OpenRead(path); art = Decode(file, 256); }
                 }
                 catch (Exception ex) { Log.Debug("CosmeticsCatalog: avatar preset {Id} failed to load: {E}", id, ex.Message); }
@@ -158,7 +217,31 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             }
         }
 
+        private static string ShopPath(ConditioningControlPanel.Services.ShopProfileItem item) =>
+            Path.Combine(AppContext.BaseDirectory, "Resources", "cosmetics", item.File.Replace('/', Path.DirectorySeparatorChar));
+
+        internal static Bitmap? ShopFrame(string? id)
+        {
+            var item = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Find(id);
+            if (item is not { IsFrame: true }) return null;
+            lock (WardrobeCache)
+            {
+                var key = "frame:" + id;
+                if (WardrobeCache.TryGetValue(key, out var cached)) return cached;
+                Bitmap? art = null;
+                try { using var file = File.OpenRead(ShopPath(item)); art = Decode(file, 256); }
+                catch (Exception ex) { Log.Debug("Frame art unavailable: {E}", ex.Message); }
+                return WardrobeCache[key] = art;
+            }
+        }
+
         private static readonly System.Collections.Generic.Dictionary<(string, string, int?), Bitmap?> FirstOfCache = new();
+
+        // WPF ModResourceResolver.ClearCache: retain bitmaps already in use by views.
+        internal static void ClearModCache()
+        {
+            lock (FirstOfCache) FirstOfCache.Clear();
+        }
 
         /// <summary>
         /// The first of <paramref name="resourceNames"/> that loads (mod override, then built-in), or
@@ -181,24 +264,31 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             return null;
         }
 
-        /// <summary>WPF's DecodePixelWidth: decode straight to the width a surface shows, never larger.</summary>
+        /// <summary>WPF's DecodePixelWidth: decode straight to the width a surface shows, never larger.
+        /// MediumQuality, not DecodeToWidth's HighQuality default (owner 11-06, startup decode cost under CPU
+        /// rendering). Measured on the shipped features/ and achievements/ art: a downscale comes out
+        /// pixel-identical or within 13/255 (PSNR 47.6 dB at worst); an upscale (art smaller than its width,
+        /// e.g. quests/ at 512) is about half the cost, worst PSNR 43 dB. LowQuality was 2.5-6x cheaper to
+        /// resize but visibly aliased (achievement icons at 128), so not that.</summary>
+        internal const BitmapInterpolationMode DecodeQuality = BitmapInterpolationMode.MediumQuality;
+
         private static Bitmap Decode(Stream stream, int? width)
-            => width is int w ? Bitmap.DecodeToWidth(stream, w) : new Bitmap(stream);
+            => width is int w ? Bitmap.DecodeToWidth(stream, w, DecodeQuality) : new Bitmap(stream);
 
         /// <summary>
         /// A feature card's hero strip and side plate, painted from one feature PNG the way the WPF
         /// cards' HeroArtBrush/SideArtBrush are (UniformToFill, hero right-aligned at 0.9), and
         /// repainted on every mod switch while <paramref name="owner"/> is on screen.
         /// </summary>
-        internal static void BindFeaturePlates(Control owner, string resourceName, Border? hero, Border? side)
+        internal static void BindFeaturePlates(Control owner, string resourceName, Border? hero, Border? side, int? heroWidth = null)
         {
             void Paint()
             {
-                // One decode for both plates at WPF's larger cap (side plate DecodePixelWidth=800).
+                // Share the 800px decode by default; video keeps WPF's 480px hero cap.
                 var art = TryLoad(resourceName, 800);
-                if (art == null) return;
-                if (hero != null) hero.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };
-                if (side != null) side.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+                var heroArt = heroWidth is int width ? TryLoad(resourceName, width) : art;
+                if (hero != null && heroArt != null) hero.Background = new ImageBrush(heroArt) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };
+                if (side != null && art != null) side.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
             }
             void OnModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(Paint);
 

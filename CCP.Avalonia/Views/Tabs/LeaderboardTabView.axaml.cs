@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Serilog;
 
@@ -76,6 +77,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _hdrLevelSeasonal = this.FindControl<TextBlock>("HdrLevelSeasonal")!;
             _hdrLevelPeak = this.FindControl<TextBlock>("HdrLevelPeak")!;
             _roster = this.FindControl<ListBox>("LstLeaderboard")!;
+            // WPF MainWindow.Leaderboard.cs:899: tier bands are inert separators.
+            // Containers can be recycled, so restore both properties for rows too.
+            _roster.ContainerPrepared += (_, e) =>
+            {
+                var isBand = _roster.Items[e.Index] is LeaderboardTierBand;
+                e.Container.Focusable = !isBand;
+                e.Container.IsHitTestVisible = !isBand;
+            };
             _podium = this.FindControl<ItemsControl>("PodiumHost")!;
             _empty = this.FindControl<TextBlock>("TxtLeaderboardEmpty")!;
 
@@ -115,24 +124,48 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // ponytail: the row double-click (profile lookup on the Discord tab) and the per-row Discord chip (a
             // browser hop) are still unhooked.
 
-            // WPF derives this from the viewer's own skills: UpdateTrophyCaseColumns
-            // (MainWindow.Leaderboard.cs:1432) sets it from App.SkillTree.HasSkill("trophy_case")
-            // and re-runs the moment the skill is bought. Core has no skill seam to ask - it
-            // carries AddXP and TrackBubbleCountResult and nothing else - so this head cannot
-            // derive it. Forced ON rather than off on purpose: the Streak column and the
-            // tooltip's Best Session line are then covered by the render proof instead of
-            // sitting invisible, and neither is a gate on anything.
-            // ponytail: needs ConditioningControlPanel/Services/Progression/SkillTreeService.cs
-            // behind a Core seam.
-            ShowTrophyStats = true;
+            RefreshTrophyStats();
+            // WPF MainWindow.Leaderboard.cs:1439, MainWindow.Enhancements.cs:1979.
+            // RestoreFrom/Reset replace the settings object; observe the current profile.
+            Models.AppSettings? watched = null;
+            void Watch()
+            {
+                if (watched != null) watched.PropertyChanged -= OnTrophySettingsChanged;
+                watched = CoreSettings.Current;
+                watched.PropertyChanged += OnTrophySettingsChanged;
+                Dispatcher.UIThread.Post(RefreshTrophyStats);
+            }
+            AttachedToVisualTree += (_, _) =>
+            {
+                Watch();
+                RefreshTrophyStats();
+                if (CoreSettings.Service is { } svc) svc.CurrentReplaced += Watch;
+            };
+            DetachedFromVisualTree += (_, _) =>
+            {
+                if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= Watch;
+                if (watched != null) watched.PropertyChanged -= OnTrophySettingsChanged;
+                watched = null;
+            };
 
+            UpdateLeaderboardTheme();
             InitializeLeaderboardFx();
+            AttachedToVisualTree += (_, _) => { CoreMods.ModChanged += OnLeaderboardModChanged; UpdateLeaderboardTheme(); UpdateModeButtons(); };
+            DetachedFromVisualTree += (_, _) => CoreMods.ModChanged -= OnLeaderboardModChanged;
             Loaded += OnLeaderboardTabLoaded;
             PropertyChanged += OnLeaderboardTabPropertyChanged;
 
             RefreshSeasonHeader();
             ApplyModeLabels();
             RebuildLeaderboardView();
+        }
+
+        private void RefreshTrophyStats() => ShowTrophyStats = Models.SkillTreeRules.HasSkill(CoreSettings.Current, "trophy_case");
+
+        private void OnTrophySettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(Models.AppSettings.UnlockedSkills))
+                Dispatcher.UIThread.Post(RefreshTrophyStats);
         }
 
         /// <summary>
@@ -165,6 +198,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             foreach (var row in _ranked) row.IsAllTimeView = isAllTime;
             _sortKey = "rank";
             UpdateModeButtons();
+            UpdateLeaderboardTheme();
             RefreshSeasonHeader();
             ApplyModeLabels();
             RebuildLeaderboardView();
@@ -175,11 +209,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// Repaints the segmented Monthly/All-Time pill, as UpdateLeaderboardModeButtons does.
         /// Gold for the active All-Time half is a literal there too.
         ///
-        /// ponytail: the mod accent IS on the seam - <c>CoreMods.AccentColorHex</c> plus
-        /// <c>CoreMods.TryParseHexColor</c> is what WPF's <c>App.Mods.GetAccentColorHex</c>
-        /// reduces to, and this method just has not been switched over. The theme resource used
-        /// here is the same colour until a mod repaints it, so nothing reads wrong meanwhile; the
-        /// change is two lines plus a <c>CoreMods.ModChanged</c> repaint.
         /// </summary>
         private void UpdateModeButtons()
         {
@@ -187,12 +216,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var allTime = this.FindControl<Button>("BtnLeaderboardAllTime");
             if (monthly == null || allTime == null) return;
 
-            var pink = Res("PinkBrush");
+            var pink = new SolidColorBrush(Color.TryParse(CoreMods.AccentColorHex, out var accent) ? accent : Color.Parse("#FF69B4"));
             var inactive = Res("AccentTintedBgBrush");
             var gold = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
 
             Set(monthly, IsAllTimeMode ? inactive : pink, IsAllTimeMode ? pink : Brushes.White);
             Set(allTime, IsAllTimeMode ? gold : inactive, IsAllTimeMode ? Res("DarkerBgBrush") : pink);
+            monthly.BorderBrush = pink;
+            allTime.BorderBrush = IsAllTimeMode ? gold : pink;
 
             // A missing resource leaves the markup's own brush alone; blanking a button's
             // foreground would hide its label, which is worse than the wrong half looking active.
@@ -203,6 +234,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
 
             IBrush? Res(string key) => this.TryFindResource(key, out var v) ? v as IBrush : null;
+        }
+
+        private void OnLeaderboardModChanged(object? sender, ModPackage mod) =>
+            Dispatcher.UIThread.Post(() => { if (VisualRoot != null) { UpdateLeaderboardTheme(); UpdateModeButtons(); } });
+
+        // WPF MainWindow.Leaderboard.cs:858: repaint existing containers without fetching data
+        // (accent, tints, hover 0x22 and selected 0x3C, as the WPF row style does).
+        private void UpdateLeaderboardTheme()
+        {
+            var accent = IsAllTimeMode ? Color.FromRgb(255, 215, 0)
+                : Color.TryParse(CoreMods.AccentColorHex, out var color) ? color : Color.Parse("#FF69B4");
+            Resources["LeaderboardAccentBrush"] = new SolidColorBrush(accent);
+            Resources["LeaderboardTint20Brush"] = Tint(0x20);
+            Resources["LeaderboardTint40Brush"] = Tint(0x40);
+            Resources["LeaderboardHoverBrush"] = Tint(0x22);
+            Resources["LeaderboardSelectedBrush"] = Tint(0x3C);
+            SolidColorBrush Tint(byte alpha) => new(Color.FromArgb(alpha, accent.R, accent.G, accent.B));
         }
 
         /// <summary>

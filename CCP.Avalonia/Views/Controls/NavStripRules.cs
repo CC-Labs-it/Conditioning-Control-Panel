@@ -27,10 +27,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public const double RestOutlineAlpha = 0.95, BevelLight = 0.70, BevelShade = 0.75, OutlineFootOffset = 0.85;
         public const double RestFaceThickness = 1.5, ActiveFaceThickness = 2.0, HoverFillAlpha = 0.38;
         public const double TrackBorderAlpha = 0.40, TrackInsetAlpha = 0.70;
+        /// <summary>The "Moved" note's text: the hue at 90% (WPF NavStripRules.NoteTextAlpha).</summary>
+        public const double NoteTextAlpha = 0.90;
         public const double ActiveGlowBlur = 16, ActiveGlowOpacity = 0.75;
         public const double ActiveRingTopAlpha = 0.80, ActiveRingFootAlpha = 0.30;
         public const double PillHeight = 38, PillFontSize = 14.5, PillPadding = 16;
         public const double BadgeMaxWidth = 50, BadgePlateWidth = 52, BadgePlateHeight = 24, BadgeGap = 8, BadgePadExtra = 4;
+
+        // ---- declutter wave 1 (WPF f04bd6a52e): the rules are Core's NavStripTable ----
+        public const double CrumbTitleSize = NavStripTable.CrumbTitleSize, CrumbPageSize = NavStripTable.CrumbPageSize;
+        public const double CountBadgeFontSize = NavStripTable.CountBadgeFontSize;
+        public const int BadgeTextMax = NavStripTable.BadgeTextMax;
+        public static readonly Color TextLight = C(P.TextLight);
+        public static bool ShowsFace(bool active, bool hovered, bool pressed) => NavStripTable.ShowsFace(active, hovered, pressed);
+        public static Func<string, string?>? BadgeProvider
+        {
+            get => NavStripTable.BadgeProvider;
+            set => NavStripTable.BadgeProvider = value;
+        }
+        public static string? BadgeText(string? tabKey) => NavStripTable.BadgeText(tabKey);
+        public static void NotifyBadgesChanged() => NavStripTable.NotifyBadgesChanged();
 
         public static Color WithAlpha(Color c, double alpha) => C(P.WithAlpha(U(c), alpha));
         public static double Luminance(Color c) => P.Luminance(U(c));

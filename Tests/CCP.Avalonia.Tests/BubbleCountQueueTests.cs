@@ -24,10 +24,49 @@ namespace CCP.Avalonia.Tests;
 public sealed class BubbleCountQueueTests
 {
     [Fact]
+    public Task VideoTestNowWaitsForTheBubbleRound() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var clock = new Clock();
+        var b = new BubbleCountScheduler(BubbleCountHost.Instance, clock, () => Array.Empty<string>());
+        var video = new MandatoryVideoScheduler(
+            global::ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance,
+            clock, () => new[] { "/none/clip.mp4" });
+        var (oldBubble, oldVideo, oldFreeze) =
+            (CoreEngine.BubbleCount, CoreEngine.Video, CoreSubliminal.BambiFreezeProvider);
+        CoreEngine.BubbleCount = b;
+        CoreEngine.Video = video;
+        CoreSubliminal.BambiFreezeProvider = () => { };
+        try
+        {
+            b.Trigger(forceTest: true);
+            Assert.True(b.IsBusy); // the round owns even its Freeze lead-in
+            var card = new VideoFeatureControl();
+            card.FindControl<Button>("BtnTestVideo")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(video.IsPlaying);
+            b.ForceCleanup();
+            clock.Advance(BubbleCountScheduler.QueuePoll);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(video.IsPlaying); // pre-roll begins only after the game releases the screen
+        }
+        finally
+        {
+            video.Stop(); b.ForceCleanup();
+            (CoreEngine.BubbleCount, CoreEngine.Video, CoreSubliminal.BambiFreezeProvider) =
+                (oldBubble, oldVideo, oldFreeze);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task TestNowOverALockCardWaitsForIt() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
 
@@ -45,16 +84,21 @@ public sealed class BubbleCountQueueTests
             Dispatcher.UIThread.RunJobs();
             var card = new BubbleCountFeatureControl();
             card.FindControl<Button>("BtnTest")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(b.IsQueued);
+            // WPF BubbleCountService.cs:433-440 (TryStart queue: true): the game waits in the ONE
+            // interaction queue behind the card (LockCardWindow.DeferBubble, #4394), in request order.
             Assert.False(b.IsBusy);
             clock.Advance(TimeSpan.FromSeconds(10));               // the card is still up
             Dispatcher.UIThread.RunJobs();
-            Assert.True(b.IsQueued);
+            LockCardWindow.RetryPendingCard();
+            Assert.False(b.IsBusy);
             Assert.Equal(0, freezes);
 
-            LockCardWindow.ForceCloseAll();
+            // The card is solved and leaves: a normal close, not the panic ForceCloseAll (that drops
+            // every queued interaction). The queue's next poll replays the game.
+            LockCardWindow.Primary!.Close();
             Dispatcher.UIThread.RunJobs();
-            clock.Advance(BubbleCountScheduler.QueuePoll);
+            Assert.False(LockCardWindow.IsAnyOpen());
+            LockCardWindow.RetryPendingCard();
             Dispatcher.UIThread.RunJobs();
             Assert.False(b.IsQueued);
             Assert.True(b.IsBusy);                                 // the game starts its lead-in
@@ -75,7 +119,7 @@ public sealed class BubbleCountQueueTests
     public Task StrictGameWithoutLibVlcIsSkippedNotRetried() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
 
@@ -177,6 +221,7 @@ public sealed class BubbleCountQueueTests
             feed.Show();
             Dispatcher.UIThread.RunJobs();
             Assert.True(host.FeedOwnsTheScreen);
+            Assert.False(global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyStartupGameOpen());
             var button = new BubbleCountFeatureControl().FindControl<Button>("BtnTest")!;
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -243,7 +288,7 @@ public sealed class BubbleCountQueueTests
     });
 
     /// <summary>Stepped clock: timers fire only on <see cref="Advance"/>.</summary>
-    private sealed class Clock : TimeProvider
+    internal sealed class Clock : TimeProvider
     {
         private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
         private readonly List<T> _timers = new();
