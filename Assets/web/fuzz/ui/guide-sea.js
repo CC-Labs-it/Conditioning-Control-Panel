@@ -244,10 +244,14 @@ export function createSea(doc, host, world, view, opts = {}) {
 
   /* Shore foam: two broken crayon rings around each island, the inner one denser. */
   function shores(v, f, t, shutOf) {
-    for (const [n, i] of world.islands.entries()) {
+    for (const [n, isl] of world.islands.entries()) {
+      /* round fourteen: the map says where an island's shore runs (opts.rim): none for an island not drawn here (small:
+         every row cut), a smaller box for the locked island; without it, every island as laid out */
+      const i = opts.rim ? opts.rim(isl) : isl;
+      if (!i) continue;
       if (i.x + i.w + 40 < v.x0 || i.x - 40 > v.x1 || i.y + i.h + 40 < v.y0 || i.y - 40 > v.y1) continue;
       const deep = (i.y + i.h / 2) / world.H > DARK;
-      const faint = shutOf(i) ? 0.45 : 1;
+      const faint = shutOf(isl) ? 0.45 : 1;
       for (const [ring, off, a, w] of [[0, 10, 0.85, 3.2], [1, 21, 0.45, 2.2]]) {
         const lap = off + Math.sin(t * 1.3 + n * 0.9 + ring * 1.6) * (ring ? 5 : 3);
         const pts = rimPoints(i.x - lap, i.y - lap, i.w + lap * 2, i.h + lap * 2, 28 + lap, 15);
