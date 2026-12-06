@@ -103,6 +103,8 @@
     <!-- OnnxRuntime's props copy the win-x64 onnxruntime.dll to the root on any AnyCPU build (11 MB of
          Windows native in the Linux tarball). -->
     <None Remove="$(NuGetPackageRoot)microsoft.ml.onnxruntime/1.20.1/runtimes/win-x64/native/*.dll" />
+    <!-- Program.HideType1Fonts points fontconfig at this. -->
+    <Content Include="Platform\fontconfig-no-type1.conf" Link="fontconfig-no-type1.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -294,6 +296,8 @@
          Avalonia draws a variable font at its default (Light, 300) whatever the FontWeight; WPF/DirectWrite picks the
          named instance. Regenerate with fontTools instancer when WPF's file changes (2026-11-06). -->
     <AvaloniaResource Include="..\Assets\fonts\fredoka\*.ttf" Link="Resources\fonts\fredoka\%(Filename)%(Extension)" />
+    <!-- Readable Rows (Controls/Rows/RowFonts): WPF's bundled Nunito Bold + ExtraBold static cuts (OFL), own folder. -->
+    <AvaloniaResource Include="..\Assets\fonts\nunito\*.ttf" Link="Resources\fonts\nunito\%(Filename)%(Extension)" />
     <!-- WPF unlock-card art convention, without staging artwork. -->
     <Content Include="..\ConditioningControlPanel\assets\Chaos\upgrades\*.png"
              Link="assets\Chaos\upgrades\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -307,7 +311,7 @@
          so each avares family source only scans its own faces. -->
     <AvaloniaResource Include="..\Assets\fonts\ccpsans\*.ttf" Link="Resources\fonts\ccpsans\%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\Assets\fonts\display\*.ttf" Link="Resources\fonts\display\%(Filename)%(Extension)" />
-    <Content Include="..\ConditioningControlPanel\Fonts\OFL-Fredoka.txt;..\Assets\fonts\OFL-NotoEmoji.txt;..\Assets\emi\fonts\OFL-NotoSansMono.txt;..\Assets\fonts\OFL-CCPSans.txt;..\Assets\fonts\OFL-Anton.txt;..\Assets\fonts\OFL-ComicNeue.txt" Link="ThirdPartyNotices\%(Filename)%(Extension)"
+    <Content Include="..\ConditioningControlPanel\Fonts\OFL-Fredoka.txt;..\ConditioningControlPanel\Fonts\OFL-Nunito.txt;..\Assets\fonts\OFL-NotoEmoji.txt;..\Assets\emi\fonts\OFL-NotoSansMono.txt;..\Assets\fonts\OFL-CCPSans.txt;..\Assets\fonts\OFL-Anton.txt;..\Assets\fonts\OFL-ComicNeue.txt" Link="ThirdPartyNotices\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- WPF ConditioningControlPanel.csproj:393-394: the V1 avatar0 emote set (BambiSleep, Sissy, CCP Default) plays on the tube. -->
     <AvaloniaResource Include="..\Assets\avatar0_emotes\*.gif;..\Assets\avatar0_emotes\emotes.json" Link="Resources\avatar0_emotes\%(Filename)%(Extension)" />
