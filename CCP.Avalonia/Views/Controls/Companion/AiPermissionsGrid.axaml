@@ -125,7 +125,8 @@
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <TextBlock Text="{loc:Str label_capability_effects}"
                                            Foreground="{StaticResource CmpTextBrush}" FontSize="15" VerticalAlignment="Center"/>
-                                <Button Theme="{DynamicResource HelpButtonStyle}" ToolTip.Tip="{loc:Str tooltip_lab_ai_effects}"/>
+                                <Button Theme="{DynamicResource HelpButtonStyle}" ToolTip.Tip="{loc:Str tooltip_lab_ai_effects}"
+                                        AutomationProperties.Name="{loc:Str tooltip_lab_ai_effects}"/>
                             </StackPanel>
                             <CheckBox x:Name="ChkCapEffects" Theme="{DynamicResource ToggleStyle}"
                                       HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -203,7 +204,8 @@
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                                     <TextBlock Text="{loc:Str label_chat_memory_title}"
                                                Foreground="{StaticResource CmpVioletBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                    <Button Theme="{DynamicResource HelpButtonStyle}" ToolTip.Tip="{loc:Str tooltip_lab_ai_memory}"/>
+                                    <Button Theme="{DynamicResource HelpButtonStyle}" ToolTip.Tip="{loc:Str tooltip_lab_ai_memory}"
+                                            AutomationProperties.Name="{loc:Str tooltip_lab_ai_memory}"/>
                                 </StackPanel>
                                 <TextBlock Text="{loc:Str label_chat_memory_hint}"
                                            Theme="{StaticResource CmpDimTextStyle}" TextWrapping="Wrap"/>
