@@ -156,7 +156,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _pendingVideoHost.NavigationFinished -= _pendingVideoAutoPlay;
             _pendingVideoHost = null;
             _pendingVideoAutoPlay = null;
+            // An injected playlist script may still be polling for its play button on this page.
+            if (_playlistPollHost is { } poll) { _playlistPollHost = null; _ = poll.InvokeScriptAsync(WebHostTakeover.PlaylistCancelScript); }
         }
+
+        private WebHost? _playlistPollHost;
 
         private static bool WantsVideoAutoPlay(string url, WebHost host) => host.HasEngine;
 
@@ -190,6 +194,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // BambiCloud playlists take their own autoplay script (WPF AutoPlayBambiCloudPlaylistAsync).
             if (playlist)
             {
+                _playlistPollHost = host;
                 await host.InvokeScriptAsync(WebHostTakeover.PlaylistAutoPlayScript);
                 return;
             }
