@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -128,7 +129,9 @@ public sealed class StaticBrushThreadTests
 
         var oldSettings = CoreSettings.ServiceProvider;
         var oldRaf = HelpLoopView.RequestAnimationFrame;
-        var settings = new SettingsService();
+        var settingsDir = Path.Combine(Path.GetTempPath(), "ccp-static-brush-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(settingsDir);
+        var settings = new SettingsService(Path.Combine(settingsDir, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         CoreSettings.Current.MotionLevel = MotionLevel.Off;
         HelpLoopView.RequestAnimationFrame = (_, _) => { };
@@ -157,6 +160,7 @@ public sealed class StaticBrushThreadTests
         {
             CoreSettings.ServiceProvider = oldSettings;
             HelpLoopView.RequestAnimationFrame = oldRaf;
+            try { Directory.Delete(settingsDir, recursive: true); } catch (IOException) { }
         }
     }
 }
