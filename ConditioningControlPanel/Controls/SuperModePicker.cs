@@ -220,7 +220,7 @@ namespace ConditioningControlPanel.Controls
         {
             var effect = Effect;
             bool locked = IsLockedNow;
-            var shown = SuperModePick.Shown(effect, !locked, FreeTrying(effect), SuperAccess.GetMode(effect));
+            var shown = SuperModePick.Shown(effect, !locked, FreeTrying(effect), SuperAccess.IsBlocked(effect) ? SuperMode.Classic : SuperAccess.GetMode(effect));
             string name = SuperNames.Name(effect);
             bool glowAllowed = PerformanceProfile.AllowGlow(PerformanceProfile.CurrentTier);
             bool changed = animate && _lastShown != null && (_lastShown != shown || _lastLocked != locked);
@@ -346,7 +346,7 @@ namespace ConditioningControlPanel.Controls
         {
             var effect = Effect;
             bool locked = IsLockedNow;
-            var shown = SuperModePick.Shown(effect, !locked, FreeTrying(effect), SuperAccess.GetMode(effect));
+            var shown = SuperModePick.Shown(effect, !locked, FreeTrying(effect), SuperAccess.IsBlocked(effect) ? SuperMode.Classic : SuperAccess.GetMode(effect));
             switch (SuperModePick.Decide(!locked, FreeTrying(effect), shown, mode))
             {
                 case SuperPickOutcome.Refuse:

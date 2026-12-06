@@ -290,8 +290,18 @@ export function planTotal(minutes = T_RUN[0]) {
   totals.set(minutes, sum);
   return sum;
 }
-export function createJourney(s) {
+/** Rows that only work on some devices (data/items.js `device`, ui/platform.js). Double Wielding is the one plan row. */
+const DEVICE_IDS = ITEMS.filter((it) => it.device).map((it) => it.id);
+/* canOffer (feedback round 2, 2026-12-01, owner on his iPhone: "the shop is not showing anything to buy ... no idea how to
+ * end the run"): the device's own reading (ui/platform.js), handed in by the phone cockpit only. Double Wielding is plan
+ * row 95 and needs a mouse, so a touch-only phone never sees it; left on the shelf it held every row behind it, and at the
+ * end it stood alone in front of the ending: the phone's shop was empty and the run could not end. A row this device
+ * cannot use is passed over, as if it were not in the plan, so the rows behind it and the ending come. Without canOffer
+ * (the desktop, the standalone, the website, every test) nothing changes. */
+export function createJourney(s, { canOffer = null } = {}) {
   const j = setupJourney(s);
+  const offerHere = (it) => !it.device || !canOffer || !!canOffer(it);
+  const hereKey = () => (canOffer ? DEVICE_IDS.map((id) => (offerHere(BY_ID[id]) ? 1 : 0)).join('') : '');
   /* Small (lane S8): the plan's length comes from the balance table; a small run never carries a Renewal stamp. */
   const minutes = s.prestige?.minutes || smallBalance(E.runEdition(s))?.minutes || T_RUN[0], priceMult = s.prestige?.price || 1;
   let previous = '',
@@ -315,21 +325,25 @@ export function createJourney(s) {
     cachedBuys = -1,
     cachedEnd,
     cachedReady = false,
+    cachedHere = '',
     offers = [];
   function shelf() {
     const rows = plan();
     const gate = rows.at(-1);
     const ready = gate?.item.kind === 'fork' && s.total >= gate.cost && E.isOpen(s, gate.item);
-    if (catalog === rows && cachedBuys === s.buys && cachedEnd === s.ended && ready === cachedReady) return offers;
+    const here = hereKey();   // a mouse plugged in mid-run brings the row back
+    if (catalog === rows && cachedBuys === s.buys && cachedEnd === s.ended && ready === cachedReady && here === cachedHere) return offers;
     catalog = rows;
     cachedBuys = s.buys;
     cachedEnd = s.ended;
     cachedReady = ready;
+    cachedHere = here;
     offers = [];
     if (s.ended) return offers;
     for (const entry of rows) {
       if (taken(entry)) continue;
       const it = entry.item;
+      if (!offerHere(it)) continue;   // a row this device cannot use never holds the shelf (canOffer above)
       if (it.kind === 'fork') {
         // A discounted chapter still earns its choice when all its purchases are complete.
         if (!offers.length && E.isOpen(s, it)) offers.push({
@@ -435,7 +449,7 @@ export function createJourney(s) {
       const on = new Set(shelf().map(e => e.item.id)), out = [];
       for (const e of plan()) {
         if (out.length >= n) break;
-        if (taken(e) || on.has(e.item.id) || out.some(it => it.id === e.item.id)) continue;
+        if (taken(e) || !offerHere(e.item) || on.has(e.item.id) || out.some(it => it.id === e.item.id)) continue;
         out.push(e.item);
         if (e.item.kind === 'fork' || e.item.kind === 'end' || (e.item.step === 1 && !E.fateOf(s))) break;
       }
