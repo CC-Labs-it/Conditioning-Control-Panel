@@ -145,6 +145,55 @@ export function fitSubWord(measure, text, sizeDeg) {
   return { px, emDeg, widthDeg: (emDeg * w0) / P };
 }
 
+/**
+ * Bouncing text (wave 10, lane X; the owner's packs run their thoughts to 32 characters, and the bimbo pack's
+ * "BAMBI FREEZE" showed as "BAMBI F..." on the old 512 px panel). The phrase is drawn on its own wide canvas at a font
+ * size fitted to it, the way fitSubWord fits the subliminal word, and its em height in view stays the DOM's 6vmin
+ * (LAYOUT.bounce.wordVmin) whatever size it is drawn at. When one line would put the letters under the kit's
+ * legibility floor (legiblePx, 1.1 degrees at 48 texels a degree) the phrase breaks onto two lines at the space that
+ * keeps the two halves closest in width. No phrase is ever cut: a phrase too long even for two lines at the floor is
+ * drawn smaller instead, and wider than maxWidthDeg in view it is drawn smaller in view too.
+ */
+export const BOUNCE_WORD = Object.freeze({
+  canvasW: 1024, canvasH: 352, textPx: 112, marginPx: 48,
+  legiblePx: 53,                // the kit's legibility floor (engine/xr/ui/theme.js textPx('small'))
+  lineGap: 1.12,                // line pitch in em for a two-line phrase (the thoughts are upper case: no descenders)
+  letterSpacing: 0.05,          // .sf-pfx-bounce letter-spacing, as today
+  glowBlur: 22,                 // CSS px at textPx (scaled with the drawn size, so the glow keeps its look)
+  maxWidthDeg: 48,              // a line never wider than this in view
+});
+
+/**
+ * Fit a bouncing phrase: measure(str, px) is the width of str in canvas px at that font size (no letter spacing; it is
+ * added here). emDeg is the em height in view. Returns { lines: [one or two strings], px, emDeg, widthDeg }, where px
+ * is the font size on the canvas and widthDeg the widest line in view. The lines joined with one space give the phrase
+ * back (no letter is ever dropped or replaced by an ellipsis).
+ */
+export function fitBounce(measure, text, emDeg) {
+  const B = BOUNCE_WORD, P = B.textPx;
+  const phrase = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  const width = (s) => (Number(measure(s, P)) || 0) + B.letterSpacing * P * s.length;
+  const room = B.canvasW - 2 * B.marginPx;
+  const roomH = B.canvasH - 2 * B.marginPx;
+  const fitPx = (w, n) => Math.min(P, Math.floor((P * room) / Math.max(1, w)), Math.floor(roomH / (n * B.lineGap)));
+  const w1 = width(phrase);
+  let lines = [phrase], widest = w1, px = fitPx(w1, 1);
+  if (px < B.legiblePx && phrase.indexOf(' ') > 0) {
+    let best = null;
+    for (let i = phrase.indexOf(' '); i > 0; i = phrase.indexOf(' ', i + 1)) {
+      const a = phrase.slice(0, i), b = phrase.slice(i + 1);
+      const w = Math.max(width(a), width(b));
+      if (!best || w < best.w) best = { a, b, w };
+    }
+    const px2 = fitPx(best.w, 2);
+    if (px2 > px) { lines = [best.a, best.b]; widest = best.w; px = px2; }
+  }
+  px = Math.max(1, px);
+  const wide = (emDeg * widest) / P;
+  const em = wide > B.maxWidthDeg ? (emDeg * B.maxWidthDeg) / wide : emDeg;
+  return { lines, px, emDeg: em, widthDeg: (em * widest) / P };
+}
+
 /** Peak scale against the DOM's own opacity: the screen blend is approximated by adding light, a touch lower. */
 const PEAK = Object.freeze({ spiral: 0.85, pink: 1, braindrain: 1, gifwash: 1, blackout: 1 });
 const HOLD_KINDS = ['spiral', 'pink', 'braindrain', 'gifwash', 'blackout'];
@@ -215,7 +264,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
   let freeze = null;      // { text, lacquer, born, outAt, end }
   let sub = null;         // { word, born, life, inMs, outMs } (a picture blip is a tile)
   const bounces = [];
-  for (let i = 0; i < MAX_BOUNCE; i++) bounces.push({ active: false, id: 0, text: '', x: 0, y: 0, vx: 0, vy: 0, born: 0, endAt: 0, hue: 0, hueFrom: 0, hueTo: 0, hueT0: -1e9, panel: null, widget: null, body: null, tumble: null, boxText: null, phase: 0 });
+  for (let i = 0; i < MAX_BOUNCE; i++) bounces.push({ active: false, id: 0, text: '', x: 0, y: 0, vx: 0, vy: 0, born: 0, endAt: 0, hue: 0, hueFrom: 0, hueTo: 0, hueT0: -1e9, panel: null, widget: null, body: null, tumble: null, boxText: null, phase: 0, fit: null, fitText: null });
   let video = null;       // { url, born, endAt, failed }
   const surf = { melt: 0, drain: 0, next: 0 };
   const surfOut = { melt: 0, drain: 0 };
@@ -379,13 +428,35 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     p.panel.dispose();
     W.words[slot] = null;
   }
+  // wave 10 (lane X): the phrase on its own wide canvas, fitted (fitBounce), one or two lines, never cut
+  function drawBounce(ctx, w) {
+    const k = w.props.key;
+    if (!k || !k.lines || !k.lines.length) return;
+    const n = k.lines.length, pitch = k.px * BOUNCE_WORD.lineGap;
+    for (let i = 0; i < n; i++) {
+      kit.drawText(ctx, k.lines[i], w.x + w.w / 2, w.y + w.h / 2 + (i - (n - 1) / 2) * pitch, { px: k.px, weight: 900,
+        color: '#ffffff', align: 'center', glow: 'rgba(255, 255, 255, 0.8)', glowBlur: k.glowBlur, letterSpacing: BOUNCE_WORD.letterSpacing,
+        maxW: 0 });   // no width cap: fitBounce already made it fit, and a cap is what cut the phrase before
+    }
+  }
   function bouncePanel(b) {
     if (!b.panel) {
-      const p = wordPanel('xr-payload-bounce', { color: '#ffffff', glow: 'rgba(255, 255, 255, 0.8)', glowBlur: 22, letterSpacing: 0.05 });
-      b.panel = p.panel; b.widget = p.widget;
-      sizeWord(p, F.vminToDeg(LAYOUT.bounce.wordVmin), LAYOUT.bounce.distanceM);
+      const panel = kit.createPanel({ THREE, width: BOUNCE_WORD.canvasW, height: BOUNCE_WORD.canvasH, name: 'xr-payload-bounce', background: null,
+        overlay: true, renderOrder: ORDER.text, createCanvas });
+      b.widget = panel.add(kit.paint({ x: 0, y: 0, w: BOUNCE_WORD.canvasW, h: BOUNCE_WORD.canvasH, key: null, draw: drawBounce }));
+      panel.setOpacity(0);
+      if (rig()) rig().add(panel.mesh);
+      b.panel = panel;
+      b.fitText = null;
     }
-    b.widget.set({ text: b.text });
+    if (b.fitText !== b.text) {
+      const word = b.text;
+      const f = fitBounce((s, px) => measureWord(s, px), word, F.vminToDeg(LAYOUT.bounce.wordVmin));
+      b.fit = f; b.fitText = word;
+      b.widget.set({ key: { lines: f.lines, px: f.px, glowBlur: Math.round(BOUNCE_WORD.glowBlur * kit.CSS_PX * f.px / BOUNCE_WORD.textPx) } });
+      const k = (LAYOUT.bounce.distanceM * f.emDeg) / (f.px / kit.LEGIBILITY.texelsPerDeg);   // the em is f.emDeg tall in view
+      b.panel.mesh.scale.set(k, k, k);
+    }
     return b.panel;
   }
   function dropBouncePanel(b) {
@@ -406,7 +477,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     if (kind === 'flat' || !rig() || bodyBroken) { dropBounceBody(b); return null; }
     if (!b.body) {
       // a body that cannot be built never takes the phrase away: today's panel stays, for the rest of the session
-      try { b.body = makeTextBody(THREE, { map: b.panel.texture, canvasW: WORD_W, canvasH: WORD_H, kind, renderOrder: ORDER.text }); }
+      try { b.body = makeTextBody(THREE, { map: b.panel.texture, canvasW: BOUNCE_WORD.canvasW, canvasH: BOUNCE_WORD.canvasH, kind, renderOrder: ORDER.text }); }
       catch (e) { bodyBroken = true; return null; }
       rig().add(b.body.mesh);
       b.panel.setVisible(false);   // its canvas still redraws; only the body is drawn
@@ -414,11 +485,28 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     } else if (b.body.kind !== kind) b.body.setKind(kind);
     if (b.boxText !== b.text) {
       b.boxText = b.text;
-      b.body.setBox(measureTextBox(b.panel.ctx, { text: b.text, px: WORD_TEXT_PX, weight: 900, maxW: WORD_W, letterSpacing: 0.05,
-        cx: WORD_W / 2, cy: WORD_H / 2 }));
+      b.body.setBox(bounceBox(b.panel.ctx, b.fit, bodyBox));
       b.body.setScale(b.panel.mesh.scale.x * b.panel.widthM / b.panel.width);
     }
     return b.body;
+  }
+  /** The box the fitted lines are drawn in (canvas px, both lines when there are two), measured as drawBounce draws. */
+  const bodyBox = { x0: 0, y0: 0, x1: 1, y1: 1, em: 1 };
+  const lineBox = { x0: 0, y0: 0, x1: 1, y1: 1, em: 1 };
+  function bounceBox(ctx, f, out) {
+    const lines = (f && f.lines) || [''];
+    const px = (f && f.px) || BOUNCE_WORD.textPx;
+    const n = lines.length, pitch = px * BOUNCE_WORD.lineGap;
+    const cx = BOUNCE_WORD.canvasW / 2, cy = BOUNCE_WORD.canvasH / 2;
+    out.x0 = Infinity; out.y0 = Infinity; out.x1 = -Infinity; out.y1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      measureTextBox(ctx, { text: lines[i], px, weight: 900, maxW: 0, letterSpacing: BOUNCE_WORD.letterSpacing,
+        cx, cy: cy + (i - (n - 1) / 2) * pitch }, lineBox);
+      out.x0 = Math.min(out.x0, lineBox.x0); out.y0 = Math.min(out.y0, lineBox.y0);
+      out.x1 = Math.max(out.x1, lineBox.x1); out.y1 = Math.max(out.y1, lineBox.y1);
+    }
+    out.em = px;
+    return out;
   }
   /** Place the body: its own slow depth round the flat sheet's 2.2 m, half turned down the tube, tumbling into its motion. */
   function poseBounceBody(b, body, t, step, still, alpha) {
