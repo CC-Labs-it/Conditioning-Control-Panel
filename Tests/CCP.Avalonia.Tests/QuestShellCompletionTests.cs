@@ -96,6 +96,48 @@ public sealed class QuestShellCompletionTests
         }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StoppingCancelsQueuedCompletionVoice(bool panic) => Run((shell, quests) =>
+    {
+        var oldBuild = ConditioningControlPanel.Services.Flash.FlashVoicePool.Build;
+        var oldPlay = CoreAudio.PlayStoppableProvider;
+        var file = Path.GetTempFileName();
+        int played = 0;
+        try
+        {
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Reset();
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Build = _ => new List<string> { file };
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, _) => { played++; return () => { }; };
+            CoreSettings.Current.PerkEffects = ConditioningControlPanel.Models.PerkEffectsMode.Full;
+
+            quests.TrackBubblesPopped(10_000);
+            Assert.Equal(0, played);
+            if (panic)
+                PanicSurfaces.All.Single(surface => surface.Id == "quest-voice").Stop(shell);
+            else
+                AvApp.StopDesktopOverlays();
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, played);
+            Assert.Equal(1, quests.GetDailyQuestsCompletedToday());
+            Assert.True(shell.Named<QuestsTabView>("QuestsTab")!.FindControl<Border>("QuestCompleteBanner")!.IsVisible);
+
+            quests.TrackSpiralMinutes(10_000);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, played);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Flash.FlashCelebrationVoice.Stop();
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Build = oldBuild;
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Reset();
+            CoreAudio.PlayStoppableProvider = oldPlay;
+            File.Delete(file);
+        }
+    });
+
     private static AmbientFxCanvas[] BurstLayers(Control anchor) =>
         OverlayLayer.GetOverlayLayer(anchor)!.Children.OfType<AmbientFxCanvas>().Where(c => c.Width == 560).ToArray();
 
