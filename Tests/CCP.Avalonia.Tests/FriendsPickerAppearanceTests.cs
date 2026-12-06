@@ -39,6 +39,10 @@ public sealed class FriendsPickerAppearanceTests
             var badge = Assert.IsType<Border>(tile.GetLogicalDescendants().Single(x => x is Control c && (string?)c.Tag == "friends-invite-lock:goon"));
             Assert.Equal(new CornerRadius(5), badge.CornerRadius);
             Assert.Equal(Color.FromRgb(0x3A, 0x1D, 0x78), Assert.IsType<SolidColorBrush>(badge.Background).Color);
+            // WPF Pickers.cs:107-108: the picture keeps rounded corners, so the clip is a rounded Border.
+            var clip = Assert.IsType<Border>(Assert.IsType<Grid>(badge.Parent).Parent);
+            Assert.True(clip.ClipToBounds);
+            Assert.Equal(new CornerRadius(9, 9, 0, 0), clip.CornerRadius);
             drawer.OnClosed();
             Assert.Null(drawer.OpenPicker);
         }

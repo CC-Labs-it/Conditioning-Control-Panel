@@ -131,7 +131,7 @@ public sealed partial class FriendsDrawer
             picture.Children.Add(new Border { Tag = "friends-invite-lock:" + id, Background = Rgb(0x3A, 0x1D, 0x78), CornerRadius = new CornerRadius(5),
                 Width = 24, Height = 24, Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top, Child = new IconGlyph { Kind = IconKind.LockClosed, Size = 15, Foreground = Brushes.White } });
-        sp.Children.Add(picture);
+        sp.Children.Add(new Border { Height = 64, CornerRadius = new CornerRadius(9, 9, 0, 0), ClipToBounds = true, Child = picture });
         var t = Label(Loc.Get("friends_invite_" + id), 12.5, Text, Display);
         t.Margin = new Thickness(8, 5, 8, 6);
         sp.Children.Add(t);
