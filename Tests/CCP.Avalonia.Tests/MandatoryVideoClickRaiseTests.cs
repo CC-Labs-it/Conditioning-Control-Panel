@@ -25,7 +25,7 @@ public sealed class MandatoryVideoClickRaiseTests
             var saved = active.GetValue(null);
             int hookCount = 0, styleCount = 0;
             overlay.DenyVideoMouseActivate = _ => hookCount++;
-            overlay.MakeVideoNonActivating = _ => styleCount++;
+            overlay.MakeVideoNonActivating = (_, _) => styleCount++;
             overlay.ApplyFloatingPassive = _ => { };
             Window? window = null;
             try
@@ -40,4 +40,26 @@ public sealed class MandatoryVideoClickRaiseTests
             return Task.CompletedTask;
         });
     }
+    [Fact]
+    public Task BrowserControlsAreNonActivatingAndCloseWithTheVideo() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var overlay = new MandatoryVideoOverlay(null);
+        Window? guarded = null, styled = null;
+        overlay.DenyVideoMouseActivate = w => guarded = w;
+        overlay.MakeVideoNonActivating = (w, tool) => { if (tool) styled = w; };
+        var surface = overlay.Build(null, false);
+        try
+        {
+            typeof(MandatoryVideoOverlay).GetMethod("LiftControls", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(overlay, new object[] { surface });
+            var host = Assert.Single(overlay.ControlHosts);
+            Assert.Same(host, guarded);
+            Assert.Same(host, styled);
+            overlay.CloseAll();
+            Assert.Empty(overlay.ControlHosts);
+            Assert.False(host.IsVisible);
+        }
+        finally { overlay.CloseAll(); surface.Window.Close(); }
+        return Task.CompletedTask;
+    });
+
 }
