@@ -1,4 +1,5 @@
 /* Income is paid continuously by the sim. These little packets only show which widgets are working. */
+import { frameRect } from './perf.js';
 const budgets = new WeakMap();
 
 export function createTrailBudget() {
@@ -36,8 +37,10 @@ export function incomeFeel(ctx, source) {
     if (ctx.gentle || ctx.reduced || ctx.paused || !(ctx.rates().fps > 0)) return;
     if (!enabled()) return;
     const el = source();
-    if (!el?.isConnected || !el.getClientRects().length) return;
-    const r = el.getBoundingClientRect(), target = ctx.parts.counter?.getBoundingClientRect();
+    if (!el?.isConnected) return;
+    /* hectic-run round (2026-11-30, PLAN.md lane B point 3): the reads together, before any write; the counter through
+       frameRect (the frame's own rect when it took one). A box with no client rects reads 0 wide and stops below. */
+    const r = el.getBoundingClientRect(), counter = ctx.parts.counter, target = counter ? frameRect(counter) : null;
     const { w, h } = ctx.bounds();
     if (!target?.width || !r.width || !r.height || r.bottom <= 0 || r.top >= h || r.right <= 0 || r.left >= w) return;
     const release = budget.take(ctx.state.clock);
