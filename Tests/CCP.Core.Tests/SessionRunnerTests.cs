@@ -68,6 +68,22 @@ public sealed class SessionRunnerTests : IDisposable
         },
     };
 
+    [Fact]
+    public void StopReportsCompletionAndSuppressedAbandon()
+    {
+        var reported = new System.Collections.Generic.List<(bool, bool)>();
+        bool abandoned = false;
+        _runner.Abandoned += () => abandoned = true;
+        _runner.Stopped += (_, completed) => { reported.Add((completed, abandoned)); abandoned = false; };
+        _runner.Start(OneMinute());
+        _runner.Stop(completed: false);
+        _runner.Start(OneMinute());
+        _runner.Stop(completed: true);
+        _runner.Start(OneMinute());
+        _runner.Stop(suppressAbandonTracking: true);
+        Assert.Equal(new[] { (false, true), (true, false), (false, false) }, reported);
+    }
+
     // WPF SessionEngine.cs:1498-1525, :818-832, :925-935, :521/:570.
     [Theory]
     [InlineData(false, 0)]

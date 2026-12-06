@@ -102,6 +102,9 @@ namespace ConditioningControlPanel.Services
         /// <summary>A session ended; the bool is completed. Raised after the runner is idle again.</summary>
         public event Action<Session, bool>? Stopped;
 
+        /// <summary>WPF SessionEngine.cs:428-431: an incomplete stop not suppressed by the caller, raised just before Stopped.</summary>
+        public event Action? Abandoned;
+
         /// <summary>WPF SessionEngine.SessionStarted, PhaseChanged (index), ProgressUpdated (timer ticks only),
         /// SessionPaused (pause count) and SessionResumed (time paused): the head's companion barks.</summary>
         public event Action? Started;
@@ -438,7 +441,7 @@ namespace ConditioningControlPanel.Services
             if (!IsRunning || IsPaused || session == null) return;
             _lastElapsed = elapsed;
             var minutes = elapsed.TotalMinutes;
-            if (minutes >= session.DurationMinutes) { Stop(true, elapsed); return; }
+            if (minutes >= session.DurationMinutes) { Stop(true, elapsed, false); return; }
 
             Step("tick:phase", () =>
             {
@@ -692,10 +695,10 @@ namespace ConditioningControlPanel.Services
             return true;
         }
 
-        public void Stop(bool completed = false) => Stop(completed, Elapsed);
+        public void Stop(bool completed = false, bool suppressAbandonTracking = false) => Stop(completed, Elapsed, suppressAbandonTracking);
 
         /// <summary>WPF StopSession (SessionEngine.cs:332-493) + OnSessionStopped's StopEngine.</summary>
-        private void Stop(bool completed, TimeSpan elapsed)
+        private void Stop(bool completed, TimeSpan elapsed, bool suppressAbandonTracking)
         {
             var session = CurrentSession;
             if (!IsRunning || session == null) return;
@@ -743,6 +746,11 @@ namespace ConditioningControlPanel.Services
             Step("discord-idle", () => CoreDiscord.Service?.SetIdleActivity());
             if (_stepFailures.Any) Log.Warning("Session steps failed: {Counts}", _stepFailures.Summary());
             CurrentSession = null;
+            if (!completed && !suppressAbandonTracking)
+            {
+                try { Abandoned?.Invoke(); }
+                catch (Exception ex) { Log.Warning(ex, "SessionRunner.Abandoned handler failed"); }
+            }
             // WPF SessionEngine.SessionStopped + SessionCompleted, as one call (ProgramEngineBridge).
             try { Stopped?.Invoke(session, completed); }
             catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }
