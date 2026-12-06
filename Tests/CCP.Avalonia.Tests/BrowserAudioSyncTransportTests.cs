@@ -39,6 +39,9 @@ public sealed class BrowserAudioSyncTransportTests
         }
     });
 
+    // The injected script's key prefix, as BrowserAudioSyncScript's send() builds it.
+    private static string Keyed(MainShellWindow shell) => "{\"k\":\"" + shell.AudioSyncKey + "\",";
+
     [Fact]
     public Task NavigationGatesInjectionAndConnectRearms() => WithShell(async (shell, host, scripts) =>
     {
@@ -70,19 +73,19 @@ public sealed class BrowserAudioSyncTransportTests
         shell.AudioSyncSeekOverride = t => seek = t;
         shell.AudioSyncEndedOverride = () => ended++;
         host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
-        host.OnWebMessage("{\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\",\"duration\":42.5}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\",\"duration\":42.5}");
         Assert.Equal("https://cdn.test/v.mp4", url);
         Assert.Equal(TimeSpan.FromSeconds(42.5), duration);
-        host.OnWebMessage("{\"type\":\"audioSyncState\",\"currentTime\":3.5,\"paused\":true}");
-        host.OnWebMessage("{\"type\":\"audioSyncSeek\",\"currentTime\":9}");
-        host.OnWebMessage("{\"type\":\"audioSyncEnded\"}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncState\",\"currentTime\":3.5,\"paused\":true}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncSeek\",\"currentTime\":9}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncEnded\"}");
         Assert.Equal(3.5, state); Assert.True(paused); Assert.Equal(9, seek); Assert.Equal(1, ended);
         shell.PanicPauseBrowserMedia();
         Assert.Contains(scripts, s => s.Contains("__hapticCancel?."));
         pending.SetResult();
         await Task.Yield();
         Assert.DoesNotContain(scripts, s => s.Contains("__hapticSignalReady?."));
-        host.OnWebMessage("{\"type\":\"audioSyncEnded\"}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncEnded\"}");
         Assert.Equal(1, ended);
     });
 
@@ -92,12 +95,12 @@ public sealed class BrowserAudioSyncTransportTests
         shell.AudioSyncDetectOverride = (_, _) => throw new InvalidOperationException("decoder failed");
         host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
         host.OnWebMessage("not json");
-        host.OnWebMessage("{\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\",\"duration\":null}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\",\"duration\":null}");
         await Task.Yield();
         Assert.Contains(scripts, s => s.Contains("__hapticSignalReady?."));
         scripts.Clear();
         shell.AudioSyncDetectOverride = (_, _) => Task.CompletedTask;
-        host.OnWebMessage("{\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
         Assert.Contains(scripts, s => s.Contains("__hapticSignalReady?."));
     });
 
@@ -114,7 +117,60 @@ public sealed class BrowserAudioSyncTransportTests
         shell.AudioSyncSeekOverride = _ => calls++;
         shell.AudioSyncEndedOverride = () => calls++;
         host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
-        host.OnWebMessage($"{{\"type\":\"{kind}\",\"url\":\"https://cdn.test/v.mp4\",\"currentTime\":1}}");
+        host.OnWebMessage(Keyed(shell) + $"\"type\":\"{kind}\",\"url\":\"https://cdn.test/v.mp4\",\"currentTime\":1}}");
+        Assert.Equal(1, calls);
+        await Task.CompletedTask;
+    });
+
+    // WPF MainWindow.Browser.cs:1202-1211: a plain http page is not an allowed sender; detection only releases the page.
+    [Fact]
+    public Task UntrustedSenderIsIgnoredAndReleasesThePage() => WithShell(async (shell, host, scripts) =>
+    {
+        var calls = 0;
+        shell.AudioSyncDetectOverride = (_, _) => { calls++; return Task.CompletedTask; };
+        shell.AudioSyncEndedOverride = () => calls++;
+        host.OnNavigationCompleted(new Uri("http://hypnotube.com/watch"));
+        scripts.Clear();
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncEnded\"}");
+        Assert.Empty(scripts);
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
+        Assert.Equal(0, calls);
+        Assert.Contains(scripts, s => s.Contains("__hapticSignalReady?."));
+        // The gate reads the parsed type, so spacing or escapes cannot slip past it.
+        scripts.Clear();
+        host.OnWebMessage(Keyed(shell) + "\"type\": \"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"\\u0061udioSyncEnded\"}");
+        Assert.Equal(0, calls);
+        Assert.Single(scripts, s => s.Contains("__hapticSignalReady?."));
+        await Task.CompletedTask;
+    });
+
+    // WebKit exposes the carrier to cross-origin iframes; only the injected main-frame script holds the key.
+    [Fact]
+    public Task MessagesWithoutTheNavigationKeyAreIgnored() => WithShell(async (shell, host, scripts) =>
+    {
+        var calls = 0;
+        shell.AudioSyncDetectOverride = (_, _) => { calls++; return Task.CompletedTask; };
+        shell.AudioSyncEndedOverride = () => calls++;
+        host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
+        var key = shell.AudioSyncKey;
+        Assert.Matches("^[0-9A-F]{32}$", key);
+        Assert.Contains(scripts, s => s.Contains("__hapticSyncInjected") && s.Contains(key) && !s.Contains(ConditioningControlPanel.Services.Browser.BrowserAudioSyncScript.KeyPlaceholder));
+        host.OnWebMessage("{\"type\":\"audioSyncEnded\"}");
+        host.OnWebMessage("{\"k\":\"0000\",\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
+        Assert.Equal(0, calls);
+        scripts.Clear();
+        host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
+        Assert.NotEqual(key, shell.AudioSyncKey);
+        // A surviving page re-keys its closure instead of exiting on __hapticSyncInjected.
+        Assert.Contains("window.__hapticSetKey?.('" + shell.AudioSyncKey + "')", scripts.Last(s => s.Contains("__hapticSyncInjected")));
+        // That re-armed old page now reports with the new key and is released.
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/v.mp4\"}");
+        Assert.Equal(1, calls);
+        calls = 0;
+        host.OnWebMessage("{\"k\":\"" + key + "\",\"type\":\"audioSyncEnded\"}");
+        Assert.Equal(0, calls);
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncEnded\"}");
         Assert.Equal(1, calls);
         await Task.CompletedTask;
     });
@@ -230,7 +286,7 @@ public sealed class BrowserAudioSyncTransportTests
         try
         {
             host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
-            host.OnWebMessage("{\"type\":\"audioSyncVideoDetected\",\"url\":\"http://127.0.0.1:1/video.mp4\",\"duration\":1}");
+            host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"http://127.0.0.1:1/video.mp4\",\"duration\":1}");
             Assert.False(await started.Task.WaitAsync(TimeSpan.FromSeconds(10)));
             shell.StopBrowserAudioSync();
         }
