@@ -1,4 +1,7 @@
 {
+  "chaos_gg_rabbits": "GGのウサギが増える",
+  "chaos_label_flung": "吹っ飛ばし",
+  "chaos_label_spanked": "お仕置き",
   "chaos_last_breath_announce": "最後のひと息 x{0:0}",
   "chaos_no_focus_announce": "解除する集中力が足りない",
   "chaos_unleashed_announce": "解き放たれた",
