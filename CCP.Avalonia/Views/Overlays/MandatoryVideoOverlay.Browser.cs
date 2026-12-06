@@ -105,7 +105,14 @@ internal sealed partial class MandatoryVideoOverlay
                 if (message.TryGetProperty("ms", out var t) && t.TryGetDouble(out var ms)) ReportPlaybackTime(_browser!.TimeMs = (long)ms);
                 break;
             case "meta":
-                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len)) _browser!.LengthMs = (long)len;
+                // WPF OnBrowserMeta (VideoService.Browser.cs:495-530): ignore non-positive durations
+                // and backfill VideoMetadataCache for non-temp clips without a LibVLC parse.
+                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len) && double.IsFinite(len) && (long)len > 0)
+                {
+                    var durationMs = (long)len;
+                    _browser!.LengthMs = durationMs;
+                    BackfillBrowserDuration(_path, durationMs / 1000.0);
+                }
                 break;
             case "playing":
                 if (_browser!.Started) break;
@@ -127,6 +134,34 @@ internal sealed partial class MandatoryVideoOverlay
                 });
                 break;
         }
+    }
+
+    /// <summary>WPF VideoService.Browser.cs:520-530: warm VideoMetadataCache from page meta,
+    /// skipping per-play media temp paths whose GUID keys would never be hit again.</summary>
+    private static void BackfillBrowserDuration(string? path, double seconds)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(path) && !IsMediaTempPath(path))
+                MetadataCache().StoreDuration(path, seconds);
+        }
+        catch (Exception ex) { Log.Debug("VideoService: browser duration backfill failed - {Error}", ex.Message); }
+    }
+
+    /// <summary>WPF VideoService.Browser.cs:595-608: true for a clip under CorePaths.MediaTemp().</summary>
+    internal static bool IsMediaTempPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        try
+        {
+            var root = CorePaths.MediaTemp();
+            if (string.IsNullOrEmpty(root)) return false;
+            var rootFull = System.IO.Path.GetFullPath(root)
+                .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            return System.IO.Path.GetFullPath(path).StartsWith(rootFull + System.IO.Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
     }
 
     /// <summary>WPF TranslateDomKey (VideoService.Browser.cs:851-881): DOM key values to key names.</summary>

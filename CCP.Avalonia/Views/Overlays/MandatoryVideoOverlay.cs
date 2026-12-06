@@ -171,16 +171,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             };
         }
 
-        /// <summary>WPF VideoService.MetadataCache: created on first use on the shared LibVLC; a miss starts
-        /// a background parse and the clip is kept this refill.</summary>
+        /// <summary>WPF VideoService.MetadataCache: created on first use; a miss starts a background
+        /// LibVLC parse when the shared engine is available, while browser meta backfills without it.</summary>
+        private static readonly object _lengthsLock = new();
         private static VideoMetadataCache? _lengths;
         private static LibVLC? _lengthsOwner;
-        internal static double? LengthOf(string path)
+        internal static VideoMetadataCache MetadataCache()
         {
             var vlc = LibVlcAudio.Shared;
-            if (!ReferenceEquals(_lengthsOwner, vlc)) { _lengthsOwner = vlc; _lengths = vlc == null ? null : new VideoMetadataCache(vlc); }
-            var d = _lengths?.TryGetDuration(path);
-            if (d == null && _lengths != null) _ = _lengths.GetOrComputeDurationAsync(path);
+            lock (_lengthsLock)
+            {
+                if (_lengths == null || !ReferenceEquals(_lengthsOwner, vlc))
+                {
+                    _lengths?.Flush();
+                    _lengthsOwner = vlc;
+                    _lengths = new VideoMetadataCache(vlc);
+                }
+                return _lengths;
+            }
+        }
+        internal static double? LengthOf(string path)
+        {
+            var cache = MetadataCache();
+            var d = cache.TryGetDuration(path);
+            if (d == null) _ = cache.GetOrComputeDurationAsync(path);
             return d;
         }
 
