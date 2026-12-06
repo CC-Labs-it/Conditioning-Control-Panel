@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -29,16 +30,17 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>Verifies static brushes, pens, and drawings survive off-dispatcher init and render on the UI thread.</summary>
+/// <summary>Verifies static brushes, pens, drawings and geometries survive off-dispatcher init and render on the UI thread.</summary>
 public sealed class StaticBrushThreadTests
 {
-    internal sealed record CollectedResources(List<IBrush> Brushes, List<IPen> Pens, List<Drawing> Drawings);
+    internal sealed record CollectedResources(List<IBrush> Brushes, List<IPen> Pens, List<Drawing> Drawings, List<Geometry> Geometries);
 
     internal static CollectedResources CollectStaticResourcesOffDispatcher(params Type[] types)
     {
         var brushes = new List<IBrush>();
         var pens = new List<IPen>();
         var drawings = new List<Drawing>();
+        var geometries = new List<Geometry>();
         Exception? failure = null;
         var thread = new Thread(() =>
         {
@@ -47,17 +49,17 @@ public sealed class StaticBrushThreadTests
                 const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
                 foreach (var type in types)
                     foreach (var field in type.GetFields(flags))
-                        Harvest(field.GetValue(null), brushes, pens, drawings);
+                        Harvest(field.GetValue(null), brushes, pens, drawings, geometries);
             }
             catch (Exception ex) { failure = ex; }
         }) { IsBackground = true, Name = "StaticBrushOffDispatcherProbe" };
         thread.Start();
         thread.Join();
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
-        return new CollectedResources(brushes, pens, drawings);
+        return new CollectedResources(brushes, pens, drawings, geometries);
     }
 
-    private static void Harvest(object? value, List<IBrush> brushes, List<IPen> pens, List<Drawing> drawings)
+    private static void Harvest(object? value, List<IBrush> brushes, List<IPen> pens, List<Drawing> drawings, List<Geometry> geometries)
     {
         switch (value)
         {
@@ -65,11 +67,12 @@ public sealed class StaticBrushThreadTests
             case IBrush b: brushes.Add(b); return;
             case IPen p: pens.Add(p); return;
             case Drawing d: drawings.Add(d); return;
+            case Geometry g: geometries.Add(g); return;
             case IDictionary dict:
-                foreach (var v in dict.Values) Harvest(v, brushes, pens, drawings);
+                foreach (var v in dict.Values) Harvest(v, brushes, pens, drawings, geometries);
                 return;
             case IEnumerable seq when value is not string:
-                foreach (var item in seq) Harvest(item, brushes, pens, drawings);
+                foreach (var item in seq) Harvest(item, brushes, pens, drawings, geometries);
                 return;
         }
     }
@@ -81,7 +84,7 @@ public sealed class StaticBrushThreadTests
             host.Children.Add(new ResourceProbeControl(resources) { Width = 32, Height = 32 });
             if (createControls != null)
                 foreach (var control in createControls()) host.Children.Add(control);
-            var window = new Window { Width = 360, Height = 260, Content = host };
+            var window = new Window { Width = 360, Height = 760, Content = host };
             window.Show();
             try { HeadlessRendering.RenderLiveTree(window); }
             finally { window.Close(); }
@@ -97,6 +100,7 @@ public sealed class StaticBrushThreadTests
             foreach (var brush in resources.Brushes) context.DrawRectangle(brush, null, rect);
             foreach (var pen in resources.Pens) context.DrawLine(pen, a, b);
             foreach (var drawing in resources.Drawings) drawing.Draw(context);
+            foreach (var geometry in resources.Geometries) context.DrawGeometry(Brushes.White, null, geometry);
         }
     }
 
@@ -110,12 +114,16 @@ public sealed class StaticBrushThreadTests
             typeof(WebAppHouseArt), typeof(RemixHouseArt), typeof(WheelArtView), typeof(EmberAttribution));
         Assert.NotEmpty(collected.Brushes);
         Assert.NotEmpty(collected.Pens);
-        Assert.Empty(collected.Drawings);
+        // Lazy Drawing/Geometry caches may already be filled by an earlier UI-thread render; the probe draws them either way.
         RenderCollectedOnDispatcher(collected, () => new Control[]
         {
             new SuperBox { Kind = SuperEffect.Scrawl },
             new SuperCorner(SuperEffect.Scrawl, bottomRight: false),
             new WheelArtView { Width = 160, Height = 100 },
+            new ChasterRailChip { Width = 72 },
+            new DiscordHouseArt { Width = 160, Height = 100 },
+            new WebAppHouseArt { Width = 160, Height = 100 },
+            new RemixHouseArt { Width = 160, Height = 100 },
         });
     }
 
@@ -134,7 +142,9 @@ public sealed class StaticBrushThreadTests
 
         var oldSettings = CoreSettings.ServiceProvider;
         var oldRaf = HelpLoopView.RequestAnimationFrame;
-        var settings = new SettingsService();
+        var settingsDir = Path.Combine(Path.GetTempPath(), "ccp-static-brush-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(settingsDir);
+        var settings = new SettingsService(Path.Combine(settingsDir, "settings.json"));
         CoreSettings.ServiceProvider = () => settings;
         CoreSettings.Current.MotionLevel = MotionLevel.Off;
         HelpLoopView.RequestAnimationFrame = (_, _) => { };
@@ -163,6 +173,7 @@ public sealed class StaticBrushThreadTests
         {
             CoreSettings.ServiceProvider = oldSettings;
             HelpLoopView.RequestAnimationFrame = oldRaf;
+            try { Directory.Delete(settingsDir, recursive: true); } catch (IOException) { }
         }
     }
 

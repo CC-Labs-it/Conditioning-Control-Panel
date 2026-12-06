@@ -164,8 +164,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private static double Width(Kind k) => k switch { Kind.Talk => 44, Kind.Reply => 32, Kind.Heart => 34, _ => 30 };
         private static double Extra(Kind k) => k == Kind.Heart ? 5 : 0;
 
-        private static readonly Geometry TrophyShape = Frozen(MakeTrophy());
-        private static readonly Geometry HeartShape = Frozen(MakeHeart());
+        private static Geometry? _trophyShape;
+        private static Geometry TrophyShape => _trophyShape ??= Frozen(MakeTrophy());
+        private static Geometry? _heartShape;
+        private static Geometry HeartShape => _heartShape ??= Frozen(MakeHeart());
         private static readonly Brush TrophyBrush = MakeTrophyBrush();
 
         private readonly Brush?[] _faces = new Brush?[5];
@@ -576,7 +578,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
     {
         private const double Cycle = 6.0;
         private const double ClickAt = 0.75, PhoneLitAt = 1.55, TapAt = 3.55, PanelLitAt = 4.35, DarkAt = 5.45;
-        private static readonly Geometry Cursor = Frozen(MakeCursor());
+        private static Geometry? _cursor;
+        private static Geometry Cursor => _cursor ??= Frozen(MakeCursor());
 
         private Color TileHue(int i) => (i % 6) switch
         {
@@ -916,8 +919,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
     {
         private const double Cycle = 6.4, Pitch = 14, StripAngle = -8;
         private const double ScrollFor = 1.1, ClampAt = 1.1, LiftAt = 1.75, LiftStep = 0.28, FlyFor = 0.6, ReleaseAt = 5.6;
-        private static readonly Geometry LoopArrow = Frozen(MakeLoopArrow());
-        private static readonly Geometry Bracket = Frozen(MakeBracket());
+        private static Geometry? _loopArrow;
+        private static Geometry LoopArrow => _loopArrow ??= Frozen(MakeLoopArrow());
+        private static Geometry? _bracket;
+        private static Geometry Bracket => _bracket ??= Frozen(MakeBracket());
         private const int GlyphG = 0b111_100_101_101_111, GlyphI = 0b111_010_010_010_111, GlyphF = 0b111_100_110_100_100;
 
         protected override void Paint(DrawingContext dc, double w, double h, double t)
