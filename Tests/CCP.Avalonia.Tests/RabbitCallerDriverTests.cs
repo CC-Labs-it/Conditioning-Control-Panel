@@ -81,6 +81,7 @@ public sealed class RabbitCallerDriverTests
         Assert.Equal(20, toy.CooldownRemainingSec);
         Assert.Equal(3, ChaosRunHost.RabbitCallPending);
         Assert.True(ChaosRunHost.RabbitAimRunning);
+        Assert.Equal(TimeSpan.FromMilliseconds(16), ChaosRunHost.RabbitAimInterval);
         Assert.True(ChaosCursorGlowOverlay.Active!.HaloVisible);
         Assert.Contains("toy_ready", cues);
         Assert.Contains("R " + Loc.Get("Chaos_Rabbit_Whistle"), ChaosRunHost.State!.RecentEvents);
