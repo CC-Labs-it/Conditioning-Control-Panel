@@ -125,6 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             var run = _state;
             if (!_spawning || run == null || _manualPaused || _lessonCardPaused || _draftPaused) return false;
+            if (_freezeRemainingSec > 0) return true;   // WPF :2600: a frozen field is already a free-pop window
             if (!run.RippleReady)
             {
                 RippleCue("toy_denied", 0.45f);
