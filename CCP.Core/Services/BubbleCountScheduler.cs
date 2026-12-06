@@ -26,6 +26,10 @@ namespace ConditioningControlPanel.Services
         void CloseAll();
         /// <summary>Length of the clip the last game played (WPF BubbleCountWindow.LastVideoDurationSeconds).</summary>
         double LastVideoDurationSeconds { get; }
+        /// <summary>Remote Control v2 preview: the count being asked for (WPF BubbleCountResultWindow.LastCorrectAnswer).</summary>
+        int? LastCorrectAnswer => null;
+        /// <summary>Remote Control v2 preview: the last answer typed (WPF BubbleCountResultWindow.LastAnswer).</summary>
+        int? LastAnswer => null;
         /// <summary>Another fullscreen interaction (mandatory video, lock card, pop quiz) is on screen:
         /// the game waits for it (WPF InteractionQueue.CanStart / TryStart(queue: true)).</summary>
         bool OtherInteractionActive => false;
@@ -332,7 +336,7 @@ namespace ConditioningControlPanel.Services
         internal void OnComplete(bool success)
         {
             if (!IsBusy) return;   // panic got there first
-            Remote.RemoteScreenFeed.CountEnded(success);   // WPF GameCompleted/GameFailed -> the remote preview
+            Remote.RemoteScreenFeed.CountEnded(success, _host.LastCorrectAnswer, _host.LastAnswer);   // WPF GameCompleted/GameFailed -> the remote preview
             var generation = ++_generation; // retire the clip callback before showing a message
             if (success)
             {

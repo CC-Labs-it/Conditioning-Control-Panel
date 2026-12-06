@@ -39,6 +39,8 @@ namespace ConditioningControlPanel.Services
         void FinishFreeze(bool cancelled) { }
         /// <summary>Close every video window; returns the seconds of the clip that were watched.</summary>
         double CloseAll();
+        /// <summary>WPF VideoService.GetPrimaryDurationSeconds (:580): length of the active primary clip in seconds, or 0.</summary>
+        double GetPrimaryDurationSeconds() => 0;
         /// <summary>WPF ShowMessage: the attention-check verdict over every screen for
         /// <paramref name="ms"/>, then <paramref name="then"/> on the UI thread.</summary>
         void ShowMessage(AttentionVerdict verdict, int ms, Action then);
@@ -187,6 +189,8 @@ namespace ConditioningControlPanel.Services
         public bool IsRunning => _running;
         /// <summary>A video is in pre-roll or on screen (WPF <c>_videoPlaying</c>).</summary>
         public bool IsPlaying => _playing;
+        /// <summary>WPF VideoService.GetPrimaryDurationSeconds (:580): length of the active primary clip in seconds, or 0.</summary>
+        public double GetPrimaryDurationSeconds() => _host?.GetPrimaryDurationSeconds() ?? 0;
         /// <summary>Identifies the current clip, including its pre-roll.</summary>
         internal int PlaybackGeneration => _retryGeneration;
         /// <summary>True while a trigger asks the head's queue to ignore this run's own video claim.</summary>
