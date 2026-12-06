@@ -175,14 +175,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// a background parse and the clip is kept this refill.</summary>
         private static VideoMetadataCache? _lengths;
         private static LibVLC? _lengthsOwner;
-        internal static double? LengthOf(string path)
+        private static VideoMetadataCache? Lengths()
         {
             var vlc = LibVlcAudio.Shared;
             if (!ReferenceEquals(_lengthsOwner, vlc)) { _lengthsOwner = vlc; _lengths = vlc == null ? null : new VideoMetadataCache(vlc); }
-            var d = _lengths?.TryGetDuration(path);
-            if (d == null && _lengths != null) _ = _lengths.GetOrComputeDurationAsync(path);
+            return _lengths;
+        }
+        internal static double? LengthOf(string path)
+        {
+            var lengths = Lengths();
+            var d = lengths?.TryGetDuration(path);
+            if (d == null && lengths != null) _ = lengths.GetOrComputeDurationAsync(path);
             return d;
         }
+
+        /// <summary>WPF FypAssetManifest.cs:101-106 (App.Video.MetadataCache.TryGetDuration): the cache
+        /// is created (loading its file) on first use, but a miss stays unknown without a parse.</summary>
+        internal static double? CachedLengthOf(string path) => Lengths()?.TryGetDuration(path);
 
         /// <summary>The global panic listener can stop a video right now (LockCardWindow #875's
         /// PanicHookIsInstalled). Tests swap it.</summary>
