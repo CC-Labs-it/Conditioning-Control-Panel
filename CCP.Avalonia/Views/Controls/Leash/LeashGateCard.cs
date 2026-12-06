@@ -120,6 +120,7 @@ public sealed class LeashGateCard : Grid
             StartFx();
         }
         if (!fresh) return;
+        Platform.LeashSound.Stamp(DateTime.UtcNow);   // WPF LeashGateCard.StampIn (LeashGateCard.cs:290)
         // The panel only presents the gate while it is up and idle: the punishment is on screen.
         try { Platform.LeashHead.Service?.NoteShown(p.Pid); }
         catch (Exception ex) { Serilog.Log.Debug("[Leash] gate seen note failed: {E}", ex.Message); }

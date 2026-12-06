@@ -5,6 +5,7 @@
 import { createSpiral } from '../../../fx/spiral.js';
 import { dockIsRail } from '../../dock.js';
 import { frameRect, LITE } from '../../perf.js';
+import { markWhileAttached } from '../../state-marks.js';
 
 export const docOf = (ctx) => ctx.layer('over').ownerDocument;
 export const fill = (s, map) => String(s).replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
@@ -82,7 +83,7 @@ const prune = () => { for (const s of ['left', 'right']) stacks[s] = stacks[s].f
 function layout(ctx) {
   prune();
   for (const side of ['left', 'right']) for (const p of stacks[side]) {
-    p.slot ||= p.ctx.dock({ edge: side, width: 220 });
+    p.slot ||= p.ctx.dock({ edge: side, width: 220, phone: p.phone });   // phone cockpit: route furniture the player works
     if (p.el.parentElement !== p.slot) p.slot.appendChild(p.el);
     p.el.style.cssText = `${p.css};position:relative;left:auto;right:auto;top:auto;width:100%;height:${p.height}px;`;
     p.place?.({ w: p.slot.clientWidth || 220, h: p.height, rail: true });
@@ -102,12 +103,12 @@ export function freeSpot(ctx, pad = 60) {
 }
 
 /** A box for one piece of a route's furniture. side 'left', 'right' or empty for the emptier one. place(size) hears each layout. */
-export function panel(ctx, { side = '', height = 170, css = '', place = null } = {}) {
+export function panel(ctx, { side = '', height = 170, css = '', place = null, phone = null } = {}) {
   prune();
   const s = side || (stacks.left.length <= stacks.right.length ? 'left' : 'right');
   const el = ctx.el('div', css);
   baseCss(ctx);
-  stacks[s].push({ el, side: s, height, css, place, ctx });
+  stacks[s].push({ el, side: s, height, css, place, ctx, phone: phone || { kind: 'alive', aspect: Math.round(220000 / height) / 1000, minW: 110 } });
   layout(ctx);
   let seen = ctx.bounds(), zoneBottom = zoneRect(ctx).bottom;
   ctx.every(700, () => {
@@ -125,6 +126,10 @@ export function setLine(ctx, text, css = '', ms = 2200) {
   const b = btnCentre(ctx);
   const e = ctx.el('div', `position:absolute;left:0;right:0;top:${b.top - (ctx.bounds().w < 760 ? 21 : 25)}px;height:22px;line-height:20px;text-align:center;pointer-events:none;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 ${ctx.bounds().w < 760 ? 15 : 17}px/20px Arial,Helvetica,sans-serif;${css}`, text);
   e.classList.add('fz-line');
+  /* #world[data-route-line] stands in for a page-wide rule on .fz-line (styles.css: the phrase steps aside while a
+   * line stands); held while this line is on the page, counted, so two lines never clear each other (ui/state-marks.js). */
+  const world = e.closest?.('#world');
+  if (world) markWhileAttached(e, world, 'data-route-line');
   lineNow = e;
   ctx.anim(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 250 });
   if (ms) {

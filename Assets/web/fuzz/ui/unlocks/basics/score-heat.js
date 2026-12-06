@@ -1,4 +1,5 @@
 import { LITE, canvasDpr, paintEvery } from '../../perf.js';
+import { seatOff } from '../../live-budget.js';
 
 // Fixed canvas padding leaves room for flame tips above the score.
 const MARGIN_X = 60;
@@ -243,6 +244,14 @@ export function createScoreMotion() {
   return { step, reset };
 }
 
+/* Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf lane A): every write of a custom property restyles the node
+ * and what inherits from it, and the counter's were written on every frame with the same rounded value. A property is
+ * written only when its value changed (compared with the node's own inline value, so a property removed elsewhere is
+ * written again), and the tint not at all while the ink's strength is 0%, where the dye it picks is mixed in at 0%. */
+function setVar(node, name, value) {
+  if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
+}
+
 // Apply solid ink to the real glyphs. Each numeral catches the moving sheen
 // in sequence. A single-span counter samples the same light at the midpoint.
 export function paintScoreInk(score, digits, pose, seconds) {
@@ -251,8 +260,9 @@ export function paintScoreInk(score, digits, pose, seconds) {
     const phase=(position*.82-seconds*.57)*TAU;
     const blend=.5+.5*Math.cos(phase);
     const glint=.5+.5*Math.cos(phase*1.45+.8);
-    node.style.setProperty('--score-ink-tint', Math.round(100*blend)+'%');
-    node.style.setProperty('--score-ink-strength', Math.round(pose.charge*(43+34*glint))+'%');
+    const strength=Math.round(pose.charge*(43+34*glint));
+    if (strength!==0) setVar(node,'--score-ink-tint', Math.round(100*blend)+'%');
+    setVar(node,'--score-ink-strength', strength+'%');
   }
   shade(score,.5);
   for(let i=0;i<n;i++) shade(digits[i],n===1?.5:i/(n-1));
@@ -268,7 +278,7 @@ export function mountScoreHeat(ctx) {
   const g = canvas.getContext('2d');
   if (!g) { canvas.hidden = true; return {}; }
   ctx.css(`
-    #stage:has(> #counter[data-score-heat]) > #l-ticker { z-index:1; }
+    #stage[data-score-heat] > #l-ticker { z-index:1; }
     #counter[data-score-heat] {
       position:relative;isolation:isolate;margin-block:${22+SCORE_FIRE_HEADROOM}px 4px;transform-origin:50% 78%;scale:var(--score-scale,1);
       rotate:var(--score-tilt,0deg);translate:0 var(--score-lift,0px);
@@ -327,10 +337,17 @@ export function mountScoreHeat(ctx) {
       const position = digits.length===1 ? .5 : i/(digits.length-1);
       const distance = Math.min(1,Math.abs(position-head)/.25);
       const light = .5+.5*Math.cos(Math.PI*distance);
-      digits[i].style.setProperty('--score-crest',light.toFixed(3));
+      setVar(digits[i],'--score-crest',light.toFixed(3));
     }
   }
-  const setLevel = value => { if(counter.dataset.scoreHeat !== value)counter.dataset.scoreHeat=value; };
+  /* #stage[data-score-heat] stands beside #counter[data-score-heat] for the ticker rule above (no rule on #stage tests
+   * its children): set with the counter's first level, cleared with it in the cleanup below. */
+  const stage = counter.parentElement?.id === 'stage' ? counter.parentElement : null;
+  const setLevel = value => {
+    if (counter.dataset.scoreHeat === value) return;
+    counter.dataset.scoreHeat = value;
+    if (stage && !stage.hasAttribute('data-score-heat')) stage.setAttribute('data-score-heat', '');
+  };
   // FPS, automated taps, ordinary wall hits and preview wallet top-ups have
   // their own feedback. Player taps and prize money enter here exactly once.
   const earnings = () => {
@@ -366,7 +383,7 @@ export function mountScoreHeat(ctx) {
   doc.addEventListener('visibilitychange',resync);
   ctx.cleanup(()=>{
     doc.removeEventListener('visibilitychange',resync);
-    observer.disconnect();rest();delete counter.dataset.scoreHeat;
+    observer.disconnect();rest();delete counter.dataset.scoreHeat;stage?.removeAttribute('data-score-heat');
   });
   ctx.frame(()=>{
     const now = ctx.state.clock, total = earnings();
@@ -391,12 +408,12 @@ export function mountScoreHeat(ctx) {
       paintScoreInk(counter,counter.querySelectorAll('#fz-roll > .d'),pose,now/1000);
       nextInkPaint=now+1000/30;
     }
-    counter.style.setProperty('--score-scale',pose.scaleX.toFixed(4)+' '+pose.scaleY.toFixed(4));
-    counter.style.setProperty('--score-tilt',pose.tilt.toFixed(3)+'deg');
-    counter.style.setProperty('--score-lift',pose.lift.toFixed(3)+'px');
+    setVar(counter,'--score-scale',pose.scaleX.toFixed(4)+' '+pose.scaleY.toFixed(4));   // only a changed value (setVar)
+    setVar(counter,'--score-tilt',pose.tilt.toFixed(3)+'deg');
+    setVar(counter,'--score-lift',pose.lift.toFixed(3)+'px');
     setLevel(pose.heat>.70?'blaze':pose.heat>.23?'hot':'warm');
     if (pose.heat>.13 && now>=paintTime) {
-      paintScoreHeat(g,width,height,pose.heat,now/1000,ctx.palette(),pose.impact,SCORE_FIRE_HEADROOM);
+      if (!seatOff(canvas)) paintScoreHeat(g,width,height,pose.heat,now/1000,ctx.palette(),pose.impact,SCORE_FIRE_HEADROOM);   // phone budget: no seat, no paint
       paintTime=now+paintEvery(60);flaming=true;
     } else if (pose.heat<=.13 && flaming) {
       g.clearRect(0,0,width,height);flaming=false;
