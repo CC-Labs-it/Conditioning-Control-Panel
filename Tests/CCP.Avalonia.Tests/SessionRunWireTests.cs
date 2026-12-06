@@ -35,10 +35,11 @@ public sealed class SessionRunWireTests
         var oldLoggedIn = CoreAccount.IsLoggedInProvider;
         var oldRunning = CoreSession.IsSessionRunningProvider;
         var oldPaused = CoreSession.IsSessionPausedProvider;
-        var settings = CoreSettings.Current;
-        var oldId = settings.UnifiedId;
-        var oldToken = settings.AuthToken;
-        var oldOffline = settings.OfflineMode;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-session-sync-");
+        var service = new SettingsService(System.IO.Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        var settings = service.Current;
         var wire = new SessionSyncWire();
         var sync = new SyncPush(() => Array.Empty<string>(), () => false, wire);
         var runner = new SessionRunner(new SessionLogService());
@@ -67,9 +68,8 @@ public sealed class SessionRunWireTests
             CoreAccount.IsLoggedInProvider = oldLoggedIn;
             CoreSession.IsSessionRunningProvider = oldRunning;
             CoreSession.IsSessionPausedProvider = oldPaused;
-            settings.UnifiedId = oldId;
-            settings.AuthToken = oldToken;
-            settings.OfflineMode = oldOffline;
+            CoreSettings.ServiceProvider = oldSettings;
+            try { dir.Delete(true); } catch { }
         }
     }
 
