@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -9,11 +8,9 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
-using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Localization;
-using ConditioningControlPanel.Services;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -25,7 +22,6 @@ public sealed class GamesLocTests
 
     private static readonly string[] NewKeys =
     {
-        "br_word_drop", "br_word_relax", "br_word_let_go", "br_word_sink",
         "race_err_no_audio", "race_load_track_title", "race_filter_audio",
         "race_err_not_found", "race_err_open", "race_err_decode_timeout", "race_err_decode",
     };
@@ -59,49 +55,6 @@ public sealed class GamesLocTests
                 Assert.False(string.IsNullOrWhiteSpace((string?)json[key]), $"{lang}.json missing or empty key '{key}'");
         }
     }
-
-    [Fact]
-    public void BreakoutPresetWordsUseLocalizedStringsInGerman() => AvaloniaTestDispatcher.Run(() =>
-    {
-        EnsureHeadless();
-        var prevSettings = CoreSettings.ServiceProvider;
-        var service = new SettingsService();
-        CoreSettings.ServiceProvider = () => service;
-        var root = Directory.CreateTempSubdirectory("games-loc-br-").FullName;
-        try
-        {
-            service.Current.SubliminalPool.Clear();
-            service.Current.KeywordTriggers.Clear();
-            using var server = new WebAssetServer(root);
-            WithLanguage("de", () =>
-            {
-                var w = new GameWindow(GameWindow.Games[GameWindow.BreakoutDemoId]);
-                try
-                {
-                    w.Load(server);
-                    w.Show();
-                    var sent = new List<JObject>();
-                    w.Posted += json => sent.Add(JObject.Parse(json));
-                    w.Web.OnNavigationCompleted(w.PageUrl!);
-                    w.Web.OnWebMessage("{\"type\":\"media-request\",\"reqId\":\"loc1\",\"station\":\"breakout\",\"count\":4}");
-                    var until = DateTime.UtcNow.AddSeconds(10);
-                    while (sent.Count < 1 && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
-                    var words = Assert.Single(sent)["words"]!.Select(x => (string?)x["text"]).ToArray();
-                    var expected = new[] { "br_word_drop", "br_word_relax", "br_word_let_go", "br_word_sink" }
-                        .Select(Loc.Get).ToArray();
-                    Assert.Equal(expected, words);
-                    Assert.NotEqual(new[] { "Drop", "Relax", "Let Go", "Sink" }, words);
-                }
-                finally { w.Close(); }
-            });
-        }
-        finally
-        {
-            service.SealForReset();
-            CoreSettings.ServiceProvider = prevSettings;
-            Directory.Delete(root, true);
-        }
-    });
 
     [Fact]
     public void RaceTrackErrorsUseLocalizedStringsInGerman()

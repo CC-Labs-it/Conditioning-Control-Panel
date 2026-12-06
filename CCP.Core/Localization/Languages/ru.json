@@ -1,5 +1,4 @@
 {
-  "br_word_drop": "Провались", "br_word_relax": "Расслабься", "br_word_let_go": "Отпусти", "br_word_sink": "Погружайся",
   "race_load_track_title": "Загрузить трек", "race_filter_audio": "Аудио", "race_err_no_audio": "Воспроизведение аудио недоступно на этом устройстве", "race_err_not_found": "Файл трека не найден", "race_err_open": "Не удалось открыть трек", "race_err_decode_timeout": "Декодирование трека заняло слишком много времени", "race_err_decode": "Не удалось декодировать трек",
   "chaos_no_focus_announce": "НЕДОСТАТОЧНО КОНЦЕНТРАЦИИ ДЛЯ ОБЕЗВРЕЖИВАНИЯ",
   "chaos_unleashed_announce": "НА СВОБОДЕ",

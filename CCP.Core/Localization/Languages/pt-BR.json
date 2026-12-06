@@ -1,5 +1,4 @@
 {
-  "br_word_drop": "Cair", "br_word_relax": "Relaxar", "br_word_let_go": "Soltar", "br_word_sink": "Afundar",
   "race_load_track_title": "Carregar uma faixa", "race_filter_audio": "Áudio", "race_err_no_audio": "A reprodução de áudio não está disponível neste computador", "race_err_not_found": "Arquivo de faixa não encontrado", "race_err_open": "Não foi possível abrir a faixa", "race_err_decode_timeout": "A decodificação da faixa demorou demais", "race_err_decode": "Não foi possível decodificar a faixa",
   "chaos_no_focus_announce": "SEM FOCO PARA DESARMAR",
   "chaos_unleashed_announce": "LIBERADA",

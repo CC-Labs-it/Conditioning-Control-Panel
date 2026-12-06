@@ -1,5 +1,4 @@
 {
-  "br_word_drop": "Caer", "br_word_relax": "Relajar", "br_word_let_go": "Soltar", "br_word_sink": "Hundir",
   "race_load_track_title": "Cargar una pista", "race_filter_audio": "Audio", "race_err_no_audio": "La reproducción de audio no está disponible en este equipo", "race_err_not_found": "Archivo de pista no encontrado", "race_err_open": "No se pudo abrir la pista", "race_err_decode_timeout": "La pista tardó demasiado en decodificarse", "race_err_decode": "No se pudo decodificar la pista",
   "chaos_no_focus_announce": "SIN FOCO PARA DESACTIVAR",
   "chaos_unleashed_announce": "DESATADA",

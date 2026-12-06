@@ -1,5 +1,4 @@
 {
-  "br_word_drop": "Drop", "br_word_relax": "Relax", "br_word_let_go": "Let Go", "br_word_sink": "Sink",
   "race_load_track_title": "Load a track", "race_filter_audio": "Audio", "race_err_no_audio": "audio playback is not available on this machine", "race_err_not_found": "Track file not found", "race_err_open": "the track would not open", "race_err_decode_timeout": "the track took too long to decode", "race_err_decode": "the track would not decode",
   "chaos_no_focus_announce": "NO FOCUS TO DEFUSE",
   "chaos_unleashed_announce": "UNLEASHED",

@@ -1,5 +1,4 @@
 {
-  "br_word_drop": "Tomber", "br_word_relax": "Détendre", "br_word_let_go": "Lâcher prise", "br_word_sink": "Sombrer",
   "race_load_track_title": "Charger une piste", "race_filter_audio": "Audio", "race_err_no_audio": "La lecture audio n'est pas disponible sur cette machine", "race_err_not_found": "Fichier de piste introuvable", "race_err_open": "Impossible d'ouvrir la piste", "race_err_decode_timeout": "Le décodage de la piste a pris trop de temps", "race_err_decode": "Impossible de décoder la piste",
   "chaos_no_focus_announce": "PAS ASSEZ DE FOCUS POUR DÉSAMORCER",
   "chaos_unleashed_announce": "DÉCHAÎNÉE",

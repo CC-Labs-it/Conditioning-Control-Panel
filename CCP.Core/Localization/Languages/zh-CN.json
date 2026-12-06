@@ -1,5 +1,4 @@
 {
-  "br_word_drop": "坠落", "br_word_relax": "放松", "br_word_let_go": "放手", "br_word_sink": "下沉",
   "race_load_track_title": "加载音轨", "race_filter_audio": "音频", "race_err_no_audio": "此设备不支持音频播放", "race_err_not_found": "未找到音轨文件", "race_err_open": "无法打开该音轨", "race_err_decode_timeout": "音轨解码超时", "race_err_decode": "无法解码该音轨",
   "chaos_no_focus_announce": "专注不足，无法拆除",
   "chaos_unleashed_announce": "释放",
