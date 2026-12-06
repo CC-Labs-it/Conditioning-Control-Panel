@@ -287,6 +287,20 @@ public sealed class TakeawayShelfTests
         }
     });
 
+    [Fact]
+    public Task FailedReplayLaunchClosesTheHostAndRestoresThePanel() => InShell(async shell =>
+    {
+        shell.ShowTab("presets"); await shell.TakeawayLoad;
+        var receipt = (Border)shell.Named<PresetsTabView>("PresetsTab")!.FindControl<StackPanel>("TakeawayShelf")!.Children[0];
+        var prior = shell.WindowState;
+        GameWindow.JustDropFocusPageForTests = _ => throw new InvalidOperationException("page focus failed");
+        try { receipt.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter }); }
+        finally { GameWindow.JustDropFocusPageForTests = null; }
+        Assert.False(GameWindow.IsAnyOpen());
+        Assert.Equal(prior, shell.WindowState);
+    });
+
+    [Fact]
     public Task CachedArrivalStaggersTheRefreshedReceipts() => InShell(async shell =>
     {
         CoreSettings.Current.MotionLevel = MotionLevel.Full;
