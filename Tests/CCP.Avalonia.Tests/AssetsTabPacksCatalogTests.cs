@@ -39,6 +39,60 @@ public sealed class AssetsTabPacksCatalogTests
     });
 
     [Fact]
+    public Task DownloadClickConfirmsAndUninstalls() => RunAsync(async (win, tab, store, handler, seed) =>
+    {
+        seed("alpha-pack");
+        tab.PacksSection.IsVisible = true;
+        await tab.RefreshPacksAsync();
+        win.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var card = ((IEnumerable<PackCardViewModel>)tab.PackCardsItemsControl.ItemsSource!).First();
+        var button = tab.PackCardsItemsControl.GetVisualDescendants().OfType<Border>()
+            .First(b => b.Classes.Contains("packCard") && b.DataContext == card).GetVisualDescendants().OfType<Button>().First();
+        var confirms = 0;
+        tab.Confirm = (_, _) => { confirms++; return Task.FromResult(confirms > 1); };
+        tab.Inform = (_, _) => Task.CompletedTask;
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(store.IsPackInstalled(card.Pack.Id));
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitAsync(() => !store.IsPackInstalled(card.Pack.Id));
+        Assert.Equal(2, confirms);
+        Assert.False(card.Pack.IsDownloaded);
+        Assert.False(card.Pack.IsActive);
+    });
+
+    [Fact]
+    public Task DownloadClickRejectsNonHttpsAndKeepsAuthHandler() => RunAsync(async (win, tab, store, handler, seed) =>
+    {
+        var informs = new List<string>();
+        tab.Inform = (title, _) => { informs.Add(title); return Task.CompletedTask; };
+        tab.Confirm = (_, _) => Task.FromResult(true);
+        tab.PacksSection.IsVisible = true;
+        await tab.RefreshPacksAsync();
+        win.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var cards = ((IEnumerable<PackCardViewModel>)tab.PackCardsItemsControl.ItemsSource!).ToArray();
+        Button ButtonFor(PackCardViewModel card) => tab.PackCardsItemsControl.GetVisualDescendants().OfType<Border>()
+            .First(b => b.Classes.Contains("packCard") && b.DataContext == card).GetVisualDescendants().OfType<Button>().First();
+        // The test sandbox refuses every open and logs the host, so a logged host proves the click reached the opener.
+        var sink = new HostSink(); var oldLog = Serilog.Log.Logger;
+        Serilog.Log.Logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            cards[1].Pack.ExternalUrl = "http://plain.example.org/pack";
+            ButtonFor(cards[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            cards[1].Pack.ExternalUrl = "https://secure.example.org/pack";
+            ButtonFor(cards[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => sink.Hosts.Contains("secure.example.org"));
+            Assert.DoesNotContain("plain.example.org", sink.Hosts);
+            handler.Mode = 401; CoreAccount.UnifiedUserId = null;
+            ButtonFor(cards[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => informs.Contains(Loc.Get("title_login_required")));
+            Assert.False(cards[0].Pack.IsDownloading);
+            Assert.DoesNotContain(Loc.Get("title_error"), informs);
+        }
+        finally { Serilog.Log.Logger = oldLog; }
+    });
+
+    [Fact]
     public Task RefreshActivateDeleteAllAndServiceEventsWork() => RunAsync(async (win, tab, store, handler, seed) =>
     {
         var informs = new List<(string Title, string Msg)>();
