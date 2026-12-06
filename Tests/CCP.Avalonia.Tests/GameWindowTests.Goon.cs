@@ -206,6 +206,9 @@ public sealed partial class GameWindowTests
         Assert.Equal("", (string?)init["net"]!["authToken"]);   // the token never reaches the page
         Assert.True((bool)init["net"]!["viaHost"]!);
         Assert.False((bool)init["caps"]!["haptics"]!);   // no toy connected
+        // No ccp.cache/ccp.assets host and no compression workers here: the Assets screen shows its own
+        // unavailable state (goon/ui/assetsStore.js:1603) instead of a list it cannot draw.
+        Assert.False((bool)init["caps"]!["assetCache"]!);
         Assert.NotNull(init["consent"]!["liveDurationSec"]);
         Assert.NotNull(frames[2]["images"]);
         Assert.IsType<JArray>(frames[2]["received"]);

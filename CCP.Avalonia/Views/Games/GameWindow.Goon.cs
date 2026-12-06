@@ -240,6 +240,9 @@ internal sealed partial class GameWindow
                 mediaTransfer = GoonHostRules.TransferAllowed(),
                 canHost = GoonHostRules.HostingAllowed(),
                 canJoin = GoonHostRules.JoiningAllowed(),
+                // Fail closed: WebAssetServer serves no ccp.cache/ccp.assets host and no compression workers run
+                // (WPF :263-276,298), so the Assets screen shows its own unavailable state (assetsStore.js:1603).
+                assetCache = false,
             },
             joinCode = "",
             autoHost = false,
