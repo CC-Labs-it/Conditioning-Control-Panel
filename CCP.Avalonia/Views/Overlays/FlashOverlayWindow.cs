@@ -763,7 +763,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _lastFadeTick = now;
             if (fromTimer && dt <= 0) dt = System.Diagnostics.Stopwatch.GetElapsedTime(_lastFadeWall, wallNow).TotalSeconds;
             _lastFadeWall = wallNow;
-            if (dt < 0) dt = 0;
+            // WPF Heartbeat_Render (FlashService.cs:3546): clamp after a stall so the ramp cannot jump.
+            dt = Math.Clamp(dt, 0, 0.1);
 
             SyncLiveSettings();
             if (!IsFadingOut && _expiresAt > 0 && now >= _expiresAt) { _lifetimeTimer?.Stop(); _lifetimeTimer = null; IsFadingOut = true; }

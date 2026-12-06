@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
@@ -35,13 +36,12 @@ public sealed class FlashExitTests
     {
         private readonly Func<SettingsService?>? _provider = CoreSettings.ServiceProvider;
         private readonly TimeProvider _clock = FlashOverlay.Clock;
-        private readonly (int Opacity, int Fade, bool Gentle, double GentleFade) _saved;
-        public SettingsService Service { get; } = new();
+        private readonly string _dir = Directory.CreateTempSubdirectory("ccp-flash-exit-").FullName;
+        public SettingsService Service { get; }
 
         public SettingsScope(SteppedClock? clock = null)
         {
-            var cur = CoreSettings.Current;
-            _saved = (cur.FlashOpacity, cur.FadeDuration, cur.GentleVisuals, cur.GentleFadeSeconds);
+            Service = new SettingsService(Path.Combine(_dir, "settings.json"));
             (Service.Current.FlashOpacity, Service.Current.FadeDuration, Service.Current.GentleVisuals, Service.Current.GentleFadeSeconds) = (80, 50, false, 0.75);
             CoreSettings.ServiceProvider = () => Service;
             if (clock != null) FlashOverlay.Clock = clock;
@@ -51,8 +51,7 @@ public sealed class FlashExitTests
         {
             FlashOverlay.Clock = _clock;
             CoreSettings.ServiceProvider = _provider;
-            var cur = CoreSettings.Current;
-            (cur.FlashOpacity, cur.FadeDuration, cur.GentleVisuals, cur.GentleFadeSeconds) = _saved;
+            try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
         }
     }
 
@@ -140,6 +139,28 @@ public sealed class FlashExitTests
             Step(w, clock, 2.9); Assert.True(w.IsFadingOut);
             Step(w, clock, 0.4); Assert.InRange(w.DisplayedAlpha, 0.15, 0.25); Assert.False(closed);
             Step(w, clock, 0.5); Assert.True(closed); Assert.Equal(0, w.DisplayedAlpha, 6);
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    });
+
+    // WPF FlashService.cs:3546: a stalled frame advances the ramp by at most 0.1 s.
+    [Fact]
+    public Task A_stalled_frame_moves_the_ramp_at_most_a_tenth_of_a_second() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var clock = new SteppedClock();
+        using var scope = new SettingsScope(clock);
+        EnsureApp();
+        var s = scope.Service.Current;
+        (s.FlashOpacity, s.FadeDuration) = (80, 100);
+        var w = new FlashOverlayWindow();
+        try
+        {
+            w.Show();
+            w.Run(0.8, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10));
+            clock.Now += TimeSpan.TicksPerSecond / 2;
+            w.FadeFrame();
+            Assert.Equal(0.1, w.DisplayedAlpha, 6);
         }
         finally { w.Close(); }
         return Task.CompletedTask;
