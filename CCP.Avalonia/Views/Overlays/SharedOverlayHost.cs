@@ -72,8 +72,8 @@ internal static class SharedOverlayHost
     internal static void RaiseLive()
     {
         if (!Pinned) return;
+        // Only the stages: this runs over a playing video, and WPF keeps the tint below it (OverlayService.cs:3250-3297).
         foreach (var stage in Stages.Values) Raise(stage.Window);
-        if (Stages.Count > 0 && !CoreSettings.Current.PinkFilterUnderEffects) PinkFilterOverlay.SyncOrder();   // as Seat: keep an "over" tint on top
     }
 
     internal static Lease? Acquire(PixelRect bounds)

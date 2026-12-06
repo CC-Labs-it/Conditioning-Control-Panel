@@ -207,19 +207,21 @@ public sealed class SubliminalSolidHostTests
         }
     });
 
-    // WPF keeps the tint on the same host as the cards (OverlayService.RefreshPinkFilterOrder), so the chaos
-    // video restack never lifts a card over an "over" tint. Here RaiseLive must re-sort the tint like Seat does.
+    // RaiseLive runs only over a playing video (ChaosRunHost.RaiseGameLayerAboveVideo). WPF raises just the
+    // legacy host (ChaosModeService.cs:755) and pins the tint below the video (OverlayService.cs:3250-3297);
+    // RefreshPinkFilterOrder is compositor-only. So an "over" tint must not be raised here.
     [Fact]
-    public void Raising_live_stages_keeps_an_over_tint_on_top() => AvaloniaTestDispatcher.Run(() =>
+    public void Raising_live_stages_over_a_video_leaves_the_tint_below_it() => AvaloniaTestDispatcher.Run(() =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();
         var s = ConditioningControlPanel.CoreSettings.Current;
         var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.UnifiedOverlayHost);
-        var (configure, raise) = (SharedOverlayHost.Configure, SharedOverlayHost.Raise);
+        var (configure, raise, videos) = (SharedOverlayHost.Configure, SharedOverlayHost.Raise, SharedOverlayHost.LiveVideos);
         var (tintRaise, skip, query) = (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests,
             ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride);
         var order = new List<string>();
         var host = new Window();
+        var video = new Window();
         try
         {
             SharedOverlayHost.Configure = (w, _) => { w.Width = 300; w.Height = 200; return true; };
@@ -234,10 +236,11 @@ public sealed class SubliminalSolidHostTests
             Assert.Single(PinkFilterOverlay.Shown);
             Assert.True(SubliminalOverlay.ShowHosted(new PixelRect(0, 0, 300, 200), "TEST", 0.8, TimeSpan.FromSeconds(1), (_, _) => { }));
             order.Clear();
+            SharedOverlayHost.LiveVideos = () => new[] { video };
 
             SharedOverlayHost.RaiseLive();
 
-            Assert.Equal(new[] { "card", "tint" }, order);
+            Assert.Equal(new[] { "card" }, order);
         }
         finally
         {
@@ -245,7 +248,7 @@ public sealed class SubliminalSolidHostTests
             PinkFilterOverlay.CloseAll();
             host.Close();
             (s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.UnifiedOverlayHost) = saved;
-            (SharedOverlayHost.Configure, SharedOverlayHost.Raise) = (configure, raise);
+            (SharedOverlayHost.Configure, SharedOverlayHost.Raise, SharedOverlayHost.LiveVideos) = (configure, raise, videos);
             (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests,
                 ConditioningControlPanel.Avalonia.Views.Features.ScreenList.QueryOverride) = (tintRaise, skip, query);
         }
