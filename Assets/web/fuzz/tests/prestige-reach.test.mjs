@@ -104,7 +104,7 @@ test('average rewards the autopilot halves', () => {
 
 test('hooks are wired and marked in the toy files', () => {
   const wheel = read('../ui/unlocks/basics/prize-wheel.js');
-  assert.match(wheel, /autopilot\(ctx, \{ dueMs: WHEEL_WAIT \* 1000 \}\)/);
+  assert.match(wheel, /autopilot\(ctx, \{ dueMs: fullWait \* 1000 \}\)/);
   assert.match(wheel, /auto\.reset\(\)/);
   const slots = read('../ui/unlocks/arcade/slots.js');
   assert.match(slots, /wordsForEverywhere\(ctx\)/);
