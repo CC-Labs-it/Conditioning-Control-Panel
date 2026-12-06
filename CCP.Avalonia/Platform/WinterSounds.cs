@@ -29,6 +29,7 @@ internal sealed class WinterSounds : IDisposable
     private bool _disposed, _opening;
     private int _generation, _baubleStep;
     private DateTimeOffset? _lastBauble, _quietSince;
+    private DateTimeOffset _retryAfter = DateTimeOffset.MinValue;
     internal WinterSounds(Func<WinterSoundsMixer, IOutput>? prepare = null, Func<string, WinterClip?>? load = null,
         TimeProvider? clock = null)
     {
@@ -57,12 +58,13 @@ internal sealed class WinterSounds : IDisposable
             _baubleStep = gap <= 450 ? Math.Min(3, _baubleStep + 1) : Random.Shared.Next(1, 3);
             _lastBauble = now;
             var gain = Math.Pow(Master * Math.Clamp(settings.BubblesVolume / 100.0, 0, 1), 1.5);
-            Cue($"bauble_pop_{_baubleStep}.wav", (float)gain, (2 * x - 1) * 0.3, group: 1, cap: 3);
+            Cue($"bauble_pop_{_baubleStep}.wav", (float)gain, Math.Clamp(2 * x - 1, -1, 1) * 0.3, group: 1, cap: 3);
         }
     }
     private static float Master => Math.Clamp(CoreSettings.Current.MasterVolume / 100f, 0, 1);
-    private static bool Audible => WinterSeason.IsOn && !WinterAudio.Muted && Master > 0
-        && !CoreAudio.IsOutputSuppressed && !CoreSession.IsEngineRunning && !CoreSession.IsSessionRunning;
+    private static bool Audible => WinterSeason.IsOn && !WinterAudio.Muted && Master > 0 && !CoreAudio.IsOutputSuppressed;
+    // WPF WinterSounds.cs:262 (MotionFx.ShowRunning): a cue still plays during a show, the device is not held.
+    private static bool ShowRunning => CoreSession.IsEngineRunning || CoreSession.IsSessionRunning;
     private static float GentleGain => GentleVisuals.On ? (float)Math.Pow(10, -4 / 20.0) : 1;
     private static float Gain(double peakDb) => Master * (float)Math.Pow(10, (peakDb + 1) / 20);
     private void GiftOpened() { lock (_gate) Cue("gift_open.wav", Gain(-22), 0, group: 2, cap: 2); }
@@ -87,7 +89,7 @@ internal sealed class WinterSounds : IDisposable
         _mix.MasterTarget = GentleGain;
         _mix.Play(clip, gain, pan, group: group, groupCap: cap);
         _quietSince = null;
-        if (_output != null || _opening) return;
+        if (_output != null || _opening || _clock.GetUtcNow() < _retryAfter) return;
         _opening = true;
         _timer.Change(Tick, Tick);
         int generation = _generation;
@@ -114,7 +116,8 @@ internal sealed class WinterSounds : IDisposable
         catch (Exception ex)
         {
             Log.Debug(ex, "[Winter] sound output not opened");
-            lock (_gate) if (generation == _generation) ReleaseOutput();
+            // WPF WinterSounds.cs:308: a failed open waits 30 s before the next try.
+            lock (_gate) if (generation == _generation) { ReleaseOutput(); _retryAfter = _clock.GetUtcNow().AddSeconds(30); }
         }
         finally { DisposeOutput(candidate); }
     }
@@ -124,7 +127,7 @@ internal sealed class WinterSounds : IDisposable
         lock (_gate)
         {
             if (_disposed || (_output == null && !_opening)) return;
-            if (!Audible || _output?.Failed == true) { ReleaseOutput(); return; }
+            if (!Audible || _output?.Failed == true || (_output != null && ShowRunning)) { ReleaseOutput(); return; }
             _mix.MasterTarget = GentleGain;
             if (_opening || _mix.IsSounding) return;
             var now = _clock.GetUtcNow();

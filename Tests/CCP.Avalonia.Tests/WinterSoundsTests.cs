@@ -76,6 +76,7 @@ public sealed class WinterSoundsTests
 
     [Theory]
     [InlineData("idle")]
+    [InlineData("show")]
     [InlineData("panic")]
     [InlineData("mute")]
     [InlineData("exit")]
@@ -86,43 +87,58 @@ public sealed class WinterSoundsTests
         var clock = new Clock();
         var wait = TimeSpan.FromSeconds(5);
         var opening = new TaskCompletionSource<Output>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var resume = new ManualResetEventSlim(stop == "idle");
-        using var sounds = new WinterSounds(mix =>
-        {
-            var output = new Output(mix);
-            opening.SetResult(output);
-            if (!resume.Wait(wait)) throw new TimeoutException();
-            return output;
-        }, _ => new WinterClip([[1, 1, 1, 1]]), clock);
-        WinterSeason.RaiseChanged();
-        SeasonCues.RaiseSnowKnocked(1, 1);
-        Assert.False(opening.Task.IsCompleted);
-        if (stop == "idle") SeasonCues.RaiseBaublePopped(1);
-        else SeasonCues.RaiseGiftOpened();
-        var pending = await opening.Task.WaitAsync(wait);
-        if (stop == "idle")
-        {
-            await pending.Started.Task.WaitAsync(wait);
-            var samples = new float[8];
-            pending.Mix.Read(samples, 0, samples.Length);
-            Assert.True(samples[7] > samples[6] && samples[6] > 0);
-            sounds.Refresh();
-            clock.Now += TimeSpan.FromSeconds(3);
-            sounds.Refresh();
-            Assert.True(pending.Closed.Task.IsCompleted);
-            return;
-        }
+        bool plays = stop is "idle" or "show";
+        using var resume = new ManualResetEventSlim(plays);
+        var oldEngine = CoreSession.IsEngineRunningProvider;
+        if (stop == "show") CoreSession.IsEngineRunningProvider = () => true;
         try
         {
-            if (stop == "panic") WinterSeason.RaisePanic();
-            else if (stop == "mute") WinterAudio.Muted = true;
-            else sounds.Dispose();
-            if (stop != "panic") SeasonCues.RaiseGiftOpened();
-            Assert.False(pending.Mix.IsSounding);
+            using var sounds = new WinterSounds(mix =>
+            {
+                var output = new Output(mix);
+                opening.SetResult(output);
+                if (!resume.Wait(wait)) throw new TimeoutException();
+                return output;
+            }, _ => new WinterClip([[1, 1, 1, 1]]), clock);
+            WinterSeason.RaiseChanged();
+            SeasonCues.RaiseSnowKnocked(1, 1);
+            Assert.False(opening.Task.IsCompleted);
+            if (plays) SeasonCues.RaiseBaublePopped(1);
+            else SeasonCues.RaiseGiftOpened();
+            var pending = await opening.Task.WaitAsync(wait);
+            if (stop == "show")
+            {
+                // WPF WinterSounds.cs:262: a show does not mute the cue, it only stops the device being held.
+                await pending.Started.Task.WaitAsync(wait);
+                sounds.Refresh();
+                Assert.True(pending.Closed.Task.IsCompleted);
+                return;
+            }
+            if (stop == "idle")
+            {
+                await pending.Started.Task.WaitAsync(wait);
+                var samples = new float[8];
+                pending.Mix.Read(samples, 0, samples.Length);
+                Assert.True(samples[7] > samples[6] && samples[6] > 0);
+                sounds.Refresh();
+                clock.Now += TimeSpan.FromSeconds(3);
+                sounds.Refresh();
+                Assert.True(pending.Closed.Task.IsCompleted);
+                return;
+            }
+            try
+            {
+                if (stop == "panic") WinterSeason.RaisePanic();
+                else if (stop == "mute") WinterAudio.Muted = true;
+                else sounds.Dispose();
+                if (stop != "panic") SeasonCues.RaiseGiftOpened();
+                Assert.False(pending.Mix.IsSounding);
+            }
+            finally { resume.Set(); }
+            await pending.Closed.Task.WaitAsync(wait);
+            Assert.False(pending.Started.Task.IsCompleted);
         }
-        finally { resume.Set(); }
-        await pending.Closed.Task.WaitAsync(wait);
-        Assert.False(pending.Started.Task.IsCompleted);
+        finally { CoreSession.IsEngineRunningProvider = oldEngine; }
     }
 
     [Fact]
