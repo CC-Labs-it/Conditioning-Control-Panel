@@ -1,4 +1,5 @@
 {
+  "chaos_last_breath_announce": "последнее дыхание x{0:0}",
   "chaos_no_focus_announce": "НЕДОСТАТОЧНО КОНЦЕНТРАЦИИ ДЛЯ ОБЕЗВРЕЖИВАНИЯ",
   "chaos_unleashed_announce": "НА СВОБОДЕ",
   "mod_art_frame_surface_railChip": "Плитка панели", "mod_art_frame_surface_railCard": "Кнопка панели", "mod_art_frame_surface_playCard": "Заголовок карточки", "mod_art_frame_surface_playCardTall": "Заголовок карточки (высокий)", "mod_art_frame_surface_loomStrip": "Полоса Loom", "mod_art_frame_surface_playHero": "Главный игровой баннер", "mod_art_frame_surface_pageHeader": "Заголовок страницы", "mod_art_frame_surface_intakeStrip": "Полоса приёма",
@@ -64,6 +65,8 @@
   "deeper_open_editor_failed_title": "Не удалось открыть редактор",
   "deeper_open_editor_failed_fmt": "Не удалось открыть редактор Deeper:\n\n{0}: {1}",
   "webcam_unnamed_device": "(устройство без имени)",
+  "page_origin_moved": "Другое приложение заняло сохранённый локальный адрес CCP, поэтому CCP перешёл на новый. Прогресс, сохранённый на игровых страницах, может начаться заново.",
+  "page_origin_unsaved": "CCP не удалось сохранить свой локальный адрес, поэтому прогресс, сохранённый на игровых страницах, не сохранится при следующем запуске.",
   "rt_engine_intro": "Для Racing Thoughts нужен гоночный движок. 124 МБ один раз.",
   "rt_engine_download": "Скачать",
   "rt_engine_cancel": "Отмена",
@@ -174,6 +177,9 @@
   "chaos_duo_demo": "золотая карта. твои игрушки научились работать вместе.",
   "Chaos_Ripple_Denied": "🌊 тихая вода... восстановление {0}",
   "Chaos_Ripple_Gathering": "восстановление... {0}",
+  "chaos_ripple_offer": "ВОЛНА: щёлкни правой кнопкой рядом с пузырями",
+  "chaos_ripple_offer_sub": "щёлкни правой кнопкой рядом с пузырями",
+  "chaos_ripple_offer_event": "волна ждёт в твоей руке. правая кнопка.",
   "Chaos_Ripple_Teach": "🌊 это волна. она восстанавливается сама",
   "Chaos_Ripple_Skips": "🌊 камень скачет - три волны",
   "Chaos_Ripple_Cast": "🌊 волна",
@@ -6718,6 +6724,7 @@
   "emi_desk_hotkey_err_hook": "Эта клавиша уже занята под {0} ({1}). Выбери другую или сначала переназначь ту.",
   "emi_desk_hotkey_err_quickrecal": "Ctrl+Alt+G уже открывает быструю рекалибровку. Выбери другую комбинацию.",
   "emi_desk_hotkey_err_taken": "Windows не отдал нам {0}. Комбинацию держит другое приложение. Выбери другую.",
+  "emi_desk_hotkey_err_portal": "Не удалось зарегистрировать {0}. Проверь сочетания клавиш рабочего стола.",
   "emi_desk_mute_prompt_title": "EMI вышла",
   "emi_desk_mute_prompt_body": "Заглушить аватар, пока она здесь? Два голоса разом - это шумно. Тревожные реплики проходят всегда.",
   "emi_desk_mute_prompt_mute": "Заглушить",
@@ -8844,6 +8851,7 @@
   "account_merged_signin_summary": "Войдите снова, чтобы продолжить.",
   "account_merged_signin_body": "Два ваших аккаунта объединены в один. Войдите снова, чтобы продолжить.\n\nЛокальный прогресс сохранён.",
   "she_wake_unavailable_tooltip": "Дополнительный движок активации sherpa-onnx недоступен в этой версии. Используется встроенное распознавание.",
+  "she_wake_model_found_unavailable": "Модель активации найдена. Надёжная активация недоступна в этой версии.",
   "she_wake_unavailable_status": "Дополнительный движок активации недоступен в этой версии. Используется встроенное распознавание.",
   "she_wake_calibration_unavailable": "Калибровка слова активации недоступна в этой версии.",
   "chaos_expiry_label": "ИСЧЕЗ",
@@ -9468,5 +9476,7 @@
   "avatar_greeting_6_3": "С возвращением! Продолжим с того же места~ ✨",
   "avatar_lapse_1": "С возвращением, {name}. Пока тебя не было, {tier} закрылся; все настройки на месте. 💕",
   "avatar_lapse_2": "Вот ты где~ {tier} закрылся, но я сохранила все твои настройки. ✨",
-  "avatar_lapse_3": "Привет снова, {name}! {tier} закончился, но ничего не потеряно. 💖"
+  "avatar_lapse_3": "Привет снова, {name}! {tier} закончился, но ничего не потеряно. 💖",
+  "title_please_wait": "Подождите",
+  "msg_another_interaction_in_progress_0": "Сейчас выполняется другое взаимодействие ({0}).\n\nЕсли оно зависло, нажмите Да, чтобы сбросить состояние и попробовать снова."
 }
