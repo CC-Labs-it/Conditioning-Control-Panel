@@ -5,15 +5,26 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
+using ConditioningControlPanel.Avalonia.Views.Controls.Companion;
+using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services.Leash;
+using ConditioningControlPanel.Services.Startup;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -51,10 +62,17 @@ public sealed class OverlayLifetimeLeakTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference CloseTracked(Func<Window> open, Action<Window>? afterClose = null)
     { var w = open(); var wr = new WeakReference(w); w.Close(); afterClose?.Invoke(w); return wr; }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference DetachTracked<T>(Window host, Func<T> make, Action<T>? whileAttached = null, Action<T>? afterDetach = null) where T : Control
+    { var c = make(); host.Content = c; if (!host.IsVisible) host.Show(); Dispatcher.UIThread.RunJobs(); whileAttached?.Invoke(c); var wr = new WeakReference(c); host.Content = null; afterDetach?.Invoke(c); Dispatcher.UIThread.RunJobs(); return wr; }
     [MethodImpl(MethodImplOptions.NoInlining)] private static void CloseTarget(WeakReference wr) => ((Window)wr.Target!).Close();
     [MethodImpl(MethodImplOptions.NoInlining)] private static Task AwaitDecode() => SpiralOverlay.Decoding ?? Task.CompletedTask;
     private static int EventCount(object target, string name) =>
         (target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(target) as Delegate)?.GetInvocationList().Length ?? 0;
+    private static int StaticEventCount(Type type, string name) =>
+        (type.GetField(name, BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null) as Delegate)?.GetInvocationList().Length ?? 0;
+    private static T? Field<T>(object target, string name) =>
+        (T?)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(target);
     private static Task AssertCollected(WeakReference wr) =>
         LifecycleTestPump.UntilAsync(() => !wr.IsAlive, "Closed window remained rooted.", collect: true, timeout: TimeSpan.FromSeconds(2));
 
@@ -180,5 +198,120 @@ public sealed class OverlayLifetimeLeakTests
         var wr = CloseTracked(() => { ChaosEffectBannerOverlay.Show("freeze", "Freeze", global::Avalonia.Media.Colors.Cyan); return ChaosEffectBannerOverlay.Active!; },
             w => Assert.False(((ChaosEffectBannerOverlay)w).IsAnimating));
         Assert.Null(ChaosEffectBannerOverlay.Active); await AssertCollected(wr);
+    });
+
+    [Fact] public Task SeasonRecapWindow_Close_StopsStatusTimerDetachesCardAndReleases() => OnUi(async () =>
+    {
+        var beforeMod = StaticEventCount(typeof(CoreMods), nameof(CoreMods.ModChanged));
+        var wr = CloseTracked(() =>
+        {
+            var w = new SeasonRecapWindow(); w.Show(); Dispatcher.UIThread.RunJobs();
+            typeof(SeasonRecapWindow).GetMethod("ShowStatus", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, ["saved"]);
+            return w;
+        }, w => { Assert.False(Field<DispatcherTimer>(w, "_statusTimer")?.IsEnabled == true); Assert.Null(w.FindControl<Border>("PART_CardHost")!.Child); });
+        Assert.Equal(beforeMod, StaticEventCount(typeof(CoreMods), nameof(CoreMods.ModChanged))); await AssertCollected(wr);
+    });
+
+    [Fact] public Task CompanionRoomPreviewWindow_Close_DetachesRoomAndReleases() => OnUi(async () =>
+    {
+        var before = StaticEventCount(typeof(AccountSeed), nameof(AccountSeed.GraceClosed));
+        var wr = CloseTracked(() => { var w = new CompanionRoomPreviewWindow(); w.Show(); Dispatcher.UIThread.RunJobs(); return w; },
+            w => Assert.Null(w.Content));
+        Assert.Equal(before, StaticEventCount(typeof(AccountSeed), nameof(AccountSeed.GraceClosed))); await AssertCollected(wr);
+    });
+
+    [Fact] public Task LeashAskWindow_Close_DetachesCardStopsReadTimerAndReleases() => OnUi(async () =>
+    {
+        CoreSettings.Current.LeashIntroSeenLeashed = false;
+        var offer = new LeashOffer(new("u_juno", "Juno", null), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(7));
+        try
+        {
+            var wr = CloseTracked(() => { var w = LeashAskWindow.Open(offer, () => null, null)!; Dispatcher.UIThread.RunJobs(); Assert.NotNull(Field<DispatcherTimer>(w.Card, "_readTimer")); return w; },
+                w => { Assert.Null(w.Content); Assert.Null(Field<DispatcherTimer>(((LeashAskWindow)w).Card, "_readTimer")); });
+            Assert.Null(LeashAskWindow.Current); await AssertCollected(wr);
+        }
+        finally { LeashAskWindow.CloseCurrent(); }
+    });
+
+    [Fact] public Task DevicesSettingsSection_Detach_CancelsKeyCapturesAndReleases() => OnUi(async () =>
+    {
+        var s = CoreSettings.Current; (s.PanicKey, s.PauseKey, s.SpeechPushToTalkKey) = ("F8", "F9", "F7");
+        var host = new Window { Width = 800, Height = 600 };
+        try
+        {
+            var wr = DetachTracked(host, () => new DevicesSettingsSection(), c =>
+            {
+                foreach (var name in new[] { "BtnPanicKey", "BtnPauseKey", "BtnSetPttKey" })
+                    c.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(MainShellWindow.CapturingPanicKey && DevicesSettingsSection.CapturingPauseKey && Field<bool>(c, "_capturingPttKey"));
+            }, c => Assert.False(MainShellWindow.CapturingPanicKey || DevicesSettingsSection.CapturingPauseKey || Field<bool>(c, "_capturingPttKey")));
+            host.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.K });
+            Assert.Equal(("F8", "F9", "F7"), (s.PanicKey, s.PauseKey, s.SpeechPushToTalkKey));
+            await AssertCollected(wr);
+        }
+        finally { MainShellWindow.CapturingPanicKey = DevicesSettingsSection.CapturingPauseKey = false; host.Close(); }
+    });
+
+    [Fact] public Task AwarenessPrivacyView_Detach_StopsTimersAndReleases() => OnUi(async () =>
+    {
+        var host = new Window { Width = 600, Height = 500 };
+        try
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static WeakReference RunPreLoad(Window h)
+            {
+                var v = new AwarenessPrivacyView { ViewModel = AwarenessPrivacyViewModel.CreatePreview(null, "Live") };
+                h.Content = v; h.Show(); v.IsVisible = false; v.IsVisible = true;
+                Assert.True(v.IsRefreshing); var wr = new WeakReference(v);
+                h.Content = null; Assert.False(v.IsRefreshing); Dispatcher.UIThread.RunJobs(); return wr;
+            }
+            await AssertCollected(RunPreLoad(host));
+            var wr = DetachTracked(host, () => new AwarenessPrivacyView { ViewModel = AwarenessPrivacyViewModel.CreatePreview(null, "Live") },
+                v => Assert.True(v.IsRefreshing && Field<DispatcherTimer>(v, "_blink")?.IsEnabled == true),
+                v => Assert.False(v.IsRefreshing || Field<DispatcherTimer>(v, "_blink")?.IsEnabled == true));
+            await AssertCollected(wr);
+        }
+        finally { host.Close(); }
+    });
+
+    [Fact] public Task InboxFlyout_Detach_UnsubscribesAndReattachesCleanly() => OnUi(async () =>
+    {
+        StartupLadder.ResetForTests();
+        var items = StartupLadder.Inbox.Items;
+        var before = EventCount(items, nameof(items.CollectionChanged));
+        var host = new Window { Width = 400, Height = 300 };
+        try
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static WeakReference Run(Window h, object list, int b)
+            {
+                var f = new InboxFlyout(); h.Content = f; h.Show(); Dispatcher.UIThread.RunJobs();
+                h.Content = null; Assert.Equal(b, EventCount(list, "CollectionChanged"));
+                h.Content = f; Dispatcher.UIThread.RunJobs();
+                StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
+                StartupLadder.PresentOrInbox(new ConditioningControlPanel.Services.Startup.InboxItem { Key = "k1", Title = "T" });
+                Assert.False(f.FindControl<TextBlock>("TxtInboxEmpty")!.IsVisible);
+                var wr = new WeakReference(f); h.Content = null; Dispatcher.UIThread.RunJobs(); return wr;
+            }
+            var wr = Run(host, items, before);
+            Assert.Equal(before, EventCount(items, nameof(items.CollectionChanged))); await AssertCollected(wr);
+        }
+        finally { host.Close(); StartupLadder.ResetForTests(); }
+    });
+
+    [Fact] public Task CompanionTranscriptWindow_Close_ClearsLastShownAndReleases() => OnUi(async () =>
+    {
+        var wr = CloseTracked(() => { CompanionTranscriptWindow.ShowFor(null); Dispatcher.UIThread.RunJobs(); return CompanionTranscriptWindow.LastShown!; });
+        Assert.Null(CompanionTranscriptWindow.LastShown); await AssertCollected(wr);
+    });
+
+    [Fact] public Task LeashHoldRing_Close_ClearsOpenAndReleases() => OnUi(async () =>
+    {
+        try
+        {
+            var wr = CloseTracked(() => { LeashHoldRing.ShowHeld(TimeSpan.FromSeconds(1)); return LeashHoldRing.Current!; });
+            Assert.Null(LeashHoldRing.Current); Assert.False(LeashHoldRing.IsShown); await AssertCollected(wr);
+        }
+        finally { LeashHoldRing.Dismiss(); }
     });
 }

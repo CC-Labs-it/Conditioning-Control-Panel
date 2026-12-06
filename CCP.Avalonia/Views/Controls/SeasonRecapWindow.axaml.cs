@@ -60,7 +60,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // WPF RecapTheme repaints the window's recap brushes too: same palette, same signal.
             SeasonRecapCard.WriteModPalette(Resources);
             Opened += (_, _) => { CoreMods.ModChanged -= OnModChanged; CoreMods.ModChanged += OnModChanged; };
-            Closed += (_, _) => CoreMods.ModChanged -= OnModChanged;
+            Closed += (_, _) =>
+            {
+                CoreMods.ModChanged -= OnModChanged;
+                _statusTimer?.Stop();
+                _statusTimer = null;
+                if (this.FindControl<Border>("PART_CardHost") is { } host) host.Child = null;
+            };
         }
 
         private void OnModChanged(object? sender, ConditioningControlPanel.Models.ModPackage mod)
