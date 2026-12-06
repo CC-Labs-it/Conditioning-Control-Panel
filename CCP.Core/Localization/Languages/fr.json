@@ -6694,7 +6694,6 @@
   "lockdown_badge_label": "CONFINEMENT",
   "lockdown_badge_end": "Terminer",
   "lockdown_badge_tooltip": "Le Lockdown est en cours. Cliquez pour ouvrir l'onglet Lockdown.",
-  "lockdown_exit_how": "Sortie : clique cinq fois vite sur le minuteur, tape « let me out » dans la case qui s'ouvre et appuie sur Entrée.",
   "lockdown_exit_gamble_warning": "La sortie de secours est un pari : gagne son petit jeu et tu pourras partir plus tôt,\n  si tu perds, le minuteur repart pour sa durée COMPLÈTE",
   "lockdown_dose_engine_warning": "Le verrouillage démarre ou redémarre le moteur tant qu'une fonction est activée.",
   "lockdown_poss_safety_dose": "Rien ne tourne ? Le verrouillage choisit pour toi",

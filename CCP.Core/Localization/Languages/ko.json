@@ -6694,7 +6694,6 @@
   "lockdown_badge_label": "락다운",
   "lockdown_badge_end": "종료",
   "lockdown_badge_tooltip": "락다운이 실행 중입니다. 클릭하면 락다운 탭이 열립니다.",
-  "lockdown_exit_how": "나가는 법: 타이머를 빠르게 다섯 번 클릭하고, 열리는 칸에 \"let me out\"을 입력한 뒤 Enter를 누르세요.",
   "lockdown_exit_gamble_warning": "비상 탈출은 도박입니다. 게임에서 이기면 일찍 나갈 수 있지만,\n  지면 타이머가 전체 시간으로 다시 시작됩니다",
   "lockdown_dose_engine_warning": "기능이 켜져 있는 동안 락다운이 엔진을 시작하거나 다시 시작합니다.",
   "lockdown_poss_safety_dose": "아무것도 안 켜져 있나요? 락다운이 대신 고릅니다",

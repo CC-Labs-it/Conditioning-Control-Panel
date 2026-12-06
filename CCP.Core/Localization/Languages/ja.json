@@ -6694,7 +6694,6 @@
   "lockdown_badge_label": "ロックダウン",
   "lockdown_badge_end": "終了",
   "lockdown_badge_tooltip": "ロックダウン実行中。クリックでロックダウンのタブを開く。",
-  "lockdown_exit_how": "出る方法：タイマーを素早く5回クリックし、開いた欄に「let me out」と入力してEnterを押します。",
   "lockdown_exit_gamble_warning": "緊急脱出は賭けです。ゲームに勝てば早く出られるかもしれません。\n  負けるとタイマーは全時間で再開します",
   "lockdown_dose_engine_warning": "機能が有効な間、ロックダウンはエンジンを起動または再起動します。",
   "lockdown_poss_safety_dose": "何も動いていない？ロックダウンが代わりに選ぶ",
