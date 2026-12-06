@@ -48,6 +48,9 @@ public sealed class DareDebtCard : Window
         try { _open?.Close(); } catch (InvalidOperationException) { }
     }
 
+    /// <summary>Render constructor (--render-all): a sample Lock debt on a service that refuses every press.</summary>
+    internal DareDebtCard() : this(DareRenderSample.Service, DareRenderSample.Debt) { }
+
     private DareDebtCard(IDaresService svc, DareBet bet)
     {
         _svc = svc;
