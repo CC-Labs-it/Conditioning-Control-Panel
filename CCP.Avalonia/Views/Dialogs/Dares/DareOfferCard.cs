@@ -35,6 +35,9 @@ public sealed class DareOfferCard : Window, IPassiveStartupSurface
         try { _open?.Close(); } catch (InvalidOperationException) { }
     }
 
+    /// <summary>Render constructor (--render-all): a sample offer on a service that refuses every press.</summary>
+    internal DareOfferCard() : this(DareRenderSample.Service, DareRenderSample.Offer) { }
+
     private DareOfferCard(IDaresService svc, DareBet bet)
     {
         _svc = svc;

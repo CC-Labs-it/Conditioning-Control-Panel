@@ -105,6 +105,19 @@ public sealed class DareCardTests
 
     private static bool Has(Window w, string tag) => w.GetLogicalDescendants().OfType<Control>().Any(c => c.Tag as string == tag);
 
+    // --render-all builds every view through a parameterless constructor (RenderProof.Construct).
+    [Fact]
+    public Task Render_constructors_draw_a_sample_card_that_is_never_the_open_one() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var debt = new DareDebtCard();
+        var offer = new DareOfferCard();
+        Assert.True(Has(debt, "dares-pay"));
+        Assert.True(Has(offer, "dares-offer-buttons") || Has(offer, "dares-intro"));
+        Assert.Null(DareDebtCard.Open);
+        Assert.Null(DareOfferCard.Open);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task First_offer_shows_the_intro_once_before_the_slip() => Run((_, _, _) =>
     {
