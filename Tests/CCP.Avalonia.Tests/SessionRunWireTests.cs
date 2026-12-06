@@ -29,8 +29,11 @@ namespace CCP.Avalonia.Tests;
 public sealed class SessionRunWireTests
 {
     [Fact]
-    public async Task NaturalCompletionNudgesCloudSync()
+    public Task NaturalCompletionNudgesCloudSync() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
+        var ask = ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance;
+        var feedback = ask.GetType().GetField("_pendingFeedback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var savedFeedback = feedback.GetValue(ask);
         var oldSync = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync;
         var oldLoggedIn = CoreAccount.IsLoggedInProvider;
         var oldRunning = CoreSession.IsSessionRunningProvider;
@@ -58,6 +61,8 @@ public sealed class SessionRunWireTests
             runner.Start(new Session { Id = "sync-complete", Name = "Complete", DurationMinutes = 60 });
             runner.Stop(completed: true);
             Assert.Same(wire.Seen.Task, await Task.WhenAny(wire.Seen.Task, Task.Delay(6000)));
+            // The seen request is inside the push gate; taking the gate waits for that push to finish.
+            await sync.PushAsync("drain", waitForGate: true);
         }
         finally
         {
@@ -69,8 +74,25 @@ public sealed class SessionRunWireTests
             CoreSession.IsSessionRunningProvider = oldRunning;
             CoreSession.IsSessionPausedProvider = oldPaused;
             CoreSettings.ServiceProvider = oldSettings;
+            feedback.SetValue(ask, savedFeedback);
             try { dir.Delete(true); } catch { }
         }
+    });
+
+    [Fact]
+    public async Task CloudSyncTestRestoresPendingFeedback()
+    {
+        var ask = ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance;
+        var field = ask.GetType().GetField("_pendingFeedback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var saved = field.GetValue(ask);
+        var pending = ("earlier session", (string?)null, DateTime.UtcNow.AddMinutes(10));
+        try
+        {
+            field.SetValue(ask, pending);
+            await NaturalCompletionNudgesCloudSync();
+            Assert.Equal(pending, field.GetValue(ask));
+        }
+        finally { field.SetValue(ask, saved); }
     }
 
     private sealed class SessionSyncWire : System.Net.Http.HttpMessageHandler
