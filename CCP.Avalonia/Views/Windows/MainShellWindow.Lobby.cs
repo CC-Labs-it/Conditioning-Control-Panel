@@ -1,6 +1,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Lobby;
 using ConditioningControlPanel.Services.UI;
@@ -51,5 +52,11 @@ public partial class MainShellWindow
         }
     }
 
-    private void PaintLobbyBadge(LobbySnapshot snapshot) => NavBadges.Set(NavSections.Social, snapshot.OpenCount);
+    // WPF MainWindow.Lobby.cs:98 sets the badge from Changed; the count moves only on the UI thread here,
+    // whichever thread the poll's timer used to deliver Changed.
+    private void PaintLobbyBadge(LobbySnapshot snapshot)
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => PaintLobbyBadge(snapshot)); return; }
+        NavBadges.Set(NavSections.Social, snapshot.OpenCount);
+    }
 }

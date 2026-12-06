@@ -557,6 +557,41 @@ public sealed class LobbyPageTests
         }
     });
 
+    // WPF MainWindow.Lobby.cs:98: the rail badge is set from Lobby.Changed; here it is set on the UI thread
+    // even when a poll's timer hands Changed over on a worker thread.
+    [Fact]
+    public void RailBadgeIsSetOnTheUiThreadWhenChangedArrivesOffThread() => Run(() =>
+    {
+        var seats = 1;
+        using var service = new LobbyPoll(new LobbyTimer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(Enumerable.Range(0, seats)
+                .Select(i => new PbpOpenSeat("p_bg" + i, "Bg" + i, 300000, 0, 0)).ToArray(), Array.Empty<PbpPlayingGame>(), true)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        var shell = new MainShellWindow { GetLobby = () => service };
+        Named<AvailableSubjectsTabView>(shell, "AvailableSubjectsTab").GetLobby = () => service;
+        var offThread = 0;
+        void Watch(string section, int _) { if (section == ConditioningControlPanel.Services.UI.NavSections.Social && !Dispatcher.UIThread.CheckAccess()) offThread++; }
+        ConditioningControlPanel.Services.UI.NavBadges.Changed += Watch;
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, ConditioningControlPanel.Services.UI.NavBadges.Get(ConditioningControlPanel.Services.UI.NavSections.Social));
+            seats = 3;
+            Task.Run(() => service.RefreshAsync()).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, offThread);
+            Assert.Equal(3, ConditioningControlPanel.Services.UI.NavBadges.Get(ConditioningControlPanel.Services.UI.NavSections.Social));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.UI.NavBadges.Changed -= Watch;
+            shell.Close();
+            ConditioningControlPanel.Services.UI.NavBadges.Set(ConditioningControlPanel.Services.UI.NavSections.Social, 0);
+        }
+    });
+
     [Fact]
     public void DetachingSharedPageKeepsRailServiceAliveAndReattachPaintsCachedSnapshot() => Run(() =>
     {
