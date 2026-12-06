@@ -9431,5 +9431,13 @@
   "promo_minutes": "Min.",
   "native_repair_title": "Conditioning Control Panel - Start fehlgeschlagen",
   "native_repair_message": "Conditioning Control Panel kann seine Grafikbibliotheken nicht laden und nicht starten.\n\nSchließe die App, lösche diesen temporären Ordner und starte sie erneut:\n\n{0}\n\nDer Ordner wird automatisch neu erstellt. Falls das nicht hilft, prüfe, ob dein Virenschutz Dateien in Quarantäne verschoben hat.\n\nDetails: {1}",
+  "webhost_unavailable_title": "Webansicht nicht verfügbar",
+  "webhost_unavailable_no_engine": "Keine native Webansicht auf dieser Plattform.",
+  "webhost_copy_command": "Befehl kopieren",
+  "btn_close_esc": "Schließen (Esc)",
+  "label_mind_wipe_custom_audio": "EIGENES AUDIO",
+  "label_spiral_library": "SPIRALEN-BIBLIOTHEK",
+  "btn_subliminal_messages": "Nachrichten",
+  "setting_lockcard_solve_by_voice": "Per Sprache lösen",
   "brain_drain_capture_failed": "Brain Drain konnte den Bildschirm nicht aufnehmen. Bitte sende einen Fehlerbericht."
 }

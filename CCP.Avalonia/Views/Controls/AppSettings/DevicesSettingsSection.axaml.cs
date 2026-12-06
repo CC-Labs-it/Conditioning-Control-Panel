@@ -116,7 +116,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             ToolTip.SetTip(BtnWebcamDebugQuickRecal, text + "\n\n" + hint);
         }
 
-        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RefreshQuickRecalHint);
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+        {
+            RefreshQuickRecalHint();
+            foreach (var item in CmbMicDevice.Items) if (item is ComboBoxItem { Tag: int idx } cb && idx < 0) cb.Content = Loc.Get("set2_mic_system_default");
+        });
 
         private LockdownService? _lockdown;
         private void OnLockdownChanged() => Dispatcher.UIThread.Post(ApplyLockdownHold);
@@ -251,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 ComboBoxItem? toSelect = null;
                 foreach (var dev in devices)
                 {
-                    var item = new ComboBoxItem { Content = dev.Name, Tag = dev.Index };
+                    var item = new ComboBoxItem { Content = dev.Index < 0 ? Loc.Get("set2_mic_system_default") : dev.Name, Tag = dev.Index };
                     CmbMicDevice.Items.Add(item);
                     if (dev.Index == saved) toSelect = item;
                 }
@@ -661,7 +665,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 if (!CoreWebcam.IsAvailable) return;
                 if (TopLevel.GetTopLevel(this) is not Window owner || !owner.IsVisible) return;
 
-                bool ok = await MessageDialog.ConfirmAsync(owner, "Revoke webcam consent",
+                bool ok = await MessageDialog.ConfirmAsync(owner, Loc.Get("blink_trainer_consent_revoke_confirm_title"),
                     "Revoke webcam consent?\n\n" +
                     "This will:\n" +
                     "  • Stop webcam tracking immediately\n" +

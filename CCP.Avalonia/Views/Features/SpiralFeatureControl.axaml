@@ -174,7 +174,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0"
-                                           Text="SPIRAL LIBRARY"
+                                           Text="{loc:Str label_spiral_library}"
                                            Foreground="{StaticResource TextLightBrush}"
                                            FontSize="13"
                                            FontWeight="SemiBold"

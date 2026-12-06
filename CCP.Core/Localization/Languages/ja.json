@@ -9431,5 +9431,13 @@
   "promo_minutes": "分",
   "native_repair_title": "Conditioning Control Panel - 起動に失敗しました",
   "native_repair_message": "グラフィックライブラリを読み込めないため、Conditioning Control Panel を起動できません。\n\nアプリを閉じ、この一時フォルダーを削除してから、もう一度起動してください。\n\n{0}\n\nフォルダーは自動的に再作成されます。解決しない場合は、ウイルス対策ソフトがファイルを隔離していないか確認してください。\n\n詳細: {1}",
+  "webhost_unavailable_title": "Webビューは利用できません",
+  "webhost_unavailable_no_engine": "このプラットフォームにはネイティブWebビューがありません。",
+  "webhost_copy_command": "コマンドをコピー",
+  "btn_close_esc": "閉じる (Esc)",
+  "label_mind_wipe_custom_audio": "カスタム音声",
+  "label_spiral_library": "スパイラルライブラリ",
+  "btn_subliminal_messages": "メッセージ",
+  "setting_lockcard_solve_by_voice": "音声で解除",
   "brain_drain_capture_failed": "Brain Drain は画面をキャプチャできませんでした。バグを報告してください。"
 }

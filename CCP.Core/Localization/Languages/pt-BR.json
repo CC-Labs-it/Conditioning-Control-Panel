@@ -9431,5 +9431,13 @@
   "promo_minutes": "min",
   "native_repair_title": "Conditioning Control Panel - falha ao iniciar",
   "native_repair_message": "O Conditioning Control Panel não conseguiu carregar as bibliotecas gráficas e não pode iniciar.\n\nFeche o aplicativo, exclua esta pasta temporária e abra-o novamente:\n\n{0}\n\nA pasta será recriada automaticamente. Se isso não ajudar, verifique se o antivírus colocou arquivos em quarentena.\n\nDetalhes: {1}",
+  "webhost_unavailable_title": "Visualização web indisponível",
+  "webhost_unavailable_no_engine": "Nenhuma visualização web nativa nesta plataforma.",
+  "webhost_copy_command": "Copiar comando",
+  "btn_close_esc": "Fechar (Esc)",
+  "label_mind_wipe_custom_audio": "ÁUDIO PERSONALIZADO",
+  "label_spiral_library": "BIBLIOTECA DE ESPIRAIS",
+  "btn_subliminal_messages": "Mensagens",
+  "setting_lockcard_solve_by_voice": "Resolver por voz",
   "brain_drain_capture_failed": "Brain Drain não conseguiu capturar a tela. Envie um relatório de erro."
 }

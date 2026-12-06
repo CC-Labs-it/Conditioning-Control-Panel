@@ -25,9 +25,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             InitializeComponent();
 
-            TxtInboxTitle.Text = Str("inbox_title", "Inbox");
-            TxtInboxEmpty.Text = Str("inbox_empty", "Nothing waiting.");
-
             var inbox = StartupLadder.Inbox.Items;
             ItemsInbox.ItemsSource = inbox;
             inbox.CollectionChanged += OnInboxChanged;

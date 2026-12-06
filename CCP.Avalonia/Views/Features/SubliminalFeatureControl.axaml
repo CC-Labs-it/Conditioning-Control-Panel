@@ -180,7 +180,7 @@
                     <Button Grid.Column="0" x:Name="BtnManageMessages"
                             Theme="{DynamicResource OutlineButton}"
                             ToolTip.Tip="{loc:Str tooltip_edit_subliminal_messages}">
-                        <fx:IconLabel Kind="Edit" Text="Messages"/>
+                        <fx:IconLabel Kind="Edit" Key="btn_subliminal_messages"/>
                     </Button>
                     <Button Grid.Column="2" x:Name="BtnAdvanced"
                             Theme="{DynamicResource OutlineButton}"
