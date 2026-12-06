@@ -25,6 +25,9 @@ internal static class DesktopIdle
         return ReadX11(null);
     }
 
+    // Synchronous read where the platform has one (null on Wayland); tests swap it.
+    internal static Func<int?> FreshReader = ReadSeconds;
+
     // The remote preview polls off the UI thread and must never wait on DBus or the X server, so it
     // gets the last finished read and starts the next one (Wayland included, unlike ReadSeconds).
     internal static Func<Task<int?>> Reader = ReadSecondsAsync;
