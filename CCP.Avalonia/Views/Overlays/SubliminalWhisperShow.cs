@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
-using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Services;
 using Serilog;
 
@@ -265,13 +264,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (s.AudioDuckingEnabled) CoreAudio.Duck(s.DuckingLevel);
             var gen = CoreAudio.DuckGeneration;
             Interlocked.Exchange(ref _stopWhisper, null)?.Invoke();   // WPF PlayWhisperAudio: StopAudio first
-            int counted = 0;
             _stopWhisper = CoreAudio.PlayStoppable(path, SubliminalWhisper.Volume(s.MasterVolume, s.SubAudioVolume), "whisper",
-                onStarted: duration =>
-                {
-                    if (Interlocked.Exchange(ref counted, 1) == 0) GameWindow.NoteDtrhSubliminalHeard();
-                    Platform.BarkHead.Engine?.MarkWhisperAudio(duration.TotalSeconds);
-                },
+                onStarted: duration => Platform.BarkHead.Engine?.MarkWhisperAudio(duration.TotalSeconds),
                 onFinished: () => After(SubliminalWhisper.UnduckDelayMs, () => CoreAudio.Unduck(gen)));
             if (Volatile.Read(ref _gen) != entry) Interlocked.Exchange(ref _stopWhisper, null)?.Invoke();   // Stop raced the start
             Log.Debug("Playing subliminal audio: {Path}", Path.GetFileName(path));

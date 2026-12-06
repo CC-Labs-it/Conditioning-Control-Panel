@@ -75,7 +75,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private global::Avalonia.Controls.WindowState _dtrhWindowState;
         private bool _dtrhFullscreen, _dtrhHasWindowedFrame, _dtrhChangingMode;
         private DateTime _dtrhRunStartedUtc = DateTime.MinValue;
-        private (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) _dtrhRunMetrics;
+        private (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) _dtrhRunMetrics;
 
         private DispatcherTimer? _dtrhHeartbeatWatch;
         private DateTime _dtrhLastHeartbeatUtc;
@@ -460,7 +460,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             double? hostElapsed = _dtrhRunStartedUtc == DateTime.MinValue ? null : (DtrhUtcNow() - _dtrhRunStartedUtc).TotalSeconds;
             bool wasActive;
-            (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) metrics;
+            (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) metrics;
             lock (Open)
             {
                 wasActive = _dtrhRunActive;
@@ -516,7 +516,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     stats["videosSkipped"] = 0; // Avalonia watch credit carries seconds only.
                     stats["voicelinesHeard"] = metrics.VoicelinesHeard;
                     stats["voiceoverSec"] = metrics.VoiceoverSec;
-                    stats["subliminalsHeard"] = metrics.SubliminalsHeard;
+                    stats["subliminalsHeard"] = 0; // WPF counts fire-payload whispers (:639); fire-payload is not ported.
                     stats["sparksEarned"] = sparksEarned;
                     stats["xpEarned"] = finalXp;
                     DtrhSessionStatsStore.Record(stats, booking.Difficulty);
@@ -558,6 +558,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _dtrhHeartbeatWatch.Start();
         }
 
+        // WPF OnVideoWatchCredited (:971-976): watched seconds count only while a run is live.
         private void OnDtrhVideoWatchCredited(double seconds)
         {
             if (!double.IsFinite(seconds) || seconds <= 0) return;
@@ -565,6 +566,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (_dtrhRunActive) _dtrhRunMetrics.VideoWatchSec += seconds;
         }
 
+        // WPF NoteVoicelineHeard (:991-997), called when a bark voiceline starts playing.
         internal static void NoteDtrhVoicelineHeard(TimeSpan duration)
         {
             lock (Open)
@@ -575,13 +577,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
-        internal static void NoteDtrhSubliminalHeard()
-        {
-            lock (Open)
-                if (Open.FirstOrDefault(w => w.IsDtrh && w._dtrhRunActive) is { } window)
-                    window._dtrhRunMetrics.SubliminalsHeard++;
-        }
-
+        // WPF OnVideoStarted (:959-961): count the video, then the haptics half; payload-state stays slice D.
         private void OnDtrhVideoStarted()
         {
             lock (Open)
