@@ -24,7 +24,7 @@ namespace CCP.Avalonia.Tests;
 /// clear, the slide eases down with its settle, and a hidden door cuts it.</summary>
 public sealed class CounterSheetViewTests
 {
-    private static void Platform()
+    internal static void Platform()
     {
         if (Application.Current is null)
             AppBuilder.Configure<AvApp>()
@@ -32,9 +32,9 @@ public sealed class CounterSheetViewTests
                 .SetupWithoutStarting();
     }
 
-    private sealed record Door(Window Window, Panel Root, Border Bar, Button Chip);
+    internal sealed record Door(Window Window, Panel Root, Border Bar, Button Chip);
 
-    private static Door MakeDoor(double width = 1000, double height = 700)
+    internal static Door MakeDoor(double width = 1000, double height = 700)
     {
         var chip = new Button { Content = "123", HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 60, 0), Width = 90, Height = 30 };
         var bar = new Border { Height = 48, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent, Child = chip };
@@ -132,7 +132,7 @@ public sealed class CounterSheetViewTests
     });
 
     /// <summary>Headless render evidence (CCP_TEST_EVIDENCE_DIR): nobody has seen this sheet in the real app.</summary>
-    private static void ShootIf(Window w, string name)
+    internal static void ShootIf(Window w, string name)
     {
         if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
         Directory.CreateDirectory(dir);
