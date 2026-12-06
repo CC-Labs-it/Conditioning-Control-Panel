@@ -30,7 +30,11 @@ public partial class MainShellWindow
     internal void OnUpgradeShellOpened(object? sender, EventArgs e)
     {
         Opened -= OnUpgradeShellOpened;
-        Dispatcher.UIThread.Post(() => _ = ShowWhatsNewIfNeeded(), DispatcherPriority.Normal);
+        var generation = Platform.StartupLadder.PresentationGeneration;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation == Platform.StartupLadder.PresentationGeneration) _ = ShowWhatsNewIfNeeded();
+        }, DispatcherPriority.Normal);
     }
 
     /// <summary>Queues the notes; the task completes once they closed, were abandoned or panic cancelled them.</summary>
