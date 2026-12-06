@@ -112,6 +112,13 @@ namespace ConditioningControlPanel.Services
         /// <summary>This session's log file, or null when the pipeline has not opened one.</summary>
         public static volatile Func<string?>? SessionLogFile;
 
+        /// <summary>
+        /// Head-supplied "Active mod:" header value for a mod id. The tracker prints this field as the
+        /// "Active mod:" line and keeps 80 characters; the WPF head adds the render path and Auto
+        /// performance (RenderLabels.ModHeader, ccp-bugs #1808). Unseeded, the field is the mod id alone.
+        /// </summary>
+        public static volatile Func<string, string>? ActiveModHeaderProvider;
+
         private readonly HttpClient _httpClient;
 
         // ServerClockHandler learns the proxy's clock from every answer, so a retry after a
@@ -187,7 +194,10 @@ namespace ConditioningControlPanel.Services
                 Os = SafeToString(() => Environment.OSVersion.ToString()),
                 Dotnet = SafeToString(() => Environment.Version.ToString()),
                 Language = ResolveLanguage(),
-                ActiveModId = ResolveActiveModId(),
+                // The tracker prints this field as the "Active mod:" header line and keeps 80 characters
+                // (no server change needed): the head adds the render path and Auto performance, so a
+                // report says which renderer it came from (ccp-bugs #1808).
+                ActiveModId = ResolveActiveModHeader(),
             };
 
             bool isSuggestion = kind == ReportKind.Suggestion;
@@ -572,6 +582,13 @@ namespace ConditioningControlPanel.Services
             {
                 return "unknown";
             }
+        }
+
+        private static string ResolveActiveModHeader()
+        {
+            var mod = ResolveActiveModId();
+            try { return ActiveModHeaderProvider?.Invoke(mod) ?? mod; }
+            catch { return mod; }
         }
 
         private static string SafeToString(Func<string> fn)
