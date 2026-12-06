@@ -1327,7 +1327,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             for (int i = equipped.Count; i < Shelf.SlotsFor(category); i++)
             {
-                var cell = LoadoutTile("+", $"empty {label.ToLowerInvariant()} pocket",
+                var emptyTitle = category == "Skill"
+                    ? Loc.Get("chaos_sidebar_empty_toy")
+                    : Loc.Get("chaos_sidebar_empty_accessory");
+                var cell = LoadoutTile("+", emptyTitle,
                     "pick one from the shelf below, or go shopping in the Toybox.", null,
                     BoonAccent, TileState.Empty, () => JumpToTab("enhance"), size: 114, caption: "empty");
                 cell.Margin = new Thickness(0, 0, 24, 0);
