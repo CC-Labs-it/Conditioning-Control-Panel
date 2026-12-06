@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -176,11 +177,16 @@ public sealed class AmbientBubblesTests
     }
 
     [Fact]
-    public void A_chaos_bubble_leaving_is_not_a_miss()
+    public void Only_a_plain_bubble_leaving_raises_the_ambient_miss()
     {
         var f = new AmbientBubbleField();
+        var raised = new List<AmbientBubble>();
+        f.AmbientMissed = raised.Add;
+        var plain = new AmbientBubble { Y = -1000, Size = 100 };
+        f.Bubbles.Add(plain);
         f.Bubbles.Add(new AmbientBubble { Y = -1000, Size = 100, Spec = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec() });
-        Assert.Equal(0, f.Step());                              // WPF BubbleService.cs:4458: only a plain bubble misses
+        Assert.Equal(2, f.Step());                              // the chaos run's count is unchanged
+        Assert.Equal(new[] { plain }, raised);                  // WPF BubbleService.cs:4458: if (_spec == null) _onMiss
         Assert.Empty(f.Bubbles);
     }
 
