@@ -19,7 +19,7 @@ import { modDrift } from '../modContent.js';
 import { isMuted, onMuteChange } from '../shared/audioMute.js';
 import { audioUrl, altSrcFor } from '../shared/audioSrc.js';
 import { getLevel, onLevels } from './audioLevels.js';
-import { getAudioCtx, getMasterOut, makeSfxPlayer } from './audioBus.js';
+import { getAudioCtx, getMasterOut, makeSfxPlayer, voiceBus } from './audioBus.js';
 
 const BASE = '/dtrh/assets/barks/';
 const SFX_BASE = '/dtrh/assets/bubbles/sfx/';
@@ -87,7 +87,9 @@ export function createDriftChain({ getDepth }) {
       const src = ctx.createMediaElementSource(el);
       voiceGain = ctx.createGain();
       voiceGain.gain.value = getLevel('voice');
-      src.connect(voiceGain); voiceGain.connect(getMasterOut() || ctx.destination);
+      // voiceBus is null unless the headset switched its buses on (audioBus.js seam): then the
+      // whisper binds to a unity bus the headset can place by the ear, and nothing else changes.
+      src.connect(voiceGain); voiceGain.connect(voiceBus('whisper') || getMasterOut() || ctx.destination);
       el.volume = 1; // loudness lives in the gain node now
     } catch (e) { voiceGain = null; }
   }

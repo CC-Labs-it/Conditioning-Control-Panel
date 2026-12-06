@@ -15,7 +15,9 @@
  *   run-started / run-progress / run-ended -> payout-result with the C# numbers
  *   everything native (fire-payload, sfx, bark, haptic-state, freeze-state,
  *   vn-speaking, mute-state, asset-stats, report-bug, loom-*, telemetry) is
- *   accepted and counted; nothing is voiced, buzzed or shown for it here.
+ *   accepted and counted; only `sfx` makes a sound here, the app's recorded
+ *   stinger through webhost/sfxRouter.js (barks stay silent), and nothing is
+ *   buzzed or shown for the rest.
  *
  * Messages are deep-copied and delivered on a later task in both directions,
  * as WebView2's postMessage is, so no handler ever runs inside another.
@@ -32,6 +34,7 @@ import { dealRun, computePayout, buildRunSetup, normalizeSettings } from './runC
 import { ensureVirtualHosts } from './vhost.js';
 import { routeRemote } from './remoteMedia.js';
 import { sourceCredit } from '../shared/sourceCredit.js';
+import { createSfxRouter } from './sfxRouter.js';
 
 /** Run-brain states during which the tube shows media cards (the mark is held only in these). */
 const RUN_STATES = new Set(['running', 'drafting']);
@@ -95,6 +98,8 @@ export function createWebHost({ deliver }) {
   let storage = null;
   try { storage = window.localStorage; } catch (e) { storage = null; record('no-localstorage', {}); }
   const meta = createMetaStore({ storage, broadcast: post, log: (kind, data) => record(kind, data) });
+  // The recorded stingers (ChaosSfx) at the app's master volume; barks stay silent (webhost/sfxRouter.js).
+  const sfxRouter = createSfxRouter({ masterVolume: () => normalizeSettings(meta.settings).masterVolume });
 
   // ---- run-brain state, read from the game's own phase events (chaosRun.js setState) ----
   let autorunDone = false;
@@ -301,8 +306,10 @@ export function createWebHost({ deliver }) {
         break;
       default:
         // fire-payload, powerup, bark, sfx, haptic-state, freeze-state, vn-speaking, mute-state,
-        // asset-stats, report-bug, loom-reveal, funnel and the in-world telemetry pings: accepted,
-        // counted in receive(), and nothing else. The next waves decide which of them get a voice.
+        // asset-stats, report-bug, loom-reveal, funnel and the in-world telemetry pings: accepted and
+        // counted in receive(). The sound router plays `sfx` from the recorded files, keeps the VN
+        // hold from `vn-speaking` and counts `bark` (silent); it ignores every other type.
+        sfxRouter.message(o);
         break;
     }
   }
