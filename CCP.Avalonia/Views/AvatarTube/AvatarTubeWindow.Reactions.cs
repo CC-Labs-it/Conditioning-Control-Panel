@@ -66,7 +66,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             DetachAwareness();
             FlashOverlay.Clicked += OnFlashClicked;
             FlashOverlay.AboutToDisplay += OnFlashAboutToDisplay;
-            FlashOverlay.Stopped += StopFlashPre;
             App.WindowAwareness.ActivityChanged += OnActivityChanged;
             App.WindowAwareness.StillOnActivity += OnStillOnActivity;
             App.WindowAwareness.Start();
@@ -76,7 +75,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             FlashOverlay.Clicked -= OnFlashClicked;
             FlashOverlay.AboutToDisplay -= OnFlashAboutToDisplay;
-            FlashOverlay.Stopped -= StopFlashPre;
             App.WindowAwareness.ActivityChanged -= OnActivityChanged;
             App.WindowAwareness.StillOnActivity -= OnStillOnActivity;
         }
@@ -92,7 +90,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 .Where(p => p.Category == "FlashPre" && p.IsEnabled).ToArray();
             if (phrases.Length == 0) return;
             var phrase = phrases[_random.Next(phrases.Length)];
-            Giggle(phrase.Text, phraseAudioPath: phrase.AudioFilePath ?? CompanionEventAudio.Resolve(phrase.Text), flashPre: true);
+            Giggle(phrase.Text, phraseAudioPath: phrase.AudioFilePath ?? CompanionEventAudio.Resolve(phrase.Text));
         }
 
         // WPF AvatarTubeWindow.Reactions.cs:515-523: one in three clicks.

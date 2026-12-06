@@ -94,8 +94,9 @@ public sealed class AwarenessTubeReactionTests
         return Task.CompletedTask;
     });
 
+    // WPF never touches avatar speech when flashes stop: the thinking bubble stays until the reply.
     [Fact]
-    public Task FlashStopCutsAnActivePrePhrase() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task FlashStopLeavesTheThinkingBubbleUp() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
@@ -109,11 +110,15 @@ public sealed class AwarenessTubeReactionTests
             tube.Show();
             Assert.True(FlashOverlay.Announce(FlashOverlay.Generation));
             Assert.True(tube.HasBubbleUp);
+            tube.StartThinkingAnimation();
             FlashOverlay.CloseAll(final: false);
-            Assert.False(tube.HasBubbleUp);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tube.IsSpeaking);
+            Assert.True(tube.HasBubbleUp);
         }
         finally
         {
+            tube.StopThinkingAnimation();
             tube.Close();
             PanicAftermath.EndQuiet();
             CoreSettings.ServiceProvider = null;
@@ -151,8 +156,9 @@ public sealed class AwarenessTubeReactionTests
         return Task.CompletedTask;
     });
 
+    // WPF leaves a queued pre-phrase alone when flashes stop; only panic clears the queue.
     [Fact]
-    public Task FlashStopRemovesQueuedPrePhraseWithoutStoppingOtherSpeech() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task FlashStopLeavesTheSpeechQueueAlone() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
@@ -165,12 +171,12 @@ public sealed class AwarenessTubeReactionTests
         {
             tube.Show();
             tube.Giggle("Other speech");
-            Assert.True(tube.HasBubbleUp);
             Assert.True(FlashOverlay.Announce(FlashOverlay.Generation));
             Assert.Equal(1, tube.QueuedSpeechCount);
             FlashOverlay.CloseAll(final: false);
+            Dispatcher.UIThread.RunJobs();
             Assert.True(tube.HasBubbleUp);
-            Assert.Equal(0, tube.QueuedSpeechCount);
+            Assert.Equal(1, tube.QueuedSpeechCount);
         }
         finally
         {

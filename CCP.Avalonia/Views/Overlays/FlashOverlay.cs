@@ -66,7 +66,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // WPF FlashService.cs:1674: notify at display, after loading and the pre-display wait.
         internal static event Action? Displayed;
         internal static event Action? AboutToDisplay;
-        internal static event Action? Stopped;
         internal static bool Announce(int generation)
         {
             if (_closed || generation != Volatile.Read(ref _generation)) return false;
@@ -778,7 +777,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             retiring.Cancel();
             Interlocked.Exchange(ref _stopFlashVoice, null)?.Invoke();
-            Stopped?.Invoke();
         }
 
         internal static void StopOwned(CancellationTokenSource owner)

@@ -1319,16 +1319,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>WPF Giggle (Speech.cs:240): a PRESET line. Dropped while an AI request is in
         /// flight or an AI bubble is up, never logged to chat history, sound on every fifth. Queued
         /// behind a line still up, or until the previous line's gap has passed (Speech.cs:273-294).</summary>
-        public void Giggle(string text, bool unprompted = false, string? phraseAudioPath = null, bool barkVoice = false, string? mood = null, bool flashPre = false)
-            => GiggleCore(text, unprompted, phraseAudioPath, barkVoice, mood, videoAnnouncement: false, flashPre: flashPre);
+        public void Giggle(string text, bool unprompted = false, string? phraseAudioPath = null, bool barkVoice = false, string? mood = null)
+            => GiggleCore(text, unprompted, phraseAudioPath, barkVoice, mood, videoAnnouncement: false);
 
-        private void GiggleCore(string text, bool unprompted, string? phraseAudioPath, bool barkVoice, string? mood, bool videoAnnouncement, bool flashPre = false)
+        private void GiggleCore(string text, bool unprompted, string? phraseAudioPath, bool barkVoice, string? mood, bool videoAnnouncement)
         {
             if (_isPlayingUninterruptibleClip || _isWaitingForAi || _isShowingAiBubble) return;
             RunOnAvatar(() =>
             {
                 if (_isWaitingForAi || _isShowingAiBubble) return;   // re-checked on the UI thread, as WPF
-                var source = videoAnnouncement ? SpeechSource.VideoAnnouncement : flashPre ? SpeechSource.FlashPre : SpeechSource.Preset;
+                var source = videoAnnouncement ? SpeechSource.VideoAnnouncement : SpeechSource.Preset;
                 if (_isGiggling) { _speechQueue.Enqueue((text, unprompted, source, phraseAudioPath == null ? null : System.IO.Path.GetFileNameWithoutExtension(phraseAudioPath), mood)); return; }
                 if (!IsSpeechReady())
                 {
@@ -1337,7 +1337,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     ProcessNextSpeech();
                     return;
                 }
-                ShowSpeech(text, NextPresetGiggleSound(), aiGenerated: false, phraseAudioPath, barkVoice, preset: true, unprompted: unprompted, mood: mood, videoAnnouncement: videoAnnouncement, flashPre: flashPre);
+                ShowSpeech(text, NextPresetGiggleSound(), aiGenerated: false, phraseAudioPath, barkVoice, preset: true, unprompted: unprompted, mood: mood, videoAnnouncement: videoAnnouncement);
             });
         }
 
@@ -1345,7 +1345,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         internal bool NextPresetGiggleSound() => ++_presetGiggleCounter % 5 == 0;
 
         private void ShowSpeech(string text, bool playSound, bool aiGenerated, string? phraseAudioPath,
-                                bool barkVoice, bool preset, Action? onSpoken = null, bool unprompted = false, bool trigger = false, string? soundCaller = null, string? mood = null, string? emotionLineId = null, bool videoAnnouncement = false, bool flashPre = false)
+                                bool barkVoice, bool preset, Action? onSpoken = null, bool unprompted = false, bool trigger = false, string? soundCaller = null, string? mood = null, string? emotionLineId = null, bool videoAnnouncement = false)
         {
             _videoAnnouncementShowing = videoAnnouncement;
             if (videoAnnouncement) _videoAnnouncementLength = text.Length;
@@ -1365,7 +1365,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     if (!preset) AddToChatHistory(text, isUser: false);   // WPF Giggle logs nothing
                     if (aiGenerated) App.Brain?.NoteTubeLine(text);
 
-                    var source = trigger ? SpeechSource.Trigger : flashPre ? SpeechSource.FlashPre : preset ? SpeechSource.Preset : SpeechSource.AI;
+                    var source = trigger ? SpeechSource.Trigger : preset ? SpeechSource.Preset : SpeechSource.AI;
                     // #4071, WPF Speech.cs:442: EMI Desk hears every line, muted or hidden, before the gate below.
                     Windows.EmiDesk.EmiDeskService.Instance.NoteAvatarSpeaking(this);
                     // WPF Speech.cs:481: a hidden avatar skips the bubble and audio of every line.
@@ -1387,8 +1387,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     {
                         // WPF Speech.cs:114,646-661: the expression leads the bubble and voice by 0.6 s.
                         _isGiggling = true;
-                        _currentSpeechSource = source;
-                        _currentSpeechLength = text.Length;
                         spokenHandled = true;
                         _clipPlaying = Task.CompletedTask;   // WPF _isSpeakingAudio stays false until the clip plays
                         var generation = _triggerAnimationGeneration;
