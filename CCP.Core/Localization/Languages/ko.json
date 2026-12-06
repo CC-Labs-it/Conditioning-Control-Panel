@@ -404,6 +404,7 @@
   "friends_trail_tip_invite": "보냄, 도착, 읽음, 응답. 초대는 5분 뒤에 만료돼요.",
   "race_access_locked": "Back Room의 데모 또는 레이싱 팩으로 Racing Thoughts를 잠금 해제하세요.",
   "race_access_ready": "구매한 Racing Thoughts를 플레이할 수 있어요.",
+  "race_cloud_down": "BambiCloud가 응답하지 않습니다. 대신 파일을 불러오세요.",
   "race_track_locked": "이 트랙에는 해당 Racing Thoughts 팩이 필요해요.",
   "app_title": "컨디셔닝 컨트롤 패널",
   "awareness_consent_accept": "눈을 뜨게 하기",
