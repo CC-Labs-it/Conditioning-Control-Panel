@@ -1218,7 +1218,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var raw = await _videoBrowser.InvokeScriptAsync(DeeperPreview.LargestVideo(
                     "if(l._ccpVol!==" + v + "){" + VideoVolumeScript() + "}"
                     + "var r=l.getBoundingClientRect(),w=window.innerWidth||1,h=window.innerHeight||1;"
-                    + "return l.currentTime+'|'+(l.duration||0)+'|'+(l.paused?0:1)+'|'+r.left/w+'|'+r.top/h+'|'+r.width/w+'|'+r.height/h;"));
+                    + "return l.currentTime+'|'+(l.duration||0)+'|'+(l.paused?0:1)+'|'+r.left/w+'|'+r.top/h+'|'+r.width/w+'|'+r.height/h;", playerScroll: true));
 
                 if (load != _videoLoad || _pollDisabled || !_videoNavigated) return;
                 var parts = DeeperPreview.Unquote(raw).Split('|');
