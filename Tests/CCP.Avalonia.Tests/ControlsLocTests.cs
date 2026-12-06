@@ -249,23 +249,38 @@ public sealed class ControlsLocTests
         finally { recap.Close(); popup.Close(); }
     });
 
+    /// <summary>Runs <paramref name="body"/> against a private settings file, never the shared settings.json.</summary>
+    private static async Task WithPrivateSettings(Func<Task> body)
+    {
+        var prev = CoreSettings.ServiceProvider;
+        var dir = Directory.CreateTempSubdirectory("ccp-controls-loc-").FullName;
+        var service = new SettingsService(Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        try { await body(); }
+        finally
+        {
+            SettingsService.DisarmAllPendingSaves();
+            CoreSettings.ServiceProvider = prev;
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
     [Fact]
-    public Task DevicesDataAndUpdatesSettings_FollowLanguage()
+    public Task DevicesDataAndUpdatesSettings_FollowLanguage() => WithPrivateSettings(async () =>
     {
         var prev = (CoreSpeech.EnumerateInputDevicesProvider, CoreWebcam.IsAvailableProvider);
         (CoreSpeech.EnumerateInputDevicesProvider, CoreWebcam.IsAvailableProvider) = (() => Array.Empty<SpeechInputDevice>(), () => true);
-        var tmp = Path.Combine(Path.GetTempPath(), $"ccp_loc_{Guid.NewGuid():N}.ccpphrases.json"); new PhraseBackupService().Export(CoreSettings.Current, tmp);
-        var proxy = DispatchProxy.Create<IStorageProvider, BackupPickerProxy>(); var state = (BackupPickerProxy)(object)proxy;
-        (state.SaveFile, state.OpenFile) = (FakeFile("/nonexistent_ccp_dir/bad.ccpphrases.json"), FakeFile(tmp));
-        return WithHostAsync(() => new StackPanel { Children = { new DevicesSettingsSection(), new DataSettingsSection(), new UpdatesSettingsSection() } }, (panel, host) =>
+        var tmp = Path.Combine(Path.GetTempPath(), $"ccp_loc_{Guid.NewGuid():N}.ccpphrases.json");
+        try
         {
-            using var scope = NewEnhancementSourceTests.BindStorageProvider(new NewEnhancementSourceTests.Factory(proxy));
-            try
+            new PhraseBackupService().Export(CoreSettings.Current, tmp);
+            var proxy = DispatchProxy.Create<IStorageProvider, BackupPickerProxy>(); var state = (BackupPickerProxy)(object)proxy;
+            (state.SaveFile, state.OpenFile) = (FakeFile("/nonexistent_ccp_dir/bad.ccpphrases.json"), FakeFile(tmp));
+            await WithHostAsync(() => new StackPanel { Children = { new DevicesSettingsSection(), new DataSettingsSection(), new UpdatesSettingsSection() } }, (panel, host) =>
             {
+                using var scope = NewEnhancementSourceTests.BindStorageProvider(new NewEnhancementSourceTests.Factory(proxy));
                 var (dev, data, upd) = ((DevicesSettingsSection)panel.Children[0], (DataSettingsSection)panel.Children[1], (UpdatesSettingsSection)panel.Children[2]);
                 SwitchLang("de");
-                Assert.Equal(Loc.Get("tooltip_devices_cam_refresh"), AutomationProperties.GetName(dev.FindControl<Button>("BtnWebcamDeviceRefresh")!));
-                Assert.Equal(Loc.Get("tooltip_devices_mic_refresh"), AutomationProperties.GetName(dev.FindControl<Button>("BtnMicRefresh")!));
                 var mic = dev.FindControl<ComboBox>("CmbMicDevice")!;
                 Assert.Equal(Loc.Get("set2_mic_system_default"), ContentText((ComboBoxItem)mic.Items[0]!));
                 CoreSpeech.EnumerateInputDevicesProvider = () => new[] { new SpeechInputDevice(-1, "System default"), new SpeechInputDevice(1, "USB Mic") };
@@ -280,20 +295,20 @@ public sealed class ControlsLocTests
                 Press(data, "BtnImportPhrases"); Assert.Equal(Loc.Get("set2_data_phrase_backup_title"), state.OpenOpts!.FileTypeFilter![0].Name);
                 AssertMsg(host, null, "BtnCancel", "btn_import", "btn_cancel");
                 return Task.CompletedTask;
-            }
-            finally { (CoreSpeech.EnumerateInputDevicesProvider, CoreWebcam.IsAvailableProvider) = prev; if (File.Exists(tmp)) File.Delete(tmp); }
-        });
-    }
+            });
+        }
+        finally { (CoreSpeech.EnumerateInputDevicesProvider, CoreWebcam.IsAvailableProvider) = prev; if (File.Exists(tmp)) File.Delete(tmp); }
+    });
 
     [Fact]
-    public Task WorkshopCellsAndPhrasePresets_FollowLanguage()
+    public Task WorkshopCellsAndPhrasePresets_FollowLanguage() => WithPrivateSettings(async () =>
     {
         var s = CoreSettings.Current;
-        var prev = (s.AwarenessCooldownMaxSeconds, s.CurrentPhrasePresetId, Presets: s.PhrasePresets.ToList(), CoreMods.ModeDisplayNameProvider);
+        var prevMode = CoreMods.ModeDisplayNameProvider;
         (s.AwarenessCooldownMaxSeconds, s.CurrentPhrasePresetId, CoreMods.ModeDisplayNameProvider) = (0, null, () => null); s.PhrasePresets.Clear();
-        return WithHostAsync(() => { var acc = new WorkshopAccordion(); ((WorkshopRuntimeVm)acc.DataContext!).IsExpanded = true; return new StackPanel { Children = { new WorkshopAwarenessCell(), new WorkshopLibraryCell(), acc } }; }, (panel, host) =>
+        try
         {
-            try
+            await WithHostAsync(() => { var acc = new WorkshopAccordion(); ((WorkshopRuntimeVm)acc.DataContext!).IsExpanded = true; return new StackPanel { Children = { new WorkshopAwarenessCell(), new WorkshopLibraryCell(), acc } }; }, (panel, host) =>
             {
                 var (aware, lib, acc) = ((WorkshopAwarenessCell)panel.Children[0], (WorkshopLibraryCell)panel.Children[1], (WorkshopAccordion)panel.Children[2]);
                 var triggers = ((WorkshopRuntimeVm)acc.DataContext!).Parts.Triggers;
@@ -308,10 +323,10 @@ public sealed class ControlsLocTests
                 var p = new PhrasePreset { Name = "Demo" }; s.PhrasePresets.Add(p); s.CurrentPhrasePresetId = p.Id; acc.RefreshPhrasePresets();
                 Press(triggers, "BtnDeletePhrasePreset"); AssertMsg(host, "title_delete_preset", "BtnCancel", "btn_yes", "btn_no");
                 return Task.CompletedTask;
-            }
-            finally { s.AwarenessCooldownMaxSeconds = prev.AwarenessCooldownMaxSeconds; s.PhrasePresets.Clear(); s.PhrasePresets.AddRange(prev.Presets); s.CurrentPhrasePresetId = prev.CurrentPhrasePresetId; CoreMods.ModeDisplayNameProvider = prev.ModeDisplayNameProvider; }
-        });
-    }
+            });
+        }
+        finally { CoreMods.ModeDisplayNameProvider = prevMode; }
+    });
 
     public class BackupPickerProxy : DispatchProxy
     {

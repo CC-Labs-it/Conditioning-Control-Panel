@@ -50,7 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             SyncIntensity();
         }
 
-        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (IsLoaded) SyncIntensity(); });
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(SyncIntensity);
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {

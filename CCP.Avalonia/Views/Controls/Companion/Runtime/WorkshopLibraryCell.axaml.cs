@@ -74,7 +74,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             => global::Avalonia.Threading.Dispatcher.UIThread.Post(RefreshPool);
 
         private void OnLanguageChanged(object? sender, EventArgs e)
-            => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsLoaded) RefreshModeLabel(); });
+            => global::Avalonia.Threading.Dispatcher.UIThread.Post(RefreshModeLabel);
 
         private void RefreshModeLabel() => _modeLabel.Text = CoreMods.ModeDisplayName ?? Loc.Get("modpicker_name_ccp_default");
 

@@ -118,7 +118,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
         {
-            if (!IsLoaded) return;
             RefreshQuickRecalHint();
             foreach (var item in CmbMicDevice.Items) if (item is ComboBoxItem { Tag: int idx } cb && idx < 0) cb.Content = Loc.Get("set2_mic_system_default");
         });

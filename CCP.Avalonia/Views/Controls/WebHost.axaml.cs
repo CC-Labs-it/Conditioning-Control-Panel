@@ -555,7 +555,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 // CCP_LINUX_WEBVIEW=off: the reason is the user's own choice, not a missing package.
                 var hint = LinuxChoice == "off" ? null : _linuxHint.Value;
                 var reason = hint?.Text ?? UnavailableReason;   // the hint ends with LinuxDependencies.RestartHint
-                if (reason != null && reason != NoEngineReason) _txtReason.Text = reason;
+                if (reason != NoEngineReason) _txtReason.Text = reason;   // else the XAML {loc:Str} stays live
                 if (hint?.Command is { } command)
                 {
                     var copy = this.FindControl<Button>("BtnCopyCommand")!;
