@@ -240,11 +240,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>--render-all's sample: the Breakout demo's frame with no page loaded.</summary>
         internal GameWindow() : this(Games[BreakoutDemoId]) { }
 
+        // WPF ChaosWebViewHost.cs:1503-1509, ChaosTunnelService.cs:221-229: keep the swapchain composited by DWM
+        // (anti-MPO) and stop Chromium's occlusion tracker throttling a page native windows stack over.
+        internal const string ChromiumCompositionArguments =
+            "--disable-direct-composition-video-overlays --disable-features=CalculateNativeWinOcclusion";
+
         internal static void ConfigureHostedPageMotion(WebViewEnvironmentRequestedEventArgs args)
         {
+            args.EnableDevTools = false;   // WPF ChaosWebViewHost.cs:1527, every engine
             if (args is not global::Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs windows) return;
             var level = CoreSettings.Current.MotionLevel;
-            windows.AdditionalBrowserArguments = HostedPageMotion.Merge(windows.AdditionalBrowserArguments, level);
+            windows.AdditionalBrowserArguments = HostedPageMotion.Merge(ChromiumCompositionArguments + " " + windows.AdditionalBrowserArguments, level);
             // WebView2 refuses a user-data folder reopened with other arguments (Platform/WebViewProfile), so
             // the motion switch never rides the shared profile; one folder per switch (WPF ChaosWebViewHost.cs:1475-1484).
             if (windows.UserDataFolder == WebViewProfile.Folder)
@@ -276,7 +282,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (spec.Id == DtrhId) Web.BrowserProcessFailed += () => RecoverDtrh("process-failed");
             // Glassroad speaks only chrome.webview (WebView2 native); WebKitGTK gets it from the shim.
             if (spec.Id == "goon" || IsGlassroad) Web.InjectCarrier = true; // before the native view or first navigation
-            if (spec.Id == FypId || spec.Id == JustDropId || spec.Id == "loom" || IsRace || IsGlassroad) Web.BrowserProcessFailed += () => { if (!_closing) Close(); };
+            if (spec.Id == JustDropId) Web.BrowserProcessFailed += () => { ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop(); if (!_closing) Close(); };
+            if (spec.Id == FypId || spec.Id == "loom" || IsRace || IsGlassroad) Web.BrowserProcessFailed += () => { if (!_closing) Close(); };
             if (IsGlassroad) Web.BrowserProcessUnresponsive += () => _grUnresponsive = true;
             // WPF ChaosWebViewHost.cs:1645: Just Drop owns its window mode.
             if (spec.Id != JustDropId)
@@ -385,6 +392,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             if (spec.Id == JustDropId) Closed += (_, _) =>
             {
+                StopJustDropHaptics();
                 JustDropOrdersService.Invalidate();
                 Windows.MainShellWindow.Current?.RefreshTakeawayShelf();
             };
@@ -467,6 +475,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 {
                     var early = JObject.Parse(Unwrap(json));
                     if ((string?)early["type"] == "ccp-host-escape") HandleJustDrop(early);
+                    // The shop asks for caps on mount and never posts ready (WPF JustDropHostService.cs:320-322).
+                    else if ((string?)early["type"] == "caps-request" && JustDropBridge.IsPageEnvelope(early)) _justDropCapsHeld = true;
                 }
                 catch (Exception ex) { Log.Debug("[Game] unreadable early message: {E}", ex.Message); }
                 return;
@@ -665,6 +675,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal static void CloseAllForPanic()
         {
+            ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop();
             _goonPanicEpoch++;
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
             GameWindow[] all;
