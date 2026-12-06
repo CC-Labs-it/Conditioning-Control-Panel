@@ -549,6 +549,7 @@ namespace ConditioningControlPanel
 
             stack.Children.Add(CreateSectionHeader("Mod Info"));
             stack.Children.Add(CreateSectionDescription("Basic metadata for your mod package. Name and author are required. The preview image appears as your mod's thumbnail in the mod browser."));
+            stack.Children.Add(CreateGuideLink());
 
             stack.Children.Add(CreateFieldLabel("Mod Name *"));
             _txtModName = CreateDarkTextBox();
@@ -585,6 +586,28 @@ namespace ConditioningControlPanel
             stack.Children.Add(CreateFieldLabel("Preview Image"));
             var previewSlot = CreateImageSlot("preview", "Preview Image", 160, 120);
             stack.Children.Add(previewSlot);
+        }
+
+        /// <summary>The written modding guide (checklist, formats, limits, worked example).</summary>
+        internal const string ModdingGuideUrl = HelpContentService.ModdingGuideUrl;
+
+        private TextBlock CreateGuideLink()
+        {
+            var link = new System.Windows.Documents.Hyperlink(
+                new System.Windows.Documents.Run("Open the full modding guide (checklist, file formats, sizes, a worked example)"))
+            {
+                NavigateUri = new Uri(ModdingGuideUrl),
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF69B4")),
+            };
+            link.RequestNavigate += (_, e) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
+                catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: could not open the modding guide"); }
+                e.Handled = true;
+            };
+            var text = new TextBlock { FontSize = 12, Margin = new Thickness(0, -6, 0, 14), TextWrapping = TextWrapping.Wrap };
+            text.Inlines.Add(link);
+            return text;
         }
 
         // FX palette rows are "unset = inherit": a row still on this value exports as null, so the
