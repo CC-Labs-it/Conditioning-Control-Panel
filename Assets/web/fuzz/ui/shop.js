@@ -13,8 +13,8 @@ import { bindReadOnlyTip, createTip } from './shop-tip.js';
 import { hueClass } from './palette.js';
 import { goalState } from './purchase-feel.js';
 import { ridersFor, fateOf } from '../sim/economy.js';
-import { FATE_BY_ID, SEEDS } from '../data/fate.js';
-import { FATE_CAPTION, STAMP_MS, STAMP_STAGGER_MS, fateClasses, fateCss, fateMarks, fateShelf, stampedSeeds } from './fate-look.js';
+import { FATE_BY_ID, isSeed } from '../data/fate.js';
+import { FATE_CAPTION, FATE_SEEN_TAG, STAMP_MS, STAMP_STAGGER_MS, endingOfCard, fateClasses, fateCss, fateMarks, fatePickLine, fateShelf, seedOrder, seenEnding, stampedSeeds } from './fate-look.js';
 import { SHOP_READY_CSS, hop, nextNudge, readyStep, NUDGE_GAP_MS } from './shop-ready.js';
 import { offerBadge, paintBadges, repeatBadgeCss } from './repeat-badge.js';
 import { devicePlatform, offeredWindow } from './platform.js';
@@ -196,6 +196,7 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
     const rep = doc.createElement('em');
     rep.className = 'rep';
     body.append(name, rep, what);
+    if (isSeed(item.id)) { const pick = doc.createElement('em'); pick.className = 'fate-pick'; pick.textContent = fatePickLine(item); body.appendChild(pick); }   // T&C 1.0.1: says it picks the ending
     const riders = ridersFor(engine.run, item.id).map((id) => BY_ID[id]);
     if (riders.length) {
       const also = doc.createElement('em');
@@ -217,8 +218,11 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
     if (tag) el.appendChild(tag);
     const art = tileArt(doc, item);
     el.append(art, body, cost, ...fateMarks(doc, item));
+    /* T&C 1.0.1 (owner 2026-12-02): a set card or ending card whose ending the player already has wears a paper sticker. */
+    let seen = null;
+    if (endingOfCard(item)) { seen = doc.createElement('i'); seen.className = 'fate-seen'; seen.textContent = FATE_SEEN_TAG; seen.hidden = true; el.appendChild(seen); }
     el.setAttribute('aria-label', name.textContent);
-    const r = { el, costNum, tag, bar: el.querySelector('.bar'), item, art: art.classList.contains('rep-ico') ? art : null, rep };
+    const r = { el, costNum, tag, bar: el.querySelector('.bar'), item, art: art.classList.contains('rep-ico') ? art : null, rep, seen, name: name.textContent };
     let pointer = '';
     el.addEventListener('pointerdown', (e) => { pointer = e.pointerType; });
     el.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') tip.show(r, false); });
@@ -247,6 +251,10 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
       r.waiting = waiting;
     }
     r.el.classList.toggle('short', short);
+    if (r.seen) {
+      const s = seenEnding(engine.life, it);
+      if (r.seen.hidden === s) { r.seen.hidden = !s; r.el.setAttribute('aria-label', s ? `${r.name}, ${FATE_SEEN_TAG}` : r.name); }
+    }
     const badge = offerBadge(it, run);
     paintBadges(r.art, badge);
     setText(r.rep, badge ? badge.label : '');
@@ -295,7 +303,8 @@ export function createShop({ doc, engine, onPress, onReady = () => {} }) {
     box.hidden = false;
     const picked = fateOf(run), raw = offered(size);
     /* The whole offer feeds the shelf, so a small window never splits the seeds (classic shop: equal prices sort by ITEMS). */
-    const win = fateShelf(raw, picked, picked ? raw : offered(99), SEEDS);
+    /* T&C 1.0.1: the shelf order is the run's own (ui/fate-look.js seedOrder), Go Outside always last. */
+    const win = fateShelf(raw, picked, picked ? raw : offered(99), seedOrder(run.seed));
     drawShelf(win.seeds, picked);
     drawLocked(win.seeds);
     tailDue = tailTime(win.seeds.length, picked);

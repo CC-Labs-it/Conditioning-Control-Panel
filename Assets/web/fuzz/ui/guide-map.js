@@ -14,14 +14,14 @@ import { iconFor } from './icons.js';
 import { _loadDemos } from './fork.js';
 import { THEME_IDS, THEME_PALETTES } from './palette.js';
 import { sfx } from './unlocks/basics/fx.js';
-import { islandGone, islandLocked, islandState, layoutWorld, SHOP_BY_ID, TYPES, worldStates } from './guide-world-model.js';
+import { islandGone, islandLocked, islandState, layoutWorld, ROAD_END, ROAD_END_COPY, roadEndOf, SHOP_BY_ID, TYPES, worldStates } from './guide-world-model.js';
 import { createSea, depthLabel } from './guide-sea.js';
 import { paintBadges, standingBadges } from './repeat-badge.js';
 import { TIP_REPLAY } from '../data/content/tips.js';
 import { shopDoor } from './shop.js';
 import { devicePlatform } from './platform.js';
 import { whole } from '../sim/format.js';
-import { FATE_GUIDE_CSS, fateClasses, fateMarks, LOCK_SVG } from './fate-look.js';
+import { FATE_GUIDE_CSS, FATE_SEEN_TAG, fateClasses, fateMarks, LOCK_SVG, mapSeen } from './fate-look.js';
 import { PHONE_SHELL } from './perf.js';
 import { MAP_PINCH_ATTR, fingers, guideZoomRange, pinchScroll, pinchZoom } from './map-zoom.js';
 
@@ -41,6 +41,11 @@ const LOCKED_CSS = `
 .gr .isl[data-tc-locked] > .tt { display: none; }
 .gr .tk.cut-isl { margin: -35px 0 0 -35px; }
 .gr .gr-card .hd.cut-hd .ic { color: var(--paper); background: var(--ink); border-radius: 50%; display: grid; place-items: center; }
+`;
+/* The road's end before a set is picked: the fate card look (ui/fate-look.js) with a chalk question mark and its END seal. */
+const ROAD_END_CSS = `
+.gr .tk.road-end .re-q { position: relative; z-index: 1; font: 900 42px/1 system-ui, sans-serif; color: #fff; pointer-events: none; }
+.gr .gr-card .hd .re-q { display: grid; place-items: center; width: 100%; height: 100%; background: #0b0b0d; color: #fff; font: 900 30px/1 system-ui, sans-serif; }
 `;
 
 const STATUS = { own: 'You have this.', offer: 'On offer now.', skip: 'Walked past it. Still on offer.', later: 'Not open yet.', off: 'Not on your route this run.' };
@@ -246,6 +251,7 @@ export function createGuide(ctx) {
   ctx.css('[data-tc-gone] { display: none !important; }');   // small edition: cut rows and their islands (S3)
   ctx.css(FATE_GUIDE_CSS);   // the Fate pocket: the shop's fate card look (ui/fate-look.js)
   ctx.css(LOCKED_CSS);   // small edition: locked tiles and the locked island (owner 2026-11-29)
+  ctx.css(ROAD_END_CSS);   // the road's end (T&C 1.0.1): the run's own ending, or a blank fate card before a pick
   /* Rows this device cannot use (ui/platform.js) read as off, with the reason on their card. */
   const platform = devicePlatform(win, () => ctx.caps || {});
   const statusOf = (id, st) => (view?.device?.[id] ? platform.whyNot(id) : STATUS[st]) || '';
@@ -360,6 +366,7 @@ export function createGuide(ctx) {
       const bd = mk('span', 'bd', b);
       bd.innerHTML = TICK;
       b.append(...fateMarks(doc, BY_ID[n.id]));
+      if (n.id === ROAD_END) b.classList.add('road-end');   // its face follows the run (paintRoadEnd)
       tokens[n.id] = b;
     }
     /* One lock token per island, shown only while the island is locked (an island only the full game has). */
@@ -404,6 +411,33 @@ export function createGuide(ctx) {
     mini.querySelector('.tr').style.cssText = `left:${Math.round(W.CX * k) - 1}px;top:${Math.round(100 * k)}px;width:2px;height:${Math.round((W.H - 600) * k)}px`;
   }
 
+  /** The road's end (ui/guide-world-model.js ROAD_END): the face of the ending this run holds, in that ending's own look,
+   *  or a blank fate card with a question mark before a set is picked. Never Drop, unless the run already owns it. */
+  let roadFace = '';
+  function paintRoadEnd(b, st) {
+    const held = roadEndOf(ctx.state), face = held || '?';
+    b.setAttribute('aria-label', held ? `${nameOf(held)}, ${statusOf(held, st)}` : ROAD_END_COPY.aria);
+    if (face === roadFace) return;
+    roadFace = face;
+    for (const el of [...b.children]) if (!el.classList.contains('bd')) el.remove();   // keep the tick
+    const look = held ? fateClasses(BY_ID[held]) : ['fate', 'fate-end'];
+    b.classList.remove('fate', 'fate-end', 'fate-seed');
+    b.classList.add(...look);
+    if (held) b.prepend(icon(held));
+    else { const q = mk('span', 're-q'); q.textContent = '?'; q.setAttribute('aria-hidden', 'true'); b.prepend(q); }
+    b.append(...fateMarks(doc, held ? BY_ID[held] : { fate: 'road', kind: 'end' }));
+  }
+
+  /** T&C 1.0.1 (owner 2026-12-02): once per set, the set's ending card wears the shop's sticker when that ending is already in
+   *  the life. The set's other cards and the road end stay clean (ui/fate-look.js mapSeen). */
+  function paintSeen(b, item) {
+    const s = mapSeen(ctx.life, item);
+    let tag = b.querySelector('.fate-seen');
+    if (s && !tag) { tag = mk('i', 'fate-seen', b); tag.textContent = FATE_SEEN_TAG; tag.setAttribute('aria-hidden', 'true'); }
+    if (tag) tag.hidden = !s;
+    if (s && !b.getAttribute('aria-label')?.endsWith(FATE_SEEN_TAG)) b.setAttribute('aria-label', `${b.getAttribute('aria-label') || ''}, ${FATE_SEEN_TAG}`);
+  }
+
   let lockedIsl = new Set();
   function applyStates() {
     view = worldStates(ctx.state, W, { canOffer: platform.canOffer });
@@ -412,17 +446,19 @@ export function createGuide(ctx) {
     for (const [id, b] of Object.entries(tokens)) {
       const st = view.states[id];
       for (const s of ['own', 'offer', 'skip', 'later', 'off', 'cut']) b.classList.toggle(s, s === st);
-      b.toggleAttribute('data-tc-gone', st === 'gone' || (st === 'cut' && lockedIsl.has(W.nodes.find((n) => n.id === id)?.lane)));   // small: a cut row is not on the map
+      b.toggleAttribute('data-tc-gone', st === 'gone' || st === 'retired' || (st === 'cut' && lockedIsl.has(W.nodes.find((n) => n.id === id)?.lane)));   // small: a cut row is not on the map
       if (st === 'cut') {   // small: a locked tile, nothing of the thing on it
         if (!b.querySelector('.cut-lock')) b.appendChild(lockMark());
         b.setAttribute('aria-label', LOCKED_ROW_COPY.line);
         continue;
       }
+      if (id === ROAD_END) { paintRoadEnd(b, st); continue; }
       b.setAttribute('aria-label', `${nameOf(id)}, ${statusOf(id, st)}`);
       if (BY_ID[id]) paintBadges(b, standingBadges(BY_ID[id], ctx.state));   // level and copies, ui/repeat-badge.js
       if (BY_ID[id]?.fate) {   // the picked set lit; a seed this run can never take wears the stamp (ui/fate-look.js)
         b.classList.toggle('fate-lit', picked === BY_ID[id].fate);
         b.classList.toggle('fate-stamp', BY_ID[id].step === 1 && st === 'off');
+        paintSeen(b, BY_ID[id]);
       }
     }
     for (const i of W.islands) {
@@ -559,8 +595,13 @@ export function createGuide(ctx) {
   scroll.addEventListener('pointercancel', endDrag);
   scroll.addEventListener('pointerleave', () => { endDrag(); tip.hidden = true; });
   function showTip(tk, cx, cy) {
-    const id = tk.dataset.id, st = view?.states[id];
+    let id = tk.dataset.id;
+    const st = view?.states[id];
     if (tk.classList.contains('cut')) { tip.innerHTML = `<span>${esc(LOCKED_ROW_COPY.line)}</span>`; tip.hidden = false; placeTip(cx, cy); return; }
+    if (id === ROAD_END) {   // the road's end: the ending it stands for, or its line before a pick
+      id = roadEndOf(ctx.state);
+      if (!id) { tip.innerHTML = `<b>${esc(ROAD_END_COPY.title)}</b><span>${esc(ROAD_END_COPY.line)}</span>`; tip.hidden = false; placeTip(cx, cy); return; }
+    }
     const cost = BY_ID[id] ? E.price(ctx.state, id) : SHOP_BY_ID[id]?.cost;
     tip.innerHTML = `<b>${esc(nameOf(id))}</b><span>${esc(statusOf(id, st))}${st !== 'own' && cost ? ' ' + esc(ctx.fmt(cost)) + ' ' + esc(ctx.brand.currency) : ''}</span>`;
     tip.hidden = false;
@@ -690,6 +731,15 @@ export function createGuide(ctx) {
   }
   function select(id) {
     if (SHOP_BY_ID[id]) { selectShop(id); return; }
+    if (id === ROAD_END && roadEndOf(ctx.state) !== ROAD_END) {   // the road's end: the ending it stands for, or its own card
+      const held = roadEndOf(ctx.state);
+      if (held) { select(held); return; }
+      const c = newCard();
+      mark(id);
+      const q = mk('span', 're-q'); q.textContent = '?'; q.setAttribute('aria-hidden', 'true');
+      header(c, q, ROAD_END_COPY.title, ROAD_END_COPY.line);
+      return;
+    }
     const it = BY_ID[id];
     if (!it) return;
     const c = newCard();
@@ -713,7 +763,10 @@ export function createGuide(ctx) {
     }
     const needs = E.needsOf(ctx.state, it), needsOf = (r) => E.needsOf(ctx.state, r);   // small: through the edition (reqFor)
     chips(c, 'Needs', [...(needs.req || []), ...(needs.any || [])].filter((q) => BY_ID[q] && q !== 'start'));
-    chips(c, 'Opens', Object.values(BY_ID).filter((r) => r.group === 'run' && !E.asleep(ctx.state, r.id) && (needsOf(r).req?.includes(id) || needsOf(r).any?.includes(id))).map((r) => r.id).slice(0, 8));
+    /* A retired ending is never listed as something a row opens; the road's end lists the ending it stands for. */
+    const opens = Object.values(BY_ID).filter((r) => r.group === 'run' && !E.asleep(ctx.state, r.id) && (needsOf(r).req?.includes(id) || needsOf(r).any?.includes(id))).map((r) => r.id)
+      .map((r) => (r === ROAD_END ? roadEndOf(ctx.state) : r)).filter((r) => r && (!E.OFF_SHELF.has(r) || E.has(ctx.state, r)));
+    chips(c, 'Opens', [...new Set(opens)].slice(0, 8));
     const foot = mk('div', 'foot', c);
     const type = W.nodes.find((n) => n.id === id)?.type;
     mk('span', '', foot, [laneLine(it.lane), type && TYPES[type] && it.lane !== 'trunk' ? `${TYPES[type][0]} row` : ''].filter(Boolean).join(', '));
