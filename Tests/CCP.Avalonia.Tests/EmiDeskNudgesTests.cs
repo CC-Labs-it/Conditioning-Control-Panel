@@ -89,6 +89,7 @@ public sealed class EmiDeskNudgesTests
         await desk.Summon(); await SettleQuiet(desk);
         EmiState.Current.PetGistGot = EmiState.Current.RingGistGot = EmiState.Current.PinGistGot = true;
         advance(TimeSpan.FromMinutes(10)); desk.PollNudgesOnce(); Assert.Empty(EmiState.Current.NudgeFires);
+        desk.ResetNudgesForTest(); Assert.True(desk.IsOut); Assert.False(desk.NudgesArmed);
         desk.ResetOnboarding(); Assert.True(desk.NudgesArmed);
         advance(TimeSpan.FromSeconds(25)); desk.PollNudgesOnce();
         Assert.Equal("pat test line", DrainSpeech(desk.Window!));
