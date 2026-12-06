@@ -221,13 +221,23 @@
 @keyframes rr-tw { 0%, 100% { opacity: 0; transform: scale(.5) rotate(0); } 45%, 55% { opacity: 1; transform: scale(1) rotate(20deg); } }
 @keyframes rr-nudge { 0%, 86%, 100% { transform: rotate(8deg); } 90% { transform: rotate(-6deg) scale(1.1); } 94% { transform: rotate(12deg); } }
 
-/* one column: the decision straight after the title, the poster last */
+/* one column: the title, the road, the endings, the poster, and the decision (Renew, New run) last (owner 2026-12-01:
+   it is the last thing seen, there is no coming back to this card) */
 @media (max-width: 880px) {
   #cards .rr { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 14px; box-shadow: 6px 6px 0 var(--rr-deep); }
   #cards .rr .rr-col { display: contents; }
-  #cards .rr .rr-splash { order: 1; } #cards .rr .rr-next { order: 2; } #cards .rr .rr-road { order: 3; } #cards .rr .rr-coll { order: 4; }
-  #cards .rr .rr-poster { order: 5; width: min(86%, 440px); justify-self: center; margin: 4px 0 10px; }
+  #cards .rr .rr-splash { order: 1; } #cards .rr .rr-road { order: 2; } #cards .rr .rr-coll { order: 3; }
+  #cards .rr .rr-poster { order: 4; width: min(86%, 440px); justify-self: center; margin: 4px 0 10px; }
+  #cards .rr .rr-next { order: 5; }
 }
+/* the leave confirm (ui/recap/sure.js), in place of the Next run row; still, no animation */
+#cards .rr .rr-sure { display: grid; gap: 12px; padding: 4px 0 2px; }
+#cards .rr .rr-sure[hidden] { display: none; }
+#cards .rr .rr-sureq { margin: 0; font: 700 18px/1.3 var(--body); color: #fff; }
+#cards .rr .rr-surerow { display: flex; flex-wrap: wrap; gap: 10px; }
+#cards .rr .rr-sureyes, #cards .rr .rr-sureno { min-height: 44px; padding: 8px 18px; border: 3px solid #fff; border-radius: 12px; font: 700 16px var(--body); }
+#cards .rr .rr-sureyes { background: var(--gold); color: var(--rr-ink); border-color: var(--rr-ink); }
+#cards .rr .rr-sureno { background: transparent; color: #fff; }
 @media (max-width: 560px) {
   #cards .rr .rr-coll, #cards .rr .rr-nextrow, #cards .rr .rr-side { grid-template-columns: minmax(0, 1fr); }
   #cards .rr .rr-seen { width: 100%; }
