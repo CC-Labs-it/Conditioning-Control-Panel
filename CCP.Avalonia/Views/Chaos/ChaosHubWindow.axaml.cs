@@ -16,6 +16,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Localization;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Chaos
@@ -34,20 +35,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     ///    switch / bench buy spend and save it with WPF's prices and gates (see <c>Shelf</c>).
     ///    The constructor reloads the save via <c>ChaosMeta.Init</c>, except under
     ///    <c>RenderProof.Rendering</c>, where it draws the in-memory state and writes nothing.
-    ///    Still sample data: mantras and the codex (ChaosBoonPool / ChaosBubbleVariants are
-    ///    run-engine, head-side). ponytail: <c>ChaosArt</c> returns
-    ///    <c>System.Windows.Media.ImageSource</c>, so only its path half can ever move; the hub's
-    ///    ChaosSfx cues and lesson/script-locked row dressing are not ported. Unlock cards are
+    ///    Mantras and the codex read Core discovery state and catalogues; the bench's
+    ///    remaining ChaosSfx cues are not ported. Lesson/script locks and unlock cards are
     ///    (<see cref="ChaosUnlockCardLayer"/>).
-    ///  - The four partials the WPF class spans (Bench / Reveals / Lessons / Debug) are NOT in
-    ///    this layer. <c>BuildBench</c> is inlined here over Core <c>ChaosBench</c>; reveal
-    ///    flashes, the lesson panel and the CCP_CHAOS_DEBUG strip are dropped, so pills and
-    ///    headers render in their revealed state.
-    ///  - The whole Skia menu scene (fog, per-frame glint masks, blooms, the crossfading
-    ///    flipbook) and the NAudio menu music are gone: no SkiaSharp and no NAudio on this head,
-    ///    and a view layer may not add a package. <c>SetupMenuMotion</c>'s breathing/wobble/glow
-    ///    loop has no faithful Avalonia twin without re-authoring it, so it is a stub and the
-    ///    static frame renders — see the note on that method.
+    ///  - <c>BuildBench</c> is inlined over Core <c>ChaosBench</c>; first-open reveal flashes
+    ///    live in ChaosHubWindow.Reveals.cs; reveal visibility clamps are <c>ApplyReveals</c>, and
+    ///    the CCP_CHAOS_DEBUG strip remains unported.
+    ///  - The menu flipbook and motion live in ChaosHubWindow.Menu.cs. The Skia fog,
+    ///    per-frame glint masks and blooms remain unported; the menu music lives in ChaosHubWindow.Music.cs.
     ///  - <c>Visibility</c> -> <c>IsVisible</c>; <c>DragMove()</c> -> <c>BeginMoveDrag(e)</c>;
     ///    <c>MouseLeftButtonDown</c> -> <c>PointerPressed</c>; <c>StateChanged</c> ->
     ///    <c>GetObservable(WindowStateProperty)</c>; <c>ToolTip =</c> -> <c>ToolTip.SetTip</c>;
@@ -59,6 +54,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// </summary>
     public partial class ChaosHubWindow : Window
     {
+        // WPF ChaosHubWindow.xaml.cs:30-45: one live hub, released when it closes.
+        internal static ChaosHubWindow? Current { get; private set; }
+
+        internal static Func<Window?> OwnerWindow = () => Views.Windows.MainShellWindow.Current;
+
+        // WPF ChaosOverlayWindow.xaml.cs:873-883 and DtrhHostService.cs:949-952.
+        internal static void OpenAt(string? tab = null)
+        {
+            if (ChaosRunHost.IsActive) return;
+            var hub = Current;
+            if (hub == null)
+            {
+                hub = new ChaosHubWindow();
+                var owner = OwnerWindow();
+                // Avalonia requires a visible owner; the launcher can leave the shell hidden.
+                if (owner?.IsVisible == true) hub.Show(owner);
+                else hub.Show();
+            }
+            hub.BindShell(OwnerWindow());
+            if (tab != null) hub.NavigateTo(tab);
+            else hub.Activate();
+        }
+
+        // WPF DtrhHostService.cs:950-952 and ChaosOverlayWindow.xaml.cs:880-882 own the hub by the main
+        // window, so it closes with it. A hub shown without an owner (hidden shell) follows the shell too.
+        private Window? _shell;
+
+        internal void BindShell(Window? shell)
+        {
+            if (ReferenceEquals(_shell, shell)) return;
+            if (_shell != null) _shell.Closed -= ShellClosed;
+            _shell = shell;
+            if (_shell != null) _shell.Closed += ShellClosed;
+        }
+
+        private void ShellClosed(object? sender, EventArgs e) => Close();
+
         private static readonly Random _rng = new();
         private int _waves = 5;
 
@@ -106,16 +138,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private T Part<T>(string name) where T : Control => this.FindControl<T>(name)
             ?? throw new InvalidOperationException($"ChaosHubWindow: no '{name}' in the XAML");
 
+        internal static Action<string, float> PlayCue = ChaosOverlayWindow.ChaosSfx.Play;
+        private bool _uiSoundsReady;
+
         public ChaosHubWindow()
         {
+            AddHandler(Button.ClickEvent, (_, _) => { if (_uiSoundsReady) PlayCue("ui_click", 0.3f); }, RoutingStrategies.Bubble, true);
             // Init runs WPF's on-load refunds/sanitize, which can save. A render draws the
             // in-memory state instead, so --render-all never writes a real profile.
             if (!RenderProof.Rendering) ChaosMeta.Init();
             AvaloniaXamlLoader.Load(this);
+            var logo = ChaosArt.TryLoad(ChaosArt.FilePath("menu_logo.png"));
+            Part<Image>("MenuLogoImage").Source = logo;
+            Part<StackPanel>("MenuLogoFallback").IsVisible = logo == null;
+            // WPF ChaosHubWindow.xaml.cs:108-118: optional title and dollhouse art.
+            var banner = ChaosArt.MenuImage("banner.png");
+            Part<Image>("BannerImage").Source = banner;
+            Part<Image>("BannerImage").IsVisible = banner != null;
+            var backdrop = ChaosArt.Resolve("hub", "backdrop");
+            Part<Image>("HubBackdrop").Source = backdrop;
+            Part<Image>("HubBackdrop").IsVisible = backdrop != null;
 
             _dollhouseView = Part<Grid>("DollhouseView");
             UnlockCards = new ChaosUnlockCardLayer(Part<Grid>("UnlockCardLayer"));
-            Closed += (_, _) => UnlockCards.Stop();
+            // A --render-all instance is never shown, so it never becomes the live hub.
+            if (!RenderProof.Rendering) Current = this;
+            Closed += (_, _) =>
+            {
+                BindShell(null);
+                UnlockCards.Stop();
+                StopRevealFlashes();
+                foreach (var timer in _balanceAnims.Values) timer.Stop();
+                _balanceAnims.Clear();
+                _balanceTickOwner = null;
+                StopMenuArt();
+                if (ReferenceEquals(Current, this)) Current = null;
+            };
             _menuView = Part<Grid>("MenuView");
             _menuLeftCol = Part<Grid>("MenuLeftCol");
             _panelImprove = Part<Grid>("PanelImprove");
@@ -228,8 +286,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ShowTab("loadout");
             _btnMenuStory.IsEnabled = StoryModeEnabled;   // greyed until story ships
             UpdateMuteIcon(CoreSettings.Current.ChaosMenuMusicMuted);
+            SetupMenuMotion();   // before ShowMenuView, which starts the menu art
             ShowMenuView();      // the main menu is the landing view; the dollhouse waits behind it
-            SetupMenuMotion();   // ponytail stub — see the method
+            _uiSoundsReady = true;
             Opened += (_, _) => IntroShown = OnHubOpenedReveals();   // WPF ChaosHubWindow.xaml.cs:81 Loaded
         }
 
@@ -241,22 +300,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF ChaosHubWindow.Reveals.cs:139-153: the first hub open ever shows the intro card
         /// modally BEFORE anything else speaks, then marks <c>SeenIntroGuide</c> and saves - on any
         /// close, panic included, exactly as WPF's ShowDialog returned. A render never opens it.
-        /// ponytail: the rest of that pass (SeenDollhouse + Bark first-open line :156-163, the
-        /// "hub_open" reveal flashes :165) needs RevealService/Bark on this head.</summary>
-        private async System.Threading.Tasks.Task OnHubOpenedReveals()
+        /// Then the first-open bark and hub_open reveal pass run, in WPF order.</summary>
+        internal async System.Threading.Tasks.Task OnHubOpenedReveals()
         {
             if (_dollhouseBeatsFired || RenderProof.Rendering) return;
             _dollhouseBeatsFired = true;
+            ChaosIntroWindow? intro = null;
             try
             {
                 if (!ChaosMeta.State.SeenIntroGuide)
                 {
-                    await new ChaosIntroWindow().ShowDialogSafe(this);
+                    intro = new ChaosIntroWindow();
+                    await intro.ShowDialogSafe(this);
                     ChaosMeta.State.SeenIntroGuide = true;
                     ChaosMeta.Save();
                 }
             }
             catch (Exception ex) { Log.Warning("Chaos intro guide failed ({E})", ex.Message); }
+            if (_revealClosed) return; // A closed hub must not start FX after the modal returns.
+            // WPF's modal ignored panic, so it never reached here on one. After a panic she must not
+            // speak or chime: SeenDollhouse and the pending reveals wait for the next open.
+            if (intro?.ClosedByPanic == true) return;
+            try
+            {
+                if (!ChaosMeta.State.SeenDollhouse)
+                {
+                    ChaosMeta.State.SeenDollhouse = true;
+                    ChaosMeta.Save();
+                    Platform.BarkHead.Engine?.Raise("ChaosDollhouseFirstOpen");
+                }
+            }
+            catch (Exception ex) { Log.Debug("Dollhouse first-open beat: {E}", ex.Message); }
+            RunRevealFlashes();
         }
 
         /// <summary>Stand-in for <c>Services.Chaos.ChaosModeService.StoryModeEnabled</c>, which is
@@ -285,8 +360,72 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _tabEnhance.IsEnabled = true;
             _tabRun.IsEnabled = true;
             _tabImprove.IsEnabled = true;
-            // The Diary tab only appears once there's something in it (met a bubble down there).
-            _tabDiary.IsVisible = DiaryUnlocked;
+            ApplyReveals();   // WPF xaml.cs:73-74: ApplyUnlocks, then the reveal gates on top
+        }
+
+        private const string RevealWallTip = "there's a wall here that isn't quite a wall.";
+
+        /// <summary>WPF ChaosHubWindow.Reveals.cs:54-132 (ported from #4013): hide or show every
+        /// gated surface from the current reveal state. Presentation only, never writes settings.</summary>
+        internal void ApplyReveals()
+        {
+            try
+            {
+                // The Looking Glass is greyed behind a "???" wall, not hidden, until Slipping.
+                bool glass = RevealService.IsUnlocked(RevealIds.TabLookingGlass);
+                _tabImprove.IsEnabled = glass;
+                _tabImprove.Opacity = glass ? 1.0 : 0.40;
+                _tabImprove.Content = glass ? "the Looking Glass" : Glyphed(13, "???", IconKind.LockClosed);
+                ToolTip.SetTip(_tabImprove, glass ? null
+                    : RevealWallTip + "\n" + ChaosRanks.RankSpecifics(ChaosRank.Slipping, ChaosMeta.State.RunsCompleted));
+                ToolTip.SetShowOnDisabled(_tabImprove, !glass);
+                if (!glass && _tabImprove.IsChecked == true) ShowTab("loadout");
+
+                // Toybox shelves follow the sewn pockets; the bag grids mirror them.
+                bool toys = RevealService.IsUnlocked(RevealIds.SectionToys);
+                bool accessories = RevealService.IsUnlocked(RevealIds.SectionAccessories);
+                foreach (var name in new[] { "HdrToys", "BoonHostSkills", "CardBagToys" }) Part<Control>(name).IsVisible = toys;
+                foreach (var name in new[] { "HdrAccessories", "BoonHostAccessories", "CardBagAccessories" }) Part<Control>(name).IsVisible = accessories;
+                Part<Control>("StubToys").IsVisible = !toys;
+                Part<Control>("StubAccessories").IsVisible = !accessories;
+                ToolTip.SetTip(Part<Control>("StubToys"), RevealWallTip
+                    + "\nopens with your first toy pocket. she sews pockets for gold (her corner, later her bench).");
+                ToolTip.SetTip(Part<Control>("StubAccessories"), RevealWallTip
+                    + "\nopens with your first accessory pocket. she sews pockets for gold (her corner, later her bench).");
+
+                _herCornerCard.IsVisible = RevealService.IsUnlocked(RevealIds.HerCorner);
+                if (_herCornerCard.IsVisible) BuildHerCorner();
+
+                // A hidden pill cannot stay the selection: clamp on screen only (_diffAutoClamped
+                // keeps SaveToSettings from writing the fallback over the saved choice).
+                _segMedium.IsVisible = RevealService.IsUnlocked(RevealIds.PillTeasing);
+                _segHard.IsVisible = RevealService.IsUnlocked(RevealIds.PillRelentless);
+                if ((!_segMedium.IsVisible && _segMedium.IsChecked == true) || (!_segHard.IsVisible && _segHard.IsChecked == true))
+                {
+                    SetSegment(_grpDifficulty, "Easy");
+                    _diffAutoClamped = true;
+                }
+
+                // Looking Glass internals are bench purchases; don't strand the player on a vanished tab.
+                Part<Border>("CardMantras").IsVisible = RevealService.IsUnlocked(RevealIds.StartPicker);
+                _tabDiary.IsVisible = DiaryUnlocked;
+                if (!DiaryUnlocked && _tabDiary.IsChecked == true) ShowTab("loadout");
+                bool stats = RevealService.IsUnlocked(RevealIds.StatsPanel);
+                Part<Control>("HdrStats").IsVisible = stats;
+                Part<Control>("StatsGrid").IsVisible = stats;
+
+                // Toy keybinds mirror the sewn pockets: none = no hints at all.
+                int pockets = ChaosMeta.SlotsFor(ChaosBoonCategory.Skill);
+                Part<Control>("CardKeybinds").IsVisible = pockets >= 1;
+                Part<Control>("RowToyKey2").IsVisible = pockets >= 2;
+                Part<TextBlock>("TxtKeybindsSub").Text = pockets >= 2
+                    ? "your equipped toys fire on these, mid-descent."
+                    : "your equipped toy fires on this, mid-descent. the second pocket isn't sewn yet.";
+                Part<TextBlock>("TxtPocketsSub").Text = ChaosMeta.State.ToyPockets + ChaosMeta.State.AccessoryPockets == 0
+                    ? "you fall in with empty hands, for now."
+                    : "what you take down with you. choose like it matters.";
+            }
+            catch (Exception ex) { Log.Warning("ApplyReveals failed ({E})", ex.Message); }
         }
 
         private void Tab_Click(object? sender, RoutedEventArgs e)
@@ -326,10 +465,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             };
         }
 
-        /// <summary>WPF: <c>RevealService.IsUnlocked(RevealIds.Diary)</c>. The sample save has met
-        /// things down there, so the tab is offered.
-        /// ponytail: needs RevealService, wired when it moves to Core.</summary>
-        private static bool DiaryUnlocked => true;
+        /// <summary>WPF xaml.cs:174: the Diary is a bench purchase (Core reveal).</summary>
+        private static bool DiaryUnlocked => RevealService.IsUnlocked(RevealIds.Diary);
 
         /// <summary>WPF "🧪 testing options ▸/▾": a Tier-2 violet beaker and a fold chevron.</summary>
         private static StackPanel TestingLabel(bool open)
@@ -363,6 +500,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private int _shownSparks = -1, _shownGold = -1;
         private readonly Dictionary<TextBlock, DispatcherTimer> _balanceAnims = new();
+        private DispatcherTimer? _balanceTickOwner;
 
         private void RefreshTopBar()
         {
@@ -384,7 +522,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private void RefreshTabBadges()
         {
             SetTabBadge(_tabEnhance, "the Toybox", CountAffordableToybox());
-            SetTabBadge(_tabImprove, "the Looking Glass", _tabImprove.IsEnabled ? CountAffordableBench() : 0);
+            // A walled Looking Glass keeps its "???" face; WPF's badge refresh rewrote it.
+            if (_tabImprove.IsEnabled) SetTabBadge(_tabImprove, "the Looking Glass", CountAffordableBench());
         }
 
         private static void SetTabBadge(ToggleButton tab, string label, int count)
@@ -438,14 +577,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosBench.Items.Count(i => !ChaosBench.IsOwned(i) && !ChaosBench.IsRankShort(i) && !ChaosBench.IsHazy(i) && Live.Gold >= i.Cost);
 
         /// <summary>Roll a top-bar balance from its last shown value to the new one (~500ms) so
-        /// spending visibly *costs* — first paint just snaps. WPF layered a soft tick cue under
-        /// it; ChaosSfx is a head service, so the sound is dropped.</summary>
+        /// spending visibly *costs* — first paint just snaps. WPF layers a soft tick cue under it.</summary>
         private void AnimateBalance(TextBlock tb, int from, int to)
         {
             if (_balanceAnims.TryGetValue(tb, out var old))
             {
                 old.Stop();
                 _balanceAnims.Remove(tb);
+                if (ReferenceEquals(_balanceTickOwner, old)) _balanceTickOwner = null;
             }
             if (from < 0 || from == to || !IsLoaded)
             {
@@ -454,10 +593,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
 
             const int DURATION_MS = 500, FRAME_MS = 33;
-            int elapsed = 0;
+            int elapsed = 0, lastTick = -90;
 
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FRAME_MS) };
             _balanceAnims[tb] = timer;
+            _balanceTickOwner ??= timer;
             timer.Tick += (_, _) =>
             {
                 elapsed += FRAME_MS;
@@ -465,11 +605,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 {
                     timer.Stop();
                     _balanceAnims.Remove(tb);
+                    if (ReferenceEquals(_balanceTickOwner, timer)) _balanceTickOwner = null;
                     tb.Text = to.ToString("N0");
                     return;
                 }
                 double eased = 1 - Math.Pow(1 - elapsed / (double)DURATION_MS, 3);
                 tb.Text = ((int)Math.Round(from + (to - from) * eased)).ToString("N0");
+                if (ReferenceEquals(_balanceTickOwner, timer) && elapsed - lastTick >= 90)
+                {
+                    lastTick = elapsed;
+                    PlayCue("count_tick", 0.4f);
+                }
             };
             timer.Start();
         }
@@ -531,8 +677,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
-            // ---- icon: a branch-tinted square with the glyph (ChaosArt sprites are head-side) ----
-            var icon = GlyphIcon(u.Glyph, 72, 14, accent, owned ? 1.0 : 0.5);
+            // ---- icon: shipped art, or a branch-tinted glyph ----
+            var icon = ArtIcon(UpgradeArt(u), u.Glyph, 72, 14, accent, owned ? 1.0 : 0.5);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
@@ -566,14 +712,122 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 toggle.Click += HabitToggle_Click;
                 right.Children.Add(toggle);
             }
+            else if (ChaosLessons.IsLessonBlocked(u.Id))
+                right.Children.Add(BuildLessonLockPanel(u.Id, accent));
             else
             {
-                right.Children.Add(BuyButton(Glyphed(13, "Train", IconKind.Sparkle, $"{u.Cost}"), u.Id, afford, Buy_Click));
+                // WPF ChaosHubWindow.xaml.cs:463-482: lesson first, then rank.
+                bool rankLocked = ChaosMeta.IsPurchaseRankLocked(u.Id);
+                var train = BuyButton(Glyphed(13, "Train", IconKind.Sparkle, $"{u.Cost}"), u.Id, afford && !rankLocked, Buy_Click);
+                if (rankLocked)
+                {
+                    ToolTip.SetTip(train, RankLockedTip + "\n" + ChaosRanks.RankSpecifics(ChaosRank.Devoted, ChaosMeta.State.RunsCompleted));
+                    ToolTip.SetShowOnDisabled(train, true);
+                }
+                right.Children.Add(train);
             }
             Grid.SetColumn(right, 2);
             grid.Children.Add(right);
 
             return ShelfCard(grid, on, owned, accent);
+        }
+
+        /// <summary>WPF ChaosHubWindow.Lessons.cs:25-81: exact progress and mechanics,
+        /// with no purchase button until the lesson is complete.</summary>
+        private static Control BuildLessonLockPanel(string id, Color accent)
+        {
+            var def = ChaosLessons.ById(id);
+            if (def == null) return new StackPanel();
+            long target = Math.Max(1, def.Target);
+            long progress = Math.Clamp(ChaosLessons.Progress(id), 0, target);
+            var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+            line.Children.Add(new IconGlyph { Kind = IconKind.LockClosed, Size = 13, Margin = new Thickness(0, 0, 5, 0) });
+            var text = new TextBlock
+            {
+                Text = Loc.Get($"chaos_lesson_{id}_text"), FontSize = 10.5, FontStyle = FontStyle.Italic,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xB0, accent.R, accent.G, accent.B)),
+                TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Right,
+            };
+            Grid.SetColumn(text, 1);
+            line.Children.Add(text);
+            panel.Children.Add(line);
+            panel.Children.Add(new Border
+            {
+                Width = 120, Height = 7, CornerRadius = new CornerRadius(3.5),
+                Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x26, 0x4C)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x50, accent.R, accent.G, accent.B)),
+                BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 7, 0, 4),
+                Child = new Border
+                {
+                    Width = progress <= 0 ? 0 : Math.Max(7, 120.0 * progress / target),
+                    CornerRadius = new CornerRadius(3.5), HorizontalAlignment = HorizontalAlignment.Left,
+                    Background = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(BoonAccent, 0),
+                            new GradientStop(Color.FromRgb(0x8B, 0x5C, 0xF6), 1),
+                        },
+                    },
+                },
+            });
+            panel.Children.Add(new TextBlock
+            {
+                Text = Loc.GetF("chaos_lesson_count", progress, target), FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xA0, 0xB8, 0xB8, 0xD0)),
+                HorizontalAlignment = HorizontalAlignment.Right,
+            });
+            // WPF ChaosTips.cs:20-66, called by ChaosHubWindow.Lessons.cs:75-79.
+            AttachLessonTip(panel, new StackPanel
+            {
+                MaxWidth = 260,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = Loc.Get(progress <= 0 ? "chaos_lesson_title" : "chaos_lesson_started"),
+                        FontWeight = FontWeight.Bold, FontSize = 13, Foreground = new SolidColorBrush(accent),
+                    },
+                    new TextBlock
+                    {
+                        Text = Loc.Get($"chaos_lesson_{id}_detail"), FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 3, 0, 0), Foreground = new SolidColorBrush(Color.FromArgb(0xDD, 0xE0, 0xE0, 0xF0)),
+                    },
+                    new TextBlock
+                    {
+                        Text = Loc.GetF("chaos_lesson_progress", progress, target), FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 3, 0, 0), Foreground = GoldBrush,
+                    },
+                },
+            });
+            return panel;
+        }
+
+        // WPF ChaosTips.cs:54-66. Avalonia has no ShowDuration, so stop a one-shot
+        // UI timer on close/detach and restart it for each opening.
+        internal static DispatcherTimer AttachLessonTip(Control target, StackPanel content)
+        {
+            ToolTip.SetTip(target, new ToolTip
+            {
+                Content = content,
+                Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x15, 0x12, 0x26)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0x69, 0xB4)),
+                Foreground = Brushes.White, Padding = new Thickness(10, 8, 10, 8),
+            });
+            ToolTip.SetShowDelay(target, 250);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            timer.Tick += (_, _) => { timer.Stop(); ToolTip.SetIsOpen(target, false); };
+            target.GetObservable(ToolTip.IsOpenProperty).Subscribe(new AnonymousObserver<bool>(open =>
+            {
+                timer.Stop();
+                if (open) timer.Start();
+            }));
+            target.DetachedFromVisualTree += (_, _) => { timer.Stop(); ToolTip.SetIsOpen(target, false); };
+            return timer;
         }
 
         /// <summary>The card every shelf row sits in: gold edge while switched on, pink otherwise,
@@ -615,9 +869,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             return row;
         }
 
-        /// <summary>WPF resolved real art through ChaosArt and fell back to this tinted glyph
-        /// square. Only the fallback exists on this head.
-        /// ponytail: needs ChaosArt, wired when it moves to Core.</summary>
+        private static IImage? UpgradeArt(SampleHabit u) => u.IconPath != null
+            ? ChaosArt.TryLoad(u.IconPath) : ChaosArt.Resolve("upgrades", u.Id);
+
+        // WPF xaml.cs:1434-1455: clip full-bleed art and draw the accent ring over it.
+        private static Border ArtIcon(IImage? art, string glyph, double size, double radius, Color accent, double opacity, double ring = 3)
+        {
+            if (art == null) return GlyphIcon(glyph, size, radius, accent, opacity);
+            var content = new Grid { Clip = new RectangleGeometry(new Rect(0, 0, size, size)) { RadiusX = radius, RadiusY = radius } };
+            content.Children.Add(new Image { Source = art, Stretch = Stretch.UniformToFill });
+            content.Children.Add(new Border { CornerRadius = new CornerRadius(radius), BorderBrush = new SolidColorBrush(accent), BorderThickness = new Thickness(ring), IsHitTestVisible = false });
+            return new Border { Width = size, Height = size, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top, Opacity = opacity, Child = content };
+        }
+
+        /// <summary>Tinted glyph fallback when art is unavailable.</summary>
         private static Border GlyphIcon(string glyph, double size, double radius, Color accent, double opacity) => new()
         {
             Width = size, Height = size, CornerRadius = new CornerRadius(radius),
@@ -633,8 +898,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
         };
 
-        /// <summary>WPF xaml.cs:503. ponytail: reveal flashes are not on this head yet; the
-        /// purchase, its unlock card and the ui_denied cue are real.</summary>
+        /// <summary>WPF xaml.cs:503: purchase, refresh, reveal and show the unlock card.</summary>
         private void Buy_Click(object? sender, RoutedEventArgs e)
         {
             var id = (sender as Button)?.Tag?.ToString();
@@ -646,6 +910,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             RefreshTopBar();
             RefreshStats();
             RevealService.Sync("purchase");
+            ApplyReveals();   // WPF xaml.cs:516
+            RunRevealFlashes();
             UnlockCards.Show(ChaosUnlockCardRules.ForHabit(id!));
         }
 
@@ -654,6 +920,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             var id = (sender as Button)?.Tag?.ToString();
             if (string.IsNullOrEmpty(id)) return;
             Shelf.ToggleHabit(id!);
+            PlayCue(ChaosMeta.IsUpgradeActive(id!) ? "ui_equip" : "ui_unequip", 0.45f);
             BuildHabits();
             BuildLoadoutTiles();
         }
@@ -702,7 +969,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
-            var icon = GlyphIcon(rankLocked ? "?" : b.Glyph, 72, 14, BoonAccent,
+            var icon = ArtIcon(ChaosArt.Resolve(rankLocked ? "hub" : "boons", rankLocked ? "tile_unknown" : b.Id), rankLocked ? "?" : b.Glyph, 72, 14, BoonAccent,
                                  unlocked ? 1.0 : (rankLocked ? 0.6 : 0.5));
             ToolTip.SetTip(icon, rankLocked ? RankLockedTip : b.Desc);
             Grid.SetColumn(icon, 0);
@@ -804,15 +1071,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     ToolTip.SetTip(held, RankLockedTip + "\n" + RankSpecifics(b.RankFloor));
                     right.Children.Add(held);
                 }
+                else if (ChaosMeta.IsAccessoryScriptLocked(b.Id))
+                {
+                    // WPF ChaosHubWindow.xaml.cs:731-747: rank, her script, then lesson.
+                    var held = BuyButton(Glyphed(13, "Unlock", IconKind.Sparkle, $"{b.UnlockCost}"), b.Id, false, BoonUnlock_Click);
+                    ToolTip.SetTip(held, Loc.Get("chaos_accessory_script_lock"));
+                    ToolTip.SetShowOnDisabled(held, true);
+                    right.Children.Add(held);
+                }
                 else
                 {
-                    right.Children.Add(BuyButton(Glyphed(13, "Unlock", IconKind.Sparkle, $"{b.UnlockCost}"), b.Id, Live.Sparks >= b.UnlockCost, BoonUnlock_Click));
+                    right.Children.Add(ChaosLessons.IsLessonBlocked(b.Id)
+                        ? BuildLessonLockPanel(b.Id, BoonAccent)
+                        : BuyButton(Glyphed(13, "Unlock", IconKind.Sparkle, $"{b.UnlockCost}"), b.Id, Live.Sparks >= b.UnlockCost, BoonUnlock_Click));
                 }
             }
             else if (maxed)
                 right.Children.Add(new ContentControl { Content = Glyphed(13, "MAX", IconKind.Checkmark), Foreground = new SolidColorBrush(Color.FromRgb(0x5A, 0xE0, 0x96)), FontSize = 13, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Right });
             else
-                right.Children.Add(BuyButton(Glyphed(13, "deepen", IconKind.Sparkle, $"{b.UpgradeCost}"), b.Id, Live.Sparks >= b.UpgradeCost, BoonUpgrade_Click));
+            {
+                // WPF ChaosHubWindow.xaml.cs:753-767: the final deepen waits for Devoted.
+                bool capLocked = ChaosMeta.IsCapstonePurchaseRankLocked(b.Id);
+                var deepen = BuyButton(Glyphed(13, "deepen", IconKind.Sparkle, $"{b.UpgradeCost}"), b.Id, Live.Sparks >= b.UpgradeCost && !capLocked, BoonUpgrade_Click);
+                if (capLocked)
+                {
+                    ToolTip.SetTip(deepen, ChaosRanks.CapstoneLockedTip + "\n" + ChaosRanks.RankSpecifics(ChaosRank.Devoted, ChaosMeta.State.RunsCompleted));
+                    ToolTip.SetShowOnDisabled(deepen, true);
+                }
+                right.Children.Add(deepen);
+            }
 
             Grid.SetColumn(right, 2);
             grid.Children.Add(right);
@@ -873,8 +1160,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             var id = (sender as Button)?.Tag?.ToString();
             if (string.IsNullOrEmpty(id)) return;
             Shelf.ToggleBoon(id!);
+            EquipCue(id!);   // WPF xaml.cs:827
             AfterBoonChange();
         }
+
+        private static void EquipCue(string id) => PlayCue(ChaosMeta.IsBoonActive(id) ? "ui_equip" : "ui_unequip", 0.45f);
 
         /// <summary>WPF xaml.cs:832/846 (unlock / deepen): cards, ui_denied and ui_deepen cues.</summary>
         private void BoonUnlock_Click(object? sender, RoutedEventArgs e)
@@ -899,15 +1189,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF Bench.cs BenchBuy_Click: Core prices, gates, the gift and the save.</summary>
         private void BenchBuy(string id)
         {
-            if (ChaosBench.TryBuy(id) == ChaosBenchBuy.Denied) return;
+            var item = ChaosBench.Items.FirstOrDefault(i => i.Id == id);
+            if (item == null) return;
+            var bought = ChaosBench.TryBuy(id);
+            if (bought == ChaosBenchBuy.Denied)
+            {
+                if (!ChaosBench.IsOwned(item) && !ChaosBench.IsRankShort(item) && !ChaosBench.IsHazy(item))
+                    ChaosOverlayWindow.ChaosSfx.Play("ui_denied", 0.45f);
+                return;
+            }
+            if (bought == ChaosBenchBuy.Gift)
+            {
+                try { Platform.BarkHead.Engine?.Raise("ChaosGiftGiven"); } catch { }
+            }
+            var card = ChaosUnlockCardRules.ForBench(id);
+            if (card == null) ChaosOverlayWindow.ChaosSfx.Play("ui_unlock", 0.55f);
             RevealService.Sync("purchase");
+            ApplyUnlocks();   // WPF Bench.cs:223 ApplyReveals: the Diary / start-mantra buys show up now
             BuildBench();
             if (_herCornerCard.IsVisible) BuildHerCorner();
             BuildLifetimeBoons();
             BuildLoadoutTiles();
             RefreshTopBar();
             RefreshStats();
-            UnlockCards.Show(ChaosUnlockCardRules.ForBench(id));   // pockets only (WPF Bench.cs:234)
+            RunRevealFlashes();   // WPF Bench.cs:231: the surface it just revealed flashes now
+            UnlockCards.Show(card);   // pockets only; the card plays their cue (WPF Bench.cs:234)
         }
 
         private void AfterBoonChange()
@@ -916,6 +1222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             BuildHabits();
             BuildLoadoutTiles();
             RefreshTopBar();
+            RefreshStats();   // WPF xaml.cs:918
         }
 
         /// <summary>The loadout sidebar pushes unequips back in through here.</summary>
@@ -935,13 +1242,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             var accGroup = PocketGroup("ACCESSORY", "Accessory");
             if (accGroup != null) _pocketSlotsHost.Children.Add(accGroup);
             if (_pocketSlotsHost.Children.Count == 0)
-                _pocketSlotsHost.Children.Add(new TextBlock
+            {
+                var empty = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
+                var art = ChaosArt.Resolve("hub", "pockets_empty");
+                if (art != null) empty.Children.Add(new Image
                 {
-                    Text = "no pockets sewn yet.",
-                    Foreground = DimText,
-                    FontSize = 12,
-                    Margin = new Thickness(0, 2, 0, 2),
+                    Source = art, Height = 96, Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0.8,
+                    Margin = new Thickness(0, 0, 0, 6),
                 });
+                empty.Children.Add(new TextBlock { Text = "no pockets sewn yet.", Foreground = DimText, FontSize = 12 });
+                _pocketSlotsHost.Children.Add(empty);
+            }
 
             // ---- collections ----
             FillCategoryTiles(_tilesAccessories, "Accessory", padTo: 8);
@@ -967,7 +1279,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     on ? TileState.Equipped : owned ? TileState.Owned : TileState.Locked,
                     onClick,
                     cornerBadge: on ? IconKind.Checkmark : null,
-                    flavor: u.Flavor));
+                    art: UpgradeArt(u), flavor: u.Flavor));
             }
             // Charms live with the habits: leveled, always-on once worn, toggled like a habit.
             foreach (var b in Shelf.Charms)
@@ -977,7 +1289,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (unlocked) trained++;
                 if (active) switchedOn++;
                 Action onClick = unlocked
-                    ? () => { Shelf.ToggleBoon(bid); BuildHabits(); BuildLoadoutTiles(); }
+                    ? () => { Shelf.ToggleBoon(bid); EquipCue(bid); BuildHabits(); BuildLoadoutTiles(); }   // WPF xaml.cs:1027
                     : () => JumpToTab("enhance");
                 _tilesHabits.Children.Add(LoadoutTile(charmRankLocked ? "?" : b.Glyph,
                     charmRankLocked ? "? ? ?" : unlocked ? $"{b.Name} · L{b.Level}" : b.Name,
@@ -988,6 +1300,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     active ? TileState.Equipped : unlocked ? TileState.Owned : TileState.Locked,
                     onClick,
                     cornerBadge: active ? IconKind.Checkmark : null,
+                    art: ChaosArt.Resolve(charmRankLocked ? "hub" : "boons", charmRankLocked ? "tile_unknown" : bid),
                     flavor: charmRankLocked ? null : b.Flavor));
             }
             int shown = Shelf.Habits.Count + Shelf.Charms.Count;
@@ -1018,8 +1331,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 string id = b.Id;
                 var cell = LoadoutTile(b.Glyph, $"{b.Name} · L{b.Level}", b.Desc,
                     "click to unequip", BoonAccent, TileState.Equipped,
-                    () => { Shelf.ToggleBoon(id); AfterBoonChange(); },
-                    size: 114, flavor: b.Flavor);
+                    () => { Shelf.ToggleBoon(id); EquipCue(id); AfterBoonChange(); },
+                    size: 114, art: ChaosArt.Resolve("boons", id), flavor: b.Flavor);
                 cell.Margin = new Thickness(0, 0, 24, 0);
                 row.Children.Add(cell);
             }
@@ -1047,8 +1360,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 string id = b.Id;
                 bool unlocked = b.Level >= 1, active = b.Active, rankLocked = b.RankLocked;
                 var state = active ? TileState.Equipped : unlocked ? TileState.Owned : TileState.Locked;
-                Action onClick = active ? () => { Shelf.ToggleBoon(id); AfterBoonChange(); }
-                    : unlocked ? () => { Shelf.EquipSwapping(id, category); AfterBoonChange(); }
+                Action onClick = active ? () => { Shelf.ToggleBoon(id); EquipCue(id); AfterBoonChange(); }   // WPF xaml.cs:1104
+                    // WPF xaml.cs:1136 plays ui_equip even when a pocketless category refuses the equip.
+                    : unlocked ? () => { Shelf.EquipSwapping(id, category); PlayCue("ui_equip", 0.45f); AfterBoonChange(); }
                     : () => JumpToTab("enhance");
                 // Rank-locked → mystery: "???" everywhere, the depth gate instead of a price.
                 string extra = active ? "click to unequip"
@@ -1059,6 +1373,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     rankLocked ? "? ? ?" : unlocked ? $"{b.Name} · L{b.Level}" : b.Name,
                     rankLocked ? RankLockedTip : b.Desc, extra, BoonAccent, state, onClick,
                     cornerBadge: active ? IconKind.Star : null,
+                    art: ChaosArt.Resolve(rankLocked ? "hub" : "boons", rankLocked ? "tile_unknown" : id),
                     flavor: rankLocked ? null : b.Flavor));
             }
             int target = Math.Max(padTo, ((boons.Count + 3) / 4) * 4);
@@ -1071,7 +1386,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private Control LoadoutTile(string glyph, string title, string? desc, string? extra, Color accent,
                                     TileState state, Action? onClick, IconKind? cornerBadge = null,
-                                    double size = TILE, string? caption = null, string? flavor = null)
+                                    double size = TILE, string? caption = null, IImage? art = null, string? flavor = null)
         {
             // Rounded clip so the square art can't poke past the ring corners (Border doesn't
             // clip children to its CornerRadius; the tile is fixed-size so a geometry works).
@@ -1079,7 +1394,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 Clip = new RectangleGeometry(new Rect(0, 0, size, size)) { RadiusX = 12, RadiusY = 12 }
             };
-            content.Children.Add(new TextBlock
+            var keyhole = state == TileState.Empty && caption == null ? ChaosArt.Resolve("hub", "tile_unknown") : null;
+            if (art != null && state != TileState.Empty)
+                content.Children.Add(new Image { Source = art, Stretch = Stretch.UniformToFill, Opacity = state == TileState.Locked ? 0.35 : 1.0 });
+            else if (keyhole != null)
+                content.Children.Add(new Image { Source = keyhole, Width = size * 0.5, Height = size * 0.5, Stretch = Stretch.Uniform, Opacity = 0.45, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            else content.Children.Add(new TextBlock
             {
                 Text = glyph,
                 FontSize = size >= 114 ? 46 : 36,
@@ -1296,6 +1616,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(10),
                 Margin = new Thickness(0, 0, 0, 6),
+                Opacity = rankShort ? 0.6 : 1.0,   // WPF Bench.cs:163
             };
         }
 
@@ -1325,16 +1646,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private void BuildMantras()
         {
             _mantrasHost.Children.Clear();
-            foreach (var b in Sample.Mantras) _mantrasHost.Children.Add(MantraRow(b));
+            foreach (var b in ChaosBoonPool.All) _mantrasHost.Children.Add(MantraRow(b));
         }
 
         /// <summary>One mantra/sin row: ??? until met in a draft; discovered mantras are clickable
         /// to set/clear the start mantra (gold ring + ★ on the whispered one). Sins are listed but
         /// can only be taken mid-fall, never chosen.</summary>
-        private Border MantraRow(SampleMantra b)
+        private Border MantraRow(ChaosBoon b)
         {
-            bool seen = b.Seen;
-            bool isStart = Sample.StartMantra == b.Id;
+            bool seen = ChaosMeta.IsDiscovered("boon:" + b.Id);
+            bool isStart = ChaosMeta.State.EquippedStartBoon == b.Id;
             bool pickable = seen && !b.IsCurse;
             var accent = b.IsCurse ? Color.FromRgb(0xFF, 0x8A, 0x8A) : Color.FromRgb(0x9C, 0xE8, 0xA0);
 
@@ -1409,7 +1730,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 card.PointerPressed += (_, e) =>
                 {
                     if (!e.GetCurrentPoint(card).Properties.IsLeftButtonPressed) return;
-                    Sample.StartMantra = isStart ? null : b.Id;
+                    ChaosMeta.EquipStartBoon(isStart ? null : b.Id);
                     BuildMantras();
                 };
             return card;
@@ -1446,9 +1767,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             host.Children.Add(SubHeader("VERBS · how to play down there"));
             foreach (var v in DiaryVerbs) host.Children.Add(VerbRow(v.Glyph, v.Name, v.Desc, maxWidth));
             host.Children.Add(SubHeader("WHAT YOU'VE MET"));
-            foreach (var c in Sample.Codex)
-                host.Children.Add(CodexRow(c.Name, c.Desc, c.Glyph, c.Accent, c.Seen, maxWidth));
+            foreach (var v in ChaosBubbleVariants.All)
+                host.Children.Add(CodexRow("bubble:" + v.Id, v.Name, ChaosBubbleVariants.DescriptionFor(v.Id), "●",
+                    Color.FromRgb((byte)(v.Tint >> 16), (byte)(v.Tint >> 8), (byte)v.Tint), maxWidth));
+            // Not part of the weighted pool table; listed explicitly (WPF xaml.cs:1381-1395).
+            foreach (var (id, name, glyph, accent) in CodexExtras)
+                host.Children.Add(CodexRow("bubble:" + id, name, ChaosBubbleVariants.DescriptionFor(id), glyph, accent, maxWidth));
         }
+
+        private static readonly (string Id, string Name, string Glyph, Color Accent)[] CodexExtras =
+        {
+            ("darter", "White Rabbit", "✧", Color.FromRgb(0xFF, 0x4D, 0xC4)),
+            ("golden", "Lucky Bubble", "🍀", Color.FromRgb(0xFF, 0xD7, 0x00)),
+            ("echo", "The Echo", "◌", Color.FromRgb(0xC9, 0xC4, 0xE8)),
+            ("chaperone", "The Chaperone", "💞", Color.FromRgb(0x9C, 0xE8, 0xFF)),
+            ("tease", "The Tease", "✖", Color.FromRgb(0xB3, 0x0E, 0x2E)),
+            ("bound", "The Bound", "⛓", Color.FromRgb(0xFF, 0x69, 0xB4)),
+            ("brittle", "The Brittle", "◇", Color.FromRgb(0xD9, 0xEF, 0xFF)),
+        };
 
         private Window? _diaryPopout;
 
@@ -1527,10 +1863,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ? new IconGlyph { Kind = k, Variant = IconVariant.Filled, Foreground = fg, Size = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
             : new TextBlock { Text = "?", Foreground = fg, FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
-        private static Border CodexRow(string name, string desc, string glyph, Color accent, bool seen, double maxWidth)
+        private static Border CodexRow(string codexId, string name, string desc, string glyph, Color accent, double maxWidth)
         {
+            bool seen = ChaosMeta.IsDiscovered(codexId);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var icon = new Border
+            var art = seen ? ChaosArt.Resolve("bubbles", codexId.Substring("bubble:".Length)) : null;
+            var icon = art != null ? ArtIcon(art, glyph, 39, 9, accent, 1, 2.5) : new Border
             {
                 Width = 39, Height = 39, CornerRadius = new CornerRadius(9),
                 Background = new SolidColorBrush(seen ? Color.FromArgb(60, accent.R, accent.G, accent.B) : Color.FromArgb(40, 120, 120, 140)),
@@ -1540,6 +1878,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     ? new IconGlyph { Emoji = glyph, Foreground = new SolidColorBrush(accent), Size = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
                     : SlotGlyph(null, new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xA0)), 19)
             };
+            icon.VerticalAlignment = VerticalAlignment.Center;
             if (seen) ToolTip.SetTip(icon, name + "\n" + desc);
             row.Children.Add(icon);
 
@@ -1615,11 +1954,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _segExtreme.IsEnabled = unlocked;
             _segExtreme.Content = unlocked ? "Inescapable" : Glyphed(12, "Inescapable", IconKind.LockClosed);
             if (!unlocked)
-                // The lock keeps its mystery on the face; the hover gives the exact path.
-                // ponytail: needs ChaosLessons / ChaosRanks for the real thresholds and price.
-                ToolTip.SetTip(_segExtreme,
-                    "a deeper door. she sells the key in the Toybox: finish enough relentless "
-                    + "descents, reach Devoted, then train it.");
+            {
+                // The lock keeps its mystery on the face; the hover gives the exact path (WPF xaml.cs:1585-1590).
+                int cost = ChaosUpgrades.ById("extreme_tier")?.Cost ?? 0;
+                ToolTip.SetTip(_segExtreme, Loc.GetF("chaos_inescapable_unlock_tip",
+                    ChaosLessons.T_EXTREME_TIER, ChaosRanks.Thresholds[(int)ChaosRank.Devoted], cost));
+                ToolTip.SetShowOnDisabled(_segExtreme, true);
+            }
             ApplyDifficultyPillTips(extremeUnlocked: unlocked);
             if (!unlocked && _segExtreme.IsChecked == true)
             {
@@ -1735,22 +2076,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
         }
 
-        /// <summary>The three bubble-pool presets. WPF read them from
-        /// <c>ChaosBubbleVariants.Presets</c>; the ids and groupings are copied verbatim.
-        /// ponytail: needs ChaosBubbleVariants, wired when it moves to Core.</summary>
-        private static readonly Dictionary<string, string[]> PoolPresets = new()
-        {
-            ["Balanced"] = new[] { "flash", "subliminal", "pink", "spiral", "braindrain", "bambifreeze", "video", "htlink" },
-            ["Tease"] = new[] { "flash", "subliminal", "pink", "spiral" },
-            ["Flash-only"] = new[] { "flash" },
-        };
-
+        /// <summary>WPF xaml.cs:1690: the bubble-pool presets come from Core.</summary>
         private void Preset_Click(object? sender, RoutedEventArgs e)
         {
             var name = (sender as Button)?.Tag?.ToString();
-            if (name == null || !PoolPresets.TryGetValue(name, out var ids)) return;
+            var preset = ChaosBubbleVariants.Presets.FirstOrDefault(p => p.Name == name);
+            if (preset == null) return;
             foreach (var t in _grpPool.Children.OfType<ToggleButton>())
-                t.IsChecked = ids.Contains(t.Tag?.ToString() ?? "");
+                t.IsChecked = preset.VariantIds.Contains(t.Tag?.ToString() ?? "");
         }
 
         private void BtnRandomize_Click(object? sender, RoutedEventArgs e)
@@ -1776,6 +2109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             var mode = (sender as Control)?.Tag?.ToString() == "FreeDesktop"
                 ? ChaosPlayMode.FreeDesktop : ChaosPlayMode.Story;
+            _fallingIn = true;
             SaveToSettings();
             Close();
             var cfg = ChaosRunConfig.FromSettings();
@@ -1798,28 +2132,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _menuLeftCol.IsVisible = true;
             _menuArtPanel.IsVisible = true;
             _menuOptions.IsVisible = false;
+            StartMenuIntro();
+            StartMenuArt();
             RefreshTopBar();   // keep the menu chips current
         }
 
         private void ShowDollhouseView()
         {
+            StopMenuArt();
             _menuView.IsVisible = false;
             _dollhouseView.IsVisible = true;
         }
 
-        /// <summary>Straight into a descent. WPF also detached the companion for the handoff
-        /// (<c>App.AvatarWindow?.SetChaosRunActive(true)</c>).
-        /// <para>ponytail: NOT a Core move - <c>App.AvatarWindow</c> is an
-        /// <c>AvatarTubeWindow</c>, a window, and windows do not move to Core. What this needs is
-        /// on this head: <c>SetChaosRunActive</c> on
-        /// CCP.Avalonia/Views/AvatarTube/AvatarTubeWindow.axaml.cs (it has no such member yet) and
-        /// an owner holding the live instance.</para></summary>
-        private void Menu_FallIn_Click(object? sender, RoutedEventArgs e) => FallIn();
+        private void Menu_FallIn_Click(object? sender, RoutedEventArgs e) { StopMenuMusic(); BeginCompanionHandoff(); FallIn(); }
 
         private void Menu_Dollhouse_Click(object? sender, RoutedEventArgs e)
         {
-            // WPF also spawned the loadout sidebar here (App.Chaos.ShowLoadoutSidebar).
-            // ponytail: needs ChaosService, wired when it moves to Core.
+            EnterRunContext();
             ShowDollhouseView();
             ShowTab("loadout");
         }
@@ -1830,6 +2159,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void Menu_Options_Click(object? sender, RoutedEventArgs e)
         {
+            StopMenuArt();
             _optFullscreen.IsChecked = WindowState == WindowState.Maximized;
             _menuLeftCol.IsVisible = false;
             _menuArtPanel.IsVisible = false;
@@ -1841,6 +2171,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _menuOptions.IsVisible = false;
             _menuLeftCol.IsVisible = true;
             _menuArtPanel.IsVisible = true;
+            StartMenuArt();
         }
 
         private void Menu_Exit_Click(object? sender, RoutedEventArgs e) => Close();
@@ -1920,10 +2251,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _howToStep.Text = $"STEP {_howToIdx + 1} / {_howToCards.Length}";
             _howToTitle.Text = card.Title;
 
-            // Card art comes from ChaosArt.Resolve("howto", …) in the head; with no art the box
-            // collapses, exactly as it does in WPF when no screenshot has been dropped in.
-            // ponytail: needs ChaosArt, wired when it moves to Core.
-            _howToImageBox.IsVisible = false;
+            var art = ChaosArt.Resolve("howto", card.Image);
+            var imageLayer = (Border)((Grid)_howToImageBox.Child!).Children[0];
+            ((ImageBrush)imageLayer.Background!).Source = art;
+            _howToImageBox.IsVisible = art != null;
 
             // body lines
             _howToBody.Children.Clear();
@@ -1997,34 +2328,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ShowMenuView();
         }
 
-        // ============================ menu art motion ============================
-
-        /// <summary>
-        /// WPF put almost-imperceptible life on the menu art: a slow breathing zoom of the
-        /// ImageBrush's RelativeTransform, a tiny rotate, and a pulsing pink glow on the border,
-        /// all as looping WPF <c>DoubleAnimation</c>s started with <c>BeginAnimation</c>.
-        ///
-        /// ponytail: no faithful twin here. Avalonia has no <c>BeginAnimation</c>, animating a
-        /// brush's RelativeTransform needs the whole thing re-authored as Avalonia Animations,
-        /// and the art the motion exists to move (ChaosArt's menu frames) is not on this head
-        /// anyway. The static frame renders instead — 1.02 baseline zoom, no drift, steady glow.
-        /// Restore it together with the Skia menu scene.
-        /// </summary>
-        private void SetupMenuMotion() { }
-
-        /// <summary>WPF advanced the crossfading flipbook on a click and restarted the dwell
-        /// timer. ponytail: needs the ChaosArt frames + the Skia scene, wired with them.</summary>
-        private void MenuArt_Click(object? sender, PointerPressedEventArgs e) { }
-
         // ============================ menu music ============================
 
-        /// <summary>WPF drove a NAudio loop with fades and a master-volume hook. There is still
-        /// no looping-audio capability on this head — <c>CoreAudio</c> is one-shot only — so the
-        /// track does not play. The MUTE STATE is real: read from and written to
-        /// <c>AppSettings.ChaosMenuMusicMuted</c>, so the icon is right the moment the hub opens
-        /// and the choice outlives the window, exactly as in WPF.
-        /// ponytail: needs a looping/fading audio seam for the track itself.</summary>
-        private void UpdateMuteIcon(bool muted) => _menuMuteIcon.Kind = muted ? IconKind.SpeakerMute : IconKind.Speaker2;
+        private void UpdateMuteIcon(bool muted)
+        {
+            _menuMuteIcon.Kind = muted ? IconKind.SpeakerMute : IconKind.Speaker2;
+            InitializeMenuMusic();
+        }
 
         private void BtnMenuMute_Click(object? sender, RoutedEventArgs e)
         {
@@ -2032,6 +2342,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             CoreSettings.Current.ChaosMenuMusicMuted = muted;
             CoreSettings.Save();
             UpdateMuteIcon(muted);
+            FadeMenuMusic(muted ? 0 : 0.5, 12);
         }
 
         // ============================ window chrome (move / fullscreen) ============================
@@ -2050,11 +2361,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void SetFullscreen(bool on) => WindowState = on ? WindowState.Maximized : WindowState.Normal;
 
-        /// <summary>WPF also detached the companion tube while maximized (it is anchored to the
-        /// main window). ponytail: same head-side blocker as <see cref="Menu_FallIn_Click"/> -
-        /// <c>SetChaosRunActive</c> on CCP.Avalonia/Views/AvatarTube/AvatarTubeWindow.axaml.cs,
-        /// plus an owner for the live instance. Nothing here is waiting on Core.</summary>
-        private void OnHubStateChanged(WindowState state) => _optFullscreen.IsChecked = state == WindowState.Maximized;
+        private void OnHubStateChanged(WindowState state) { _optFullscreen.IsChecked = state == WindowState.Maximized; UpdateCompanionForHubState(state); }
 
         /// <summary>Re-open the spoiler-free rules card on demand, modal over the dollhouse
         /// (WPF ChaosHubWindow.xaml.cs:2942-2948). Never touches SeenIntroGuide.</summary>
@@ -2103,7 +2410,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
             public static List<SampleHabit> Habits => ChaosUpgrades.All.Where(u => OnShelfNow(u.Id))
                 .Select(u => new SampleHabit(u.Id, u.Glyph, u.Name, u.Desc, u.Flavor, u.Branch.ToString(), u.Cost,
-                                             ChaosMeta.IsOwned(u.Id), ChaosMeta.IsUpgradeActive(u.Id))).ToList();
+                                             ChaosMeta.IsOwned(u.Id), ChaosMeta.IsUpgradeActive(u.Id), u.IconPath)).ToList();
 
             public static List<SampleBoon> Boons => ChaosLifetimeBoons.LegacyAll
                 .Where(b => b.Category != ChaosBoonCategory.Utility).Select(Row).ToList();
@@ -2144,50 +2451,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
         }
 
-        // ============================ sample data ============================
-        // Mantras and the codex still stand in for head-side services (ChaosBoonPool and the
-        // bubble variants); the row records above are shared with the real shelves.
+        // ============================ shelf row snapshots ============================
 
         private sealed record SampleHabit(string Id, string Glyph, string Name, string Desc, string Flavor,
-                                          string Branch, int Cost, bool Owned, bool On);
+                                          string Branch, int Cost, bool Owned, bool On, string? IconPath);
 
         private sealed record SampleBoon(string Id, string Glyph, string Name, string Desc, string Flavor,
                                          string Category, string ValueLabel, int Level, int MaxLevel,
                                          bool Active, int UnlockCost, int UpgradeCost, bool RankLocked,
                                          string RankFloor, string CapstoneDesc, bool IsActiveUse,
                                          double UseCooldownSec);
-
-        private sealed record SampleMantra(string Id, string Name, string Desc, string Flavor, bool Seen, bool IsCurse);
-
-        private sealed record SampleCodexEntry(string Name, string Desc, string Glyph, Color Accent, bool Seen);
-
-        /// <summary>Mantras + codex stand-ins. ponytail: needs ChaosBoonPool / ChaosBubbleVariants
-        /// (head-side, run engine), wired when they move to Core.</summary>
-        private static class Sample
-        {
-            public static string? StartMantra = "soft_focus";
-
-            public static readonly List<SampleMantra> Mantras = new()
-            {
-                new("soft_focus", "Soft Focus", "trances start 20% deeper, and hold.", "you stopped blinking a while ago.", true, false),
-                new("open_hands", "Open Hands", "treats pay double for the first wave.", "", true, false),
-                new("the_slip", "The Slip", "one free snap, no focus spent.", "", false, false),
-                new("greedy_little_thing", "Greedy Little Thing", "gold doubles, focus never refills.", "she wrote this one down.", true, true),
-            };
-
-            public static readonly List<SampleCodexEntry> Codex = new()
-            {
-                new("Flash", "a treat carrying an image. pops clean, pays focus back.", "●", Color.FromRgb(0xFF, 0x9F, 0xD0), true),
-                new("Subliminal", "a treat that whispers on the way past.", "●", Color.FromRgb(0xC9, 0xC4, 0xE8), true),
-                new("Spiral", "live. snap it or it takes the screen for a while.", "●", Color.FromRgb(0x8B, 0x5C, 0xF6), true),
-                new("White Rabbit", "fast, small, and worth chasing — everything slows when you catch one.", "✧", Color.FromRgb(0xFF, 0x4D, 0xC4), true),
-                new("Lucky Bubble", "pays gold on the spot. rare.", "🍀", Color.FromRgb(0xFF, 0xD7, 0x00), true),
-                new("The Echo", "it repeats the last thing that got through.", "◌", Color.FromRgb(0xC9, 0xC4, 0xE8), false),
-                new("The Chaperone", "it wants to help. it does not help.", "💞", Color.FromRgb(0x9C, 0xE8, 0xFF), false),
-                new("The Tease", "it never goes off. that is the whole trick.", "✖", Color.FromRgb(0xB3, 0x0E, 0x2E), false),
-                new("The Bound", "it hunts on relentless.", "⛓", Color.FromRgb(0xFF, 0x69, 0xB4), false),
-                new("The Brittle", "one touch and it shatters into three.", "◇", Color.FromRgb(0xD9, 0xEF, 0xFF), false),
-            };
-        }
     }
 }

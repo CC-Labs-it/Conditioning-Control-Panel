@@ -22,20 +22,10 @@
 //
 // LIBRARY ACTIONS (open, play, delete, folder, demo, tutorial) are in MainShellWindow.DeeperHub.cs.
 // Import picker/drop and promotion are in MainShellWindow.DeeperImport.cs.
-// STILL OUT, and why:
-//   OpenInDeeperPlayer, OpenDeeperEditorFromPlayer, OpenInDeeperEditorForMedia,
-//   HandlePendingFileOpen (file-association entry points), OnDeeperLibraryChanged (no watcher),
-//   The browser half - OnDeeperBrowserBound/Unbound, RefreshBrowserWebcamButton,
-//   BtnWebcamTracking_Click, MaybePromptBrowserWebcamForEnhancement, OnBrowserEnhanceMatchChanged,
-//   ChkForceShowBambiCloud_Changed, ToggleEnhanceIfPossible_Changed. WebView2 plus WebcamTrackingState.
-//   BtnWebcamTracking_Click is also a REFUSAL and not just a wait: its portable half flips a caption,
-//   its unportable half opens or closes the camera, and the same judgement recorded for the two
-//   status pills in MainShellWindow.LabTab.cs holds - a control that reports tracking with no
-//   camera behind it is worse than one that does nothing.
-//   The rail pulse - StartDeeperTabPulse / StopDeeperTabPulse, a WPF storyboard on BtnDeeper.
-//   (Not out any more: the catalogue. The submit half is in MainShellWindow.DeeperSubmissions.cs
-//   (U3); the lookup -> toast -> picker -> download -> player chain is at the bottom of this file.)
-//   MaybePromptMandatoryVideoEnhancement (with its "Don't ask again" fold).
+// Shell entry points, import and watcher: MainShellWindow.DeeperImport.cs / DeeperHub.cs.
+// Tour: DeeperHub.cs. First-visit pulse: TabTransitions.cs.
+// Browser discovery/match remains unported; the startup nudge is MainShellWindow.VideoEnhanceNudge.cs.
+// WPF references: MainWindow.DeeperTab.cs:120,137,604-689,704-826.
 //
 // NOT BLOCKED, RESTORED: BtnDeeperNewEnhancement_Click. It used to be listed on the line above with
 // the other library relays and that was wrong - the only thing it takes from EnhancementLibrary is
@@ -85,20 +75,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // The rescan rides ShowTab's "deeper" case (SwitchTabFx), as on WPF.
         }
 
-        /// <summary>
-        /// Shows the first-run welcome card until it has been dismissed once. Reached through
-        /// FindControl on the view, NOT through its x:FieldModifier="internal" field: DeeperTabView
-        /// loads with AvaloniaXamlLoader.Load(this), so that field is permanently null and a write
-        /// to it would compile, review clean and do nothing forever.
-        ///
-        /// The card's IsVisible ALSO carries {Binding ShowWelcomeCard} (DeeperTabView.axaml:444).
-        /// That binding is one-shot today - ShowWelcomeCard is a get-only `=> true` on a placeholder
-        /// view model with no change notification (DeeperTabView.axaml.cs:172), so it evaluates once
-        /// at load and never pushes again, and this local set wins and stays won. When that view
-        /// model becomes real and starts raising PropertyChanged, this write must move INTO it:
-        /// Avalonia keeps a binding alive under a local value, so the next push would silently undo
-        /// the line below (CLAUDE.md, "Porting a WPF view to Avalonia").
-        /// </summary>
+        /// <summary>Show the welcome card when the tutorial opens and it has not been dismissed.</summary>
         private void UpdateDeeperWelcomeCardVisibility()
         {
             try

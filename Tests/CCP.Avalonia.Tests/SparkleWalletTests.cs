@@ -40,8 +40,10 @@ public sealed class SparkleWalletTests
         BeatLoop.StepAll();
     }
 
-    [Fact]
-    public void ShellWalletFollowsTheBalanceAndCuesOnlyAwards() => AvaloniaTestDispatcher.Run(() =>
+    [Theory]
+    [InlineData(SparklePointSource.LevelUp)]
+    [InlineData(SparklePointSource.Place)]
+    public void ShellWalletFollowsTheBalanceAndCuesOnlyAwards(SparklePointSource source) => AvaloniaTestDispatcher.Run(() =>
     {
         Platform();
         var s = CoreSettings.Current;
@@ -66,7 +68,7 @@ public sealed class SparkleWalletTests
 
             // A settled local credit: refresh + "+N" badge, which accumulates and clears after 1.6 s.
             s.SkillPoints = 1201;
-            SparklePointRewards.PublishCredit(1200, 1201, SparklePointSource.LevelUp);
+            SparklePointRewards.PublishCredit(1200, 1201, source);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(1201, wallet.Balance);
             Assert.True(wallet.RewardShowing);
@@ -163,6 +165,28 @@ public sealed class SparkleWalletTests
             (s.MotionLevel, s.PerformanceMode) = old;
             BeatLoop.Time = TimeProvider.System;
         }
+    });
+
+    [Fact]
+    public void WalletClickRequestsCounterAndClosesHelp() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Platform();
+        var wallet = new SparkleWallet();
+        var w = new Window { Content = wallet };
+        try
+        {
+            w.Show();
+            var help = wallet.FindControl<Button>("HelpButton")!;
+            var button = wallet.FindControl<Button>("WalletButton")!;
+            help.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(wallet.HelpOpen);
+            var requests = 0;
+            wallet.CounterRequested += (_, _) => { Assert.False(wallet.HelpOpen); requests++; };
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, requests);
+            Assert.False(wallet.InviteOpen);
+        }
+        finally { w.Close(); }
     });
 
     [Fact]

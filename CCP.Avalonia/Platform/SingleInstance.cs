@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,30 +10,42 @@ using System.Threading.Tasks;
 namespace ConditioningControlPanel.Avalonia.Platform
 {
     /// <summary>
-    /// WPF's single-instance gate (App.xaml.cs:1819-1922) on both OSes. The mutex name is WPF's, because the
+    /// WPF's single-instance gate (App.xaml.cs:2056-2223) on both OSes. The mutex name is WPF's, because the
     /// installer's AppMutex and InitializeSetup look for it. WPF's named EventWaitHandles do not exist on Unix,
     /// so the show request and its ack travel over a named pipe (a Unix socket on Linux) instead. The request
     /// carries WPF's surface handoff (LauncherHandoff payload, App.xaml.cs:1951) in place of its handoff file:
-    /// one length byte, then the UTF-8 payload; length 0 is a bare relaunch.
+    /// one length byte (255 introduces a four-byte little-endian length, capped at 65536 bytes),
+    /// then the UTF-8 payload; length 0 is a bare relaunch.
     /// </summary>
     internal sealed class SingleInstance : IDisposable
     {
         public const string MutexName = "ConditioningControlPanel_SingleInstance_Mutex";
-        const int ShowAckTimeoutMs = 10000;                          // WPF App.xaml.cs:68
-        static readonly TimeSpan LegacyTakeoverWait = TimeSpan.FromSeconds(8);   // WPF App.xaml.cs:1862
-        static readonly TimeSpan StaleTakeoverWait = TimeSpan.FromSeconds(3);    // WPF App.xaml.cs:1914
+        internal static int ShowAckTimeoutMs = 10000;                // WPF App.xaml.cs:68; tests shorten it
+        /// <summary>WPF KillStaleInstances (App.xaml.cs:4157); tests swap it so nothing real is killed.</summary>
+        internal static Func<int> KillStale = KillStaleInstances;
+        static readonly TimeSpan LegacyTakeoverWait = TimeSpan.FromSeconds(8);   // WPF App.xaml.cs:2099
+        internal static TimeSpan StaleTakeoverWait = TimeSpan.FromSeconds(3);    // WPF App.xaml.cs:2151; tests shorten it
 
         readonly Mutex _mutex;
         readonly bool _owned;
+        readonly Mutex? _profileMarker;
         readonly CancellationTokenSource _cts = new();
+        volatile bool _startupPhase = true;
 
-        SingleInstance(Mutex mutex, bool owned, string pipe, Func<string?, Task> show)
+        SingleInstance(Mutex mutex, bool owned, string pipe, string suffix, Func<string?, Task> show)
         {
             _mutex = mutex;
             _owned = owned;
+            if (owned) _profileMarker = RegisterProfileMarker(suffix);
             // Only the mutex owner answers; an unowned run (wedged primary) would fight it for the pipe.
-            if (owned) _ = Task.Run(() => ListenAsync(pipe, show, _cts.Token));
+            if (owned) _ = Task.Run(() => ListenAsync(pipe, show, () => _startupPhase, _cts.Token));
         }
+
+        /// <summary>WPF App.xaml.cs:4069-4074: called after successful desktop initialization. Until then the listener
+        /// acks before the show runs (WPF 2177-2185), so a relaunch during a slow cold start does not kill a healthy
+        /// primary whose UI thread is not pumping yet; afterwards the ack waits for the show, so a wedged
+        /// dispatcher reads as wedged again.</summary>
+        public void EndStartupPhase() => _startupPhase = false;
 
         /// <summary>A sandboxed profile (CCP_USERDATA_DIR) is a different instance, so kc and tests never
         /// wake or block the user's real app. A shipped build never sets it and holds WPF's exact name.</summary>
@@ -50,14 +64,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 bool? acked = RequestShow(pipe, payload);
                 if (acked == true) { mutex.Dispose(); return null; }
-                // No listener: a primary still exiting mid-update (#466) - wait for it, else exit (WPF 1861-1870).
-                // Listener but no ack: wedged primary. ponytail: WPF also kills it (KillStaleInstances);
-                // here this launch runs without the mutex after the short wait, as WPF does when the kill fails.
+                // No listener: a primary still exiting mid-update (#466) - wait for it, else exit (WPF 2089-2108).
+                // Listener but no ack: wedged primary. Kill it and take over (WPF 2147); the kill fails closed.
+                // If nothing is killed, run without the mutex after the short wait (WPF 2140-2154).
+                if (acked == false)
+                {
+                    int killed = 0;
+                    try { killed = KillStale(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Takeover failed"); }
+                    Serilog.Log.Warning("[LIFECYCLE] Recovered from a stale instance that did not acknowledge the show request; killed {Killed}", killed);
+                }
                 try { owned = mutex.WaitOne(acked == null ? LegacyTakeoverWait : StaleTakeoverWait); }
                 catch (AbandonedMutexException) { owned = true; }
                 if (!owned && acked == null) { mutex.Dispose(); return null; }
             }
-            return new SingleInstance(mutex, owned, pipe, show);
+            return new SingleInstance(mutex, owned, pipe, suffix, show);
         }
 
         /// <summary>The options of the instance mutex on Unix, null on Windows. Windows keeps WPF's plain
@@ -73,47 +93,234 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 ? new Mutex(true, name, options, out owned)
                 : new Mutex(true, name, out owned);
 
-        /// <summary>true = acked, false = connected but no ack in time, null = nobody listening.</summary>
-        static bool? RequestShow(string pipe, string? payload)
+        static StringComparison PathCmp => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        /// <summary>Only the app's own executable may kill: under `dotnet x.dll` or a testhost the same path is
+        /// shared by unrelated processes (other apps, parallel test shards), so the takeover aborts.</summary>
+        internal static bool IsAppExecutable(string? selfPath)
         {
-            var bytes = Encoding.UTF8.GetBytes(payload ?? "");
-            if (bytes.Length > byte.MaxValue) bytes = Array.Empty<byte>();   // unreadable reads as a bare relaunch
+            if (string.IsNullOrWhiteSpace(selfPath)) return false;
+            var name = Path.GetFileName(selfPath.Trim());   // not GetFileNameWithoutExtension: "CCP.Avalonia" -> "CCP"
+            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+            return string.Equals(name, typeof(SingleInstance).Assembly.GetName().Name, PathCmp);
+        }
+
+        /// <summary>WPF's fail-closed match (App.xaml.cs:4141-4155): kill only a process whose image path is
+        /// readable AND equals ours; an unreadable path is never a target.</summary>
+        internal static bool IsSameBuild(string? selfPath, string? otherPath) =>
+            Normalize(selfPath) is { } s && Normalize(otherPath) is { } o && string.Equals(s, o, PathCmp);
+
+        static string? Normalize(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            try { return Path.GetFullPath(path.Trim()); } catch { return path.Trim(); }
+        }
+
+        // Linux answers from the kernel (/proc/<pid>/exe), like WPF's QueryFullProcessImageName; MainModule second.
+        static string? ImagePath(Process proc)
+        {
+            try { if (OperatingSystem.IsLinux() && new FileInfo($"/proc/{proc.Id}/exe").LinkTarget is { } t) return t; }
+            catch (Exception) { }
+            try { return proc.MainModule?.FileName; } catch { return null; }
+        }
+
+        // WPF App.xaml.cs:4157 targets this executable. CCP_USERDATA_DIR adds a profile boundary:
+        // a live kernel object proves the target claimed our profile, on Windows as well as Unix.
+        // PID + start time prevent an old marker from identifying a reused PID. No target memory is read.
+        static string ProfileMarkerName(Process process, string suffix)
+        {
+            // Linux Process.StartTime converts boot ticks through a per-process boot-time estimate.
+            // Use the kernel's stable start tick directly so two processes compute the same marker.
+            string started;
+            if (OperatingSystem.IsLinux())
+            {
+                string stat = File.ReadAllText($"/proc/{process.Id}/stat");
+                started = stat[(stat.LastIndexOf(')') + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries)[19];
+            }
+            else started = process.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return $"CCP_InstanceProfile_{process.Id}_{started}{suffix}";
+        }
+
+        internal static Mutex RegisterProfileMarker(string suffix)
+        {
+            using var me = Process.GetCurrentProcess();
+            return CreateMutex(ProfileMarkerName(me, suffix), out _);
+        }
+
+        internal static bool HasProfileMarker(Process process, string suffix)
+        {
             try
             {
+                string name = ProfileMarkerName(process, suffix);
+                bool found = UnixMutexOptions() is { } options
+                    ? Mutex.TryOpenExisting(name, options, out var marker)
+                    : Mutex.TryOpenExisting(name, out marker);
+                marker?.Dispose();
+                return found;
+            }
+            catch { return false; } // Missing, inaccessible or exited: never a kill target.
+        }
+
+        /// <summary>WPF App.xaml.cs:4157-4217: terminate every OTHER process running our exact executable;
+        /// returns how many were actually terminated. Each verdict is logged.</summary>
+        static int KillStaleInstances()
+        {
+            int killed = 0;
+            try
+            {
+                string? self = Normalize(Environment.ProcessPath);
+                string suffix = SandboxSuffix();
+                if (!IsAppExecutable(self))
+                {
+                    Serilog.Log.Warning("[LIFECYCLE] Takeover aborted: we run {Self}, not the app executable, so no other process can be confirmed to be this build", self);
+                    return 0;
+                }
+                using var me = Process.GetCurrentProcess();
+                foreach (var proc in Process.GetProcessesByName(me.ProcessName))
+                {
+                    int id = -1;
+                    try
+                    {
+                        id = proc.Id;
+                        if (id == Environment.ProcessId) continue;
+                        var other = ImagePath(proc);
+                        if (!IsSameBuild(self, other))
+                        {
+                            Serilog.Log.Warning("[LIFECYCLE] Takeover skipped pid {Pid}: it runs {Other}, we run {Self}", id, other ?? "(unreadable)", self);
+                            continue;
+                        }
+                        if (!HasProfileMarker(proc, suffix))
+                        {
+                            Serilog.Log.Warning("[LIFECYCLE] Takeover skipped pid {Pid}: not provably the same profile (CCP_USERDATA_DIR)", id);
+                            continue;
+                        }
+                        proc.Kill();
+                        if (!proc.WaitForExit(5000)) continue;
+                        killed++;
+                        Serilog.Log.Warning("[LIFECYCLE] Takeover killed pid {Pid} ({Path}) after it failed to acknowledge the show request", id, other);
+                    }
+                    catch (Exception ex) { Serilog.Log.Warning("[LIFECYCLE] Takeover could not act on pid {Pid}: {Error}", id, ex.Message); }
+                    finally { proc.Dispose(); }
+                }
+            }
+            catch (Exception ex) { Serilog.Log.Warning("[LIFECYCLE] Takeover could not enumerate processes: {Error}", ex.Message); }
+            return killed;
+        }
+
+        /// <summary>true = acked, false = connected but no ack in time, null = nobody listening.</summary>
+        internal static bool? RequestShow(string pipe, string? payload)
+        {
+            var bytes = Encoding.UTF8.GetBytes(payload ?? "");
+            if (bytes.Length > 65536) bytes = Array.Empty<byte>();   // unreadable reads as a bare relaunch
+            // One sender at a time. The listener serves one request at a time, so a launch racing another
+            // (several files opened at once) timed out connecting and its request was lost.
+            using var gate = CreateMutex(pipe + "_send", out bool ownsGate);
+            try
+            {
+                // No timeout: each holder is bounded (connect plus ack timeout) and a dead one abandons the
+                // gate, so the wait ends. A timeout here read a queue of slow but healthy handoffs as "nobody
+                // listening" and the launch exited with its request undelivered.
+                if (!ownsGate)
+                {
+                    try { gate.WaitOne(); }
+                    catch (AbandonedMutexException) { }
+                    ownsGate = true;
+                }
                 using var c = new NamedPipeClientStream(".", pipe, PipeDirection.InOut,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 c.Connect(1000);
-                c.WriteByte((byte)bytes.Length);
+                // Preserve short launcher payloads; 255 introduces a bounded extended length for media paths.
+                c.WriteByte(bytes.Length >= byte.MaxValue ? byte.MaxValue : (byte)bytes.Length);
+                if (bytes.Length >= byte.MaxValue)
+                {
+                    var size = new byte[4];
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(size, bytes.Length);
+                    c.Write(size);
+                }
                 c.Write(bytes);
                 c.Flush();
                 using var cts = new CancellationTokenSource(ShowAckTimeoutMs);
                 var buf = new byte[1];
-                return c.ReadAsync(buf, cts.Token).AsTask().GetAwaiter().GetResult() == 1;
+                if (c.ReadAsync(buf, cts.Token).AsTask().GetAwaiter().GetResult() != 1) return false;
+                // Older primaries may close immediately after the ack. It still proves liveness.
+                try { c.WriteByte(1); } catch (IOException) { } catch (ObjectDisposedException) { }
+                // Keep the send gate until the primary drops this connection. On Windows the next sender can
+                // connect only once the listener listens again, and its one connect second must not include
+                // the primary's hop from the receipt to Disconnect (a slow hop lost a queued launch in CI).
+                using var drained = new CancellationTokenSource(ShowAckTimeoutMs);
+                try { c.ReadAsync(buf, drained.Token).AsTask().GetAwaiter().GetResult(); }
+                catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { }
+                return true;
             }
             catch (TimeoutException) { return null; }
             catch (OperationCanceledException) { return false; }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show request failed"); return null; }
+            finally { if (ownsGate) gate.ReleaseMutex(); }
         }
 
-        static async Task ListenAsync(string pipe, Func<string?, Task> show, CancellationToken ct)
+        // The client confirms receipt before Disconnect can discard an unread ack on Windows.
+        internal static async Task AcknowledgeAsync(Stream pipe, CancellationToken ct)
+        {
+            await pipe.WriteAsync(new byte[] { 1 }, ct);
+            await pipe.FlushAsync(ct);
+            // A legacy client closes after reading the ack; a stalled client must not block the queue forever.
+            using var receiptTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            receiptTimeout.CancelAfter(TimeSpan.FromSeconds(10));
+            try { await pipe.ReadAsync(new byte[1], receiptTimeout.Token); }
+            catch (IOException) { }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        }
+
+        static async Task ListenAsync(string pipe, Func<string?, Task> show, Func<bool> startupPhase, CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
+                    // Keep the listening endpoint alive between requests. Recreating it after every ack
+                    // lets a racing Unix client connect to the old socket just before it is disposed.
                     await using var s = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                    await s.WaitForConnectionAsync(ct);
-                    var len = new byte[1];
-                    await s.ReadExactlyAsync(len, ct);
-                    var body = new byte[len[0]];
-                    await s.ReadExactlyAsync(body, ct);
-                    string? payload = body.Length == 0 ? null : Encoding.UTF8.GetString(body);
-                    // Ack even when showing fails: WPF acks after the attempt (App.xaml.cs:1985), and a
-                    // missing ack reads as "wedged" to the second launch.
-                    try { await show(payload); } catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show failed"); }
-                    await s.WriteAsync(new byte[] { 1 }, ct);
-                    await s.FlushAsync(ct);
+                    while (!ct.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            await s.WaitForConnectionAsync(ct);
+                            var len = new byte[1];
+                            await s.ReadExactlyAsync(len, ct);
+                            int count = len[0];
+                            if (count == byte.MaxValue)
+                            {
+                                var size = new byte[4];
+                                await s.ReadExactlyAsync(size, ct);
+                                count = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(size);
+                                if (count < 0 || count > 65536) continue;
+                            }
+                            var body = new byte[count];
+                            await s.ReadExactlyAsync(body, ct);
+                            string? payload = body.Length == 0 ? null : Encoding.UTF8.GetString(body);
+                            if (startupPhase())
+                            {
+                                // Ack first while startup is in progress, but queue this handoff before
+                                // accepting another one so startup requests keep their arrival order.
+                                await AcknowledgeAsync(s, ct);
+                                s.Disconnect();
+                                Task shown;
+                                try { shown = show(payload); } catch (Exception ex) { shown = Task.FromException(ex); }
+                                _ = shown.ContinueWith(
+                                    t => Serilog.Log.Warning(t.Exception, "Single-instance show failed"),
+                                    TaskContinuationOptions.OnlyOnFaulted);
+                                continue;
+                            }
+                            // A failed show still gets an ack so a live primary is not treated as wedged.
+                            try { await show(payload); } catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show failed"); }
+                            await AcknowledgeAsync(s, ct);
+                        }
+                        finally
+                        {
+                            if (s.IsConnected) s.Disconnect();
+                        }
+                    }
                 }
                 catch (OperationCanceledException) { return; }
                 catch (Exception ex)
@@ -130,6 +337,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _cts.Cancel();
             if (_owned) try { _mutex.ReleaseMutex(); } catch (ApplicationException) { }
             _mutex.Dispose();
+            if (_profileMarker != null)
+            {
+                try { _profileMarker.ReleaseMutex(); } catch (ApplicationException) { }
+                _profileMarker.Dispose();
+            }
         }
     }
 }

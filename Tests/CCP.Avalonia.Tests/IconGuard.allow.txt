@@ -7,18 +7,24 @@
 # A "verbatim:" reason with `*` exempts ONE exact file (Stack rule 4 import) from the emoji and prefixed-loc ratchets.
 
 # --- temporary (removed by L10 icons-shell-chrome) ---
-Views/Windows/MainShellWindow.axaml :: Text="&#xE713;" FontFamily="Segoe MDL2 Assets, Segoe UI Symbol, Segoe UI" :: font: temporary - MDL2 settings gear, the one icon-font site at L0b; L10 converts it to IconGlyph Kind=Settings
 Views/Windows/EmiDesk/EmiFace.cs :: "Noto Sans Symbols 2, Segoe UI Symbol, Segoe UI Emoji, Nirmala UI, MS Gothic, Courier New, monospace" :: font: content - Emi's kaomoji mood text (chat content, not an icon); WPF EmiFace.cs fallback chain for its glyphs
 
+Controls/Rows/OptionEmblem.cs :: Geometry.Parse("F1 " + layers[i].PathData) :: path: Readable Rows emblem art from CCP.Core EmblemArt (a drawn sticker beside an option label, never an icon glyph)
+Views/Overlays/GazeRefineOverlay.cs :: new Path { Stroke = Brushes.HotPink :: path: animated gaze dwell progress ring, not an icon
+Views/Tabs/ChasterTabView.axaml :: <Path x:Name="SpiralPath" :: path: decorative rotating spiral watermark, not an icon (WPF ChasterTabView.xaml:276)
+Views/Overlays/FlashOverlayWindow.Deck.cs :: _crackUnder = new Path { :: path: the Deck card crack shadow line, drawn per break, not an icon (WPF Services/Super/Draw deck crack)
+Views/Overlays/FlashOverlayWindow.Deck.cs :: CrackLine = new Path { :: path: the Deck card crack line, drawn per break, not an icon (WPF Services/Super/Draw deck crack)
 # --- content (c).1: companion/chat text ---
 Views/Controls/Companion/ChatThresholdView.axaml.cs :: good. it should~ 💕 :: chat sample bubble, companion text (content (c).1)
 
 # --- content (c).2: user data examples ---
+Views/Windows/MainShellWindow.RemoteControl.cs :: Id = "remote_session", Name = "Remote Session", Icon = "🎮" :: WPF RemoteControlService.cs:1548 session metadata shown with its name and sent in remote status (content (c).2)
 Views/Windows/SessionCompleteWindow.axaml.cs :: SessionIcon = "🌀" :: render-sample SessionLog.SessionIcon, session data shown in a sentence (content (c).2, decision 4)
 Views/Dialogs/AwarenessPresetDetailDialog.axaml :: (e.g. 🎯) :: example of a user-chosen preset icon inside prose (content (c).2)
 Views/Tabs/AwarenessTabView.Presets.cs :: Icon = "✨", :: seed icon of a new user preset; the user edits it, so it is preset data (content (c).2)
 
 # --- content (c).4: typography ---
+Views/Windows/ModCreatorWindow.ArtFramingEditor.cs :: −   15m   + :: static 15-minute preview text from WPF ModCreatorWindow.ArtFraming.cs:569, not a control
 Views/Windows/ProgramsIntroPopup.axaml :: Text="●" :: list bullets beside prose rows, typography (content (c).4)
 Views/Dialogs/LoginDialog.axaml :: PasswordChar="●" :: PasswordChar mask, typography (content (c).4)
 
@@ -30,13 +36,13 @@ Views/Deeper/DeeperEditorWindow.ItemsList.cs :: {trigger} → {action} :: arrow 
 Views/Controls/AppSettings/DevicesSettingsSection.axaml.cs :: State → {state} :: arrow inside a diagnostics log line, WPF MainWindow.LabTab.cs:666 verbatim (content (c).4)
 Views/Controls/AppSettings/DevicesSettingsSection.axaml.cs :: Gaze → {side} :: arrow inside a diagnostics log line, WPF MainWindow.LabTab.cs:713 verbatim (content (c).4)
 Views/Controls/Companion/MemoryDiaryView.axaml.cs :: used 4× · last :: multiplication sign in a sample sentence (content (c).4)
-Views/Features/VideoFeatureControl.axaml :: min length &#x2192; max length :: arrow inside a tooltip sentence (content (c).4)
 Views/Windows/ModCreatorWindow.axaml.cs :: "COMPLY.mp3\" → companion says :: arrow inside help prose (content (c).4)
 Views/Windows/ModCreatorWindow.axaml.cs :: Video name → URL pairs :: arrow inside help prose (content (c).4)
 Views/Windows/QuizWindow.axaml.cs :: (Companion → AI) :: arrow inside an error sentence (content (c).4)
 Views/Tabs/GradedIntakeTabView.axaml.cs :: TrendDirection.Up => "\u2191" :: trend arrow inside the "65% ↑5%" history line, typography (content (c).4)
 Views/Tabs/GradedIntakeTabView.axaml.cs :: TrendDirection.Down => "\u2193" :: trend arrow inside the "65% ↑5%" history line, typography (content (c).4)
 Views/Tabs/GradedIntakeTabView.axaml.cs :: TrendDirection.Flat => "\u2192" :: trend arrow inside the "65% ↑5%" history line, typography (content (c).4)
+Possession/GlyphRotHeadEffect.cs :: { '▯', '▮', '□', '▪', '◻', '▉', '▒' } :: the glyph rot effect rots label letters into these box characters, text content not an icon (content (c).4)
 
 # --- content (c).3: emoji inside head-authored sentences ---
 Views/Chaos/ChaosHudWindow.axaml.cs :: banks into emotes ✦. :: emoji at the end of a body sentence (content (c).3)
@@ -52,10 +58,13 @@ Views/Chaos/ChaosRunHost.cs :: ♥ resistance crumbles :: run event-feed sentenc
 Views/Chaos/ChaosRunHost.cs :: 📿 the collar holds :: run event-feed sentence, WPF ChaosModeService.cs:2106 verbatim (content (c).3)
 Views/Chaos/ChaosRunHost.cs :: 📿 unleashed — the field :: run event-feed sentence, WPF ChaosModeService.cs:2115 verbatim (content (c).3)
 Views/Chaos/ChaosRunHost.cs :: 💥 {name} triggered! :: run event-feed sentence, WPF ChaosModeService.cs:2127 verbatim (content (c).3)
+Views/Chaos/ChaosRunHost.cs :: ×{t} :: localized streak announcer multiplier, WPF ChaosModeService.cs:3082
 Views/Chaos/ChaosRunHost.cs :: ⏱ last breath! x :: run event-feed sentence, WPF ChaosModeService.cs:2040 verbatim (content (c).3)
 Views/Chaos/ChaosRunHost.cs :: 🐌 slow burn! x3 :: run event-feed sentence, WPF ChaosModeService.cs:2048 verbatim (content (c).3)
 Views/Chaos/ChaosRunHost.cs :: ✔ snapped {spec :: run event-feed sentence, WPF ChaosModeService.cs:2049 verbatim (content (c).3)
+Views/Chaos/ChaosRunHost.cs :: ♥ {Loc.Get("chaos_resistance_regrows")} :: fixed marker in the localized run event-feed sentence, WPF ChaosModeService.cs:2434 (content (c).3)
 
+Controls/HoverBubbleBar.cs :: new global::Avalonia.Controls.Shapes.Path :: path: Discord brand mark, no Fluent glyph (WPF SettingsTabView.xaml:1966)
 # --- art, D6 "keep as art": whole files that are illustration, not icons ---
 Controls/HelpLoops/ :: * :: path: D6 art - help-loop scene illustrations
 Controls/SpiralGlyph.cs :: * :: path: D6 art - spiral glyph drawing
@@ -63,6 +72,8 @@ Controls/ChasterRailChip.cs :: * :: path: D6 art - Chaster rail chip lock drawin
 Controls/DescentFuseRailChip.cs :: * :: path: D6 art - descent fuse rail chip drawing
 Views/Controls/SeasonRecapCard. :: * :: path: D6 art - season recap card illustration
 Views/Controls/Leash/LeashHelpSlip.cs :: * :: path: D6 art - leash ink-slip pictograms (WPF owner-approved mockup drawings)
+Views/Controls/Leash/LeashHolderIntro.cs :: * :: path: D6 art - leash explainer card drawings (offer, collar and level, eye, scissors; WPF LeashExplainCard.cs:99)
+Views/Controls/Leash/LeashSnapCard.cs :: * :: path: D6 art - the snap heart tag charm (ring, heart, shine; WPF LeashLook.HeartTag :254-276)
 Helpers/BreakoutCardArt.cs :: * :: path: D6 art - breakout card art
 Views/Features/SplitFeatureCard. :: * :: path: D6 art - split feature card illustration
 Views/Windows/TutorialOverlay. :: * :: path: D6 art - tutorial overlay spotlight/arrows
@@ -71,7 +82,13 @@ Controls/Icons/ :: * :: path: IconGlyph's spiral extension glyph (decisions 2026
 Controls/PremiumSpark.cs :: * :: path: D6 art - animated sparkle/particle effect, not an icon slot
 
 # --- art, D6 "keep as art" inside files that also hold icon Paths ---
+Possession/Effects/GhostCursorEffect.cs :: _arrow = new Path { Data = Geometry.Parse( :: path: animated ghost cursor silhouette, not a control icon (WPF GhostCursorEffect.cs:36,122)
+Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry Check = Geometry.Parse( :: path: D6 art - completed-slip ink mark painted inside the WPF quest clipboard illustration, not a control icon
+Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry Gem = Geometry.Parse( :: path: D6 art - reward gem painted on the WPF quest paper slips, not a control icon
+Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry SparkShape = Geometry.Parse( :: path: D6 art - twinkle and ink-burst particle geometry in the WPF clipboard scene, not a control icon
+Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry Arrow = Geometry.Parse( :: path: D6 art - animated next-slip pointer inside the WPF clipboard illustration, not a navigation icon
 Views/AvatarTube/AvatarTubeWindow.axaml :: <Path x:Name="FuseCandleFlame" :: path: D6 art - AvatarTube fuse candle flame
+Views/Windows/MainShellWindow.NavCoin.cs :: coin.Specular = new Path :: path: D6 art - nav coin specular crescent (depth wave 10), not an icon slot
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: _curvePath = new Path :: path: D6 art - rule-editor curve
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: canvas.Children.Add(new Path :: path: D6 art - rule-editor keyframe curve (one site)
 Views/Deeper/DeeperEditorWindow.axaml :: <Path x:Name="WaveformPath" :: path: D6 art - waveform
@@ -117,6 +134,20 @@ Views/Windows/QuizWindow.axaml.cs :: TrendDirection.Flat => "\u2192", :: trend a
 Views/Controls/Companion/CompanionRoomPreviewWindow.axaml :: narrow ⇄ wide :: arrow between two words of a dev-preview button label, typography (content (c).4)
 App.axaml.cs :: Glyph = "👗" :: InboxItem.Glyph is Core row data, not an icon slot in this file; the inbox row renderer (InboxFlyout) owns the icon - IconMap maps 👗 to Wand once it draws via IconGlyph Emoji=
 Platform/FriendsLanding.cs :: ? "✨" : item.Kind == SendKind.Invite ? "🚪" : "🎁" :: InboxItem.Glyph is Core row data copied from WPF FriendsLanding.cs:283, not an icon slot in this file; the inbox row renderer (InboxFlyout) owns the icon
+Platform/MergedAccountRecoveryHead.cs :: Glyph = "🔗", :: InboxItem.Glyph is Core row data copied from WPF MergedAccountRecoveryHead.cs:65, not an icon slot in this file; the inbox row renderer (InboxFlyout) owns the icon (IconMap maps 🔗 to Link)
 
 # --- verbatim imports (Stack rule 4); each follow-up converts the file and deletes its entry ---
 Tours/TutorialService.cs :: * :: verbatim: import (Stack rule 4, trunk 557d9aac3c0aabdedc9280218757373970439ed4); step Icon strings are data mapped via IconMap at render; follow-up tutorials-icons converts the data and removes this exemption
+
+Views/Windows/MainShellWindow.IntakeNudge.cs :: Glyph = "🎟️" :: InboxItem.Glyph is row data copied from WPF Marquee.cs:1087; InboxFlyout owns the icon rendering
+# --- font probes (not render sites) ---
+Platform/FontGuard.cs :: "Segoe MDL2 Assets", "Segoe UI Emoji" :: font: not an icon site - WPF Services/UI/FontGuard.cs probes these installed families for an unreadable file; nothing renders with them
+Theme/Styles.xaml :: <Path x:Name="Arrow" :: path: ComboBox drop-arrow template chrome, WPF Inputs.xaml ComboBoxToggleButton (parity 2026-11-06)
+Theme/Styles.xaml :: <Path x:Name="arrow" :: path: Expander chevron template chrome, WPF Aero2 ExpanderToggleButton (parity 2026-11-06)
+Views/AvatarTube/AvatarTubeWindow.axaml :: <Path x:Name="SpeechTail" :: path: speech-bubble tail chrome, WPF AvatarTube/AvatarTubeWindow.xaml:96 (fix2 bubble window 2026-11-06)
+Controls/Billboard/BillboardVectorArt.cs :: Geometry.Parse("M 0,-1 Q 0.12,-0.12 1,0 Q 0.12,0.12 0,1 Q -0.12,0.12 -1,0 Q -0.12,-0.12 0,-1 Z") :: path: billboard spark particle shape, not an icon; WPF Controls/Billboard/BillboardVectorArt.cs (fix2 billboard art 2026-11-06)
+Views/Chaos/ChaosRunHost.cs :: Label(b, "✖" :: WPF Services/BubbleService.cs:4809 Tease touch pop label, drawn as outlined text like SNAP (content (c).3)
+
+# Decorative sparkle sprite, not an icon. WPF MainWindow.BannerFx.cs:115 (BannerFxRules.CreateSparkleSprite); restack b222.
+Views/Windows/MainShellWindow.BannerFx.cs :: new Path { Width = size * .72 :: path: decorative sparkle shape, not an icon
+Views/Windows/MainShellWindow.BannerFx.cs :: Data = Geometry.Parse("M .5,0 :: path: decorative sparkle geometry, not an icon

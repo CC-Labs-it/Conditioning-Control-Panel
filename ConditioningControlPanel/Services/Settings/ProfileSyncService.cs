@@ -571,7 +571,7 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>The one prize feed for this process, bound to <c>App.Ownership</c>.</summary>
-        private static readonly PrizesFeed PrizeFeed = new(() => App.Ownership, () => App.UnifiedUserId, PostPrizeWork);
+        private static readonly ConditioningControlPanel.Services.Prizes.PrizesFeed PrizeFeed = new(() => App.Ownership, () => App.UnifiedUserId, PostPrizeWork);
 
         /// <summary>
         /// Apply the <c>prizes</c> block of a provider validate response (Patreon, Discord,
@@ -580,7 +580,12 @@ namespace ConditioningControlPanel.Services
         /// resolved; a block for any other record is ignored.
         /// </summary>
         public static void ApplyValidatePrizes(string? requestedFor, string? answeredFor, PrizesBlock? prizes, string source)
-            => PrizeFeed.Apply(requestedFor, answeredFor, prizes, source);
+        {
+            PrizeFeed.Apply(requestedFor, answeredFor, prizes, source);
+            // Rain look sync (/v2/equip family rain): queued behind the snapshot, so the clamp sees the grants.
+            if (!string.IsNullOrEmpty(requestedFor) && string.Equals(requestedFor, answeredFor, StringComparison.Ordinal))
+                PostPrizeWork(() => Companion.RainLookSync.OnAccountReady(requestedFor));
+        }
 
         /// <summary>
         /// Queue one ownership change on the UI thread, always behind what is already queued.
@@ -607,95 +612,6 @@ namespace ConditioningControlPanel.Services
             {
                 App.Logger?.Debug("[Prizes] could not queue an ownership update: {Error}", ex.Message);
             }
-        }
-
-        /// <summary>
-        /// Back Room prize ownership feed 1 (backroom CONTRACT 10.17.E): hands the server's
-        /// <c>prizes</c> block to <see cref="OwnershipService"/> for the account the request
-        /// was made for, and clears it on logout or when the account in play changes. Grants are
-        /// never persisted and never uploaded; the service itself drops stale revisions and any
-        /// snapshot for an account other than the one signed in. Every change goes through one
-        /// ordered queue, and a late call for an account that is no longer signed in is dropped
-        /// there, so it can neither apply nor clear the current account's grants.
-        /// </summary>
-        internal sealed class PrizesFeed
-        {
-            private readonly Func<OwnershipService?> _ownership;
-            private readonly Func<string?> _currentAccount;
-            private readonly Action<Action> _post;
-            private readonly object _gate = new();
-            private string? _accountId;
-
-            internal PrizesFeed(Func<OwnershipService?> ownership, Func<string?> currentAccount, Action<Action> post)
-            {
-                _ownership = ownership ?? throw new ArgumentNullException(nameof(ownership));
-                _currentAccount = currentAccount ?? throw new ArgumentNullException(nameof(currentAccount));
-                _post = post ?? throw new ArgumentNullException(nameof(post));
-            }
-
-            /// <summary>Record the account a request is about to be made for; a different account than last time clears what is held.</summary>
-            internal void NoteAccount(string? accountId)
-            {
-                if (string.IsNullOrEmpty(accountId)) return;
-                _post(() => NoteAccountNow(accountId));
-            }
-
-            // Runs from the queue. False when accountId is no longer the signed-in account.
-            private bool NoteAccountNow(string accountId)
-            {
-                if (!string.Equals(_currentAccount(), accountId, StringComparison.Ordinal))
-                {
-                    App.Logger?.Debug("[Prizes] late call for an account no longer signed in, ignored");
-                    return false;
-                }
-                bool switched;
-                lock (_gate)
-                {
-                    switched = _accountId != null && !string.Equals(_accountId, accountId, StringComparison.Ordinal);
-                    _accountId = accountId;
-                }
-                if (switched)
-                {
-                    App.Logger?.Information("[Prizes] account changed, clearing held ownership");
-                    _ownership()?.Clear();
-                }
-                return true;
-            }
-
-            /// <summary>
-            /// Apply one response's block. Returns true when a snapshot was queued for the account.
-            /// A missing block leaves the held state alone; a block answered for another record is
-            /// ignored.
-            /// </summary>
-            internal bool Apply(string? requestedFor, string? answeredFor, PrizesBlock? prizes, string source)
-            {
-                if (string.IsNullOrEmpty(requestedFor)) return false;
-                string[]? grants = null;
-                if (prizes?.Grants != null)
-                {
-                    if (string.Equals(requestedFor, answeredFor, StringComparison.Ordinal))
-                        grants = prizes.Grants.ToArray();
-                    else
-                        App.Logger?.Debug("[Prizes] {Source} answered for another account, block ignored", source);
-                }
-                var revision = prizes?.Revision ?? 0;
-                _post(() =>
-                {
-                    if (!NoteAccountNow(requestedFor) || grants == null) return;
-                    var ownership = _ownership();
-                    if (ownership == null) return;
-                    ownership.ApplySnapshot(requestedFor, revision, grants);
-                    App.Logger?.Debug("[Prizes] {Source} snapshot rev {Revision}, {Count} grants", source, revision, grants.Length);
-                });
-                return grants != null;
-            }
-
-            /// <summary>Logout: forget the account and drop every held grant.</summary>
-            internal void Clear() => _post(() =>
-            {
-                lock (_gate) _accountId = null;
-                _ownership()?.Clear();
-            });
         }
 
         /// <summary>
@@ -740,7 +656,7 @@ namespace ConditioningControlPanel.Services
                             var body = await v2Response.Content.ReadAsStringAsync();
                             TryAdoptFromHeartbeatBody(body);
                             // Same body, second reading: a tier bought on the site (PayPal / Stripe)
-                            // unlocks here without a sign-in. Rises only; see EntitlementTierRule.
+                            // unlocks here without a sign-in; a confirmed drop ends the grace. See EntitlementTierRule.
                             EntitlementTierSync.Offer(EntitlementTierRule.ParseHeartbeatTier(body), "heartbeat");
                             // Third reading: an invite week redeemed on another device opens here too.
                             Invites.InviteGrantSync.Offer(Invites.InviteRules.ParseHeartbeatGrant(body), "heartbeat");
@@ -1098,7 +1014,7 @@ namespace ConditioningControlPanel.Services
                 }
 
                 ApplyServerCurveEpoch(user.CurveEpoch, "read-before-write");
-                // Tier is still not adopted wholesale here; only a RISE of the folded tier is offered.
+                // Tier is still not adopted wholesale here: a rise unlocks, a confirmed drop ends the grace.
                 EntitlementTierSync.Offer(EntitlementTierRule.ParseTier(user.EffectiveTierRaw), "read-before-write");
                 // A fresh server Patreon confirmation keeps the grace alive for a Discord sign-in.
                 EntitlementTierSync.OfferPatreon(new PatreonActiveReading(user.PatreonIsActive,
@@ -1180,7 +1096,7 @@ namespace ConditioningControlPanel.Services
                 {
                     if (settings != null)
                     {
-                        settings.PatreonPremiumValidUntil = DateTime.UtcNow.AddHours(25);
+                        EntitlementTierRule.ExtendPremiumTo(settings, DateTime.UtcNow.AddHours(25));
                     }
                     App.Patreon?.SetWhitelistStatus(true);
                     App.Logger?.Information("Boot heal (#293): whitelisted user — premium access applied via read-only fetch");
@@ -1752,6 +1668,10 @@ namespace ConditioningControlPanel.Services
                         ForceSkillsReset = settings.PendingSkillsResetAck ? (bool?)false : null
                     };
 
+                    // The balance this request carries, captured with its level and bubble count:
+                    // the reply handler compares it with the wallet then (V2WalletNet sentSp).
+                    int sentSkillPoints = v2SyncData.SkillPoints;
+
                     var v2Request = new HttpRequestMessage(HttpMethod.Post, $"{ProxyBaseUrl}/v2/user/sync");
                     AddAuthHeader(v2Request);
                     var v2Body = JsonConvert.SerializeObject(v2SyncData);
@@ -1907,20 +1827,18 @@ namespace ConditioningControlPanel.Services
                         }
                         else if (v2Result?.SkillPoints.HasValue == true)
                         {
-                            // Take max of server/local — skill points only increase (level-ups, bubble
-                            // pops) and are NEVER reset by seasons (policy: the balance is permanent,
-                            // and since the Descent so is the tree it buys), so the higher value is
-                            // always correct.
-                            // This also shields the balance from an older server that still zeroes
-                            // skill_points at rollover.
-                            var maxPoints = SparklePoints.MergeMax(v2Result.SkillPoints.Value, settings.SkillPoints);
-                            if (maxPoints != settings.SkillPoints)
-                            {
-                                App.Logger?.Information("V2 Sync: Skill points server={Server}, local={Local} — taking max ({Max})",
-                                    v2Result.SkillPoints.Value, settings.SkillPoints, maxPoints);
-                                settings.SkillPoints = maxPoints;
+                            // Raise-only, unless wallet_net says something was spent elsewhere: then the
+                            // reply's balance is adopted, down included (V2WalletNet). Seasons NEVER reset
+                            // the balance (policy: it is permanent, and since the Descent so is the tree it
+                            // buys); the raise-only side also shields it from an older server that still
+                            // zeroes skill_points at rollover.
+                            // sentSp: the balance this request carried. Equal to the wallet now = no
+                            // credit since, so the reply is the booked balance (ccp-bugs #1680). A
+                            // season reset reply keeps raise-only.
+                            if (ApplySyncWallet(App.Settings?.Current, unifiedId!, v2Result.SkillPoints.Value,
+                                    V2WalletNet.ParseNet(v2Result.WalletNet),
+                                    v2Result.LevelReset == true ? null : sentSkillPoints))
                                 App.Settings?.Save();
-                            }
                         }
 
                         // Merge unlocked skills from server (union — never lose skills).
@@ -2073,7 +1991,7 @@ namespace ConditioningControlPanel.Services
                         if (v2Result?.PatreonIsWhitelisted == true)
                         {
                             // Refresh the cached premium access window (25h > sync interval)
-                            settings.PatreonPremiumValidUntil = DateTime.UtcNow.AddHours(25);
+                            EntitlementTierRule.ExtendPremiumTo(settings, DateTime.UtcNow.AddHours(25));
                             App.Settings?.Save();
 
                             // Set whitelist + tier on PatreonService so Lab access works
@@ -2709,6 +2627,9 @@ namespace ConditioningControlPanel.Services
                 var settings = App.Settings?.Current;
                 if (settings == null) return false;
                 if (!settings.ProfileCosmetics.IsEmpty) return false;
+                // An unequip-everything still on its way to /v2/equip: the server's frame and avatar in
+                // this echo are what the player just took off.
+                if (settings.ProfileEquipPushOwed) return false;
 
                 var clean = CosmeticsCatalog.SanitizeOwn(cloud);
                 if (clean.IsEmpty) return false;
@@ -3245,7 +3166,8 @@ namespace ConditioningControlPanel.Services
                 }
             }
 
-            // Merge skill tree data - take max of server/local (skill points only increase)
+            // Merge skill tree data - raise-only: this V1 profile shape carries no wallet_net, so it
+            // cannot tell a spend from a stale read (the V2 sync reply can: ApplySyncWallet).
             if (cloudProfile.SkillPoints.HasValue)
             {
                 var maxPoints = SparklePoints.MergeMax(cloudProfile.SkillPoints.Value, settings.SkillPoints);
@@ -3253,7 +3175,7 @@ namespace ConditioningControlPanel.Services
                 {
                     App.Logger?.Information("Skill tree sync: Skill points server={Server}, local={Local} — taking max ({Max})",
                         cloudProfile.SkillPoints.Value, settings.SkillPoints, maxPoints);
-                    settings.SkillPoints = maxPoints;
+                    Services.Prizes.SparklesLedger.Write(settings, maxPoints, Services.Prizes.SparkleSource.Synced);
                     needsSave = true;
                 }
             }
@@ -3858,6 +3780,34 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// A <c>/v2/user/sync</c> reply's balance and net, applied to the LIVE settings: the object
+        /// the header wallet listens to, which a restore or account swap may have replaced since the
+        /// request left. The setter's PropertyChanged is what repaints the wallet. Returns true when
+        /// anything changed and needs saving.
+        /// </summary>
+        internal static bool ApplySyncWallet(AppSettings? live, string syncAccount, int serverSp, int? replyNet, int? sentSp = null)
+        {
+            if (live == null) return false;
+            var same = string.Equals(live.UnifiedId, syncAccount, StringComparison.Ordinal);
+            int? seen = live.WalletNetSeen.TryGetValue(syncAccount, out var stored) ? stored : null;
+            var step = V2WalletNet.Decide(same, replyNet, seen, serverSp, live.SkillPoints, sentSp);
+            var changed = false;
+            if (step.NextSp != live.SkillPoints)
+            {
+                App.Logger?.Information("V2 Sync: Skill points server={Server}, local={Local}, net={Net}, stored net={Seen} -> {Next}",
+                    serverSp, live.SkillPoints, replyNet, seen, step.NextSp);
+                Services.Prizes.SparklesLedger.Write(live, step.NextSp, Services.Prizes.SparkleSource.Synced);
+                changed = true;
+            }
+            if (same && step.StoreNet is { } net && seen != net)
+            {
+                live.WalletNetSeen = new Dictionary<string, int>(live.WalletNetSeen) { [syncAccount] = net };
+                changed = true;
+            }
+            return changed;
+        }
+
+        /// <summary>
         /// Force-reset all skills and refund points. Used when admin resets skills via /admin/reset-skills.
         /// </summary>
         private void ApplyForceSkillsReset(int? serverSkillPoints)
@@ -3871,7 +3821,7 @@ namespace ConditioningControlPanel.Services
                 settings.UnlockedSkills?.Count ?? 0, refundedPoints);
 
             settings.UnlockedSkills = new List<string>();
-            settings.SkillPoints = refundedPoints;
+            Services.Prizes.SparklesLedger.Write(settings, refundedPoints, Services.Prizes.SparkleSource.SkillTree);
             App.Settings?.Save();
         }
 
@@ -3936,7 +3886,7 @@ namespace ConditioningControlPanel.Services
         internal static void ApplyPurchaseResult(AppSettings settings, int? serverSkillPoints, List<string>? serverSkills)
         {
             if (serverSkillPoints.HasValue)
-                settings.SkillPoints = serverSkillPoints.Value;
+                Services.Prizes.SparklesLedger.Write(settings, serverSkillPoints.Value, Services.Prizes.SparkleSource.SkillTree);
             if (serverSkills != null)
             {
                 // Merge: take union to never lose skills
@@ -4087,7 +4037,7 @@ namespace ConditioningControlPanel.Services
                         {
                             App.Logger?.Information("Skill purchase: adopting server balance {Server} over local {Local} after a balance refusal",
                                 adopted.Value, settings.SkillPoints);
-                            settings.SkillPoints = adopted.Value;
+                            Services.Prizes.SparklesLedger.Write(settings, adopted.Value, Services.Prizes.SparkleSource.SkillTree);
                             App.Settings?.Save();
                         }
                     }
@@ -4404,20 +4354,44 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.LastSeenUtc), // Local-only greeting timestamp — must never leave the device.
             // Documented local only: a restore on another PC must not switch presence sharing on.
             nameof(AppSettings.FriendsPresenceShared),
+            // Same reason: a restore must not switch the always-on wallpaper on without its warning.
+            nameof(AppSettings.CollageRunWithCcp),
+            // A path on this PC: means nothing elsewhere, and names the user's folders.
+            nameof(AppSettings.CollageOwnImagePath),
+            // The #692 wallpaper breadcrumb and its fit: this PC's desktop, kept only until it is put back.
+            // Never deliberately backed up; a restore landing mid-session would swap them for stale ones.
+            nameof(AppSettings.WallpaperOriginalPath),
+            nameof(AppSettings.WallpaperOriginalStyle),
             nameof(AppSettings.ModPersonalityPreset),
             // Conversion rows (C9): machine-local stamps and the last server tier reading.
             // A restore must not bring back a stale reading or re-open a once-ever row.
             nameof(AppSettings.ServerTierSeen),
+            nameof(AppSettings.GraceClosedTier),
+            nameof(AppSettings.GraceClosedAtUtc),
             nameof(AppSettings.InboxStamps),
             nameof(AppSettings.LastKnownEffectiveTier),
             // Free member fields mirror the server profile; the next profile read refills them.
             nameof(AppSettings.PatreonMember),
             nameof(AppSettings.PostGrants),
             nameof(AppSettings.ServerPaidUntil),
+            nameof(AppSettings.PassEndsUtc),
             // Names a baked Rain clip pack folder on this PC; another PC has no such folder.
             nameof(AppSettings.RainPackHash),
+            // Frame and avatar equip state: what THIS PC owes the server and last saw of it.
+            nameof(AppSettings.ProfileEquipAccount),
+            nameof(AppSettings.ProfileEquipUpdatedMs),
+            nameof(AppSettings.ProfileEquipPushOwed),
+            // Rain look sync state: what THIS PC owes the server and last agreed with it.
+            nameof(AppSettings.RainLookPushOwed),
+            nameof(AppSettings.RainLookAgreedUtc),
+            // What THIS PC last saw of each account's wallet net: on another PC it would invent or hide a spend.
+            nameof(AppSettings.WalletNetSeen),
             // The one-time "online media is official" note: this PC saw it, not the account.
             nameof(AppSettings.ScrolllerOfficialNoteSeen),
+            // The weekly free Super try is machine-wide: a restore must not hand back a spent week.
+            nameof(AppSettings.SuperPreviewUsedWeek),
+            // Which Studio option sections are open: how this PC's screen looks, nobody's setting.
+            nameof(AppSettings.StudioSectionsOpen),
         };
 
         /// <summary>
@@ -4465,16 +4439,31 @@ namespace ConditioningControlPanel.Services
             restored.DiscordWebhookUrl = current.DiscordWebhookUrl;
             restored.LastSeenUtc = current.LastSeenUtc;
             restored.FriendsPresenceShared = current.FriendsPresenceShared;
+            restored.CollageRunWithCcp = current.CollageRunWithCcp;
+            restored.CollageOwnImagePath = current.CollageOwnImagePath;
+            restored.WallpaperOriginalPath = current.WallpaperOriginalPath;
+            restored.WallpaperOriginalStyle = current.WallpaperOriginalStyle;
             // Conversion state lives on this PC only (it is left out of the backup): a restore must
             // not wipe it, or the once-ever rows post again and a post-code grant goes missing.
             restored.InboxStamps = current.InboxStamps;
             restored.ServerTierSeen = current.ServerTierSeen;
+            restored.GraceClosedTier = current.GraceClosedTier;
+            restored.GraceClosedAtUtc = current.GraceClosedAtUtc;
             restored.PatreonMember = current.PatreonMember;
             restored.PostGrants = current.PostGrants;
             restored.ServerPaidUntil = current.ServerPaidUntil;
+            restored.PassEndsUtc = current.PassEndsUtc;
             restored.ModPersonalityPreset = current.ModPersonalityPreset; // the setter copies
             restored.ScrolllerOfficialNoteSeen = current.ScrolllerOfficialNoteSeen;
             restored.RainPackHash = current.RainPackHash;
+            restored.ProfileEquipAccount = current.ProfileEquipAccount;
+            restored.ProfileEquipUpdatedMs = current.ProfileEquipUpdatedMs;
+            restored.ProfileEquipPushOwed = current.ProfileEquipPushOwed;
+            restored.RainLookPushOwed = current.RainLookPushOwed;
+            restored.RainLookAgreedUtc = current.RainLookAgreedUtc;
+            restored.WalletNetSeen = current.WalletNetSeen;
+            restored.SuperPreviewUsedWeek = current.SuperPreviewUsedWeek;
+            restored.StudioSectionsOpen = new Dictionary<string, bool>(current.StudioSectionsOpen);
             // A backup over budget leaves out the per-file asset lists (SettingsBackupBudget), so
             // an empty list in the restore may just mean "not carried": keep this PC's own.
             if (restored.DisabledAssetPaths.Count == 0 && current.DisabledAssetPaths.Count > 0)
@@ -4566,6 +4555,11 @@ namespace ConditioningControlPanel.Services
                     // JSON names may differ in case from the C# names; match case-insensitively.
                     if (IsExcludedFromBackup(key)) obj.Remove(key);
                 }
+
+                // A session or ramp still running keeps the user's own values in its journal; the
+                // backup carries those, never the session's Hydra / ducking / pink (perly, #1488).
+                try { SessionSettingsJournal.OverlayOnBackup(obj, App.UserDataPath); }
+                catch (Exception ex) { App.Logger?.Debug("Settings backup: session journal overlay failed: {E}", ex.Message); }
 
                 // Gzip + base64 under the server's 1 MB body limit. The unbounded per-file asset
                 // lists are trimmed first; still too big and the backup is skipped rather than sent
@@ -5174,6 +5168,11 @@ namespace ConditioningControlPanel.Services
 
             [JsonProperty("skill_points")]
             public int? SkillPoints { get; set; }
+
+            /// <summary>Raw on purpose: read through V2WalletNet.ParseNet, so an odd value cannot
+            /// throw away the rest of this reply.</summary>
+            [JsonProperty("wallet_net")]
+            public JToken? WalletNet { get; set; }
 
             [JsonProperty("unlocked_skills")]
             public List<string>? UnlockedSkills { get; set; }

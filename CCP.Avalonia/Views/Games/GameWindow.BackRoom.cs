@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -30,6 +31,14 @@ internal sealed partial class GameWindow
         return url == null ? new OfflineRoomRelay() : new BackRoomApi(null, Identity,
             sp => { if (Identity() != null) adopt(sp); }, PrizeOwnership.ApplySnapshot, url);
     };
+    // WPF BackRoomHostService.cs:26,312-318: free room with one account gate.
+    static partial void RegisterBackRoom(Dictionary<string, Game> games) =>
+        games[BackRoomId] = new(BackRoomId, "play_backroom_title", "backroom/index.html", BackRoomGate);
+    partial void HandleBackRoomMessage(JObject message, ref bool handled)
+    {
+        HandleBackRoom(message);
+        handled = true;
+    }
     // WPF BackRoomHostService.cs:312-318. No paid tier gate.
     private static bool BackRoomGate()
     {

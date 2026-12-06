@@ -17,20 +17,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     /// Dismiss :420, EnsureWindow :607, MaybeAskAboutMuting :1541, AvatarMuted :80. The dock chip,
     /// the hover x and the settings switch all route here, so none of them owns her twice.</para>
     ///
-    /// <para>ponytail: not here yet, each a named WPF member: the moment bus (<c>Fire</c>, greeting,
-    /// backSoon/weekend/bedtime beats; EmiLineEngine and EmiState are in Core, unwired here), the nudge machine, the
-    /// knock (<c>TryKnock</c>) and the tube hand-off wiring (the <c>TubeDeskVisibility</c> rule itself is in
-    /// CCP.Core; only the head call that hides/restores the desk is missing). The system-wide chord
+    /// <para>ponytail: not here yet, each a named WPF member: other offers and
+    /// backSoon/weekend/bedtime beats and the nudge machine. Not ported because WPF never reaches
+    /// them: the knock (<c>TryKnock</c>; its only caller <c>MainWindow.QueueEmiKnock</c> has no call
+    /// site) and the tube hand-off (<c>SetTubeEmiVisible</c> has no caller; the <c>TubeDeskVisibility</c>
+    /// rule itself is in CCP.Core). The system-wide chord
     /// (<c>ApplyHotkey</c>) is here, grabbed through Platform/X11SummonChord.</para>
     /// </summary>
-    internal sealed class EmiDeskService
+    internal sealed partial class EmiDeskService
     {
         public static EmiDeskService Instance { get; } = new();
+
+        // WPF IntakeHostService.Launch and DisposeAll: count the use, fire the opening line (spoken only while
+        // she is out), then the intakeRunning hold, which the line engine arms even while she is away.
+        internal void BeginIntake()
+        {
+            EmiState.NoteUsage("intake");
+            Fire("intakeOpened");
+            Fire("intakeRunning");
+        }
+
+        internal void EndIntake() => LineEngine.ReleaseHold("intakeRunning");
 
         private EmiDeskWindow? _window;
         private long _summonGen;
         private bool _muteAccepted;
         private bool _mutePromptShownThisSession;
+        private string? _pendingMuteMoment;
+        internal Func<bool> TakeoverTalking = () => MainShellWindow.Current?.Autonomy.IsEnabled == true;
+        internal Func<bool> RemoteTalking = () => Views.Tabs.RemoteControlTabView.Relay.IsValueCreated && Views.Tabs.RemoteControlTabView.Relay.Value.ControllerConnected;
 
         /// <summary>True while she is on screen (including her intro and outro).</summary>
         public bool IsOut { get; private set; }
@@ -47,10 +62,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private bool WindowOnScreen => _window?.IsVisible == true;
 
         /// <summary>Summon her if she is away, send her away if she is out. A widget ON SCREEN wins over the flag.</summary>
-        public void Toggle()
+        public void Toggle(string? why = null)
         {
             if (IsOut || WindowOnScreen) Dismiss();
-            else _ = Summon();
+            else _ = Summon(why);
         }
 
         /// <summary>Bring her out. No-op when she is out or the feature is off.</summary>
@@ -85,11 +100,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     return;
                 }
 
+                win.StartDeskEquipment();
                 win.RestorePlacement();
                 win.Show();
                 win.RunSummon();
                 bool first = !EmiState.Current.FirstBootSeen;
                 int summons = EmiState.NoteSummon();
+                ScheduleGreeting(why);
+                // WPF EmiDeskService.cs:870: offer the book from the second summon.
+                try
+                {
+                    if (summons >= 2 && EmiState.Current.CodexOpens <= 0 && !LineEngine.EverSpent("bookOffer"))
+                        EmiBookOffer.Schedule("newuser");
+                }
+                catch (Exception ex) { Log.Debug(ex, "[EmiDesk] book route failed"); }
                 RaiseOutChanged();
                 Log.Information("[EmiDesk] summoned ({Why}), firstBoot={First}, summon #{N}", why ?? "user", first, summons);
             }
@@ -111,6 +135,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 }
                 // Invalidate a summon parked behind the mute prompt before anything else.
                 _summonGen++;
+                CancelGreeting();
+                _pendingMuteMoment = null;
+                EmiMutePromptWindow.Cancel();
+                _window?.StopDeskEquipment();
                 // WPF EmiDeskService.cs:422: sending her away ends the welcome show she is presenting.
                 if (_window?.PresentationActive == true) _window.StopPresentation();
 
@@ -143,6 +171,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             var window = EnsureWindow();
             if (window == null) return null;
+            CancelGreeting();
+            window.StartDeskEquipment();
             _summonGen++;   // a summon parked behind the mute prompt must not finish over the show
             if (!IsOut) window.RestorePlacement();
             IsOut = true; RaiseOutChanged();
@@ -159,6 +189,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 {
                     if (!ReferenceEquals(_window, win)) return;
                     _window = null;
+                    CancelGreeting();
                     IsOut = false;
                     RaiseOutChanged();
                 };
@@ -183,9 +214,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         /// <summary>
         /// Ask, at most once per session, whether the avatar should sit out while she is here.
-        /// Dismissing the dialog keeps the avatar. ponytail: WPF also skips when nothing talks
-        /// (AnyTalkingFeatureLive); both heads share its settings half, Core <c>EmiMuteRule.SettingsTalk</c>.
-        /// The live half (Autonomy, remote controller) has no service on this head.
+        /// Dismissing the dialog keeps the avatar. WPF EmiDeskService.cs:1633 also checks live talkers.
         /// </summary>
         private async Task MaybeAskAboutMuting()
         {
@@ -195,16 +224,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (!s.EmiDeskMuteAvatar) { _muteAccepted = false; return; }
                 if (s.EmiDeskMuteDontAsk) { _muteAccepted = true; return; }
                 if (_mutePromptShownThisSession) return;
-                if (!ConditioningControlPanel.Services.EmiDesk.EmiMuteRule.SettingsTalk(s)) { _muteAccepted = false; return; }
+                if (!TakeoverTalking() && !EmiMuteRule.SettingsTalk(s) && !RemoteTalking()) { _muteAccepted = false; return; }
 
                 _mutePromptShownThisSession = true;
+                long gen = _summonGen;
                 var choice = await AskMute();
+                if (gen != _summonGen || !IsOut) return;
                 _muteAccepted = choice != EmiMuteChoice.Keep;
                 if (choice == EmiMuteChoice.DontAsk)
                 {
                     s.EmiDeskMuteDontAsk = true;
                     App.Settings?.Save();
                 }
+                _pendingMuteMoment = _muteAccepted ? "avatarMuted" : "avatarKept";
                 Log.Information("[EmiDesk] mute prompt answered: {Choice}", choice);
             }
             catch (Exception ex)
@@ -218,6 +250,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         /// <summary>True while the summon chord is grabbed (WPF HotkeyArmed).</summary>
         public bool HotkeyArmed { get; private set; }
+        internal bool HotkeyPending { get; private set; }
+        internal event Action? HotkeyStateChanged;
+        private int _portalGeneration;
+
+        private IDisposable? _winHotkey;
+        internal Func<bool> UsesPortal = () => MainShellWindow.Current is { } shell && MainShellWindow.ChatUsesPortal(shell);
+        internal Func<ChordMods, string, Action, Action<bool>, IDisposable?> RegisterPortalChord = (mods, key, pressed, stateChanged) =>
+        {
+            var portal = new Platform.PortalEmiHotkey(pressed, stateChanged);
+            _ = portal.BindAsync(mods, key, ConditioningControlPanel.Localization.Loc.Get("label_emi_desk_hotkey"));
+            return portal;
+        };
+        private int _hotkeyGeneration;
+        internal void QueueHotkey()
+        {
+            int generation = System.Threading.Volatile.Read(ref _hotkeyGeneration);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation == System.Threading.Volatile.Read(ref _hotkeyGeneration)) Toggle("hotkey");
+            });
+        }
+        internal void CancelQueuedHotkey() => System.Threading.Interlocked.Increment(ref _hotkeyGeneration);
+        internal Func<bool> IsWindows = OperatingSystem.IsWindows;
+        internal Func<ChordMods, string, Action, IDisposable?> RegisterWindowsChord = (mods, key, pressed) =>
+            MainShellWindow.Current is { } shell ? Platform.Win32QuickRecalHotkey.RegisterEmi(shell, mods, key, pressed) : null;
 
         /// <summary>The OS grab. Seams so tests never touch the X server.</summary>
         internal Func<ChordMods, string, Action, bool> RegisterChord = Platform.X11SummonChord.Arm;
@@ -258,22 +315,63 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                         chord, clash.Name, clash.Key);
                     return;
                 }
-                // X delivers the press on the listener thread: marshal before touching UI.
-                HotkeyArmed = RegisterChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(Toggle));
+                // Native callbacks arrive off the UI thread.
+                Disarm();
+                if (IsWindows())
+                {
+                    _winHotkey?.Dispose();
+                    _winHotkey = RegisterWindowsChord(parsed.Mods, parsed.Key, QueueHotkey);
+                    HotkeyArmed = _winHotkey != null;
+                }
+                else if (UsesPortal())
+                {
+                    int generation = _portalGeneration;
+                    HotkeyPending = true;
+                    _winHotkey = RegisterPortalChord(parsed.Mods, parsed.Key, QueueHotkey, bound =>
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (generation != _portalGeneration) return;
+                            HotkeyPending = false;
+                            HotkeyArmed = bound;
+                            HotkeyStateChanged?.Invoke();
+                        }));
+                    if (_winHotkey == null) HotkeyPending = false;
+                }
+                else
+                    HotkeyArmed = RegisterChord(parsed.Mods, parsed.Key, QueueHotkey);
+                HotkeyStateChanged?.Invoke();
+                if (HotkeyPending) return;
                 if (HotkeyArmed) Log.Information("[EmiDesk] summon hotkey armed: {Chord}", chord);
                 else Log.Warning("[EmiDesk] summon hotkey {Chord} could not be grabbed: another client holds it. " +
                                  "The dock chip in the nav rail still summons her.", chord);
             }
             catch (Exception ex)
             {
+                Disarm();
                 Log.Warning(ex, "[EmiDesk] ApplyHotkey failed");
             }
         }
 
         private void Disarm()
         {
+            CancelQueuedHotkey();
+            _portalGeneration++;
+            HotkeyPending = false;
+            _winHotkey?.Dispose();
+            _winHotkey = null;
             UnregisterChord();
             HotkeyArmed = false;
+            HotkeyStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// QA ONLY, WPF EmiDeskService.cs:1392: wipe the onboarding latches and nudge counts. WPF then
+        /// re-arms its nudge machine; this head has none yet, so the reset is the whole replay here.
+        /// </summary>
+        public void ResetOnboarding()
+        {
+            EmiState.ResetOnboarding();
+            Log.Information("[EmiDesk] onboarding replayed (QA)");
         }
 
         /// <summary>The mute question. A seam only so a test can hold the prompt open.</summary>

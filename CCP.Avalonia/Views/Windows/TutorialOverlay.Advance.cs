@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Tours;
+using ConditioningControlPanel.Avalonia.Views.Deeper;
 using HeadStep = ConditioningControlPanel.Avalonia.Tours.TutorialStep;
 using HeadTrigger = ConditioningControlPanel.Avalonia.Tours.TutorialAdvanceTrigger;
 
@@ -16,6 +17,7 @@ public partial class TutorialOverlay
     private bool _closed;
     private HeadStep? _subscribedStep;
     private Button? _subButton;
+    private NewEnhancementDialog? _subDialog;
     private TextBox? _subTextBox;
     private SelectingItemsControl? _subSelector;
     private Slider? _subSlider;
@@ -37,6 +39,11 @@ public partial class TutorialOverlay
                 // deferred, so the original click can finish before StepChanged rewrites the card.
                 button.AddHandler(PointerReleasedEvent, OnSubButtonReleased, RoutingStrategies.Tunnel, true);
                 button.AddHandler(Button.ClickEvent, OnSubButtonClick, RoutingStrategies.Bubble, true);
+                if (TopLevel.GetTopLevel(button) is NewEnhancementDialog dialog)
+                {
+                    _subDialog = dialog;
+                    dialog.Closing += OnSubDialogClosing;
+                }
                 break;
             case HeadTrigger.OnTextEquals when target is TextBox text:
                 _subTextBox = text;
@@ -55,8 +62,15 @@ public partial class TutorialOverlay
         }
     }
 
-    private void UnsubscribeAdvanceTrigger()
+    // keepDialog: a real click advances first and posts Next(), then closes the dialog, whose
+    // Closed handler tears this overlay down before the post runs; the Closing backup must survive.
+    private void UnsubscribeAdvanceTrigger(bool keepDialog = false)
     {
+        if (!keepDialog)
+        {
+            if (_subDialog != null) _subDialog.Closing -= OnSubDialogClosing;
+            _subDialog = null;
+        }
         if (_subButton != null)
         {
             _subButton.RemoveHandler(PointerReleasedEvent, OnSubButtonReleased);
@@ -70,6 +84,16 @@ public partial class TutorialOverlay
         if (_subSlider != null) _subSlider.RemoveHandler(PointerReleasedEvent, OnSubSliderReleased);
         _subSlider = null;
         _subscribedStep = null;
+    }
+
+    private void OnSubDialogClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (sender is not NewEnhancementDialog { ClosingWithSuccess: true } || e.Cancel ||
+            _closed || !CoreTutorial.IsActive ||
+            !ReferenceEquals(CoreTutorial.CurrentStep, _step)) return;
+        _advanceFiredThisStep = true;
+        UnsubscribeAdvanceTrigger();
+        CoreTutorial.Next();
     }
 
     private void OnSubButtonClick(object? sender, RoutedEventArgs e) => Advance();
@@ -104,16 +128,30 @@ public partial class TutorialOverlay
 
     private void OnTutorialEvent(object? sender, string name)
     {
-        // Capture the subscribed card before dispatching. A queued event from a completed card
-        // must never advance a successor card or a newly started tour.
+        // Saving an existing file can emit before the Save button's deferred advance runs.
+        // Retain only that button's immediate FileSaved successor, never a later tour or card.
         var step = _step;
+        CoreTutorial.Step? saveSuccessor = null;
+        var service = TutorialHead.Service;
+        var head = TutorialHead.CurrentHeadStep;
+        var index = service.CurrentStepIndex;
+        if (name == "FileSaved" && head != null && ReferenceEquals(step, TutorialHead.Project(head)) &&
+            head.AdvanceTrigger == HeadTrigger.OnButtonClick && head.TargetElementName == "BtnEditorSave" &&
+            index + 1 < service.CurrentSteps.Count)
+        {
+            var next = service.CurrentSteps[index + 1];
+            if (next.AdvanceTrigger == HeadTrigger.OnEvent && next.AdvanceEventName == name)
+                saveSuccessor = TutorialHead.Project(next);
+        }
         Dispatcher.UIThread.Post(() =>
         {
             if (_closed) return;
             if (name.StartsWith("WindowLoaded:", StringComparison.Ordinal))
                 OnWindowLoadedEvent(name["WindowLoaded:".Length..]);
-            if (!_closed && ReferenceEquals(_step, step) && _subscribedStep is { } current &&
-                current.AdvanceTrigger == HeadTrigger.OnEvent && current.AdvanceEventName == name) Advance();
-        });
+            if (!_closed && (ReferenceEquals(_step, step) ||
+                    (saveSuccessor != null && ReferenceEquals(_step, saveSuccessor))) &&
+                _subscribedStep is { } current && current.AdvanceTrigger == HeadTrigger.OnEvent &&
+                current.AdvanceEventName == name) Advance();
+        }, saveSuccessor == null ? DispatcherPriority.Normal : DispatcherPriority.Background);
     }
 }

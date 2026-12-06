@@ -13,6 +13,12 @@ namespace ConditioningControlPanel.Services
         /// <summary>Open the game (clip, count bubbles, then the answer window) and call
         /// <paramref name="onComplete"/> once with the answer's outcome (WPF BubbleCountWindow.ShowOnAllMonitors).</summary>
         void Show(string path, int difficulty, bool strict, Action<bool> onComplete);
+        // WPF BubbleCountWindow.xaml.cs:308-319: a poisoned native start is a skip, not a loss.
+        void Show(string path, int difficulty, bool strict, Action<bool> onComplete, Action onSkipped) =>
+            Show(path, difficulty, strict, onComplete);
+        /// <summary>Report duration corrections for this game only.</summary>
+        void Show(string path, int difficulty, bool strict, Action<bool> onComplete, Action onSkipped, Action<double> onDuration) =>
+            Show(path, difficulty, strict, onComplete, onSkipped);
         /// <summary>Full-screen retry/mercy message for <paramref name="ms"/>, then <paramref name="then"/>
         /// (WPF ShowFullscreenMessage).</summary>
         void ShowMessage(string text, int ms, Action then);
@@ -23,9 +29,12 @@ namespace ConditioningControlPanel.Services
         /// <summary>Another fullscreen interaction (mandatory video, lock card, pop quiz) is on screen:
         /// the game waits for it (WPF InteractionQueue.CanStart / TryStart(queue: true)).</summary>
         bool OtherInteractionActive => false;
+        /// <summary>Queue behind the head's fullscreen interactions when supported.</summary>
+        bool DeferTrigger(Action trigger) => false;
         /// <summary>The game can play at all (Avalonia: the shared LibVLC loaded). False skips it,
         /// as WPF skips before counting it started (BubbleCountService.cs:373).</summary>
         bool CanPlay => true;
+        bool CanPlayPath(string path) => CanPlay;
         /// <summary>WPF For You guard: only the visible, non-ghosted feed owns the screen.</summary>
         bool FeedOwnsTheScreen => false;
         /// <summary>WPF #1418: take/release the mandatory video's bouncing-text hold.</summary>
@@ -44,7 +53,7 @@ namespace ConditioningControlPanel.Services
     /// (WPF TriggerGame :321 queueing on InteractionQueue), re-checked every <see cref="QueuePoll"/>.
     /// Pack clips come through <see cref="PackVideos"/>; an on-screen feed defers one game for at most 90 s.
     /// </summary>
-    public sealed class BubbleCountScheduler
+    public sealed class BubbleCountScheduler : IDisposable
     {
         public enum Difficulty { Easy, Medium, Hard }
 
@@ -60,11 +69,12 @@ namespace ConditioningControlPanel.Services
         private readonly Func<IReadOnlyList<string>> _library;
         private readonly Random _random = new();
         private Queue<string> _queue = new();
-        private ITimer? _scheduler, _leadIn, _queued, _feedDefer;
+        private ITimer? _scheduler, _leadIn, _queued, _feedDefer, _stuck;
+        private readonly HashSet<ITimer> _feedPolls = new();
         private DateTimeOffset? _feedDeadline;
         private bool _toldNoVideos, _heldFlashes;
         private DateTimeOffset _lastXp = DateTimeOffset.MinValue;
-        private int _retryCount;
+        private int _retryCount, _generation;
 
         public BubbleCountScheduler(IBubbleCountHost host, TimeProvider? time = null, Func<IReadOnlyList<string>>? library = null)
         {
@@ -72,6 +82,9 @@ namespace ConditioningControlPanel.Services
             _time = time ?? TimeProvider.System;
             _library = library ?? MandatoryVideoScheduler.LocalLibrary;
         }
+
+        // WPF BubbleCountService.cs:64-65: only terminal game outcomes are announced.
+        public event Action? GameCompleted, GameFailed;
 
         public bool IsRunning { get; private set; }
         /// <summary>A game (lead-in, clip, answer or retry message) is in progress.</summary>
@@ -124,8 +137,17 @@ namespace ConditioningControlPanel.Services
         {
             IsRunning = false;
             Dispose(ref _scheduler);
-            Dispose(ref _feedDefer);
+            // WPF Stop releases the latch without cancelling already scheduled polls.
+            _feedDefer = null;
             _feedDeadline = null;
+            // A game already on screen plays out. Its completion/force-close retries after release.
+            if (!IsBusy) PackVideos?.CleanupTemps();
+        }
+
+        public void Dispose()
+        {
+            Stop();
+            ForceCleanup();
         }
 
         /// <summary>WPF RefreshSchedule: a live schedule picks up a new frequency.</summary>
@@ -136,12 +158,17 @@ namespace ConditioningControlPanel.Services
         {
             Dispose(ref _leadIn);
             Dispose(ref _queued);   // WPF panic: InteractionQueue.ForceReset drops the queued game
-            Dispose(ref _feedDefer);
+            foreach (var poll in _feedPolls) poll.Dispose();
+            _feedPolls.Clear();
+            _feedDefer = null;
             _feedDeadline = null;
             var wasBusy = IsBusy;
-            Idle(resumeFlashes: false);   // WPF ForceCleanup: App.Bubbles.Resume()
             _retryCount = 0;
+            // Drop the busy state before closing: a close callback must not start a strict retry.
+            // Defer temp cleanup until the host has released its players, even on Unix.
+            Idle(resumeFlashes: false, cleanupTemps: false);
             try { _host.CloseAll(); } catch (Exception ex) { Log.Warning(ex, "BubbleCountService: close failed"); }
+            PackVideos?.CleanupTemps();
             if (wasBusy) Log.Information("BubbleCountService: ForceCleanup called");
         }
 
@@ -176,8 +203,7 @@ namespace ConditioningControlPanel.Services
                 DeferPastFeed(forceTest);
                 return;
             }
-            Dispose(ref _feedDefer);
-            _feedDeadline = null;
+            if (_host.DeferTrigger(() => Trigger(forceTest))) return;
             if (_host.OtherInteractionActive)
             {
                 if (_queued != null) return;   // already waiting
@@ -186,6 +212,7 @@ namespace ConditioningControlPanel.Services
                 return;
             }
             IsBusy = true;
+            ArmStuck(TimeSpan.FromMinutes(5));
             HoldsEffects = CoreSettings.Current.BubbleCountPauseEffects;
             if (HoldsEffects)
             {
@@ -218,25 +245,36 @@ namespace ConditioningControlPanel.Services
 
         private void DeferPastFeed(bool forceTest)
         {
-            if (_feedDefer != null) return; // one replay, never a backlog or a renewed deadline
+            if (_feedDefer != null) return; // one replay per current latch
             _feedDeadline ??= _time.GetUtcNow() + TimeSpan.FromSeconds(90);
             if (_time.GetUtcNow() >= _feedDeadline) { _feedDeadline = null; return; }
-            PollFeed(forceTest);
+            _feedDefer = PollFeed(forceTest, _feedDeadline.Value);
         }
 
-        private void PollFeed(bool forceTest) => _feedDefer = After(TimeSpan.FromMilliseconds(500), mine =>
+        private ITimer PollFeed(bool forceTest, DateTimeOffset deadline)
         {
-            if (!ReferenceEquals(mine, _feedDefer)) return;
-            Dispose(ref _feedDefer);
-            if (_host.FeedOwnsTheScreen)
+            var timer = After(TimeSpan.FromMilliseconds(500), mine =>
             {
-                if (_time.GetUtcNow() < _feedDeadline) PollFeed(forceTest);
-                else _feedDeadline = null;
-                return; // expired: release the latch without starting a game
-            }
-            Trigger(forceTest); // rechecks running/enabled; forceTest stays exempt, as WPF
-            if (_feedDefer == null) _feedDeadline = null;
-        });
+                if (mine == null || !_feedPolls.Remove(mine)) return;
+                var ownsLatch = ReferenceEquals(mine, _feedDefer);
+                mine.Dispose();
+                if (_host.FeedOwnsTheScreen)
+                {
+                    if (_time.GetUtcNow() < deadline)
+                    {
+                        var next = PollFeed(forceTest, deadline);
+                        if (ownsLatch) _feedDefer = next;
+                    }
+                    else if (ownsLatch) { _feedDefer = null; _feedDeadline = null; }
+                    return;
+                }
+                if (ownsLatch) _feedDefer = null;
+                Trigger(forceTest); // rechecks running/enabled; forceTest stays exempt, as WPF
+                if (ownsLatch && _feedDefer == null) _feedDeadline = null;
+            });
+            _feedPolls.Add(timer);
+            return timer;
+        }
 
         private void QueueBehind(bool forceTest) => _queued = After(QueuePoll, mine =>
         {
@@ -246,28 +284,56 @@ namespace ConditioningControlPanel.Services
             else Trigger(forceTest);
         });
 
-        private bool Play(bool strict)
+        private bool Play(bool strict, bool retry = false)
         {
-            var path = PickNext();
-            if (path == null) return false;
-            if (!_host.CanPlay)
+            var generation = _generation;
+            try
             {
-                // WPF's skip: not a loss - a failed count would start the strict WRONG! WATCH AGAIN loop.
-                Log.Warning("BubbleCountService: skipping game - video playback is not available");
-                _retryCount = 0;
-                Idle();
-                return true;
+                var path = PickNext();
+                if (!IsBusy || generation != _generation) return true;
+                if (path == null) return false;
+                var canPlay = _host.CanPlayPath(path);
+                if (!IsBusy || generation != _generation) return true;
+                if (!canPlay)
+                {
+                    Log.Warning("BubbleCountService: skipping game - video playback is not available");
+                    OnSkipped(retry);
+                    return true;
+                }
+                CoreProgression.TrackBubbleCountGameStarted();
+                if (!IsBusy || generation != _generation) return true;
+                generation = ++_generation;
+                var current = generation;
+                _host.Show(path, CoreSettings.Current.BubbleCountDifficulty, strict,
+                    success => { if (current == _generation) OnComplete(success); },
+                    () => { if (current == _generation) OnSkipped(retry); },
+                    duration => { if (IsBusy && current == _generation) ExtendStuck(duration); });
+                if (IsBusy && current == _generation)
+                    ExtendStuck(_host.LastVideoDurationSeconds);
             }
-            CoreProgression.TrackBubbleCountGameStarted();
-            try { _host.Show(path, CoreSettings.Current.BubbleCountDifficulty, strict, OnComplete); }
-            catch (Exception ex) { Log.Error(ex, "Failed to start bubble count game"); Idle(); _retryCount = 0; }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to start bubble count game");
+                if (generation == _generation) OnSkipped(retry);
+            }
             return true;
+        }
+
+        // WPF BubbleCountService.cs:644-703: an initial skip is silent; a failed retry ends the round.
+        private void OnSkipped(bool retry)
+        {
+            if (!IsBusy) return;
+            _retryCount = 0;
+            Idle();
+            if (retry) GameFailed?.Invoke();
         }
 
         /// <summary>WPF OnGameComplete.</summary>
         internal void OnComplete(bool success)
         {
             if (!IsBusy) return;   // panic got there first
+            Remote.RemoteScreenFeed.CountEnded(success);   // WPF GameCompleted/GameFailed -> the remote preview
+            var generation = ++_generation; // retire the clip callback before showing a message
             if (success)
             {
                 _retryCount = 0;
@@ -281,6 +347,7 @@ namespace ConditioningControlPanel.Services
                     Log.Information("Bubble count game completed! +{Xp} XP", xp);
                 }
                 CoreProgression.TrackBubbleCountCompleted();
+                GameCompleted?.Invoke();
                 return;
             }
             var s = CoreSettings.Current;
@@ -288,6 +355,7 @@ namespace ConditioningControlPanel.Services
             {
                 _retryCount = 0;
                 Idle();
+                GameFailed?.Invoke();
                 Log.Information("Bubble count game failed");
                 return;
             }
@@ -295,14 +363,31 @@ namespace ConditioningControlPanel.Services
             if (_retryCount >= s.MercyAfterFails && s.MercySystemEnabled)   // #1145: 2..10, default 3
             {
                 Log.Information("Bubble count mercy after {Retries} retries", _retryCount);
-                _host.ShowMessage(CoreMods.AttentionCheckMercyMessage ?? "BAMBI GETS MERCY", 2500, () => { _retryCount = 0; Idle(); });
+                _host.ShowMessage(CoreMods.AttentionCheckMercyMessage ?? "BAMBI GETS MERCY", 2500, () => { if (generation != _generation || !IsBusy) return; _retryCount = 0; Idle(); GameFailed?.Invoke(); });
                 return;
             }
             Log.Information("Bubble count retry {Count} (mercy at {Mercy})", _retryCount, s.MercyAfterFails);
             _host.ShowMessage(CoreMods.BubbleCountRetryMessage ?? "WRONG!\nWATCH AGAIN", 2000, () =>
             {
-                if (!IsBusy) return;   // panic during the message
-                if (!Play(true)) { Log.Warning("BubbleCountService: No videos for retry, granting mercy"); _retryCount = 0; Idle(); }
+                if (!IsBusy || generation != _generation) return;   // panic or replacement during the message
+                ArmStuck(TimeSpan.FromMinutes(5));
+                if (!Play(true, retry: true) && IsBusy && generation == _generation) { Log.Warning("BubbleCountService: No videos for retry, granting mercy"); _retryCount = 0; Idle(); GameFailed?.Invoke(); }
+            });
+        }
+
+        private void ExtendStuck(double duration)
+        {
+            if (!double.IsFinite(duration) || duration < 0) return;
+            ArmStuck(TimeSpan.FromSeconds(Math.Max(300, Math.Min(duration + 150, 4294967))));
+        }
+
+        private void ArmStuck(TimeSpan timeout)
+        {
+            Dispose(ref _stuck);
+            _stuck = After(timeout, mine =>
+            {
+                if (!ReferenceEquals(mine, _stuck) || !IsBusy) return;
+                ForceCleanup();
             });
         }
 
@@ -312,8 +397,10 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Warning(ex, "BubbleCountService: effects hold failed"); }
         }
 
-        private void Idle(bool resumeFlashes = true)
+        private void Idle(bool resumeFlashes = true, bool cleanupTemps = true)
         {
+            Dispose(ref _stuck);
+            _generation++; // invalidate callbacks from a closed round
             IsBusy = false;
             if (HoldsEffects)
             {
@@ -324,11 +411,16 @@ namespace ConditioningControlPanel.Services
                 _heldFlashes = false;
             }
             CoreBubbles.Resume();
+            if (cleanupTemps && !IsRunning) PackVideos?.CleanupTemps();
         }
 
         /// <summary>WPF BubbleCountService.ReloadAssets: drop the dealt queue so the next game re-reads
         /// the enabled library (#130).</summary>
-        public void ReloadAssets() => _queue = new Queue<string>();
+        public void ReloadAssets()
+        {
+            _queue = new Queue<string>();
+            PackVideos?.CleanupTemps();
+        }
 
         internal string? PickNext()
         {

@@ -36,7 +36,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var progress = App.Achievements?.Progress?.UnlockedAchievements;
             var unlocked = progress != null ? new HashSet<string>(progress, StringComparer.Ordinal) : null;
             return ProfileCosmetics.Sanitize(raw, CosmeticsPool.BannerIds, new HashSet<string>(Achievement.All.Keys, StringComparer.Ordinal),
-                unlocked, WardrobeCatalog.DecoIds(), WardrobeCatalog.CharmIds(), CosmeticsPool.AvatarIds, WardrobeCatalog.AchievementGates());
+                unlocked, WardrobeCatalog.DecoIds(), WardrobeCatalog.CharmIds(), ShopCosmeticsRegistry.AllAvatarIds(), WardrobeCatalog.AchievementGates(),
+                ShopCosmeticsRegistry.FrameIds(), ShopCosmeticsRegistry.Grants(), Platform.PrizeOwnership.KnownGrants());
         }
 
         /// <summary>Your own loadout, straight from settings (WPF ApplyOwnProfileCosmetics, wardrobe half).</summary>
@@ -59,7 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var clean = ProfileCosmetics.Sanitize(cosmetics, CosmeticsPool.BannerIds,
                     new HashSet<string>(Achievement.All.Keys, StringComparer.Ordinal), null,
-                    WardrobeCatalog.DecoIds(), WardrobeCatalog.CharmIds(), CosmeticsPool.AvatarIds);
+                    WardrobeCatalog.DecoIds(), WardrobeCatalog.CharmIds(), ShopCosmeticsRegistry.AllAvatarIds(), null, ShopCosmeticsRegistry.FrameIds());
                 ApplyProfileWardrobe(clean);
                 ApplyProfileCosmeticsPaint(clean);
             }
@@ -69,6 +70,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Applies a sanitized wardrobe loadout - identical for your card and a viewed one.</summary>
         private void ApplyProfileWardrobe(ProfileCosmetics cosmetics)
         {
+            // WPF MainWindow.ProfileWardrobe.cs: the frame only. The preset avatar shares the picture slot
+            // and reaches it through ApplyProfileAvatarPreset alone (#847: never over a pending picture).
+            if (ProfilePage?.ProfileHeroAvatar is { } avatar) avatar.FrameId = cosmetics.FrameId;
             ApplyProfileAvatarDecoration(cosmetics.AvatarDeco, cosmetics.DecoTransform);
             ApplyProfileCharms(cosmetics.Charms, cosmetics.CharmTransforms);
         }
@@ -195,13 +199,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Error(ex, "OpenProfileCustomizeDialog failed"); }
         }
 
-        /// <summary>WPF PersistOwnCosmetics: saves, repaints your card and pushes the loadout so other people see
-        /// it. <paramref name="chosen"/> must already be sanitized. The push carries it until one succeeds (an empty
-        /// loadout is WPF's explicit unequip-everything clear); fire-and-forget, as WPF.</summary>
+        /// <summary>WPF MainWindow.ProfileCosmetics.cs:385: apply an owned profile item from the counter.</summary>
+        internal bool WearProfileItemFromCounter(string itemId)
+        {
+            var item = ShopCosmeticsRegistry.Find(itemId);
+            if (item == null || (!item.IsFrame && !item.IsAvatar)) return false;
+            var next = (CoreSettings.Current.ProfileCosmetics ?? new ProfileCosmetics()).Clone();
+            if (item.IsFrame) next.FrameId = item.Id; else next.AvatarId = item.Id;
+            var clean = SanitizeOwnWardrobe(next);
+            if ((item.IsFrame ? clean.FrameId : clean.AvatarId) != item.Id) return false;
+            PersistOwnCosmetics(clean);
+            return true;
+        }
+
+        /// <summary>WPF PersistOwnCosmetics: save, repaint and push a sanitized loadout.</summary>
         internal void PersistOwnCosmetics(ProfileCosmetics chosen)
         {
+            var slotsBefore = ConditioningControlPanel.Services.ProfileEquip.ProfileSlots.Of(SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics));
             CoreSettings.Current.ProfileCosmetics = chosen;
             CoreSettings.Save();
+            Platform.ProfileEquipSync.Saved(slotsBefore, chosen);   // WPF MainWindow.ProfileCosmetics.cs:416
             Log.Information(
                 "Profile cosmetics saved: banner={Banner}, accent={Accent}, title={Title}, pins={Pins}, deco={Deco}, charms={Charms}",
                 chosen.BannerId ?? "none", chosen.Accent ?? "none", chosen.TitleId ?? "none",

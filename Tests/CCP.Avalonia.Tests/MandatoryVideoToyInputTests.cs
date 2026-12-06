@@ -28,12 +28,15 @@ public sealed class MandatoryVideoToyInputTests
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
             if (Application.Current is null)
-                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont()
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia().WithInterFont()
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
             using var h = new HapticService(new HapticSettings { ToyInputEnabled = true, AttentionCheckToyButton = true });
             using var p = new ButtonProvider();
             h.DeviceManager.Register(p);
             var o = MandatoryVideoOverlay.Instance;
+            var emi = ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskService.Instance;
+            var oldEngine = emi.LineEngine;
+            emi.LineEngine = ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.FromJson(System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", "emi", "desk-lines.json")));
             var old = (CoreHaptics.Service, CoreProgression.AddXPProvider, CoreDispatch.PostProvider, o.Scheduler);
             var pending = new Queue<Action>();
             CoreDispatch.PostProvider = pending.Enqueue;
@@ -45,20 +48,24 @@ public sealed class MandatoryVideoToyInputTests
             var w = new Window { Content = layer, Width = 800, Height = 600 };
             w.Show();
             var buttons = new MandatoryVideoOverlay.VideoButtons(o.ToggleUserMute, o.CloseFromButton);
-            ((List<MandatoryVideoOverlay.Surface>)o.Surfaces).Add(new(w, new Image(), new Border(), new Image(), layer, new Border(), new TextBlock(), buttons));
+            ((List<MandatoryVideoOverlay.Surface>)o.Surfaces).Add(new(w, new Image(), new Border(), new Image(), layer, new Border(), new TextBlock(), buttons, new Panel()));
             void Drain() { while (pending.TryDequeue(out var work)) work(); Dispatcher.UIThread.RunJobs(); }
             try
             {
                 Assert.True(o.Scheduler.Trigger(false, "toy-test.mp4"));   // playing; the pre-roll never fires
                 o.Spawn(0);
                 Assert.Equal(1, o.LiveTargets);
+                Assert.True(emi.LineEngine.HoldActive);
+                Assert.Null(emi.LineEngine.Draw("resized"));
                 p.Press("a"); p.Press("b"); Drain();
                 Assert.Equal(0, o.LiveTargets);
+                Assert.False(emi.LineEngine.HoldActive);
                 Assert.Equal(1, o.Scheduler.AttentionHits);
                 Assert.Equal(15, xp);
 
                 o.Spawn(0);
                 o.Step(CoreSettings.Current.AttentionLifespan + 1, 0);
+                Assert.False(emi.LineEngine.HoldActive);
                 p.Press("expired"); Drain();
                 Assert.Equal(1, o.Scheduler.AttentionHits);
                 Assert.Equal(0, o.LiveTargets);
@@ -66,6 +73,7 @@ public sealed class MandatoryVideoToyInputTests
                 o.Spawn(0);
                 p.Press("queued-before-panic");
                 o.Scheduler.Stop(); Drain();   // engine stop / panic -> ForceCleanup -> host CloseAll
+                Assert.False(emi.LineEngine.HoldActive);
                 Assert.False(o.Scheduler.IsPlaying);
                 Assert.Equal(1, o.Scheduler.AttentionHits);
                 Assert.Empty(o.Windows);
@@ -73,6 +81,7 @@ public sealed class MandatoryVideoToyInputTests
             finally
             {
                 o.CloseAll();
+                emi.LineEngine = oldEngine;
                 (CoreHaptics.Service, CoreProgression.AddXPProvider, CoreDispatch.PostProvider, o.Scheduler) = old;
             }
             return Task.CompletedTask;
@@ -85,7 +94,7 @@ public sealed class MandatoryVideoToyInputTests
         await AvaloniaTestDispatcher.RunAsync(async () =>
         {
             if (Application.Current is null)
-                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont()
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia().WithInterFont()
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
             var old = CoreEngine.Video;
             var fake = new VideoHost();
@@ -115,6 +124,7 @@ public sealed class MandatoryVideoToyInputTests
 
     private sealed class VideoHost : IMandatoryVideoHost
     {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
         public int Closed;
         public void Show(string path, bool strict) { }
         public double CloseAll() { Closed++; return 0; }

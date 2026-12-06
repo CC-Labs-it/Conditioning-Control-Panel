@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using ConditioningControlPanel.Helpers;
 using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Quiz;
 using ConditioningControlPanel.Services.PieceByPiece;
 using ConditioningControlPanel.Services;
@@ -24,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// Serves Resources/web to this head's web views, standing in for WPF's WebView2
 /// SetVirtualHostNameToFolderMapping("ccp.game", Resources\web). Avalonia.Controls.WebView 12.1 cannot
 /// answer a custom scheme on WebKitGTK and file:// breaks module/fetch loads, so: plain HTTP on 127.0.0.1
-/// only, a random port, and a per-run token. The first URL carries ?ccp_t=token; the answer sets an
+/// only, a remembered port when available, and a per-run token. The first URL carries ?ccp_t=token; the answer sets an
 /// HttpOnly SameSite=Strict cookie so the page's own relative and root-relative loads keep working.
 /// Anything without the token, with a foreign Host header (DNS rebinding), or resolving outside the
 /// root is refused.
@@ -42,13 +43,26 @@ public sealed class WebAssetServer : IDisposable
             lock (_sharedLock)
             {
                 if (_shared != null) return _shared;
-                _shared = new WebAssetServer(Path.Combine(AppContext.BaseDirectory, "Resources", "web"))
+                _shared = new WebAssetServer(Path.Combine(AppContext.BaseDirectory, "Resources", "web"),
+                    Path.Combine(CorePaths.UserData, "web-asset-port.txt"))
                     { AssetsRoot = () => CorePaths.EffectiveAssets, ContentRoot = () => ContentLocator.ContentWebRoot };
                 // Every host's frames point Scrolller media at this server's relay origin (Core ScrolllerRelay.RewriteJson).
                 ScrolllerRelay.Relay = (_shared.RelayOrigin, _shared.Token);
                 return _shared;
             }
         }
+    }
+
+    // Do not start a server merely because a browser asks about its current page.
+    internal static bool SuppressSharedContextMenu(Uri? uri, bool homeBrowser)
+    {
+        lock (_sharedLock) return _shared != null && LocalPagePolicy.SuppressContextMenu(uri, _shared, homeBrowser);
+    }
+
+    // The sink-label microphone probe, for this server's own pages only (WPF ChaosWebViewHost.cs:1380-1384).
+    internal static bool AllowsSharedMicrophone(string? uri)
+    {
+        lock (_sharedLock) return _shared != null && LocalPagePolicy.AllowsMicrophone(uri, _shared);
     }
 
     readonly SemaphoreSlim _inFlight = new(16);
@@ -61,14 +75,26 @@ public sealed class WebAssetServer : IDisposable
         [".txt"] = "text/plain; charset=utf-8", [".svg"] = "image/svg+xml", [".png"] = "image/png",
         [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".gif"] = "image/gif", [".webp"] = "image/webp",
         [".ico"] = "image/x-icon", [".mp3"] = "audio/mpeg", [".ogg"] = "audio/ogg", [".wav"] = "audio/wav",
-        [".m4a"] = "audio/mp4", [".mp4"] = "video/mp4", [".webm"] = "video/webm", [".woff"] = "font/woff",
+        [".m4v"] = "video/mp4", [".m4a"] = "audio/mp4", [".mp4"] = "video/mp4", [".webm"] = "video/webm", [".woff"] = "font/woff",
         [".woff2"] = "font/woff2", [".ttf"] = "font/ttf", [".wasm"] = "application/wasm",
     };
 
-    readonly HttpListener _listener = new(), _relayListener = new();
+    HttpListener _listener = new(), _relayListener = new();
     readonly string _root;
 
     public int Port { get; }
+
+    /// <summary>True when a race can use the same origin again on a later launch.</summary>
+    internal bool HasStableOrigin { get; private set; }
+
+    /// <summary>The saved port stayed taken through the retries, so this run saved a new port as the origin.</summary>
+    internal bool SavedPortTaken { get; }
+
+    /// <summary>The port file could not be written, so the next start gets a new origin.</summary>
+    internal bool PortUnsaved { get; }
+
+    /// <summary>Set once the user has been told that page storage moved with the origin.</summary>
+    internal bool OriginNoticeShown { get; set; }
 
     /// <summary>
     /// The Scrolller relay's OWN port. A web engine caps HTTP/1.1 connections per scheme+host+port (Chromium and libsoup:
@@ -84,17 +110,53 @@ public sealed class WebAssetServer : IDisposable
 
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
-    public WebAssetServer(string root)
+    public WebAssetServer(string root, string? portFile = null)
     {
         _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        Port = Bind(_listener);
-        RelayPort = Bind(_relayListener);
+        int preferred = 0;
+        bool preferenceReadable = true;
+        if (portFile != null)
+        {
+            try { int.TryParse(File.ReadAllText(portFile), out preferred); }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+            catch (IOException) { preferenceReadable = false; }
+            catch (UnauthorizedAccessException) { preferenceReadable = false; }
+        }
+        Port = Bind(ref _listener, preferred);
+        SavedPortTaken = portFile != null && preferenceReadable && preferred is > 0 and <= 65535 && Port != preferred;
+        HasStableOrigin = portFile == null || (preferenceReadable && preferred is > 0 and <= 65535 && Port == preferred);
+        // Owner #5842: a saved port still taken after the retries is replaced, never a restart dead end.
+        if (portFile != null && preferenceReadable && Port != preferred)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(portFile))!);
+                File.WriteAllText(portFile, Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                HasStableOrigin = true;
+            }
+            catch (IOException) { PortUnsaved = true; }
+            catch (UnauthorizedAccessException) { PortUnsaved = true; }
+        }
+        RelayPort = Bind(ref _relayListener);
         _ = Task.Run(() => Loop(_listener, relay: false));
         _ = Task.Run(() => Loop(_relayListener, relay: true));
     }
 
-    static int Bind(HttpListener listener)
+    static int Bind(ref HttpListener listener, int preferred = 0)
     {
+        if (preferred is > 0 and <= 65535)
+        {
+            // A just-closed earlier run can hold the saved port for a moment, so retry before falling back.
+            for (int attempt = 1; ; attempt++)
+            {
+                listener.Prefixes.Add($"http://127.0.0.1:{preferred}/");
+                try { listener.Start(); return preferred; }
+                catch (HttpListenerException) { listener.Close(); listener = new HttpListener(); }
+                if (attempt == 4) break;
+                System.Threading.Thread.Sleep(250);
+            }
+        }
         // ponytail: probe-then-bind can lose the port to another process in between; retry if that ever shows up.
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
@@ -220,7 +282,8 @@ public sealed class WebAssetServer : IDisposable
         if (path == null) { ctx.Response.StatusCode = 404; return; }
         // A Scrolller copy (DtRH's .temp/ccp_temp_remote_*) is no-store: the engine's disk cache must never keep a
         // second copy that outlives the copy's 24 h or the off switch (licence 3.4).
-        SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"), CacheControlFor(path));
+        SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
+            Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/').StartsWith("__goon_recv__/", StringComparison.Ordinal) ? "no-store" : CacheControlFor(path));
     }
 
     /// <summary>The relay port's rule: its own Host, loopback only, GET / HEAD (and an OPTIONS preflight, answered 204),
@@ -375,6 +438,19 @@ public sealed class WebAssetServer : IDisposable
     {
         var rel = Uri.UnescapeDataString(urlPath).TrimStart('/');
         var root = _root;
+        // WPF maps ccp.cache/recv to the ephemeral inbox. Only flat hash-named media is exposed,
+        // under the same loopback/token gate as the page, never the profile or index.
+        if (rel.StartsWith("__goon_recv__/", StringComparison.Ordinal))
+        {
+            var name = rel["__goon_recv__/".Length..];
+            var dot = name.IndexOf('.');
+            if (dot != 64 || name[..dot].Any(c => !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+                || name[(dot + 1)..] is not ("png" or "jpg" or "gif" or "webp" or "mp4" or "webm")) return null;
+            var folder = TransferInboxStore.Instance.RecvDir;
+            var file = Path.Combine(folder, name);
+            return Directory.Exists(folder) && new DirectoryInfo(folder).LinkTarget == null
+                && File.Exists(file) && new FileInfo(file).LinkTarget == null ? file : null;
+        }
         // WPF ccp.spirals mapping: only store-owned, flat GIF names; never sidecars or profile files.
         if (rel.StartsWith("__spirals__/", StringComparison.Ordinal))
         {
@@ -384,10 +460,16 @@ public sealed class WebAssetServer : IDisposable
             return file != null && new DirectoryInfo(ConditioningControlPanel.Services.Chaos.DtrhLoomStore.SpiralsFolder).LinkTarget == null
                 && new FileInfo(file).LinkTarget == null ? file : null;
         }
-        bool asset = rel.StartsWith(AssetsPrefix, StringComparison.Ordinal);
+        bool art = rel.StartsWith("__art__/", StringComparison.Ordinal);
+        if (art)
+        {
+            root = Path.Combine(AppContext.BaseDirectory, "assets", "Chaos") + Path.DirectorySeparatorChar;
+            rel = rel["__art__/".Length..];
+        }
+        bool asset = rel.StartsWith(AssetsPrefix, StringComparison.Ordinal) && !art;
         bool whisper = rel.StartsWith(PbpWhisperClips.SubAudioHost + "/", StringComparison.Ordinal)
             || rel.StartsWith(PbpWhisperClips.WordsHost + "/", StringComparison.Ordinal);
-        if (whisper)
+        if (whisper && !art)
         {
             int slash = rel.IndexOf('/');
             string? folder = rel[..slash] == PbpWhisperClips.SubAudioHost ? SubAudioRoot() : WordsRoot();
@@ -414,7 +496,7 @@ public sealed class WebAssetServer : IDisposable
         if (!Inside(full, root)) return null;
         if (!File.Exists(full))
         {
-            if (asset || whisper || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
+            if (art || asset || whisper || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
                 return null;
             root = Path.GetFullPath(content).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;
@@ -423,7 +505,7 @@ public sealed class WebAssetServer : IDisposable
             full = Path.GetFullPath(Path.Combine(root, rel));
             if (!Inside(full, root) || !File.Exists(full)) return null;
         }
-        if (!LinksStayInside(full, root)) return null;
+        if (!LinksStayInside(full, root) && !(asset && LinkedMediaAllowed(full))) return null;
         // Brain-drain whisper clips pass this too; GameWindow.PbpWhispers leaves unchecked ones out of the offer.
         if (asset && !IntakeRun.IsAssetActive(IntakeRun.DisabledAssetSet(DisabledAssets()), root, full)) return null;
         return full;
@@ -454,18 +536,49 @@ public sealed class WebAssetServer : IDisposable
 
     static bool Inside(string full, string root) => full.StartsWith(root, StringComparison.Ordinal);
 
-    /// <summary>Every link on the way from the root down to the file must land inside the root.</summary>
+    /// <summary>The file, every link on the way resolved, must land inside the root (itself resolved).</summary>
     static bool LinksStayInside(string full, string root)
     {
-        for (var p = full; p.Length > root.Length; p = Path.GetDirectoryName(p)!)
+        try { return Inside(RealPath(full), RealPath(root.TrimEnd(Path.DirectorySeparatorChar)) + Path.DirectorySeparatorChar); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _linkRefusals = new();
+
+    /// <summary>ccp-bugs#1703: a library file reached through a link that leaves the assets folder, as WPF's WebView2
+    /// mapping follows (FypHostService.cs:96). Served only if its real file is media and not in the profile or a dot-folder.</summary>
+    bool LinkedMediaAllowed(string full)
+    {
+        string? why;
+        string real = full;
+        var data = Path.GetFullPath(CorePaths.UserData).TrimEnd(Path.DirectorySeparatorChar);
+        try { real = RealPath(full); data = RealPath(data); why = null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { why = "unresolvable link"; }
+        data += Path.DirectorySeparatorChar;
+        why ??= !File.Exists(real) ? "not a file"
+            : !MediaTypeSniffer.MediaExtensions.Contains(Path.GetExtension(real)) ? "not media"
+            : Inside(real, data) ? "profile folder"
+            : real.Split('/', '\\').Any(seg => seg.StartsWith('.')) ? "dot-folder" : null;
+        if (why != null && _linkRefusals.TryAdd(why, 0))
+            Log.Warning("WebAssetServer: refusing linked asset {Path}: {Why}", full, why);
+        return why == null;
+    }
+
+    /// <summary>The path with every link resolved as the OS does (no realpath in .NET): a link target is read raw and
+    /// walked segment by segment, so a <c>..</c> after a folder link climbs from where that link really led.</summary>
+    static string RealPath(string path, int depth = 0)
+    {
+        if (depth > 64) throw new IOException("link loop");
+        var cur = Path.GetPathRoot(path) ?? "";
+        foreach (var seg in path[cur.Length..].Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
         {
-            FileSystemInfo info = Directory.Exists(p) ? new DirectoryInfo(p) : new FileInfo(p);
-            if (info.LinkTarget != null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target
-                && !Inside(Path.GetFullPath(target.FullName), root)
-                && Path.GetFullPath(target.FullName) + Path.DirectorySeparatorChar != root)
-                return false;
+            if (seg == ".") continue;
+            if (seg == "..") { cur = Path.GetDirectoryName(cur) ?? cur; continue; }
+            var next = Path.Combine(cur, seg);
+            FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+            cur = info.LinkTarget is { } target ? RealPath(Path.Combine(cur, target), depth + 1) : next;
         }
-        return true;
+        return cur;
     }
 
     public void Dispose()

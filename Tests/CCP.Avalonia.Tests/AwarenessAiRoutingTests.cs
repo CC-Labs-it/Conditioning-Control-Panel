@@ -127,6 +127,7 @@ public sealed class AwarenessAiRoutingTests
             Dispatcher.UIThread.RunJobs();
             var request = Assert.Single(requests);
             Assert.Contains("League of Legends", request);
+            while (tube.TypewriterFrame is { } typed) typed();   // priority lines type (WPF Speech.cs:373,515)
             Assert.Equal("caught you gaming", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
         }));
 
@@ -139,6 +140,7 @@ public sealed class AwarenessAiRoutingTests
             await tube.ReactStillOnAsync(Gaming());
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(requests);
+            while (tube.TypewriterFrame is { } frame) frame();
             Assert.False(string.IsNullOrWhiteSpace(tube.FindControl<TextBlock>("TxtSpeech")!.Text));   // the preset
         }));
 

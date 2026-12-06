@@ -1,4 +1,7 @@
 using System;
+using System.Linq;
+using System.IO.Pipes;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -16,6 +19,7 @@ namespace CCP.Avalonia.Tests
             int shown = 0;
             using var primary = SingleInstance.Claim(suffix, _ => { Interlocked.Increment(ref shown); return Task.CompletedTask; });
             Assert.NotNull(primary);
+            primary!.EndStartupPhase();
 
             // A mutex is thread-owned, so the second launch claims from another thread, as another process would.
             SingleInstance? second = null;
@@ -27,11 +31,189 @@ namespace CCP.Avalonia.Tests
             Assert.Equal(1, Volatile.Read(ref shown));
         }
 
+        /// <summary>WPF App.xaml.cs:2138-2154: a primary that takes the request but never acks is wedged; the
+        /// second launch kills it (KillStaleInstances) and runs. A healthy primary is never killed.</summary>
+        [Fact]
+        public void AWedgedPrimaryIsKilledAndAHealthyOneIsNot()
+        {
+            var savedKill = SingleInstance.KillStale;
+            var savedAck = SingleInstance.ShowAckTimeoutMs;
+            var savedWait = SingleInstance.StaleTakeoverWait;
+            int kills = 0;
+            SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 1; };
+            SingleInstance.ShowAckTimeoutMs = 500;
+            SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+            using var wedge = new ManualResetEventSlim();
+            try
+            {
+                // Healthy: acked, no kill.
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using (var healthy = SingleInstance.Claim(suffix, _ => Task.CompletedTask))
+                {
+                    healthy!.EndStartupPhase();
+                    var h = new Thread(() => SingleInstance.Claim(suffix, _ => Task.CompletedTask));
+                    h.Start();
+                    Assert.True(h.Join(TimeSpan.FromSeconds(20)));
+                }
+                Assert.Equal(0, Volatile.Read(ref kills));
+
+                // Wedged: the show never returns, so no ack; the second launch kills and runs (unowned).
+                suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                SingleInstance? second = null;
+                var t = new Thread(() => second = SingleInstance.Claim(suffix, _ => Task.CompletedTask));
+                t.Start();
+                Assert.True(t.Join(TimeSpan.FromSeconds(20)));
+                Assert.Equal(1, Volatile.Read(ref kills));
+                Assert.NotNull(second);
+                second!.Dispose();
+
+                // A throwing kill still lets the launch run (WPF falls through on any takeover failure).
+                // A fresh wedged primary: the first one's listener is still stuck in its show.
+                SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); throw new InvalidOperationException("denied"); };
+                suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using var primary2 = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary2!.EndStartupPhase();
+                t = new Thread(() => second = SingleInstance.Claim(suffix, _ => Task.CompletedTask));
+                t.Start();
+                Assert.True(t.Join(TimeSpan.FromSeconds(20)));
+                Assert.Equal(2, Volatile.Read(ref kills));
+                Assert.NotNull(second);
+                second!.Dispose();
+
+
+            }
+            finally
+            {
+                wedge.Set();
+                SingleInstance.KillStale = savedKill;
+                SingleInstance.ShowAckTimeoutMs = savedAck;
+                SingleInstance.StaleTakeoverWait = savedWait;
+            }
+        }
+
+        /// <summary>WPF App.xaml.cs:2177-2185: a cold start acks before its UI can show the request.</summary>
+        [Fact]
+        public void ColdStartupAcksBeforeShowingWithoutKillingThePrimary()
+        {
+            var savedKill = SingleInstance.KillStale;
+            var savedAck = SingleInstance.ShowAckTimeoutMs;
+            var savedWait = SingleInstance.StaleTakeoverWait;
+            var show = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int kills = 0;
+            try
+            {
+                SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 0; };
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using var primary = SingleInstance.Claim(suffix, _ => show.Task);
+                SingleInstance? second = null;
+                var launch = new Thread(() => second = SingleInstance.Claim(suffix, _ => Task.CompletedTask)) { IsBackground = true };
+                launch.Start();
+                Assert.True(launch.Join(TimeSpan.FromSeconds(10)));
+                Assert.Null(second);
+                Assert.Equal(0, Volatile.Read(ref kills));
+                Assert.False(show.Task.IsCompleted);
+            }
+            finally
+            {
+                show.TrySetResult();
+                SingleInstance.KillStale = savedKill;
+                SingleInstance.ShowAckTimeoutMs = savedAck;
+                SingleInstance.StaleTakeoverWait = savedWait;
+            }
+        }
+
+        /// <summary>WPF App.xaml.cs:2147-2154: after termination, the new primary owns the mutex and answers relaunches.</summary>
+        [Fact]
+        public void TakeoverAcquiresTheReleasedMutexAndAnswersRelaunches()
+        {
+            var savedKill = SingleInstance.KillStale;
+            var savedAck = SingleInstance.ShowAckTimeoutMs;
+            var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+            using var ready = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var show = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var owner = new Thread(() =>
+            {
+                using var primary = SingleInstance.Claim(suffix, _ => show.Task);
+                primary!.EndStartupPhase();
+                ready.Set();
+                release.Wait(); // Dispose releases the mutex on its owning thread.
+            }) { IsBackground = true };
+            try
+            {
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.KillStale = () => { show.TrySetResult(); release.Set(); return 1; };
+                owner.Start();
+                Assert.True(ready.Wait(TimeSpan.FromSeconds(10)));
+                using var takeover = SingleInstance.Claim(suffix, _ => Task.CompletedTask);
+                Assert.NotNull(takeover);
+                takeover!.EndStartupPhase();
+                SingleInstance? next = null;
+                var launch = new Thread(() => next = SingleInstance.Claim(suffix, _ => Task.CompletedTask)) { IsBackground = true };
+                launch.Start();
+                Assert.True(launch.Join(TimeSpan.FromSeconds(10)));
+                Assert.Null(next); // Fails if takeover runs without owning/listening on the mutex.
+            }
+            finally
+            {
+                release.Set();
+                show.TrySetResult();
+                owner.Join(TimeSpan.FromSeconds(10));
+                SingleInstance.KillStale = savedKill;
+                SingleInstance.ShowAckTimeoutMs = savedAck;
+            }
+        }
+
+        /// <summary>Profile proof is absent before registration and after disposal; a sandbox never proves
+        /// the default profile or another sandbox, even within the same process.</summary>
+        [Fact]
+        public void TheStaleKillNeverCrossesAProfile()
+        {
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            var suffix = "_marker_test_" + Guid.NewGuid().ToString("N");
+            Assert.False(SingleInstance.HasProfileMarker(me, suffix));
+            using (SingleInstance.RegisterProfileMarker(suffix))
+            {
+                Assert.True(SingleInstance.HasProfileMarker(me, suffix));
+                Assert.False(SingleInstance.HasProfileMarker(me, suffix + "_other"));
+                Assert.False(SingleInstance.HasProfileMarker(me, ""));
+                using (SingleInstance.RegisterProfileMarker(""))
+                    Assert.True(SingleInstance.HasProfileMarker(me, ""));
+                Assert.False(SingleInstance.HasProfileMarker(me, ""));
+            }
+            Assert.False(SingleInstance.HasProfileMarker(me, suffix));
+        }
+
+        /// <summary>WPF's kill fails closed (App.xaml.cs:4141-4155): only our exact, readable executable path is a
+        /// target, and a host shared by unrelated processes (dotnet, testhost) never kills anything.</summary>
+        [Fact]
+        public void TheStaleKillOnlyTargetsThisExactBuild()
+        {
+            Assert.True(SingleInstance.IsAppExecutable("/opt/ccp/CCP.Avalonia"));
+            Assert.True(SingleInstance.IsAppExecutable("/opt/ccp/CCP.Avalonia.exe"));
+            Assert.False(SingleInstance.IsAppExecutable("/usr/share/dotnet/dotnet"));
+            Assert.False(SingleInstance.IsAppExecutable("/x/testhost"));
+            Assert.False(SingleInstance.IsAppExecutable(null));
+            Assert.False(SingleInstance.IsAppExecutable(Environment.ProcessPath));   // this testhost
+
+            Assert.True(SingleInstance.IsSameBuild("/opt/ccp/CCP.Avalonia", "/opt/ccp/./CCP.Avalonia"));
+            Assert.False(SingleInstance.IsSameBuild("/opt/ccp/CCP.Avalonia", "/home/u/wt2/CCP.Avalonia"));
+            Assert.False(SingleInstance.IsSameBuild("/opt/ccp/CCP.Avalonia", null));      // unreadable: skip
+            Assert.False(SingleInstance.IsSameBuild(null, null));
+            if (!OperatingSystem.IsWindows())
+                Assert.False(SingleInstance.IsSameBuild("/opt/ccp/CCP.Avalonia", "/opt/CCP/CCP.Avalonia"));
+        }
+
         [Fact]
         public void AFailedShowStillAcksSoTheSecondLaunchExits()
         {
             var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
             using var primary = SingleInstance.Claim(suffix, _ => throw new InvalidOperationException("show failed"));
+            primary!.EndStartupPhase();
             SingleInstance? second = null;
             var t = new Thread(() => second = SingleInstance.Claim(suffix, _ => Task.CompletedTask));
             t.Start();
@@ -45,6 +227,7 @@ namespace CCP.Avalonia.Tests
             var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
             string? got = "unset";
             using var primary = SingleInstance.Claim(suffix, p => { got = p; return Task.CompletedTask; });
+            primary!.EndStartupPhase();
             var t = new Thread(() => SingleInstance.Claim(suffix, _ => Task.CompletedTask, "game:race"));
             t.Start();
             Assert.True(t.Join(TimeSpan.FromSeconds(20)));
@@ -54,6 +237,206 @@ namespace CCP.Avalonia.Tests
             t.Start();
             Assert.True(t.Join(TimeSpan.FromSeconds(20)));
             Assert.Null(got);                                   // a bare relaunch
+        }
+
+        [Theory]
+        [InlineData(242)]
+        [InlineData(243)]
+        [InlineData(1024)]
+        public void MediaPayloadsSurviveThePipeLengthBoundary(int length)
+        {
+            var payload = "deeper:edit\n" + new string('x', length);
+            var suffix = "_test_" + Guid.NewGuid().ToString("N");
+            string? got = null;
+            using var primary = SingleInstance.Claim(suffix, p => { got = p; return Task.CompletedTask; });
+            primary!.EndStartupPhase();   // the ack then waits for the show, so got is set before Join returns
+            var t = new Thread(() => SingleInstance.Claim(suffix, _ => Task.CompletedTask, payload));
+            t.Start();
+            Assert.True(t.Join(TimeSpan.FromSeconds(20)));
+            Assert.Equal(payload, got);
+        }
+
+        /// <summary>Launches racing each other (several files opened at once) each reach a primary that is busy
+        /// showing: none is lost and none reads the busy primary as wedged and kills it, even when the queue
+        /// as a whole takes longer than one ack timeout.</summary>
+        [Fact]
+        public void ConcurrentLaunchesAllReachABusyPrimaryAndNoneKillsIt()
+        {
+            var savedKill = SingleInstance.KillStale;
+            var savedAck = SingleInstance.ShowAckTimeoutMs;
+            int kills = 0;
+            SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 0; };
+            SingleInstance.ShowAckTimeoutMs = 1500;
+            try
+            {
+                var suffix = "_test_" + Guid.NewGuid().ToString("N");
+                var received = new System.Collections.Concurrent.ConcurrentBag<string?>();
+                using var primary = SingleInstance.Claim(suffix, async p => { await Task.Delay(500); received.Add(p); });
+                primary!.EndStartupPhase();
+                // 10 x 500 ms of showing is well past one ack timeout (1.5 s) plus the connect second.
+                var payloads = Enumerable.Range(0, 10).Select(i => "deeper:play\n/" + i + ".mp4").ToArray();
+                var threads = Array.ConvertAll(payloads, p => new Thread(() =>
+                    SingleInstance.Claim(suffix, _ => Task.CompletedTask, p)?.Dispose()));
+                foreach (var t in threads) t.Start();
+                foreach (var t in threads) Assert.True(t.Join(TimeSpan.FromSeconds(60)));
+                Assert.Equal(0, Volatile.Read(ref kills));
+                Assert.Equal(payloads.OrderBy(p => p), received.OrderBy(p => p));
+            }
+            finally
+            {
+                SingleInstance.KillStale = savedKill;
+                SingleInstance.ShowAckTimeoutMs = savedAck;
+            }
+        }
+
+        /// <summary>A queued sender must not hand the send gate on while the primary still holds its connection:
+        /// the next sender's one connect second would then include the primary's way to Disconnect.</summary>
+        [Fact]
+        public async Task SenderKeepsTheQueueUntilThePrimaryDropsItsConnection()
+        {
+            var name = "ccp_drain_test_" + Guid.NewGuid().ToString("N");
+            await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            bool dropped = false;
+            var primary = Task.Run(async () =>
+            {
+                await server.WaitForConnectionAsync();
+                var request = new byte[2];
+                await server.ReadExactlyAsync(request);            // length 1, then the payload byte
+                await server.WriteAsync(new byte[] { 1 });
+                await server.ReadExactlyAsync(new byte[1]);        // the client's receipt
+                await Task.Delay(1500);                             // a slow hop to Disconnect
+                Volatile.Write(ref dropped, true);
+                server.Disconnect();
+            });
+            Assert.True(SingleInstance.RequestShow(name, "x"));
+            Assert.True(Volatile.Read(ref dropped));
+            await primary.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        [Fact]
+        public async Task AcknowledgementIsKeptUntilClientConfirmsReceipt()
+        {
+            var name = "ccp_ack_test_" + Guid.NewGuid().ToString("N");
+            await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            var connected = server.WaitForConnectionAsync();
+            await client.ConnectAsync(10000);
+            await connected;
+
+            var observed = new ReadObservedStream(server);
+            var acknowledgement = SingleInstance.AcknowledgeAsync(observed, CancellationToken.None);
+            var ack = new byte[1];
+            await client.ReadExactlyAsync(ack).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(1, ack[0]);
+            var first = await Task.WhenAny(acknowledgement, observed.ReadStarted.Task).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Same(observed.ReadStarted.Task, first);
+            Assert.False(acknowledgement.IsCompleted); // Disconnect must wait for this client.
+            await client.WriteAsync(new byte[] { 1 });
+            await acknowledgement.WaitAsync(TimeSpan.FromSeconds(10));
+            server.Disconnect();
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void LegacyClientCanCloseAfterAckAndNextLaunchStillReachesPrimary(bool startup)
+        {
+            var suffix = "_test_" + Guid.NewGuid().ToString("N");
+            using var shown = new CountdownEvent(2);
+            using var primary = SingleInstance.Claim(suffix, _ => { shown.Signal(); return Task.CompletedTask; });
+            if (!startup) primary!.EndStartupPhase();
+            var name = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+            using (var legacy = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+            {
+                legacy.Connect(10000);
+                legacy.WriteByte(0);
+                Assert.Equal(1, legacy.ReadByte());
+                // Older versions close without sending a receipt.
+            }
+            SingleInstance? secondary = null;
+            var launch = new Thread(() =>
+            {
+                using var result = SingleInstance.Claim(suffix, _ => Task.CompletedTask);
+                secondary = result;
+            });
+            launch.Start();
+            Assert.True(launch.Join(TimeSpan.FromSeconds(20)));
+            Assert.Null(secondary);
+            Assert.True(shown.Wait(TimeSpan.FromSeconds(20)));
+        }
+
+        sealed class ReadObservedStream(Stream inner) : Stream
+        {
+            public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+            {
+                ReadStarted.TrySetResult();
+                return inner.ReadAsync(buffer, ct);
+            }
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => inner.WriteAsync(buffer, ct);
+            public override Task FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
+            public override bool CanRead => inner.CanRead;
+            public override bool CanSeek => false;
+            public override bool CanWrite => inner.CanWrite;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() => inner.Flush();
+            public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+            public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+        }
+
+        [Fact]
+        public void ImmediateShowsDoNotLoseSuccessiveHandoffs()
+        {
+            var suffix = "_test_" + Guid.NewGuid().ToString("N");
+            var received = new System.Collections.Concurrent.ConcurrentBag<string?>();
+            using var primary = SingleInstance.Claim(suffix, p => { received.Add(p); return Task.CompletedTask; });
+            primary!.EndStartupPhase();
+            var payloads = Enumerable.Range(0, 12).Select(i => "handoff-" + i).ToArray();
+            var results = new SingleInstance?[payloads.Length];
+            var threads = payloads.Select((p, i) => new Thread(() =>
+            {
+                using var result = SingleInstance.Claim(suffix, _ => Task.CompletedTask, p);
+                results[i] = result;
+            })).ToArray();
+            foreach (var t in threads) t.Start();
+            foreach (var t in threads) Assert.True(t.Join(TimeSpan.FromSeconds(60)));
+            Assert.All(results, Assert.Null);
+            Assert.Equal(payloads.OrderBy(p => p, StringComparer.Ordinal),
+                received.OrderBy(p => p, StringComparer.Ordinal));
+        }
+
+        /// <summary>During startup the listener acks first; each request still reaches the handoff queue before
+        /// the next one is accepted, so a slow hand-over cannot let a later launch overtake it.</summary>
+        [Fact]
+        public void StartupHandoffsReachTheQueueInArrivalOrder()
+        {
+            var suffix = "_test_" + Guid.NewGuid().ToString("N");
+            var queue = new HandoffQueue();
+            int handed = 0;
+            using var primary = SingleInstance.Claim(suffix, p =>
+            {
+                if (p == "first") Thread.Sleep(300);
+                var queued = queue.Enqueue(p);
+                Interlocked.Increment(ref handed);
+                return queued;
+            });
+            foreach (var payload in new[] { "first", "second", "third" })
+            {
+                var t = new Thread(() => SingleInstance.Claim(suffix, _ => Task.CompletedTask, payload)?.Dispose());
+                t.Start();
+                Assert.True(t.Join(TimeSpan.FromSeconds(20)));
+            }
+            // The ack precedes the hand-over, so the last one may still be on its way.
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref handed) == 3, TimeSpan.FromSeconds(10)));
+            var received = new System.Collections.Generic.List<string?>();
+            queue.Ready(p => { received.Add(p); return Task.CompletedTask; });
+            Assert.Equal(new string?[] { "first", "second", "third" }, received);
         }
 
         /// <summary>A sandbox profile (CCP_USERDATA_DIR, as kc and the tests use) never wakes or blocks the
