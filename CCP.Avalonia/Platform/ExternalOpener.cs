@@ -51,12 +51,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>Shell-open <paramref name="target"/> (WPF Process.Start with UseShellExecute). False when refused or failed.</summary>
-        public static bool Open(string? target)
+        public static bool Open(string? target) => Open(target, out _);
+
+        internal static bool Open(string? target, out string? error)
         {
+            error = null;
             if (!Allowed(target)) return false;
             try { Services.CheckoutWatch.NoteOpened(target); if (Shell(target!)) return true; }
-            catch (Exception ex) { Log.Warning("Could not open {Target}: {Error}", Path.IsPathRooted(target!) ? target : "link", ex.Message); }
-            return TryWindowsBrowserFallbacks(target!);
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Log.Warning("Could not open {Target}: {Error}", Path.IsPathRooted(target!) ? target : "link", ex.Message);
+            }
+            if (TryWindowsBrowserFallbacks(target!)) { error = null; return true; }
+            return false;
         }
 
         private static bool TryWindowsBrowserFallbacks(string target)
