@@ -151,6 +151,8 @@ export const STICKER_NOTE_COPY = Object.freeze({
   waitingLineOne: 'It is already in your book.',
   waitingLineMany: 'They are already in your book.',
   close: 'Dismiss',
+  /* draft 2026-11-29, waits on the owner's word: the line under every corner card that says where the book lives */
+  where: 'Tap to see it. The book also lives up top.',
 });
 
 /* Lifetime counters the book reads (life.tally). Anything else in a save is dropped. */
