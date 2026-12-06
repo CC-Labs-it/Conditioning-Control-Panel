@@ -199,8 +199,8 @@ namespace ConditioningControlPanel.Avalonia
                 return false;
             }
             var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
-            if (CoreEngine.Video?.IsPlaying == true || media.ShouldDeferNewVideo || media.HoldsScreen
-                || LockCardWindow.IsAnyOpen() || CoreEngine.BubbleCount?.IsBusy == true || PopQuizWindow.IsAnyOpen())
+            // The shared interaction gate also covers a mandatory video's verdict screen and queued cards.
+            if (media.ShouldDeferNewVideo || media.HoldsScreen || LockCardWindow.InteractionBusy)
             {
                 Serilog.Log.Information("MediaCommand: AI HypnoTube video skipped, a video or fullscreen interaction is already active");
                 return false;

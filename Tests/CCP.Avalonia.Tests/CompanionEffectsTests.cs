@@ -522,6 +522,16 @@ public sealed class CompanionEffectsTests
                 Assert.Null(opened);
                 LockCardWindow.ForceCloseAll();
 
+                // A mandatory video's verdict screen refuses (shared LockCardWindow.InteractionBusy gate).
+                var verdicts = (System.Collections.Generic.List<Window>)typeof(MandatoryVideoOverlay)
+                    .GetField("_messages", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .GetValue(MandatoryVideoOverlay.Instance)!;
+                var verdict = new Window();
+                verdicts.Add(verdict);
+                try { Assert.False(MediaCommand.HypnoTubeSurface!(url)); }
+                finally { verdicts.Remove(verdict); }
+                Assert.Null(opened);
+
                 // Deferred behind portal bind, then cancelled by panic: dropped cleanly.
                 System.Action? held = null;
                 CompanionEffects.StartEffect = action => held = action;
