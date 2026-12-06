@@ -302,4 +302,18 @@ public sealed class ModCreatorTextListTests
         }
         finally { window.Close(); if (File.Exists(path)) File.Delete(path); LocalizationManager.Instance.SetLanguage(previous); }
     });
+
+    /// <summary>The catalog moved to Core: a WPF copy with the same full name is CS0433 in the WPF
+    /// tests, which see both assemblies.</summary>
+    [Fact]
+    public void WpfHeadDoesNotRedeclareCoreCatalogTypes()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", ".."));
+        var decl = new System.Text.RegularExpressions.Regex(@"\b(class|record)\s+(ModTextCatalog|ModTextEntry|RankTitles)\b");
+        var clashes = Directory.EnumerateFiles(Path.Combine(root, "ConditioningControlPanel"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => decl.IsMatch(File.ReadAllText(f))).Select(f => Path.GetRelativePath(root, f)).ToList();
+        Assert.Empty(clashes);
+    }
+
+    private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string here = "") => here;
 }
