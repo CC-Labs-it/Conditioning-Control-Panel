@@ -46,7 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// Gaze pops, pop sparkles, pop haptics, mod pop audio and achievement credit are wired.
     /// See the feat-bubble-pop ledger row for the current parity evidence.</para>
     /// </summary>
-    internal static class BubbleOverlay
+    internal static partial class BubbleOverlay
     {
         internal static readonly AmbientBubbleField Field = new()
         {
@@ -271,6 +271,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _chaosOpenedWindows = false;
             ChaosRipples.Clear();
             ChaosResidues.Clear();
+            RabbitTrails.Clear();
+            RabbitTrailSteps.Clear();
             _oneShotWindows = false;
             _running = false;
             _pending = false;
@@ -501,7 +503,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var b in Field.Bubbles.ToArray())
                 {
                     if (b.Popping || b.AmbientTrigger || b.Spec is not { } spec || wave.Hit.Contains(b)) continue;
-                    if (spec.IsFreeze || spec.IsTease || spec.IsBrittle || spec.IsDarter) continue;
+                    if (spec.IsFreeze || spec.IsTease || spec.IsBrittle) continue;
                     var point = CenterPx(b);
                     double dx = point.X - wave.Center.X, dy = point.Y - wave.Center.Y;
                     if (dx * dx + dy * dy > reach * reach) continue;
@@ -509,6 +511,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (b.IsLiveThreat)
                     {
                         if (b.Snap()) Field.ChaosDefused?.Invoke(b);
+                    }
+                    else if (spec.IsDarter)
+                    {
+                        bool first = !b.Spanked;
+                        b.Spank(Field.Random, 1, dx, dy);
+                        if (first && b.Spanked)
+                            ChaosRunHost.PopText?.Invoke(b.CenterX, b.CenterY, ConditioningControlPanel.Localization.Loc.Get("chaos_label_flung"), Color.FromRgb(0x7A, 0xE0, 0xFF));
                     }
                     else PopChaos(b);
                     // A pop callback may end the run and clear the field reentrantly.
@@ -698,6 +707,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Field.Bubbles.Clear();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
             ChaosResidues.Clear();
+            RabbitTrails.Clear();
+            RabbitTrailSteps.Clear();
             _hoverScreen = -1;
             foreach (var w in Windows) w.Sync();
             RequestFrame();
@@ -763,17 +774,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static bool EscortShielded(AmbientBubble b) => IsShielded(b);
 
-        private static void EStimClick(AmbientBubble source)
+        private static DateTime _lastFreeZap;
+        private static void EStimClick(AmbientBubble source, bool free = false, Point? origin = null)
         {
-            if (_estimCharges <= 0 || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false }) return;
-            static double Dist2(AmbientBubble a, AmbientBubble b) =>
-                (a.CenterX - b.CenterX) * (a.CenterX - b.CenterX) + (a.CenterY - b.CenterY) * (a.CenterY - b.CenterY);
-            const double Reach2 = 600 * 600;
+            if (!free && (_estimCharges <= 0 || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false })) return;
+            double Dist2(AmbientBubble a, AmbientBubble b)
+            {
+                var x = free ? origin ?? CenterPx(a) : new Point(a.CenterX, a.CenterY);
+                var y = free ? CenterPx(b) : new Point(b.CenterX, b.CenterY);
+                return (x.X - y.X) * (x.X - y.X) + (x.Y - y.Y) * (x.Y - y.Y);
+            }
+            double Reach2 = free ? 620 * 620 : 600 * 600;
             const int MaxChain = 40;
-            var pool = Field.Bubbles.Where(b => !ReferenceEquals(b, source) && !b.Popping && !b.AmbientTrigger &&
+            var pool = Field.Bubbles.Where(b => !ReferenceEquals(b, source) && !b.Popping && (free || !b.AmbientTrigger) &&
                 b.Spec is { IsDarter: false, IsFreeze: false, IsTease: false, IsBrittle: false } && !EscortShielded(b)).ToList();
             var hits = new List<(AmbientBubble From, AmbientBubble To, int DelayMs)>();
-            if (!_estimFork)
+            if (free || !_estimFork)
             {
                 foreach (var target in pool.Where(b => Dist2(source, b) <= Reach2).OrderBy(b => Dist2(source, b)).Take(3))
                     hits.Add((source, target, 70 * (hits.Count + 1)));
@@ -798,8 +814,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }
             if (hits.Count == 0) return;
-            _estimCharges--;
-            if (_estimCharges == 0) { _estimFork = false; ChaosEStimOverlay.Disarm(); }
+            if (!free && --_estimCharges == 0) { _estimFork = false; ChaosEStimOverlay.Disarm(); }
             foreach (var hit in hits)
             {
                 var to = hit.To;
@@ -809,20 +824,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     EStimHops.Remove(hop!);
                     // WPF BubbleService.cs:4661: a held (paused) field swallows the hop.
                     if (Field.HoldChaos || _chaosPopped == null || !Field.Bubbles.Contains(to) || to.Popping || EscortShielded(to)) return;
-                    if (to.IsLiveThreat) { if (to.Snap()) Field.ChaosDefused?.Invoke(to); }
+                    if (to.AmbientTrigger) Pop(to); else if (free) PopChaos(to);
+                    else if (to.IsLiveThreat) { if (to.Snap()) Field.ChaosDefused?.Invoke(to); }
                     else PopChaos(to);
                     RequestFrame();
                 }, TimeSpan.FromMilliseconds(hit.DelayMs));
                 EStimHops.Add(hop);
             }
-            var bolts = hits.Select(h => (CenterPx(h.From), CenterPx(h.To))).ToList();
+            var bolts = hits.Select(h => (free ? origin ?? CenterPx(h.From) : CenterPx(h.From), CenterPx(h.To))).ToList();
             // Gentle Visuals: the Skia bolt re-jitters every frame (flicker), the overlay path fades.
             if (ChaosSkiaFxOverlay.Enabled && ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker)
                 ChaosSkiaFxOverlay.Strike(bolts);
             else
                 ChaosEStimOverlay.Strike(bolts.Select(b => (new PixelPoint((int)b.Item1.X, (int)b.Item1.Y),
                     new PixelPoint((int)b.Item2.X, (int)b.Item2.Y))).ToList());
-            EStimArc?.Invoke(_estimCharges);
+            if (!free) EStimArc?.Invoke(_estimCharges);
+            else if ((DateTime.UtcNow - _lastFreeZap).TotalMilliseconds >= 140)
+            { _lastFreeZap = DateTime.UtcNow; PlayChaosCue("estim_zap", 0.45f); }
         }
 
         /// <summary>WPF SpawnChaosBubble (FloatUp, RainDown, Chaperone roaming). Without an overlay window (headless, or a
@@ -830,6 +848,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static AmbientBubble SpawnChaos(Services.Chaos.EffectBubbleSpec spec, Random? random = null,
             Services.Chaos.ChaosMotion motion = Services.Chaos.ChaosMotion.FloatUp, double hitboxScale = 1, bool liveMagnet = false)
         {
+            if (spec.IsDarter) motion = Services.Chaos.ChaosMotion.RoamBounce;
             AmbientBubble b;
             if (Targets.Count == 0)
                 b = AmbientBubble.SpawnChaos((random ?? Field.Random), 0, 0, 0, 1920, 1080, 1, spec, motion);
@@ -862,6 +881,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void PopChaos(AmbientBubble b)
         {
             if (b.Popping || b.Spec == null || Field.HoldChaos) return;   // held: the click is swallowed
+            if (b.Spec is { IsDarter: true } rabbit)
+            {
+                if (_chaosPopped == null) return;
+                if (rabbit.IsSweeper || ChaosRunHost.State?.SpankerActive == true)
+                {
+                    bool first = !b.Spanked;
+                    b.Spank(Field.Random, ChaosRunHost.State?.SpankGrowFactor ?? 1);
+                    if (first && b.Spanked)
+                    {
+                        ChaosLessons.Tick("rabbit_caller");
+                        ChaosRunHost.PopText?.Invoke(b.CenterX, b.CenterY, ConditioningControlPanel.Localization.Loc.Get("chaos_label_spanked"), Color.FromRgb(0xFF, 0x4D, 0xC4));
+                    }
+                    RequestFrame();
+                    return;
+                }
+            }
             // WPF BubbleService.cs:4645-4669: instant pops preserve touch-only and escort immunity.
             if (b.Spec.IsTease || b.Spec.IsBrittle) return;
             if (IsShielded(b)) { BounceShield(b); return; }
@@ -1016,10 +1051,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void StepChaosField()
         {
+            SteerRabbits();
             Field.Step();
             TickBoundPairs();
             if (Field.HoldChaos) return;
             StepRabbitTrails();
+            TickDarterSweeps();
             foreach (var b in Field.Bubbles)
             {
                 if (b.Spec is not { IsEscort: true } || b.Popping || b.OrbitFrames == 0 || b.OrbitFrames % 7 != 0 || b.OrbitTarget is not { Popping: false } live) continue;
@@ -1043,13 +1080,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// WPF :1763-1780: with Tail-Plug on, a treat or live bubble within 46 px of a trail point pops.</summary>
         internal static void StepRabbitTrails()
         {
-            if (Field.FreezeChaos) return;
+            if (Field.HoldChaos || Field.FreezeChaos) return;
             double trailSec = ChaosRunHost.State?.RabbitTrailSec ?? 0;
             var now = Field.Clock();
             bool skia = ChaosSkiaFxOverlay.Enabled;
             foreach (var b in Field.Bubbles)
             {
-                if (b.Spec is not { IsDarter: true } spec) continue;
+                if (b.Spec is not { IsDarter: true } spec || b.AmbientTrigger || b.Popping) continue;
                 if (!RabbitTrails.TryGetValue(b, out var trail)) RabbitTrails[b] = trail = new ChaosRabbitTrails();
                 int steps = RabbitTrailSteps.TryGetValue(b, out var n) ? n + 1 : 1;
                 RabbitTrailSteps[b] = steps;
@@ -1074,7 +1111,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (trail.Points.Any(t => (t.X - c.X) * (t.X - c.X) + (t.Y - c.Y) * (t.Y - c.Y) <= r2)) hits.Add(b);
                 }
             }
-            foreach (var b in hits) PopChaos(b);
+            foreach (var b in hits)
+            {
+                if (!Field.Bubbles.Contains(b)) continue;
+                if (b.AmbientTrigger) Pop(b); else PopChaos(b);
+            }
         }
 
         private static void Sample(double ms)
@@ -1325,7 +1366,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return false;
         }
 
-        private static readonly Dictionary<(double Blur, double Opacity), DropShadowEffect> LuckyShadows = new();
+        private static readonly Dictionary<(uint Color, double Blur, double Opacity), DropShadowEffect> LuckyShadows = new();
         private static readonly Dictionary<double, DropShadowEffect> EnragedShadows = new();
         internal static DropShadowEffect? GlowEffect(AmbientBubble b, double k)
         {
@@ -1337,10 +1378,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     EnragedShadows[blur] = flare = new DropShadowEffect { Color = Color.FromRgb(0xFF, 0x2D, 0x2D), BlurRadius = blur, OffsetX = 0, OffsetY = 0, Opacity = 0.95 };
                 return flare;
             }
-            if (b.LuckyGlowBlur <= 0) return null;
-            var key = (b.LuckyGlowBlur * k, b.Spec?.IsGolden == true ? 0.55 : 0.8);
+            var key = b.Spec?.IsSweeper == true ? (0xFFFF8A14u, 36 * k, 1.0)
+                : b.Spanked ? (0xFFFF1493u, 34 * k, 1.0)
+                : b.Spec is { IsDarter: true } darter ? (darter.Tint | 0xFF000000u, 26 * k, 0.9)
+                : (0xFFFFD700u, b.LuckyGlowBlur * k, b.Spec?.IsGolden == true ? 0.55 : 0.8);
+            if (key.Item2 <= 0) return null;
             if (!LuckyShadows.TryGetValue(key, out var effect))
-                LuckyShadows[key] = effect = new DropShadowEffect { Color = Color.FromRgb(0xFF, 0xD7, 0x00), BlurRadius = key.Item1, OffsetX = 0, OffsetY = 0, Opacity = key.Item2 };
+                LuckyShadows[key] = effect = new DropShadowEffect { Color = Color.FromUInt32(key.Item1), BlurRadius = key.Item2, OffsetX = 0, OffsetY = 0, Opacity = key.Item3 };
             return effect;
         }
 
@@ -1437,6 +1481,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             {
                                 using (dc.PushOpacity(b.ShieldOpacity))
                                     dc.DrawEllipse(null, ShieldPen, new Point(cx, cy), size / 2 + 6 * k, size / 2 + 6 * k);
+                            }
+                            if (b.Spec is { IsDarter: true } rabbit && !b.Popping && b.TelegraphFraction > 0)
+                            {
+                                double frac = b.TelegraphFraction, r = size / 2 * (1 + 0.30 * frac);
+                                using (dc.PushOpacity(0.85 * frac)) dc.DrawEllipse(null, FusePen(rabbit.Tint), new Point(cx, cy), r, r);
                             }
                             if (b.FuseTotalMs > 0 && !b.Popping)   // WPF fuse ring: shrinks 1 -> 0.45; yellow, flash, red brink
                             {

@@ -337,12 +337,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     && Rng.NextDouble() < ChaosTuning.CHAPERONE_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
                 {
                     SpawnChaperone(effIntensity);
-                    if (_spawnTimer != null)
-                        _spawnTimer.Interval = TimeSpan.FromMilliseconds(ChaosFieldMath.SpawnIntervalMs(intensity, cfg.DifficultyMult, cfg.SpawnRateMult, SpawnSlowFactor));
-                    return;
                 }
                 // WPF ChaosModeService.cs:1281-1298: Bound replaces the ordinary slot.
-                if (!cfg.ScriptedFirstRun && (cfg.Difficulty >= ChaosDifficulty.Hard || ChaosMeta.AtLeast(ChaosRank.Entranced))
+                else if (!cfg.ScriptedFirstRun && (cfg.Difficulty >= ChaosDifficulty.Hard || ChaosMeta.AtLeast(ChaosRank.Entranced))
                     && Rng.NextDouble() < ChaosTuning.BOUND_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
                 {
                     bool debut = !ChaosMeta.State.SeenBound;
@@ -358,54 +355,47 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                         cfg.EffectIntensity, _state.BubbleScale, debut ? ChaosTuning.DEBUT_FUSE_MULT : 1.0);
                     ChaosMeta.MarkDiscovered("bubble:bound");
                     BubbleOverlay.SpawnBoundPair(a, b, cfg.HitboxScale, _state.MagnetEnabled);
-                    if (_spawnTimer != null) _spawnTimer.Interval = TimeSpan.FromMilliseconds(
-                        ChaosFieldMath.SpawnIntervalMs(intensity, cfg.DifficultyMult, cfg.SpawnRateMult, SpawnSlowFactor));
-                    return;
                 }
                 // WPF :1301 (after the Chaperone roll at :1264): a Tease replaces the ordinary slot, never the scripted first run.
-                if (TrySpawnTease(cfg, effIntensity))
+                else if (!TrySpawnTease(cfg, effIntensity))
                 {
-                    if (_spawnTimer != null) _spawnTimer.Interval = TimeSpan.FromMilliseconds(
-                        ChaosFieldMath.SpawnIntervalMs(intensity, cfg.DifficultyMult, cfg.SpawnRateMult, SpawnSlowFactor));
-                    return;
-                }
+                    EffectBubbleSpec spec;
+                    if (_state.HeavyDropEvery > 0 && ++_spawnSerial % _state.HeavyDropEvery == 0)
+                        spec = ChaosBubbleVariants.BuildHeavy(effIntensity, cfg.EffectIntensity, _state.BubbleScale);
+                    else
+                    {
+                        double sideDrift = _ordinarySpawns < ChaosTuning.SIDE_DRIFT_GRACE_SPAWNS ? 0 : ChaosTuning.SIDE_DRIFT_CHANCE;
+                        spec = ChaosBubbleVariants.Pick(effIntensity, _state.FuseTimeMult, cfg.MotionOverride,
+                            enabled.Count > 0 ? enabled : new[] { ChaosBubbleVariants.All[0].Id },
+                            cfg.EffectIntensity, _state.BubbleScale, sideDrift);
+                    }
+                    if (spec.IsFreeze && BubbleOverlay.Field.Bubbles.Count(b => b.Spec?.IsFreeze == true && !b.Popping) >= ChaosTuning.FREEZE_MAX_ON_SCREEN)
+                    {
+                        var noFreeze = enabled.Where(id => id != "bambifreeze").ToList();
+                        spec = ChaosBubbleVariants.Pick(effIntensity, _state.FuseTimeMult, cfg.MotionOverride,
+                            noFreeze.Count > 0 ? noFreeze : new[] { ChaosBubbleVariants.All[0].Id },
+                            cfg.EffectIntensity, _state.BubbleScale, 0);
+                    }
+                    _ordinarySpawns++;
+                    ChaosMeta.MarkDiscovered("bubble:" + spec.VariantId);
+                    // WPF ChaosModeService.cs:371, :378 samples the current boon/upgrade at spawn.
+                    BubbleOverlay.SpawnChaos(spec, hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
 
-                EffectBubbleSpec spec;
-                if (_state.HeavyDropEvery > 0 && ++_spawnSerial % _state.HeavyDropEvery == 0)
-                    spec = ChaosBubbleVariants.BuildHeavy(effIntensity, cfg.EffectIntensity, _state.BubbleScale);
-                else
-                {
-                    double sideDrift = _ordinarySpawns < ChaosTuning.SIDE_DRIFT_GRACE_SPAWNS ? 0 : ChaosTuning.SIDE_DRIFT_CHANCE;
-                    spec = ChaosBubbleVariants.Pick(effIntensity, _state.FuseTimeMult, cfg.MotionOverride,
-                        enabled.Count > 0 ? enabled : new[] { ChaosBubbleVariants.All[0].Id },
-                        cfg.EffectIntensity, _state.BubbleScale, sideDrift);
-                }
-                if (spec.IsFreeze && BubbleOverlay.Field.Bubbles.Count(b => b.Spec?.IsFreeze == true && !b.Popping) >= ChaosTuning.FREEZE_MAX_ON_SCREEN)
-                {
-                    var noFreeze = enabled.Where(id => id != "bambifreeze").ToList();
-                    spec = ChaosBubbleVariants.Pick(effIntensity, _state.FuseTimeMult, cfg.MotionOverride,
-                        noFreeze.Count > 0 ? noFreeze : new[] { ChaosBubbleVariants.All[0].Id },
-                        cfg.EffectIntensity, _state.BubbleScale, 0);
-                }
-                _ordinarySpawns++;
-                ChaosMeta.MarkDiscovered("bubble:" + spec.VariantId);
-                // WPF ChaosModeService.cs:371, :378 samples the current boon/upgrade at spawn.
-                BubbleOverlay.SpawnChaos(spec, hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
+                    // WPF ChaosModeService.cs:1165: a bonus roll accompanies each ordinary spawn.
+                    if (Rng.NextDouble() < _state.GoldenChance)
+                    {
+                        ChaosMeta.MarkDiscovered("bubble:golden");
+                        var golden = ChaosBubbleVariants.BuildGolden();
+                        BubbleOverlay.SpawnChaos(golden, motion: golden.Motion);
+                        PlayChime(0.30f);   // WPF :1172
+                    }
 
-                // WPF ChaosModeService.cs:1165: a bonus roll accompanies each ordinary spawn.
-                if (Rng.NextDouble() < _state.GoldenChance)
-                {
-                    ChaosMeta.MarkDiscovered("bubble:golden");
-                    var golden = ChaosBubbleVariants.BuildGolden();
-                    BubbleOverlay.SpawnChaos(golden, motion: golden.Motion);
-                    PlayChime(0.30f);   // WPF :1172
-                }
-
-                if (_state.PrismChance > 0 && Rng.NextDouble() < _state.PrismChance)
-                {
-                    ChaosMeta.MarkDiscovered("bubble:prism");
-                    BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildPrism(effIntensity, cfg.EffectIntensity,
-                        treatOnly: _state.PrismTreatOnly), hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
+                    if (_state.PrismChance > 0 && Rng.NextDouble() < _state.PrismChance)
+                    {
+                        ChaosMeta.MarkDiscovered("bubble:prism");
+                        BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildPrism(effIntensity, cfg.EffectIntensity,
+                            treatOnly: _state.PrismTreatOnly), hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
+                    }
                 }
             }
             // WPF :1202-1212: darters roll on their own, independent of the bubble cap.
@@ -568,9 +558,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (spec.IsDarter)   // WPF BubbleService.cs:4712-4716: the catch label, then the slow-mo
             {
                 Label(b, Loc.Get("chaos_slowmo_banner").ToUpperInvariant(), Color.FromUInt32(spec.Tint));
-                // ponytail: the quick-catch bonus needs the darter's active clock (WPF BubbleService.cs:3875,
-                // :4714), part of the darter motion in #3986; until it lands every catch is a normal catch.
-                OnDarterCaught(quick: false);
+                OnDarterCaught(b.QuickCatch);
                 return;
             }
             EffectLabel(b);   // WPF BubbleService.cs:4710-4712: label before the pickup or treat callback
@@ -645,7 +633,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (spec.PayMult > 1) _state.PushEvent("🪨 heavy drop! x3");
             RollCamGirlTip();
             BodyBuzz(b);
-            // ponytail: GG make more GG (WPF ChaosModeService.cs:1879-1888) waits for darter spawn and movement (lane s10-chaos-darters); spawning now would give catchable, paying floaters.
+            // WPF ChaosModeService.cs:1879-1888: GG makes three sweepers at the treat.
+            if (_state.GgRabbitChance > 0 && Rng.NextDouble() < _state.GgRabbitChance)
+            {
+                var center = BubbleOverlay.CenterPx(b);
+                for (int i = 0; i < 3; i++)
+                {
+                    var rabbit = ChaosBubbleVariants.BuildDarter(_state.RunIntensity, false,
+                        center.X + Rng.Next(-40, 41), center.Y + Rng.Next(-40, 41), sweeper: true);
+                    BubbleOverlay.SpawnChaos(rabbit, motion: rabbit.Motion);
+                }
+                RippleCue("rabbit_spawn", 0.5f);
+                _state.PushEvent(Loc.Get("chaos_gg_rabbits"));
+            }
             RunBark("ChaosBenignPopped", c => c.Set("variant_id", spec.VariantId).Set("payload", spec.Payload.DisplayName).Set("combo", (double)_state.Combo));   // WPF :1890
             CheckComboMilestone();
         }
