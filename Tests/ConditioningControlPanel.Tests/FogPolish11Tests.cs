@@ -21,6 +21,7 @@ namespace ConditioningControlPanel.Tests;
 /// <para>Set <c>CCP_FOG_RENDER_DIR</c> to a folder to also write the review PNGs (corner frames
 /// one second apart and a full window for Social and Studio) and the bench line there.</para>
 /// </summary>
+[Collection(CompanionWpfRenderCollection.Name)]
 public class FogPolish11Tests
 {
     private static readonly Color Lilac = Color.FromRgb(0xB7, 0x9C, 0xFF);
@@ -141,7 +142,7 @@ public class FogPolish11Tests
         Assert.Contains("SectionEdgeParticles?.FogLive", painter, StringComparison.Ordinal);
         var canvas = File.ReadAllText(Path.Combine(root, "Controls", "AmbientFxCanvas.cs"));
         // The Reduced allowance is the fog's alone; every other layer keeps the Full-only gate.
-        Assert.Contains("!MotionFx.AllowAmbientLoops && !ReducedFogMayRun()", canvas, StringComparison.Ordinal);
+        Assert.Contains("!MotionFx.AmbientAllowedByLevel && !ReducedFogMayRun()", canvas, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1,14 +1,17 @@
-<!-- WPF AvailableSubjectsTabView is the Lobby now. Ported frame and responsive columns;
-     polling, Chess/Goon host doors and row joins remain the named b-lane. -->
+<!-- WPF Lobby: watched discovery, responsive columns and Chess doors.
+     Goon hosting/join and Remote claims still require their head hosts. -->
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
  xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
  xmlns:tabs="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
  x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.AvailableSubjectsTabView">
  <UserControl.Resources>
+  <!-- WPF AvailableSubjectsTabView.xaml:22: the glass (cards and pills), light at the top -->
+  <LinearGradientBrush x:Key="LobbyGlass" StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Color="#24FFFFFF" Offset="0"/><GradientStop Color="#0CFFFFFF" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="LobbyRim" StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Color="#55FFFFFF" Offset="0"/><GradientStop Color="#14FFFFFF" Offset="0.5"/><GradientStop Color="#0AFFFFFF" Offset="1"/></LinearGradientBrush>
   <ControlTheme x:Key="LobbyPill" TargetType="Button">
-   <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#18FFFFFF"/>
-   <Setter Property="BorderBrush" Value="#33FFFFFF"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="{StaticResource LobbyGlass}"/>
+   <Setter Property="BorderBrush" Value="{StaticResource LobbyRim}"/><Setter Property="BorderThickness" Value="1"/>
    <Setter Property="CornerRadius" Value="18"/><Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
    <Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Padding" Value="16,8"/><Setter Property="Margin" Value="0,0,10,8"/>
@@ -16,16 +19,37 @@
    <!-- A property-only Button ControlTheme has no Template and draws nothing (CLAUDE.md trap 4). -->
    <Setter Property="Template">
     <ControlTemplate TargetType="Button">
-     <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-             BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-      <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                        Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-     </Border>
+     <Grid x:Name="pillRoot">
+      <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+       <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                         Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <Border x:Name="sheen" CornerRadius="18" Background="#1FFF5FA2" Opacity="0" IsHitTestVisible="False"/>
+     </Grid>
     </ControlTemplate>
    </Setter>
-   <Style Selector="^:pointerover /template/ Border#bd"><Setter Property="Background" Value="#28FFFFFF"/></Style>
-   <Style Selector="^:pressed /template/ Border#bd"><Setter Property="Opacity" Value="0.8"/></Style>
+   <Style Selector="^:pointerover /template/ Border#sheen"><Setter Property="Opacity" Value="1"/></Style>
+   <Style Selector="^:pressed /template/ Grid#pillRoot"><Setter Property="RenderTransform"><TranslateTransform Y="2"/></Setter></Style>
    <Style Selector="^:disabled /template/ Border#bd"><Setter Property="Opacity" Value="0.45"/></Style>
+  </ControlTheme>
+  <ControlTheme x:Key="LobbyJoin" TargetType="Button" x:DataType="tabs:LobbyCardView">
+   <Setter Property="Foreground" Value="#2A0618"/><Setter Property="Padding" Value="15,5,15,6"/>
+   <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/><Setter Property="FontSize" Value="13.5"/>
+   <Setter Property="FontWeight" Value="Bold"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><ControlTemplate TargetType="Button">
+    <Grid>
+     <Border CornerRadius="13" Background="#B23A6B" Margin="0,3,0,0"/>
+     <Border x:Name="face" CornerRadius="13" Margin="0,0,0,3" BorderThickness="1" BorderBrush="{Binding ButtonBevel}">
+      <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Color="#FF8CC0" Offset="0"/><GradientStop Color="#FF5FA2" Offset="1"/></LinearGradientBrush></Border.Background>
+      <Border CornerRadius="12" Padding="{TemplateBinding Padding}" Background="{Binding ButtonSheen}">
+       <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+     </Border>
+    </Grid>
+   </ControlTemplate></Setter>
+   <Style Selector="^:pointerover /template/ Border#face"><Setter Property="Opacity" Value="0.92"/></Style>
+   <Style Selector="^:pressed /template/ Border#face"><Setter Property="RenderTransform"><TranslateTransform Y="3"/></Setter></Style>
   </ControlTheme>
   <ControlTheme x:Key="LobbyColumn" TargetType="Border">
    <Setter Property="CornerRadius" Value="18"/><Setter Property="Padding" Value="12,12,6,8"/>
@@ -46,21 +70,45 @@
    <Setter Property="Margin" Value="4,6,6,0"/><Setter Property="TextWrapping" Value="Wrap"/>
   </ControlTheme>
   <DataTemplate x:Key="LobbyRowTemplate" x:DataType="tabs:LobbyCardView">
-   <Border Margin="0,0,6,8" CornerRadius="14" Padding="10,9" Background="#14FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="1">
-    <Grid ColumnDefinitions="*,Auto">
-     <StackPanel>
+   <Grid Margin="0,0,6,8" Tag="lobby-card" Classes="lobby-row" RenderTransformOrigin="50%,50%" PointerEntered="LobbyCard_Entered" PointerExited="LobbyCard_Exited">
+    <Grid.Styles>
+     <Style Selector="Grid.lobby-row > Border.card"><Setter Property="BorderBrush" Value="{Binding CardRim}"/></Style>
+     <Style Selector="Grid.lobby-row:pointerover > Border.card"><Setter Property="BorderBrush" Value="#66FF8CC0"/></Style>
+     <Style Selector="Grid.lobby-row > Rectangle.card-sheen"><Setter Property="Opacity" Value="0"/></Style>
+     <Style Selector="Grid.lobby-row:pointerover > Rectangle.card-sheen"><Setter Property="Opacity" Value="1"/></Style>
+    </Grid.Styles>
+    <!-- WPF AvailableSubjectsTabView.xaml:134: the ring a new table sends out (AvailableSubjectsTabView.Fx.cs) -->
+    <Rectangle Tag="lobby-ring" RadiusX="16" RadiusY="16" Stroke="#FF8CC0" StrokeThickness="2" Opacity="0" IsHitTestVisible="False"/>
+    <Rectangle Tag="lobby-float" Fill="{Binding CardShadow}" Height="{Binding CardShadowPx}" RadiusX="7" RadiusY="7"
+               VerticalAlignment="Bottom" Margin="8,0,8,-6" IsHitTestVisible="False"/>
+   <Border Classes="card" CornerRadius="14" Padding="10,9" Background="{StaticResource LobbyGlass}" BorderThickness="1">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+     <!-- WPF AvailableSubjectsTabView.xaml:150-165: game art with the host's face and frame on its corner -->
+     <Grid Width="40" Height="40" Margin="0,0,10,0" VerticalAlignment="Center">
+      <Border CornerRadius="11" BorderBrush="#40FFFFFF" BorderThickness="1" Background="{Binding ArtBrush}"/>
+      <Grid Tag="lobby-face" Width="22" Height="22" Margin="0,0,-7,-7" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding HasLook}">
+       <Ellipse Fill="{Binding FaceBrush}" Stroke="#1C1233" StrokeThickness="1.5"/>
+       <Image Tag="lobby-frame" Source="{Binding FrameArt}" Stretch="Fill" Width="{Binding FrameSize}" Height="{Binding FrameSize}" Margin="{Binding FrameMargin}"/>
+      </Grid>
+     </Grid>
+     <StackPanel Grid.Column="1" VerticalAlignment="Center">
       <StackPanel Orientation="Horizontal">
-       <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextLightBrush}" FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
+       <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextLightBrush}" FontFamily="Fredoka, Segoe UI" FontSize="15" FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
        <Ellipse Width="7" Height="7" Margin="7,1,0,0" VerticalAlignment="Center" Fill="#5FFFD0" IsVisible="{Binding Friend}" ToolTip.Tip="{loc:Str lobby_friend_tip}"/>
       </StackPanel>
       <TextBlock Text="{Binding Line}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,2,0,0" MaxLines="1" TextTrimming="CharacterEllipsis"/>
      </StackPanel>
-     <!-- ponytail: the row's game/claim door is not wired in this slice. -->
-     <Button Grid.Column="1" IsEnabled="False" IsVisible="{Binding HasButton}" Opacity="{Binding ButtonOpacity}" MinWidth="64" Margin="8,0,0,0" VerticalAlignment="Center">
+     <!-- ponytail: Goon doors still require their head host. -->
+     <Button Theme="{StaticResource LobbyJoin}" Grid.Column="2" Click="BtnLobbyRow_Click" IsEnabled="{Binding DoorAvailable}" IsVisible="{Binding HasButton}" Opacity="{Binding ButtonOpacity}" MinWidth="64" Margin="8,0,0,0" VerticalAlignment="Center">
       <StackPanel Orientation="Horizontal" Spacing="4"><fx:IconGlyph Kind="LockClosed" Size="12" IsVisible="{Binding Locked}"/><TextBlock Text="{Binding ButtonText}"/></StackPanel>
      </Button>
     </Grid>
    </Border>
+    <!-- WPF AvailableSubjectsTabView.xaml:190: a Rectangle, like the ring, so the card stays the template's one Border -->
+    <Rectangle Classes="card-sheen" Tag="lobby-sheen" RadiusX="14" RadiusY="14" IsHitTestVisible="False">
+     <Rectangle.Fill><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Color="#00FFFFFF" Offset="0.2"/><GradientStop Color="#1EFFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="0.8"/></LinearGradientBrush></Rectangle.Fill>
+    </Rectangle>
+   </Grid>
   </DataTemplate>
  </UserControl.Resources>
  <Grid>
@@ -75,8 +123,8 @@
    </StackPanel>
    <StackPanel Grid.Row="1">
     <WrapPanel>
-     <Button x:Name="BtnHostChess" Theme="{StaticResource LobbyPill}" IsEnabled="False"><TextBlock Text="{loc:Str lobby_host_chess}"/></Button>
-     <Button x:Name="BtnHostGoon" Theme="{StaticResource LobbyPill}" IsEnabled="False"><TextBlock Text="{loc:Str lobby_host_goon}"/></Button>
+     <Button x:Name="BtnHostChess" Theme="{StaticResource LobbyPill}" Click="BtnHostChess_Click"><StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph x:Name="ChessHostLock" Kind="LockClosed" Size="13"/><TextBlock Text="{loc:Str lobby_host_chess}"/></StackPanel></Button>
+     <Button x:Name="BtnHostGoon" Theme="{StaticResource LobbyPill}" IsEnabled="False"><StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph x:Name="GoonHostLock" Kind="LockClosed" Size="13"/><TextBlock Text="{loc:Str lobby_host_goon}"/></StackPanel></Button>
      <Button x:Name="BtnBecomeASubject" Theme="{StaticResource LobbyPill}" Click="BtnBecomeASubject_Click" ToolTip.Tip="{loc:Str desc_optin_directory_consent}">
       <StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph x:Name="RemoteHostLock" Kind="LockClosed" Size="13"/><TextBlock Text="{loc:Str lobby_host_remote}"/></StackPanel>
      </Button>
@@ -101,7 +149,7 @@
       <Border x:Name="AvailableSubjectsEmptyPanel" DockPanel.Dock="Top">
        <StackPanel><TextBlock x:Name="TxtLobbyEmpty" Text="{loc:Str lobby_empty_open}" Theme="{StaticResource LobbyColumnEmpty}"/>
         <WrapPanel HorizontalAlignment="Center" Margin="0,8,0,4">
-         <Button x:Name="BtnEmptyHostChess" Theme="{StaticResource LobbyPill}" IsEnabled="False"><TextBlock Text="{loc:Str lobby_host_chess}"/></Button>
+         <Button x:Name="BtnEmptyHostChess" Theme="{StaticResource LobbyPill}" Click="BtnHostChess_Click"><TextBlock Text="{loc:Str lobby_host_chess}"/></Button>
          <Button x:Name="BtnEmptyHostGoon" Theme="{StaticResource LobbyPill}" IsEnabled="False"><TextBlock Text="{loc:Str lobby_host_goon}"/></Button>
         </WrapPanel>
        </StackPanel>

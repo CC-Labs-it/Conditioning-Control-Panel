@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -47,6 +48,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private int _demoIndex;
         private bool _demoUsingA = true;
         private Action? _statusAction;
+        private string? _statusActionKey, _consentKey;
+        private string[]? _cardFolders;
+        private bool _cardVideos;
+        private string? _cardLanguage;
+        private IBrush? _cardPink;
 
         /// <summary>The status row's current state; read by tests and by nothing else yet.</summary>
         internal BlinkTrainerStatusState StatusState { get; private set; }
@@ -74,19 +80,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (IsVisible) Refresh(); else Park();
             };
 
+            EventHandler<Models.PatreonTier> tier = (_, _) => PostEntitlement();
+            Services.ProviderSubscription? patreon = null, substar = null;
             // WPF HookBlinkTrainerService: one fan-out for session and tracker state.
             AttachedToVisualTree += (_, _) =>
             {
+                patreon = Platform.AccountSeed.Patreon; substar = Platform.AccountSeed.SubscribeStar;
+                if (patreon != null) patreon.TierChanged += tier;
+                if (substar != null) substar.TierChanged += tier;
+                Platform.AccountSeed.GraceClosed += PostEntitlement;
+                RepaintEntitlement();
                 BlinkTrainerSession.StateChanged += OnSessionStateChanged;
                 Platform.WebcamTracker.Instance.StateChanged += OnSessionStateChanged;
                 RefreshWebcamStatus();
             };
             DetachedFromVisualTree += (_, _) =>
             {
+                if (patreon != null) patreon.TierChanged -= tier;
+                if (substar != null) substar.TierChanged -= tier;
+                Platform.AccountSeed.GraceClosed -= PostEntitlement;
                 BlinkTrainerSession.StateChanged -= OnSessionStateChanged;
                 Platform.WebcamTracker.Instance.StateChanged -= OnSessionStateChanged;
                 Park();
             };
+        }
+
+        private void PostEntitlement() => Dispatcher.UIThread.Post(() => { if (VisualRoot != null) RepaintEntitlement(); });
+        internal void RepaintEntitlement()
+        {
+            RefreshGate();
+            RefreshStatusRow();
+            ApplyStageMode();
         }
 
         /// <summary>A hidden or detached page does no work (P01/P07): no demo loop, no live blink
@@ -95,6 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             StopDemoLoop();
             if (_liveSubscribed) { Platform.WebcamTracker.Instance.OnBlink -= OnStagePreviewBlink; _liveSubscribed = false; }
+            _liveImageSeq++;   // a still decoding now must not land on a parked page
             StopStageVideo();
             SyncTick();
         }
@@ -186,6 +211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!live)
             {
                 if (_liveSubscribed) { Platform.WebcamTracker.Instance.OnBlink -= OnStagePreviewBlink; _liveSubscribed = false; }
+                _liveImageSeq++;   // WPF :414: a live still decoding now must not land on the demo
                 StopStageVideo();
                 StartDemoLoop();
                 return;
@@ -213,8 +239,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             return _livePool;
         }
 
+        /// <summary>Bumped by every live swap, so a decode that lands after a newer blink (or a video
+        /// pick, or leaving live) is dropped instead of covering it (WPF MainWindow.BlinkTrainer.cs:529).</summary>
+        private int _liveImageSeq;
+
+        /// <summary>The still decode in flight, or null; tests pump the dispatcher until it lands.</summary>
+        internal Task? LiveDecode { get; private set; }
+
         /// <summary>WPF OnBlinkTrainerStagePreviewBlink + ApplyBlinkTrainerLiveImage / ApplyBlinkTrainerLiveVideo:
-        /// a hard-cut swap, or a muted looping video over both images.</summary>
+        /// a hard-cut swap, or a muted looping video over both images. The still decodes OFF the UI
+        /// thread (WPF cdda883ac, ccp-bugs #1512: an inline decode held the UI 0.6-1 s per blink).</summary>
         internal void OnStagePreviewBlink()
         {
             try
@@ -223,9 +257,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var path = LivePool(s).PickRandom(_liveLast);
                 if (path == null) return;
                 _liveLast = path;
+                var seq = ++_liveImageSeq;
                 if (BlinkTrainerAssetPool.IsVideo(path)) { ShowStageVideo(path); return; }
+                LiveDecode = ApplyLiveImageAsync(path, seq);
+            }
+            catch (Exception ex) { Log.Warning(ex, "OnBlinkTrainerStagePreviewBlink failed"); }
+        }
+
+        private async Task ApplyLiveImageAsync(string path, int seq)
+        {
+            Bitmap bmp;
+            try { bmp = await Task.Run(() => new Bitmap(path)); }
+            catch (Exception ex) { Log.Warning(ex, "BlinkTrainer live image load failed for {Path}", path); return; }
+            if (seq != _liveImageSeq || !_liveSubscribed) { bmp.Dispose(); return; }
+            try
+            {
                 StopStageVideo();
-                var bmp = new Bitmap(path);
                 var incoming = _demoUsingA ? BlinkTrainerStageImageB : BlinkTrainerStageImageA;
                 var outgoing = _demoUsingA ? BlinkTrainerStageImageA : BlinkTrainerStageImageB;
                 // Two live frames at most: the one fading out and the new one.
@@ -236,7 +283,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 SetOpacityNow(outgoing, 0);
                 _demoUsingA = !_demoUsingA;
             }
-            catch (Exception ex) { Log.Warning(ex, "OnBlinkTrainerStagePreviewBlink failed"); }
+            catch (Exception ex) { Log.Warning(ex, "BlinkTrainer live image swap failed"); }
         }
 
         private VlcPlayer? _stagePlayer;
@@ -388,7 +435,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             _statusAction = action;
             BlinkTrainerStatusAction.IsVisible = key != null;
-            if (key != null) BlinkTrainerStatusAction.Content = BindLoc(new TextBlock(), key);
+            // Keep the bound label while its key is unchanged (the binding follows language changes):
+            // replacing Content re-templates the button on every refresh.
+            if (key != null && _statusActionKey != key)
+            {
+                BlinkTrainerStatusAction.Content = BindLoc(new TextBlock(), key);
+                _statusActionKey = key;
+            }
         }
 
         private static TextBlock BindLoc(TextBlock tb, string key)
@@ -407,12 +460,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF RefreshBlinkTrainerWebcamColumn's consent card and calibration line.</summary>
         private void RefreshWebcamColumn()
         {
-            (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.Named<DeeperTabView>("DeeperTab")?.RefreshWebcamColumn();
             bool consented = WebcamConsent.IsCurrent(CoreSettings.Current);
             BlinkTrainerConsentCard.Background = new SolidColorBrush(consented ? Color.FromArgb(0x1A, 0x4A, 0xDE, 0x80) : Color.FromArgb(0x1A, 0xFF, 0xD0, 0x80));
             BlinkTrainerConsentCard.BorderBrush = consented ? Green : Amber;
             BlinkTrainerConsentStatus.Key = consented ? "blink_trainer_consent_granted" : "blink_trainer_consent_required";
-            BtnBlinkTrainerManageConsent.Content = BindLoc(new TextBlock { FontSize = 11 }, consented ? "blink_trainer_consent_manage" : "blink_trainer_consent_grant");
+            var consentKey = consented ? "blink_trainer_consent_manage" : "blink_trainer_consent_grant";
+            if (_consentKey != consentKey)
+            {
+                BtnBlinkTrainerManageConsent.Content = BindLoc(new TextBlock { FontSize = 11 }, consentKey);
+                _consentKey = consentKey;
+            }
             BtnBlinkTrainerRevokeConsent.IsVisible = consented;
             var cal = Platform.WebcamTracker.Instance.Calibration;
             if (cal?.MonitorBounds?.DeviceName is { Length: > 0 } device)
@@ -421,6 +478,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 BlinkTrainerCalibrationStatus.Text = Loc.GetF("blink_trainer_calibration_calibrated_format", device);
             }
             else BindLoc(BlinkTrainerCalibrationStatus, cal == null ? "blink_trainer_calibration_none" : "blink_trainer_calibration_outdated");
+            // WPF fans out to the Deeper card once, after its own card (MainWindow.BlinkTrainer.cs:1339-1341).
             (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.Named<DeeperTabView>("DeeperTab")?.RefreshWebcamColumn();
         }
 
@@ -428,10 +486,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void RebuildFolderCards()
         {
-            BlinkTrainerFolderCardsHost.Children.Clear();
             var s = CoreSettings.Current;
-            foreach (var folder in s.BlinkTrainerFolders.ToList())
+            var folders = s.BlinkTrainerFolders.ToArray();
+            var pink = this.FindResource("PinkBrush") as IBrush ?? Brushes.HotPink;
+            var language = LocalizationManager.Instance.CurrentLanguage;
+            if (_cardFolders != null && _cardFolders.SequenceEqual(folders) &&
+                _cardVideos == s.BlinkTrainerIncludeVideos && _cardLanguage == language &&
+                ReferenceEquals(_cardPink, pink))
+            {
+                for (int i = 0; i < folders.Length; i++)
+                    UpdateFolderCount((TextBlock)((Border)BlinkTrainerFolderCardsHost.Children[i]).Tag!, folders[i], s.BlinkTrainerIncludeVideos);
+                return;
+            }
+            BlinkTrainerFolderCardsHost.Children.Clear();
+            _cardFolders = null;
+            foreach (var folder in folders)
                 BlinkTrainerFolderCardsHost.Children.Add(BuildFolderCard(folder, s.BlinkTrainerIncludeVideos));
+            _cardFolders = folders;
+            _cardVideos = s.BlinkTrainerIncludeVideos;
+            _cardLanguage = language;
+            _cardPink = pink;
         }
 
         private Border BuildFolderCard(string folder, bool includeVideos)
@@ -440,7 +514,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var rest = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4), 0.3);
             var muted = this.FindResource("TextMutedBrush") as IBrush ?? Brushes.Gray;
 
-            var countLine = BlinkTrainerState.FolderCountLine(AssetPack.FromFolder(folder), includeVideos);
             var info = new StackPanel();
             info.Children.Add(new TextBlock
             {
@@ -448,12 +521,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 FontWeight = FontWeight.Medium, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
                 [ToolTip.TipProperty] = folder,
             });
-            info.Children.Add(new TextBlock
-            {
-                Text = countLine ?? Loc.Get("blink_trainer_folder_empty_or_invalid"),
-                Foreground = countLine == null ? (this.FindResource("TextDimBrush") as IBrush ?? muted) : muted,
-                FontSize = 11, Margin = new Thickness(0, 2, 0, 0),
-            });
+            var count = new TextBlock { FontSize = 11, Margin = new Thickness(0, 2, 0, 0) };
+            UpdateFolderCount(count, folder, includeVideos);
+            info.Children.Add(count);
 
             var remove = new Button
             {
@@ -469,12 +539,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromArgb(0x11, 0, 0, 0)),
                 BorderBrush = rest, BorderThickness = new Thickness(1), Padding = new Thickness(10, 8),
-                Margin = new Thickness(0, 0, 0, 8),
+                Margin = new Thickness(0, 0, 0, 8), Tag = count,
                 Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { info, remove } },
             };
             card.PointerEntered += (_, _) => card.BorderBrush = pink;
             card.PointerExited += (_, _) => card.BorderBrush = rest;
             return card;
+        }
+
+        private void UpdateFolderCount(TextBlock count, string folder, bool includeVideos)
+        {
+            var line = BlinkTrainerState.FolderCountLine(AssetPack.FromFolder(folder), includeVideos);
+            var muted = this.FindResource("TextMutedBrush") as IBrush ?? Brushes.Gray;
+            count.Text = line ?? Loc.Get("blink_trainer_folder_empty_or_invalid");
+            count.Foreground = line == null ? (this.FindResource("TextDimBrush") as IBrush ?? muted) : muted;
         }
 
         private async void BtnBlinkTrainerAddFolderCard_Click(object? sender, RoutedEventArgs e)
@@ -677,8 +755,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// off the UI thread (only with current consent), then start. A refusal lands in the status
         /// row as Error, as on WPF. The start goes through StartEffect so the Wayland panic shortcut is
         /// bound before the overlay appears.</summary>
-        private async void BtnBlinkTrainerStartSession_Click(object? sender, RoutedEventArgs e)
+        internal async void BtnBlinkTrainerStartSession_Click(object? sender, RoutedEventArgs e)
         {
+            // WPF f3f7288bf: handler-level gate; stopping a running session is always allowed.
+            if (!BlinkTrainerSession.IsRunning && !TierGate.DemandPremium(Loc.Get("tab_blink_trainer"))) return;
             BtnBlinkTrainerStartSession.IsEnabled = false;   // #743: work is in flight
             try
             {

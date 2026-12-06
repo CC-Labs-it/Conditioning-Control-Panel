@@ -94,6 +94,7 @@ function inBoxFirst(url) {
  * says packs are installed, and returns anything else unchanged.
  */
 export function audioUrl(url) {
+  if (PAGE_ORIGIN.startsWith('http://127.0.0.1:')) return url;
   if (!contentReady()) return url;
   if (inBoxFirst(url)) return url;
   return toContent(url) || url;
@@ -105,6 +106,7 @@ export function audioUrl(url) {
  * URL already sitting on the host it would swap to.
  */
 export function altAudioUrl(url) {
+  if (PAGE_ORIGIN.startsWith('http://127.0.0.1:')) return null;
   return toContent(url) || toGame(url);
 }
 
