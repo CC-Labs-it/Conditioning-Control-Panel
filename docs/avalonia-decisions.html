@@ -1809,5 +1809,13 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-12-03-glassroad-owned-per-account">2026-12-03: Glassroad owned snapshot per account (CB review 2026-12-03)</h2>
+<ul>
+<li>Decision: <code>Assets/web/glassroad/meta/owned.js</code> keeps one grant snapshot per account under <code>glassroad.owned.v1.&lt;account&gt;</code>. CB's review on #4745 asked to keep only this change and its test (<code>Assets/web/glassroad/tests/garage-owned.test.mjs</code>). This is the one recorded exception to the rule that <code>Assets/web/glassroad</code> stays byte-identical to WPF main.</li>
+<li>WPF main keeps one shared snapshot under <code>glassroad.owned.v1</code> (wpf-main <code>Resources/web/glassroad/meta/owned.js:8,29,41</code>).</li>
+<li>The shared <code>Assets/web</code> tree is also packed into the WPF head (<code>ConditioningControlPanel.csproj</code> includes <code>..\Assets\web\**\*</code> as <code>Resources\web</code>), so the WPF build gets the same fix.</li>
+<li>The old <code>glassroad.owned.v1</code> key is still read as a fallback, and a snapshot is only used when its <code>uid</code> matches the account.</li>
+<li>Why: after an account switch the garage no longer opens empty or with another account's karts.</li>
+</ul>
 </body>
 </html>
