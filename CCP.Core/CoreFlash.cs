@@ -30,12 +30,28 @@ namespace ConditioningControlPanel
         /// <summary>Head cleanup on every Stop, including point-fired bursts while idle.</summary>
         public static volatile Action? StopProvider;
 
+        /// <summary>EMI Desk moments on flash schedule start/stop (WPF FlashService.cs:553,588).</summary>
+        public static volatile Action<string, object?>? EmiMomentProvider;
+
+        /// <summary>UTC clock for <c>flashesStopped</c> run minutes (tests swap it).</summary>
+        internal static Func<DateTime> UtcNow = () => DateTime.UtcNow;
+
         private static readonly object Gate = new();
         private static readonly Random Rng = new();
         private static Timer? _timer;
         private static volatile bool _isRunning;
+        private static DateTime? _runStartedUtc;
 
         public static bool IsRunning => _isRunning;
+
+        /// <summary>Whole minutes this flash run has been going, 0 when not running or on backward clock jump
+        /// (WPF FlashService.RunMinutes, FlashService.cs:512-521).</summary>
+        private static int RunMinutes(DateTime? startedUtc)
+        {
+            if (startedUtc == null) return 0;
+            var minutes = (UtcNow() - startedUtc.Value).TotalMinutes;
+            return minutes <= 0 ? 0 : (int)minutes;
+        }
 
         /// <summary>
         /// Seconds until the next ambient flash. FlashFrequency is flashes per HOUR:
@@ -63,6 +79,7 @@ namespace ConditioningControlPanel
                 // Already running: re-arm anyway, so a tick that saw the feature disabled (and so did
                 // not re-arm) cannot leave a started schedule dead.
                 if (_isRunning) { ArmLocked(); return; }
+                _runStartedUtc = UtcNow();
                 _isRunning = true;
                 _timer ??= new Timer(OnTick, null, Timeout.Infinite, Timeout.Infinite);
                 ArmLocked();
@@ -71,21 +88,30 @@ namespace ConditioningControlPanel
             catch (Exception ex) { Log.Warning(ex, "Flash start provider failed"); }
             CoreDiscord.Service?.SetFlashActivity(); // WPF FlashService.Start:543
             Log.Information("Flash schedule started");
+            // WPF FlashService.cs:553: fire last so EMI never sits in front of the start.
+            try { EmiMomentProvider?.Invoke("flashesStarted", null); }
+            catch (Exception ex) { Log.Debug(ex, "Flash EMI moment failed"); }
         }
 
         /// <summary>Disarm the schedule and close on-screen and queued bursts, as WPF Stop does.</summary>
         public static void Stop()
         {
             bool wasRunning;
+            DateTime? startedUtc;
             lock (Gate)
             {
                 wasRunning = _isRunning;
                 _isRunning = false;
+                startedUtc = _runStartedUtc;
+                _runStartedUtc = null;
                 try { _timer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
             }
             try { StopProvider?.Invoke(); }
             catch (Exception ex) { Log.Warning(ex, "Flash stop provider failed"); }
             CoreDiscord.Service?.SetIdleActivity(); // WPF FlashService.Stop:580 (even when already stopped)
+            // WPF FlashService.cs:588-589: report elapsed minutes from the stamp captured before clearing it.
+            try { EmiMomentProvider?.Invoke("flashesStopped", new { minutes = RunMinutes(startedUtc) }); }
+            catch (Exception ex) { Log.Debug(ex, "Flash EMI moment failed"); }
             if (wasRunning) Log.Information("Flash schedule stopped");
         }
 
