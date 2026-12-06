@@ -106,7 +106,7 @@ public sealed partial class GameWindowTests
         w.Close();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(HttpStatusCode.NotFound, http.GetAsync(server.ExpoBase + "zones/zones.json?ccp_t=" + server.Token).GetAwaiter().GetResult().StatusCode);
-    });
+    }, expoBaseAccepted: true);
 
     [Fact]
     public void Tc_ExpoShaMismatchIsRefused() => RunTc("full", (_, w, sent) =>
@@ -116,7 +116,7 @@ public sealed partial class GameWindowTests
         Assert.True(PumpUntil(() => sent.Any(f => (string?)f["type"] == "expo-failed")));
         Assert.Equal(TcExpoRules.ReasonRefused, (string?)sent.Last()["reason"]);
         Assert.False(File.Exists(TcExpoPackRules.StampPath(TcRoot, "1.0.0")));
-    });
+    }, expoBaseAccepted: true);
 
     [Fact]
     public void Tc_ExpoSmallEditionIsRefusedWithoutARequest() => RunTc("small", (_, w, sent) =>
@@ -124,7 +124,7 @@ public sealed partial class GameWindowTests
         w.HandleMessage("{\"type\":\"expo-fetch\"}");
         Assert.Equal(TcExpoRules.ReasonRefused, (string?)Assert.Single(sent, f => (string?)f["type"] == "expo-failed")["reason"]);
         Assert.Equal(0, TcFake.Calls);
-    });
+    }, expoBaseAccepted: true);
 
     [Theory]
     [InlineData("cancel")]
@@ -151,5 +151,31 @@ public sealed partial class GameWindowTests
         Assert.Equal(TcExpoPhase.Absent, w.TcExpo.Phase);
         Assert.DoesNotContain(sent, f => (string?)f["type"] is "expo-ready" or "expo-failed");
         Assert.Null(WebAssetServer.ExpoFolder);
+    }, expoBaseAccepted: true);
+
+    /// <summary>The shipped page's expoBaseOk (Assets/web/fuzz/ui/edition.js:32) takes only https and this head serves http: no
+    /// card (caps.expo null, as before the port), and a stray expo-fetch downloads nothing and answers nothing.</summary>
+    [Fact]
+    public void Tc_ExpoIsNotOfferedWhileThePageRefusesTheHttpBase() => RunTc("full", (_, w, sent) =>
+    {
+        ServeTcExpo(TcExpoZip("{}"));
+        Assert.StartsWith("http://", GameWindow.Server().ExpoBase);
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Assert.Null(sent.Last(f => (string?)f["type"] == "init")["caps"]!["expo"]);
+        w.HandleMessage("{\"type\":\"expo-fetch\"}");
+        Thread.Sleep(200);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(TcExpoPhase.Absent, w.TcExpo.Phase);
+        Assert.DoesNotContain(sent, f => ((string?)f["type"])?.StartsWith("expo-") == true);
+        Assert.Equal(0, TcFake.Calls);
+        Assert.False(Directory.Exists(Path.Combine(TcRoot, ".downloads")));
     });
+
+    /// <summary>A page that took the base would get the cached size on the card (WPF 1dbdeaebae).</summary>
+    [Fact]
+    public void Tc_ExpoCapCarriesTheCachedSizeWhenTheBaseIsAccepted() => RunTc("full", (_, w, sent) =>
+    {
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Assert.Equal("{\"state\":\"absent\",\"mb\":131}", sent.Last(f => (string?)f["type"] == "init")["caps"]!["expo"]!.ToString(Newtonsoft.Json.Formatting.None));
+    }, expoBaseAccepted: true);
 }

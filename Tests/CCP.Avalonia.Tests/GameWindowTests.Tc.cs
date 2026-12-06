@@ -20,12 +20,14 @@ namespace CCP.Avalonia.Tests;
 /// gate, the 800 ms close handshake, the watchdog, Escape as its pause, Lockdown on the tier door, and panic.</summary>
 public sealed partial class GameWindowTests
 {
-    private static void RunTc(string edition, Action<MainShellWindow, GameWindow, List<JObject>> body) => Run((shell, launcher) =>
+    /// <param name="expoBaseAccepted">Stand in for a page that takes this head's http Expo base (the shipped page does not).</param>
+    private static void RunTc(string edition, Action<MainShellWindow, GameWindow, List<JObject>> body, bool expoBaseAccepted = false) => Run((shell, launcher) =>
     {
         var (oldTree, oldEdition, oldOpen) = (GameWindow.TcTreePresent, GameWindow.TcReadEdition, GameWindow.TcOpenUrl);
-        var (oldHandler, oldRoot) = (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot);
+        var (oldHandler, oldRoot, oldAccepted) = (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot, GameWindow.TcExpoBaseAccepted);
         try
         {
+            if (expoBaseAccepted) GameWindow.TcExpoBaseAccepted = _ => true;
             // The Expo never reaches the network or the real profile: a fake handler, a pack root in the test sandbox
             // with a cached manifest (so the init never waits on a size read).
             TcFake = new TcExpoFake();
@@ -47,7 +49,7 @@ public sealed partial class GameWindowTests
         finally
         {
             (GameWindow.TcTreePresent, GameWindow.TcReadEdition, GameWindow.TcOpenUrl) = (oldTree, oldEdition, oldOpen);
-            (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot) = (oldHandler, oldRoot);
+            (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot, GameWindow.TcExpoBaseAccepted) = (oldHandler, oldRoot, oldAccepted);
         }
     });
 
@@ -89,8 +91,7 @@ public sealed partial class GameWindowTests
         Assert.Equal(edition, (string?)caps["edition"]);
         Assert.Equal("desktop", (string?)caps["platform"]);
         Assert.False((bool)caps["saveSlot"]!);
-        if (edition == "full") Assert.Equal("{\"state\":\"absent\",\"mb\":131}", caps["expo"]!.ToString(Newtonsoft.Json.Formatting.None));   // the cached size
-        else Assert.Null(caps["expo"]);
+        Assert.Null(caps["expo"]);   // the page refuses this head's http Expo base (GameWindowTests.TcExpo.cs)
         Assert.Null(caps["ownMedia"]);   // this head cannot answer own-media-list yet (s20-tc-media)
         Assert.False((bool)caps["toys"]!);
         Assert.False((bool)caps["sparkles"]!);

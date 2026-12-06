@@ -2,7 +2,8 @@
 // download (Contract v2 TRANSMISSION). It starts only on the page's expo-fetch, resumes through Core ResumableDownload,
 // checks the sha256 before the unpack, refuses zip-slip, writes the ready stamp last. expo-cancel, close and panic stop
 // it and keep the partial. Nothing from the pack is ever run. WPF maps the folder as https://ccp.expo/; here it is
-// WebAssetServer's "ccp.expo/" prefix on the page's own loopback origin, so the base is http (see the ledger row).
+// WebAssetServer's "ccp.expo/" prefix on the page's own loopback origin, so the base is http, which the page refuses:
+// until it accepts it, the Expo is not offered (TcExpoBaseAccepted; docs/avalonia-decisions.html 2026-12-06).
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -26,6 +27,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>Test seam: where packs live (WPF ContentLocator.ContentRoot).</summary>
         internal static Func<string> TcExpoContentRoot { get; set; } = () => ContentLocator.ContentRoot;
+
+        /// <summary>The page's expoBaseOk (Assets/web/fuzz/ui/edition.js:32) takes only an https base and this head serves http,
+        /// so the Expo is not offered: no card, no download, no 131 MB that never opens. Test seam.</summary>
+        internal static Func<string, bool> TcExpoBaseAccepted { get; set; } =
+            b => b.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Full edition and a base the page takes.</summary>
+        private bool TcExpoOffered => TcRules.IsFull(_tcEdition) && TcExpoBaseAccepted(TcExpoBase);
 
         private TcExpoState _tcExpo = TcExpoState.Absent;
         private TcExpoManifest? _tcExpoManifest;
@@ -80,7 +89,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcExpoSentUtc = null; _tcExpoSentPct = -1; _tcExpoServing = null;
             _tcExpoOpenedUtc = DateTime.UtcNow;
             _tcExpoSizeRead = null;
-            if (!TcRules.IsFull(_tcEdition)) { _tcExpo = TcExpoState.Absent; return; }
+            if (!TcExpoOffered) { _tcExpo = TcExpoState.Absent; return; }
             var (folders, stamps) = TcExpoDisk();
             var version = TcExpoPackRules.ReadyVersion(folders, stamps);
             var dir = version == null ? null : TcExpoPackRules.VersionDir(TcExpoRoot, version);
@@ -141,7 +150,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary><c>init.caps.expo</c> (full edition only).</summary>
         private JObject? TcExpoCap()
-            => TcRules.IsFull(_tcEdition) ? TcExpoRules.Cap(_tcExpo, TcExpoBase, _tcExpoManifest is { } m ? TcExpoPackRules.Mb(m.Bytes) : null) : null;
+            => TcExpoOffered ? TcExpoRules.Cap(_tcExpo, TcExpoBase, _tcExpoManifest is { } m ? TcExpoPackRules.Mb(m.Bytes) : null) : null;
 
         private void PostTcExpo(bool progress = false)
         {
@@ -158,6 +167,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary><c>expo-fetch</c> (UI thread): start or resume.</summary>
         private void OnTcExpoFetch()
         {
+            if (TcRules.IsFull(_tcEdition) && !TcExpoOffered) { Log.Debug("Tc: expo-fetch refused, the page cannot take this head's base"); return; }
             var before = _tcExpo;
             _tcExpo = TcExpoRules.Start(_tcExpo, TcRules.IsFull(_tcEdition), CoreSettings.Current.OfflineMode);
             if (_tcExpo.Phase is TcExpoPhase.Failed or TcExpoPhase.Ready) { PostTcExpo(); return; }
