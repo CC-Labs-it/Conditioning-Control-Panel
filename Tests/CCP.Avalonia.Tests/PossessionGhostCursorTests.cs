@@ -210,4 +210,42 @@ public class PossessionGhostCursorTests
         finally { window.Close(); }
     });
 
+    // WPF GhostCursorEffect.cs:245-254: an animated undo eases the squeeze back over 120-260 ms before the arrow leaves.
+    [Fact]
+    public void AnimatedUndoEasesSqueezeBack() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var frames = new FakeFrames(); var host = new Host(frames);
+        host.GhostLayer!.Measure(new Size(400, 300)); host.GhostLayer.Arrange(new Rect(0, 0, 400, 300));
+        var button = new Button { Width = 100, Height = 40 };
+        var window = new Window { Content = button }; window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var target = new PossessionTarget { Visual = button, Role = PossessionRole.Button, Key = "button" };
+            var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Melt,
+                Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(1), ElapsedFraction = 0,
+                Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+            var effect = new GhostCursorEffect(); _ = effect.ApplyAsync(context, target, CancellationToken.None);
+            frames.Frame(TimeSpan.Zero);
+            frames.Frame(TimeSpan.FromMilliseconds(1900));
+            frames.Frame(TimeSpan.FromMilliseconds(1990));
+            var lease = PossessionLease.Take(button)!; lease.ReleaseImmediate();
+            Assert.Equal(.96, lease.Scale.ScaleX, 5);
+            var undo = effect.UndoAsync(TimeSpan.FromMilliseconds(600));
+            Assert.False(undo.IsCompleted);
+            Assert.True(PossessionLease.IsLeased(button));
+            Assert.Equal(.96, lease.Scale.ScaleX, 5);
+            frames.Frame(TimeSpan.FromMilliseconds(3000));
+            frames.Frame(TimeSpan.FromMilliseconds(3130));
+            Assert.Equal(.96 + .04 * .875, lease.Scale.ScaleX, 5); Assert.Equal(lease.Scale.ScaleX, lease.Scale.ScaleY, 5);
+            Assert.True(PossessionLease.IsLeased(button));
+            frames.Frame(TimeSpan.FromMilliseconds(3260));
+            Assert.Equal(1, lease.Scale.ScaleX, 5);
+            effect.UndoAsync(TimeSpan.Zero).GetAwaiter().GetResult();
+            Assert.False(PossessionLease.IsLeased(button));
+            Assert.Empty(host.GhostLayer.Children); Assert.Equal(0, frames.Count);
+        }
+        finally { window.Close(); }
+    });
+
 }
