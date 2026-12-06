@@ -1343,15 +1343,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// this: <c>_isCompleted</c> is set first on each window so OnClosing cannot refuse.</summary>
         public static void ForceCloseAll()
         {
+            // Invalidate posted shows before waiting for the UI thread.
             System.Threading.Interlocked.Increment(ref _closeGeneration);
-            DropPendingCard();
-            _heldForQuiz = null;
-            var windows = _allWindows.ToList();
-            _allWindows.Clear();
-            foreach (var window in windows)
+            try
             {
-                window._isCompleted = true;
-                try { window.Close(); } catch { }
+                Dispatcher.UIThread.Invoke(() =>
+                {
+                    DropPendingCard();
+                    _heldForQuiz = null;
+                    var windows = _allWindows.ToList();
+                    _allWindows.Clear();
+                    foreach (var window in windows)
+                    {
+                        window._isCompleted = true;
+                        try { window.Close(); } catch { }
+                    }
+                }, DispatcherPriority.Send, System.Threading.CancellationToken.None, TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException)
+            {
+                Log.Warning("Lock card dismissal timed out waiting for the UI thread");
+            }
+            catch (OperationCanceledException)
+            {
+                // The dispatcher may cancel pending work during shutdown.
             }
         }
 
