@@ -384,7 +384,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             if (spec.Id == BackRoomId)
             {
-                Opened += (_, _) => OpenBackRoom();
+                OpenBackRoom(); // the bridge must exist before an early page ready
                 Closed += (_, _) => DisposeBackRoom();
                 Activated += (_, _) => ResumeBackRoomAfterPanic();
                 PropertyChanged += (_, e) =>

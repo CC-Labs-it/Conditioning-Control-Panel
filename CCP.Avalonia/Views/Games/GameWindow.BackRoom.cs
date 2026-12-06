@@ -86,7 +86,12 @@ internal sealed partial class GameWindow
         _roomAccount = FriendsHead.Identity()?.UnifiedId;
         _room = new BackRoomBridge(new BackRoomBridge.Deps
         {
-            Post = message => Dispatcher.UIThread.Post(() => { if (!_closing) Post(message); }),
+            // WPF BackRoomHostService.cs:424,750-755: inline on the UI thread, else marshalled.
+            Post = message =>
+            {
+                if (Dispatcher.UIThread.CheckAccess()) { if (!_closing) Post(message); }
+                else Dispatcher.UIThread.Post(() => { if (!_closing) Post(message); });
+            },
             Relay = BackRoomRelay(sp => _room?.AdoptSp(sp, SameRoomAccount)),
             Media = new BundledRoomMedia(() => _server!),
             BuildInit = BackRoomInit,
