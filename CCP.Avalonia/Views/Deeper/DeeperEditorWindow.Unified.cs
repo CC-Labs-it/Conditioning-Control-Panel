@@ -93,6 +93,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private bool IsPreviewAcceleratorKey(Key key, KeyModifiers mods) =>
             IsPreviewAcceleratorKey(key, mods, _selectionSet.Count > 0, HasAnySelection, _isPreviewFullscreen);
 
+        // A page script can post any ccp_editor_key message, so the relay only takes keys that seek, clear the
+        // selection or leave fullscreen; edits, save and arrows that nudge a selection stay on the native key path.
+        internal static bool IsPageRelayKey(Key key, KeyModifiers mods, bool hasAnySelection) =>
+            (mods & KeyModifiers.Control) == 0
+            && (key is Key.Home or Key.End or Key.Escape or Key.F11 || (!hasAnySelection && key is Key.Left or Key.Right));
+
         // Keys pressed in the preview, in any frame, never bubble to Avalonia: the engine's own input
         // signal takes them (WebHost.NativeKeyFilter), as WPF routes preview keys at xaml.cs:5006.
         private void HookPreviewZoomKeys()
@@ -119,15 +125,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     bindV();setInterval(function(){if(inFs())bindV();},1000);
     function fsChg(){if(!(document.fullscreenElement||document.webkitFullscreenElement)&&window._ccpForcedFs)send('ccp_exit_fullscreen');}
     document.addEventListener('fullscreenchange',fsChg);document.addEventListener('webkitfullscreenchange',fsChg);
-    // shortcut: the page cannot see the timeline selection, so Ctrl+C/X/D and Delete stay with it here; WPE-only fallback.
-    var map={Home:'Home',End:'End',ArrowLeft:'Left',ArrowRight:'Right',Escape:'Escape',F11:'F11',KeyA:'A',KeyE:'E',KeyS:'S',KeyV:'V',KeyY:'Y',KeyZ:'Z'};
+    // shortcut: WPE-only fallback for seek and fullscreen keys; editing shortcuts need the native key signal (IsPageRelayKey).
+    var map={Home:'Home',End:'End',ArrowLeft:'Left',ArrowRight:'Right',Escape:'Escape',F11:'F11'};
     window.addEventListener('keydown',function(e){
         if(!inFs()&&e.ctrlKey&&(e.code==='Digit0'||e.code==='Numpad0')){if(send('ccp_editor_zoom_fit')){e.preventDefault();e.stopImmediatePropagation();}return;}
         if(e.altKey)return;
         var ed=e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
         if(ed&&!(e.key==='Escape'&&inFs()))return;
         var k=map[e.code];if(!k)return;
-        var want=inFs()?(k==='Escape'||k==='F11'):e.ctrlKey?/^(A|E|S|V|Y|Z)$/.test(k):(e.shiftKey?(k==='Left'||k==='Right'):(/^(Home|End|Left|Right)$/.test(k)));
+        var want=inFs()?(k==='Escape'||k==='F11'):!e.ctrlKey&&(e.shiftKey?(k==='Left'||k==='Right'):/^(Home|End|Left|Right)$/.test(k));
         if(want&&send('ccp_editor_key:'+k+':'+(e.ctrlKey?1:0)+':'+(e.shiftKey?1:0))){e.preventDefault();e.stopImmediatePropagation();}
     },true);
 })();";
@@ -166,7 +172,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 if (p.Length == 4 && Enum.TryParse<Key>(p[1], out var key))
                 {
                     var mods = (p[2] == "1" ? KeyModifiers.Control : KeyModifiers.None) | (p[3] == "1" ? KeyModifiers.Shift : KeyModifiers.None);
-                    if (IsPreviewAcceleratorKey(key, mods)) OnPreviewNativeKeyDown(key, mods);
+                    if (IsPageRelayKey(key, mods, HasAnySelection) && IsPreviewAcceleratorKey(key, mods)) OnPreviewNativeKeyDown(key, mods);
                 }
                 return;
             }

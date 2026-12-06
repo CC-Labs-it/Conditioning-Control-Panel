@@ -161,6 +161,19 @@ public sealed class DeeperEditorPartBTests
     });
 
     [Fact]
+    public Task PageMessagesCannotEditTheTimeline() => RunEditor(new Enhancement { MediaSource = "*" }, editor =>
+    {
+        SetField(editor, "_totalSeconds", 60d); SetField(editor, "_currentSeconds", 10d);
+        editor.BrowserPreview.OnNativeKeyDown(Key.R, KeyModifiers.None); var region = Assert.Single(Model(editor).Regions); var start = region.Start;
+        // A page script can post any key; only seek and fullscreen keys are relayed, never select, delete, undo, paste or save.
+        foreach (var m in new[] { "ccp_editor_key:A:1:0", "ccp_editor_key:Delete:0:0", "ccp_editor_key:Z:1:0", "ccp_editor_key:V:1:0", "ccp_editor_key:Right:0:1" })
+            editor.BrowserPreview.OnWebMessage(m);
+        Assert.Same(region, Assert.Single(Model(editor).Regions)); Assert.Equal(start, region.Start);
+        editor.BrowserPreview.OnWebMessage("ccp_editor_key:Escape:0:0"); editor.BrowserPreview.OnWebMessage("ccp_editor_key:Right:0:1"); Assert.Equal(11d, (double)Field(editor, "_currentSeconds")!, 6);
+        editor.BrowserPreview.OnWebMessage("ccp_editor_key:Home:0:0"); Assert.Equal(0d, (double)Field(editor, "_currentSeconds")!, 6);
+    });
+
+    [Fact]
     public Task PreviewFullscreenReparentsAndExitsOnSignalMessageAndEscape() => RunEditor(new Enhancement { MediaSource = "https://example.com/video" }, editor =>
     {
         var scripts = new List<string>(); int reparentScopes = 0, activeScopes = 0; bool shownInScope = false;
