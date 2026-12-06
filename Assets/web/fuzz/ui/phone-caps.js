@@ -6,14 +6,12 @@
  * `times`), so income is the same with and without the cap, and the badge on the first drawn one shows how many it is.
  * A row the player bought never looks like it did nothing. Pure rules first, so tests need no page. */
 
-import { phoneCaps } from './edition.js';
+import { phoneCaps, editionState } from './edition.js';
 import { runEdition } from '../sim/economy.js';
 
-/** The caps for this run on this screen, or null (full edition, no reading, or not a phone). */
-export const capsFor = (run, win = globalThis.window) => {
-  const ed = runEdition(run);
-  return ed ? phoneCaps(win, ed) : null;
-};
+/** The caps for this run on this screen, or null (not a phone). A run with no small reading plays the page's reading
+ *  (the full edition): since lane FULL (2026-11-30) a phone caps it too. */
+export const capsFor = (run, win = globalThis.window) => phoneCaps(win, runEdition(run) || editionState());
 
 /** owned of a kind, at most `cap` drawn: { drawn, times } with times = how many owned each drawn one stands for. */
 export function capPlan(owned, cap) {
