@@ -59,7 +59,7 @@
         <button type="button" data-credit="https://discord.gg/YxVAMt4qaZ">Discord</button> <span aria-hidden="true">·</span>
         <button type="button" data-credit="https://cclabs.app/ccp.html">Get the desktop app</button></p>
       <p class="made-by inspired-by">Inspired by <button type="button" data-credit="https://neal.fun/stimulation-clicker/">Stimulation Clicker</button>
-        by <button type="button" data-credit="https://neal.fun/">neal.fun</button></p>
+        by <button type="button" data-credit="https://neal.fun/">neal.fun</button><span id="made-version" hidden> <span aria-hidden="true">·</span> <span id="made-version-text"></span></span></p>
       <!-- The Options view (ui/options.js): while it is open it is the only thing the card shows. -->
       <section id="options" hidden>
         <h2>Options</h2>
@@ -69,6 +69,11 @@
         <div class="pics-row"><span id="pics-now"></span><button id="pics-change" type="button">Change</button></div>
         <div class="pics-row" id="folder-row" hidden><span id="folder-now"></span><button id="folder-pick" type="button"></button></div>
         <div class="pics-row" id="account-row" hidden><span id="account-now"></span><button id="account-open" type="button">Account</button></div>
+        <div id="version-row" hidden>
+          <div class="pics-row"><span id="version-now"><b id="version-label"></b> <span id="version-current"></span><span id="version-state"></span></span><span class="version-buttons"><button id="version-get" type="button" hidden></button><button id="version-check" type="button"></button></span></div>
+          <label class="check"><input id="version-auto" type="checkbox"> <span id="version-auto-label"></span></label>
+          <p class="version-sub" id="version-auto-sub"></p>
+        </div>
         <div id="options-camera"></div>
         <div class="card-buttons"><button id="options-back" type="button" class="primary"></button></div>
       </section>
