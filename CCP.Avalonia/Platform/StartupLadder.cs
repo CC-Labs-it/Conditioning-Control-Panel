@@ -43,7 +43,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static readonly StartupQueueCore _modalQueue = new();
         private static readonly Dictionary<string, (Func<Task> Show, Action? Abandoned, int Generation)> _modalShows = new(StringComparer.OrdinalIgnoreCase);
         private static bool _modalPumpRunning, _modalUp;
-        internal static bool IsModalUp => _modalUp;
         private static int _modalGeneration;
         private static CancellationTokenSource _modalCancellation = new();
         internal static Func<bool> ModalWindowReady = () => Views.Windows.MainShellWindow.Current?.IsVisible == true;
