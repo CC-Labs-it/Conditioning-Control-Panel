@@ -69,6 +69,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Title = "Graded Intake";   // WPF IntakeHostService.ProductName
             Width = 1280;
             Height = 800;
+            Views.Games.GameWindow.CenterDefaultFrame(this);
             Web.EnvironmentRequested += Views.Games.GameWindow.ConfigureHostedPageMotion;
             Content = Web;
             Web.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required";
