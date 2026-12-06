@@ -164,6 +164,21 @@ public sealed class AwarenessObserverCoreTests : IDisposable
         Assert.True(_ledger!.Snapshot("spotify", Now).MinutesToday >= 8);
     }
 
+    [Fact]
+    public async Task UnknownIdleWhileFullscreenKeepsTheDndGate()
+    {
+        Enable();
+        Create();
+        _input.Idle = -1;
+        _foreground.Fullscreen = true;
+        await Prime();
+        _frames.Clear();
+        await Sample("B", 200);
+        await Tick(600);
+        Assert.Empty(_frames);
+        Assert.True(_ledger!.Snapshot("spotify", Now).MinutesToday >= 9);
+    }
+
     private async Task Prime()
     {
         _media.Sample = new MediaSample("A", "artist", "Playing", TimeSpan.FromSeconds(200));
@@ -191,7 +206,8 @@ public sealed class AwarenessObserverCoreTests : IDisposable
     private sealed class Foreground : IForegroundProbe
     {
         public int Reads;
-        public ForegroundSample Read() { Reads++; return new ForegroundSample(new IntPtr(1), "Spotify Premium", "spotify", false); }
+        public bool Fullscreen;
+        public ForegroundSample Read() { Reads++; return new ForegroundSample(new IntPtr(1), "Spotify Premium", "spotify", Fullscreen); }
     }
     private sealed class Input : IInputProbe
     {
