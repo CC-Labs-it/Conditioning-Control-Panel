@@ -52,7 +52,14 @@ export function readVtexFlag(search) {
 
 // ---- the page-wide state: the path, the counters, the decoder slots ----------------------------------------
 let PATH = readVtexFlag(typeof location !== 'undefined' ? location.search : '');
-let MAX = V.maxDecoders;
+/** Proof switch (wave 9b, lane C): ?off=video gives the page no decoder slots, so cards and posters stay
+ *  still (a clip the game itself asks for still gets one); the direct path ignores the budget. */
+export function readVideoOff(search) {
+  let off = '';
+  try { off = new URLSearchParams(search || '').get('off') || ''; } catch (e) { off = ''; }
+  return off.toLowerCase().split(',').map((s) => s.trim()).includes('video');
+}
+let MAX = readVideoOff(typeof location !== 'undefined' ? location.search : '') ? 0 : V.maxDecoders;
 let used = 0;
 
 /** Numbers only (no address ever lands here): what a device run reads over devtools. */

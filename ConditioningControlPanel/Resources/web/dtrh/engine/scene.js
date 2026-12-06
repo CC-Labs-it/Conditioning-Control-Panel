@@ -136,7 +136,9 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // ---- renderer / scene / camera ------------------------------------------
   // high-performance: ask dual-GPU/phone drivers for the fast GPU profile -
   // this is a fullscreen fill-rate app, not a widget the OS should power-sip
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias, alpha: true, powerPreference: 'high-performance' });
+  // headset proof switch (VR wave 9b, lane C): ?off=msaa drops the multisampling the XR layer takes from this
+  const msaaOff = Q.xr && /[?&]off=[^&#]*\bmsaa\b/i.test(location.search || '');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias && !msaaOff, alpha: true, powerPreference: 'high-performance' });
 
   // Adaptive resolution: the tier caps DPR, then a governor in the frame loop
   // trims the render scale on the fly to hold framerate on weak phones (and
@@ -163,9 +165,11 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // ---- tunnel + fog ---------------------------------------------------------
   const layout = buildLoopLayout();
   const tunnel = createTunnel(layout);
+  tunnel.mesh.name = 'tunnel';   // families for lane C's census (headset draw counts)
   scene.add(tunnel.mesh);
 
   const fog = createFog({ layout, cardCenters: [], titleCenters: [] });
+  fog.mesh.name = 'fog';
   scene.add(fog.mesh);
 
   // mood zones + ribbons + sparkles + lightning (deeper = busier)
