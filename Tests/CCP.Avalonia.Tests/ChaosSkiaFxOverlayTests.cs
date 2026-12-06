@@ -723,4 +723,28 @@ public sealed class ChaosSkiaFxOverlayTests
         ChaosSkiaFxOverlay.EnsureCreated();
         Assert.False(fxChild.IsVisible); Assert.True(stage.IsVisible);
     });
+    /// <summary>A refused second screen releases the first screen's lease before the legacy fallback,
+    /// and closing one of two stages keeps the run on the other one.</summary>
+    [Fact]
+    public Task PartialSharedAcquireReleasesLeaseAndOneStageCloseKeepsTheOther() => RunSharedStageTest((_, stages) =>
+    {
+        CoreSettings.Current.UnifiedOverlayHost = true;
+        ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { new PixelRect(0, 0, 200, 200), new PixelRect(200, 0, 200, 200) };
+        var accept = SharedOverlayHost.Configure;
+        SharedOverlayHost.Configure = (w, r) => r.X == 0 && accept(w, r);
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        var first = Assert.Single(stages);
+        Assert.False(first.IsVisible); Assert.Empty(Assert.IsType<Grid>(first.Content).Children);
+        Assert.Equal(2, ChaosSkiaFxOverlay.Active!.Hosts.Count);
+        ChaosSkiaFxOverlay.CloseActive();
+
+        stages.Clear(); SharedOverlayHost.Configure = accept;
+        ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+        Assert.Equal(2, stages.Count);
+        var active = ChaosSkiaFxOverlay.Active!;
+        stages[0].Close();
+        Assert.Same(active, ChaosSkiaFxOverlay.Active);
+        Assert.True(active.IsRendering);
+        Assert.Single(Assert.IsType<Grid>(stages[1].Content).Children);
+    });
 }
