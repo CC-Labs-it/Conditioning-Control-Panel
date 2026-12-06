@@ -72,7 +72,7 @@ public sealed class WaylandAwarenessIdleStartupTests
         {
             observer.Start();
             // The compositor starts its own timer now, although the user was already away.
-            Assert.Equal(AwarenessObserver.AfkSuspendSeconds, input.IdleSeconds);
+            Assert.Equal(-1, input.IdleSeconds);
             milliseconds = 30_000;
             notify.OnEvent(0);
             clock = clock.AddSeconds(30);
@@ -153,7 +153,9 @@ public sealed class WaylandAwarenessIdleStartupTests
         try
         {
             observer.Start();
-            Assert.Equal(AwarenessObserver.AfkSuspendSeconds, input.IdleSeconds);
+            // A tick while idle is still unknown records nothing and must not arm a wake.
+            await observer.TickAsync(clock);
+            Assert.Empty(ledger.KnownAppIds);
             // The seat stays active. The zero-timeout witness idles and immediately resumes.
             using var rx = new MemoryStream(announced.Concat(new[] { w(7, 0, Array.Empty<object>()), w(7, 1, Array.Empty<object>()), w(7, 0, Array.Empty<object>()), w(7, 1, Array.Empty<object>()) }).SelectMany(x => x).ToArray());
             using var tx = new MemoryStream();
@@ -179,7 +181,7 @@ public sealed class WaylandAwarenessIdleStartupTests
             milliseconds = 22_000;
             clock = clock.AddSeconds(21);
             await observer.TickAsync(clock);
-            Assert.NotNull(observer.LastFrame);
+            Assert.Equal(TransitionKind.NewApp, observer.LastFrame?.Transition);
             Assert.Equal(1, arbiter.Submitted);
             milliseconds = 31_000;
             notify.OnEvent(0);
@@ -258,17 +260,17 @@ public sealed class WaylandAwarenessIdleStartupTests
         }
         using var probe = new WaylandAwarenessInputProbe(new Input(), Read);
         probe.Start();
-        Assert.Equal(AwarenessObserver.AfkSuspendSeconds, probe.IdleSeconds);
+        Assert.Equal(-1, probe.IdleSeconds);
         await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var oldCompletion = Assert.IsAssignableFrom<Task>(probe.PendingRead);
         probe.Stop();
         probe.Start();
-        Assert.Equal(AwarenessObserver.AfkSuspendSeconds, probe.IdleSeconds);
+        Assert.Equal(-1, probe.IdleSeconds);
         await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         first.SetResult(0);
         // The old completion has run while the new read remains pending.
         await oldCompletion.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(AwarenessObserver.AfkSuspendSeconds, probe.IdleSeconds);
+        Assert.Equal(-1, probe.IdleSeconds);
         second.SetResult(400);
         await Until(() => probe.IdleSeconds == 400);
     }

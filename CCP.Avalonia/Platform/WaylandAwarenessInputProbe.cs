@@ -31,7 +31,7 @@ internal sealed class WaylandAwarenessInputProbe : IInputProbe
             || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")));
 
     // Polled every 1.5 s off a timer, so it returns the last finished read and starts the next one.
-    // Fail closed: without an idle source the observer treats the user as away and records nothing.
+    // Fail closed: unknown idle reads as -1, which the observer treats as away without arming a wake.
     public int IdleSeconds
     {
         get
@@ -52,7 +52,7 @@ internal sealed class WaylandAwarenessInputProbe : IInputProbe
                         }
                     }, TaskScheduler.Default);
                 }
-                return _last < 0 ? AwarenessObserver.AfkSuspendSeconds : _last;
+                return _last;
             }
         }
     }

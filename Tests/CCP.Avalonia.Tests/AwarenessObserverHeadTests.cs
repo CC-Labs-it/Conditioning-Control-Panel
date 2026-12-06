@@ -77,12 +77,12 @@ public sealed class AwarenessObserverHeadTests
         int? idle = 400;
         var burst = new Burst();
         using var probe = new ConditioningControlPanel.Avalonia.Platform.WaylandAwarenessInputProbe(burst, () => Task.FromResult(idle));
-        Assert.Equal(AwarenessObserver.AfkSuspendSeconds, probe.IdleSeconds); // no read has completed
+        Assert.Equal(-1, probe.IdleSeconds); // no read has completed
         Assert.True(await Settle(probe, 400));
         idle = null;
-        Assert.True(await Settle(probe, AwarenessObserver.AfkSuspendSeconds));
+        Assert.True(await Settle(probe, -1));
         using var failing = new ConditioningControlPanel.Avalonia.Platform.WaylandAwarenessInputProbe(burst, () => throw new InvalidOperationException());
-        Assert.True(await Settle(failing, AwarenessObserver.AfkSuspendSeconds));
+        Assert.True(await Settle(failing, -1));
         Assert.True(probe.IsTypingBurst);
         probe.Start(); probe.Stop();
         Assert.Equal((1, 1), (burst.Starts, burst.Stops));

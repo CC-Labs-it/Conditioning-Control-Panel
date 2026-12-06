@@ -603,7 +603,19 @@ namespace ConditioningControlPanel.Services.Awareness
 
             // --- AFK: suspend accrual, but never call watching "idle" ---
             bool watching = (sample?.IsFullscreen ?? false) || (media?.IsPlaying ?? false);
-            if (idle >= AfkSuspendSeconds && !watching)
+            if (idle < 0)
+            {
+                // Unknown idle (Wayland before the compositor confirms input): fail closed like AFK,
+                // but arm no wake, since nobody is known to have been away.
+                if (!watching)
+                {
+                    DropForeground(previousTick, FrameDrop.None, "afk");
+                    _ledger.Heartbeat(now);
+                    return null;
+                }
+                idle = AfkSuspendSeconds;
+            }
+            else if (idle >= AfkSuspendSeconds && !watching)
             {
                 if (!_afk) Log.Debug("AwarenessObserver: suspending accrual (idle {Idle}s)", idle);
                 _afk = true;
@@ -969,7 +981,7 @@ namespace ConditioningControlPanel.Services.Awareness
 
         private int SafeIdleSeconds()
         {
-            try { return Math.Max(0, _input.IdleSeconds); } catch { return 0; }
+            try { return Math.Max(-1, _input.IdleSeconds); } catch { return 0; }
         }
 
         private bool SafeTypingBurst()
