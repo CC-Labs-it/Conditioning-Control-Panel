@@ -102,6 +102,35 @@ public sealed class ChaosSlowMotionTests
     });
 
     [Fact]
+    public void A_frozen_field_swallows_the_ripple_without_spending_it() => Run(s =>
+    {
+        // WPF ChaosModeService.cs:2599-2600: a frozen field is already a free-pop window.
+        var oldCue = ChaosRunHost.RippleCue;
+        var oldPop = ChaosRunHost.PopText;
+        var cues = new System.Collections.Generic.List<string>();
+        int words = 0;
+        try
+        {
+            ChaosRunHost.RippleCue = (key, _) => cues.Add(key);
+            ChaosRunHost.PopText = (_, _, _, _) => words++;
+            var toy = new ChaosToyState { Id = "freeze_trigger", KeyLabel = "F", ChargesLeft = 1 };
+            s.ActiveToys.Clear(); s.ActiveToys.Add(toy);
+            ChaosRunHost.UseToyById("freeze_trigger");
+            Assert.True(BubbleOverlay.Field.FreezeChaos);
+            Assert.True(s.RippleReady);
+            cues.Clear(); words = 0;   // the toy's own feedback
+            Assert.True(ChaosRunHost.OnBubbleRightDown(new Point(100, 100), 1));   // consumed, like the WPF hook
+            Assert.True(s.RippleReady);
+            Assert.Equal(0, BubbleOverlay.PlayerRippleCount);
+            s.RippleCooldown = 5;
+            Assert.True(ChaosRunHost.OnBubbleRightDown(new Point(100, 100), 1));
+            Assert.Empty(cues);
+            Assert.Equal(0, words);
+        }
+        finally { ChaosRunHost.RippleCue = oldCue; ChaosRunHost.PopText = oldPop; }
+    }, pendulum: false);
+
+    [Fact]
     public void Freeze_trigger_toy_freezes_spends_a_charge_and_lights_while_it_lasts() => Run(s =>
     {
         var toy = new ChaosToyState { Id = "freeze_trigger", KeyLabel = "F", ChargesLeft = 2 };
