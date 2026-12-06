@@ -40,6 +40,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             wallet.CounterRequested += OpenCounterFromSparkleWallet;
             Closed += (_, _) => ShutdownSparkleWallet();
             Deactivated += (_, _) => HeaderWallet?.ClosePopup();
+            InitializeSparkleFly();   // MainShellWindow.SparkleFly.cs (WPF MainWindow.SparkleFly.cs)
             AccountSeed.ProfileLoaded += OnSparkleWalletProfileLoaded;
             ReplaceSparkleWalletSettings();
             SparkleWalletBootRead.Refresh();
@@ -95,7 +96,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!_sparkleWalletActive || !ReferenceEquals(CoreSettings.Current, creditedSettings)) return;
                 // Read the current ledger: another purchase or award may have occurred while queued.
                 RefreshSparkleWalletBalance();
-                if (IsVisible && WindowState != WindowState.Minimized) HeaderWallet?.ShowReward(award.Amount);
+                // WPF :92: a flight showing (or owed) this credit wins over the "+N" badge.
+                if (IsVisible && WindowState != WindowState.Minimized && !Games.SparkleFlightDirector.Covers(CoreSettings.Current.SkillPoints))
+                    HeaderWallet?.ShowReward(award.Amount);
             }
             if (Dispatcher.UIThread.CheckAccess()) Present();
             else Dispatcher.UIThread.Post(Present);
@@ -117,6 +120,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SparklePointRewards.Awarded -= OnSparklePointAwarded;
             if (_sparkleWalletSettings != null) _sparkleWalletSettings.PropertyChanged -= OnSparkleWalletSettingChanged;
             _sparkleWalletSettings = null;
+            ShutdownSparkleFly();
             if (HeaderWallet is { } wallet) { wallet.VisitRequested -= VisitFromSparkleWallet; wallet.CounterRequested -= OpenCounterFromSparkleWallet; wallet.ClosePopup(); }
         }
     }
