@@ -2,7 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Headless;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Platform.Deeper;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models.Deeper;
 using ConditioningControlPanel.Services.Deeper;
 using ConditioningControlPanel.Services.Speech;
@@ -117,4 +122,56 @@ public class SpeakPromptRuntimeTests
         session.Stop();
         await run.WaitAsync(TimeSpan.FromSeconds(5));
     }
+
+    [Fact]
+    public async Task RevokedConsentEndsTheLoopBeforeTheNextListen()
+    {
+        var f = new Fixture { Consented = true };
+        var run = f.Runtime().CreateSession(Fixture.Effect(), null).RunAsync();
+        await f.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Consented = false;
+        f.Heard.SetResult(PhraseResult.NotAvailable);   // a retry: the loop would listen again
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, f.Listens);
+        Assert.Equal(1, f.Hides);
+    }
+
+    [Fact]
+    public async Task StopAllEndsLiveSessionsOfEveryRuntime()
+    {
+        var a = new Fixture { Consented = true, Armed = true };
+        var b = new Fixture { Consented = true };
+        var runA = a.Runtime().CreateSession(Fixture.Effect(), null).RunAsync();
+        var runB = b.Runtime().CreateSession(Fixture.Effect(), null).RunAsync();
+        await Task.WhenAll(a.Started.Task, b.Started.Task).WaitAsync(TimeSpan.FromSeconds(5));
+        SpeakPromptRuntime.StopAll();
+        await Task.WhenAll(runA, runB).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((1, 1, 1), (a.Hides, b.Hides, a.Restores));
+    }
+
+    [Fact]
+    public Task RevokingMicConsentStopsALiveSpeakSession() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var saved = (s.MicConsentGiven, s.SpokenMantrasEnabled, s.AutonomyCanTriggerVoiceCommand, s.LockCardVoiceMode);
+        var shell = new MainShellWindow();
+        try
+        {
+            var f = new Fixture { Consented = true };
+            var run = f.Runtime().CreateSession(Fixture.Effect(), null).RunAsync();
+            await f.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            shell.RevokeMicConsent();
+            await run.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal((1, 1), (f.Listens, f.Hides));
+        }
+        finally
+        {
+            shell.Close();
+            (s.MicConsentGiven, s.SpokenMantrasEnabled, s.AutonomyCanTriggerVoiceCommand, s.LockCardVoiceMode) = saved;
+        }
+    });
 }
