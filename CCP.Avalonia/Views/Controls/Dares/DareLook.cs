@@ -10,6 +10,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Theme;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Safety;
@@ -446,8 +447,15 @@ internal static class DareLook
         if (k > 0)
         {
             var from = 1 + 1.2 * k;
-            Run(st, StampLandMs, new BackEaseOut(), (ScaleTransform.ScaleXProperty, from, 1.0), (ScaleTransform.ScaleYProperty, from, 1.0),
-                (Visual.OpacityProperty, 0.0, st.Opacity));
+            // WPF :1080: BackEase amplitude 0.45*k on the scale, the fade linear. Started on attach so it
+            // runs on the host window's clock (a detached control only has the global one).
+            void Land(object? _, VisualTreeAttachmentEventArgs __)
+            {
+                st.AttachedToVisualTree -= Land;
+                Run(st, StampLandMs, new BackEaseOutAmplitude { Amplitude = 0.45 * k }, (ScaleTransform.ScaleXProperty, from, 1.0), (ScaleTransform.ScaleYProperty, from, 1.0));
+                Run(st, StampLandMs, new LinearEasing(), (Visual.OpacityProperty, 0.0, st.Opacity));
+            }
+            st.AttachedToVisualTree += Land;
         }
         return st;
     }
@@ -462,7 +470,11 @@ internal static class DareLook
     {
         var k = Amount;
         card.RenderTransform ??= new TranslateTransform();
-        if (k > 0) Run(card, GentleVisuals.RiseMs(220), new BackEaseOut(), (TranslateTransform.YProperty, 12 * k, 0.0), (Visual.OpacityProperty, 0.0, 1.0));
+        if (k <= 0) return;
+        // WPF :1157: BackEase amplitude 0.35*k on the rise, the fade linear.
+        var ms = GentleVisuals.RiseMs(220);
+        Run(card, ms, new BackEaseOutAmplitude { Amplitude = 0.35 * k }, (TranslateTransform.YProperty, 12 * k, 0.0));
+        Run(card, ms, new LinearEasing(), (Visual.OpacityProperty, 0.0, 1.0));
     }
 
     /// <summary>WPF :1168: the window fades, then <paramref name="then"/>.</summary>
