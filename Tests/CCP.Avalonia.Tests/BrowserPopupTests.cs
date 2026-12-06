@@ -96,6 +96,9 @@ public sealed class BrowserPopupTests
         host.ScriptInvoker = js => { scripts.Add(js); return Task.FromResult<string?>(null); };
         var got = new System.Collections.Generic.List<string>();
         host.WebMessage += got.Add;
+        host.OnWebMessage("{\"type\":\"fsExit\"}");                       // an iframe's spoof before the first load completes
+        if (!OperatingSystem.IsWindows()) Assert.Empty(got);
+        got.Clear();
         host.OnNavigationCompleted(new Uri("https://example.org/watch"));
         if (OperatingSystem.IsWindows())
         {

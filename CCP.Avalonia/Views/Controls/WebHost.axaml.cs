@@ -188,7 +188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             ClearActiveNavigation();
             if (url is null || _panicBlank) return;
             CurrentUrl = url;
-            if (TrustTopFrameOnly && !OperatingSystem.IsWindows() && (_web != null || TopFrameGateWithoutEngine))
+            if (TopFrameGated)
             {
                 TopFrameToken = Guid.NewGuid().ToString("N");
                 _ = InvokeScriptAsync(TopFrameWrapper(TopFrameToken));
@@ -359,6 +359,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal string? TopFrameToken { get; private set; }
         // No native view means no frames to gate; headless tests that exercise the gate opt in here.
         internal bool TopFrameGateWithoutEngine { get; set; }
+        private bool TopFrameGated => TrustTopFrameOnly && !OperatingSystem.IsWindows() && (_web != null || TopFrameGateWithoutEngine);
 
         // Keeps the engine's original across re-injection in the same document, so a hash navigation never double-wraps.
         internal static string TopFrameWrapper(string token) =>
@@ -394,6 +395,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // WPF ChaosWebViewHost.cs:1700-1737 contains the whole dispatch, including field casts.
             try
             {
+                // Seeded before the first load completes, so an iframe on the first page is gated too (WPF hooks FrameCreated at start).
+                if (TopFrameGated) TopFrameToken ??= Guid.NewGuid().ToString("N");
                 if (TopFrameToken != null && !string.IsNullOrEmpty(body)) body = UnwrapTopFrame(body);
                 if (!string.IsNullOrEmpty(body)) WebMessage?.Invoke(body);
             }
