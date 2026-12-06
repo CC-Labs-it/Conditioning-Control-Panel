@@ -229,6 +229,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     w.Show();
                     ConfigureWindow(w, bounds, false, topmost);
                     if (topmost) X11Overlay.Raise(w); // WPF ChaosWindowZ demotes an unpinned run
+                    // WPF tiles the wash per screen; the Back Room hero spans the stage (ChaosFlashOverlay.cs:217, :306).
+                    w.LayoutTiles(this == Hero ? Array.Empty<Rect>() : WashTiles.For(bounds, targets, w.RenderScaling));
                 }
                 Alpha = 0;
                 var plan = ChaosFlashWash.For(durationMs, opacity);
