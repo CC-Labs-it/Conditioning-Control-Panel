@@ -7,6 +7,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -82,12 +83,13 @@ public sealed class LeashExplainWindow : Window
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) try { BeginMoveDrag(e); } catch { }
         };
-        KeyDown += (_, e) =>
+        // WPF PreviewKeyDown (LeashExplainer.cs:193): Escape closes before the focused control sees it.
+        AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Escape) return;
             e.Handled = true;
             Close();
-        };
+        }, RoutingStrategies.Tunnel);
     }
 
     /// <summary>WPF LeashExplainer.Show + Present (Open: Window already owns Show): over the owner when it is up, else centred on screen.</summary>
