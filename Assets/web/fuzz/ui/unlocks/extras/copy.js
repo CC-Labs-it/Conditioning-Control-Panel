@@ -55,11 +55,6 @@ export const COMBO_COPY = Object.freeze({
   post: 'post',
 });
 
-export const MOOD_COPY = Object.freeze({
-  soundOn: 'Sound is on. Rest still pays more.',
-  soundOff: 'No sound yet.',
-});
-
 export const AFTER_COPY = Object.freeze({
   tabs: { map: 'Map', ends: 'Endings', pct: 'Choices', share: 'Share', perk: 'Keep', daily: 'Daily', shuffle: 'Shop', save: 'Save' },
   pctNote: 'From your own runs. Nobody else is counted yet.',

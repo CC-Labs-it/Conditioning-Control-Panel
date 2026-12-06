@@ -14,11 +14,12 @@ const small = Ed.readEdition({ caps: { edition: 'small', platform: 'web' } }, { 
 const win = (phone) => ({ matchMedia: (q) => ({ matches: phone && q === PHONE_QUERY }) });
 const phone = win(true), desk = win(false);
 
-test('the caps apply to a small run on a phone only', () => {
+test('the caps apply to a run on a phone only, small or full (lane FULL, 2026-11-30)', () => {
   assert.deepEqual(capsFor(E.createRun({ ed: small }), phone), PHONE_CAPS);
   assert.equal(capsFor(E.createRun({ ed: small }), desk), null, 'a desktop window is uncapped');
-  assert.equal(capsFor(E.createRun(), phone), null, 'the full edition is uncapped');
-  assert.deepEqual(PHONE_CAPS, { bouncingButtons: 4, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
+  assert.deepEqual(capsFor(E.createRun(), phone), PHONE_CAPS, 'the full edition on a phone draws what small draws');
+  assert.equal(capsFor(E.createRun(), desk), null, 'the full edition on a desktop is uncapped');
+  assert.deepEqual(PHONE_CAPS, { bouncingButtons: 12, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
 });
 
 test('bouncing buttons stop at four, each drawn one standing for its share', () => {
@@ -59,7 +60,7 @@ test('income is the same with and without the cap', () => {
   const free = run(), capped = run();
   const a = createEngine({ run: free, life: createLife(), ui: ui(), registry: {}, prestigeRegistry: {} });
   const b = createEngine({ run: capped, life: createLife(), ui: ui(), registry: {}, prestigeRegistry: {} });
-  const plan = capPlan(12, PHONE_CAPS.bouncingButtons);
+  const plan = capPlan(12, 4);   // the stand-in rule at a cap below what is owned (the phone cap is 12 since round ten)
   for (let k = 0; k < 10; k++) {
     for (let i = 0; i < 12; i++) a.wallHit({ x: 0, y: 0 });
     for (let i = 0; i < plan.drawn; i++) b.wallHit({ x: 0, y: 0, times: plan.times });
