@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Avalonia;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using ConditioningControlPanel.Localization;
 using Avalonia.Controls;
@@ -1658,18 +1660,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 baseXp, skillMult, finalXp, sparksEarned);
         }
 
-        /// <summary>WPF BeginRun :483-496: build the toys, listen for their keys, park one hero button
-        /// per toy. The keys ride the panic key's own listener (X11PanicKey / Win32PanicKey), which
-        /// hands the press to panic first.</summary>
+        internal static Func<bool> GlobalKeyHookActive = () => X11PanicKey.IsListening || Win32PanicKey.IsListening;
+        private static IDisposable? _keyFallback;
+
+        /// <summary>WPF BeginRun :483-496, StartKeyHook :2523-2534: build the toys, listen for their
+        /// keys, park one hero button per toy. Global keys ride X11PanicKey / Win32PanicKey (panic
+        /// first); when neither global listener is up, an in-app Window Tunnel KeyDown fallback
+        /// forwards toy keybinds without swallowing them.</summary>
         private static void StartToys()
         {
             if (_state == null) return;
-            var s = CoreSettings.HasProvider ? CoreSettings.Current : null;
+            var s = CoreSettings.Current;
             ChaosToyRules.Build(_state, ChaosMeta.SlotsFor(ChaosBoonCategory.Skill), ChaosMeta.IsBoonActive,
-                s?.ChaosAccessoryKey1, s?.ChaosAccessoryKey2);
+                s.ChaosAccessoryKey1, s.ChaosAccessoryKey2);
             var state = _state;
             X11PanicKey.ToyKeys = () => ToyKeyLabels(state);
             X11PanicKey.ToyKey = key => Dispatcher.UIThread.Post(() => OnToyKey(key));
+            _keyFallback?.Dispose();
+            _keyFallback = InputElement.KeyDownEvent.AddClassHandler<Window>(
+                OnFallbackKeyDown, RoutingStrategies.Tunnel);
             for (int i = 0; i < _state.ActiveToys.Count; i++)
             {
                 try
@@ -1689,12 +1698,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             return keys.ToArray();
         }
 
-        /// <summary>WPF StopKeyHook + CloseToyButtons (EndRun / ForceShutdown / overlay closed). Idempotent.</summary>
+        /// <summary>WPF StopKeyHook (:2536-2548) + CloseToyButtons (EndRun / ForceShutdown / overlay closed). Idempotent.</summary>
         private static void StopToys()
         {
             StopToyEffects();
             X11PanicKey.ToyKey = null;
             X11PanicKey.ToyKeys = null;
+            _keyFallback?.Dispose();
+            _keyFallback = null;
             foreach (var b in _toyButtons.ToArray())
                 try { b.Close(); } catch (Exception ex) { Log.Debug("Toy button close: {E}", ex.Message); }
             _toyButtons.Clear();
@@ -1783,13 +1794,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             TickToyEffects();
         }
 
-        /// <summary>WPF OnToyKey (UI thread): a toy keybind press. The panic key never fires a toy.</summary>
+        /// <summary>WPF OnToyKey (:2656-2678, UI thread): a toy keybind press. The panic key never fires a toy.</summary>
         internal static void OnToyKey(string key)
         {
             if (_state == null) return;
-            var s = CoreSettings.HasProvider ? CoreSettings.Current : null;
-            var toy = ChaosToyRules.Match(_state.ActiveToys, key, s?.PanicKeyEnabled == true, s?.PanicKey);
+            var s = CoreSettings.Current;
+            var toy = ChaosToyRules.Match(_state.ActiveToys, key, s.PanicKeyEnabled, s.PanicKey);
             if (toy != null) UseToy(toy);
+        }
+
+        // WPF ChaosModeService.cs:2523-2548,2656-2678: when neither X11PanicKey nor Win32PanicKey
+        // is listening, observe in-app KeyDown on any window without swallowing it (e.Handled stays
+        // false, matching the non-consuming global hook). The panic key always wins over toy binds.
+        private static void OnFallbackKeyDown(Window window, KeyEventArgs e)
+        {
+            if (_state == null || GlobalKeyHookActive() || e.Key == Key.None) return;
+            var s = CoreSettings.Current;
+            if (s.PanicKeyEnabled && IsPanicKey(e.Key, s.PanicKey)) return;
+            OnToyKey(e.Key.ToString());
+        }
+
+        private static bool IsPanicKey(Key pressed, string? panicKey)
+        {
+            var trimmed = panicKey?.Trim();
+            if (string.IsNullOrEmpty(trimmed)) return false;
+            if (ChaosToyRules.KeyName(trimmed).Equals(ChaosToyRules.KeyName(pressed.ToString()), StringComparison.OrdinalIgnoreCase))
+                return true;
+            // Enter/Return, Capital/CapsLock and Oem aliases share one Avalonia Key value;
+            // skip leading digits so Enum.TryParse never turns "1" into Key.Cancel.
+            return !char.IsDigit(trimmed[0])
+                && Enum.TryParse<Key>(trimmed, ignoreCase: true, out var parsed)
+                && parsed != Key.None && parsed == pressed;
         }
 
         /// <summary>WPF UseToyById: the hero button's click.</summary>
