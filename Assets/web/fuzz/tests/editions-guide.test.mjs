@@ -8,7 +8,7 @@ import { SMALL_CUT_IDS } from '../data/editions.js';
 import { BY_ID } from '../data/items.js';
 import { createLife, parse, serialize } from '../sim/save.js';
 import { buildRoad, sealsOf } from '../ui/guide-road-model.js';
-import { islandGone, layoutWorld, SHOP_BY_ID, worldStates } from '../ui/guide-world-model.js';
+import { islandGone, islandLocked, layoutWorld, SHOP_BY_ID, worldStates } from '../ui/guide-world-model.js';
 
 const small = Ed.readEdition({ caps: { edition: 'small' } }, { hostname: 'tc.cclabs.app', hosted: true });
 const cut = new Set(SMALL_CUT_IDS);
@@ -42,21 +42,27 @@ test('the small road never draws or lists a cut row, owned or not', () => {
   assert.ok(full.some((id) => cut.has(id)), 'the full road still shows them');
 });
 
-test('the small world map marks every cut row gone and hides the crossover island', () => {
+// The Guide on the phone (owner 2026-11-29, "Locked tiles, no names"): a cut row is now a locked tile ('cut') unless it
+// is a desktop or Expo row (ui/edition.js lockedOnMap), and the crossover island is one small locked island, not hidden.
+// The rest of this pin (here, next, counts, the full map) stands as it was. tests/guide-locked-tiles.test.mjs has the rest.
+test('the small world map marks every cut row gone or locked and locks the crossover island', () => {
   const world = layoutWorld();
   const run = sleepingRun();
   const view = worldStates(run, world);
   for (const n of world.nodes) {
     const item = n.shop ? SHOP_BY_ID[n.id]?.item : n.id;
-    assert.equal(view.states[n.id] === 'gone', cut.has(item), `${n.id} gone only when cut`);
+    assert.equal(view.states[n.id] === 'gone' || view.states[n.id] === 'cut', cut.has(item), `${n.id} gone or locked only when cut`);
+    assert.equal(view.states[n.id] === 'cut', Ed.lockedOnMap(item, small), `${n.id} locked exactly when the edition says so`);
   }
   assert.equal(view.counts.gone, undefined, 'gone rows are not counted');
+  assert.equal(view.counts.cut, undefined, 'locked rows are not counted');
   assert.equal(cut.has(view.here), false);
   assert.equal(cut.has(view.next), false);
   const combo = world.islands.find((i) => i.id === 'combo');
   assert.ok(combo, 'the crossover island exists in the layout');
-  assert.equal(islandGone(view, world, combo), true);
-  for (const i of world.islands) if (i.id !== 'combo') assert.equal(islandGone(view, world, i), world.nodes.filter((n) => n.lane === i.id).every((n) => cut.has(n.id)), i.id);
+  assert.equal(islandGone(view, world, combo), false, 'drawn as one small locked island');
+  assert.equal(islandLocked(view, world, combo), true);
+  for (const i of world.islands) if (i.id !== 'combo') assert.equal(islandGone(view, world, i) || islandLocked(view, world, i), world.nodes.filter((n) => n.lane === i.id).every((n) => cut.has(n.id)), i.id);
   /* Full: nothing is gone. */
   const fullView = worldStates(E.createRun(), world);
   assert.equal(Object.values(fullView.states).includes('gone'), false);

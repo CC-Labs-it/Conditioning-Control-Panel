@@ -362,6 +362,9 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
     get ownCount() { return total(own); },
     /** The own files came from a folder the host keeps (they are there again on the next launch). */
     get ownFromFolder() { return own.hosted && total(own) > 0; },
+    /** The own files are also kept in this browser (ui/keep-files.js): a reload brings them back. */
+    get ownKept() { return !!own.kept && !own.hosted && total(own) > 0; },
+    markOwnKept(value = true) { own.kept = !!value; },
     get ownCounts() { return { picture: own.picture.length, gif: own.gif.length, clip: own.clip.length }; },
     /** Answers whether the source changed. Fires onChange so frames on screen can refill. */
     setSource, requestFeed, refreshNiches,

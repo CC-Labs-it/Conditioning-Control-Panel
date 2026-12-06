@@ -246,7 +246,11 @@ public static class HangContext
         // hang report read "cornerGifWindows=0+0pending" while one was on screen. Two rounds of
         // fixes were aimed at the wrong window because of this line's blind spot.
         lines.Add("sessionCornerGif=" + Safe(SessionEngine.DescribeSessionCornerGif));
+        // "compositor=on" only means the engine object exists; which path effects actually take is
+        // App.CompositorEnabled (ccp-bugs #1808 was read as unified while it ran the legacy windows).
         lines.Add("compositor=" + Safe(() => App.Compositor == null ? "(off)" : "on"));
+        lines.Add("renderer=" + Safe(() => RenderLabels.Renderer(App.CompositorEnabled)));
+        lines.Add("autoPerformance=" + Safe(() => RenderLabels.OnOff(App.Settings?.Current?.AutoPerformanceMode ?? true)));
 
         return lines.ToArray();
     }
