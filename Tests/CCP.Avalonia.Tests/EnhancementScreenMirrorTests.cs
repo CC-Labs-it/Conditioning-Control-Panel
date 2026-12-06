@@ -88,6 +88,43 @@ public sealed class EnhancementScreenMirrorTests {
         }
         Assert.Null(Fullscreen(player)); Assert.False(mirror.IsMirroring); Assert.Equal(new[] { true, false }, topo.Calls);
         Assert.Contains(host, ((Grid)player.FindControl<Border>("VideoPane")!.Child!).Children); });
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public Task F11ExitsOnlyWhenItReachesTheFullscreenHost(bool fromPlayer, bool handledByChild) =>
+        Run(true, (player, host, topo, mirror) =>
+        {
+            host.OnNativeFullscreenEntered();
+            var window = Fullscreen(player);
+            Assert.NotNull(window);
+
+            var childSawKey = false;
+            host.KeyDown += (_, e) =>
+            {
+                childSawKey = true;
+                e.Handled = handledByChild;
+            };
+            var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F11 };
+            if (fromPlayer)
+                player.RaiseEvent(key);
+            else
+                host.RaiseEvent(key);
+
+            Assert.Equal(!fromPlayer, childSawKey);
+            Assert.Equal(!fromPlayer, key.Handled);
+            if (fromPlayer || handledByChild)
+            {
+                Assert.Same(window, Fullscreen(player));
+                Assert.True(mirror.IsMirroring);
+            }
+            else
+            {
+                Assert.Null(Fullscreen(player));
+                Assert.False(mirror.IsMirroring);
+            }
+        });
+
     [Fact]
     public Task NavigationKeepsTheHostAndTheClone() => Run(true, (player, host, topo, mirror) => {
         var scripts = new List<string>();
