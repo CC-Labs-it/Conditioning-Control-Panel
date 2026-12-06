@@ -748,7 +748,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Send heartbeat to update online status
         /// </summary>
-        public async Task<bool> SendHeartbeatAsync(string unifiedId, bool isActive = true, bool inSession = false, Action<string>? onBody = null)
+        public async Task<bool> SendHeartbeatAsync(string unifiedId, bool isActive = true, bool inSession = false, Action<string>? onBody = null, Action? onRecoveryFailed = null)
         {
             try
             {
@@ -758,6 +758,8 @@ namespace ConditioningControlPanel.Services
                 var response = await _http.SendAsync(request);
 
                 if (await TryHandleMergedAsync(response)) return false;
+                if (response.StatusCode == HttpStatusCode.Unauthorized && !await AuthRecovery.HandleUnauthorizedAsync(response))
+                    onRecoveryFailed?.Invoke();
                 if (response.IsSuccessStatusCode && onBody != null) onBody(await response.Content.ReadAsStringAsync());
                 return response.IsSuccessStatusCode;
             }
