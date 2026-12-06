@@ -4,6 +4,8 @@ import { restoreRace, advanceRace, takeRaceBonus, raceCanPlay, raceTimerRate, ra
 import { gameRank } from './game-rank.js';
 import { sfx } from '../basics/fx.js';
 import { autopilot } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
+import { phoneTag, watchPhoneState, phoneToyCss } from '../phone-toy.js';  // phone cockpit
+import { frameRect, viewSize } from '../../perf.js';
 
 export const RACE_COURSES = Object.freeze(['threshold','mainframe','boudoir','keep','goonworks']);
 const courseTitles = {threshold:'Threshold', mainframe:'Mainframe', boudoir:'Boudoir', keep:'The Keep', goonworks:'GOONWORKS'};
@@ -41,8 +43,17 @@ export function mountRace(ctx) {
     .mini-race-pick{display:flex;align-items:center;justify-content:center;gap:6px;font-size:11px}
     .mini-race-pick[hidden]{display:none}
     .mini-race-pick select{min-height:28px;max-width:150px;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);font:inherit}
+    /* Phone cockpit (handoff-1129/tc-phone-cockpit): the card whole, and Collect a small chip UNDER it, never over the road. */
+    body.phone-cockpit .dk[data-phone-state] [data-arcade=mini_race]{padding-bottom:34px;position:relative}
+    body.phone-cockpit .dk[data-phone-state] .mini-race-film{overflow:visible}
+    body.phone-cockpit .dk[data-phone-state] .mini-race-film > video,body.phone-cockpit .dk[data-phone-state] .mini-race-film > img,body.phone-cockpit .dk[data-phone-state] .mini-race-sketch{border-radius:8px}
+    body.phone-cockpit .dk[data-phone-state] .mini-race-collect{top:calc(100% + 4px);bottom:auto;left:50%;right:auto;transform:translateX(-50%);min-height:28px;padding:3px 12px;border:2px solid #2b1e28;border-bottom-width:4px;border-radius:99px;background:#ffcd6e;color:#342234;font-size:12px;white-space:nowrap;box-shadow:none}
+    body.phone-cockpit .dk[data-phone-state] .mini-race-collect:disabled{background:#2a2438;color:#fff;border-color:#ffffff45;opacity:1}
+    body.phone-cockpit .dk[data-phone-state=prop] .mini-race-pick,body.phone-cockpit .dk[data-phone-state=prop] .mini-race-receipt{display:none}
   `);
-  const dock = ctx.dock({ title: 'Racing Thoughts', width: 248 });
+  phoneToyCss(ctx);
+  // Phone cockpit: alive, always on screen as the whole card while it holds a place.
+  const dock = ctx.dock({ title: 'Racing Thoughts', width: 248, phone: { kind: 'alive', fits: true, aspect: 1.18, minW: 110 }   /* measured whole at slot width, the Collect chip under the card (128 x 108) */ });
   const root = ctx.el('div', '', null, dock);
   root.dataset.dockSurface = '';
   root.dataset.arcade = 'mini_race';
@@ -64,7 +75,7 @@ export function mountRace(ctx) {
   caption.className = 'mini-race-caption';
   const collect = ctx.el('button', '', '', film);
   collect.type = 'button';
-  collect.className = 'mini-race-collect';
+  collect.className = 'mini-race-collect ph-hit';
   // Pick the Course (rank 1): a small picker under the film. The chosen course plays next and keeps playing.
   const pickRow = ctx.el('label', '', null, root);
   pickRow.className = 'mini-race-pick';
@@ -208,9 +219,11 @@ export function mountRace(ctx) {
       if (!dead && video===player) { hasFrame=false;paintMedia(); }
     }).finally(()=>{ if(video===player)pendingPlay=false; });
   }
-  function measure() {
-    const r = film.getBoundingClientRect();
-    visible = r.width>0 && r.height>0 && r.bottom>0 && r.right>0 && r.top<doc.defaultView.innerHeight && r.left<doc.defaultView.innerWidth;
+  /* fresh: an event (a dock move, the phone state, resume) reads the box now; the 500 ms timer reads it through frameRect,
+   * the frame's one geometry answer, and the viewport from viewSize() (hectic-run round, 2026-11-30). */
+  function measure(fresh = true) {
+    const r = fresh ? film.getBoundingClientRect() : frameRect(film), view = viewSize();
+    visible = !phoneTag(dock) && r.width>0 && r.height>0 && r.bottom>0 && r.right>0 && r.top<view.h && r.left<view.w;
     sync();
     if (!canPlay() || needsNext) return;
     const time = video.currentTime;
@@ -233,13 +246,14 @@ export function mountRace(ctx) {
   observer?.observe(film);
   const onDockMove = (event) => { if (event.detail?.root?.contains(film)) measure(); };
   doc.addEventListener('fz-dock-move', onDockMove);
+  watchPhoneState(ctx, dock, () => measure());
   doc.addEventListener('visibilitychange', sync);
   ctx.on('pause', sync);
   ctx.on('resume', () => { lastClock = ctx.state.clock; measure(); });
   ctx.on('suspend', sync);
   ctx.on('ending', () => { ended = true; sync(); });
   ctx.on('buy', sync); // An ending purchase stops footage before the ending fade.
-  ctx.every(500, measure); // Covers display:none trays and collapsed dock bodies too.
+  ctx.every(500, () => measure(false)); // Covers display:none trays and collapsed dock bodies too.
   ctx.every(500, paintPicker);
   paintPicker();
   ctx.frame(() => {
