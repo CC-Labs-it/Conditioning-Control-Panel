@@ -97,7 +97,7 @@ function ageLabel(sample, now) {
 
 export function mountCommunity(ctx) {
   ctx.css(css);
-  const body = ctx.dock({ title: 'CCP Community', width: 244, onMin: hidden => { if (!hidden) refresh(); } });
+  const body = ctx.dock({ title: 'CCP Community', width: 244, phone: { kind: 'passive', aspect: 244 / 150, minW: 100 }, onMin: hidden => { if (!hidden) refresh(); } });
   const doc = body.ownerDocument;
   const card = ctx.el('div', '', null, body);
   card.className = 'tc-community';

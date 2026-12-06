@@ -1,4 +1,5 @@
 import {trailCollection} from '../../../data/trail-collection.js';
+import {TOUCH_TRAIL,ringPoints,ringSamples} from './touch-trail.js';
 export function createCollectionTrail(id,stage,onEmit){
 const family=trailCollection.findIndex(item=>item.id===id),level=stage-1;
 const TAU=Math.PI*2,life=1500;
@@ -11,7 +12,7 @@ function emit(x,y,nx,ny){
 }
 function move(x,y,now){
  if(now-time>life)leave();time=now;
- if(!last){last={x,y};emit(x,y,0,-1);return;}
+ if(!last){last={x,y};emit(x,y,0,-1);if(samples.at(-2)?.ring)samples.at(-1).brk=true;return;}
  const dx=x-last.x,dy=y-last.y,d=Math.hypot(dx,dy);if(d<.1)return;
  const direction=Math.atan2(dy,dx);
  const turn=heading===null?0:Math.atan2(Math.sin(direction-heading),Math.cos(direction-heading));
@@ -23,6 +24,21 @@ function move(x,y,now){
  heading=direction;
  for(let s=5-carry;s<=d;s+=5)emit(last.x+dx*s/d,last.y+dy*s/d,-dy/d,dx/d);
  carry=(carry+d)%5;last={x,y};if(samples.length>340)samples.splice(0,samples.length-340);
+}
+/* A tap (touch-trail.js): the family's own samples laid round the tap's circle with outward normals, so each family
+   draws its art on the ring and sheds it outward, plus a few of its turn bursts spread round it. A sample marked brk
+   starts a new stroke: no line joins this ring to the last one. */
+function ring(cx,cy,now){
+ time=now;leave();
+ const r=TOUCH_TRAIL.ringRadius,phase=noise(serial)*TAU,points=ringPoints(cx,cy,r,ringSamples(r),phase);
+ points.push(points[0]);
+ points.forEach((p,k)=>samples.push({x:p.x,y:p.y,t:time,id:serial++,nx:p.nx,ny:p.ny,brk:k===0,ring:true}));
+ for(const p of ringPoints(cx,cy,r,TOUCH_TRAIL.accents,phase+.4))
+  accents.push({x:p.x,y:p.y,t:time,id:serial++,angle:p.a+Math.PI,sign:serial%2?1:-1});
+ if(accents.length>16)accents.splice(0,accents.length-16);
+ if(samples.length>340)samples.splice(0,samples.length-340);
+ lastAccent=time;
+ return points.length;
 }
 function opacity(v){g.globalAlpha=strength*Math.min(1,Math.max(0,v));}
 function dot(x,y,r,color,alpha){opacity(alpha);g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,TAU);g.fill();}
@@ -112,6 +128,7 @@ function draw(context,now,opacityScale=1){
  g=context;time=now;strength=opacityScale;samples=samples.filter(p=>time-p.t<life);accents=accents.filter(p=>time-p.t<950);
  const [a,b]=trailCollection[family].colors;let prev=null,anchor=null,older=null;
  for(const p of samples){
+  if(p.brk){prev=anchor=older=null;}
   const age=Math.max(0,time-p.t)/1000,fade=Math.max(0,1-age/(life/1000));if(!fade)continue;
   const n=p.id,rand=noise(n),drift=n*.15-time*.0018;
   if(family===0){
@@ -240,5 +257,5 @@ function draw(context,now,opacityScale=1){
 
 function leave(){last=null;heading=null;carry=charge=0;}
 function clear(){leave();samples=[];accents=[];lastAccent=-1000;}
-return {move,draw,leave,clear};
+return {move,ring,draw,leave,clear};
 }
