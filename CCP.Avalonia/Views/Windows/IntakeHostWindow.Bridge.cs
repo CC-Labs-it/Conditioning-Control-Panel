@@ -263,7 +263,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 PostSpeechEvent(id, "partial", new { transcript = text });
             }
 
-            int silent = 0, misses = 0;
+            int silent = 0, misses = 0, busyTries = 0;
             speech.PartialTranscript += OnPartial;
             try
             {
@@ -275,7 +275,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         await WaitForBorrowedMicAsync(ct).ConfigureAwait(false);
                     if (ct.IsCancellationRequested) return;
                     var reason = SpeechUnavailability();
-                    if (reason != null) { PostSpeechEvent(id, "unavailable", new { reason }); return; }
+                    // A busy mic is usually the wake loop still closing its session: ask again,
+                    // re-borrowing at the top of the loop, before telling the page (WPF e1075f389c).
+                    if (IntakeSpeechPolicy.RetryBusy(reason, busyTries))
+                    {
+                        busyTries++;
+                        try { await Task.Delay(IntakeSpeechPolicy.BusyRetryMs, ct).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+                        continue;
+                    }
+                    if (reason != null)
+                    {
+                        if (reason == IntakeSpeechPolicy.ReasonBusy)
+                            Log.Information("IntakeHostService: speech #{Id} mic still busy after {N} tries", id, busyTries);
+                        PostSpeechEvent(id, "unavailable", new { reason });
+                        return;
+                    }
                     if (!announced) { announced = true; PostSpeechEvent(id, "listening", null); }
                     lastPartial = "";
 
@@ -283,7 +297,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     try { res = await speech.RecognizePhraseAsync(phrase, options, ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { return; }
                     if (ct.IsCancellationRequested) return;
-                    if (res.Unavailable) { PostSpeechEvent(id, "unavailable", new { reason = IntakeSpeechPolicy.ReasonBusy }); return; }
+                    if (res.Unavailable)
+                    {
+                        // The session guard refused us; usually the wake loop has not released it yet.
+                        if (IntakeSpeechPolicy.RetryBusy(IntakeSpeechPolicy.ReasonBusy, busyTries))
+                        {
+                            busyTries++;
+                            try { await Task.Delay(IntakeSpeechPolicy.BusyRetryMs, ct).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+                            continue;
+                        }
+                        Log.Information("IntakeHostService: speech #{Id} mic still busy after {N} tries", id, busyTries);
+                        PostSpeechEvent(id, "unavailable", new { reason = IntakeSpeechPolicy.ReasonBusy });
+                        return;
+                    }
+                    busyTries = 0;
                     if (res.Matched)
                     {
                         PostSpeechEvent(id, "final", new { matched = true, transcript = res.Transcript, score = res.Score, loudEnough = res.LoudEnough });

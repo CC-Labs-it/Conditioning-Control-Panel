@@ -169,6 +169,8 @@ public sealed class IntakeBridgeTests
 
         public SteppedSpeech() : base(new NoMic(), Array.Empty<string>()) { }
         public int Listens;
+        /// <summary>Opens the single-session guard refuses before a window opens (a wake loop still closing).</summary>
+        public volatile int Refusals;
         public readonly TaskCompletionSource FirstListen = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TaskCompletionSource<PhraseResult>? _window;
         public bool MicOpen => _window is { Task.IsCompleted: false };
@@ -177,9 +179,10 @@ public sealed class IntakeBridgeTests
         public override Task<PhraseResult> RecognizePhraseAsync(string target, RecognizeOptions? options = null, CancellationToken ct = default)
         {
             Listens++;
+            FirstListen.TrySetResult();
+            if (Refusals > 0) { Refusals--; return Task.FromResult(PhraseResult.NotAvailable); }
             var w = _window = new TaskCompletionSource<PhraseResult>();
             ct.Register(() => w.TrySetResult(new PhraseResult { TimedOut = true }));
-            FirstListen.TrySetResult();
             return w.Task;
         }
 
@@ -306,5 +309,31 @@ public sealed class IntakeBridgeTests
         Assert.Equal(1, engine.Listens);
         Assert.True(host.IsVisible);
         Assert.Contains(sent, f => (string?)f["kind"] == "stopped" && (int)f["id"]! == 9);
+    }));
+
+    /// <summary>WPF e1075f389c IntakeHostService.Speech.cs: a refused open is usually the wake loop still
+    /// closing its session, so the loop asks again (IntakeSpeechPolicy.RetryBusy, 6 times, 350 ms apart)
+    /// before it tells the page busy.</summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(int.MaxValue, true)]
+    public Task ABusyMicIsAskedAgainBeforeThePageHearsBusy(int refusals, bool givesUp) => AvaloniaTestDispatcher.RunAsync(() => WithSpeech(async (host, engine, sent) =>
+    {
+        CoreSettings.Current.MicConsentGiven = true;
+        engine.Refusals = refusals;
+        await Listen(host, engine, 11);
+        if (givesUp)
+        {
+            SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(DispatcherPriority.Default); return sent.Any(f => (string?)f["kind"] == "unavailable"); }, TimeSpan.FromSeconds(10));
+            Assert.Equal("busy", (string?)sent.Single(f => (string?)f["kind"] == "unavailable")["reason"]);
+            Assert.Equal(ConditioningControlPanel.Services.Quiz.IntakeSpeechPolicy.BusyRetries + 1, engine.Listens);
+            return;
+        }
+        SpinWait.SpinUntil(() => engine.MicOpen, TimeSpan.FromSeconds(10));
+        engine.End(new PhraseResult { Matched = true, Transcript = "good girls obey", Score = 1, LoudEnough = true });
+        SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(DispatcherPriority.Default); return sent.Any(f => (string?)f["kind"] == "final"); }, TimeSpan.FromSeconds(10));
+        Assert.True((bool)sent.Single(f => (string?)f["kind"] == "final")["matched"]!);
+        Assert.DoesNotContain(sent, f => (string?)f["kind"] == "unavailable");
+        Assert.Equal(3, engine.Listens);
     }));
 }
