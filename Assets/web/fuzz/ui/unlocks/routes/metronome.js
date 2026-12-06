@@ -20,7 +20,7 @@ const CSS = `
 /** A physical tempo weight controls the swing and sound together. */
 export function mountMetronome(ctx) {
   ctx.css(CSS);
-  const dock = ctx.dock({ edge: 'right', title: 'Metronome', width: 164 });
+  const dock = ctx.dock({ edge: 'right', title: 'Metronome', width: 164, phone: { kind: 'alive', aspect: 164 / 200, minW: 100 } });   // phone cockpit: the weight is the player's
   const root = ctx.el('div', '', null, dock);
   root.title = 'Scroll up to speed up or down to slow down. You can also drag the gold weight. Tap the lever on the beat.';
   dock.dock?.setReady(false);

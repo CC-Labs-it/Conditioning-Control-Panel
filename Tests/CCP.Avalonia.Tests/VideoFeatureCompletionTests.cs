@@ -12,8 +12,11 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Browser;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -32,8 +35,9 @@ public sealed class VideoFeatureCompletionTests
     {
         public int FloatingLimit => 1; public int FloatingUp => 0;
         public MandatoryVideoScheduler Video = null!;
-        public int Replacements;
-        public bool IsFloating(bool strict) => !strict;
+        public int Replacements, CloseCalls;
+        public bool Floating = true;
+        public bool IsFloating(bool strict) => Floating && !strict;
         public bool TryFloatingTrigger(bool userInitiated)
         {
             if (!userInitiated) return false;
@@ -42,7 +46,7 @@ public sealed class VideoFeatureCompletionTests
             return Video.Trigger(userInitiated: true);
         }
         public void Show(string path, bool strict) { }
-        public double CloseAll() => 0;
+        public double CloseAll() { CloseCalls++; return 0; }
         public void ShowMessage(AttentionVerdict verdict, int ms, Action then) { }
     }
 
@@ -177,4 +181,56 @@ public sealed class VideoFeatureCompletionTests
             }
         });
     }
+
+    [Fact]
+    public Task Test_button_prompts_and_force_resets_stuck_interactions_and_video() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup(); var (prevVideo, prevTearDown, prevLang) = (CoreEngine.Video, BrowserMediaSession.Shared.TearDownTakeover, LocalizationManager.Instance.CurrentLanguage);
+        LocalizationManager.Instance.SetLanguage("en");
+        var host = new FloatingTestHost { Floating = false }; var teardowns = 0;
+        var video = new MandatoryVideoScheduler(host, library: () => new[] { "/test/clip.mp4" }) { DeferTrigger = LockCardWindow.DeferVideo };
+        CoreEngine.Video = video; BrowserMediaSession.Shared.TearDownTakeover = () => teardowns++;
+        var card = new VideoFeatureControl(); var window = new Window { Content = card }; window.Show();
+        static void Press(Control r, string n) => r.FindControl<Button>(n)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        MessageDialog ClickTest() { Press(card, "BtnTestVideo"); Dispatcher.UIThread.RunJobs(); return Assert.Single(window.OwnedWindows.OfType<MessageDialog>()); }
+        try
+        {
+            BrowserMediaSession.Shared.ReplaceSession(BrowserMediaSession.MediaOwner.Remote, takeover: true); LockCardWindow.BeginWebVideoTakeover(); Assert.True(LockCardWindow.DeferVideo(() => { }));
+            var noDlg = ClickTest(); Assert.Equal("Please Wait", noDlg.Title); Assert.Contains("Another interaction is in progress (WebVideo).", noDlg.FindControl<TextBlock>("TxtMessage")!.Text);
+            Press(noDlg, "BtnCancel"); await card.TestVideoRun;
+            Assert.True(teardowns == 0 && BrowserMediaSession.Shared.HoldsScreen && LockCardWindow.WebVideoClaimed && !video.IsPlaying);
+            var panicDlg = ClickTest(); PanicSurfaces.All.Single(s => s.Id == "video-test-error").Stop(null);
+            Assert.False(panicDlg.IsVisible); await card.TestVideoRun; Assert.False(video.IsPlaying);
+            Press(ClickTest(), "BtnOk"); await card.TestVideoRun;
+            Assert.True(teardowns == 1 && !BrowserMediaSession.Shared.HoldsScreen && !LockCardWindow.WebVideoClaimed && video.IsPlaying);
+            BrowserMediaSession.Shared.ReplaceSession(BrowserMediaSession.MediaOwner.Autonomy, takeover: true); MandatoryVideoOverlay.Instance.ShowMessage(AttentionVerdict.Fail, 60_000, () => { }); Assert.True(LockCardWindow.DeferVideo(() => { }));
+            var stuckDlg = ClickTest(); Assert.Equal("Video Playing", stuckDlg.Title); Press(stuckDlg, "BtnOk"); await card.TestVideoRun;
+            Assert.True(teardowns == 2 && host.CloseCalls >= 1 && MandatoryVideoOverlay.Instance.Messages.Count == 0 && video.IsPlaying);
+            foreach (var (code, _, _) in LocalizationManager.AvailableLanguages)
+            { LocalizationManager.Instance.SetLanguage(code); Assert.NotEqual("title_please_wait", Loc.Get("title_please_wait")); Assert.Contains("WebVideo", Loc.GetF("msg_another_interaction_in_progress_0", "WebVideo")); }
+        }
+        finally
+        {
+            video.ForceCleanup(); LockCardWindow.ForceCloseAll(); LockCardWindow.EndWebVideo(); BrowserMediaSession.Shared.OnMediaStopped("test-cleanup");
+            BrowserMediaSession.Shared.TearDownTakeover = prevTearDown; LocalizationManager.Instance.SetLanguage(prevLang); CoreEngine.Video = prevVideo;
+            foreach (var w in window.OwnedWindows.ToArray()) w.Close(); window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task Test_reset_keeps_a_strict_or_Lockdown_lock_card_open(bool strict, bool lockdown) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup(); var prev = LockdownService.Current; var ld = LockdownService.Current = new LockdownService();
+        try
+        {
+            if (lockdown) ld.Activate(TimeSpan.FromMinutes(30));
+            LockCardWindow.ShowOnAllMonitors("obey", 1, strictMode: strict, isTest: true);
+            LockCardWindow.ForceResetInteractionQueue(); Dispatcher.UIThread.RunJobs();
+            Assert.True(LockCardWindow.IsAnyOpen());
+        }
+        finally { ld.Deactivate(); LockdownService.Current = prev; LockCardWindow.ForceCloseAll(); }
+        return Task.CompletedTask;
+    });
 }
