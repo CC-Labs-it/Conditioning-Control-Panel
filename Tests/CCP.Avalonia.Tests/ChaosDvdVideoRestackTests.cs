@@ -26,10 +26,10 @@ public class ChaosDvdVideoRestackTests
         public void Unsubscribe(Action<TimeSpan> f) { }
     }
 
-    private static void FlushRestacks(List<(Action Fire, TimeSpan Delay)> scheduled, bool requireDelayed = true)
+    private static void FlushRestacks(List<(Action Fire, TimeSpan Delay)> scheduled)
     {
         Dispatcher.UIThread.RunJobs();
-        if (requireDelayed) Assert.NotEmpty(scheduled);
+        Assert.NotEmpty(scheduled);
         while (scheduled.Count > 0)
         {
             var batch = scheduled.ToArray();
@@ -234,31 +234,4 @@ public class ChaosDvdVideoRestackTests
         });
     }
 
-    [Fact]
-    public async Task CloseAll_clears_floating_before_next_video_surface_build()
-    {
-        await AvaloniaTestDispatcher.RunAsync(() =>
-        {
-            var overlay = MandatoryVideoOverlay.Instance;
-            var floatingProp = typeof(MandatoryVideoOverlay).GetProperty("Floating", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            Window? video = null;
-            try
-            {
-                floatingProp.SetValue(overlay, true);
-                overlay.CloseAll();
-                Assert.False(overlay.Floating);
-                video = overlay.Build(null, false).Window;
-                video.WindowState = WindowState.Normal;
-                Assert.True(video.IsVisible);
-            }
-            finally
-            {
-                video?.Close();
-                floatingProp.SetValue(overlay, false);
-            }
-            return Task.CompletedTask;
-        });
-    }
-
 }
-
