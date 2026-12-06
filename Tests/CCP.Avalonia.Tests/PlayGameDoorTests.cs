@@ -21,7 +21,6 @@ public sealed class PlayGameDoorTests
 {
     [Theory]
     [InlineData("goon", "BtnPlayGoon")]
-    [InlineData("backroom", "BtnPlayBackRoom")]
     [InlineData("arcademy", "BtnPlayArcademy")]
     public void UnregisteredDoorIsDisabled(string id, string name) => AvaloniaTestDispatcher.Run(() =>
     {
@@ -91,7 +90,8 @@ public sealed class PlayGameDoorTests
             var oldLogin = CoreAccount.IsLoggedInProvider;
             var oldLaunch = PlayTabView.LaunchGame;
             CoreAccount.IsLoggedInProvider = () => false;
-            GameWindow.Games.Add(id, new(id, "launcher_game_" + id + "_title", ""));
+            GameWindow.Games.TryGetValue(id, out var oldGame);
+            GameWindow.Games[id] = new(id, "launcher_game_" + id + "_title", "");
             var calls = new System.Collections.Generic.List<string>();
             PlayTabView.LaunchGame = calls.Add;
             var shell = new MainShellWindow();
@@ -109,7 +109,8 @@ public sealed class PlayGameDoorTests
             {
                 foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
                 shell.Close();
-                GameWindow.Games.Remove(id);
+                if (oldGame != null) GameWindow.Games[id] = oldGame;
+                else GameWindow.Games.Remove(id);
                 CoreAccount.IsLoggedInProvider = oldLogin;
                 PlayTabView.LaunchGame = oldLaunch;
             }

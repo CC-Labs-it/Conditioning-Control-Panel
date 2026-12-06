@@ -145,7 +145,21 @@ internal sealed partial class GameWindow
     {
         if ((string?)message["type"] == "ready") { IsReady = true; _room?.OnReady(); }
         else if ((string?)message["type"] == "boot-error") Close();
+        else if ((string?)message["type"] == "game-open") OpenRaceFromRoom(message);
         else _room?.Handle(message);
+    }
+    // WPF BackRoomHostService.cs:523-538: always answer, or the portal holds the room's scene.
+    private void OpenRaceFromRoom(JObject message)
+    {
+        if ((string?)message["game"] != "race") return;
+        if (GlassroadLocked())
+        {
+            Post(new { type = "game-open-result", game = "race", ok = false, reason = "prime" });
+            GlassroadGate();
+            return;
+        }
+        Post(new { type = "game-open-result", game = "race", ok = false, reason = "elsewhere" });
+        Launch(GlassroadId);
     }
     // WPF BackRoomHostService.cs:590-648. No token or server URL is sent to the page.
     private object BackRoomInit()

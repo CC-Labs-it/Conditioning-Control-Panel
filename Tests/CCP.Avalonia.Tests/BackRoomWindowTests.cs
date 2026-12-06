@@ -197,6 +197,39 @@ public sealed class BackRoomWindowTests
         Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
     });
     // WPF MainWindow.xaml.cs:1694-1707,1742-1747; BackRoomHostService.cs:553-585.
+    // WPF BackRoomHostService.cs:523-538: the race door always gets an answer that releases the scene.
+    [Theory]
+    [InlineData(false, "prime")]
+    [InlineData(true, "elsewhere")]
+    public void RaceDoorAnswersAndLaunchesGlassroadOnlyAtPrime(bool prime, string reason) => Run(() =>
+    {
+        var (oldLab, oldDenied, oldCard) = (CoreEntitlement.HasLabProvider, CoreEntitlement.ShowDeniedHandler, GameWindow.UseLinuxRaceCard);
+        int refusals = 0;
+        CoreEntitlement.HasLabProvider = () => prime;
+        CoreEntitlement.ShowDeniedHandler = _ => refusals++;
+        GameWindow.UseLinuxRaceCard = () => false;
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            room.Web.OnWebMessage("{type:'ready'}");
+            room.Web.OnWebMessage("{type:'game-open',game:'race'}");
+            Dispatcher.UIThread.RunJobs();
+            var result = sent.Single(x => (string?)x["type"] == "game-open-result");
+            Assert.Equal("race", (string?)result["game"]);
+            Assert.False((bool)result["ok"]!);
+            Assert.Equal(reason, (string?)result["reason"]);
+            Assert.Equal(prime ? 0 : 1, refusals);
+            Assert.Equal(prime, GameWindow.OpenForTests(GameWindow.GlassroadId) != null);
+            Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
+        }
+        finally
+        {
+            (CoreEntitlement.HasLabProvider, CoreEntitlement.ShowDeniedHandler, GameWindow.UseLinuxRaceCard) = (oldLab, oldDenied, oldCard);
+        }
+    });
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
