@@ -216,6 +216,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume));
             CoreAudio.PlayOneShotProvider = (path, volume, tag, started, finished) => PlayOneShot(path, volume, tag, started, finished);
             CoreAudio.PlayStoppableProvider = PlayOneShot;
+            CoreAudio.IsOutputSuppressedProvider = () => IsOutputSuppressed;
             // Windows ducking is seeded by StartDuckJournal (App start-up only): a probe or test must never
             // lower the desk's real apps.
             if (!OperatingSystem.IsLinux()) return;
@@ -231,6 +232,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public Action PlayOneShot(string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
         {
             if ((volume <= 0f && !(volume == 0f && tag == "flash-voice")) || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) { Fire(onFinished); return static () => { }; }
+            if (IsOutputSuppressed) { Fire(onFinished); return static () => { }; }
 
             var media = new Media(_vlc, path, FromType.FromPath);
             media.AddOption(NoVideo);
@@ -262,6 +264,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             player.Playing += (_, _) =>
             {
                 Volatile.Write(ref playing, 1);
+                NoteOutputSuccess();
                 // The bug report's last section (#4076): every sound, engine on or off.
                 ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("oneshot:" + tag, path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
                 // Setting volume before Play, or inside this libvlc event, is lost: the pulse
@@ -272,7 +275,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag}: onStarted threw", tag); }
             };
             player.EndReached += (_, _) => Finish();
-            player.EncounteredError += (_, _) => Finish();
+            player.EncounteredError += (_, _) => { NoteOutputFailure(tag); Finish(); };
             player.Stopped += (_, _) => Finish();
             // Pause/resume work items can run out of order, so each applies the latest request, not its own.
             int wantPaused = 0;
@@ -283,11 +286,50 @@ namespace ConditioningControlPanel.Avalonia.Platform
             });
             // A rapid resume can precede completion of LibVLC's asynchronous pause (as Voice below).
             player.Paused += (_, _) => { if (Volatile.Read(ref wantPaused) == 0) ApplyPause(); };
-            if (!player.Play()) Finish();
+            if (!player.Play()) { NoteOutputFailure(tag); Finish(); }
             // Off the caller's thread: libvlc's Stop must never run inside one of its own events.
             Action stop = () => ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) player.Stop(); });
             Pausers.AddOrUpdate(stop, paused => { Volatile.Write(ref wantPaused, paused ? 1 : 0); ApplyPause(); });
             return stop;
+        }
+
+        // WPF AudioService.Playback.cs:103-106,142-159,357-394: five failed one-shots in a row
+        // silence new ones for 30 s, so a dead endpoint goes quiet instead of spinning.
+        private const int OutputFailuresToTrip = 5;
+        private static readonly TimeSpan OutputCooldown = TimeSpan.FromSeconds(30);
+        private int _outputFailStreak;
+        private long _outputSuppressedUntil;   // _duckClock UTC ticks; 0 = healthy
+
+        internal bool IsOutputSuppressed
+        {
+            get
+            {
+                var until = Interlocked.Read(ref _outputSuppressedUntil);
+                if (until == 0) return false;
+                if (_duckClock.GetUtcNow().UtcTicks < until) return true;
+                if (Interlocked.CompareExchange(ref _outputSuppressedUntil, 0, until) == until)
+                {
+                    Interlocked.Exchange(ref _outputFailStreak, 0);
+                    Log.Information("[Audio] output cooldown expired, retrying playback");
+                }
+                return false;
+            }
+        }
+
+        internal void NoteOutputSuccess()
+        {
+            Interlocked.Exchange(ref _outputFailStreak, 0);
+            Interlocked.Exchange(ref _outputSuppressedUntil, 0);
+        }
+
+        internal void NoteOutputFailure(string tag)
+        {
+            var streak = Interlocked.Increment(ref _outputFailStreak);
+            if (streak < OutputFailuresToTrip) return;
+            var now = _duckClock.GetUtcNow().UtcTicks;
+            var previous = Interlocked.Exchange(ref _outputSuppressedUntil, now + OutputCooldown.Ticks);
+            if (previous == 0 || previous < now)
+                Log.Warning("[Audio] output failed {Streak}x in a row (last: {Tag}); suppressing playback for {Seconds}s", streak, tag, (int)OutputCooldown.TotalSeconds);
         }
 
         /// <summary>WPF AudioPlaybackHandle.Pause/Resume for a one-shot, keyed by the stop it handed back.</summary>
