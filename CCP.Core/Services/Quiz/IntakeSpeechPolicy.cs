@@ -57,6 +57,20 @@ namespace ConditioningControlPanel.Services.Quiz
             return null;
         }
 
+        /// <summary>
+        /// A busy mic is asked again this many times, <see cref="BusyRetryMs"/> apart, before the page
+        /// is told <c>busy</c> (the lock card does the same). The mic is usually only busy for a moment:
+        /// the wake loop it was just borrowed from is still closing its capture session (it reports
+        /// not listening before its session guard is released), so giving up on the first refusal
+        /// told players their mic was "busy somewhere else" while nothing else used it.
+        /// </summary>
+        public const int BusyRetries = 6;
+        public const int BusyRetryMs = 350;
+
+        /// <summary>Ask again instead of reporting <c>busy</c>? Only for busy, and only while retries remain.</summary>
+        public static bool RetryBusy(string? reason, int retriesSoFar)
+            => reason == ReasonBusy && retriesSoFar < BusyRetries;
+
         /// <summary>True once the host should stop re-opening the mic on its own and send <c>idle</c>.</summary>
         public static bool ShouldGoIdle(int consecutiveSilentWindows, int consecutiveMisses)
             => consecutiveSilentWindows >= MaxSilentWindows || consecutiveMisses >= MaxMisses;

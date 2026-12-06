@@ -6,6 +6,9 @@ import { gameRank } from './game-rank.js';
 import { createDispenserArt } from './dispenser-art.js';
 import { sfx } from '../basics/fx.js';
 import { autopilot } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
+import { timedPhone, playLatch, phoneTag, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
+import { PHONE_SHELL } from '../../perf.js';
+import { toyPaceFor, toyWaitMs, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, items A and B
 
 const CSS = `
 .prize-machine{position:relative;width:164px;height:260px;color:var(--ink);font:600 12px/1.2 var(--font,system-ui);text-align:center;user-select:none}
@@ -22,24 +25,41 @@ const CSS = `
 .prize-bubble2[hidden],.prize-catch2[hidden]{display:none}.prize-bubble2:disabled{cursor:default}
 .prize-bubble2:focus-visible{outline:2px solid var(--ink)}
 .prize-catch2{position:absolute;top:229px;left:114px;width:36px;height:3px;background:var(--niche);transform-origin:left;border-radius:3px}
+.prize-crank-word{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:3px 10px;border:2px solid #2b1e28;border-bottom-width:4px;border-radius:9px;background:#ffcd6e;color:#342234;font:800 17px var(--font,system-ui);pointer-events:none;white-space:nowrap}
+body.phone-cockpit .dk[data-phone-state] .prize-machine:not([data-phase=ready]) .prize-crank-word{display:none}
+body.phone-cockpit .dk[data-phone-state=prop] .prize-note{visibility:hidden}
 `;
 
+/** Phone cockpit: the Prize Dispenser is timed. Ready when the crank turns; the ring fills through the machine's own
+ *  cooldown. machine() answers the saved machine (sim/arcade.js), total() the cooldown it was set with. */
+export const dispenserPhone = (machine, total) => timedPhone({ aspect: 164 / 260, minW: 90,
+  ready: () => machine()?.phase === 'ready',
+  progress: () => { const m = machine(); return m?.phase === 'cooldown' ? 1 - m.cooldown / Math.max(1, total()) : 0; } });
+
 export function mountDispenser(ctx) {
-  ctx.css(CSS);
+  ctx.css(CSS); phoneToyCss(ctx);
   const effects = dispenserEffects(ctx);
-  const dock = ctx.dock({ title: 'Prize Dispenser', edge: 'left', width: 164, reserveHeight: 270, onMin(hidden) { if(hidden) effects.clear(); } });
+  let s = null, second = null, inPlay = false;
+  /* Timed on a phone: ready when the crank turns; the ring fills through the machine's own cooldown. */
+  const phone = dispenserPhone(() => s, () => previousCooldown);
+  /* One play = a crank, its capsules caught or gone, and the prize show played out. */
+  const fp = finishPace(PHONE_SHELL);   // feedback round 2, item A: the phone's machine leaves sooner once its prize is in
+  const latch = playLatch({ played: phone.played, show: () => effects.active, settleMs: finishMs(900, fp), showCapMs: showCapMs(fp) });
+  const dock = ctx.dock({ title: 'Prize Dispenser', edge: 'left', width: 164, reserveHeight: 270, phone: phone.phone, onMin(hidden) { if(hidden) effects.clear(); } });
   const root = ctx.el('section', '', null, dock); root.dataset.dockSurface = ''; root.className = 'prize-machine'; root.dataset.arcade = 'dispenser';
   const add = (tag, cls, text, host = root) => { const el = ctx.el(tag, '', text, host); el.className = cls; return el; };
   const canvas = add('canvas', 'prize-art'); canvas.width = 328; canvas.height = 520;
-  const crank = add('button', 'prize-crank'); crank.type = 'button'; crank.setAttribute('aria-label', 'Turn crank');
-  const bubble = add('button', 'prize-bubble'); bubble.type = 'button'; bubble.setAttribute('aria-label', 'Catch prize bubble');
+  const crank = add('button', 'prize-crank ph-hit'); crank.type = 'button';
+  ctx.el('span', '', 'Crank', crank).className = 'prize-crank-word ph-only';   // phone cockpit: the control on the machine (draft word) crank.setAttribute('aria-label', 'Turn crank');
+  const bubble = add('button', 'prize-bubble ph-hit'); bubble.type = 'button'; bubble.setAttribute('aria-label', 'Catch prize bubble');
   const meter = add('div', 'prize-catch');
   // Double Drop (rank 2): the second capsule, its own bubble and its own catch bar.
-  const bubble2 = add('button', 'prize-bubble2'); bubble2.type = 'button'; bubble2.hidden = true;
+  const bubble2 = add('button', 'prize-bubble2 ph-hit'); bubble2.type = 'button'; bubble2.hidden = true;
   const meter2 = add('div', 'prize-catch2'); meter2.hidden = true;
   const note = add('div', 'prize-note'); note.setAttribute('role', 'status');
-  const s = dispenserState(ctx.store.get('machine')); ctx.store.set('machine', s);
-  const second = secondState(ctx.store.get('second')); ctx.store.set('second', second);
+  s = dispenserState(ctx.store.get('machine')); ctx.store.set('machine', s);
+  second = secondState(ctx.store.get('second')); ctx.store.set('second', second);
+  inPlay = s.phase !== 'ready' && s.phase !== 'cooldown';
   // Journey upgrades, read live: rank 1 Wide Catch, rank 2 Double Drop.
   const rank = () => gameRank(ctx.state, 'dispenser');
   const catchMs = () => catchWindowFor(rank());
@@ -48,9 +68,10 @@ export function mountDispenser(ctx) {
   let clock = ctx.state.clock, message = '', last = '';
   const enabled = (id) => ctx.has(id) && ctx.switches.isOn(id);
   const specialty = () => ctx.state.store.journey?.specs?.spec_dispenser;
-  const cooldown = () => (enabled('dispenser_faster') ? 15000 : enabled('dispenser_fast') ? 22000 : 30000) * (specialty() === 'frequent' ? .8 : 1);
+  const pace = toyPaceFor('dispenser', PHONE_SHELL);   // feedback round 1, item 7 and round 2, item B: the phone's cranks come round less often
+  const cooldown = () => toyWaitMs((enabled('dispenser_faster') ? 15000 : enabled('dispenser_fast') ? 22000 : 30000) * (specialty() === 'frequent' ? .8 : 1), pace);
   let previousCooldown = cooldown();
-  const auto = autopilot(ctx, { dueMs: 30000 });  // prestige hook: Autopilot (idle_6), a crank left unturned
+  const auto = autopilot(ctx, { dueMs: toyWaitMs(30000, pace) });  // prestige hook: Autopilot (idle_6), a crank left unturned
   const MEAN = Object.values(PRIZES).reduce((m, p) => m + p.weight * p.multiplier, 0) / Object.values(PRIZES).reduce((m, p) => m + p.weight, 0);
   const refillUpgrade = () => {
     root.title = specialty() === 'jackpot'
@@ -69,7 +90,7 @@ export function mountDispenser(ctx) {
     bubble.hidden = !['drop', 'catch', 'dissolve'].includes(s.phase);
     bubble.disabled = ctx.paused || s.phase !== 'catch';
     bubble.style.opacity = s.phase === 'dissolve' ? String(s.left / 650) : '1';
-    art.draw(s);
+    if (!phoneTag(dock)) art.draw(s);   // folded to a tag on a phone: nothing to see, the machine still runs
     meter.hidden = s.phase !== 'catch'; meter.style.transform = `scaleX(${Math.max(0, Math.min(1, s.left / catchMs()))})`;
     const show2 = second.phase === 'catch' || second.phase === 'dissolve';
     bubble2.hidden = !show2;
@@ -92,7 +113,7 @@ export function mountDispenser(ctx) {
     if (specialty() === 'jackpot' && s.prize === 'gold' && ctx.rng() < .5) s.prize = 'red';
     // Double Drop: a second capsule with its own roll at the same odds, and its own catch.
     if (dropsFor(rank()) > 1 && dropSecond(second, ctx.rng) && specialty() === 'jackpot' && second.prize === 'gold' && ctx.rng() < .5) second.prize = 'red';
-    art.start();
+    art.start(); inPlay = true;
     if (ctx.has('sound') && ctx.switches.isOn('sound')) ctx.audio.play('assets/arcade/dispenser/dispenser-crank.mp3', { bus: 'sfx', gain: .16 });
     message = '';
 
@@ -126,8 +147,11 @@ export function mountDispenser(ctx) {
       const r = root.getBoundingClientRect();
       ctx.pay(prizePay('red', ctx.rates()) * MEAN * auto.share * dropsFor(rank()), 'dispenser', { x: r.left + r.width / 2, y: r.top });  // the number flies to the counter
     }
+    if (inPlay && (s.phase === 'cooldown' || s.phase === 'ready') && second.phase === 'idle') { inPlay = false; latch.arm(now); }
+    latch.step(now);
     effects.draw(); draw();
   });
+  phoneFit(ctx, dock, root, 164, { setWidth: false });
   ctx.on('pause', draw); ctx.on('resume', draw); ctx.on('suspend', draw);
   ctx.on('buy', refillUpgrade); ctx.on('switch', refillUpgrade);
   refillUpgrade();
