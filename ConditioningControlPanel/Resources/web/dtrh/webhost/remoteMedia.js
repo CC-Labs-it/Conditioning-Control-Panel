@@ -19,31 +19,44 @@
  *
  * Only ever imported by webhost/host.js, which exists only in web mode, so the
  * hosted page never runs a line of it.
+ *
+ * ON THE WEBSITE the pass-through is not the kit's: the production host names
+ * its own (the site's signed-in relay, webhost/config.js `remote`), and
+ * routeRemote takes it as its second argument. Whatever it answers must be a
+ * same-origin path; an entry it cannot route is DROPPED, never handed on with
+ * its CDN url, because a third-party url has no business on the WebGL road.
  * ==========================================================================*/
 
 import { isScrolllerUrl } from '../shared/sourceCredit.js';
+import { isSameOriginTarget } from './config.js';
 
 export const REMOTE_PATH = '/__remote/';
 
-/** The same-origin pass-through path for one Scrolller url. */
+/** The same-origin pass-through path for one Scrolller url (the kit server's). */
 export function passThroughUrl(url) {
   return REMOTE_PATH + encodeURIComponent(url);
 }
 
 /**
  * Rewrite a manifest's Scrolller entries onto the pass-through. Returns
- * { images, videos, routed } with fresh {name,url} entries; anything that is not
- * a Scrolller url (the user's own ccp.assets files) is passed on untouched.
+ * { images, videos, routed, dropped } with fresh {name,url} entries; anything that
+ * is not a Scrolller url (the user's own ccp.assets files) is passed on untouched.
+ * `passThrough(url)` names the pass-through (the kit's by default); a Scrolller
+ * entry it answers with anything but a same-origin path is dropped and counted.
  */
-export function routeRemote(manifest) {
+export function routeRemote(manifest, passThrough = passThroughUrl) {
   let routed = 0;
+  let dropped = 0;
   const map = (list) => (Array.isArray(list) ? list : []).filter((e) => e && e.url).map((e) => {
     const name = String(e.name || '');
     if (!isScrolllerUrl(e.url)) return { name, url: e.url };
+    let url = null;
+    try { url = passThrough(e.url); } catch (err) { url = null; }
+    if (!isSameOriginTarget(url)) { dropped++; return null; }
     routed++;
-    return { name, url: passThroughUrl(e.url) };
-  });
+    return { name, url };
+  }).filter(Boolean);
   const images = map(manifest && manifest.images);
   const videos = map(manifest && manifest.videos);
-  return { images, videos, routed };
+  return { images, videos, routed, dropped };
 }

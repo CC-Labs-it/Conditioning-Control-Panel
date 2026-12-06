@@ -110,8 +110,10 @@ export function levelFor(name, scale, masterVolume = DEFAULT_MASTER) {
 }
 
 /**
- * createSfxRouter({ getCtx?, getOut?, tap?, fetchImpl?, muted?, ducked?, masterVolume?, now?, loadHeadset?, win? })
+ * createSfxRouter({ getCtx?, getOut?, tap?, fetchImpl?, muted?, ducked?, masterVolume?, now?, loadHeadset?, win?, mount? })
  * Returns { message(o), play(name, scale, opts?), buffer(name), stats() }.
+ * `mount` is where the files are served: the kit's /__sfx/ by default, the website's /dtrh-vr/__sfx/
+ * when its host says so (webhost/config.js sfxBase).
  */
 export function createSfxRouter({
   getCtx = getAudioCtx, getOut = getMasterOut, tap = tapSpatial,
@@ -119,6 +121,7 @@ export function createSfxRouter({
   muted = isMuted, ducked = isDucked, masterVolume = () => DEFAULT_MASTER,
   now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   loadHeadset = true, win = (typeof window !== 'undefined' ? window : null),
+  mount = SFX_MOUNT,
 } = {}) {
   const buffers = new Map();     // file -> AudioBuffer | Promise | 'failed'
   const st = { played: 0, placed: 0, muted: 0, vnHeld: 0, late: 0, silent: {}, failed: {}, barks: {}, names: {} };
@@ -145,7 +148,7 @@ export function createSfxRouter({
     if (have) return Promise.resolve(have);
     if (!fetchImpl) return Promise.resolve(null);
     const p = Promise.resolve()
-      .then(() => fetchImpl(SFX_MOUNT + file))
+      .then(() => fetchImpl(mount + file))
       .then((r) => { if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status)); return r.arrayBuffer(); })
       .then(decode)
       .then((buf) => { buffers.set(file, buf); return buf; })

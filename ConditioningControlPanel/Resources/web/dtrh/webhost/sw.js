@@ -25,14 +25,31 @@
  *
  * The worker must control /dtrh/, one folder above this file, so the server
  * sends `Service-Worker-Allowed: /dtrh/` with it (C:/wt-vr-kit/dtrh/serve-dtrh.mjs).
+ *
+ * ON THE WEBSITE the game lives at /dtrh-vr/ and its mounts inside that folder
+ * (/dtrh-vr/__art/ ...), never at the site root. The production host says so
+ * through webhost/config.js, and webhost/vhost.js registers this worker as
+ * sw.js?mounts=/dtrh-vr. The base is read back from this script's own url and
+ * put in front of every mount but ccp.game; a missing or malformed one is the
+ * kit's root, so the kit server sees exactly the requests it always saw.
  * ==========================================================================*/
 
+/** `?mounts=<base>`: a same-origin path of plain characters, no dot segment, no trailing slash; else ''. */
+function mountBase(search) {
+  let v = '';
+  try { v = new URLSearchParams(search || '').get('mounts') || ''; } catch (err) { return ''; }
+  if (!/^\/[A-Za-z0-9._~\-/]*$/.test(v) || v.startsWith('//')) return '';
+  if (v.split('/').some((seg) => seg === '.' || seg === '..')) return '';
+  return v.replace(/\/+$/, '');
+}
+const BASE = mountBase(self.location && self.location.search);
+
 const MAP = {
-  'ccp.art': '/__art',
-  'ccp.assets': '/__media',
-  'ccp.content': '/__content',
-  'ccp.spirals': '/__spirals',
-  'ccp.mod': '/__mod',
+  'ccp.art': BASE + '/__art',
+  'ccp.assets': BASE + '/__media',
+  'ccp.content': BASE + '/__content',
+  'ccp.spirals': BASE + '/__spirals',
+  'ccp.mod': BASE + '/__mod',
   'ccp.game': '',
 };
 
