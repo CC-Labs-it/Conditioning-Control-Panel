@@ -66,6 +66,32 @@ public sealed partial class FriendsDrawerTests
         finally { saved.Restore(); }
     });
 
+    [Fact]
+    public Task NoticesBellPlaysClick() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        using var svc = Service().Svc;
+        var d = new FriendsDrawer(svc);
+        var cues = new List<string>();
+        var saved = new CueState();
+        var old = CoreSettings.Current.FriendNotificationsEnabled;
+        saved.Quiet();
+        CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => cues.Add(tag);
+        CoreSettings.Current.MasterVolume = 50;
+        try
+        {
+            FriendsLanding.SfxGate = new();
+            Click(d, "friends-notices");
+            Assert.Equal(new[] { "friends-click" }, cues);
+        }
+        finally
+        {
+            CoreSettings.Current.FriendNotificationsEnabled = old;
+            CoreSettings.Save();
+            saved.Restore();
+        }
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF FriendsDrawer.Platforms + :558: an online row wears one mark per platform, desktop / phone / web
     /// order whatever the wire said, each with its tooltip; an offline row wears none.</summary>
     [Fact]
@@ -1208,6 +1234,33 @@ public sealed partial class FriendsDrawerTests
             expected.AssertRestored();
         }
         finally { original.Restore(); }
+    });
+
+    /// <summary>WPF AskConfirm (FriendsDrawer.Blocked.cs:75) and ToggleBlocked (:185): opening the Remove
+    /// question and the foot's Blocked button each click (restack b38, from #3666).</summary>
+    [Fact]
+    public Task AskingToRemoveAndTogglingBlockedClick() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var (svc, _) = Service();
+        var d = new FriendsDrawer(svc);
+        await svc.RefreshAsync();
+        var saved = new CueState();
+        saved.Quiet();
+        var tags = new List<string>();
+        try
+        {
+            CoreAudio.IsOutputSuppressedProvider = () => false;
+            CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => tags.Add(tag);
+            CoreModArt.AudioOverridePathProvider = _ => typeof(FriendsDrawerTests).Assembly.Location;
+            FriendsLanding.SfxGate = new();
+            FriendsLanding.SfxNow = SfxStep;
+            CoreSettings.Current.MasterVolume = 50;
+            await d.RunMenuAsync(svc.Snapshot.Friends.First(f => f.Id == "u_on"), "remove");
+            Assert.Equal("u_on", d.OpenId);
+            d.ToggleBlocked();
+            Assert.Equal(new[] { "friends-click", "friends-click" }, tags);
+        }
+        finally { saved.Restore(); }
     });
 
     [Fact]

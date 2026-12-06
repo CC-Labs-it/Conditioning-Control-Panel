@@ -5,7 +5,7 @@
 // The mic opens only under WPF's conditions: VoiceInputRules.ModesToRun (consent + an armed mode +
 // premium or the "voice" free day + an available engine), re-read at every reconcile.
 // ponytail: no sherpa KWS spotter (the Vosk wake grammar is WPF's fallback path). Intents with no
-// seam here (keyword triggers, deeper) are left out of the grammar.
+// seam here are left out of the grammar.
 
 using System;
 using System.Linq;
@@ -129,6 +129,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             "video_off" when CoreEngine.Video != null => () => CoreEngine.Video?.Stop(),
             "video_pause" when CoreEngine.Video == MandatoryVideoOverlay.Instance.Scheduler => MandatoryVideoOverlay.Instance.PausePrimary,
             "video_resume" when CoreEngine.Video == MandatoryVideoOverlay.Instance.Scheduler => MandatoryVideoOverlay.Instance.PlayPrimary,
+            "deeper" when CoreEngine.StartBrainDrain != null => () => CoreEngine.StartBrainDrain?.Invoke(),
             "shake_once" => () => Deeper.ScreenShake.Shake(60, 1200),
             "pause" => PauseSessionFromRemote,
             "resume" => ResumeSessionFromRemote,
@@ -145,10 +146,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             "wipe_once" when CoreMindWipe.TriggerOnceProvider != null => CoreMindWipe.TriggerOnce,
             "quiz_once" when CoreEngine.PopQuiz != null => () => CoreEngine.PopQuiz?.Show(),
             "count_once" when CoreEngine.BubbleCount != null => () => CoreEngine.BubbleCount?.Trigger(forceTest: true),
+            // WPF AutonomyService.VoiceCommandHost.cs:96 -> KeywordTriggerService.cs:193.
+            // Stop the runtime and its clip, leaving the saved Awareness switch alone.
+            "keyword_off" => Platform.KeywordTriggerHead.Stop,
+            // WPF VoiceCommandHost.cs:95: start the runtime (idempotent, behind awareness access) and give
+            // back the key source keyword_off took; the saved Awareness switch never changes.
+            "keyword_on" when Platform.KeywordTriggerHead.HasKeyboardInput => () =>
+            {
+                Platform.KeywordTriggerHead.Start();
+                Platform.KeywordTriggerHead.AttachKeyboard();
+            },
             "mantra" => () => { }, // Core returns this intent to the existing spoken-mantra funnel.
             "lock_once" when CoreLockCard.ShowHandler != null => () => CoreLockCard.Show(),
             "freeze_once" when CoreSubliminal.BambiFreezeProvider != null => CoreSubliminal.TriggerBambiFreeze,
-            "takeover_on" => () => Autonomy.Start(),
+            "takeover_on" => () => StartAutonomyFromUser(),
             "takeover_off" => () => Autonomy.Stop(),
             "mute" => () => ApplyVoiceMute(true),
             "unmute" => () => ApplyVoiceMute(false),
@@ -218,6 +229,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex) { Log.Warning(ex, "RefreshVoiceInputModes failed"); }
         }
+
+        /// <summary>True while the user has the wake word or push-to-talk armed: the mic Graded Intake
+        /// borrows (IntakeMicBorrow, WPF AutonomyService.UserDrivenVoiceArmed).</summary>
+        internal bool UserDrivenVoiceArmed => _wakeLoopCts != null || _pttArmed;
 
         /// <summary>WPF StopVoiceInput (privacy pill, "stop listening", a voice lock card taking the mic):
         /// cut any capture and stand both modes down until the next reconcile.</summary>
@@ -377,6 +392,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             });
         }
 
+        // A recognized wake can be queued while Stop or window teardown cancels the loop.
+        internal void PostWakeWordHeard(string? heard, CancellationToken loopCt) =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!loopCt.IsCancellationRequested && !_windowClosed) OnWakeWordHeard(heard);
+            });
+
         private void StopWakeLoop()
         {
             try { _wakeWaitCts?.Cancel(); _wakeLoopCts?.Cancel(); } catch { }
@@ -423,7 +445,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (loopCt.IsCancellationRequested) break;
                     if (string.IsNullOrWhiteSpace(heard)) continue;
                     Log.Information("Wake word heard ({Chars} chars of transcript)", heard.Length);
-                    Dispatcher.UIThread.Post(() => OnWakeWordHeard(heard));
+                    PostWakeWordHeard(heard, loopCt);
                     await Task.Delay(400, loopCt).ConfigureAwait(false);   // let the prompt claim the mic
                 }
             }

@@ -18,6 +18,164 @@ namespace CCP.Avalonia.Tests;
 /// seams that leaked before (PLAYBOOK P02) and really puts each one back.</summary>
 public class TestIsolationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LeftoverShellIsClosedEvenWhenLockdownOrTrayVetoesUserClose(bool lockdown) =>
+        CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+        {
+            var old = ConditioningControlPanel.Services.LockdownService.Current;
+            var ld = new ConditioningControlPanel.Services.LockdownService();
+            var active = typeof(ConditioningControlPanel.Services.LockdownService).GetField("_isActive",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var oldSandboxed = ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.TraySandboxed;
+            var shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+            var closed = false;
+            shell.Closed += (_, _) => closed = true;
+            try
+            {
+                shell.Show();
+                if (lockdown)
+                {
+                    active.SetValue(ld, true);
+                    ConditioningControlPanel.Services.LockdownService.Current = ld;
+                }
+                else
+                {
+                    ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.TraySandboxed = () => true;
+                    shell.CreateTray();
+                    shell.TrayHostPresent = () => true;
+                }
+                var listeners = typeof(ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashAskWindow)
+                    .GetField("CurrentClosed", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                bool Listening() => ((System.Delegate?)listeners.GetValue(null))?.GetInvocationList()
+                    .Any(handler => ReferenceEquals(handler.Target, shell)) == true;
+                Assert.True(Listening());
+                shell.Close();
+                Assert.False(closed); // A real user close is refused or hides the window.
+                OpenWindows.CloseLeftovers();
+                Assert.True(closed);
+                Assert.False(Listening()); // The old shell must not open offers in later tests.
+            }
+            finally
+            {
+                shell.MarkExitRequestedForTest();
+                shell.Close();
+                shell.Tray?.Dispose();
+                active.SetValue(ld, false);
+                ConditioningControlPanel.Services.LockdownService.Current = old;
+                ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.TraySandboxed = oldSandboxed;
+                ld.Dispose();
+            }
+        });
+
+    [Fact]
+    public void EmiOfferProbesAreInstalledBeforeTheSnapshot()
+    {
+        var ask = ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.AskSituationProbe;
+        var effect = ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.EffectFeasibleProbe;
+        Assert.NotNull(ask);
+        Assert.NotNull(effect);
+        var snapshot = ProcessStateSnapshot.Take();
+        try
+        {
+            ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.AskSituationProbe = null;
+            ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.EffectFeasibleProbe = null;
+            snapshot.Restore();
+            Assert.Same(ask, ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.AskSituationProbe);
+            Assert.Same(effect, ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.EffectFeasibleProbe);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.AskSituationProbe = ask;
+            ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.EffectFeasibleProbe = effect;
+        }
+    }
+
+    [Fact]
+    public void MotionPreferenceCacheIsRestoredWithItsTimestamp() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var oldProbe = UiMotionPreference.OsProbe;
+        try
+        {
+            UiMotionPreference.OsProbe = () => true;
+            UiMotionPreference.CacheStamp = long.MinValue;
+            Assert.True(UiMotionPreference.AnimationsEnabled);
+            // Keep the cache fresh throughout the snapshot and assertion, even on a busy runner.
+            UiMotionPreference.CacheStamp = System.Environment.TickCount64 + 60_000;
+            var snapshot = ProcessStateSnapshot.Take();
+
+            UiMotionPreference.OsProbe = () => false;
+            UiMotionPreference.CacheStamp = long.MinValue;
+            Assert.False(UiMotionPreference.AnimationsEnabled);
+            snapshot.Restore();
+
+            Assert.True(UiMotionPreference.AnimationsEnabled);
+        }
+        finally
+        {
+            UiMotionPreference.OsProbe = oldProbe;
+            UiMotionPreference.CacheStamp = long.MinValue;
+        }
+    });
+
+    /// <summary>A real-clock grace pause left its dedup stamp on the overlay singleton, and a later test's
+    /// stepped 2026-01-01 clock saw its first Esc as a duplicate press (MandatoryVideoOverlayTests).</summary>
+    [Fact]
+    public void RestorePutsTheVideoOverlaysGraceStampAndClockBack() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var o = ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
+        var stamp = typeof(ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay)
+            .GetField("_lastGraceUtc", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var (oldStamp, oldTime) = ((System.DateTime)stamp.GetValue(o)!, o.Time);
+        try
+        {
+            var snapshot = ProcessStateSnapshot.Take();
+            stamp.SetValue(o, System.DateTime.UtcNow);   // what TryGracePause on the system clock leaves
+            o.Time = new FixedClock();
+            snapshot.Restore();
+            Assert.Equal(oldStamp, (System.DateTime)stamp.GetValue(o)!);
+            Assert.Same(oldTime, o.Time);
+        }
+        finally { stamp.SetValue(o, oldStamp); o.Time = oldTime; }
+    });
+
+    private sealed class FixedClock : System.TimeProvider
+    {
+        public override global::System.DateTimeOffset GetUtcNow() => new(2026, 1, 1, 0, 0, 0, global::System.TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void VideoQuarantineIsRestored() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var field = typeof(ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost).GetField("_videoQuarantineUntilUtc",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var original = field.GetValue(null);
+        try
+        {
+            var snapshot = ProcessStateSnapshot.Take();
+            field.SetValue(null, System.DateTime.MaxValue);
+            snapshot.Restore();
+            Assert.Equal(original, field.GetValue(null));
+        }
+        finally { field.SetValue(null, original); }
+    });
+
+    [Fact]
+    public void SnapshotRestoresTheBrowserVideoClaim() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.EndWebVideo();
+        var snapshot = ProcessStateSnapshot.Take();
+        try
+        {
+            ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.BeginWebVideoTakeover();
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.WebVideoClaimed);
+            snapshot.Restore();
+            Assert.False(ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.WebVideoClaimed);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.EndWebVideo(); }
+    });
+
     [Fact]
     public void HeadlessBootstrapIncludesShippedFontFallbacks() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
     {
@@ -245,6 +403,9 @@ public class TestIsolationTests
     public void EveryTestRunsInsideTheHook() => Assert.NotNull(IsolateProcessStateAttribute.Current);
 
     [Theory]
+    [InlineData(typeof(ConditioningControlPanel.Services.V2AuthService), nameof(ConditioningControlPanel.Services.V2AuthService.MergedRecovery))]
+    [InlineData(typeof(ConditioningControlPanel.Services.MergedAccountRecovery), nameof(ConditioningControlPanel.Services.MergedAccountRecovery.ReloadProfile))]
+    [InlineData(typeof(ConditioningControlPanel.Avalonia.Views.Chaos.ChaosSkiaFxOverlay), "_refused")]
     [InlineData(typeof(CoreSettings), nameof(CoreSettings.ServiceProvider))]
     [InlineData(typeof(CoreEntitlement), nameof(CoreEntitlement.HasPremiumProvider))]
     [InlineData(typeof(CoreSecrets), nameof(CoreSecrets.RetrieveProvider))]
@@ -254,6 +415,10 @@ public class TestIsolationTests
     [InlineData(typeof(CoreTutorial), nameof(CoreTutorial.IsActiveProvider))]
     [InlineData(typeof(CoreSession), nameof(CoreSession.IsSessionRunningProvider))]
     [InlineData(typeof(ConditioningControlPanel.Services.TierGate), nameof(ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswerProvider))]
+    [InlineData(typeof(ConditioningControlPanel.Avalonia.Platform.AccountSeed), nameof(ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon))]
+    [InlineData(typeof(ConditioningControlPanel.Avalonia.Platform.AccountSeed), nameof(ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar))]
+    [InlineData(typeof(ConditioningControlPanel.Avalonia.Platform.AccountSeed), nameof(ConditioningControlPanel.Avalonia.Platform.AccountSeed.Discord))]
+    [InlineData(typeof(ConditioningControlPanel.Services.AuthRecovery), nameof(ConditioningControlPanel.Services.AuthRecovery.ProviderRevalidate))]
     [InlineData(typeof(CoreMods), nameof(CoreMods.MakeModAwareProvider))]
     [InlineData(typeof(AvApp), nameof(AvApp.Notifications))]
     [InlineData(typeof(AvApp), nameof(AvApp.Ai))]
@@ -264,6 +429,58 @@ public class TestIsolationTests
     [InlineData(typeof(ConditioningControlPanel.Services.RemoteCommands), "OverlaysStopped")]
     public void TheHookCoversEverySeamThatLeakedBefore(System.Type type, string member) =>
         Assert.Contains(ProcessStateSnapshot.Members.Value, m => m.DeclaringType == type && m.Name == member);
+
+    [Theory]
+    [InlineData("takeover")]
+    [InlineData("effects")]
+    public System.Threading.Tasks.Task PatreonTestsRestoreBorrowedState(string which) =>
+        CCP.Avalonia.Testing.AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            var restore = ProcessStateSnapshot.CaptureAccountSeed();
+            var settings = CoreSettings.Current;
+            var oldAutonomy = settings.AutonomyModeEnabled;
+            try
+            {
+                System.Func<string, string?> get = _ => null;
+                System.Action<string, string?> set = (_, _) => { };
+                (CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = (get, set);
+                Assert.True(ConditioningControlPanel.Avalonia.Platform.AccountSeed.Seed(
+                    p => new ConditioningControlPanel.Services.ProviderSubscription(p, () => new ConditioningControlPanel.Models.AppSettings())));
+                var p = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon;
+                var ss = ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar;
+                var discord = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Discord;
+                System.Func<bool> premium = () => false;
+                System.Func<string?, bool> free = _ => false;
+                CoreEntitlement.HasPremiumProvider = premium;
+                CoreEntitlement.IsFreeTodayProvider = free;
+                var accountPremium = CoreAccount.HasPremiumAccessProvider;
+                var accountLab = CoreAccount.HasLabAccessProvider;
+                var programPremium = CoreProgram.HasPremiumProvider;
+                var recovery = ConditioningControlPanel.Services.AuthRecovery.ProviderRevalidate;
+                settings.AutonomyModeEnabled = true;
+
+                if (which == "takeover") new PremiumGatesTests().TakeoverAutonomyFollowsPremiumAndFreeDay();
+                else await new AiPermissionsLiveFeedTests().TierChangesRepaintEffectiveEffectsWithoutChangingSavedChoice();
+
+                Assert.Same(get, CoreSecrets.RetrieveProvider);
+                Assert.Same(set, CoreSecrets.StoreProvider);
+                Assert.Same(p, ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon);
+                Assert.Same(ss, ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar);
+                Assert.Same(discord, ConditioningControlPanel.Avalonia.Platform.AccountSeed.Discord);
+                Assert.Same(accountPremium, CoreAccount.HasPremiumAccessProvider);
+                Assert.Same(accountLab, CoreAccount.HasLabAccessProvider);
+                Assert.Same(premium, CoreEntitlement.HasPremiumProvider);
+                Assert.Same(free, CoreEntitlement.IsFreeTodayProvider);
+                Assert.Same(programPremium, CoreProgram.HasPremiumProvider);
+                Assert.Same(recovery, ConditioningControlPanel.Services.AuthRecovery.ProviderRevalidate);
+                if (which == "takeover") Assert.True(settings.AutonomyModeEnabled);
+            }
+            finally
+            {
+                settings.AutonomyModeEnabled = oldAutonomy;
+                restore();
+            }
+        });
 
     [Fact]
     public void RestorePutsPanicQuietEngineHoldAndCountBack()
@@ -291,6 +508,15 @@ public class TestIsolationTests
             Assert.True(PanicAftermath.HoldsEngineRestart);
         }
         finally { original.Restore(); }
+    }
+
+    [Fact]
+    public void BrainDrainHooksAndProvidersAreCoveredByTheSharedSnapshot()
+    {
+        Assert.Contains(ProcessStateSnapshot.Members.Value, m => m.DeclaringType == typeof(CoreSession) && m.Name == nameof(CoreSession.IsEngineRunningProvider));
+        Assert.Contains(ProcessStateSnapshot.Members.Value, m => m.DeclaringType == typeof(CoreSettings) && m.Name == nameof(CoreSettings.ServiceProvider));
+        foreach (var name in new[] { "Prepare", "ReadBand", "Capture", "CreatePump", "InvalidateFrame", "Alpha", "Raise", "Below", "Screens", "OwnWindows", "Handle" })
+            Assert.Contains(ProcessStateSnapshot.Members.Value, m => m.DeclaringType == typeof(ConditioningControlPanel.Avalonia.Views.Overlays.BrainDrainOverlay) && m.Name == name);
     }
 
     [Fact]
@@ -378,6 +604,219 @@ public class TestIsolationTests
             finally { snapshot.Restore(); }
         });
 
+    [Fact]
+    public void PrivacyRingTestRestoresProviderAndLeavesRunningEngineAlone() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var premium = ConditioningControlPanel.CoreEntitlement.HasPremiumProvider;
+        var engine = KeywordTriggerHead.Engine;
+        bool wasActive = engine.IsActive;
+        try
+        {
+            var service = new ConditioningControlPanel.Services.SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            var expectedProvider = CoreSettings.ServiceProvider;
+            ConditioningControlPanel.CoreEntitlement.HasPremiumProvider = () => true;
+            engine.Start();
+            Assert.True(engine.IsActive);
+            var before = engine.GetRecentForegroundApps();
+            new AwarenessPrivacyCandidatesTests().KeywordRingFeedsSeenAndCandidates();
+            Assert.Same(expectedProvider, CoreSettings.ServiceProvider);
+            Assert.True(engine.IsActive);
+            Assert.Equal(before, engine.GetRecentForegroundApps());
+        }
+        finally
+        {
+            if (!wasActive) engine.Stop();
+            CoreSettings.ServiceProvider = provider;
+            ConditioningControlPanel.CoreEntitlement.HasPremiumProvider = premium;
+        }
+    });
+
+    [Fact]
+    public System.Threading.Tasks.Task PrivacyFrameTestRestoresGlobalState() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var observer = ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled;
+        var pause = ConditioningControlPanel.Services.Awareness.AwarenessPause.PausedUntil;
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var type = typeof(ConditioningControlPanel.Services.Awareness.AwarenessLive);
+        var gate = type.GetField("Lock", flags)!.GetValue(null)!;
+        var frame = type.GetField("_lastFrame", flags)!;
+        var at = type.GetField("_lastFrameAt", flags)!;
+        object? oldFrame, oldAt;
+        lock (gate) { oldFrame = frame.GetValue(null); oldAt = at.GetValue(null); }
+        try
+        {
+            var service = new ConditioningControlPanel.Services.SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            var expectedProvider = CoreSettings.ServiceProvider;
+            ConditioningControlPanel.Services.Awareness.AwarenessPause.Resume();
+            ConditioningControlPanel.Services.Awareness.AwarenessPause.Pause(System.TimeSpan.FromMinutes(10));
+            var expectedPause = ConditioningControlPanel.Services.Awareness.AwarenessPause.PausedUntil;
+            var expectedFrame = new ConditioningControlPanel.Services.Awareness.ContextFrame { AppId = "sentinel" };
+            ConditioningControlPanel.Services.Awareness.AwarenessLive.Publish(expectedFrame);
+            var expectedAt = ConditioningControlPanel.Services.Awareness.AwarenessLive.LastFrameAt;
+            ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = true;
+            await new AwarenessPrivacyCardTests().PublishedAdultFrameUsesProjection();
+            Assert.Same(expectedProvider, CoreSettings.ServiceProvider);
+            Assert.Same(expectedFrame, ConditioningControlPanel.Services.Awareness.AwarenessLive.LastFrame);
+            Assert.Equal(expectedAt, ConditioningControlPanel.Services.Awareness.AwarenessLive.LastFrameAt);
+            Assert.Equal(expectedPause, ConditioningControlPanel.Services.Awareness.AwarenessPause.PausedUntil);
+            Assert.True(ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled);
+        }
+        finally
+        {
+            lock (gate) { frame.SetValue(null, oldFrame); at.SetValue(null, oldAt); }
+            ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = observer;
+            ConditioningControlPanel.Services.Awareness.AwarenessPause.Resume();
+            if (pause is { } until) ConditioningControlPanel.Services.Awareness.AwarenessPause.Pause(System.TimeSpan.FromTicks(1), until.AddTicks(-1));
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public System.Threading.Tasks.Task LockCardGentleTestsRestoreProviderBeforeAssemblyCleanup(int which) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var original = CoreSettings.ServiceProvider;
+        var settings = new ConditioningControlPanel.Services.SettingsService();
+        System.Func<ConditioningControlPanel.Services.SettingsService?>? expected = which == 7 ? null : () => settings;
+        try
+        {
+            CoreSettings.ServiceProvider = expected;
+            var test = new LockCardGentleTests();
+            switch (which)
+            {
+                case 0: await test.SolvedCardUsesGentleTiming(false); break;
+                case 1: await test.SolvedCardUsesGentleTiming(true); break;
+                case 2: await test.PanicOrReplacementDuringFadeDoesNotCloseNewCard(false); break;
+                case 3: await test.PanicOrReplacementDuringFadeDoesNotCloseNewCard(true); break;
+                case 4: await test.AllMirrorsFadeAndClose(); break;
+                case 5: await test.PendingFocusChangeIsSettledBeforeTyping(); break;
+                default:
+                    test.AfterSetupForTest = () => throw new System.InvalidOperationException("probe");
+                    await Assert.ThrowsAsync<System.InvalidOperationException>(test.PendingFocusChangeIsSettledBeforeTyping);
+                    break;
+            }
+            Assert.Same(expected, CoreSettings.ServiceProvider);
+            Assert.Same(which == 7 ? null : settings, CoreSettings.Service);
+        }
+        finally { CoreSettings.ServiceProvider = original; }
+    });
+
+    [Fact]
+    public async System.Threading.Tasks.Task ClearConversationTestRestoresSavedSettingsBeforeAssemblyCleanup()
+    {
+        var snapshot = ProcessStateSnapshot.Take();
+        try
+        {
+            var service = new ConditioningControlPanel.Services.SettingsService();
+            var settings = service.Current;
+            settings.AvatarEnabled = false;
+            settings.CompanionPrompt.AiProvider = ConditioningControlPanel.Models.AiProviderType.Cloud;
+            settings.CompanionPrompt.DailyRequestLimit = 37;
+            settings.CompanionPrompt.AiModel = "original-model";
+            settings.CompanionPrompt.AiOllamaHost = "http://original.invalid/";
+            service.SaveImmediate();
+
+            // Invoke the body directly so the assembly hook cannot hide a leak.
+            await new LocalProvidersTests().ClearConversationForgetsTheThreadAndKeepsMemoryOnlyWhenConfirmed();
+            var saved = new ConditioningControlPanel.Services.SettingsService().Current;
+            Assert.False(saved.AvatarEnabled);
+            Assert.Equal(ConditioningControlPanel.Models.AiProviderType.Cloud, saved.CompanionPrompt.AiProvider);
+            Assert.Equal(37, saved.CompanionPrompt.DailyRequestLimit);
+            Assert.Equal("original-model", saved.CompanionPrompt.AiModel);
+            Assert.Equal("http://original.invalid/", saved.CompanionPrompt.AiOllamaHost);
+        }
+        finally { snapshot.Restore(); }
+    }
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void TriggerTitleTestRestoresModStartupStateBeforeTheAssemblyHook(bool servicePresent, bool assertionFails) =>
+        CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+        {
+            var snapshot = ProcessStateSnapshot.Take();
+            var resources = Application.Current!.Resources;
+            var keys = new[] { "FxMistColor", "FxMistBrush", "FxParticleColor", "FxParticleBrush",
+                "FxGlowColor", "FxGlowBrush", "FxFlashTintColor", "FxFlashTintBrush" };
+            var originalResources = keys.ToDictionary(k => k, k => (resources.ContainsKey(k), resources.ContainsKey(k) ? resources[k] : null));
+            var settingsService = new ConditioningControlPanel.Services.SettingsService();
+            var coreService = typeof(CoreMods).GetProperty(nameof(CoreMods.Service))!;
+            var appService = typeof(AvApp).GetProperty(nameof(AvApp.Mods), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            try
+            {
+                CoreSettings.ServiceProvider = () => settingsService;
+                coreService.SetValue(null, null);
+                appService.SetValue(null, null);
+                if (servicePresent) AvApp.StartMods();
+                var beforeCore = CoreMods.Service;
+                var beforeApp = AvApp.Mods;
+                var beforeProvider = CoreSettings.ServiceProvider;
+                var settings = CoreSettings.Current;
+                var beforeSettings = Newtonsoft.Json.JsonConvert.SerializeObject(settings);
+                var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var changed = typeof(ConditioningControlPanel.Models.AppSettings).GetField("PropertyChanged", flags)!;
+                var replaced = typeof(ConditioningControlPanel.Services.SettingsService).GetField("CurrentReplaced", flags)!;
+                var beforeChanged = (System.Delegate?)changed.GetValue(settings);
+                var beforeReplaced = (System.Delegate?)replaced.GetValue(settingsService);
+                var providers = typeof(CoreMods).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)
+                    .Where(f => f.Name.EndsWith("Provider", System.StringComparison.Ordinal))
+                    .Select(f => (Field: f, Value: f.GetValue(null))).ToArray();
+                var links = CoreModsHooks.KnownVideoLinksProvider;
+                var switched = CoreModsHooks.ModSwitched;
+                var invalidate = CoreModsHooks.InvalidateStablePrompt;
+                var palette = keys.ToDictionary(k => k, k => (resources.ContainsKey(k), resources.ContainsKey(k) ? resources[k] : null));
+
+                void RunTitleTest() => new TubeTriggerModeTests().TriggerBareUrlUsesCanonicalTitle(
+                    "https://hypnotube.com/video/bambis-naughty-tiktok-collection-117314.html",
+                    assertionFails ? "wrong title" : "Bambi's Naughty TikTok Collection");
+                if (assertionFails)
+                {
+                    var error = Record.Exception(RunTitleTest);
+                    Assert.NotNull(error);
+                    Assert.Contains("Assert.Equal()", error.Message);
+                }
+                else RunTitleTest();
+
+                Assert.Same(beforeCore, CoreMods.Service);
+                Assert.Same(beforeApp, AvApp.Mods);
+                Assert.Same(beforeProvider, CoreSettings.ServiceProvider);
+                Assert.Equal(beforeSettings, Newtonsoft.Json.JsonConvert.SerializeObject(settings));
+                Assert.Equal(beforeChanged, (System.Delegate?)changed.GetValue(settings));
+                Assert.Equal(beforeReplaced, (System.Delegate?)replaced.GetValue(settingsService));
+                foreach (var (field, value) in providers) Assert.Same(value, field.GetValue(null));
+                Assert.Same(links, CoreModsHooks.KnownVideoLinksProvider);
+                Assert.Same(switched, CoreModsHooks.ModSwitched);
+                Assert.Same(invalidate, CoreModsHooks.InvalidateStablePrompt);
+                foreach (var key in keys)
+                {
+                    Assert.Equal(palette[key].Item1, resources.ContainsKey(key));
+                    if (palette[key].Item1) Assert.Same(palette[key].Item2, resources[key]);
+                }
+            }
+            finally
+            {
+                settingsService.SealForReset();
+                snapshot.Restore();
+                foreach (var key in keys)
+                {
+                    if (originalResources[key].Item1) resources[key] = originalResources[key].Item2!;
+                    else resources.Remove(key);
+                }
+            }
+        });
+
     /// <summary>A debounce that already FIRED is no longer armed. Its write used to land after Restore
     /// and became every later test's baseline (Welcomed, no age acceptance: an extra Age Verification
     /// dialog in JumpRightInTests, flake-stackcapture). Restore must wait for that write.</summary>
@@ -427,4 +866,41 @@ public class TestIsolationTests
         }
         Assert.Equal(before, File.Exists(settingsFile) ? File.ReadAllText(settingsFile) : null);
     }
+
+    /// <summary>BarkHead.Seed points static seams at the real EMI desk and tube. The hook must undo all of
+    /// them after any seeding test, not only those some test file happens to assign by hand.</summary>
+    [Fact]
+    public void BarkHeadSeedIsUndoneByTheSnapshot() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        System.Func<object?>[] seams =
+        {
+            () => ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire,
+            () => ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.VideoTitleProbe,
+            () => ConditioningControlPanel.Services.Companion.Brain.CompanionBrain.IdleLineVoiced,
+            () => ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark,
+        };
+        var before = seams.Select(s => s()).ToArray();
+        var snapshot = ProcessStateSnapshot.Take(repairLateWrites: false);
+        BarkHead.Seed(new ConditioningControlPanel.Services.Bark.BarkEngine());
+        Assert.All(seams, s => Assert.NotNull(s()));
+        snapshot.Restore();
+        for (int i = 0; i < seams.Length; i++) Assert.Same(before[i], seams[i]());
+    });
+
+    [Fact]
+    public void ToastLastLineIsRestoredByProcessSnapshot() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var field = typeof(ConditioningControlPanel.Avalonia.Possession.ToastEffect).GetField("_lastLine",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var original = field.GetValue(null);
+        try
+        {
+            field.SetValue(null, "before");
+            var snapshot = ProcessStateSnapshot.Take();
+            field.SetValue(null, "after");
+            snapshot.Restore();
+            Assert.Equal("before", field.GetValue(null));
+        }
+        finally { field.SetValue(null, original); }
+    });
 }

@@ -262,11 +262,10 @@ namespace ConditioningControlPanel
             // Before repainting the padlocks: a feature left ON without entitlement is switched
             // off, so a veil can never trap a running feature behind an unreachable toggle.
             EnforceEntitlementLapse();
-            // Haptics content grid - the dim-and-disable half of that page's gate. It has to ask
-            // the same question HapticsGate does, or the free day lifts the veil and leaves an
-            // inert page underneath.
-            var hasHapticsAccess = App.Patreon?.HasPremiumAccess == true
-                                   || App.DailyFree?.IsFreeToday("haptics") == true;
+            // Haptics content grid - the dim-and-disable half of that page's gate. It asks the
+            // same question as the HapticsGate veil below (HapticsAccess, free for everyone since
+            // 2026-11-11), or the veil lifts and leaves an inert page underneath.
+            var hasHapticsAccess = Services.Haptics.HapticsAccess.IsOpen;
             if (HapticsTab?.HapticsContentGrid != null)
             {
                 HapticsTab.HapticsContentGrid.Opacity = hasHapticsAccess ? 1.0 : 0.3;
@@ -276,7 +275,9 @@ namespace ConditioningControlPanel
             if (HapticsTab?.HapticsFeatureBox != null) HapticsTab.HapticsFeatureBox.IsEnabled = hasHapticsAccess;
 
             RefreshPremiumGate(BambiTakeoverTab?.BambiTakeoverGate, "takeover");
-            RefreshPremiumGate(HapticsTab?.HapticsGate, "haptics");
+            // Toys are free: the padlock veil is never drawn, whatever the tier.
+            if (HapticsTab?.HapticsGate != null)
+                HapticsTab.HapticsGate.Visibility = hasHapticsAccess ? Visibility.Collapsed : Visibility.Visible;
             RefreshPremiumGate(RemoteControlTab?.RemoteControlGate, "remote");
             RefreshPremiumGate(AwarenessTab?.AwarenessGate, "awareness");
             // Lockdown is not in the rotation and has no DailyFreeKey.
@@ -415,25 +416,35 @@ namespace ConditioningControlPanel
             // attention gauge draws the same remaining-requests number as a meter. One difference
             // worth stating: the custom-provider error hint is kept, because "AI initializing"
             // forever is exactly the wrong thing to tell someone with a typo in their endpoint.
+            // #5197: this runs inside the MainWindow constructor. A broken AI setting must never stop
+            // the window from being built, so the whole status block is guarded.
             var engine = CompanionRoom?.EngineVm;
             if (engine != null)
             {
-                var provider = App.Settings?.Current?.CompanionPrompt?.AiProvider ?? Models.AiProviderType.Cloud;
-                if (App.Ai?.IsAvailable == true)
+                try
                 {
-                    var remaining = App.Ai.DailyRequestsRemaining;
-                    engine.SetStatus(remaining < 0
-                        ? Loc.Get("companion_engine_status_ready")
-                        : Loc.GetF("companion_engine_status_ready_fmt", remaining),
-                        healthy: true);
+                    var provider = App.Settings?.Current?.CompanionPrompt?.AiProvider ?? Models.AiProviderType.Cloud;
+                    if (App.Ai?.IsAvailable == true)
+                    {
+                        var remaining = App.Ai.DailyRequestsRemaining;
+                        engine.SetStatus(remaining < 0
+                            ? Loc.Get("companion_engine_status_ready")
+                            : Loc.GetF("companion_engine_status_ready_fmt", remaining),
+                            healthy: true);
+                    }
+                    else if (provider == Models.AiProviderType.OpenAiCompatible)
+                    {
+                        engine.SetStatus(Loc.Get("label_ai_custom_error"), healthy: false);
+                    }
+                    else
+                    {
+                        engine.SetStatus(Loc.Get("label_ai_initializing"), healthy: false);
+                    }
                 }
-                else if (provider == Models.AiProviderType.OpenAiCompatible)
+                catch (Exception ex)
                 {
-                    engine.SetStatus(Loc.Get("label_ai_custom_error"), healthy: false);
-                }
-                else
-                {
-                    engine.SetStatus(Loc.Get("label_ai_initializing"), healthy: false);
+                    App.Logger?.Warning(ex, "UpdatePatreonUI: AI status read failed");
+                    try { engine.SetStatus(Loc.Get("label_ai_initializing"), healthy: false); } catch { }
                 }
             }
 
@@ -705,6 +716,7 @@ namespace ConditioningControlPanel
             // Show cloud settings backup section if user has a cloud identity
             AppSettingsTab.CloudSettingsBackupSection.Visibility = hasUnifiedId ? Visibility.Visible : Visibility.Collapsed;
             AppSettingsTab.DataPrivacySection.Visibility = hasUnifiedId ? Visibility.Visible : Visibility.Collapsed;
+            AppSettingsTab.SectionData.RefreshDeleteAccountRow();
             if (hasUnifiedId)
             {
                 _ = UpdateBackupStatus();
@@ -858,6 +870,9 @@ namespace ConditioningControlPanel
         /// <param name="userAsked">Called from the Inbox row, which is the user asking for it.</param>
         internal void OfferAchievementSharingAfterDiscordLink(bool userAsked = false)
         {
+            // Switched off by the owner (2026-11-07): no unasked prompt. The Discord page's checkbox
+            // stays, and a row the user opens (userAsked) still asks.
+            if (!userAsked && !Services.Startup.PopupSwitches.DiscordSharePrompt) return;
             var s = App.Settings?.Current;
             if (s == null) return;
 
@@ -1159,6 +1174,9 @@ namespace ConditioningControlPanel
             {
                 var patreon = App.Patreon;
                 if (patreon?.HasPremiumAccess != true) { TierOnNoticePass(mayShow: false); return; }
+                // Switched off by the owner (2026-11-07): no celebration card, big or small. The
+                // tier is still recorded (TierOnNoticePass), so the small card never fires late.
+                if (!Services.Startup.PopupSwitches.TierCelebration) { TierOnNoticePass(mayShow: false); return; }
                 // An invite week is a free trial, not a purchase: celebrating it would spend the
                 // tier-1 seen-flag and the friend's real subscription later would get no card.
                 if (patreon.IsInviteWeekOnly) { TierOnNoticePass(mayShow: false); return; }
@@ -1220,7 +1238,7 @@ namespace ConditioningControlPanel
                     settings.LastKnownEffectiveTier = verdict.Record;
                     App.Settings?.Save();
                 }
-                if (!verdict.Owed || !mayShow) return;
+                if (!verdict.Owed || !mayShow || !Services.Startup.PopupSwitches.TierCelebration) return;
                 // The once-ever celebration still owed for this tier says it instead (no two cards).
                 if (TierCelebration.IsOwed(settings.SeenFeatureIntros, current, onRise: true)) return;
                 var title = Loc.Get(TierOnNotice.TitleKey(current));

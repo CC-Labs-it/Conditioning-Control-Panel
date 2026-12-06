@@ -257,30 +257,27 @@ public sealed class ProfileBubbleParityTests : IDisposable
             double Angle() => visual.RenderTransform is TransformGroup g
                 ? g.Children.OfType<RotateTransform>().Single().Angle
                 : (visual.RenderTransform as RotateTransform)?.Angle ?? 0;
-            double maxTilt = 0, minOpacity = 1;
-            void Run()
+            var clock = new TestAnimationClock();
+            clock.Attach(visual);
+            DisplayFlash(shell);
+            Dispatcher.UIThread.RunJobs(); // deliver the overlay notification before starting the timeline
+            clock.Step(0);
+            foreach (var (ms, angle) in new[] { (90, -12.0), (220, 9.0), (340, -5.0), (480, 0.0) })
             {
-                for (int i = 0; i < 60; i++)
-                {
-                    Dispatcher.UIThread.RunJobs();
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    maxTilt = Math.Max(maxTilt, Math.Abs(Angle()));
-                    minOpacity = Math.Min(minOpacity, visual.Opacity);
-                }
+                clock.Step(ms);
+                Assert.Equal(animates ? angle : 0, Angle(), 5);
+                Assert.Equal(1, visual.Opacity);
             }
 
-            DisplayFlash(shell);
-            Run();
-            if (animates) Assert.True(maxTilt > 1, $"a flash never tilted the bubble (max {maxTilt})");
-            else Assert.Equal(0, maxTilt);
-            Assert.Equal(1, minOpacity);
-
-            maxTilt = 0;
             DisplaySubliminal();
-            Run();
-            if (animates) Assert.True(minOpacity < 0.95, $"a subliminal never dipped the bubble (min {minOpacity})");
-            else Assert.Equal(1, minOpacity);
-            Assert.Equal(0, maxTilt);
+            Dispatcher.UIThread.RunJobs();
+            clock.Step(1000); // establish the new animation's starting time
+            clock.Step(1300);
+            Assert.Equal(animates ? 0.55 : 1, visual.Opacity, 5);
+            Assert.Equal(0, Angle(), 5);
+            clock.Step(1600);
+            Assert.Equal(1, visual.Opacity, 5);
+            Assert.Equal(0, Angle(), 5);
         }
         finally
         {
@@ -300,30 +297,32 @@ public sealed class ProfileBubbleParityTests : IDisposable
     {
         var shell = Shell();
         var field = typeof(MainShellWindow).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)!;
-        void Fire()
+        var otherField = typeof(MainShellWindow).GetField(feature == "flash" ? "_profileBubbleLastShimmer" : "_profileBubbleLastWobble", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        shell.ProfileBubbleUtcNow = () => now;
+        void Fire(string which)
         {
-            if (feature == "flash") DisplayFlash(shell); else DisplaySubliminal();
+            if (which == "flash") DisplayFlash(shell); else DisplaySubliminal();
             Dispatcher.UIThread.RunJobs();
         }
         try
         {
-            Fire();
-            var first = (DateTime)field.GetValue(shell)!;
-            Assert.True(first > DateTime.UtcNow.AddSeconds(-1));
-            Fire();
-            Assert.Equal(first, field.GetValue(shell));
-            // Just inside the throttle stays suppressed; just outside is accepted.
-            var recent = DateTime.UtcNow.AddMilliseconds(-interval + 100);
-            field.SetValue(shell, recent);
-            Fire();
-            Assert.Equal(recent, field.GetValue(shell));
-            field.SetValue(shell, DateTime.UtcNow.AddMilliseconds(-interval - 100));
-            Fire();
-            var accepted = (DateTime)field.GetValue(shell)!;
-            Assert.True(accepted > DateTime.UtcNow.AddSeconds(-1));
+            Fire(feature);
+            Assert.Equal(now, field.GetValue(shell));
+            Fire(feature);
+            Assert.Equal(now, field.GetValue(shell));
+            // The other feature has its own throttle.
+            Fire(feature == "flash" ? "subliminal" : "flash");
+            Assert.Equal(now, otherField.GetValue(shell));
+            now = now.AddMilliseconds(interval - 1);
+            Fire(feature);
+            Assert.Equal(now.AddMilliseconds(-interval + 1), field.GetValue(shell));
+            now = now.AddMilliseconds(1);
+            Fire(feature);
+            Assert.Equal(now, field.GetValue(shell));
             shell.Close();
             field.SetValue(shell, DateTime.MinValue);
-            Fire();
+            Fire(feature);
             Assert.Equal(DateTime.MinValue, field.GetValue(shell));
         }
         finally { FlashOverlay.CloseAll(final: false); SubliminalOverlay.CloseAll(); shell.Close(); Dispatcher.UIThread.RunJobs(); }

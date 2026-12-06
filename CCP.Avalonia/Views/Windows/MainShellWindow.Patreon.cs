@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -35,7 +36,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Named<Tabs.AvailableSubjectsTabView>("AvailableSubjectsTab")?.Repaint();
             RefreshTierDependentViews();
             var haptics = StudioRack?.HapticsPanel;
-            var hapticsOpen = CoreEntitlement.HasPremium || CoreEntitlement.IsFreeToday("haptics");
+            var hapticsOpen = ConditioningControlPanel.Services.Haptics.HapticsAccess.IsOpen;
             if (haptics?.FindControl<Control>("HapticsContentGrid") is { } grid)
             {
                 grid.Opacity = hapticsOpen ? 1.0 : 0.3;
@@ -45,7 +46,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (haptics?.FindControl<Control>(box) is { } b) b.IsEnabled = hapticsOpen;
 
             RefreshPremiumGate(Named<Control>("BambiTakeoverTab"), "BambiTakeoverGate", "takeover");
-            RefreshPremiumGate(haptics, "HapticsGate", "haptics");
+            // Toys are free: the padlock veil is never drawn, whatever the tier.
+            if (haptics?.FindControl<Control>("HapticsGate") is { } hapticsGate) hapticsGate.IsVisible = !hapticsOpen;
             RefreshPremiumGate(Named<Control>("RemoteControlTab"), "RemoteControlGate", "remote");
             RefreshPremiumGate(Named<Control>("AwarenessTab"), "AwarenessGate", "awareness");
             RefreshLockdownGate();
@@ -57,7 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.Patreon.cs:92, over the shared Core flag pass. Skipped while the seam is
         /// unseeded: WPF never runs it before App.Patreon exists, and a head that cannot read the account
         /// must not wipe a patron's settings. Keyword and window awareness reconcile below and the lapse
-        /// stops the mantra chant; OCR, autonomy and the haptics mixer remain follow-ups here.</summary>
+        /// stops mantra chant and Takeover; OCR and the haptics mixer remain follow-ups here.</summary>
         private bool _lapseUnsaved;   // cleared in memory, not yet written by an entitlement event
 
         private void EnforceEntitlementLapse(bool persist)
@@ -65,7 +67,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 if (CoreEntitlement.HasPremiumProvider is null) return;
+                if (NoteDailyGiftUse(CoreSettings.Current)) CoreSettings.Save();
                 var cleared = Services.EntitlementLapse.Enforce(CoreSettings.Current);
+                var rowsDirty = MaybePostRelockRow(CoreSettings.Current);
+                rowsDirty |= MaybePostMemberHello(CoreSettings.Current);
+                if (rowsDirty) CoreSettings.Save();
                 foreach (var f in cleared) Serilog.Log.Information("Entitlement lapsed: {Feature} switched off", f);
                 _lapseUnsaved |= cleared.Count > 0;
                 if (persist && _lapseUnsaved)
@@ -76,6 +82,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF MainWindow.Patreon.cs:108 - the lapse stops the engine, not just the flag.
                 if (cleared.Contains("mantra-chant")) App.MantraChant.Stop(); // WPF MainWindow.Patreon.cs:196
                 if (cleared.Contains("awareness-mode")) App.WindowAwareness.Stop();
+                if (cleared.Contains("takeover"))
+                {
+                    Autonomy.Stop();
+                    TakeoverAnnouncerOverlay.CloseActive();
+                    FollowTakeoverQuestTick(false);
+                    UpdateAutonomyButtonState(false);
+                }
                 // WPF Patreon.cs:152 - the mirror case: entitlement resolving late re-arms what the
                 // settings (and consent) already ask for. Start() re-checks everything itself.
                 var s = CoreSettings.Current;
@@ -86,7 +99,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Do not re-attach a user-disabled keyboard source on ordinary tab refreshes.
                 if (!Platform.KeywordTriggerHead.Engine.IsActive || !Platform.KeywordAudioRuntime.HasAccess)
                     Platform.KeywordTriggerHead.Sync();
+                // WPF MainWindow.Patreon.cs:326: the day it closes is no longer silent (proposal 4b), the closed row once.
+                MaybePostLapseRow();
                 if (cleared.Count == 0) return;
+                SyncAwareness();
+                SyncHero();
                 Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.SyncFromSettings();
                 Named<Tabs.AwarenessTabView>("AwarenessTab")?.SyncAwarenessTabUi();
                 StudioRack?.HapticsPanel.LoadHapticsSettingsToUi();   // haptics Enabled may just have been cleared
@@ -152,10 +169,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 whitelisted: p?.IsWhitelisted == true).Prominent;
         }
 
-        /// <summary>WPF StartPatreonReconnectFromGate. This head's Account Patreon button is empty, so the repair is
-        /// the unified sign-in (which re-links Patreon). A seam so tests do not open the real dialog.</summary>
+        /// <summary>WPF StartPatreonReconnectFromGate: open Account and link Patreon.</summary>
         internal System.Func<System.Threading.Tasks.Task>? ReconnectFromGateOverride;
-        private System.Threading.Tasks.Task ReconnectFromGate() => ReconnectFromGateOverride?.Invoke() ?? OpenUnifiedLoginDialog();
+        private System.Threading.Tasks.Task ReconnectFromGate()
+        {
+            if (ReconnectFromGateOverride != null) return ReconnectFromGateOverride();
+            var account = AppSettingsPage?.SectionAccount;
+            var button = account?.FindControl<Button>("BtnLinkPatreon");
+            if (button == null || !button.IsEnabled) return System.Threading.Tasks.Task.CompletedTask;
+            OpenAppSettingsSection("account");
+            return account.ReconnectPatreonAsync();
+        }
 
         /// <summary>WPF App.xaml.cs:512 ShowDeniedHandler: the Reconnect toast for a patron whose grant died here,
         /// otherwise the refusal with "See tiers" opening the vault card at the tier this door needs.</summary>
@@ -234,6 +258,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF OnPatreonTierChanged: Programs rebuilds on a tier change only, not on every navigation. A SubscribeStar
                 // change rebuilds it once, in InitializeSubscribeStarDependents (WPF OnSubscribeStarTierChanged).
                 if (ReferenceEquals(sender, patreon)) Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
+                // WPF ProgramsTab.cs:469-478: the Dashboard's Today card refreshes with every Programs refresh,
+                // even while Programs is hidden (#3920).
+                SettingsPage?.RefreshProgramTodayCard();
                 RefreshTierDependentViews();
                 RefreshProfileBubble();
                 MaybeShowPremiumCelebration();
@@ -245,7 +272,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             void Focused(object? sender, System.EventArgs e) => _ = Platform.AccountSeed.OnAppFocusedAsync();
             Activated += Focused;
             // WPF OnGraceClosed: the veils repaint from App.axaml.cs; Programs gate on the same entitlement at build time.
-            void GraceClosed() => Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
+            void GraceClosed()
+            {
+                Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
+                SettingsPage?.RefreshProgramTodayCard();
+                RefreshProfileBubble();   // WPF OnGraceClosed (MainWindow.Patreon.cs:1206)
+            }
             Platform.AccountSeed.GraceClosed += GraceClosed;
             if (patreon != null) patreon.TierChanged += tier;
             if (substar != null) substar.TierChanged += tier;
@@ -269,6 +301,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _pendingRiseTier = 0;
             try
             {
+                // Switched off by the owner (2026-11-07, WPF Patreon.cs:1249): no celebration card, big or small.
+                // The tier is still recorded (TierOnNoticePass), so the small card never fires late.
+                if (!Platform.PopupSwitches.TierCelebration) { TierOnNoticePass(mayShow: false); return; }
                 if (!CoreAccount.HasPremiumAccess) return;
                 var s = CoreSettings.Current;
                 if (ProviderSubscription.IsInviteWeekOnly(Platform.AccountSeed.Patreon, Platform.AccountSeed.SubscribeStar, s)) return;
@@ -343,7 +378,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CoreSettings.Save();
         }
 
-        internal void TierOnNoticePass()
+        internal void TierOnNoticePass() => TierOnNoticePass(mayShow: true);
+
+        internal void TierOnNoticePass(bool mayShow)
         {
             try
             {
@@ -358,7 +395,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     s.LastKnownEffectiveTier = verdict.Record;
                     if (hadReading) CoreSettings.Save();
                 }
-                if (!verdict.Owed || TierCelebration.IsOwed(s.SeenFeatureIntros, current, onRise: true)) return;
+                if (!verdict.Owed || !mayShow || !Platform.PopupSwitches.TierCelebration) return;
+                if (TierCelebration.IsOwed(s.SeenFeatureIntros, current, onRise: true)) return;
                 var title = Loc.Get(Services.TierOnNotice.TitleKey(current));
                 var body = Loc.Get("tier_on_body");
                 Platform.StartupLadder.PresentOrInbox(new Services.Startup.InboxItem

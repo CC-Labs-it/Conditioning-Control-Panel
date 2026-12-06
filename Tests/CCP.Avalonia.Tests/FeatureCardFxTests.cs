@@ -23,6 +23,44 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class FeatureCardFxTests
 {
+    // Restack b117 (#3551): the wall follows ownership changes and drops its hook when detached.
+    [Fact]
+    public void WallBadgesFollowOwnershipChangesAndReattach() => WithCard((window, host, card) =>
+    {
+        var saved = PrizeOwnership.IsGranted;
+        var owned = new System.Collections.Generic.HashSet<string>();
+        PrizeOwnership.IsGranted = owned.Contains;
+        var wall = new ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView();
+        try
+        {
+            host.Children.Add(wall);
+            Dispatcher.UIThread.RunJobs();
+            var flash = wall.FindControl<FeatureCard>("CardFlash")!;
+            var bubble = wall.FindControl<FeatureCard>("CardBubblePop")!;
+            Assert.False(flash.ShowV2Badge || bubble.ShowV2Badge);
+            owned.Add(PrizeOwnership.BubbleRain);
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.RaiseGrantsChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(bubble.ShowV2Badge);
+            Assert.False(flash.ShowV2Badge);
+            owned.Clear(); owned.Add(PrizeOwnership.FlashPendulum);
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.RaiseGrantsChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(flash.ShowV2Badge);
+            Assert.False(bubble.ShowV2Badge);
+            host.Children.Remove(wall);
+            Dispatcher.UIThread.RunJobs();
+            owned.Clear();
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.RaiseGrantsChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(flash.ShowV2Badge); // detached view unsubscribed
+            host.Children.Add(wall);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(flash.ShowV2Badge || bubble.ShowV2Badge);
+        }
+        finally { host.Children.Remove(wall); PrizeOwnership.IsGranted = saved; }
+    });
+
     [Fact]
     public void QuickReleaseRetargetsFromAnimatedPressAndOvershootsOnePixel() => WithCard((window, host, card) =>
     {
@@ -49,6 +87,73 @@ public sealed class FeatureCardFxTests
         Assert.Equal(-3, travel.Y, 6);
         clock.Step(2140);
         Assert.Equal(-2, travel.Y, 6);
+    });
+
+    [Fact]
+    public void InterruptedMuteFadeReversesFromDisplayedOpacity() => WithCard((window, host, card) =>
+    {
+        var mute = card.FindControl<Border>("ImgIconMute")!;
+        var clock = new TestAnimationClock();
+        mute.SetValue(TestAnimationClock.Property, clock.Instance);
+        card.DimWhenInactive = true;
+        clock.Step(0); clock.Step(100);
+        Assert.Equal(0.75, mute.Opacity, 6);
+        Hover(card, window, true);
+        Assert.Equal(0.75, mute.Opacity, 6);
+        clock.Step(200); clock.Step(250);
+        double from = mute.Opacity;
+        Assert.Equal(0.421875, from, 6);
+        Hover(card, window, false);
+        Assert.Equal(from, mute.Opacity, 6); // no jump to the old target
+        card.IsActive = true;
+        Assert.Equal(from, mute.Opacity, 6);
+        clock.Step(300); clock.Step(500);
+        Assert.Equal(0, mute.Opacity, 6);
+    });
+
+    [Fact]
+    public void V2BadgeIsOptInAndReversible() => WithCard((window, host, card) =>
+    {
+        var badge = card.FindControl<Border>("V2BadgeHost")!;
+        Assert.False(badge.IsVisible);
+        card.ShowV2Badge = true;
+        Assert.True(badge.IsVisible);
+        card.ShowV2Badge = false;
+        Assert.False(badge.IsVisible);
+        Assert.False(badge.IsHitTestVisible);
+    });
+
+    // Restack b214 (#4144): a Home tile keeps the rim light but neither lifts nor pops its art, and a card
+    // that becomes a Home tile while hovered drops both at once.
+    [Fact]
+    public void HomeHoverKeepsRimButDoesNotLiftOrPopArt() => WithCard((window, host, card) =>
+    {
+        CoreSettings.Current.MotionLevel = MotionLevel.Off;
+        Env.RaiseMotionGateChanged();
+        try
+        {
+            card.DashboardDepth = true;
+            var scale = (ScaleTransform)card.FindControl<Border>("RootBorder")!.RenderTransform!;
+            var art = card.FindControl<Border>("ImgIconHost")!;
+            var rim = card.FindControl<Border>("RimLight")!;
+            Hover(card, window, true);
+            Assert.Equal(1, scale.ScaleX);
+            Assert.Equal(0.85, rim.Opacity, 3);
+            Assert.True(art.RenderTransform == null || art.RenderTransform.Value.IsIdentity);
+            Hover(card, window, false);
+            card.DashboardDepth = false;
+            Hover(card, window, true);
+            Assert.Equal(1.02, scale.ScaleX, 3);
+            Assert.False(art.RenderTransform!.Value.IsIdentity);
+            card.DashboardDepth = true;
+            Assert.Equal(1, scale.ScaleX);
+            Assert.True(art.RenderTransform!.Value.IsIdentity);
+        }
+        finally
+        {
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            Env.RaiseMotionGateChanged();
+        }
     });
 
     [Fact]

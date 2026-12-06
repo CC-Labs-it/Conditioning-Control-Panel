@@ -47,7 +47,7 @@
          ================================================================ -->
 
     <UserControl.Resources>
-        <!-- ponytail: local copy of DevicesSettingsSection.xaml:SettingChip, hoist when a second view needs it -->
+        <!-- SettingChip stays local: the hover border brush is specific to this section. -->
         <ControlTheme x:Key="SettingChip" TargetType="Border">
             <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
@@ -167,7 +167,6 @@
                                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                                             FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
                                     <Button x:Name="BtnWebcamDebugQuickRecal" Content="{loc:Str btn_devices_quick_recal}"
-                                            ToolTip.Tip="{loc:Str tooltip_devices_quick_recal}"
                                             Padding="11,6" Margin="0,0,6,0" VerticalAlignment="Center"
                                             Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
@@ -226,17 +225,17 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Grid.Row="0" Grid.Column="2" Theme="{StaticResource SettingChip}"
+                                        <Border x:Name="DriftChip" Grid.Row="0" Grid.Column="2" Theme="{StaticResource SettingChip}"
                                                 ToolTip.Tip="{loc:Str tooltip_devices_auto_drift}">
                                             <Grid MinHeight="22">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str set2_devices_auto_drift}"
-                                                           Foreground="{DynamicResource TextLightBrush}"
-                                                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                                           VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                <StackPanel Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{loc:Str set2_devices_auto_drift}" Foreground="{DynamicResource TextLightBrush}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                    <TextBlock x:Name="TxtDriftUnavailable" Text="{loc:Str webcam_drift_unavailable}" TextWrapping="Wrap" IsVisible="False"/>
+                                                </StackPanel>
                                                 <CheckBox Grid.Column="1" x:Name="ChkWebcamDriftCorrection"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                             </Grid>

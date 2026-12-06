@@ -1,6 +1,8 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Threading;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Serilog;
 
@@ -20,6 +22,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal interface IVoice : IDisposable { double Volume { set; } }
 
         private readonly Func<string, double, bool, Action, IVoice?> _play;
+        private readonly Func<string, Action, LibVlcAudio.IPreparedVoice?> _prepare;
         private readonly TimeProvider _time;
         private readonly Func<double> _roll;
         private readonly Random _random = new();
@@ -29,6 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private IVoice? _oneShot, _loop;
         private bool _running, _sessionMode;
         private int _sessionBase;
+        private long _generation, _loopGeneration;
         private DateTime _sessionStart;
         private double _frequency = 6, _volume = 0.5;
 
@@ -37,9 +41,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <param name="play">Starts a clip (path, 0..1 volume, loop, called once when it ends or errors)
         /// or returns null when it cannot.</param>
-        internal MindWipePlayer(Func<string, double, bool, Action, IVoice?> play, TimeProvider? time = null, Func<double>? roll = null)
+        internal MindWipePlayer(Func<string, double, bool, Action, IVoice?> play, Func<string, Action, LibVlcAudio.IPreparedVoice?> prepare, TimeProvider? time = null, Func<double>? roll = null)
         {
             _play = play;
+            _prepare = prepare;
             _time = time ?? TimeProvider.System;
             _roll = roll ?? _random.NextDouble;
             ReloadClips();
@@ -63,6 +68,64 @@ namespace ConditioningControlPanel.Avalonia.Platform
             CoreMindWipe.UpdateSettingsProvider = UpdateSettings;
             CoreMindWipe.ReloadClipsProvider = ReloadClips;
             CoreMindWipe.ClipCountProvider = () => ClipCount;
+            WatchMaster();
+        }
+
+        // WPF MindWipeService.cs:136-160,173-174: whatever is sounding follows the master dial live, whoever moves it.
+        private AppSettings? _masterSettings;
+        private SettingsService? _masterService;
+
+        internal void WatchMaster()
+        {
+            UnwatchMaster();
+            lock (_lock)
+            {
+                _masterSettings = CoreSettings.Current;
+                _masterSettings.PropertyChanged += OnSettingChanged;
+                _masterService = CoreSettings.Service;
+                if (_masterService != null) _masterService.CurrentReplaced += OnSettingsReplaced;
+            }
+        }
+
+        internal void UnwatchMaster()
+        {
+            lock (_lock)
+            {
+                if (_masterSettings != null) _masterSettings.PropertyChanged -= OnSettingChanged;
+                if (_masterService != null) _masterService.CurrentReplaced -= OnSettingsReplaced;
+                _masterSettings = null;
+                _masterService = null;
+            }
+        }
+
+        private void OnSettingChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AppSettings.MasterVolume))
+                lock (_lock) ApplyGain();
+        }
+
+        // A cloud restore or reset swaps the settings object: follow it, and its level.
+        private void OnSettingsReplaced()
+        {
+            lock (_lock)
+            {
+                if (_masterSettings == null) return;
+                _masterSettings.PropertyChanged -= OnSettingChanged;
+                _masterSettings = CoreSettings.Current;
+                _masterSettings.PropertyChanged += OnSettingChanged;
+                ApplyGain();
+            }
+        }
+
+        /// <summary>The level heard: the feature's own beneath the master (WPF CurrentGain, MindWipeService.cs:136).</summary>
+        internal double CurrentGain => MindWipeSchedule.EffectiveVolume(CoreSettings.Current.MasterVolume, _volume);
+
+        // Under _lock. A disposed voice must not keep the other one from following the dial.
+        private void ApplyGain()
+        {
+            var gain = CurrentGain;
+            try { if (_oneShot != null) _oneShot.Volume = gain; } catch (Exception ex) { Log.Debug(ex, "MindWipe: one-shot gain"); }
+            try { if (_loop != null) _loop.Volume = gain; } catch (Exception ex) { Log.Debug(ex, "MindWipe: loop gain"); }
         }
 
         internal void ReloadClips()
@@ -118,6 +181,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 wasRunning = _running;
                 _running = false;
+                ++_generation;
                 oneShot = _oneShot; _oneShot = null;
                 tick = _tick; _tick = null;
             }
@@ -133,14 +197,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 _frequency = MindWipeSchedule.ClampFrequency(frequencyPerHour);
                 _volume = MindWipeSchedule.ClampVolume(volume);
-                if (_oneShot != null) _oneShot.Volume = _volume;
-                if (_loop != null) _loop.Volume = _volume;
+                ApplyGain();
             }
         }
 
         /// <summary>WPF Timer_Tick: no random clips over a loop.</summary>
         private void Tick()
         {
+            long generation;
             lock (_lock)
             {
                 if (!_running || _loop != null || _clips.Length == 0) return;
@@ -149,50 +213,78 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     ? MindWipeSchedule.SessionProbability(_sessionBase, _time.GetLocalNow().DateTime - _sessionStart)
                     : MindWipeSchedule.Probability(_frequency);
                 if (_roll() >= probability) return;
+                generation = ++_generation;
             }
-            PlayOnce();
+            PlayOnce(generation);
         }
 
         /// <summary>WPF TriggerOnce: plays at the saved volume, with the service stopped too.</summary>
         internal void TriggerOnce()
         {
-            lock (_lock) _volume = MindWipeSchedule.ClampVolume(CoreSettings.Current.MindWipeVolume / 100.0);
-            PlayOnce();
-        }
-
-        private void PlayOnce()
-        {
-            string clip;
-            double volume;
+            long generation;
             lock (_lock)
             {
-                if (_clips.Length == 0) return;
-                clip = _clips[_random.Next(_clips.Length)];
-                volume = _volume;
+                _volume = MindWipeSchedule.ClampVolume(CoreSettings.Current.MindWipeVolume / 100.0);
+                generation = ++_generation;
             }
-            IVoice? voice = null;
-            voice = _play(clip, volume, false, () => { lock (_lock) if (ReferenceEquals(_oneShot, voice)) _oneShot = null; });
-            IVoice? displaced;
-            lock (_lock) { displaced = _oneShot; _oneShot = voice; }
+            PlayOnce(generation);
+        }
+
+        private void PlayOnce(long generation)
+        {
+            // WPF MindWipeService.cs:803: endpoint down, stay quiet instead of opening a device.
+            if (CoreAudio.IsOutputSuppressed) return;
+            string clip;
+            lock (_lock)
+            {
+                if (generation != _generation || _clips.Length == 0) return;
+                clip = _clips[_random.Next(_clips.Length)];
+            }
+            LibVlcAudio.IPreparedVoice? voice = null;
+            voice = _prepare(clip, () => { lock (_lock) if (ReferenceEquals(_oneShot, voice)) _oneShot = null; });
+            IVoice? displaced = null;
+            bool started = false;
+            double volume = 0;
+            lock (_lock)
+            {
+                // A Stop or a newer one-shot while this one prepared wins; the gain is read now, so a
+                // volume change during preparation is heard from the first sample.
+                if (generation == _generation && voice != null)
+                {
+                    volume = CurrentGain;
+                    voice.Volume = volume;
+                    if (voice.Play() && generation == _generation)
+                    {
+                        displaced = _oneShot; _oneShot = voice; started = true;
+                    }
+                }
+            }
             displaced?.Dispose();
+            if (!started) { voice?.Dispose(); return; }
             // WPF App.xaml.cs:750-752: a played one-shot feeds the memory favourite.
-            if (voice != null) App.NoteFeatureUsed(Services.Companion.Brain.MemorySignalWriter.FeatureMindWipe);
-            Log.Debug("MindWipe: Playing {File} at volume {Vol}%", Path.GetFileName(clip), volume * 100);
+            App.NoteFeatureUsed(Services.Companion.Brain.MemorySignalWriter.FeatureMindWipe);
+            // The bug report's recent sounds (WPF MindWipeService.cs:918, via EngineOffAudioLog).
+            ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("mindwipe", clip, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
+            Log.Debug("MindWipe: Playing {File} at {Heard}% after master", Path.GetFileName(clip), Math.Round(volume * 100));
         }
 
         internal void StartLoop(double volume)
         {
             StopLoop();
             string clip;
+            long generation;
             lock (_lock)
             {
                 if (_clips.Length == 0) { Log.Warning("MindWipe: No audio files available for loop"); return; }
                 clip = _clips[_random.Next(_clips.Length)];
                 _volume = MindWipeSchedule.ClampVolume(volume);
+                generation = _loopGeneration;   // StopLoop above advanced it
             }
+            // WPF MindWipeService.cs:477: endpoint down, no loop device is opened.
+            if (CoreAudio.IsOutputSuppressed) return;
             IVoice? voice = null;
             // A loop that dies (decode error, device gone) is no longer looping: IsLooping says so.
-            voice = _play(clip, _volume, true, () =>
+            voice = _play(clip, CurrentGain, true, () =>
             {
                 ITimer? dead = null;
                 lock (_lock) if (ReferenceEquals(_loop, voice)) { _loop = null; dead = _cleanSlate; _cleanSlate = null; }
@@ -200,20 +292,37 @@ namespace ConditioningControlPanel.Avalonia.Platform
             });
             if (voice == null) return;
             var started = _time.GetTimestamp();
-            var check = _time.CreateTimer(_ =>
+            bool stale;
+            lock (_lock)
             {
-                lock (_lock) if (!ReferenceEquals(_loop, voice)) return;
-                CleanSlate?.Invoke(_time.GetElapsedTime(started).TotalSeconds);
-            }, null, TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan);
-            lock (_lock) { _loop = voice; _cleanSlate = check; }
-            Log.Information("MindWipe: Loop started with {File} at {Vol}% volume", Path.GetFileName(clip), volume * 100);
+                // Restack b178 (#4375): a Stop (panic) or a newer StartLoop while this one built its
+                // voice wins. WPF MindWipeService.cs:553-563 arbitrates the same way under its lock.
+                stale = generation != _loopGeneration;
+                if (!stale)
+                {
+                    _loop = voice;
+                    _cleanSlate = _time.CreateTimer(_ =>
+                    {
+                        lock (_lock) if (!ReferenceEquals(_loop, voice)) return;
+                        CleanSlate?.Invoke(_time.GetElapsedTime(started).TotalSeconds);
+                    }, null, TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan);
+                }
+            }
+            if (stale)
+            {
+                voice.Dispose();
+                Log.Debug("MindWipe: a stop beat the loop start, voice discarded");
+                return;
+            }
+            ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("mindwipe-loop", clip, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);   // WPF MindWipeService.cs:485
+            Log.Information("MindWipe: Loop started with {File} at {Vol}% volume, {Heard}% after master", Path.GetFileName(clip), volume * 100, Math.Round(CurrentGain * 100));
         }
 
         internal void StopLoop()
         {
             IVoice? loop;
             ITimer? check;
-            lock (_lock) { loop = _loop; _loop = null; check = _cleanSlate; _cleanSlate = null; }
+            lock (_lock) { ++_loopGeneration; loop = _loop; _loop = null; check = _cleanSlate; _cleanSlate = null; }
             check?.Dispose();
             loop?.Dispose();
         }

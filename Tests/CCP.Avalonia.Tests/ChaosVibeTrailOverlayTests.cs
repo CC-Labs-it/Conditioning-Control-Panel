@@ -6,7 +6,10 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.Chaos;
 using Xunit;
@@ -72,6 +75,137 @@ public sealed class ChaosVibeTrailOverlayTests
                 Assert.Equal(260 / s - 29, Canvas.GetLeft(glow), 3);
             }
             finally { w.Close(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    // A refusal is remembered only until run teardown (restack b124, #4319), so one refused run
+    // never disables the trail for later runs. The refusal path closes the window without clearing it.
+    // WPF ChaosVibeTrailOverlay.cs:33-50 (restack b131, #4116).
+    [Fact]
+    public async Task Precreation_shows_and_hides_the_same_window_once()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            int opened = 0;
+            double? opacityWhenOpened = null;
+            ChaosVibeTrailOverlay.BeforePrewarmForTests = w => w.Opened += (_, _) =>
+            {
+                opened++;
+                opacityWhenOpened = w.Opacity;
+            };
+            try
+            {
+                ChaosVibeTrailOverlay.EnsureCreated();
+                var w = ChaosVibeTrailOverlay.Active;
+                Assert.NotNull(w);
+                Assert.Equal(1, opened);
+                Assert.Equal(0d, opacityWhenOpened.GetValueOrDefault(-1));
+                Assert.Equal(1d, w!.Opacity);
+                Assert.False(w.IsVisible);
+                Assert.False(w.IsFollowing);
+                ChaosVibeTrailOverlay.EnsureCreated();
+                Assert.Same(w, ChaosVibeTrailOverlay.Active);
+                Assert.Equal(1, opened);
+            }
+            finally
+            {
+                ChaosVibeTrailOverlay.BeforePrewarmForTests = null;
+                ChaosVibeTrailOverlay.CloseActive();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    // Run start is on the UI thread: a teardown right after it must not be undone by a queued create (#4015).
+    [Fact]
+    public async Task Precreation_cannot_recreate_the_trail_after_immediate_close()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            ChaosVibeTrailOverlay.EnsureCreated();
+            Assert.NotNull(ChaosVibeTrailOverlay.Active);
+            ChaosVibeTrailOverlay.CloseActive();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(ChaosVibeTrailOverlay.Active);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Refusal_is_cached_until_teardown()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var refused = typeof(ChaosVibeTrailOverlay).GetField("_refused",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            try
+            {
+                refused.SetValue(null, true);
+                ChaosVibeTrailOverlay.Start();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(ChaosVibeTrailOverlay.Active);
+                Assert.True((bool)refused.GetValue(null)!);
+                ChaosVibeTrailOverlay.CloseActive();
+                Assert.False((bool)refused.GetValue(null)!);
+            }
+            finally { refused.SetValue(null, false); ChaosVibeTrailOverlay.CloseActive(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Start_raises_only_for_pinned_playing_video_and_demotes_unpinned()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var settings = CoreSettings.Current;
+            var oldPin = settings.ChaosPinOnTop;
+            var oldVideo = CoreEngine.Video;
+            var scheduler = MandatoryVideoOverlay.Instance.Scheduler;
+            var playing = scheduler.GetType().GetField("_playing", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var oldPlaying = playing.GetValue(scheduler);
+            var oldRaise = X11Overlay.RaiseRequestedForTests;
+            int raises = 0;
+            try
+            {
+                settings.ChaosPinOnTop = true;
+                CoreEngine.Video = scheduler;
+                ChaosVibeTrailOverlay.SkipPlatformChecksForTests = true;
+                ChaosVibeTrailOverlay.EnsureCreated();
+                var w = ChaosVibeTrailOverlay.Active!;
+                w.Show(); // Headless cannot supply a native click-through surface.
+                X11Overlay.RaiseRequestedForTests = window => { Assert.Same(w, window); Assert.True(w.IsVisible); raises++; };
+                playing.SetValue(scheduler, false);
+                ChaosVibeTrailOverlay.Start();
+                Assert.Equal(0, raises);
+                playing.SetValue(scheduler, true);
+                ChaosVibeTrailOverlay.Start();
+                Assert.Equal(1, raises);
+                settings.ChaosPinOnTop = false;
+                w.Topmost = true;
+                ChaosVibeTrailOverlay.Start();
+                Assert.Equal(1, raises);
+                Assert.False(w.Topmost);
+                playing.SetValue(scheduler, false);
+                w.Topmost = true;
+                ChaosVibeTrailOverlay.Start();
+                Assert.Equal(1, raises);
+                Assert.False(w.Topmost);
+            }
+            finally
+            {
+                ChaosVibeTrailOverlay.CloseActive();
+                ChaosVibeTrailOverlay.SkipPlatformChecksForTests = false;
+                X11Overlay.RaiseRequestedForTests = oldRaise;
+                playing.SetValue(scheduler, oldPlaying);
+                CoreEngine.Video = oldVideo;
+                settings.ChaosPinOnTop = oldPin;
+            }
             return Task.CompletedTask;
         });
     }

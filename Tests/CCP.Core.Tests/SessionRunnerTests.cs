@@ -21,7 +21,9 @@ public sealed class SessionRunnerTests : IDisposable
 {
     private const string Id = "runner-golden";
     private static readonly string[] AllowedSettingsChanges =
-        { "TotalSessions", "RecentSessionStartsUtc", "LastSessionModId", "SameModRun" };
+        { "TotalSessions", "RecentSessionStartsUtc", "LastSessionModId", "SameModRun",
+          // Restack b213: the season session and feature counts are kept, as WPF (SessionEngine.cs:296-318).
+          "SeasonStatsSeason", "SeasonSessionsStarted", "SeasonFeatureUse" };
     private static readonly string[] Timestamps = { "started_at", "ended_at", "timestamp", "session_time_seconds" };
 
     private readonly SessionLogService _logs = new();
@@ -287,6 +289,27 @@ public sealed class SessionRunnerTests : IDisposable
         Assert.InRange(LockCardScheduler.Instance.LastWindowMinutes ?? -1, 1.49, 1.5);
     }
 
+    [Fact]   // WPF SessionEngine.cs:246, :310, :512, :604, :667, :730: the lifecycle the companion barks hear
+    public void LifecycleEventsFollowWpfSessionEngine()
+    {
+        var session = OneMinute();
+        session.DurationMinutes = 2;
+        session.Phases.Add(new SessionPhase { StartMinute = 0, Name = "Intro" });
+        session.Phases.Add(new SessionPhase { StartMinute = 1, Name = "Deep" });
+        var seen = new System.Collections.Generic.List<string>();
+        _runner.Started += () => seen.Add("started");
+        _runner.PhaseChanged += i => seen.Add("phase" + i);
+        _runner.Progressed += () => seen.Add("progress");
+        _runner.Paused += n => seen.Add("paused" + n);
+        _runner.Resumed += gap => seen.Add(gap >= TimeSpan.Zero ? "resumed" : "negative");
+        _runner.Start(session);
+        _runner.Tick(TimeSpan.FromSeconds(30));
+        _runner.Pause();
+        _runner.Resume();
+        _runner.Tick(TimeSpan.FromSeconds(61));
+        Assert.Equal(new[] { "started", "phase0", "progress", "paused1", "resumed", "phase1", "progress" }, seen);
+    }
+
     [Fact]
     public void PauseAndResumeRepaintEvenWhileTheTimerIsHeld()
     {
@@ -396,8 +419,12 @@ public sealed class SessionRunnerTests : IDisposable
         var s = CoreSettings.Current;
         s.SubliminalDuration = 3;
         var before = SettingsJson();
+        var startsBefore = s.SeasonSessionsStarted;
+        var flashBefore = s.SeasonFeatureUse.TryGetValue(SeasonFeatureKeys.Flash, out var f) ? f : 0;
 
         _runner.Start(OneMinute());
+        Assert.Equal(startsBefore + 1, s.SeasonSessionsStarted);   // once per start
+        Assert.Equal(flashBefore + 1, s.SeasonFeatureUse[SeasonFeatureKeys.Flash]);
         Assert.True(CoreSession.IsSessionRunning && CoreEngine.IsRunning);
         Assert.NotNull(CoreSession.UserPhrasePoolsWhileOverriding!());
         Assert.True(CoreFlash.IsRunning && CoreSubliminal.IsRunning && LockCardScheduler.Instance.IsRunning);
@@ -429,6 +456,25 @@ public sealed class SessionRunnerTests : IDisposable
         foreach (var o in new[] { saved, golden })
             foreach (var t in o.Descendants().OfType<JProperty>().Where(p => Timestamps.Contains(p.Name)).ToList()) t.Remove();
         Assert.Equal(golden.ToString(), saved.ToString());
+    }
+
+    [Theory, InlineData(false, 0), InlineData(true, 0), InlineData(true, 1)]
+    public void BrainDrainSessionOwnsStartEndAndRestoresTheUserFlag(bool enabled, int start)
+    {
+        var s = CoreSettings.Current; var old = s.BrainDrainEnabled; s.BrainDrainEnabled = true;
+        var session = OneMinute(); session.DurationMinutes = 3;
+        session.Settings.BrainDrainEnabled = enabled; session.Settings.BrainDrainStartMinute = start; session.Settings.BrainDrainEndMinute = 2;
+        try
+        {
+            _runner.Start(session); Assert.Equal(enabled && start == 0, s.BrainDrainEnabled);
+            _runner.Tick(TimeSpan.FromSeconds(59)); Assert.Equal(enabled && start == 0, s.BrainDrainEnabled);
+            _runner.Pause(); _runner.Tick(TimeSpan.FromMinutes(1)); Assert.Equal(enabled && start == 0, s.BrainDrainEnabled);
+            _runner.Resume(); _runner.Tick(TimeSpan.FromMinutes(1)); Assert.Equal(enabled, s.BrainDrainEnabled);
+            _runner.Tick(TimeSpan.FromMinutes(2)); Assert.False(s.BrainDrainEnabled);
+            if (enabled && start == 0) s.BrainDrainEnabled = true; _runner.Tick(TimeSpan.FromSeconds(150)); Assert.Equal(enabled && start == 0, s.BrainDrainEnabled);
+            _runner.Stop(); Assert.True(s.BrainDrainEnabled);
+        }
+        finally { _runner.Stop(); s.BrainDrainEnabled = old; }
     }
 
     [Fact]
@@ -477,12 +523,108 @@ public sealed class SessionRunnerTests : IDisposable
     }
 
     [Fact]
-    public void Ledger_IsPersistedBeforeTheSessionOverrides()
+    public void UserRestartReassertsDeferredEffectsAndDoesNotCountAnotherSession()
+    {
+        var session = OneMinute();
+        session.DurationMinutes = 10;
+        session.Settings.FlashStartMinute = 3;
+        session.Settings.SubliminalStartMinute = 3;
+        session.Settings.LockCardStartMinute = 3;
+        session.Settings.BouncingTextStartMinute = 3;
+        var bouncing = false;
+        CoreBouncingText.StartAction = () => bouncing = true;
+        CoreBouncingText.StopAction = () => bouncing = false;
+        var mindWipe = false;
+        var oldMindWipeEnabled = CoreSettings.Current.MindWipeEnabled;
+        var oldAudioOnly = CoreSettings.Current.AudioOnlySession;
+        CoreMindWipe.StartProvider = (_, _) => mindWipe = true;
+        CoreMindWipe.StopProvider = () => mindWipe = false;
+        try
+        {
+            CoreSettings.Current.MindWipeEnabled = true;
+            CoreSettings.Current.AudioOnlySession = false;
+            _runner.Start(session);
+            var count = CoreSettings.Current.TotalSessions;
+            _runner.Pause();
+            CoreEngine.Stop();
+            CoreEngine.Start(resumingSession: true);
+            Assert.True(CoreFlash.IsRunning && CoreSubliminal.IsRunning && bouncing && mindWipe);
+            _runner.ResumeAfterEngineStart();   // the trunk folds Resume and the reassert into one call
+            Assert.Equal(count, CoreSettings.Current.TotalSessions);
+            Assert.False(CoreFlash.IsRunning || CoreSubliminal.IsRunning || LockCardScheduler.Instance.IsRunning || bouncing || mindWipe);
+            _runner.Tick(TimeSpan.FromMinutes(3));
+            Assert.True(CoreFlash.IsRunning && CoreSubliminal.IsRunning && LockCardScheduler.Instance.IsRunning && bouncing);
+        }
+        finally
+        {
+            _runner.Stop();
+            CoreBouncingText.StartAction = CoreBouncingText.StopAction = null;
+            CoreMindWipe.StartProvider = null;
+            CoreMindWipe.StopProvider = null;
+            CoreSettings.Current.MindWipeEnabled = oldMindWipeEnabled;
+            CoreSettings.Current.AudioOnlySession = oldAudioOnly;
+        }
+    }
+
+    [Fact]
+    public void RestartRearmsActiveLockCardsWithinTheRemainingSession()
+    {
+        var session = OneMinute();
+        session.DurationMinutes = 10;
+        var oldAudioOnly = CoreSettings.Current.AudioOnlySession;
+        try
+        {
+            CoreSettings.Current.AudioOnlySession = false;
+            _runner.Start(session);
+            _runner.Pause();
+            CoreEngine.Stop();
+            CoreEngine.Start(resumingSession: true);
+            Assert.True(LockCardScheduler.Instance.IsRunning);
+            Assert.Null(LockCardScheduler.Instance.LastWindowMinutes);
+            _runner.ResumeAfterEngineStart();   // the trunk folds Resume and the reassert into one call
+            Assert.True(LockCardScheduler.Instance.IsRunning);
+            Assert.NotNull(LockCardScheduler.Instance.LastWindowMinutes);
+            Assert.InRange(LockCardScheduler.Instance.LastWindowMinutes.Value, 9.9, 10.0);
+        }
+        finally
+        {
+            _runner.Stop();
+            CoreSettings.Current.AudioOnlySession = oldAudioOnly;
+        }
+    }
+
+    [Fact]
+    public void Ledger_IsPersistedBeforeTheSessionOverrides() => VerifyLedgerPersistence();
+
+    [Fact]
+    public void LedgerPersistenceDoesNotDeleteAnotherWritersTemporaryFile()
+    {
+        var otherFile = Path.Combine(CorePaths.UserData, "settings.json." + Guid.NewGuid().ToString("N") + ".tmp");
+        Directory.CreateDirectory(CorePaths.UserData);
+        using var held = new FileStream(otherFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            VerifyLedgerPersistence();
+            Assert.True(File.Exists(otherFile));
+        }
+        finally
+        {
+            held.Dispose();
+            if (File.Exists(otherFile)) File.Delete(otherFile);
+        }
+    }
+
+    private void VerifyLedgerPersistence()
     {
         var old = CoreSettings.ServiceProvider;
-        var svc = new SettingsService();
+        // A private settings file, not the sandbox's shared CorePaths.UserData/settings.json: another
+        // class's service (RecoveredProfileReconcileTests) could land a debounced save there between
+        // Start's immediate save and the read below, so the read saw that service's file instead.
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-ledger-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "settings.json");
+        var svc = new SettingsService(path);
         CoreSettings.ServiceProvider = () => svc;
-        var path = Path.Combine(CorePaths.UserData, "settings.json");
         try
         {
             svc.Current.FlashFrequency = 20;
@@ -500,7 +642,7 @@ public sealed class SessionRunnerTests : IDisposable
             svc.SaveImmediate();
             svc.SealForReset();
             CoreSettings.ServiceProvider = old;
-            foreach (var f in Directory.GetFiles(CorePaths.UserData, "settings*")) File.Delete(f);
+            Directory.Delete(dir, recursive: true);
         }
     }
 
@@ -659,6 +801,89 @@ public sealed class SessionRunnerTests : IDisposable
     }
 
     [Fact]
+    public void BrainDrain_SessionOwnsDelayedAudioRampPauseEndAndRestore()
+    {
+        // WPF SessionEngine.cs:843-856,969-990,1484-1495,529,579,1698-1702.
+        var old = (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain, CoreEngine.SetBrainDrainIntensity);
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, s.BrainDrainIntensity);
+        var calls = new System.Collections.Generic.List<string>();
+        var ramps = new System.Collections.Generic.List<double>();
+        CoreEngine.StartBrainDrain = () => calls.Add($"start {s.BrainDrainEnabled} {s.BrainDrainIntensity}");
+        CoreEngine.StopBrainDrain = () => calls.Add("stop");
+        CoreEngine.SetBrainDrainIntensity = ramps.Add;
+        try
+        {
+            s.BrainDrainEnabled = true; s.BrainDrainIntensity = 73;
+            var session = OneMinute(); session.DurationMinutes = 4;
+            var ss = session.Settings;
+            ss.BrainDrainEnabled = true; ss.BrainDrainStartMinute = 1; ss.BrainDrainEndMinute = 3;
+            ss.BrainDrainStartIntensity = 20; ss.BrainDrainEndIntensity = 80; ss.RampCurve = RampCurve.EaseIn;
+            _runner.Start(session);
+            Assert.Equal(new[] { "start True 73", "stop" }, calls);
+            Assert.False(s.BrainDrainEnabled);
+            calls.Clear(); _runner.Pause(); _runner.Resume();
+            Assert.Equal(new[] { "stop" }, calls); // pending, so no resume start
+            calls.Clear(); _runner.Tick(TimeSpan.FromSeconds(59));
+            Assert.Empty(calls); Assert.Empty(ramps);
+            _runner.Tick(TimeSpan.FromMinutes(1));
+            Assert.Equal(new[] { "start True 20" }, calls);
+            Assert.Equal(20, s.BrainDrainIntensity);
+            calls.Clear(); _runner.Tick(TimeSpan.FromMinutes(2.5));
+            Assert.Equal(27.5, Assert.Single(ramps), 6); // ease-in at halfway
+            Assert.Equal(20, s.BrainDrainIntensity); // ramp never persists to settings
+            _runner.Pause(); Assert.Equal(new[] { "stop" }, calls);
+            _runner.Resume(); Assert.Equal(new[] { "stop", "start True 20" }, calls);
+            calls.Clear(); _runner.Tick(TimeSpan.FromMinutes(3));
+            Assert.Equal(new[] { "stop" }, calls); Assert.False(s.BrainDrainEnabled);
+            calls.Clear(); _runner.Pause(); _runner.Resume();
+            Assert.Equal(new[] { "stop" }, calls); // ended, so no resume start
+            calls.Clear(); _runner.Tick(TimeSpan.FromMinutes(3.1));
+            Assert.Equal(new[] { "start True 20", "stop" }, calls); // WPF's delayed-start check repeats after end
+            _runner.Stop();
+            Assert.True(s.BrainDrainEnabled); Assert.Equal(73, s.BrainDrainIntensity);
+        }
+        finally
+        {
+            _runner.Stop();
+            (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain, CoreEngine.SetBrainDrainIntensity) = old;
+            (s.BrainDrainEnabled, s.BrainDrainIntensity) = saved;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BrainDrain_SessionOwnsImmediateOrDisabledAudio(bool enabled)
+    {
+        var old = (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain);
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, s.BrainDrainIntensity);
+        var calls = new System.Collections.Generic.List<string>();
+        CoreEngine.StartBrainDrain = () => calls.Add($"start {s.BrainDrainEnabled} {s.BrainDrainIntensity}");
+        CoreEngine.StopBrainDrain = () => calls.Add("stop");
+        try
+        {
+            s.BrainDrainEnabled = false; s.BrainDrainIntensity = 73;
+            var session = OneMinute(); session.Settings.BrainDrainEnabled = enabled;
+            session.Settings.BrainDrainStartIntensity = 25;
+            _runner.Start(session);
+            Assert.Equal(enabled ? new[] { "stop", "start True 25" } : new[] { "stop" }, calls); // inherited stop first
+            Assert.Equal(enabled, s.BrainDrainEnabled);
+            calls.Clear(); _runner.Pause(); _runner.Resume();
+            Assert.Equal(enabled ? new[] { "stop", "start True 25" } : new[] { "stop" }, calls);
+            calls.Clear(); _runner.Stop();
+            Assert.Equal(new[] { "stop", "stop" }, calls); // session then engine teardown (WPF SessionEngine.cs:395)
+            Assert.False(s.BrainDrainEnabled); Assert.Equal(73, s.BrainDrainIntensity);
+        }
+        finally
+        {
+            _runner.Stop(); (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = old;
+            (s.BrainDrainEnabled, s.BrainDrainIntensity) = saved;
+        }
+    }
+
+    [Fact]
     public void Resume_RestartsOnlyFeaturesWhoseStartMinuteHasPassed()
     {
         int btStarts = 0;
@@ -805,6 +1030,7 @@ public sealed class SessionRunnerTests : IDisposable
 
     private sealed class NoVideoHost : IMandatoryVideoHost
     {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
         public void Show(string path, bool strict) { }
         public double CloseAll() => 0;
         public void ShowMessage(AttentionVerdict verdict, int ms, Action then) { }
@@ -852,6 +1078,68 @@ public sealed class SessionRunnerTests : IDisposable
             video.Stop();
             CoreEngine.Video = previousVideo;
             (s.MandatoryVideosEnabled, s.VideosPerHour, s.AudioDuckingEnabled, s.DuckingLevel) = saved;
+        }
+    }
+
+    private sealed class NoCountHost : IBubbleCountHost
+    {
+        public void Show(string path, int difficulty, bool strict, Action<bool> onComplete) { }
+        public void ShowMessage(string text, int ms, Action then) { }
+        public void CloseAll() { }
+        public double LastVideoDurationSeconds => 60;
+    }
+
+    /// <summary>WPF SessionEngine.cs:1605-1625 (schedule), :526 (pause stops it), :573 (resume restarts it
+    /// unless still deferred); the stop hands the user's own values back.</summary>
+    [Fact]
+    public void BubbleCount_FollowsTheSession_ThroughDeferPauseResumeAndRestore()
+    {
+        var previous = CoreEngine.BubbleCount;
+        var count = new BubbleCountScheduler(new NoCountHost(), new PopQuizSchedulerTests.FakeClock(), () => Array.Empty<string>());
+        var s = CoreSettings.Current;
+        var saved = (s.BubbleCountEnabled, s.BubbleCountFrequency);
+        try
+        {
+            CoreEngine.BubbleCount = count;
+            (s.BubbleCountEnabled, s.BubbleCountFrequency) = (true, 2);
+            var session = OneMinute();
+            session.DurationMinutes = 20;
+            var ss = session.Settings;
+            (ss.BubbleCountEnabled, ss.BubbleCountFrequency, ss.BubbleCountStartMinute) = (true, 4, 7);
+
+            _runner.Start(session);
+            Assert.Equal((true, 4), (s.BubbleCountEnabled, s.BubbleCountFrequency));
+            Assert.False(count.IsRunning);                              // minute 7: deferred, the engine start undone
+            _runner.Pause(); _runner.Resume();
+            Assert.False(count.IsRunning);                              // still deferred after a resume
+
+            _runner.Tick(TimeSpan.FromMinutes(7));
+            Assert.True(count.IsRunning);
+            _runner.Pause();
+            Assert.False(count.IsRunning);
+            _runner.Resume();
+            Assert.True(count.IsRunning);
+
+            _runner.Stop();
+            Assert.False(count.IsRunning);
+            Assert.Equal((true, 2), (s.BubbleCountEnabled, s.BubbleCountFrequency));
+
+            ss.BubbleCountStartMinute = 0;
+            _runner.Start(session);
+            Assert.True(count.IsRunning);
+            _runner.Stop();
+
+            ss.BubbleCountEnabled = false;
+            _runner.Start(session);
+            Assert.False(count.IsRunning);
+            Assert.False(s.BubbleCountEnabled);
+        }
+        finally
+        {
+            _runner.Stop();
+            count.Stop();
+            CoreEngine.BubbleCount = previous;
+            (s.BubbleCountEnabled, s.BubbleCountFrequency) = saved;
         }
     }
 

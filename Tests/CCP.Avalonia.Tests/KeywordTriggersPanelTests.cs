@@ -73,6 +73,58 @@ public sealed class KeywordTriggersPanelTests
     });
 
     [Fact]
+    public Task OcrIntervalEditsPersistMillisecondsAndSyncDoesNotRoundStoredValue() => Run((_, panel, s) =>
+    {
+        var savedInterval = s.ScreenOcrIntervalMs;
+        try
+        {
+            // WPF MainWindow/MainWindow.KeywordTriggers.cs:111-117: loading is not an edit;
+            // user edits display whole seconds and persist milliseconds.
+            s.ScreenOcrIntervalMs = 4500;
+            panel.SyncFromSettings();
+            Assert.Equal(4500, s.ScreenOcrIntervalMs);
+            Find<Slider>(panel, "SliderScreenOcrInterval").Value = 7;
+            Assert.Equal(7000, s.ScreenOcrIntervalMs);
+            Assert.Equal("7s", Find<TextBlock>(panel, "TxtScreenOcrInterval").Text);
+            panel.SyncFromSettings();
+            Assert.Equal(7000, s.ScreenOcrIntervalMs);
+            Find<Slider>(panel, "SliderScreenOcrInterval").Value = 6;
+            Assert.Equal(6000, s.ScreenOcrIntervalMs);
+            Assert.Equal("6s", Find<TextBlock>(panel, "TxtScreenOcrInterval").Text);
+        }
+        finally { s.ScreenOcrIntervalMs = savedInterval; }
+    });
+
+    [Fact]
+    public Task AddRevealsAndFocusesNewKeyword() => Run((_, panel, s) =>
+    {
+        Find<Expander>(panel, "KeywordTriggersExpander").IsExpanded = true;
+        ((Window)TopLevel.GetTopLevel(panel)!).Activate();
+        for (var i = 0; i < 8; i++) panel.AddTrigger();
+        Dispatcher.UIThread.RunJobs();
+        var row = Rows(panel).Last();
+        var box = row.GetLogicalDescendants().OfType<TextBox>().Single();
+        Assert.True(box.IsFocused);
+        Assert.True(Find<ScrollViewer>(panel, "KeywordTriggerScroller").Offset.Y > 0);
+    });
+
+    [Fact]
+    public Task LaunchSwitchReadsAndWritesSetting() => Run((view, _, s) =>
+    {
+        var previous = s.AwarenessStartOnLaunch;
+        try
+        {
+            s.AwarenessStartOnLaunch = true;
+            view.SyncAwarenessTabUi();
+            var toggle = Find<CheckBox>(view, "ChkAwarenessStartOnLaunch");
+            Assert.True(toggle.IsChecked);
+            toggle.IsChecked = false;
+            Assert.False(s.AwarenessStartOnLaunch);
+        }
+        finally { s.AwarenessStartOnLaunch = previous; }
+    });
+
+    [Fact]
     public Task AddEditAndDeleteRowsWriteTheTriggerAndSkipPresetClones() => Run((_, panel, s) =>
     {
         s.KeywordTriggers.Add(new KeywordTrigger { Id = "preset:pack:1", Keyword = "pack" });

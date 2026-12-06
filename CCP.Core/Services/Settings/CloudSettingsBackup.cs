@@ -106,6 +106,9 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.CollageRunWithCcp),
             // A path on this PC: means nothing elsewhere, and names the user's folders.
             nameof(AppSettings.CollageOwnImagePath),
+            // WPF 7.2.3: the #692 wallpaper breadcrumb and its fit, this PC's desktop until it is put back.
+            nameof(AppSettings.WallpaperOriginalPath),
+            nameof(AppSettings.WallpaperOriginalStyle),
             nameof(AppSettings.ModPersonalityPreset),
             // Conversion rows (C9): machine-local stamps and the last server tier reading.
             // A restore must not bring back a stale reading or re-open a once-ever row.
@@ -118,6 +121,11 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.PatreonMember),
             nameof(AppSettings.PostGrants),
             nameof(AppSettings.ServerPaidUntil),
+            nameof(AppSettings.PassEndsUtc),
+            // The weekly free Super try is spent per PC, not per account backup.
+            nameof(AppSettings.SuperPreviewUsedWeek),
+            // Which Studio option sections are open: how this PC's screen looks, nobody's setting.
+            nameof(AppSettings.StudioSectionsOpen),
             // Names a baked Rain clip pack folder on this PC; another PC has no such folder.
             nameof(AppSettings.RainPackHash),
             // Frame and avatar equip state: what THIS PC owes the server and last saw of it.
@@ -186,6 +194,8 @@ namespace ConditioningControlPanel.Services
             restored.FriendsPresenceShared = current.FriendsPresenceShared;
             restored.CollageRunWithCcp = current.CollageRunWithCcp;
             restored.CollageOwnImagePath = current.CollageOwnImagePath;
+            restored.WallpaperOriginalPath = current.WallpaperOriginalPath;
+            restored.WallpaperOriginalStyle = current.WallpaperOriginalStyle;
             // Conversion state lives on this PC only (it is left out of the backup): a restore must
             // not wipe it, or the once-ever rows post again and a post-code grant goes missing.
             restored.InboxStamps = current.InboxStamps;
@@ -196,6 +206,9 @@ namespace ConditioningControlPanel.Services
             restored.PatreonMember = current.PatreonMember;
             restored.PostGrants = current.PostGrants;
             restored.ServerPaidUntil = current.ServerPaidUntil;
+            restored.PassEndsUtc = current.PassEndsUtc;
+            restored.SuperPreviewUsedWeek = current.SuperPreviewUsedWeek;
+            restored.StudioSectionsOpen = new Dictionary<string, bool>(current.StudioSectionsOpen);
             restored.ModPersonalityPreset = current.ModPersonalityPreset; // the setter copies
             restored.ScrolllerOfficialNoteSeen = current.ScrolllerOfficialNoteSeen;
             restored.RainPackHash = current.RainPackHash;
@@ -429,6 +442,22 @@ namespace ConditioningControlPanel.Services
             }
         }
 
+        /// <summary>WPF App.xaml.cs:5249-5305: startup restore keeps this install's
+        /// one-shots and the higher lifetime/companion history, as well as the normal local fields.</summary>
+        public static void PrepareWelcomeBackRestore(AppSettings current, AppSettings restored)
+        {
+            KeepLocal(current, restored);
+            HoldSafetyFloor(current, restored);
+            restored.Welcomed = current.Welcomed;
+            restored.FirstRunAssetsPromptShown = current.FirstRunAssetsPromptShown;
+            restored.TotalConditioningMinutes = Math.Max(current.TotalConditioningMinutes, restored.TotalConditioningMinutes);
+            foreach (var (id, progress) in current.CompanionProgressData)
+                if (!restored.CompanionProgressData.TryGetValue(id, out var previous)
+                    || progress.Level > previous.Level
+                    || (progress.Level == previous.Level && progress.TotalXPEarned > previous.TotalXPEarned))
+                    restored.CompanionProgressData[id] = progress;
+        }
+
         // ---- the server (WPF BackupSettingsAsync / GetSettingsBackupInfoAsync / RestoreSettingsFromCloudAsync) ----
 
         /// <summary>The "Backup now" upload (WPF BackupSettingsAsync with force: true). False when there is
@@ -450,6 +479,10 @@ namespace ConditioningControlPanel.Services
             try
             {
                 var obj = StripForUpload(settings);
+                // WPF 7.2.3 (#1488): a session or ramp still running keeps the user's own values in its
+                // journal; the backup carries those, never the session's Hydra / ducking / pink.
+                try { SessionSettingsJournal.OverlayOnBackup(obj, CorePaths.UserData); }
+                catch (Exception ex) { Log.Debug("Settings backup: session journal overlay failed: {E}", ex.Message); }
                 // The slot is shared with Windows, and frozen WPF restores the whole blob: a path field missing from
                 // it comes back EMPTY there. So the slot's own path fields ride along unchanged (review R3).
                 var slot = await FetchSlotAsync(settings);
@@ -458,7 +491,10 @@ namespace ConditioningControlPanel.Services
                     Log.Warning("Settings backup skipped: the current backup could not be read, so its file paths could not be kept");
                     return (false, null);
                 }
-                CarryPathFields(obj, SlotSettings(slot.Backup));
+                // #4323: a slot that exists but cannot be read keeps its paths only if we do not overwrite it.
+                var slotSettings = SlotSettings(slot.Backup);
+                if (slot.Backup != null && slotSettings == null) return (false, null);
+                CarryPathFields(obj, slotSettings);
                 var encoded = SettingsBackupBudget.Encode(obj);
                 if (!encoded.Fits)
                 {
@@ -615,7 +651,11 @@ namespace ConditioningControlPanel.Services
             // Dates stay strings (WPF read backed_up_at as a string and parsed it itself).
             var root = JsonConvert.DeserializeObject<JObject>(await response.Content.ReadAsStringAsync(),
                 new JsonSerializerSettings { DateParseHandling = DateParseHandling.None });
-            return (true, root?["backup"] as JObject);
+            // #4323: only an explicit null is "no backup yet"; a missing or odd slot is a failed read, never an empty one.
+            var backup = root?["backup"];
+            if (backup == null || (backup.Type != JTokenType.Null && backup.Type != JTokenType.Object))
+                return (false, null);
+            return (true, backup as JObject);
         }
 
         private Task<HttpResponseMessage> PostAsync(string path, AppSettings settings, object body)

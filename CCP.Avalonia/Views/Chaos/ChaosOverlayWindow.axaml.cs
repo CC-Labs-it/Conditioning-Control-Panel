@@ -450,6 +450,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             else ChaosSfx.PlayBoonReveal(dc.Boon.Rarity == ChaosRarity.Rare);
         }
 
+        internal void CancelDraftAndCountdown()
+        {
+            _onBoonPick = null;
+            HideDraft();
+            _countdownComplete = null;
+            _countdownFinished = true;
+            _countdownTimer?.Stop();
+            _countdownTimer = null;
+            RemoveCountdownSkipHooks();
+        }
+
         private void HideDraft()
         {
             _revealTimer?.Stop();
@@ -1093,13 +1104,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>Straight to run setup — recap → Settings tab without hunting through the hub.</summary>
         private void BtnAdjust_Click(object? sender, RoutedEventArgs e) => OpenHubAt("run");
 
-        /// <summary>
-        /// PORTED with two things missing, both because their owners are not on this head:
-        /// <c>App.Chaos.IsRunning</c> (the guard that stops the hub opening mid-run) and
-        /// <c>ChaosHubWindow.Current</c> plus <c>App.MainWindowRef</c> (the single-instance
-        /// registry and the owner). ponytail: needs ChaosService + the window registry, wired when
-        /// they move to Core - until then this opens a fresh hub every time.
-        /// </summary>
+        /// <summary>WPF ChaosOverlayWindow.xaml.cs:866-886: close before opening the
+        /// owned, single-instance hub; a new active run refuses the queued door.</summary>
         private void OpenHubAt(string? tab)
         {
             Close();   // OnDismissed → the service tears the run windows down first
@@ -1107,9 +1113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 try
                 {
-                    var hub = new ChaosHubWindow();
-                    hub.Show();
-                    if (tab != null) hub.NavigateTo(tab);
+                    ChaosHubWindow.OpenAt(tab);
                 }
                 catch (Exception ex) { Log.Warning("Recap dollhouse door failed ({E})", ex.Message); }
             });
@@ -1119,6 +1123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             base.OnClosed(e);
             _closed = true;
+            CancelDraftAndCountdown();
             // The three forever tweens (the boon pulse, the two ken-burns drifts) would otherwise
             // keep the 16ms pump awake on a dead window for the process's life.
             _tweens.Clear();
@@ -1501,15 +1506,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <c>CoreSettings.Current.MasterVolume</c>, which is the same property WPF reads. The
         /// candidate lists and scales below are copied cue for cue.
         ///
-        /// <para>ponytail: the one half still missing is the MOD OVERRIDE. WPF resolves through
-        /// <c>ModResourceResolver.ResolveAudioPath</c>, which probes the active mod's
-        /// <c>resources/sounds/</c> (with a .wav/.mp3 swap) before falling back to
-        /// ContentLocator. <c>CoreModArt.OverridePath</c> is NOT that seam - App.xaml.cs seeds it
-        /// from <c>ModResourceResolver.ResolveUri</c>, the IMAGE chain - so a mod's replacement
-        /// cue is not heard here. It needs a sounds twin of that provider in
-        /// CCP.Core/CoreModArt.cs, seeded from <c>ResolveAudioPath</c>; a stock install already
-        /// sounds right.</para>
-        ///
         /// <para>Unseeded <c>CoreAudio</c> is silence, which is what this head is until a backend
         /// lands - and exactly what the stub gave. Nothing here can be louder than the user's
         /// master volume, and a missing file is still a silent no-op.</para>
@@ -1527,7 +1523,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                      : new[] { "chaos/thud.mp3", "bubbles/Pop2.mp3" },
                 rare ? 0.6f : 0.65f);
 
+            /// <summary>WPF ChaosSfx.PlayWaveClear: the burst as a wave boundary clears the field.</summary>
+            public static void PlayWaveClear() => PlayFirstAvailable(new[] { "chaos/wave_clear.mp3", "lvup.mp3" }, 0.8f);
+
             public static void PlayBoonPicked() => PlayFirstAvailable(new[] { "chaos/boon_pick.mp3", "chime2.mp3" }, 0.7f);
+
+            public static void PlayRippleCast() => PlayFirstAvailable(new[] { "chaos/ripple_cast.mp3", "chaos/snap.mp3" }, 0.6f);
 
             /// <summary>First candidate that exists on disk wins; a miss in all of them is
             /// silence, never an exception.</summary>
@@ -1539,7 +1540,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     {
                         // Reject traversal before touching the disk, as ResolveAudioPath does.
                         if (rel.Contains("..") || System.IO.Path.IsPathRooted(rel)) continue;
-                        var path = ContentLocator.Resolve(System.IO.Path.Combine(
+                        var path = CoreModArt.AudioOverridePath(rel) ?? ContentLocator.Resolve(System.IO.Path.Combine(
                             "Resources", "sounds", rel.Replace('/', System.IO.Path.DirectorySeparatorChar)));
                         if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) continue;
                         CoreAudio.PlayOneShot(path, Volume(scale), "chaos-sfx");

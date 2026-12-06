@@ -95,10 +95,91 @@ public sealed class FlashWireTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public Task Hydra_loads_real_disk_images_and_stop_drops_queued_children(int stop) =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            await OnUi((_, _, _, _) => { }); // initialize the real head and reset queued spawns
+            var root = Directory.CreateTempSubdirectory("ccp-hydra-disk-").FullName;
+            var assets = CorePaths.EffectiveAssetsProvider;
+            var present = FlashOverlay.Present;
+            var probe = new Window();
+            var sc = probe.Screens.All[0];
+            probe.Close();
+            var parent = new FlashOverlayWindow(Picture()) { SpawnScreen = sc, Ambient = true,
+                MotionStyle = FlashMotionStyle.Still };
+            try
+            {
+                var images = Directory.CreateDirectory(Path.Combine(root, "images")).FullName;
+                using (var picture = Picture()) picture.Save(Path.Combine(images, "child.png"));
+                CorePaths.EffectiveAssetsProvider = () => root;
+                FlashOverlay.Present = (_, _, _) => true;
+                var pending = FlashOverlay.SpawnChildrenAsync(parent, 2, TimeSpan.FromSeconds(8), 1);
+                if (stop == 1) FlashOverlay.CloseAll(final: false); // load still in flight
+                await pending;
+                if (stop == 2) FlashOverlay.CloseAll(final: false); // dispatcher spawns queued
+                if (stop != 0)
+                {
+                    await Task.Delay(250);
+                    Assert.Empty(FlashOverlay.Active);
+                }
+                else
+                {
+                    for (var i = 0; i < 100 && FlashOverlay.Active.Count < 2; i++) await Task.Delay(20);
+                    Assert.Equal(2, FlashOverlay.Active.Count);
+                    Assert.All(FlashOverlay.Active, a =>
+                    {
+                        Assert.Equal(1, a.Window.HydraGeneration);
+                        Assert.Same(sc, a.Window.SpawnScreen);
+                        Assert.True(a.Window.Ambient);
+                        Assert.Equal(TimeSpan.FromSeconds(8), a.Window.Lifetime);
+                    });
+                }
+            }
+            finally
+            {
+                FlashOverlay.CloseAll(final: false);
+                parent.Close();
+                CorePaths.EffectiveAssetsProvider = assets;
+                FlashOverlay.Present = present;
+                Directory.Delete(root, true);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public Task Solid_mode_controls_presented_clickability_and_stay(bool unified, bool solid, bool expected) => OnUi((s, _, _, _) =>
+    {
+        var saved = (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashClickable, s.FlashStayUntilPopped);
+        var present = FlashOverlay.Present;
+        try
+        {
+            (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashClickable, s.FlashStayUntilPopped) = (unified, solid, true, true);
+            bool? presented = null;
+            FlashOverlay.Present = (_, _, clickable) => { presented = clickable; return true; };
+            ShowOne(ambient: true);
+            Assert.Equal(expected, presented);
+            Assert.Equal(expected, FlashOverlay.Stays(s, ambient: true));
+        }
+        finally
+        {
+            FlashOverlay.Present = present;
+            (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashClickable, s.FlashStayUntilPopped) = saved;
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task A_lowered_cap_skips_one_frame_but_platform_refusal_stops_the_burst(bool platformRefused) => OnUi((s, _, xp, _) =>
     {
+        using var cache = new FlashLuminanceCacheIsolation();
+        var warning = typeof(FlashOverlay).GetField("_warnedUnavailable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var warned = (bool)warning.GetValue(null)!;
         FlashOverlay.CloseAll(final: false);
         s.HydraLimit = 20;
         var prior = ShowOne();
@@ -111,12 +192,9 @@ public sealed class FlashWireTests
         try
         {
             FlashOverlay.After = (tick, _) => ticks.Add(tick);
-            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
-            var generation = (int)typeof(FlashOverlay).GetField("_generation", flags)!.GetValue(null)!;
             var completed = 0;
-            typeof(FlashOverlay).GetMethod("Schedule", flags)!.Invoke(null, new object?[] {
-                flashes, 0, 100, generation, 1d, TimeSpan.Zero, TimeSpan.FromSeconds(6),
-                true, false, 0, (Action)(() => completed++), null });
+            FlashOverlay.Schedule(flashes, 0, 100, FlashOverlay.Generation, 1d, TimeSpan.Zero, TimeSpan.FromSeconds(6),
+                true, false, 0, () => completed++);
             Assert.Equal(2, ticks.Count);
             s.HydraLimit = 1;
             if (platformRefused)
@@ -132,14 +210,14 @@ public sealed class FlashWireTests
             Assert.Equal(platformRefused ? 1 : 2, xp.Count);
             Assert.Equal(1, completed);
         }
-        finally { FlashOverlay.After = schedule; }
+        finally { FlashOverlay.After = schedule; warning.SetValue(null, warned); }
     });
 
     [Fact]
     public Task A_shown_flash_pays_4_xp_and_ticks_the_flash_achievement_counter() => OnUi((s, _, xp, engine) =>
     {
         ShowOne();
-        Assert.Equal(new[] { (4.0, "Flash") }, xp);   // no flash sound on this head: WPF's no-sound 4
+        Assert.Equal(new[] { (4.0, "Flash") }, xp);   // no flash voice in this burst: WPF's no-sound 4
         Assert.Equal(1, engine.Progress.TotalFlashImages);
     });
 
@@ -184,20 +262,20 @@ public sealed class FlashWireTests
     {
         var chimes = 0;
         FlashOverlay.LuckyChime = _ => chimes++;
-        var quiet = s.SuppressPerkNotifications;
+        var quiet = s.PerkEffects;
         try
         {
-            s.SuppressPerkNotifications = false;
+            s.PerkEffects = ConditioningControlPanel.Models.PerkEffectsMode.Full;
             FlashOverlay.Paid("a.png", s, 0, FlashFxRules.LuckyMultiplier);
             Assert.Equal(1, chimes);
             Assert.Equal(new[] { (40.0, "Flash") }, xp);
 
-            s.SuppressPerkNotifications = true;   // WPF PlayLuckyFlashSound returns early; the XP still pays
+            s.PerkEffects = ConditioningControlPanel.Models.PerkEffectsMode.NoCards;   // WPF PlayLuckyFlashSound returns early; the XP still pays
             FlashOverlay.Paid("a.png", s, 0, FlashFxRules.LuckyMultiplier);
             Assert.Equal(1, chimes);
             Assert.Equal(2, xp.Count);
         }
-        finally { s.SuppressPerkNotifications = quiet; }
+        finally { s.PerkEffects = quiet; }
     });
 
     [Fact]

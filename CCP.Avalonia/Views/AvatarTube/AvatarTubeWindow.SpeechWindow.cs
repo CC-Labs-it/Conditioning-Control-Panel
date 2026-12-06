@@ -17,10 +17,6 @@
 // test. On Windows the small window keeps all of its input, as WPF's layered bubble takes clicks on
 // its shadow too. Either way the bubble no longer appears in the tube's region at all.
 //
-// ponytail: WPF also hides the bubble while a Chaos game window is up (ChaosWebViewHost.AnyGameActive,
-// ccp-bugs #1345). This head has no game-active signal to listen to yet; add it to ShouldShowBubble
-// when one exists.
-
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -29,6 +25,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.AvatarTubeLayout;
 using Serilog;
 
@@ -64,6 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// this window's name scope) and wires the re-placement hooks of WPF HookSpeechBubblePlacement.</summary>
         private void InitSpeechWindow()
         {
+            GameActivity.GameActiveChanged += SyncSpeechPopupOpen;
             _speechPopupRoot = this.FindControl<Grid>("SpeechPopupRoot")!;
             _speechTail = this.FindControl<Path>("SpeechTail")!;
             _speechTail.RenderTransform = _speechTailFlip;
@@ -76,6 +74,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (_speechBubble.IsVisible) ApplySpeechBubblePlacement();
                 SyncSpeechPopupOpen();
             };
+            _inputPanel.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsVisibleProperty && _speechBubble.IsVisible) ApplySpeechBubblePlacement();
+            };
+            _inputPanel.SizeChanged += (_, _) => { if (_inputPanel.IsVisible && _speechBubble.IsVisible) ApplySpeechBubblePlacement(); };
             // The typewriter growing it, a scroll bar appearing, chat history swapping in.
             _speechBubble.SizeChanged += (_, _) => { if (_speechBubble.IsVisible) ApplySpeechBubblePlacement(); };
             PositionChanged += (_, _) => { if (_speechBubble.IsVisible) ApplySpeechBubblePlacement(); };
@@ -90,6 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void ReleaseSpeechWindow()
         {
+            GameActivity.GameActiveChanged -= SyncSpeechPopupOpen;
             if (_parentWindow != null) _parentWindow.PropertyChanged -= OnParentPropertyChangedForBubble;
             try { _bubbleWindow?.Close(); } catch (Exception ex) { Log.Debug(ex, "AvatarTube: bubble window close"); }
             _bubbleWindow = null;
@@ -146,7 +150,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>WPF SpeechBubbleVisibility: the bubble window is up exactly while the bubble is meant
         /// to show and the tube (and, while attached, main) is on screen.</summary>
-        internal bool ShouldShowBubble() => SpeechBubbleVisibility.ShouldShow(
+        internal bool ShouldShowBubble() => !GameActivity.AnyGameActive && SpeechBubbleVisibility.ShouldShow(
             _speechBubble.IsVisible, IsVisible, WindowState == WindowState.Minimized,
             _isAttached, _parentWindow?.IsVisible ?? true, _parentWindow?.WindowState == WindowState.Minimized);
 
@@ -195,6 +199,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 var a0 = _avatarBorder.PointToScreen(new Point(0, 0));
                 var a1 = _avatarBorder.PointToScreen(new Point(_avatarBorder.Bounds.Width, _avatarBorder.Bounds.Height));
                 var avatar = Box.FromEdges(Math.Min(a0.X, a1.X), Math.Min(a0.Y, a1.Y), Math.Max(a0.X, a1.X), Math.Max(a0.Y, a1.Y));
+
+                if (_inputPanel.IsVisible && _inputPanel.Bounds.Width > 0 && _inputPanel.Bounds.Height > 0)
+                {
+                    var i0 = _inputPanel.PointToScreen(new Point(0, 0));
+                    var i1 = _inputPanel.PointToScreen(new Point(_inputPanel.Bounds.Width, _inputPanel.Bounds.Height));
+                    avatar = SpeechBubblePlacement.ClearOfInput(avatar, Box.FromEdges(
+                        Math.Min(i0.X, i1.X), Math.Min(i0.Y, i1.Y), Math.Max(i0.X, i1.X), Math.Max(i0.Y, i1.Y)));
+                }
 
                 var screen = Screens.ScreenFromPoint(new PixelPoint((int)Math.Round(avatar.X + avatar.W / 2), (int)Math.Round(avatar.Y + avatar.H / 2)))
                              ?? Screens.ScreenFromWindow(this) ?? Screens.Primary;

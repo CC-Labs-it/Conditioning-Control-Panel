@@ -21,8 +21,8 @@
 // Beat text and {loc:Str}: TxtBannerSecondary carries {loc:Str} in the XAML, and writing .Text
 // over a binding is undone on the next language change (the porting rule). The welcome line is
 // a FORMATTED string (Loc.GetF with a name), so there is no key to bind instead - so
-// UpdateBannerWelcomeMessage re-runs on LocalizationManager.LanguageChanged, which is what
-// actually keeps it honest.
+// RelocaliseBannerSlot re-runs UpdateBannerWelcomeMessage on LocalizationManager.LanguageChanged,
+// which is what actually keeps it honest; a live announcement keeps the slot and its text instead.
 //
 // STILL BLOCKED, each naming what it needs rather than guessing at "when X moves to Core":
 //   ShowOgWelcomePopup: needs the achievements host. Upgrade notes are wired in
@@ -32,7 +32,8 @@
 //   CheckIntakePassNudge / StartIntakeFromNudge and the shared announcement slot:
 //     MainShellWindow.IntakeNudge.cs.
 //   (BannerWebLink_Click is ported below: the beat's inline SafeHyperlinkButton opens through
-//   ExternalOpener, which has no no-default-browser prompt - WPF BrowserLauncher's fallback.)
+//   ExternalOpener; its FailurePurpose gives WPF BrowserLauncher's copy-and-explain fallback.
+//   The support beat's link is a SafeHyperlinkButton too, as WPF's inline Hyperlink.)
 //   LocOr - a Loc.Get with an English literal fallback. Used only by the marquee and takeaway
 //     formatters, neither of which runs here; Loc.Get already returns the key when a string is
 //     missing, so there is nothing to restore in isolation.
@@ -100,8 +101,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // MainShellWindow.Login.cs.
                 EventHandler onLanguage = (_, _) =>
                 {
-                    UpdateBannerWelcomeMessage();
-                    UpdateQuickLoginUI();
+                    RelocaliseBannerSlot();
+                    UpdateQuickLoginUI(keepAnnouncement: true);   // its own banner write must not end one either
                 };
                 LocalizationManager.Instance.LanguageChanged += onLanguage;
                 // A closed shell must not keep answering language changes (it also pinned the window,
@@ -174,8 +175,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             });
         }
 
+        /// <summary>
+        /// The language-change hook for the welcome beat's slot. WPF has no such hook (its welcome
+        /// line is not undone by a language change), so this must never END an announcement: a
+        /// live one keeps its slot and its text is written back over the {loc:Str} binding; only a
+        /// slot that holds the welcome line is re-localised.
+        /// </summary>
+        internal void RelocaliseBannerSlot()
+        {
+            if (_bannerAnnouncementLive)
+            {
+                if (BannerSecondary is { } secondary && _bannerAnnouncementText is { } text)
+                    secondary.Text = text;
+                return;
+            }
+            UpdateBannerWelcomeMessage();
+        }
+
+        /// <summary>The live announcement's text, so a language change can write it back.</summary>
+        private string? _bannerAnnouncementText;
+
         private void UpdateBannerWelcomeMessage()
         {
+            // The welcome line takes its slot back, so an announcement that held it has ended.
+            SetBannerAnnouncementLive(false);
+            _bannerAnnouncementText = null;
+
             var secondary = BannerSecondary;
             if (secondary is null) return;
 
@@ -197,7 +222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ? "banner_signed_in_no_name" : "label_welcome_consider_logging_in_with_patreon_for");
         }
 
-        private void BannerRotationTimer_Tick(object? sender, EventArgs e)
+        internal void BannerRotationTimer_Tick(object? sender, EventArgs e)
         {
             var banners = _bannerBeats;
             if (banners.Length < 2) return;
@@ -208,7 +233,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Crossfade(banners[_bannerCurrentIndex], banners[nextIndex]);
             _bannerCurrentIndex = nextIndex;
 
-            SweepBannerSheen();
+            // WPF BannerFx.cs:240-247 forces the support arrival sheen past the throttle.
+            SweepBannerSheen(force: ReferenceEquals(banners[nextIndex], BannerPrimary));
+            // WPF OnBannerBeatChanged (BannerFx.cs:236): pop, ring flash, support sparkles. A rolled beat only widens.
+            OnBannerBeatChanged(banners[nextIndex], rolled: _bannerDrumBeat?.IsRunning == true);
         }
 
         /// <summary>
@@ -238,10 +266,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var secondary = BannerSecondary;
             if (secondary is not null) secondary.Text = message;
+            _bannerAnnouncementText = message;
+
+            // Live until it ends: the banner shows on every page, not just Home.
+            SetBannerAnnouncementLive(true);
 
             if (_bannerRotationTimer is { IsEnabled: false }) _bannerRotationTimer.Start();
             SweepBannerSheen(force: true);
         }
+
+        /// <summary>
+        /// Ends the announcement: the welcome line takes its slot back and the banner is Home's
+        /// alone again (it collapses if another page is on screen).
+        /// </summary>
+        public void ClearBannerAnnouncement() => UpdateBannerWelcomeMessage();
 
         /// <summary>WPF BannerWebLink_Click (MainWindow.Marquee.cs:464): the beat's own link opens the
         /// web app (SafeHyperlinkButton -> ExternalOpener) and, having worked, retires the beat.</summary>

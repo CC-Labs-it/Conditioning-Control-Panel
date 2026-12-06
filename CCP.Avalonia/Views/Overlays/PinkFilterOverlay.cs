@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Animation;
+using Avalonia.Threading;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.UI;               // MonitorTarget
 using Serilog;
 
@@ -36,7 +39,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     {
         /// <summary>A Takeover pulse holds the tint up with the engine off (WPF: the pulse starts
         /// OverlayService, #1180). MainShellWindow.Autonomy.cs sets and releases it.</summary>
-        internal static bool PulseHold;
+        private static bool _pulseHold;
+        internal static bool PulseHold
+        {
+            get => _pulseHold;
+            set
+            {
+                if (!_pulseHold && value) App.NoteBrainDrainPulseStart();
+                if (_pulseHold && !value) App.ResetBrainDrainQuestSampleAfterPulse();
+                _pulseHold = value;
+            }
+        }
+
+        // WPF App.AiEffects.cs:139-149 starts the overlay service for AI commands.
+        internal static bool AiHold { get; set; }
+        internal static int AiStopGeneration { get; private set; }
 
         // WPF voice "go pink": a 40% floor, without dimming a stronger configured tint.
         internal static double? VoiceOpacity { get; private set; }
@@ -55,13 +72,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             VoiceOpacity = next;
             return changed;
         }
-        internal static void Stop() { VoiceOpacity = null; CloseAll(); }
+        internal static void Stop()
+        {
+            AiStopGeneration++;
+            // Stop the shared AI overlay immediately, including a gentle-fading spiral.
+            if (AiHold) { SpiralOverlay.Stop(); SpiralOverlay.CloseAll(); }
+            AiHold = false; VoiceOpacity = null; CloseAll();
+        }
+        // WPF OverlayService.cs:1129,1189: a Deeper band shares the sustained hold at its own opacity.
+        internal static void SetSustained(Visual host, double? opacity) { VoiceOpacity = opacity is { } o ? Math.Clamp(o, 0, 1) : null; Refresh(host); }
+
+        /// <summary>Super Steam rides these windows (<see cref="SteamOverlay"/>): tell the shared
+        /// stage whenever they come, go or change. Never throws into a tint refresh.</summary>
+        private static void SyncSuper()
+        {
+            try { ConditioningControlPanel.Services.Super.SuperStageHost.Sync(); }
+            catch (Exception ex) { Log.Debug("Pink filter: Super sync failed: {E}", ex.Message); }
+        }
 
         private static bool _refused;
         internal static bool SkipPlatformChecksForTests;
         internal static IReadOnlyList<TintOverlayWindow> Shown => Windows;
         private static double? _pulseWeight;
         private static double _pulseBase, _pulsePeak;
+
+        /// <summary>THE one place this head paints the pink tint's strength (WPF PinkTintLayer.Render and
+        /// OverlayService.PinkAlpha): the Accessibility limit (<see cref="PinkComfortLimit"/>) clips here,
+        /// so no slider, preset, session, mod, ramp, pulse, voice hold or Deeper band upstream can paint
+        /// past it. Other TintOverlayWindow users (bubble payload wash, Pink Rush) are not the filter.</summary>
+        internal static void Paint(TintOverlayWindow w, byte r, byte g, byte b, double opacity)
+            => w.SetTint(r, g, b, PinkComfortLimit.Apply(opacity));
 
         // The voice hold (WPF "go pink" 40% floor) is the steady level while it lasts; a Takeover pulse
         // still interpolates from its captured endpoints.
@@ -85,7 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             _pulseWeight = weight;
             var (r, g, b) = EffectiveColor();
-            foreach (var w in Windows) w.SetTint(r, g, b, PaintedOpacity);
+            foreach (var w in Windows) Paint(w, r, g, b, PaintedOpacity);
         }
 
         /// <summary>Whether a tint can actually reach the screen: X11 with click-through, a
@@ -98,6 +138,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             && X11Overlay.IsAvailable && X11Overlay.IsCompositing;
 
         private static readonly List<TintOverlayWindow> Windows = new();
+        private static readonly List<TintOverlayWindow> FadingWindows = new();
+
+        private static bool GentleWindows => GentleVisuals.On && !CoreSettings.Current.UnifiedOverlayHost;
+        private static Transitions FadeTransition(double seconds) => new()
+        {
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(seconds) }
+        };
 
         /// <summary>WPF AchievementService:226-238 - achievement and quest minutes while the tint is on screen.</summary>
         internal static readonly OverlayQuestMinutes QuestMinutes = new(
@@ -105,7 +152,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>The tint is on screen now.</summary>
         internal static bool IsShowing => Windows.Count > 0;
-        private static int[] _shownOn = Array.Empty<int>();
+        private static (int Index, PixelRect Bounds, double Scaling)[] _shownOn = Array.Empty<(int, PixelRect, double)>();
         private static Window? _hookedOwner;
 
         /// <summary>The colour the tint renders: the user's pick if set, else the active mod's
@@ -116,6 +163,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ? rgb
                 : CoreMods.GetFilterColorRgb();
 
+        internal static readonly TimedOverlayHold PayloadHold = new();
+        internal static bool HasTimedPayload => PayloadHold.IsActive;
+        internal static void ShowTimed(Visual host, int ms, double opacity)
+        {
+            var release = PayloadHold.Acquire(opacity);
+            Refresh(host);
+            global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+            {
+                if (release()) Refresh(host);
+            }, TimeSpan.FromMilliseconds(Math.Max(50, ms)));
+        }
+
         /// <summary>
         /// Bring the tint in line with the current settings: show it, hide it, move it or repaint
         /// it as those say. Idempotent, so every card handler can just call this.
@@ -124,26 +183,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// the owning window. A detached one enumerates no screens and hides the tint.</param>
         public static void Refresh(Visual host)
         {
+            if (RemoteCommands.OverlaysStopped && AiHold) Stop();
             var s = CoreSettings.Current;
-            if (VoiceOpacity == null && (!s.PinkFilterEnabled || !ShouldShow())) { CloseAll(); return; }
+            if (VoiceOpacity == null && !HasTimedPayload && (!s.PinkFilterEnabled || !ShouldShow())) { HideAll(); SyncSuper(); return; }
 
             var screens = ScreenList.Enumerate(host);
             var primary = -1;
             for (var i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
 
             var want = ResolveScreenIndices(s.PinkFilterTargetMonitor, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
+            var layout = want.Select(i => (i, screens[i].Bounds, screens[i].Scaling)).ToArray();
             var (r, g, b) = EffectiveColor();
             var opacity = PaintedOpacity;   // a session ramps it without writing it (#471)
+            // WPF ResolveAdHocOverlayOpacity: an effect raises a live tint, never lowers it.
+            if (HasTimedPayload)
+                opacity = VoiceOpacity != null || (s.PinkFilterEnabled && ShouldShow()) ? Math.Max(opacity, PayloadHold.Opacity) : PayloadHold.Opacity;
 
             // Same monitors as last time: repaint the brushes and leave the windows alone. This is
             // the whole reason the slider does not tear down a full-screen window per tick.
-            if (Windows.Count > 0 && want.SequenceEqual(_shownOn))
+            if (Windows.Count > 0 && layout.SequenceEqual(_shownOn))
             {
-                foreach (var w in Windows) w.SetTint(r, g, b, opacity);
+                foreach (var w in Windows) Paint(w, r, g, b, opacity);
+                SyncSuper();
                 return;
             }
 
-            CloseAll();
+            CloseWindows();
 
             // Checked BEFORE anything is created, not only inside Accept: without this, a slider
             // drag on a platform that cannot do click-through flashes a topmost full-screen window
@@ -162,17 +227,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var w = new TintOverlayWindow();
                 w.PlaceOn(screens[i]);
-                w.SetTint(r, g, b, opacity);
+                Paint(w, r, g, b, opacity);
+                if (GentleWindows) w.Opacity = 0;
                 w.Show();                       // Position -> Show -> click-through, the order
                                                 // BubbleCountWindow uses; there is no XID before Show
                 // A refusal is about the platform, not about this monitor, so drop the whole set
                 // rather than tinting some screens and not others.
-                if (!SkipPlatformChecksForTests && !Accept(w)) { CloseAll(); return; }
+                // A refusal is not a stop: the payload timer still ends its hold.
+                if (!SkipPlatformChecksForTests && !Accept(w)) { CloseWindows(); return; }
                 Windows.Add(w);
+                if (GentleWindows)
+                {
+                    w.Transitions = FadeTransition(GentleVisuals.FadeSeconds);
+                    Dispatcher.UIThread.Post(() => { if (Windows.Contains(w)) w.Opacity = 1; });
+                }
             }
-            _shownOn = want;
+            _shownOn = layout;
             QuestMinutes.Follow(Windows.Count > 0);
             if (s.PinkFilterUnderEffects) SyncOrder();   // a fresh tint maps on top: put the effects back over it
+            SyncSuper();
             Log.Debug("Pink filter showing on {Count} screen(s) at {Opacity}%", Windows.Count, s.PinkFilterOpacity);
         }
 
@@ -200,20 +273,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 try { RaiseWindow(w); }
                 catch (Exception ex) { Log.Debug("Pink filter: re-sort raise failed: {E}", ex.Message); }
             }
+            WhirlpoolOverlay.RaisePool();   // the Whirlpool reads through the fog in either order (WPF 72 over 70)
+        }
+
+        private static void HideAll()
+        {
+            if (Windows.Count == 0) return;
+            if (!GentleWindows) { CloseAll(); return; }
+            _pulseWeight = null;
+            var fading = Windows.ToArray();
+            Windows.Clear();
+            _shownOn = Array.Empty<(int, PixelRect, double)>();
+            QuestMinutes.Follow(false);
+            var duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
+            foreach (var w in fading)
+            {
+                FadingWindows.Add(w);
+                var opacity = w.Opacity;
+                w.Transitions = null;
+                w.Opacity = opacity;
+                w.Transitions = FadeTransition(duration.TotalSeconds);
+                w.Opacity = 0;
+                DispatcherTimer.RunOnce(() => { FadingWindows.Remove(w); Close(w); }, duration);
+            }
         }
 
         public static void CloseAll()
         {
+            PayloadHold.Clear();
+            CloseWindows();
+        }
+
+        /// <summary><see cref="CloseAll"/> without dropping a bubble payload's timed hold.</summary>
+        private static void CloseWindows()
+        {
             _pulseWeight = null;
+            foreach (var w in FadingWindows.ToArray()) Close(w);
+            FadingWindows.Clear();
             foreach (var w in Windows)
             {
                 try { w.Close(); }
                 catch (Exception ex) { Log.Debug("Pink filter: failed to close a tint window: {E}", ex.Message); }
             }
             Windows.Clear();
-            _shownOn = Array.Empty<int>();
+            _shownOn = Array.Empty<(int, PixelRect, double)>();
             QuestMinutes.Follow(false);
-            if (_hookedOwner is not null) { _hookedOwner.Closed -= OnOwnerClosed; _hookedOwner = null; }
+            SyncSuper();
+            if (_hookedOwner is not null) { _hookedOwner.Closed -= OnOwnerClosed; _hookedOwner.Screens.Changed -= OnScreensChanged; _hookedOwner = null; }
         }
 
         /// <summary>
@@ -250,7 +356,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <para>A session counts as running (WPF ResumeSession's App.Overlay.Start() after a panic) and a
         /// paused one hides the tint (PauseSession's App.Overlay.Stop()).</para>
         private static bool ShouldShow()
-            => PulseHold || (!RemoteCommands.OverlaysStopped && (RemoteCommands.OverlayRunning || App.Sessions?.IsPaused != true
+            => PulseHold || (!RemoteCommands.OverlaysStopped && (AiHold || RemoteCommands.OverlayRunning || App.Sessions?.IsPaused != true
                && (CoreSession.IsEngineRunningProvider is null || CoreSession.IsEngineRunning || App.Sessions?.IsRunning == true)));
 
         // Start (MainShellWindow.StartEngine) is what restores a tint left enabled - WPF OverlayService.Start().
@@ -290,9 +396,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void HookOwner(Window? owner)
         {
             if (owner is null || ReferenceEquals(owner, _hookedOwner)) return;
-            if (_hookedOwner is not null) _hookedOwner.Closed -= OnOwnerClosed;
+            if (_hookedOwner is not null) { _hookedOwner.Closed -= OnOwnerClosed; _hookedOwner.Screens.Changed -= OnScreensChanged; }
             _hookedOwner = owner;
             owner.Closed += OnOwnerClosed;
+            owner.Screens.Changed += OnScreensChanged;
+        }
+
+        private static void OnScreensChanged(object? sender, EventArgs e)
+        {
+            if (_hookedOwner is { } owner) Refresh(owner);
         }
 
         private static void OnOwnerClosed(object? sender, EventArgs e) => CloseAll();

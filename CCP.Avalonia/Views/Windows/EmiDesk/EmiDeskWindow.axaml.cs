@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Avalonia;
 using Avalonia.Animation;
@@ -239,6 +240,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private double _bodyWidth = DefaultBodyWidth;
         private string _pose = "idle";
         private readonly Dictionary<string, Bitmap> _bodyCache = new();
+        // #3953: the outfit overlay sheets, keyed "<outfit>/<pose>", and whether an outfit's
+        // overlay set is complete enough to wear this sitting (WPF EmiDeskWindow.xaml.cs:938-1010).
+        private readonly Dictionary<string, Bitmap> _overCache = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool> _overArmed = new(StringComparer.Ordinal);
+        private string? _overPose;
         private DateTime _petCooldownUntil = DateTime.MinValue;
         private bool _petArmed;
         // Written by the summon / dismiss FX region below, which is the whole of what ever moved
@@ -250,6 +256,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private PixelPoint _dragStartScreen;
         private PixelPoint _dragStartPosition;
         private bool _dragging, _dragMoved;
+        private IPointer? _dragPointer;
         private bool _resizing;
         private PixelPoint _resizeStartScreen;
         private double _resizeStartWidth;
@@ -308,6 +315,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             _bodyRoot.LayoutUpdated += (_, _) => ApplyInputRegion();
             _faceView.RenderTransform = _gazeShift;
 
+            WireGazePointer();
             _bodyRoot.PointerPressed += OnBodyPointerPressed;
             _bodyRoot.PointerMoved += OnBodyPointerMoved;
             _bodyRoot.PointerReleased += OnBodyPointerReleased;
@@ -355,7 +363,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             // layered-window compositor bug and has no X11 twin.
             ScalingChanged += OnScalingSettled;
             Closed += OnClosedCleanup;
-            Opened += (_, _) => ApplyInputRegion();
+            Opened += (_, _) => { ApplyInputRegion(); StartTopmostWatch(OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND" && TryGetPlatformHandle()?.Handle != IntPtr.Zero); };
             // WPF Bubble.cs:666/757 opens the bubble layer to clicks only while the ask chips show.
             _bubbleCanvas.PropertyChanged += (_, e) => { if (e.Property == IsHitTestVisibleProperty) ApplyInputRegion(); };
 
@@ -383,7 +391,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (change.Property != IsVisibleProperty) return;
             try
             {
-                if (IsVisible) { StartAlive(); return; }
+                if (IsVisible) { StartAlive(); StartGlassWatch(); return; }
+                StopGlassWatch();
                 StopAlive();
                 CloseOptionsPanel();
                 ResetChrome();
@@ -831,6 +840,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             try
             {
+                if (_closingForGood) return;   // the art is released; never reload it on the way out
                 var key = EmiChains.FrameKey(frame) ?? "idle";
                 _pose = key;
                 var path = EmiChains.BodyPath(key, _outfit);
@@ -841,7 +851,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     image = new Bitmap(path);
                     _bodyCache[path] = image;
                 }
-                _bodyImage.Source = image;
+                ReplaceArt(_bodyImage, image, _bodyCache);
                 _bodyPlaceholder.IsVisible = false;
                 PaintOutfitOver();
                 PaintDeskItems();
@@ -852,24 +862,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             }
         }
 
-        /// <summary>
-        /// Put a wardrobe sheet's OVERLAY on her, or take it off with null. THE SKIN LAW's one seam.
-        ///
-        /// <para>Deliberately not wired to anything: the desk has no outfit picker, no wardrobe and
-        /// no outfit BODY sheets, and this method invents none of them. What it guarantees is that
-        /// when a sheet does arrive, the part of it that crosses her glass lands in
-        /// <c>OutfitOverImage</c> - which the markup authors ABOVE the face and the glass, so the
-        /// garment is on top and stays there.</para>
-        /// </summary>
+        /// <summary>Apply the Locker pick and repaint the current body pose.</summary>
         public void SetOutfit(string? outfit)
         {
             try
             {
-                var want = string.IsNullOrWhiteSpace(outfit) ? null : outfit!.Trim();
+                var want = EmiChains.OutfitName(outfit);
                 if (string.Equals(want, _outfit, StringComparison.Ordinal)) return;
                 _outfit = want;
+                var old = _bodyCache.Values.ToArray();
+                var oldOver = _overCache.Values.ToArray();
+                var shownBody = _bodyImage.Source;
+                var shownOver = _outfitOverImage.Source;
+                _bodyCache.Clear();
+                _overCache.Clear();
+                _overPose = null;
+                SetPose(_pose);
                 PaintOutfitOver();
-                PaintDeskItems();
+                // The images on screen are released by ReplaceArt once something replaces them
+                // (WPF keeps the displayed fallback when the new sheet is missing); the rest go now.
+                foreach (var image in old)
+                    if (!ReferenceEquals(image, shownBody)) image.Dispose();
+                foreach (var image in oldOver)
+                    if (!ReferenceEquals(image, shownOver)) image.Dispose();
             }
             catch (Exception ex)
             {
@@ -882,17 +897,72 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// pose logic and no geometry of its own - it is repainted from <see cref="SetPose"/>, which
         /// is the one place the body PNG changes.
         /// </summary>
-        // ponytail: needs EmiChains.OverPath (Services/EmiDesk/EmiChains.cs) for the one-probe-per-
-        // outfit file lookup and its cache. Without it there is no sheet to find, so the layer stays
-        // down - which is exactly its resting state on the WPF head today, where nothing picks an
-        // outfit either.
+        // #3953, WPF EmiDeskWindow.xaml.cs:938-1010: the idle overlay is probed once per outfit, and
+        // an outfit whose overlay set turns out incomplete stands down for the sitting (half a
+        // garment is worse than none). The standard set has no overlay, so its layer stays down.
         private void PaintOutfitOver()
         {
             try
             {
-                _outfitOverImage.IsVisible = _outfitOverImage.Source is not null;
+                var outfit = _outfit;
+                if (outfit == null || !ArmOutfitOver(outfit)) { TakeOutfitOverOff(); return; }
+                var key = outfit + "/" + _pose;
+                if (key == _overPose && _outfitOverImage.Source != null) { _outfitOverImage.IsVisible = true; return; }
+                if (!_overCache.TryGetValue(key, out var image))
+                {
+                    var path = EmiChains.OverPath(outfit, _pose);
+                    if (path == null) { _overArmed[outfit] = false; TakeOutfitOverOff(); return; }
+                    image = new Bitmap(path);
+                    _overCache[key] = image;
+                }
+                _overPose = key;
+                ReplaceArt(_outfitOverImage, image, _overCache);
+                _outfitOverImage.IsVisible = true;
             }
-            catch (Exception ex) { Log.Debug(ex, "[EmiDesk] outfit overlay paint failed"); }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[EmiDesk] outfit overlay paint failed");
+                TakeOutfitOverOff();
+            }
+        }
+
+        private bool ArmOutfitOver(string outfit)
+        {
+            if (_overArmed.TryGetValue(outfit, out var armed)) return armed;
+            armed = EmiChains.OverPath(outfit, "idle") != null;
+            _overArmed[outfit] = armed;
+            return armed;
+        }
+
+        private void TakeOutfitOverOff()
+        {
+            _outfitOverImage.IsVisible = false;
+            ReplaceArt(_outfitOverImage, null, _overCache);
+            _overPose = null;
+        }
+
+        /// <summary>Show <paramref name="next"/> and release the image it replaces when no cache
+        /// holds it any more (a fallback kept across an outfit change).</summary>
+        private static void ReplaceArt(Image image, Bitmap? next, Dictionary<string, Bitmap> cache)
+        {
+            var old = image.Source as Bitmap;
+            image.Source = next;
+            if (old != null && !ReferenceEquals(old, next) && !cache.ContainsValue(old)) old.Dispose();
+        }
+
+        /// <summary>Drop every body and overlay image, shown or cached. Shutdown and close only.</summary>
+        private void ReleaseArt()
+        {
+            var all = new HashSet<Bitmap>(_bodyCache.Values.Concat(_overCache.Values));
+            if (_bodyImage.Source is Bitmap body) all.Add(body);
+            if (_outfitOverImage.Source is Bitmap over) all.Add(over);
+            _bodyImage.Source = null;
+            _outfitOverImage.Source = null;
+            _outfitOverImage.IsVisible = false;
+            _bodyCache.Clear();
+            _overCache.Clear();
+            _overPose = null;
+            foreach (var image in all) image.Dispose();
         }
 
         // ---------------------------------------------------------------- chains
@@ -920,6 +990,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         public void PlayChain(EmiChain? chain, Action? done = null, string? bodyFrameOverride = null)
         {
             if (chain == null || (PresentationActive && !(PresentationArriving && chain.Id == "wake"))) return;
+            if (!AskLive) StopAskTimer();
             // ponytail: voice mood, prop teardown and pixel/art rendering still need their hosts.
             // #3329: the goodbye wink owns her until the dismissal lands, and any other chain during the
             // wake completes the summon first (WPF React.cs:132-138 order), so its done hook still runs once.
@@ -945,6 +1016,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// <summary>P06: also invalidate an intro that has not reached its wake chain yet.</summary>
         internal void StopChainForPanic()
         {
+            CloseGlassForPanic();
             if (_dismissPending)
             {
                 // Panic must not strand her mid-goodbye: the wink is cut, the dismiss still lands.
@@ -963,13 +1035,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             DrawFace(EmiChains.RestFace);
         }
 
-        // ponytail: canonical bounce/thud/nod/droop/shiver moves still need their transform tweens.
-        private void RunBodyMove(string move)
-        {
-            bool handled = false;
-            try { OnBodyMoveCore(move, ref handled); }
-            catch (Exception ex) { Log.Debug(ex, "[EmiDesk] body-move seam threw"); }
-        }
+        // The five canon body moves live in EmiDeskWindow.Move.cs (#3995).
 
         // ---------------------------------------------------------------- idle beats
 
@@ -977,36 +1043,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private bool Busy()
         {
             // A full chain or wordless pat owns the face until its last hold ends.
-            if (PresentationActive || _transiting || ChainLive || InputLocked) return true;
+            if (PresentationActive || _transiting || ChainLive || InputLocked || HoldPending) return true;
             bool glass = false;
             try { OnGlassLiveQuery(ref glass); }
             catch (Exception ex) { Log.Debug(ex, "[EmiDesk] glass-live seam threw"); }
             return glass;
-        }
-
-        /// <summary>Start (or restart) the idle blink cycle and the idle sway.</summary>
-        // ponytail: needs EmiAlive.BlinkDelayMs and EmiChains.SwayCycle / SwayStepMs /
-        // SwayCentreMinMs / SwayCentreMaxMs (Services/EmiDesk/), neither in Core. The two timers
-        // themselves port straight across once those numbers do - the blink clock re-rolls its
-        // jitter every tick so the cadence is 5200 +/- 600 ms and never a metronome.
-        //
-        // AUDITED 2026-09-04 rather than repeated, because "neither in Core" said nothing about how
-        // far away either one is, and they are close. EmiAlive.cs is 428 lines whose ONLY using is
-        // System, and its whole head coupling is two signatures - GazeTarget and WithinApproach
-        // take System.Windows.Point / Rect - so it is one Core geometry type away, the same single
-        // blocker EmiRingLayout has. EmiChains.cs is 654 lines whose only head type is the
-        // DispatcherTimer inside Player (its file probing is AppContext.BaseDirectory, which Core
-        // already uses in EmiProps), so it is ONE seam swap: a System.Threading.Timer ticking
-        // through CoreDispatch.Post. Neither is a re-derivation candidate - inlining these numbers
-        // here would be a second copy of a table EmiAlive's own header forbids retuning outside the
-        // plan, and it would still leave SetPose with no art to swap.
-        public void RestartIdleBeats()
-        {
-        }
-
-        /// <summary>Stop the idle blink cycle and the sway.</summary>
-        public void StopIdleBeats()
-        {
         }
 
         // ---------------------------------------------------------------- pointer
@@ -1214,7 +1255,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (PresentationActive || InputLocked || _transiting) { e.Handled = true; return; }   // the show owns her
             try
             {
-                RaiseActivity();
+                _rainGlassClick = (_rainGlass || _glassChannel == "spiral") && GlassRect.Contains(e.GetPosition(_bodyRoot));
+                try { RaiseActivity(); } finally { _rainGlassClick = false; }
                 DisarmPet();
                 // Moving her walks the pointer off her silhouette in the first few pixels at any
                 // speed worth calling a drag. Hold the chrome open for the whole gesture, or the x
@@ -1225,6 +1267,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 _dragStartScreen = this.PointToScreen(e.GetPosition(this));
                 _dragStartPosition = Position;
                 BeginWobble();
+                _dragPointer = e.Pointer;
                 e.Pointer.Capture(_bodyRoot);
                 e.Handled = true;
             }
@@ -1238,10 +1281,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         private void OnBodyPointerMoved(object? sender, PointerEventArgs e)
         {
+            if (PresentationActive) { e.Handled = true; return; }
             try
             {
                 if (!_dragging)
                 {
+                    if (_rainGlass) CloseRainGlass();
                     UpdatePetHover(e.GetPosition(_bodyRoot));
                     return;
                 }
@@ -1316,6 +1361,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     if (handled) return;
                 }
 
+                if (glassLive && !WrongInGrace) { CloseRainGlass(); CloseGlass(); }
+
                 // QA ONLY, and deliberately awkward to hit by accident: Ctrl+Shift+Alt+click replays
                 // the gesture tutorial. Checked BEFORE the pat so the pat cannot eat it.
                 const KeyModifiers qa = KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Alt;
@@ -1345,6 +1392,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// </summary>
         private void OnBodyRightClick(PointerReleasedEventArgs e)
         {
+            if (PresentationActive) { e.Handled = true; return; }
             try
             {
                 e.Handled = true;
@@ -1366,6 +1414,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         private void EndDragHold()
         {
+            _dragPointer = null;
             if (!_dragging) return;
             _dragging = false;
             ChromeHold(EmiChromeHold.Drag, false);
@@ -1382,6 +1431,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// </summary>
         private void OnGearClick(object? sender, RoutedEventArgs e)
         {
+            if (PresentationActive) { e.Handled = true; return; }
             try
             {
                 if (InputLocked || _transiting) return;
@@ -1409,6 +1459,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// </summary>
         private void OnHelpClick(object? sender, RoutedEventArgs e)
         {
+            if (PresentationActive) { e.Handled = true; return; }
             try
             {
                 if (InputLocked || _transiting) return;
@@ -1521,8 +1572,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// rather than building a second panel.</para>
         ///
         /// <para>Bookmark and the lifetime open count are the router's own (EmiBook.cs Open):
-        /// <c>EmiState.BookBookmark</c> / <c>NoteCodexOpened</c> in Core. ponytail: still missing
-        /// <c>NoteSideChanged</c> (the bubble dodge in EmiDeskWindow.Bubble.cs).</para>
+        /// <c>EmiState.BookBookmark</c> / <c>NoteCodexOpened</c> in Core. Opening, closing and a side change re-lay the bubble
+        /// (WPF <c>EmiBook.NoteSideChanged</c>, the dodge in EmiDeskWindow.Bubble.cs).</para>
         /// </summary>
         internal void OpenBook(string? cardId = null)
         {
@@ -1543,6 +1594,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 win.Closed += OnBookClosed;
                 _book = win;
                 win.OpenBook(cardId);
+                OnBookSideChanged();   // WPF EmiBook.cs:170: opening moves the side from 0
             }
             catch (Exception ex)
             {
@@ -1556,6 +1608,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             var win = _book;
             _book = null;
+            OnBookSideChanged();   // WPF EmiBook.cs:202: closing restores the default side
             if (win == null) return;
             try
             {
@@ -1569,6 +1622,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             if (!ReferenceEquals(sender, _book)) return;
             _book = null;
+            OnBookSideChanged();
         }
 
         /// <summary>Clear the resize hold, whichever way the drag ended.</summary>
@@ -1647,7 +1701,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             try
             {
                 if (_petTimer != null) { _petTimer.Stop(); _petTimer.Tick -= OnPetTick; _petTimer = null; }
-                if (_closingForGood) return;
+                if (_closingForGood || PresentationActive) return;   // the show owns her
                 if (_transiting || InputLocked) return;
                 // LAW 3: a line in flight is never cut for a head-pat. Ignore, do not queue.
                 if (ChainLive) return;
@@ -1659,12 +1713,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 // Inside the cooldown she only winks, so spam cannot loop the show (widget.js pet()).
                 if (PatClock.GetUtcNow().UtcDateTime < _petCooldownUntil)
                 {
-                    StartPatFeedback(EmiPatFeedback.Wink);
+                    StartPatFeedback(EmiPatFeedback.Wink, "pet");   // WPF xaml.cs:1838 wink, bodyFrameOverride pet
                 }
                 else
                 {
                     _petCooldownUntil = PatClock.GetUtcNow().UtcDateTime.AddMilliseconds(PetCooldownMs);
-                    StartPatFeedback(EmiPatFeedback.Pet);
+                    StartPatFeedback(EmiPatFeedback.Pet, "pet", "bounce");   // WPF xaml.cs:1843 chain pet
                     CountPat();
                 }
                 FireDeskEvent("petted");
@@ -1736,8 +1790,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     CoreSettings.Current.EmiDeskWidth = _bodyWidth;
                     CoreSettings.Save();
                 }
-                // ponytail: needs App.EmiDesk.Fire("resized") - her own event bus, which moves with
-                // the app shell.
                 FireDeskEvent("resized");
             }
             catch (Exception ex)
@@ -2198,7 +2250,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// Bring her in: smoke bomb, CRT power-on, then the <c>wake</c> chain. Input is locked for
         /// the whole transition so a click cannot land mid-CRT and open a ring onto a 2 % tall EMI.
         /// </summary>
-        public void RunSummon(Action? done = null)
+        public void RunSummon(Action? done = null, bool presentation = false)
         {
             try
             {
@@ -2247,8 +2299,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                         _summonDone = done;
                         _summonChainLive = true;
                         PlayChain("wake", FinishSummon);
-                    });
-                });
+                    }, presentation);
+                }, presentation);
             }
             catch (Exception ex)
             {
@@ -2580,9 +2632,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// </summary>
         /// <summary>Test seam (P08): when set, deferred FX steps are handed here instead of a timer.</summary>
         internal Action<int, Action>? AfterScheduler;
+        internal static TimeProvider FxClock = TimeProvider.System;   // tests step it
+        private readonly HashSet<ITimer> _fxTimers = new();           // roots each pending step
 
-        private void After(int ms, Action act)
+        private void After(int ms, Action act, bool presentation = false)
         {
+            int epoch = _presentationEpoch;
             try
             {
                 Action step = () =>
@@ -2590,6 +2645,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     try
                     {
                         if (_closingForGood) return;
+                        // WPF Fx.cs:447: old FX cannot take the body back from the stage or its return.
+                        if (epoch != _presentationEpoch || (PresentationActive && !presentation)) return;
                         act();
                     }
                     catch (Exception ex)
@@ -2598,12 +2655,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     }
                 };
                 if (AfterScheduler != null) { AfterScheduler(ms, step); return; }
-                DispatcherTimer.RunOnce(step, TimeSpan.FromMilliseconds(Math.Max(1, ms)), DispatcherPriority.Background);
+                ITimer? timer = null;
+                timer = FxClock.CreateTimer(_ => Dispatcher.UIThread.Post(() =>
+                {
+                    if (timer == null || !_fxTimers.Remove(timer)) return;   // already delivered or cancelled
+                    timer.Dispose();
+                    step();
+                }, DispatcherPriority.Background), null,
+                    TimeSpan.FromMilliseconds(Math.Max(1, ms)), Timeout.InfiniteTimeSpan);
+                _fxTimers.Add(timer);
             }
             catch (Exception ex)
             {
                 Log.Debug(ex, "[EmiDesk] After({Ms}) failed", ms);
             }
+        }
+
+        /// <summary>Drop every pending FX step so a closed window roots no timers.</summary>
+        private void CancelFxTimers()
+        {
+            foreach (var t in _fxTimers) t.Dispose();
+            _fxTimers.Clear();
         }
 
         // ---------------------------------------------------------------- sibling-partial stubs
@@ -2614,10 +2686,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         // React.cs and Fx.cs are no longer among them: both are real, above.
 
         /// <summary>ponytail: EmiDeskWindow.Alive.cs - the 100 ms gaze/idle poll. Starts with her.</summary>
-        private void StartAlive() { _patPokes.Reset(); }
+        private void StartAlive() { _patPokes.Reset(); StartGaze(); }
 
         /// <summary>ponytail: EmiDeskWindow.Alive.cs - stops the poll when she goes.</summary>
-        private void StopAlive() { StopPatFeedback(); _patPokes.Reset(); }
+        private void StopAlive() { StopPatFeedback(); _patPokes.Reset(); StopGaze(); }
 
         /// <summary>WPF React.cs:119: the click pat shares the hover cooldown and books each poke.</summary>
         internal void PetFromClick()
@@ -2641,17 +2713,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 {
                     _petCooldownUntil = now.AddMilliseconds(PetCooldownMs);
                     EmiSfx.Chime();
-                    StartPatFeedback(EmiPatFeedback.Glee);
+                    StartPatFeedback(EmiPatFeedback.Glee, "pet", "bounce");   // WPF Alive.cs:771 petStreak
                     return;
                 }
                 if (now < _petCooldownUntil)
                 {
-                    StartPatFeedback(step == EmiPokeStep.Rage ? EmiPatFeedback.Rage
-                        : step == EmiPokeStep.Annoyed ? EmiPatFeedback.Annoyed : EmiPatFeedback.Flick);
+                    // WPF Alive.cs:115-131 PokeAnnoy (idle, still), PokeRage (shock, shiver); React.cs PetFlickChain (pet, bounce).
+                    if (step == EmiPokeStep.Rage) StartPatFeedback(EmiPatFeedback.Rage, "shock", "shiver");
+                    else if (step == EmiPokeStep.Annoyed) StartPatFeedback(EmiPatFeedback.Annoyed, "idle");
+                    else StartPatFeedback(EmiPatFeedback.Flick, "pet", "bounce");
                     return;
                 }
                 _petCooldownUntil = now.AddMilliseconds(PetCooldownMs);
-                StartPatFeedback(EmiPatFeedback.Pet);
+                StartPatFeedback(EmiPatFeedback.Pet, "pet", "bounce");   // WPF React.cs:177 chain pet
                 CountPat();
                 FireDeskEvent("petted");
             }
@@ -2693,8 +2767,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// and the dock chip cannot disagree with the screen.</summary>
         private void Dismiss() => EmiDeskService.Instance.Dismiss();
 
-        /// <summary>ponytail: needs App.EmiDesk.ResetOnboarding() - the QA gesture replay.</summary>
-        private void ResetOnboarding() { }
+        /// <summary>WPF EmiDeskWindow.xaml.cs:1606: the QA gesture replays onboarding through the service.</summary>
+        private void ResetOnboarding() => EmiDeskService.Instance.ResetOnboarding();
 
         /// <summary>WPF EmiDeskService.cs:661: widget moments feed the shared line engine.</summary>
         private void FireDeskEvent(string name) => EmiDeskService.Instance.Fire(name);
@@ -2708,9 +2782,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             {
                 _closingForGood = true;
                 _player.Dispose();
-                _bodyImage.Source = null;
-                foreach (var image in _bodyCache.Values) image.Dispose();
-                _bodyCache.Clear();
+                ReleaseArt();
                 try { OnTearDownCore(); }
                 catch (Exception ex) { Log.Debug(ex, "[EmiDesk] teardown seam threw"); }
                 KillOptionsPanel();
@@ -2728,6 +2800,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 CancelChain();
                 CancelHold();
                 SweepFx(all: true);
+                CancelFxTimers();
                 Close();
             }
             catch (Exception ex)
@@ -2741,11 +2814,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             try
             {
                 _closingForGood = true;
+                CancelAsk(visual: false);
+                StopGlassWatch();
                 _player.Dispose();
                 UnhookDeskItems();
-                _bodyImage.Source = null;
-                foreach (var image in _bodyCache.Values) image.Dispose();
-                _bodyCache.Clear();
+                ReleaseArt();
                 KillOptionsPanel();
                 CloseBook();
                 StopIdleBeats();
@@ -2755,6 +2828,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 TearDownReactions();
                 TearDownVox();
                 CancelChain(); CancelHold();
+                CancelFxTimers();
             }
             catch (Exception ex)
             {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Avalonia.Threading;
 using Avalonia.Controls;
@@ -29,13 +30,15 @@ public sealed partial class GameWindowTests
     private sealed class GrHttp : System.Net.Http.HttpMessageHandler
     {
         public readonly List<(string Method, string Url, string Body, string? Token)> Seen = new();
+        public System.Net.HttpStatusCode Status = System.Net.HttpStatusCode.OK;
+        public string Reply = "{\"ok\":1}";
         protected override async System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(
             System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct)
         {
             var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
             Seen.Add((request.Method.Method, request.RequestUri!.ToString(), body,
                 request.Headers.TryGetValues("X-Auth-Token", out var t) ? t.Single() : null));
-            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent("{\"ok\":1}") };
+            return new System.Net.Http.HttpResponseMessage(Status) { Content = new System.Net.Http.StringContent(Reply) };
         }
     }
 
@@ -86,7 +89,7 @@ public sealed partial class GameWindowTests
             CoreEntitlement.ShowDeniedHandler = v => denied.Add(v);
             try
             {
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 shell.Named<global::Avalonia.Controls.Control>("PlayTab")!
                     .FindControl<global::Avalonia.Controls.Button>("BtnPlayRacingThoughts")!
                     .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
@@ -168,6 +171,27 @@ public sealed partial class GameWindowTests
         Assert.Equal(ConditioningControlPanel.Models.PatreonTier.Level2, refusal.Required);
         Assert.Equal(Loc.Get("launcher_game_race_title"), refusal.Feature);
     });
+
+    /// <summary>WPF LauncherHost.LaunchGame (:335-375): a launch the gate refused reports false, so the
+    /// companion's open action does not claim it opened the race (restack b128, from #4065).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Glassroad_LauncherLaunchGame_ReportsWhetherTheRaceOpened(bool lab) => RunGlassroad("1", (shell, _, _) =>
+    {
+        var denied = new List<TierVerdict>();
+        var oldDenied = CoreEntitlement.ShowDeniedHandler;
+        CoreEntitlement.ShowDeniedHandler = denied.Add;
+        try
+        {
+            CoreEntitlement.HasLabProvider = () => lab;
+            Assert.Equal(lab, LauncherWindow.LaunchGame(shell, "race"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(lab, GameWindow.IsAnyOpen());
+            Assert.Equal(lab ? 0 : 1, denied.Count);
+        }
+        finally { CoreEntitlement.ShowDeniedHandler = oldDenied; }
+    }, lab: lab);
 
     [Fact]
     public void Glassroad_RaceTileIsVisibleWithoutPurchase()
@@ -286,13 +310,13 @@ public sealed partial class GameWindowTests
         => Assert.False(GlassroadHostRules.TrySign(method, path, body, "u_1", out _, out _));
 
     [Fact]
-    public void Glassroad_OwnershipAndToys_KeepShopClosed()
+    public void Glassroad_OwnershipAndToys_AdvertiseShop()
     {
         var grants = new[] { "cos.kart.body.petal", "cos.other", "cos.kart.body.petal", "cos.kart." + new string('x', 65) };
         var init = GlassroadHostRules.InitFrame("u", "Kit", 2, false, 1, 1, grants: grants, toysConnected: true);
         Assert.Equal(new[] { "cos.kart.body.petal" }, init["identity"]!["grants"]!.Values<string>());
         Assert.True((bool)init["caps"]!["toysConnected"]!);
-        Assert.False((bool)init["caps"]!["prizeCounter"]!);
+        Assert.True((bool)init["caps"]!["prizeCounter"]!);
         Assert.Equal("owned", (string?)GlassroadHostRules.OwnedFrame(grants)["type"]);
         Assert.Equal(64, GlassroadHostRules.KartGrants(Enumerable.Range(0, 100).Select(i => "cos.kart." + i)).Count);
         Assert.Equal(JTokenType.Null, GlassroadHostRules.InitFrame(null, "Kit", 0, false, 1, 1, grants: grants)["identity"]!.Type);
@@ -460,7 +484,8 @@ public sealed partial class GameWindowTests
             Assert.True(GameWindow.GlassroadGate());
             Assert.Equal(GameWindow.GlassroadId, GameWindow.ResolveDoor("RACE"));
             Assert.Equal("loom", GameWindow.ResolveDoor("loom"));
-            Assert.DoesNotContain(GameWindow.Games.Values, g => g.Page == "dtrh/race.html");
+            Assert.Equal("dtrh/race.html", GameWindow.Games["raceclassic"].Page);
+            Assert.Equal("glassroad/index.html", GameWindow.Games["race"].Page);
             Assert.Equal("glassroad/index.html", GameWindow.Games["race"].Page);
         }
         finally
@@ -483,7 +508,8 @@ public sealed partial class GameWindowTests
             Assert.Contains(LauncherWindow.VisibleCards, c => c.Id == "race");
             Assert.Equal(!prime, LauncherWindow.Destinations["race"].Locked());
             Assert.Equal(GameWindow.GlassroadId, GameWindow.ResolveDoor("RACE"));
-            Assert.DoesNotContain(GameWindow.Games.Values, g => g.Page == "dtrh/race.html");
+            Assert.Equal("dtrh/race.html", GameWindow.Games["raceclassic"].Page);
+            Assert.Equal("glassroad/index.html", GameWindow.Games["race"].Page);
             if (prime && !solo)
             {
                 int gates = 0;
@@ -527,6 +553,54 @@ public sealed partial class GameWindowTests
             Assert.False(GameWindow.IsAnyOpen());
         });
     }
+
+    [Fact]
+    public void Glassroad_OwnMediaAdvertisesAndAnswersWithActiveLibrary() => RunGlassroad((_, _, fake) =>
+    {
+        var root = Directory.CreateTempSubdirectory("glassroad-own-").FullName;
+        var previousRoot = CorePaths.EffectiveAssetsProvider;
+        var settings = CoreSettings.Current;
+        var previousPaths = settings.DisabledAssetPaths.ToArray();
+        var previousFolders = settings.DisabledAssetFolders.ToArray();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "images", "off"));
+            Directory.CreateDirectory(Path.Combine(root, "videos"));
+            File.WriteAllBytes(Path.Combine(root, "images", "a b.jpg"), new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(root, "images", "hidden.png"), new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(root, "images", "off", "hidden.png"), new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(root, "videos", "clip.mp4"), new byte[] { 1 });
+            CorePaths.EffectiveAssetsProvider = () => root;
+            settings.DisabledAssetPaths = new HashSet<string> { "images/hidden.png" };
+            settings.DisabledAssetFolders = new HashSet<string> { "images/off" };
+            var w = GameWindow.Launch(GameWindow.GlassroadId)!;
+            Dispatcher.UIThread.RunJobs();
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.Web.OnNavigationCompleted(w.PageUrl);
+            var cap = Assert.Single(sent)["caps"]!["ownMedia"]!;
+            var origin = w.PageUrl!.GetLeftPart(UriPartial.Authority);
+            Assert.True((bool)cap["library"]!);
+            Assert.Equal(origin, (string?)cap["mediaOrigin"]);
+            w.Web.OnWebMessage("{\"type\":\"own-media-list\"}");
+            Assert.True(w.GlassroadOwnPending.Wait(TimeSpan.FromSeconds(10)));
+            Dispatcher.UIThread.RunJobs();
+            var frame = Assert.Single(sent.Where(o => (string?)o["type"] == "own-media"));
+            Assert.Equal(1, (int?)frame["v"]);
+            var rows = (JArray)frame["rows"]!;
+            Assert.Equal(2, rows.Count);
+            Assert.Contains(rows, row => (string?)row["url"] == origin + "/ccp.assets/images/a%20b.jpg" && (string?)row["kind"] == "image");
+            Assert.Contains(rows, row => (string?)row["url"] == origin + "/ccp.assets/videos/clip.mp4" && (string?)row["kind"] == "video");
+            Assert.Empty(fake.Seen);
+        }
+        finally
+        {
+            CorePaths.EffectiveAssetsProvider = previousRoot;
+            settings.DisabledAssetPaths = new HashSet<string>(previousPaths);
+            settings.DisabledAssetFolders = new HashSet<string>(previousFolders);
+            Directory.Delete(root, true);
+        }
+    });
 
     /// <summary>Init goes out at load, on the first message and at ready; the relay signs as the host's player, sends
     /// only /v2/race/ (judged signed), never the room-signed result; exit and menu-back close; a silent page is pinged

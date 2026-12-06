@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,12 +10,15 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services.Flash;
+using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Services.UI;
 using Serilog;
 
@@ -35,8 +39,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>Tests drive <see cref="Frame"/> themselves; the frame clock stays off (P08).</summary>
         internal static bool ManualFramesForTests;
         internal static bool Refused;
+        internal static long RunId { get; private set; }
+        // WPF Services/Media/AnimatedWebp.cs:89-96,167-195 and :399-401.
+        private const int MaxFrames = 96, MaxDecodedFrames = 600;
+        private const long MaxFrameBytes = 24L * 1024 * 1024, MaxSourcePixels = 4096L * 4096;
         private static ChaosGifCascadeOverlay? _active;
         private static int _generation;
+        private const string RemotePrefix = "\0remote:";
         internal static Func<int, AppSettings, List<string>> PickForTests = PickFiles;
 
         internal static ChaosGifCascadeOverlay? Active => _active;
@@ -54,6 +63,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             int generation = _generation;
             int batch = GifCascade.BatchSize(spawnRatePerSec, durationSec);
             var s = CoreSettings.Current;
+            if (FlashSourceRules.RemoteEnabled(s)) RemoteFlashSource.EnsurePrefetch();
             LastPick = Task.Run(() => PickForTests(batch, s)).ContinueWith(t => Dispatcher.UIThread.Post(() =>
             {
                 if (generation != _generation) return; // panic/run end wins over a pending pool pick
@@ -68,10 +78,50 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             var root = CorePaths.EffectiveAssets;
             var files = AssetFolderExclusion.Enabled(ChaosImagePool.GetFiles(), root, s);
-            var picked = new List<string>();
-            for (int i = 0; i < batch; i++)
-                if (FlashOverlay.NextFlashPath(files) is { } p && !picked.Contains(p)) picked.Add(p);
+            return PickFiles(batch, files, FlashOverlay.PackImages, s);
+        }
+
+        internal static List<string> PickFiles(int batch, IReadOnlyList<string> files, PackMediaPool packs)
+        {
+            int poolSize = files.Count + packs.Count;
+            int want = Math.Min(Math.Max(0, batch), poolSize);
+            var picked = new List<string>(want);
+            var chosenPack = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long guard = (long)poolSize * 8 + 16;
+            while (picked.Count < want && guard-- > 0)
+            {
+                var p = packs.TryDraw(files.Count, chosen: chosenPack) ?? FlashOverlay.NextPath(files);
+                if (p != null && !picked.Contains(p, StringComparer.OrdinalIgnoreCase)) picked.Add(p);
+            }
             return picked;
+        }
+
+        // WPF FlashService.cs:3685-3752: remote picks are URL-deduplicated, with local fallback.
+        internal static List<string> PickFiles(int batch, IReadOnlyList<string> files, PackMediaPool packs, AppSettings s)
+        {
+            int localCount = files.Count + packs.Count;
+            int remoteCount = FlashSourceRules.RemoteEnabled(s) ? RemoteFlashSource.ReadyCount : 0;
+            int want = Math.Min(Math.Max(0, batch), localCount + remoteCount);
+            var result = new List<string>(want);
+            var chosenRemote = new HashSet<string>(StringComparer.Ordinal);
+            var chosenPack = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long guard = (long)(localCount + remoteCount) * 8 + 16;
+            while (result.Count < want && guard-- > 0)
+            {
+                if (chosenRemote.Count < remoteCount && FlashSourceRules.ShouldDrawRemote(s, localCount > 0, FlashOverlay.Rng))
+                {
+                    var remote = RemoteFlashSource.TryTake(FlashOverlay.Rng);
+                    if (remote is { } item)
+                    {
+                        if (chosenRemote.Add(item.Url)) result.Add(RemotePrefix + item.PosterPath);
+                        continue;
+                    }
+                    remoteCount = 0;
+                }
+                var path = packs.TryDraw(files.Count, chosen: chosenPack) ?? FlashOverlay.NextPath(files);
+                if (path != null && !result.Contains(path, StringComparer.OrdinalIgnoreCase)) result.Add(path);
+            }
+            return result;
         }
 
         internal static void ShowWithFiles(List<string> files, double spawnRatePerSec, double durationSec,
@@ -83,6 +133,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (!w.IsVisible) w.Show();   // idles hidden between cascades
             if (!SkipPlatformChecksForTests) X11Overlay.Raise(w);   // WPF ChaosWindowZ.RaiseAboveVideo / ForceTopmost
             w.Restart(files, spawnRatePerSec, durationSec, gifSize, fallSpeed, opacity, startScale);
+            RunId++;
             Log.Information("GifCascade: raining (pool={N}, spread=[{L:F0}..{R:F0}])",
                 files.Count, w._cascade.SpawnLeft, w._cascade.SpawnLeft + w._cascade.SpawnWidth);
         }
@@ -98,6 +149,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             _generation++;
             Refused = false;
+            RunId++;
             try { _active?.CloseNow(); } catch (Exception ex) { Log.Debug("GifCascade.CloseActive: {E}", ex.Message); }
         }
 
@@ -132,6 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             public TimeSpan Delay;
             public double FrameAcc;
             public int FrameIndex;
+            public CancellationTokenSource? DecodeCancellation = new();
         }
 
         private readonly GifCascade _cascade = new();
@@ -262,8 +315,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private void OnSpawned(GifCascade.Faller f)
         {
             string path = _files[f.FileIndex];
-            bool animatedFormat = path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
-                                  || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+            bool remote = path.StartsWith(RemotePrefix, StringComparison.Ordinal);
+            if (remote)
+            {
+                path = path.Substring(RemotePrefix.Length);
+            }
+            bool animatedFormat = !remote && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+                                  || IsAnimatedWebp(path));
             long len = 0;
             if (animatedFormat) { try { len = new FileInfo(path).Length; } catch { } }
             f.Animated = _cascade.CanAnimate(animatedFormat, len);
@@ -281,6 +339,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             };
             Canvas.SetLeft(img, f.CenterX - size / 2);
             Canvas.SetTop(img, 0);
+            // Do not show Scrolller media unless its independent credit window is available.
+            if ((remote || ScrolllerCreditRules.IsScrolllerMedia(path)) && !ScrolllerCreditChip.Hold(img, _bounds)) return;
             _canvas.Children.Add(img);
             var clip = new Clip { Image = img, Grow = grow, Move = move };
             _clips[f] = clip;
@@ -288,26 +348,59 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // Decoded at display size off the UI thread; the clip falls empty for the few frames it takes.
             bool animate = f.Animated;
             int px = (int)Math.Round(size * _scale);
-            if (RenderProof.Rendering) { Attach(f, clip, Decode(path, px, animate)); return; }
+            var cancellation = clip.DecodeCancellation!.Token;
+            if (RenderProof.Rendering) { Attach(f, clip, Decode(path, px, animate, cancellation)); return; }
             LastDecode = Task.Run(() =>
             {
                 BeforeDecodeForTests?.Invoke(path);
-                return Decode(path, px, animate);
-            }).ContinueWith(t =>
+                return Decode(path, px, animate, cancellation);
+            }, cancellation).ContinueWith(t =>
                 Dispatcher.UIThread.Post(() => Attach(f, clip, t.IsCompletedSuccessfully ? t.Result : (new List<Bitmap>(), default))),
                 TaskScheduler.Default);
             _pendingDecodes.RemoveAll(t => t.IsCompleted);
             _pendingDecodes.Add(LastDecode);
         }
 
-        private static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int px, bool animate)
+        // WPF AnimatedWebp.IsAnimated: a static WebP must not consume an animation slot.
+        internal static bool IsAnimatedWebp(string path)
         {
-            if (animate) return SpiralOverlay.Decode(path, px);
+            if (!path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) return false;
             try
             {
                 using var stream = File.OpenRead(path);
-                return (new List<Bitmap> { Bitmap.DecodeToWidth(stream, Math.Max(1, px)) }, default);
+                var head = new byte[21];
+                int count = stream.Read(head, 0, head.Length);
+                return ConditioningControlPanel.Services.Fyp.Online.ScrolllerDiskCache.IsAnimatedWebp(head, count);
             }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        // WPF AnimatedWebp bounds (frames, bytes, visited frames, canvas size), its average frame timing,
+        // and the shared two-permit decode gate; an animation that decodes nothing falls back to one still.
+        internal static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int px, bool animate, CancellationToken cancellationToken = default)
+        {
+            if (animate)
+            {
+                var decoded = SpiralOverlay.Decode(path, px, MaxFrames, maxMemoryBytes: MaxFrameBytes, maxDecodedFrames: MaxDecodedFrames,
+                    maxSourcePixels: MaxSourcePixels, averageFrameDelay: true, cancellationToken: cancellationToken);
+                if (decoded.Frames.Count > 0) return decoded;
+            }
+            try
+            {
+                return SpiralOverlay.RunGatedDecode(() =>
+                {
+                    using var stream = File.OpenRead(path);
+                    var bitmap = Bitmap.DecodeToWidth(stream, Math.Max(1, px));
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        bitmap.Dispose();
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                    return (new List<Bitmap> { bitmap }, TimeSpan.Zero);
+                }, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 Log.Debug("GifCascade decode: {E}", ex.Message);
@@ -317,6 +410,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void Attach(GifCascade.Faller f, Clip clip, (List<Bitmap> Frames, TimeSpan Delay) decoded)
         {
+            clip.DecodeCancellation?.Dispose();
+            clip.DecodeCancellation = null;
             if (!_clips.TryGetValue(f, out var live) || !ReferenceEquals(live, clip))
             {
                 foreach (var b in decoded.Frames) b.Dispose();   // the clip already fell out
@@ -332,6 +427,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private void OnGone(GifCascade.Faller f)
         {
             if (!_clips.Remove(f, out var c)) return;
+            // WPF ChaosGifCascadeOverlay.cs:511-521,555-560 detaches media on removal.
+            c.DecodeCancellation?.Cancel();
+            ScrolllerCreditChip.Release(c.Image);
             c.Image.Source = null;
             _canvas.Children.Remove(c.Image);
             if (c.Frames != null) foreach (var b in c.Frames) b.Dispose();

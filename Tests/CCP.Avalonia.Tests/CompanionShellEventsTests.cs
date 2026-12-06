@@ -113,6 +113,8 @@ public sealed class CompanionShellEventsTests
         OsNotifications.Sink = (title, body) => notices.Add((title, body));
         CoreAudio.PlayStoppableProvider = (path, volume, tag, _, _) =>
         {
+            // The tube's milestone giggle (WPF Reactions.cs:557,561) is its own sound; TubeCompanionLevelTests covers it.
+            if (tag != "level-up") return static () => { };
             played.Add((path, volume, tag));
             return () => stops++;
         };
@@ -166,6 +168,7 @@ public sealed class CompanionShellEventsTests
         Dispatcher.UIThread.RunJobs();
         Assert.True(CoreSettings.Current.AvatarEnabled);
         Assert.True(shell.Tube!.IsDetached);
+        while (shell.Tube.TypewriterFrame is { } twf) twf();   // presets type slowly (WPF Speech.cs:559)
         Assert.Equal("Good morning.", shell.Tube.FindControl<TextBlock>("TxtSpeech")!.Text);
     });
 

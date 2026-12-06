@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using ConditioningControlPanel.Services.Leash;
@@ -16,11 +17,32 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// grab, and the compositor (KDE: kglobalaccel) may show the user a confirmation dialog and lets
 /// them rebind or refuse it. WHEN to bind is therefore the caller's policy
 /// (docs/avalonia-decisions.html, panic key row); this class only binds and unbinds.</para>
+///
+/// <para><b>One shortcut id per key (ccp-bugs #1752).</b> GNOME and KDE remember the trigger a shortcut id
+/// was first given and treat <c>preferred_trigger</c> as a hint for a NEW id only, so re-binding the one id
+/// "panic" after a rebind kept the old Escape there. Each key therefore binds its own id
+/// (<see cref="IdFor"/>), <see cref="Route"/> answers only the id of the open session, and the caller checks
+/// the trigger the desktop reports with <see cref="MatchTrigger"/>.</para>
 /// </summary>
 internal static class PortalPanicShortcut
 {
-    private const string Portal = "org.freedesktop.portal.Desktop", DesktopPath = "/org/freedesktop/portal/desktop";
-    private const string Iface = "org.freedesktop.portal.GlobalShortcuts", Id = "panic";
+    internal const string Portal = "org.freedesktop.portal.Desktop", DesktopPath = "/org/freedesktop/portal/desktop";
+    /// <summary>The id before #1752, kept as the test seam's default; real binds use <see cref="IdFor"/>.</summary>
+    internal const string Iface = "org.freedesktop.portal.GlobalShortcuts", Id = "panic";
+
+    /// <summary>The shortcut id for one stored key name: "panic-" and the name in lower case letters and digits.
+    /// A new key is a new id, so the desktop takes its <c>preferred_trigger</c> instead of an old one.</summary>
+    internal static string IdFor(string? key)
+    {
+        var b = new System.Text.StringBuilder("panic-");
+        foreach (var c in key ?? "")
+            if (c < 128 && char.IsLetterOrDigit(c)) b.Append(char.ToLowerInvariant(c));
+        return b.Length == 6 ? "panic-none" : b.ToString();
+    }
+
+    // The id the open (or test) session listens for.
+    private static volatile string _boundId = Id;
+    internal static string BoundId => _boundId;
 
     private static string? _session;
     private static IDisposable? _activated, _deactivated;
@@ -32,9 +54,10 @@ internal static class PortalPanicShortcut
     internal static bool ReportsRelease => _reportsRelease;
 
     /// <summary>Test seam: a bound session without D-Bus.</summary>
-    internal static void SetSessionForTests(string? session, Action? onReleased)
+    internal static void SetSessionForTests(string? session, Action? onReleased, string id = Id)
     {
         (_session, _onReleased, _held, _reportsRelease) = (session, onReleased, false, false);
+        _boundId = id;
     }
     internal static Func<Action, Action, Task<string?>>? BindForTests;
     private static DBusConnection? _bus;
@@ -49,6 +72,7 @@ internal static class PortalPanicShortcut
     {
         if (BindForTests != null) return await BindForTests(onActivated, onDeactivated);
         if (!OperatingSystem.IsLinux() || _session != null) return null;
+        var id = _boundId = IdFor(key);
         _onReleased = onDeactivated;
         _reportsRelease = false;
         _session = "";   // claimed: a second caller while this one waits gets null, not a second session
@@ -97,7 +121,7 @@ internal static class PortalPanicShortcut
                 w.WriteObjectPath(session);
                 var shortcuts = w.WriteArrayStart(DBusType.Struct);
                 w.WriteStructureStart();
-                w.WriteString(Id);
+                w.WriteString(id);
                 w.WriteDictionary(new Dictionary<string, VariantValue>
                 {
                     ["description"] = description,
@@ -108,8 +132,8 @@ internal static class PortalPanicShortcut
                 w.WriteDictionary(new Dictionary<string, VariantValue> { ["handle_token"] = token });
             });
             if (code != 0) { await UnbindAsync(); return Fail($"BindShortcuts answered {code} (refused or cancelled)"); }
-            var trigger = TriggerOf(results);
-            Log.Information("Panic key: bound '{Key}' through the GlobalShortcuts portal, trigger '{Trigger}'", key, trigger);
+            var trigger = TriggerOf(results, id);
+            Log.Information("Panic key: bound '{Key}' as '{Id}' through the GlobalShortcuts portal, trigger '{Trigger}'", key, id, trigger);
             return trigger;
         }
         catch (Exception ex)
@@ -130,7 +154,8 @@ internal static class PortalPanicShortcut
     // Deactivated was lost, so the panic key never goes dead.
     internal static bool Route(string session, string id, bool pressed, Action down, Action up, DateTime? now = null)
     {
-        if (string.IsNullOrEmpty(_session) || session != _session || id != Id) return false;
+        // Only the open session's own id: an id bound for an earlier key is never a panic (#1752).
+        if (string.IsNullOrEmpty(_session) || session != _session || id != _boundId) return false;
         var t = now ?? DateTime.UtcNow;
         if (pressed)
         {
@@ -183,7 +208,7 @@ internal static class PortalPanicShortcut
     /// connection is <see cref="Program.AppId"/>, so KDE files the panic shortcut under the app rather
     /// than the launching terminal. Must precede every other portal call on the connection. False when
     /// refused (Flatpak: the portal already knows the id) or absent (xdg-desktop-portal before 1.19).</summary>
-    private static async Task<bool> RegisterAsync(DBusConnection bus)
+    internal static async Task<bool> RegisterAsync(DBusConnection bus)
     {
         try
         {
@@ -199,13 +224,13 @@ internal static class PortalPanicShortcut
     }
 
     /// <summary>trigger_description of our shortcut in a BindShortcuts result (a(sa{sv})).</summary>
-    private static string TriggerOf(Dictionary<string, VariantValue> results)
+    internal static string TriggerOf(Dictionary<string, VariantValue> results, string id = Id)
     {
         if (!results.TryGetValue("shortcuts", out var list)) return "";
         for (var i = 0; i < list.Count; i++)
         {
             var shortcut = list.GetItem(i);
-            if (shortcut.GetItem(0).GetString() != Id) continue;
+            if (shortcut.GetItem(0).GetString() != id) continue;
             var props = shortcut.GetItem(1);
             for (var j = 0; j < props.Count; j++)
             {
@@ -217,6 +242,108 @@ internal static class PortalPanicShortcut
         }
         return "";
     }
+
+    internal enum TriggerMatch { Unknown, Chosen, Other }
+
+    /// <summary>Whether the trigger_description the desktop reported is the chosen <paramref name="key"/>
+    /// (#1752). <see cref="TriggerMatch.Other"/> only when it names a key we recognise that is not the chosen
+    /// one, or the chosen key under a modifier (the panic key is one bare key); a label we cannot read
+    /// ("", a glyph, another language) is <see cref="TriggerMatch.Unknown"/>, so a wording we do not know never
+    /// costs the user a working grab. Several triggers ("Esc, Num Lock") are Other when any one is.</summary>
+    internal static TriggerMatch MatchTrigger(string? key, string? trigger)
+    {
+        if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(trigger)) return TriggerMatch.Unknown;
+        var chosen = new HashSet<string>(StringComparer.Ordinal) { Canon(key) };
+        var x = X11PanicKey.XKeyName(key);
+        if (x.Length > 0) chosen.Add(Canon(x));
+        chosen.Remove("");
+        var result = TriggerMatch.Unknown;
+        foreach (var part in trigger.Split(", ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var one = MatchOne(part, chosen);
+            if (one == TriggerMatch.Other) return TriggerMatch.Other;
+            if (one == TriggerMatch.Chosen) result = TriggerMatch.Chosen;
+        }
+        return result;
+    }
+
+    private static TriggerMatch MatchOne(string trigger, HashSet<string> chosen)
+    {
+        var bare = trigger;
+        bool modified = false;
+        // GTK accelerator syntax: "<Control>Escape".
+        if (bare.StartsWith('<') && bare.LastIndexOf('>') is var gt and > 1 && gt < bare.Length - 1)
+        {
+            modified = true;
+            bare = bare[(gt + 1)..];
+        }
+        // "Ctrl+Esc", "Shift+Num Lock": only when every part before the key is a modifier we know.
+        var cut = bare.LastIndexOf('+', bare.Length - 2 < 0 ? 0 : bare.Length - 2);
+        if (cut > 0)
+        {
+            var mods = bare[..cut].Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (mods.Length > 0 && Array.TrueForAll(mods, m => Modifiers.Contains(Norm(m))))
+            {
+                modified = true;
+                bare = bare[(cut + 1)..];
+            }
+        }
+        var c = Canon(bare);
+        if (c.Length == 0) return TriggerMatch.Unknown;
+        if (!modified && chosen.Contains(c)) return TriggerMatch.Chosen;
+        return modified || Known(c) ? TriggerMatch.Other : TriggerMatch.Unknown;
+    }
+
+    private static readonly HashSet<string> Modifiers = new(StringComparer.Ordinal)
+    {
+        "ctrl", "control", "primary", "alt", "altgr", "shift", "super", "meta", "win", "logo", "hyper", "cmd",
+        "mod1", "mod2", "mod3", "mod4", "mod5",
+    };
+
+    // Spellings of one key (stored Key names, X keysym names, KDE and GNOME labels) to one form.
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal)
+    {
+        ["esc"] = "escape", ["return"] = "enter", ["back"] = "backspace", ["del"] = "delete", ["ins"] = "insert",
+        ["prior"] = "pageup", ["pgup"] = "pageup", ["next"] = "pagedown", ["pgdn"] = "pagedown", ["pgdown"] = "pagedown",
+        ["scroll"] = "scrolllock", ["capital"] = "capslock", ["snapshot"] = "print", ["printscreen"] = "print",
+        ["prtsc"] = "print", ["prtscr"] = "print", ["sysrq"] = "print", ["apps"] = "menu", ["cancel"] = "break",
+        ["spacebar"] = "space",
+    };
+
+    private static readonly HashSet<string> Named = new(StringComparer.Ordinal)
+    {
+        "escape", "enter", "backspace", "delete", "insert", "pageup", "pagedown", "scrolllock", "capslock", "numlock",
+        "print", "menu", "break", "pause", "space", "tab", "home", "end", "up", "down", "left", "right",
+        // Keypad keys as X keysyms ("KP_Add") or labels ("KP Add") write them (#1752 review): a grab on one of
+        // these for another chosen key is another key, so it is released.
+        "kpadd", "kpsubtract", "kpmultiply", "kpdivide", "kpdecimal", "kpseparator", "kpenter", "kpequal",
+        "kpdelete", "kpinsert", "kphome", "kpend", "kpprior", "kpnext", "kppageup", "kppagedown",
+        "kpup", "kpdown", "kpleft", "kpright", "kpbegin", "kpspace", "kptab",
+    };
+
+    private static string Norm(string s)
+    {
+        var b = new System.Text.StringBuilder(s.Length);
+        foreach (var ch in s.Trim())
+            if (ch != ' ' && ch != '_' && ch != '-') b.Append(char.ToLowerInvariant(ch));
+        return b.ToString();
+    }
+
+    private static string Canon(string s)
+    {
+        var n = Norm(s);
+        if (Aliases.TryGetValue(n, out var a)) return a;
+        if (n.Length == 2 && n[0] == 'd' && char.IsAsciiDigit(n[1])) return n[1..];          // D1 -> 1
+        if (n.Length == 7 && n.StartsWith("numpad", StringComparison.Ordinal)) return "kp" + n[6];   // NumPad0 -> kp0
+        return n;
+    }
+
+    private static bool Known(string c) =>
+        Named.Contains(c)
+        || (c.Length == 1 && char.IsAsciiLetterOrDigit(c[0]))
+        || (c.Length == 3 && c.StartsWith("kp", StringComparison.Ordinal) && char.IsAsciiDigit(c[2]))
+        || (c.Length is 2 or 3 && c[0] == 'f' && int.TryParse(c[1..], out var f) && f is >= 1 and <= 35)
+        || (char.IsAsciiLetter(c[0]) && Enum.TryParse<global::Avalonia.Input.Key>(c, true, out _));
 
     /// <summary>Closes the portal session, which releases the compositor grab.</summary>
     internal static async Task UnbindAsync()
@@ -244,35 +371,69 @@ internal static class PortalPanicShortcut
 
     /// <summary>One portal Request round trip: subscribe to the Response on the predicted request
     /// path BEFORE calling (the portal may answer before the call returns), then call and await.</summary>
-    private static async Task<(uint Code, Dictionary<string, VariantValue> Results)> RequestAsync(
-        DBusConnection bus, string member, string signature, BodyWriter writeBody)
+    internal static async Task<(uint Code, Dictionary<string, VariantValue> Results)> RequestAsync(
+        DBusConnection bus, string member, string signature, BodyWriter writeBody, CancellationToken cancellation = default,
+        string iface = Iface, bool untilAnswered = false)
     {
         var token = "ccp" + Guid.NewGuid().ToString("N");
         var sender = bus.UniqueName!.TrimStart(':').Replace('.', '_');
+        var request = $"{DesktopPath}/request/{sender}/{token}";
         var answer = new TaskCompletionSource<(uint, Dictionary<string, VariantValue>)>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var sub = await bus.AddMatchAsync(
             new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.portal.Request", Member = "Response",
-                            Path = $"{DesktopPath}/request/{sender}/{token}" },
+                            Path = request },
             (Message m, object? _) => { var r = m.GetBodyReader(); return (r.ReadUInt32(), r.ReadDictionaryOfStringToVariantValue()); },
             (Exception? ex, (uint, Dictionary<string, VariantValue>) v, object? _, object? _) =>
             {
                 if (ex != null) answer.TrySetException(ex); else answer.TrySetResult(v);
             },
-            null, null, false, ObserverFlags.None);
+            // An unbounded wait must still end when the connection goes away.
+            null, null, false, untilAnswered ? ObserverFlags.EmitOnConnectionDispose : ObserverFlags.None);
 
-        await bus.CallMethodAsync(CallHeader(bus, DesktopPath, Iface, member, signature, (ref MessageWriter w) => writeBody(ref w, token)));
+        await bus.CallMethodAsync(CallHeader(bus, DesktopPath, iface, member, signature, (ref MessageWriter w) => writeBody(ref w, token)));
+        if (untilAnswered)
+            return await AwaitOrCloseAsync(answer.Task, cancellation,
+                () => bus.CallMethodAsync(CallHeader(bus, request, "org.freedesktop.portal.Request", "Close", null)));
         // KDE may show the user a dialog for BindShortcuts; effects wait at most this long for it.
-        return await answer.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        return await answer.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellation);
+    }
+
+    /// <summary>Waits for a Response with no timeout of its own. On cancellation it calls Request.Close
+    /// ("Closes the portal request to which this object refers and ends all related user interaction
+    /// (dialogs, etc). A Response signal will not be emitted in this case." -
+    /// https://github.com/flatpak/xdg-desktop-portal/blob/main/data/org.freedesktop.portal.Request.xml)
+    /// and still returns a Response that was already in flight, so a result (e.g. a screenshot file) is never dropped.
+    /// If Close fails it keeps waiting for the Response (or the connection's end).</summary>
+    internal static async Task<T> AwaitOrCloseAsync<T>(Task<T> answer, CancellationToken cancellation, Func<Task> close)
+    {
+        try { return await answer.WaitAsync(cancellation).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            if (answer.IsCompletedSuccessfully) return answer.Result;
+            try
+            {
+                await close().ConfigureAwait(false);
+                await Task.WhenAny(answer, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false); // a Response sent before Close
+            }
+            catch (Exception ex)
+            {
+                // The request may still complete: keep observing so its result (a screenshot file) is still cleaned up.
+                Log.Debug("Portal: Request.Close failed ({Type})", ex.GetType().Name);
+                try { await answer.ConfigureAwait(false); } catch { }
+            }
+            if (answer.IsCompletedSuccessfully) return answer.Result;
+            throw;
+        }
     }
 
     // MessageWriter is a STRUCT: handing it to an Action<MessageWriter> writes the body into a copy,
     // and the original then serialises a header whose body length/offset do not match what was
     // written. dbus-broker answers "invalid body" by disconnecting ("Connection closed by peer").
     // By-ref delegates keep one writer.
-    private delegate void BodyWriter(ref MessageWriter w, string token);
-    private delegate void BodyWriterNoToken(ref MessageWriter w);
+    internal delegate void BodyWriter(ref MessageWriter w, string token);
+    internal delegate void BodyWriterNoToken(ref MessageWriter w);
 
-    private static MessageBuffer CallHeader(DBusConnection bus, string path, string iface, string member, string? signature,
+    internal static MessageBuffer CallHeader(DBusConnection bus, string path, string iface, string member, string? signature,
         BodyWriterNoToken? body = null)
     {
         var w = bus.GetMessageWriter();

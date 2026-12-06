@@ -147,6 +147,49 @@ public sealed class AssetsTabTests
         }
     });
 
+    // WPF Resources/Theme/MainWindow.xaml:502-522 and Views/Tabs/AssetsTabView.xaml:793.
+    [Fact]
+    public Task FolderTreeUsesPixelScrollChromeAndStillSelectsFolders() => Run(async (shell, tab, s) =>
+    {
+        var tree = tab.AssetTreeView;
+        tree.Height = 140;
+        tree.Padding = new Thickness(7);
+        tree.ItemsSource = Enumerable.Range(0, 40).Select(i => new AssetTreeItem
+        {
+            Name = new string('x', 100) + i,
+            FullPath = Path.Combine(ConditioningControlPanel.CorePaths.EffectiveAssets, "images")
+        }).ToArray();
+        shell.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var scroll = tree.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(v => v.Name == "PART_ScrollViewer");
+        Assert.False(scroll.Focusable);
+        Assert.Equal(tree.Padding, scroll.Padding);
+        Assert.Equal(ScrollBarVisibility.Auto, scroll.HorizontalScrollBarVisibility);
+        Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+        Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
+        Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+        // Fractional offsets prove pixel scrolling, rather than item-at-a-time scrolling.
+        scroll.Offset = new Vector(10.5, 12.5);
+        shell.UpdateLayout();
+        Assert.Equal(new Vector(10.5, 12.5), scroll.Offset);
+        var bar = scroll.GetVisualDescendants().OfType<ScrollBar>()
+            .Single(b => b.Orientation == global::Avalonia.Layout.Orientation.Vertical);
+        Assert.True(bar.IsVisible);
+        Assert.Equal(8, bar.Bounds.Width);
+        Assert.Contains(bar.GetVisualDescendants().OfType<Border>(), b => b.Name == "TrackBg");
+        scroll.Offset = default;
+        shell.UpdateLayout();
+        var row = tree.GetVisualDescendants().OfType<TreeViewItem>().First();
+        var label = row.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text!.StartsWith("xxx"));
+        var point = label.TranslatePoint(new Point(5, 5), shell)!.Value;
+        shell.MouseDown(point, MouseButton.Left);
+        shell.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(row.DataContext, tree.SelectedItem);
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task ActivePackFoldersExposeEncryptedImagesAndPersistSelection() => Run(async (shell, tab, s) =>
     {
@@ -439,6 +482,46 @@ public sealed class AssetsTabTests
     });
 
     [Fact]
+    public Task LibraryMediaLogMarksHistorySeenAndStopsPulse() => Run(async (shell, tab, s) =>
+    {
+        var old = global::ConditioningControlPanel.Avalonia.App.MediaHistory;
+        var dir = Directory.CreateTempSubdirectory("ccp-assets-log-").FullName;
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        global::ConditioningControlPanel.Avalonia.App.MediaHistory = history;
+        try
+        {
+            history.RecordImages(new[] { "/x/a.png" });
+            shell.ShowTab("settings");
+            global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            shell.ShowTab("assets");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tab.MediaLogPulsing);
+            shell.OpenNavSection("library");
+            shell.PageStrip!.PillFor("medialog")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(shell.OwnedWindows, w => w is MediaHistoryWindow);
+            Assert.False(tab.MediaLogPulsing);
+            Assert.Equal(1.0, tab.BtnMediaLog.Opacity);
+            shell.ShowTab("settings");
+            shell.ShowTab("assets");
+            Assert.False(tab.MediaLogPulsing);
+            history.RecordImages(new[] { "/x/b.png" });
+            shell.ShowTab("settings");
+            global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            shell.ShowTab("assets");
+            Assert.True(tab.MediaLogPulsing);
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            global::ConditioningControlPanel.Avalonia.App.MediaHistory = old;
+            history.Dispose();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+        await Task.CompletedTask;
+    });
+
+    [Fact]
     public Task UntickingVideosDropsTheDealtVideoAndBubbleQueues() => Run(async (shell, tab, s) =>
     {
         var overlay = global::ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
@@ -680,6 +763,10 @@ public sealed class AssetsTabTests
                 AssetsTabView.AppInFront = () => inFront;
                 tile.ContextMenu!.Open(tile);
                 Dispatcher.UIThread.RunJobs();
+                Assert.Same(Application.Current!.FindResource("InputContextMenuTheme"), tile.ContextMenu.Theme);
+                var divider = tile.ContextMenu.Items.OfType<Separator>().Single();
+                Assert.Same(Application.Current.FindResource("InputSeparatorTheme"), divider.Theme);
+                Assert.Equal(new Thickness(6, 4), divider.Margin);
                 var item = tile.ContextMenu.Items.OfType<MenuItem>().First();
                 item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 tile.ContextMenu.Close();
@@ -700,6 +787,29 @@ public sealed class AssetsTabTests
             }
         }
         finally { AssetsTabView.AppInFront = oldInFront; }
+    });
+
+    [Fact]
+    public Task ContextMenuRevealsSelectedFile() => Run(async (shell, tab, s) =>
+    {
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
+        await tab.ThumbnailLoads;
+        var tile = await Thumbnail(shell, tab);
+        var old = ConditioningControlPanel.Avalonia.Platform.ExternalOpener.SelectInFileManager;
+        string? selected = null;
+        try
+        {
+            ConditioningControlPanel.Avalonia.Platform.ExternalOpener.SelectInFileManager = path => { selected = path; return true; };
+            tile.ContextMenu!.Open(tile);
+            Dispatcher.UIThread.RunJobs();
+            tile.ContextMenu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(Path.GetFullPath(tab.CurrentFolderFiles[0].FullPath), selected);
+        }
+        finally
+        {
+            tile.ContextMenu?.Close();
+            ConditioningControlPanel.Avalonia.Platform.ExternalOpener.SelectInFileManager = old;
+        }
     });
 
     // ---- harness ----------------------------------------------------------------------
@@ -751,7 +861,7 @@ public sealed class AssetsTabTests
     private static Task Run(Func<MainShellWindow, AssetsTabView, AppSettings, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         LocalizationManager.Instance.SetLanguage("en");
         var root = Directory.CreateTempSubdirectory("ccp-assets-tab-").FullName;

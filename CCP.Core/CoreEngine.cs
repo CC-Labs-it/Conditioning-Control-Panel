@@ -18,12 +18,19 @@ namespace ConditioningControlPanel
     public static class CoreEngine
     {
         private static volatile bool _running;
+        private static volatile bool _visualRun;
         private static bool _stopInProgress;
 
         public static bool IsRunning => _running;
 
+        // WPF StartStop.cs:331-335 starts the overlay only for a visual engine run.
+        public static bool IsVisualRun => _running && _visualRun;
+
         // Head-owned Brain Drain audio. WPF MainWindow.StartStop.cs:411-414,531.
         public static volatile Action? StartBrainDrain, StopBrainDrain;
+        /// <summary>A session ramp sets the running player's rate, never the saved preference
+        /// (WPF SessionEngine.cs:874-886, App.BrainDrain.Intensity).</summary>
+        public static volatile Action<double>? SetBrainDrainIntensity;
 
         /// <summary>When the running engine started (WPF MainWindow._emiEngineStartedUtc); null when stopped.</summary>
         public static DateTime? StartedUtc { get; private set; }
@@ -46,12 +53,12 @@ namespace ConditioningControlPanel
         public static volatile BubbleCountScheduler? BubbleCount;
 
         /// <summary>WPF StartEngine's arming matrix, minus the services no head here has.
-        /// Not idempotent in TotalSessions, exactly as WPF; callers start only when stopped.</summary>
-        public static void Start(bool resumingSession = false)
+        /// A system start or resumed session does not increment TotalSessions (WPF StartStop.cs:341).</summary>
+        public static void Start(bool resumingSession = false, bool systemInitiated = false)
         {
             RemoteCommands.ReleaseOverlayStop();
             var s = CoreSettings.Current;
-            if (!resumingSession) s.TotalSessions++;
+            if (!systemInitiated && !resumingSession) s.TotalSessions++;
             CoreSettings.Save();
 
             // #668 Audio-Only Hypno (WPF :304): the visual features sit the session out.
@@ -73,6 +80,7 @@ namespace ConditioningControlPanel
             }
 
             if (!audioOnly && s.BrainDrainEnabled) StartBrainDrain?.Invoke();
+            _visualRun = !audioOnly;
             _running = true;
             StartedUtc = DateTime.UtcNow;
             Log.Information("Engine started - Flash: {Flash}, Subliminal: {Sub}, LockCard: {Lock}, BouncingText: {Bt}",
@@ -102,6 +110,7 @@ namespace ConditioningControlPanel
                 catch (Exception ex) { Log.Warning(ex, "Brain Drain stop failed"); }
                 CoreMindWipe.Stop();   // WPF StartStop.cs:489, also ends the loop
                 _running = false;
+                _visualRun = false;
                 RemoteCommands.StopOverlays(); // remote-only overlays must not survive Stop or panic
                 StartedUtc = null;
                 try { StoppedHook?.Invoke(); }

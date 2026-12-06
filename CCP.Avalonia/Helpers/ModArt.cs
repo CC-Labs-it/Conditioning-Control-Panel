@@ -35,7 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
     ///
     /// <para>ponytail: <see cref="TryLoad"/> keeps no decode cache, and that is a measured decision.
     /// The one exception is <see cref="FirstOf"/> (program art chains), which caches hits AND
-    /// misses per (active mod, path, width), so a mod switch reads fresh without invalidation.
+    /// misses per (active mod, path, width), cleared on mod switches and pack installs.
     /// All 42 call sites on this head were read: every one sits in a constructor, a one-shot
     /// build (BubbleCountWindow.LoadBubbleImage, AvatarTubeWindow.LoadAvatarPoses), or a
     /// user-driven repaint (SetTubeStyle, a ModChanged handler) that stores the Bitmap it gets.
@@ -54,27 +54,63 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         /// </summary>
         /// <param name="resourceName">
         /// Forward-slash path relative to <c>Resources/</c>, e.g. "bubble.png",
-        /// "features/flash.png", "achievements/lv_10.png". Traversal is rejected inside
-        /// <see cref="CoreModArt.OverridePath"/>.
+        /// "features/flash.png", "achievements/lv_10.png". Traversal (a ".." segment or a rooted
+        /// path) is rejected before resolution.
         /// </param>
-        internal static Bitmap? TryLoad(string? resourceName, int? decodeWidth = null)
+        internal static Bitmap? TryLoad(string? resourceName, int? decodeWidth = null) =>
+            TryLoad(resourceName, out _, decodeWidth);
+
+        internal static Bitmap? TryLoad(string? resourceName, out bool modApplied, int? decodeWidth = null)
         {
+            modApplied = false;
             if (string.IsNullOrWhiteSpace(resourceName)) return null;
+            // Traversal is refused before any resolution, shipped twin and default included (#3918).
+            resourceName = resourceName.Replace('\\', '/');
+            if (resourceName.Contains("..") || Path.IsPathRooted(resourceName)) return null;
 
             var overridePath = CoreModArt.OverridePath(resourceName);
             // A launch's first loads come decoded off the UI thread when the last launch listed them (StartupArt).
-            if (StartupArt.Take(new("o", resourceName, decodeWidth), overridePath, out var warm)) return warm;
-            return Load(resourceName, overridePath, decodeWidth);
+            if (StartupArt.Take(new("o", resourceName, decodeWidth), overridePath, out var warm))
+            {
+                // The warm decode ran Load with this same override path (Play framing reads modApplied).
+                modApplied = warm != null && overridePath != null && File.Exists(overridePath);
+                return warm;
+            }
+            return Load(resourceName, overridePath, decodeWidth, out modApplied);
         }
 
-        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth)
+        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth) =>
+            Load(resourceName, overridePath, decodeWidth, out _);
+
+        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth, out bool modApplied)
         {
+            modApplied = false;
             if (overridePath != null)
             {
-                try { if (File.Exists(overridePath)) { using var file = File.OpenRead(overridePath); return Decode(file, decodeWidth); } }
+                try
+                {
+                    if (File.Exists(overridePath))
+                    {
+                        using var file = File.OpenRead(overridePath);
+                        var bitmap = Decode(file, decodeWidth);
+                        modApplied = true;
+                        return bitmap;
+                    }
+                }
                 catch (Exception ex) { Log.Warning(ex, "[ModArt] mod override {Path} would not load", overridePath); }
             }
 
+            // WPF ModResourceResolver.EmbeddedModTwin (polish wave 11): after the pack override, a nav/ path
+            // takes the active mod's embedded twin (nav/mods/<mod-id>/...), then our own default.
+            var modId = CoreMods.ActiveModId;
+            if (resourceName.StartsWith("nav/", StringComparison.Ordinal)
+                && !resourceName.StartsWith("nav/mods/", StringComparison.Ordinal)
+                && !string.IsNullOrEmpty(modId) && !modId.Contains("..")
+                && !modId.Contains('/') && !modId.Contains('\\') && !Path.IsPathRooted(modId))
+            {
+                var twin = LoadBuiltIn("nav/mods/" + modId + "/" + resourceName.Substring(4), decodeWidth);
+                if (twin != null) return twin;
+            }
             return LoadBuiltIn(resourceName, decodeWidth);
         }
 
@@ -200,6 +236,12 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         }
 
         private static readonly System.Collections.Generic.Dictionary<(string, string, int?), Bitmap?> FirstOfCache = new();
+
+        // WPF ModResourceResolver.ClearCache: retain bitmaps already in use by views.
+        internal static void ClearModCache()
+        {
+            lock (FirstOfCache) FirstOfCache.Clear();
+        }
 
         /// <summary>
         /// The first of <paramref name="resourceNames"/> that loads (mod override, then built-in), or

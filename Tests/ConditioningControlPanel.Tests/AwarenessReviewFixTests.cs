@@ -793,8 +793,14 @@ public class AwarenessReviewFixTests : IDisposable
     public void TheObserversEnabledPredicate_RequiresTheV2Consent()
     {
         var source = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessObserver.cs");
-        var predicate = Between(source, "public static bool IsEnabled", "/// <summary>\n        /// Starts the ledger");
+        var observerPredicate = Between(source, "public static bool IsEnabled", "/// <summary>\n        /// Starts the ledger");
+        Assert.Contains("return AwarenessObserverPolicy.IsEnabled(s, HasEntitlement);", observerPredicate, StringComparison.Ordinal);
 
+        var policy = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessObserverPolicy.cs");
+        var predicate = Between(policy, "public static bool IsEnabled(AppSettings? settings, bool hasEntitlement)",
+            "/// <summary>Real input idle");
+        Assert.Contains("settings != null && hasEntitlement && settings.UseAwarenessV2 && settings.AwarenessModeEnabled &&", predicate, StringComparison.Ordinal);
+        Assert.Contains("settings.AwarenessConsentGiven && settings.AwarenessConsentShownV2;", predicate, StringComparison.Ordinal);
         Assert.Contains("UseAwarenessV2", predicate, StringComparison.Ordinal);
         Assert.Contains("AwarenessModeEnabled", predicate, StringComparison.Ordinal);
         Assert.Contains("AwarenessConsentGiven", predicate, StringComparison.Ordinal);
@@ -855,10 +861,13 @@ public class AwarenessReviewFixTests : IDisposable
     [Fact]
     public void ThereIsExactlyOneAwarenessReplyParser()
     {
-        var source = SourceRoots.ReadProductFile("Services", "Companion", "Brain", "AwarenessSpeech.cs");
+        var source = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessSpeech.cs");
+
+        var service = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessReactionService.cs");
 
         Assert.DoesNotContain("\"ALT:\"", source, StringComparison.Ordinal);
-        Assert.Contains("AwarenessReactionService.Parse", source, StringComparison.Ordinal);
+        Assert.Contains("ParseReaction", source, StringComparison.Ordinal);
+        Assert.Contains("=> AwarenessReply.ParseReaction(raw)", service, StringComparison.Ordinal);
     }
 
     // =====================================================================================

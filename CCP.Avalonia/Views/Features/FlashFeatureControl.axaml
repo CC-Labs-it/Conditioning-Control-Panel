@@ -12,6 +12,7 @@
        all event handlers                ->  wired in code-behind (porting convention) -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
@@ -264,7 +265,7 @@
                             <!-- Flashes v2 (Back Room prizes). Collapsed while nothing v2 is owned; ownership
                                  is PrizeOwnership's word, never a setting; the Get it row keeps it open while
                                  nothing is owned. Owned prizes expose motion, rounded corners, draggable and
-                                 Shatter (WPF order). Jackpot Remix remains unported. -->
+                                 Shatter (WPF order). -->
                             <Border x:Name="BoxFlashV2" IsVisible="False" Margin="0,10,0,2"
                                     CornerRadius="10" Padding="12,8,12,6" BorderThickness="1"
                                     Background="#14FFE08A" BorderBrush="#33FFE08A"
@@ -348,6 +349,11 @@
                                         <CheckBox Grid.Column="1" x:Name="ChkFlashShatter"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                     </Grid>
+                                    <Grid x:Name="RowJackpotRemix" Height="34" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_jackpot_remix}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{loc:Str setting_jackpot_remix}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <CheckBox Grid.Column="1" x:Name="ChkJackpotRemix" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -405,6 +411,9 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+
+                <!-- The gold V2 box (WPF Controls/SuperBox): Super switch, BASIC sign, weekly try. -->
+                <super:SuperBox x:Name="SuperBoxMain" Kind="FlickerDeck"/>
             </StackPanel>
 
             <!-- SIDE ART. Mod-aware image background; WPF scrim kept verbatim. -->
