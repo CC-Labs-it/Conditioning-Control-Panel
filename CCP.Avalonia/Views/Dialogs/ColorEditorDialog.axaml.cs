@@ -74,6 +74,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 string.Equals(name, "Fredoka (bundled)", StringComparison.OrdinalIgnoreCase)
                     ? Platform.AppFonts.Fredoka
                     : string.IsNullOrWhiteSpace(name) || string.Equals(name, "Arial", StringComparison.OrdinalIgnoreCase)
+                        || !Platform.FontLetters.HasLetters(name)
                         ? "Arial" : name + ", Arial");
 
             UpdateColorButtons();
