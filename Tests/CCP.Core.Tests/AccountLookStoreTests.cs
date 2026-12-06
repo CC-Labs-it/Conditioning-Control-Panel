@@ -23,12 +23,15 @@ public class AccountLookStoreTests
         var oldChoice = BubbleSkinChoice.Worn;
         var oldProvider = PrizeCounterRelay.LooksProvider;
         var changes = new List<string>();
+        var stores = new List<AccountLookStore>();
         WornLooks.Changed += changes.Add;
         try
         {
             WornLooks.Wire();
             var account = "account";
-            new AccountLookStore(() => account).Wire();
+            var store = new AccountLookStore(() => account, id => id == "cos.fx.bubble.heart");
+            store.Wire();
+            stores.Add(store);
 
             using var http = new HttpClient(new LookReply());
             var relay = new PrizeCounterRelay(http, () => ("account", "token"), () => false, null, null);
@@ -45,6 +48,42 @@ public class AccountLookStoreTests
         finally
         {
             WornLooks.Changed -= changes.Add;
+            foreach (var store in stores) store.Unwire();
+            PrizeCounterRelay.LooksProvider = oldProvider;
+            BubbleSkinChoice.Worn = oldChoice;
+            WornLooks.Source = oldSource;
+        }
+    }
+
+    [Fact]
+    public async Task AnUnownedWornBubbleReadsSoapUntilTheGrantLands()
+    {
+        var oldSource = WornLooks.Source;
+        var oldChoice = BubbleSkinChoice.Worn;
+        var oldProvider = PrizeCounterRelay.LooksProvider;
+        var owned = false;
+        var changes = new List<string>();
+        var store = new AccountLookStore(() => "account", id => owned && id == "cos.fx.bubble.heart");
+        WornLooks.Changed += changes.Add;
+        try
+        {
+            WornLooks.Wire();
+            store.Wire();
+            using var http = new HttpClient(new LookReply());
+            var relay = new PrizeCounterRelay(http, () => ("account", "token"), () => false, null, null);
+            await relay.RelayAsync(PrizeCounterRelay.OpState, new JObject(), null, TestContext.Current.CancellationToken);
+            Assert.Equal(BubbleSkinIds.Soap, BubbleSkinChoice.Choose(null, BubbleSkinChoice.Worn?.Invoke()));
+
+            owned = true;
+            changes.Clear();
+            PrizeGrants.RaiseGrantsChanged();
+            Assert.Contains(WornLooks.Bubble, changes);
+            Assert.Equal(BubbleSkinIds.Heart, BubbleSkinChoice.Choose(null, BubbleSkinChoice.Worn?.Invoke()));
+        }
+        finally
+        {
+            WornLooks.Changed -= changes.Add;
+            store.Unwire();
             PrizeCounterRelay.LooksProvider = oldProvider;
             BubbleSkinChoice.Worn = oldChoice;
             WornLooks.Source = oldSource;

@@ -61,9 +61,13 @@ internal static class LookEquipRules
 }
 
 /// <summary>In-memory worn looks settled from authenticated Prize Counter replies.</summary>
-internal sealed class AccountLookStore(Func<string?> currentAccount) : IShopLookSink
+internal sealed class AccountLookStore(Func<string?> currentAccount, Func<string, bool>? granted = null) : IShopLookSink
 {
+    private static readonly string[] AllSlots =
+        { WornLooks.Bubble, WornLooks.Card, WornLooks.Behind, WornLooks.Word, WornLooks.Fog, WornLooks.Mix, WornLooks.Fog2 };
+
     private readonly object _gate = new();
+    private readonly Func<string, bool> _granted = granted ?? PrizeGrants.IsGranted;
     private string? _settledFor;
     private LookSet _worn = LookSet.Default;
 
@@ -71,12 +75,32 @@ internal sealed class AccountLookStore(Func<string?> currentAccount) : IShopLook
     {
         WornLooks.Source = ReadWorn;
         PrizeCounterRelay.LooksProvider = () => this;
+        PrizeGrants.GrantsChanged += OnGrantsChanged;
+    }
+
+    internal void Unwire() => PrizeGrants.GrantsChanged -= OnGrantsChanged;
+
+    // WPF AccountLookStore.OnGrantsChanged: repaint what reads the looks.
+    private void OnGrantsChanged()
+    {
+        lock (_gate)
+            if (_settledFor == null) return;
+        foreach (var slot in AllSlots) WornLooks.Raise(slot);
     }
 
     private string? ReadWorn(string slot)
     {
+        string? id;
         lock (_gate)
-            return _settledFor != null && _settledFor == currentAccount() ? _worn.Get(slot) : null;
+            id = _settledFor != null && _settledFor == currentAccount() ? _worn.Get(slot) : null;
+        // WPF LookWardrobe.Worn/TwoToneOn: a look no longer owned reads as the free row.
+        var owner = slot == WornLooks.Fog2 ? FogLooks.Twotone : id;
+        return id == null || id == WornLooks.DefaultOf(slot) || Owns(owner!) ? id : null;
+    }
+
+    private bool Owns(string id)
+    {
+        try { return _granted("cos." + id); } catch { return false; }
     }
 
     void IShopLookSink.FromCounter(string account, JObject body, string? wroteSlot)
