@@ -15,6 +15,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Deeper;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
@@ -629,6 +630,185 @@ public sealed class DeeperHubTests
             s.MotionLevel = motion;
             s.DeeperSubmissions.Remove(key);
             File.Delete(path);
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF MainWindow.DeeperTab.cs:576-585: a live minimized editor is restored and reused,
+    // while a stale handle in _deeperOpenEditors is dropped and replaced with a fresh editor.
+    [Fact]
+    public Task OpenDeeperEditorRecoversFromStaleEditorHandle() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var path = WriteEnhancement("stale-editor");
+        var enhancement = EnhancementSerializer.LoadFromFile(path);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.OpenDeeperEditor(enhancement, path);
+            var first = Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>());
+            first.WindowState = WindowState.Minimized;
+            shell.OpenDeeperEditor(enhancement, path);
+            Assert.Same(first, Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>()));
+            Assert.Equal(WindowState.Normal, first.WindowState);
+
+            first.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(shell.OwnedWindows.OfType<DeeperEditorWindow>());
+
+            var map = (System.Collections.Generic.Dictionary<string, DeeperEditorWindow>)typeof(MainShellWindow)
+                .GetField("_deeperOpenEditors", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(shell)!;
+            map[DeeperTabViewModel.FullPath(path)] = first;
+
+            shell.OpenDeeperEditor(enhancement, path);
+            var replacement = Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>());
+            Assert.NotSame(first, replacement);
+            Assert.True(replacement.IsVisible);
+            Assert.Equal(path, replacement.LoadedFilePath);
+            shell.OpenDeeperEditor(enhancement, path);
+            Assert.Same(replacement, Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>()));
+        }
+        finally
+        {
+            foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
+            shell.Close();
+            File.Delete(path);
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF MainWindow.DeeperTab.cs:107-111,713-721: OpenDeeperFile and missing-demo warnings
+    // still surface when the shell is hidden, and panic/stop closes them via DeeperEditorErrors.
+    [Fact]
+    public Task HiddenShellDeeperFileAndMissingDemoDialogsSurfaceAndCloseOnPanicAndStop() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var folder = DeeperLocalLibrary.DefaultFolder;
+        Directory.CreateDirectory(folder);
+        static bool IsWelcome(string p) => string.Equals(Path.GetFileName(p), "welcome.ccpenh.json", StringComparison.OrdinalIgnoreCase);
+        var priorWelcome = Directory.GetFiles(folder).Where(IsWelcome).Select(p => (p, bytes: File.ReadAllBytes(p))).ToArray();
+        var seeded = CoreSettings.Current.HasSeededDeeperDemos;
+        var seenWelcome = CoreSettings.Current.HasSeenDeeperWelcome;
+        var missingPath = Path.Combine(folder, "missing-" + Guid.NewGuid().ToString("N") + ".ccpenh.json");
+        var opened = new System.Collections.Generic.List<MessageDialog>();
+        using var hook = Window.WindowOpenedEvent.AddClassHandler<MessageDialog>((s, _) =>
+        {
+            if (s is MessageDialog dialog) opened.Add(dialog);
+        });
+        var shell = new MainShellWindow();
+        try
+        {
+            foreach (var (p, _) in priorWelcome) File.Delete(p);
+            CoreSettings.Current.HasSeededDeeperDemos = true;
+            Assert.False(shell.IsVisible);
+
+            shell.OpenDeeperFile(missingPath);
+            Dispatcher.UIThread.RunJobs();
+            var fileDialog = Assert.Single(opened);
+            Assert.True(fileDialog.IsVisible);
+            Assert.Null(fileDialog.Owner);
+            Assert.Equal("Deeper", fileDialog.Title);
+            Assert.False(string.IsNullOrWhiteSpace(fileDialog.FindControl<TextBlock>("TxtMessage")!.Text));
+            PanicSurfaces.All.Single(surface => surface.Id == "deeper-editor-error").Stop(shell);
+            Assert.False(fileDialog.IsVisible);
+
+            opened.Clear();
+            shell.BtnDeeperWelcomeDemo_Click();
+            Dispatcher.UIThread.RunJobs();
+            var demoDialog = Assert.Single(opened);
+            Assert.True(demoDialog.IsVisible);
+            Assert.Null(demoDialog.Owner);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("deeper_dialog_title"), demoDialog.Title);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("deeper_demo_missing_text"),
+                demoDialog.FindControl<TextBlock>("TxtMessage")!.Text);
+            shell.OnEngineStopped();
+            Assert.False(demoDialog.IsVisible);
+
+            // Visible shell: panic must also close OpenDeeperFile warning dialogs.
+            opened.Clear();
+            shell.Show();
+            shell.OpenDeeperFile(missingPath);
+            Dispatcher.UIThread.RunJobs();
+            var visibleDialog = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
+            Assert.True(visibleDialog.IsVisible);
+            PanicSurfaces.All.Single(surface => surface.Id == "deeper-editor-error").Stop(shell);
+            Assert.False(visibleDialog.IsVisible);
+        }
+        finally
+        {
+            foreach (var dialog in opened) dialog.Close();
+            foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
+            shell.Close();
+            CoreSettings.Current.HasSeededDeeperDemos = seeded;
+            CoreSettings.Current.HasSeenDeeperWelcome = seenWelcome;
+            foreach (var p in Directory.GetFiles(folder).Where(IsWelcome)) File.Delete(p);
+            foreach (var (p, bytes) in priorWelcome) File.WriteAllBytes(p, bytes);
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF MainWindow.DeeperTab.cs:97-118: bundled demo lookup scans the active EnhancementLibrary
+    // rather than hardcoding DeeperLocalLibrary.DefaultFolder.
+    [Fact]
+    public Task OpenDeeperBundledDemoScansTheActiveLibrary() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var defaultFolder = DeeperLocalLibrary.DefaultFolder;
+        Directory.CreateDirectory(defaultFolder);
+        static bool IsWelcome(string p) => string.Equals(Path.GetFileName(p), "welcome.ccpenh.json", StringComparison.OrdinalIgnoreCase);
+        var priorWelcome = Directory.GetFiles(defaultFolder).Where(IsWelcome).Select(p => (p, bytes: File.ReadAllBytes(p))).ToArray();
+        var movedDir = Directory.CreateTempSubdirectory("ccp-deeper-moved-lib-");
+        var movedDemo = Path.Combine(movedDir.FullName, "welcome.ccpenh.json");
+        var seeded = CoreSettings.Current.HasSeededDeeperDemos;
+        var seenWelcome = CoreSettings.Current.HasSeenDeeperWelcome;
+        var priorRecent = CoreSettings.Current.DeeperRecentFiles.ToList();
+        var folderField = typeof(EnhancementLibrary)
+            .GetField("<LibraryFolder>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        EnhancementLibrary? library = null;
+        string? originalFolder = null;
+        var openedAfterClose = 0;
+        var shell = new MainShellWindow();
+        try
+        {
+            foreach (var (p, _) in priorWelcome) File.Delete(p);
+            CoreSettings.Current.HasSeededDeeperDemos = true;
+            var demo = new Enhancement { MediaType = MediaTypes.Audio, MediaSource = "/tmp/none.mp3" };
+            demo.Metadata.Name = "Moved Library Demo";
+            File.WriteAllText(movedDemo, EnhancementSerializer.Save(demo));
+
+            shell.Show();
+            library = shell.BrowserEnhancementLibrary!;
+            originalFolder = library.LibraryFolder;
+            folderField.SetValue(library, movedDir.FullName);
+
+            shell.BtnDeeperWelcomeDemo_Click();
+            Dispatcher.UIThread.RunJobs();
+            var editor = Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>());
+            Assert.Equal(movedDemo, editor.LoadedFilePath);
+            Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
+
+            // A closed shell opens nothing.
+            editor.Close();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            using var hook = Window.WindowOpenedEvent.AddClassHandler<Window>((_, _) => openedAfterClose++);
+            shell.BtnDeeperWelcomeDemo_Click();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, openedAfterClose);
+        }
+        finally
+        {
+            if (library != null && originalFolder != null) folderField.SetValue(library, originalFolder);
+            foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
+            shell.Close();
+            CoreSettings.Current.HasSeededDeeperDemos = seeded;
+            CoreSettings.Current.HasSeenDeeperWelcome = seenWelcome;
+            CoreSettings.Current.DeeperRecentFiles = priorRecent;
+            foreach (var p in Directory.GetFiles(defaultFolder).Where(IsWelcome)) File.Delete(p);
+            foreach (var (p, bytes) in priorWelcome) File.WriteAllBytes(p, bytes);
+            movedDir.Delete(true);
         }
         return Task.CompletedTask;
     });
