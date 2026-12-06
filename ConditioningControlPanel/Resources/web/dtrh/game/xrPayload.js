@@ -15,10 +15,12 @@
  *   - full-view washes (pink, melt, braindrain and its glitch, the gif wash,
  *     blackout, the freeze frost) are shells round the eyes on xr.head, drawn
  *     after the scene and under the HUD (engine/xr/fx/washShell.js);
- *   - the spiral hold and the pinned spiral are discs straight ahead down the
- *     tube in xr.rigLocked, woven live by the game's own Loom field
- *     (engine/xr/fx/spiral.js), so the player falls toward a spiral that never
- *     sticks to the face;
+ *   - the spiral hold and the pinned spiral are discs woven live by the game's
+ *     own Loom field (engine/xr/fx/spiral.js), centred on the gaze in a gaze
+ *     anchor that follows where the head points with a soft lag and no roll
+ *     (wave 10, lane Y; ?off=spiralfollow puts them back straight down the
+ *     tube in xr.rigLocked), so the spiral is in front of the player wherever
+ *     they look and never sticks to the face;
  *   - pictures, words, bouncing text, the cascade and the video card are quads
  *     in xr.rigLocked at 1.8 to 2.3 m, laid out on a patch of view that stands
  *     in for the flat screen the DOM lays them out on (engine/xr/fx/ease.js);
@@ -44,6 +46,7 @@
 import { onPayloadFx } from './payloadFx.js';
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
+import { createGazeAnchor } from '../engine/xr/fx/spiral.js';
 import { textBodyKind, makeTextBody, createTumble, driftDepth, poseBody, measureTextBox, TEXT3D } from '../engine/xr/text/text3d.js';
 import { option, optionValue, onOption, familyOff } from '../engine/xr/switches.js';
 
@@ -106,8 +109,10 @@ export const SUB_WORD = Object.freeze({
 /**
  * Where the spiral hold sits (wave 9b, the owner: "the spiral eff might wanna be bigger and closer to the pov"), the
  * owner's `spiral` option. sizeDeg is the disc edge to edge; its mask keeps it solid to 55 % of that radius and fades
- * it out at the edge. Locked to the rig straight down the tube as before (never to the head), never nearer than
- * engine/xr/fx/spiral.js MIN_DISC_M, a change eased over placeMs. The pinned spiral keeps its own place (LAYOUT.pinned).
+ * it out at the edge. Wave 10 (lane Y, the owner overruled the rig lock): centred on the gaze at this distance and
+ * size, following the head with a soft lag (engine/xr/fx/spiral.js createGazeAnchor; ?off=spiralfollow brings back
+ * the rig lock straight down the tube), never nearer than MIN_DISC_M, a change eased over placeMs. The pinned spiral
+ * keeps its own size and distance (LAYOUT.pinned) and hangs on the same gaze anchor.
  */
 export const SPIRAL_PLACES = Object.freeze({
   wide: Object.freeze({ sizeDeg: 72, distanceM: 1.5 }),    // a wide disc an arm's length and a half away
@@ -746,13 +751,16 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
       pinned: disc(LAYOUT.pinned, masks.pinned, 'xr-spiral-pinned', ORDER.spiral - 1),
       spiral: disc({ ...LAYOUT.spiral, ...spiralPlace() }, masks.spiral, 'xr-spiral-hold', ORDER.spiral),
     };
-    if (rig()) { rig().add(discs.pinned.mesh); rig().add(discs.spiral.mesh); }
+    // wave 10 (lane Y): both discs hang on the gaze anchor, which follows where the head points (?off=spiralfollow: the rig lock)
+    const gaze = familyOff('spiralfollow') ? null : createGazeAnchor({ THREE });
+    if (gaze) { gaze.group.add(discs.pinned.mesh); gaze.group.add(discs.spiral.mesh); if (rig()) rig().add(gaze.group); }
+    else if (rig()) { rig().add(discs.pinned.mesh); rig().add(discs.spiral.mesh); }
     // wave 10: each slot its own draw order and a small step nearer, so overlapping flashes never swap (?off=flashfix)
     const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: masks.tile, createCanvas, renderOrder: ORDER.tile, parent: rig(),
       layer: 0, stepped: !familyOff('flashfix') });
     let measure = null;
     try { measure = createCanvas(8, 8).getContext('2d'); } catch (e) { measure = null; }
-    W = { shellGeo, quadGeo, shells, looks, masks, weaver, discs, pool, words: { sub: null, freeze: null }, washMaps: { braindrain: null, gifwash: null }, video: null, measure };
+    W = { shellGeo, quadGeo, shells, looks, masks, weaver, discs, gaze, pool, words: { sub: null, freeze: null }, washMaps: { braindrain: null, gifwash: null }, video: null, measure };
     const offWords = onOption('words', () => { if (W && W.words.sub && sub) primeSub(); });
     const offSpiral = onOption('spiral', () => placeSpiral());
     offOptions = () => { offWords(); offSpiral(); };
@@ -785,6 +793,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     for (const k of Object.keys(W.shells)) W.shells[k].dispose();
     W.discs.spiral.dispose();
     W.discs.pinned.dispose();
+    if (W.gaze && W.gaze.group.parent) W.gaze.group.parent.remove(W.gaze.group);
     W.weaver.dispose();
     W.pool.dispose();
     dropWord('sub');
@@ -871,6 +880,15 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     }
     mul = 1 - 0.85 * F.clamp01(surf.drain);
     const still = motionNow() === 'off';
+
+    // the spirals' gaze anchor (wave 10, lane Y): on the gaze at once while neither disc shows, so a spiral that starts
+    // comes in centred where the player looks, then eased after the head with no roll
+    // (eased on the frame clock's own step, so a frame the simulation clamps at 50 ms still eases in real time)
+    if (W.gaze) {
+      const gdt = W.gazeT ? Math.max(0, Math.min(0.1, (t - W.gazeT) / 1000)) : step;
+      W.gazeT = t;
+      W.gaze.follow(headObj(), gdt, !(W.discs.spiral.material.opacity > 0.002 || W.discs.pinned.material.opacity > 0.002));
+    }
 
     // the holds
     for (let i = 0; i < HOLD_KINDS.length; i++) {

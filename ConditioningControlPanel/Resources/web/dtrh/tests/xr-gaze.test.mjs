@@ -252,7 +252,7 @@ test('with no second WebGL context, or one lost mid-hold, the Loom still weaves 
   assert.equal(fx.spiralCounter.pictures, 0);
 });
 
-test('the spiral hold sits bigger and closer, at each placement, on the rig, never nearer than 0.9 m', () => {
+test('the spiral hold sits bigger and closer, at each placement, on the gaze anchor in the rig, never nearer than 0.9 m', () => {
   const across = (m) => fx.discDeg(m.scale.x, -m.position.z);
   for (const name of ['wide', 'fill', 'wrap']) {
     sw.setOption('spiral', name);
@@ -260,7 +260,10 @@ test('the spiral hold sits bigger and closer, at each placement, on the rig, nev
     p.mount();
     const m = p.world.discs.spiral.mesh;
     const pl = P.SPIRAL_PLACES[name];
-    assert.equal(m.parent, xr.rigLocked, 'locked to the rig, never the head');
+    // wave 10 (lane Y, the owner overruled the rig lock): on the gaze anchor, a group in the rig that eases after the
+    // head with no roll (tests/xr-spiral-follow.test.mjs); never a child of the head itself
+    assert.equal(m.parent, p.world.gaze.group, 'on the gaze anchor');
+    assert.equal(p.world.gaze.group.parent, xr.rigLocked, 'which sits in the rig, never on the head');
     assert.ok(-m.position.z >= fx.MIN_DISC_M && Math.abs(-m.position.z - pl.distanceM) < 1e-9, `${name}: ${(-m.position.z).toFixed(2)} m`);
     assert.ok(Math.abs(across(m) - pl.sizeDeg) < 0.01, `${name}: ${across(m).toFixed(1)} degrees`);
     assert.ok(pl.sizeDeg > 40 && pl.distanceM < 4, 'bigger and closer than the old 40 degrees at 4 m');

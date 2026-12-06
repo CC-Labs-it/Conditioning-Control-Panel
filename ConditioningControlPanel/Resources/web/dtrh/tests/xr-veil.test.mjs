@@ -242,7 +242,8 @@ test('each veil kind mounts its world piece: the payload disc, a wash shell, the
   const disc = w.payload.world.discs.spiral;
   assert.ok(disc.mesh.visible, 'the spiral is the payload layer\'s own disc');
   assert.ok(Math.abs(disc.material.opacity - 0.3 * 0.85) < 0.01);
-  assert.equal(w.xr.rigLocked.children.filter((m) => m.name === 'xr-spiral-hold').length, 1, 'one spiral disc in the scene');
+  const holdsIn = (o) => (o.name === 'xr-spiral-hold' ? 1 : 0) + o.children.reduce((n, c) => n + holdsIn(c), 0);
+  assert.equal(holdsIn(w.xr.rigLocked), 1, 'one spiral disc in the scene (wave 10: on the gaze anchor in the rig)');
 
   w.veil.handle('wash', { cls: 'rh-fx-flash', kind: 'pink', opacity: 0.25, durMs: 5000, origin: 'veil' });
   w.frames(600);
@@ -359,6 +360,55 @@ test('a second crossing during a live effect holds it longer instead of stacking
   w.veil.handle('clipEnd', { id: 1 });
   w.frames(100);
   assert.ok(w.veil.world.pool.tiles.find((x) => x.active).material.opacity > 0.8, 'the first clip leaving does not take the held picture down');
+});
+
+/** A quaternion from YXZ Euler degrees (three.js order), as a plain object. */
+function quatYXZ(pitchDeg, yawDeg, rollDeg = 0) {
+  const h = Math.PI / 360;
+  const c1 = Math.cos(pitchDeg * h), c2 = Math.cos(yawDeg * h), c3 = Math.cos(rollDeg * h);
+  const s1 = Math.sin(pitchDeg * h), s2 = Math.sin(yawDeg * h), s3 = Math.sin(rollDeg * h);
+  return { x: s1 * c2 * c3 + c1 * s2 * s3, y: c1 * s2 * c3 - s1 * c2 * s3, z: c1 * c2 * s3 - s1 * s2 * c3, w: c1 * c2 * c3 + s1 * s2 * s3 };
+}
+
+test('wave 10 lane Y: every spiral gate paints its disc, not only the first of a session, and shows where the player looks', () => {
+  const w = makeWorld();
+  w.start();
+  const gate = () => w.veil.handle('overlay', { cls: 'rh-fx-spiralvid', kind: 'spiral', src: '/dtrh/assets/bubbles/effects/spiral.png', video: false, opacity: 0.3, durMs: 5000, origin: 'veil' });
+  const disc = w.payload.world.discs.spiral;
+  w.xr.head.quaternion = quatYXZ(0, 0);
+  gate();
+  w.frames(800);
+  assert.ok(disc.mesh.visible, 'the first gate shows its spiral');
+  w.frames(6000);   // the hold runs out and fades all the way: the payload layer gives the disc's weave back
+  assert.equal(disc.state.mode, 'none');
+  assert.equal(disc.mesh.visible, false);
+  // the player now looks 40 degrees to the left: the next gate's spiral comes in centred there
+  w.xr.head.quaternion = quatYXZ(0, 40);
+  gate();
+  w.frames(800);
+  assert.ok(disc.mesh.visible && disc.material.opacity > 0.2, 'the second gate shows its spiral too (before wave 10 it stayed blank)');
+  assert.equal(w.veil.stats.spiralsPainted, 2);
+  assert.ok(Math.abs((w.payload.world.gaze.group.rotation.y * 180) / Math.PI - 40) < 0.01, 'centred on the gaze');
+  // a gate during a live spiral keeps its weave: nothing swaps under the eyes
+  const gen = disc.state.gen;
+  gate();
+  w.frames(100);
+  assert.equal(disc.state.gen, gen);
+  assert.equal(w.veil.stats.spiralsPainted, 2);
+
+  // a gate's flash clip lands round where the player looks (40 left, 10 up), then stands in the world
+  w.xr.head.quaternion = quatYXZ(10, 40);
+  w.veil.handle('clip', { id: 21, kind: 'image', url: '/__media/c.png', el: null, widthVw: 11.9, left: 50, top: 50, opacity: 0.95, durMs: 5000, origin: 'veil' });
+  w.frames(500);
+  const tl = w.veil.world.pool.tiles.find((x) => x.active && x.id === 21);
+  assert.ok(tl && tl.mesh.visible);
+  const p = tl.mesh.position;
+  const az = (Math.atan2(p.x, -p.z) * 180) / Math.PI, el = (Math.atan2(p.y, Math.hypot(p.x, p.z)) * 180) / Math.PI;
+  assert.ok(Math.abs(az + 40) < 0.5 && Math.abs(el - 10) < 0.5, `in front of the gaze (az ${az.toFixed(1)}, el ${el.toFixed(1)})`);
+  assert.equal(w.veil.stats.clipsAtGaze, 1);
+  w.xr.head.quaternion = quatYXZ(0, 0);
+  w.frames(300);
+  assert.ok(Math.abs((Math.atan2(tl.mesh.position.x, -tl.mesh.position.z) * 180) / Math.PI + 40) < 0.5, 'it stays where it landed when the head turns away');
 });
 
 test('a moving clip shows a still: the DOM element\'s own frame when it has one, else one frame of a muted copy that is let go', () => {

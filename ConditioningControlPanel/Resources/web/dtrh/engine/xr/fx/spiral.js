@@ -24,9 +24,20 @@
  * MIN_DISC_M.
  *
  * THE DISC. A square quad with a soft round mask (a small gradient alpha map),
- * added onto the scene the way the DOM's mix-blend-mode: screen adds light, in
- * xr.rigLocked straight ahead down the tube: the player falls toward it, and it
- * never rides the face. One draw call whatever its size.
+ * added onto the scene the way the DOM's mix-blend-mode: screen adds light. One
+ * draw call whatever its size.
+ *
+ * WHERE IT HANGS (wave 10, lane Y; the owner, wearing it: "the spirals should
+ * follow the pov, atm they stay stuck"). Wave 9b locked the disc to the rig
+ * straight down the tube, so a player looking anywhere else saw it off to one
+ * side or not at all. Now the discs hang in a gaze anchor (createGazeAnchor): a
+ * group at the head's position whose yaw and pitch follow where the head points
+ * through a critically damped ease (GAZE_FOLLOW.smoothSec, about a third of a
+ * second, never an overshoot), with no roll whatever the head does, so the
+ * spiral reads as something in front of the player and not a sticker on the
+ * eyes. While no disc shows the anchor sits on the gaze at once, so a spiral
+ * that starts comes in centred where the player looks. ?off=spiralfollow brings
+ * back the rig lock.
  * ==========================================================================*/
 
 import { normalizeParams2, loopMs2, composeFrame, drawFallbackFrame, createFieldRenderer } from '../../../shared/loomField.js';
@@ -128,6 +139,69 @@ export function drawRoundMask(canvas, inner, outer) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
   return canvas;
+}
+
+/**
+ * The gaze follow (wave 10, lane Y). smoothSec is the critically damped ease's smoothing time (the SmoothDamp form,
+ * omega = 2 / smoothSec): a sudden turn of the head is 59 % made up after a third of a second, 80 % after half a
+ * second and 95 % after about 0.78 s, and the anchor never overshoots. maxPitchDeg keeps it off the poles, where yaw
+ * means nothing.
+ */
+export const GAZE_FOLLOW = Object.freeze({ smoothSec: 0.33, maxPitchDeg: 75 });
+
+/**
+ * One step of a critically damped ease of `s.v` toward `target` (radians or any unit), `s.vel` its speed, over dt
+ * seconds. Stable for any dt (the SmoothDamp approximation of exp(-omega dt)). Returns the new value.
+ */
+export function dampStep(s, target, smoothSec, dt) {
+  const omega = 2 / Math.max(1e-3, smoothSec);
+  const x = omega * Math.max(0, dt);
+  const e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = s.v - target;
+  const temp = (s.vel + omega * change) * dt;
+  s.vel = (s.vel - omega * temp) * e;
+  s.v = target + (change + temp) * e;
+  return s.v;
+}
+
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * The gaze anchor: a Group for the spiral discs, put it where the head's parent space is (xr.rigLocked, which sits at
+ * the rig's origin). follow(head, dt, snap) moves it to the head's position and eases its yaw and pitch toward where
+ * the head points, roll always zero; snap puts it on the gaze at once (call it while nothing in it shows). No
+ * allocation per frame. Returns { group, follow(head, dt, snap), yaw, pitch } with yaw/pitch as { v, vel } in radians.
+ */
+export function createGazeAnchor({ THREE, smoothSec = GAZE_FOLLOW.smoothSec, maxPitchDeg = GAZE_FOLLOW.maxPitchDeg } = {}) {
+  const group = new THREE.Group();
+  group.name = 'xr-spiral-gaze';
+  group.rotation.order = 'YXZ';
+  const yaw = { v: 0, vel: 0 }, pitch = { v: 0, vel: 0 };
+  const maxPitch = (Math.max(0, Math.min(89, maxPitchDeg)) * Math.PI) / 180;
+  let primed = false;
+  return {
+    group, yaw, pitch,
+    follow(head, dt, snap = false) {
+      const q = head && head.quaternion, p = head && head.position;
+      if (!q || !p) return;
+      // the head's line of sight, (0, 0, -1) turned by its quaternion
+      const fx = -2 * (q.x * q.z + q.w * q.y), fy = -2 * (q.y * q.z - q.w * q.x), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+      const flat = Math.hypot(fx, fz);
+      const wantYaw = flat > 1e-4 ? Math.atan2(-fx, -fz) : yaw.v;
+      const wantPitch = Math.max(-maxPitch, Math.min(maxPitch, Math.atan2(fy, flat)));
+      if (snap || !primed) {
+        yaw.v = wantYaw; yaw.vel = 0; pitch.v = wantPitch; pitch.vel = 0;
+        primed = true;
+      } else {
+        const step = Math.max(0, Math.min(0.1, Number(dt) || 0));
+        yaw.v = wrapPi(dampStep(yaw, yaw.v + wrapPi(wantYaw - yaw.v), smoothSec, step));
+        dampStep(pitch, wantPitch, smoothSec, step);
+      }
+      group.position.set(p.x, p.y, p.z);
+      group.rotation.order = 'YXZ';
+      group.rotation.set(pitch.v, yaw.v, 0);
+    },
+  };
 }
 
 /** Degrees of view a square disc of side `side` metres covers at `d` metres (edge to edge). */
