@@ -329,7 +329,7 @@ export default {
   /* The wheel moves pretend time and pays either way. Its tab shows when another spin is ready. */
   lo_wheel: {
     mount(ctx) {
-      const host = ctx.dock({ width: 210 });
+      const host = ctx.dock({ width: 210, phone: { kind: 'alive', aspect: 210 / 230, minW: 110 } });   // phone cockpit: a wheel the player spins
       host.appendChild(wheelNode(ctx, on => host.dock?.setReady(on, 'Spin ready')));
       return {};
     },

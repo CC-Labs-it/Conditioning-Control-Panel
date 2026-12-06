@@ -69,7 +69,17 @@ export function createSpiral(canvas, { reduced = false, manual = false, ctx = nu
    * Writing a transform is compositor work; only the bus's repaints stay capped. The angle is integrated and wraps at a whole
    * turn, so a wrap is invisible whatever shape the bus is painting (one loop span is only seamless for the plain spiral), and a
    * new speed (a tap's kick, Faster Spiral's steps) eases in instead of lurching. */
-  function draw(dt) {
+  /* Phone heat: when the page steps at 30 (ui/app.js), the frames between steps call glide(dt), which only turns.
+   * The next step(dt) brings the whole time since the last step, so it turns by what is left and runs the bus once. */
+  let ahead = 0;
+  function draw(dt, turnDt = dt) {
+    turn(turnDt);
+    if (site) {
+      busSpent += dt;
+      if (busSpent >= 1 / FPS_CAP - 0.002) { site.speed = shownSpeed; site.frame(Math.min(0.1, busSpent)); busSpent = 0; }
+    }
+  }
+  function turn(dt) {
     shownSpeed += (speed - shownSpeed) * (1 - Math.exp(-dt / SPEED_EASE_S));
     if (!still) {
       phase = (phase + dt * 0.08 * shownSpeed) % 1;
@@ -78,10 +88,6 @@ export function createSpiral(canvas, { reduced = false, manual = false, ctx = nu
     pulse = Math.max(0, pulse - dt * 2);
     const next = `${base} rotate(${angle.toFixed(5)}rad) scale(${(COVER * (1 + pulse * 0.03)).toFixed(4)})`;
     if (next !== shown) { shown = next; canvas.style.transform = next; }
-    if (site) {
-      busSpent += dt;
-      if (busSpent >= 1 / FPS_CAP - 0.002) { site.speed = shownSpeed; site.frame(Math.min(0.1, busSpent)); busSpent = 0; }
-    }
   }
 
   function frame(now) {
@@ -92,20 +98,35 @@ export function createSpiral(canvas, { reduced = false, manual = false, ctx = nu
     draw(dt);
   }
 
-  return {
-    show() { if (on) return; on = true; last = performance.now(); canvas.classList.add('on'); if (!manual) requestAnimationFrame(frame); },
-    hide() { on = false; canvas.classList.remove('on'); },
+  const api = {
+    show() { if (on) return; on = true; last = performance.now(); canvas.classList.add('on'); if (manual) gliders.add(api); else requestAnimationFrame(frame); },
+    hide() { on = false; ahead = 0; gliders.delete(api); canvas.classList.remove('on'); },
     /** One step a frame: the turn moves every frame, the bus repaints at most FPS_CAP times a second. */
     step(dt) {
       if (!on) return;
-      draw(Math.min(0.1, Math.max(0, dt)));
+      const d = Math.min(0.1, Math.max(0, dt));
+      const t = Math.max(0, d - ahead);
+      ahead = 0;
+      draw(d, t);
+    },
+    /** A frame between two steps (phone heat): turn only, no bus paint, no unlock work. */
+    glide(dt) {
+      if (!on || !manual || !(dt > 0) || ahead > 0.1) return;
+      ahead += dt;
+      turn(dt);
     },
     faster(mul) { speed = mul; },
     beat() { pulse = 1; },
     setStill(v) { still = !!v; },
     /** With ctx the palette holds the colours, so this is only for a spiral made without one. */
     recolour(colors) { if (site) return; params = normalizeParams({ ...params, colors }); paint(); },
-    dispose() { on = false; window.removeEventListener('resize', fit); site?.remove(); },
+    dispose() { on = false; gliders.delete(api); window.removeEventListener('resize', fit); site?.remove(); },
     get on() { return on; },
   };
+  return api;
 }
+
+/* Every shown manual spiral. ui/app.js turns them on the frames it does not step (phone heat, ui/perf.js HEAT.loopFps). */
+const gliders = new Set();
+/** dt in seconds of game time since the last frame. */
+export function glideSpirals(dt) { for (const s of gliders) s.glide(dt); }
