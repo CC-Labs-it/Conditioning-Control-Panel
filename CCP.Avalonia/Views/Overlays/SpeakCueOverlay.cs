@@ -43,6 +43,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Func<Window, PixelRect, bool> Prepare = (w, bounds) =>
             X11Overlay.IsAvailable && X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOpacity(w, 0)
             && X11Overlay.SetOverrideRedirect(w, bounds);
+        /// <summary>WPF AllowsTransparency: without a compositor X11 paints the transparent virtual-screen window opaque.</summary>
+        internal static Func<bool> Composited = () => X11Overlay.IsCompositing;
         internal static Action<Window, double> ApplyAlpha = (w, a) => X11Overlay.SetOpacity(w, a);
         internal static Action<Window> Raise = w => X11Overlay.Raise(w);
 
@@ -56,7 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (_active == null)
                 {
                     var w = new SpeakCueOverlay(live: true);
-                    if (!Prepare(w, w.VirtualScreen()))
+                    if (!Composited() || !Prepare(w, w.VirtualScreen()))
                     {
                         if (!Warned) Log.Warning("SpeakCueOverlay: this platform cannot show a click-through topmost overlay; cue skipped");
                         Warned = true;

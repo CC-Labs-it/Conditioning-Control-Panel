@@ -31,6 +31,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Func<TimeSpan> Clock = () => Stopwatch.GetElapsedTime(0);
         /// <summary>False in headless tests only: a plain window, no X11 click-through calls.</summary>
         internal static bool UsePlatform = true;
+        /// <summary>WPF AllowsTransparency: without a compositor X11 paints the transparent full-screen window opaque.</summary>
+        internal static Func<bool> Composited = () => !UsePlatform || X11Overlay.IsCompositing;
 
         private static TakeoverAnnouncerWindow? _window;
         private static int _shownSerial, _chain;
@@ -91,7 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (_window != null) return _window;
             var platform = UsePlatform && X11Overlay.IsAvailable;
-            if (!platform && UsePlatform) { Log.Warning("Takeover cue: this platform cannot show click-through overlays; skipped"); return null; }
+            if (!platform && UsePlatform || !Composited()) { Log.Warning("Takeover cue: this platform cannot show click-through overlays; skipped"); return null; }
             var w = new TakeoverAnnouncerWindow(live: true);
             var screen = w.Screens.Primary ?? w.Screens.All.FirstOrDefault();
             var bounds = screen?.Bounds ?? new PixelRect(0, 0, 1280, 720);
