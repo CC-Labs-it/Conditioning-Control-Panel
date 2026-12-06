@@ -484,6 +484,109 @@ test('with nothing registered the picker says so', () => {
   pk.dispose();
 });
 
+// ---- 6b. the fall speed slider row (wave 9b) ----
+/** A canvas that records each fillRect with the colours of the fill in force (a gradient reports its stops). */
+function recordingCanvas(w, h) {
+  const c = stubCanvas(w, h);
+  const ctx = c.getContext();
+  const rects = [];
+  ctx.createLinearGradient = () => { const g = { stops: [], addColorStop(o, col) { g.stops.push(col); } }; return g; };
+  ctx.fillRect = function (x, y, rw, rh) { const f = this.fillStyle; rects.push({ x, y, w: rw, h: rh, colors: typeof f === 'string' ? [f] : (f && f.stops) || [] }); };
+  c.rects = rects;
+  return c;
+}
+const SPEED = { min: 0.5, max: 4, step: 0.25, fallback: 2, label: 'fall speed' };
+
+test('the picker shows a slider first as a bar with its number, and the stick moves it a stop at a time', () => {
+  switches._reset('');
+  switches.option('demo-near', ['stream', 'drift', 'rush']);
+  switches.range('speed', SPEED);
+  const heard = [];
+  switches.onRange('speed', (v) => heard.push(v));
+  const xr = pickerRig();
+  const canvases = [];
+  const pk = createPicker({ THREE, xr, kit, switches, createCanvas: (w, h) => { const c = recordingCanvas(w, h); canvases.push(c); return c; } });
+  pk.open('right');
+  assert.deepEqual(pk.rows().map((r) => r.text), ['fall speed', 'demo-near'], 'the slider row comes first, under its label');
+  assert.match(pk.rows()[0].sub, /2\.00/);
+  assert.equal(pk.highlight, 0);
+  assert.deepEqual(pk.bars(), [{ row: 0, name: 'speed', value: 2, frac: (2 - 0.5) / 3.5, hot: true }]);
+  assert.equal(xr.rigLocked.children.length, 1, 'still the one card: the bar is painted into its canvas, no new mesh');
+  // right: one stop up, live (listeners told at once); left: back down
+  pk.stick('right', 0.9, 0, 0.016);
+  assert.equal(switches.rangeValue('speed'), 2.25);
+  assert.match(pk.rows()[0].sub, /2\.25/);
+  pk.stick('right', 0, 0, 0.016); pk.stick('right', -0.9, 0, 0.016); pk.stick('right', 0, 0, 0.016);
+  assert.equal(switches.rangeValue('speed'), 2);
+  assert.deepEqual(heard, [2.25, 2]);
+  // held right walks the whole range in its stops and stops at the top
+  let steps = 0, last = switches.rangeValue('speed');
+  for (let i = 0; i < 400; i++) {
+    pk.stick('right', 0.9, 0, 0.05);
+    const v = switches.rangeValue('speed');
+    if (v !== last) { steps++; assert.ok(Math.abs(v - last - 0.25) < 1e-9, `one stop (${last} -> ${v})`); last = v; }
+  }
+  assert.equal(last, 4);
+  assert.equal(steps, 8, 'from 2 to 4 in eight quarter stops');
+  pk.stick('right', 0, 0, 0.016);
+  assert.equal(pk.bars()[0].frac, 1);
+  // the option row under it still cycles its choices
+  pk.stick('right', 0, 0.9, 0.016); pk.stick('right', 0, 0, 0.016);
+  assert.equal(pk.highlight, 1);
+  assert.equal(pk.bars()[0].hot, false);
+  pk.stick('right', 0.9, 0, 0.016);
+  assert.equal(switches.optionValue('demo-near'), 'drift');
+  assert.equal(switches.rangeValue('speed'), 4, 'the slider stays put while another row is stepped');
+  // a trigger on the slider row only highlights it
+  pk.panel().widgets.find((w) => w.kind === 'list').props.onPick(0);
+  assert.equal(pk.highlight, 0);
+  assert.equal(switches.rangeValue('speed'), 4);
+  // a ray on the bar reaches the slider row under it (the painted bars are invisible to rays)
+  const panel = pk.panel();
+  const bar = panel.widgets.find((w) => w.kind === 'paint');
+  const hit = panel.widgetAt({ x: (bar.x + bar.w - 60) / panel.width, y: 1 - (bar.y + 40) / panel.height });
+  assert.equal(hit && hit.widget.kind, 'list');
+  assert.equal(hit.row, 0);
+  pk.dispose();
+  switches._reset('');
+});
+
+test('the top quarter of the bar is warm and the rest cool, without a word of warning', () => {
+  switches._reset('');
+  switches.range('speed', SPEED);
+  const canvases = [];
+  const make = () => createPicker({ THREE, xr: pickerRig(), kit, switches,
+    createCanvas: (w, h) => { const c = recordingCanvas(w, h); canvases.push(c); return c; } });
+  const warm = (c) => c.colors.some((x) => /^#ff9a3d|^#ff5a28|^rgba\(255, 140, 60/.test(x));
+  const cool = (c) => c.colors.some((x) => /^#7ae0ff|^#b0f0ff/.test(x));
+  // low: the fill is cool only, the empty warm end of the track still shows
+  switches.setRange('speed', 1);
+  let pk = make(); pk.open('right'); pk.tick(0.4, 0);
+  let rects = canvases.at(-1).rects;
+  const trackWarm = rects.filter((r) => warm(r) && !r.colors.includes('#ff9a3d'));
+  assert.equal(trackWarm.length, 1, 'the warm end of the empty track');
+  const fills = rects.filter((r) => cool(r));
+  assert.equal(fills.length, 1);
+  const x0 = fills[0].x;
+  const x1 = trackWarm[0].x + trackWarm[0].w;
+  assert.ok(Math.abs((trackWarm[0].x - x0) / (x1 - x0) - 0.75) < 1e-6, 'it starts three quarters along');
+  assert.ok(Math.abs(fills[0].w / (x1 - x0) - (1 - 0.5) / 3.5) < 1e-6, 'the cool fill ends at the value');
+  assert.ok(!rects.some((r) => r.colors.includes('#ff9a3d')), 'no warm fill below the top quarter');
+  pk.dispose();
+  // high: the fill runs cool to three quarters, warm past it
+  switches.setRange('speed', 3.75);
+  pk = make(); pk.open('right'); pk.tick(0.4, 0);
+  rects = canvases.at(-1).rects;
+  const warmFill = rects.filter((r) => r.colors.includes('#ff9a3d'));
+  assert.equal(warmFill.length, 1);
+  const coolFill = rects.find((r) => cool(r));
+  assert.ok(Math.abs(coolFill.x + coolFill.w - warmFill[0].x) < 1e-6, 'the warm fill takes over where the cool ends');
+  const texts = pk.rows().flatMap((r) => [r.text, r.sub]).join(' ');
+  assert.doesNotMatch(texts, /sick|warn|careful|comfort|fast|danger/i, 'no words of warning');
+  pk.dispose();
+  switches._reset('');
+});
+
 // ---- 7. the session's hands core ----
 function handsRig({ search = '' } = {}) {
   switches._reset(search);
@@ -596,6 +699,118 @@ test('session.js only gains members: the wave 1 contract stands and haptic, hand
   assert.match(src, /const listeners = \{ start: new Set\(\), end: new Set\(\), frame: new Set\(\), button: new Set\(\) \};/);
   assert.match(src, /const claimed = handsCore\.stickClaimed\(\);/, 'the speed stick stands aside while the picker is open');
   assert.match(src, /if \(claimed\) \{[\s\S]*?st\.t = Infinity;[\s\S]*?continue;/);
+});
+
+// ---- 8b. the fall speed: slider, ease, default (wave 9b) ----
+test('the fall speed eases to every new value over more than 400 ms, without overshoot, and a new aim mid-way carries on', async () => {
+  const { createSpeedEase } = await import('../engine/xr/session.js');
+  const e = createSpeedEase(2);
+  assert.equal(e.step(0.011), 2, 'at rest: nothing moves');
+  e.aim(3);
+  const at = (secs) => { let v = e.value; const n = Math.round(secs / 0.011); for (let i = 0; i < n; i++) v = e.step(0.011); return v; };
+  const v01 = at(0.1);
+  assert.ok(v01 - 2 < 0.25, `a quarter at most after 0.1 s (${v01.toFixed(3)})`);
+  const v04 = at(0.3);
+  assert.ok(v04 - 2 < 0.9 && v04 - 2 > 0.4, `still on the way after 0.4 s (${v04.toFixed(3)})`);
+  let prev = e.value, max = prev;
+  for (let i = 0; i < 200; i++) { const v = e.step(0.011); assert.ok(v >= prev - 1e-12, 'never turns back'); prev = v; max = Math.max(max, v); }
+  assert.equal(e.value, 3, 'lands exactly on it');
+  assert.ok(max <= 3, 'no overshoot');
+  // a long frame cannot jump it either: the solution is exact for any step
+  e.aim(1); const big = e.step(0.05);
+  assert.ok(big > 1.9, `one 50 ms frame moves it a little (${big.toFixed(3)})`);
+  // a new aim mid-way: the value carries on from where it is, with no step in it
+  e.snap(2); e.aim(3); at(0.2);
+  const before = e.value;
+  e.aim(2.5);
+  const after = e.step(0.011);
+  assert.ok(Math.abs(after - before) < 0.05, `no jump when the aim changes (${before.toFixed(3)} -> ${after.toFixed(3)})`);
+  e.snap(4); assert.equal(e.value, 4); assert.equal(e.moving, false);
+});
+
+test('the default fall is 2, the slider\'s saved value or ?opt=speed: comes next, and the ?speed= knob beats everything', async () => {
+  const { readKnobs } = await import('../engine/xr/session.js');
+  switches._reset('');
+  assert.equal(readKnobs('').speed, 2, 'never touched: 2 (was 2.5)');
+  assert.equal(readKnobs('').speedFromUrl, false);
+  assert.equal(switches.listRanges()[0].label, 'fall speed', 'reading the knobs registers the slider');
+  assert.equal(switches.listRanges()[0].stops, 15);
+  switches.setRange('speed', 1.25);
+  assert.equal(readKnobs('').speed, 1.25, 'the slider\'s value');
+  assert.equal(readKnobs('?speed=3.5').speed, 3.5, 'the debug knob wins');
+  assert.equal(readKnobs('?speed=3.5').speedFromUrl, true);
+  switches._reset('?opt=speed:1.5');
+  assert.equal(readKnobs('?opt=speed:1.5').speed, 1.5);
+  switches._reset('');
+});
+
+test('the session wires it: a session starts at the saved value, the slider and the closed-panel stick both ease the fall and save', async () => {
+  const S = await import('../engine/xr/session.js');
+  const store = new Map();
+  const hadLs = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
+    getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } } });
+  store.set('dtrh.xr.ranges.v1', JSON.stringify({ speed: 1.5 }));
+  switches._reset('', { reload: true });
+  fakeWindow.requestAnimationFrame = () => 1;
+  fakeWindow.cancelAnimationFrame = () => {};
+  const knobs = S.readKnobs('');
+  const dbg = S.installDebug(knobs);
+  clearInterval(dbg._timer);
+  assert.equal(S.xr.speedScale, 1.5, 'the page starts on the saved slider value');
+  const rl = {};
+  let session = null;
+  const renderer = { xr: {
+    enabled: false, getController: () => new THREE.Group(), getControllerGrip: () => { const g = new THREE.Group(); g.visible = false; return g; },
+    getSession: () => session, setReferenceSpaceType() {}, setSession() {}, updateCamera() {},
+    addEventListener(t, f) { rl[t] = f; }, removeEventListener(t) { delete rl[t]; },
+  } };
+  const nav = { opts: null, mount(rig, opts) { this.opts = rig ? opts : null; } };
+  const core = S.installXR({ renderer, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), nav, canvas: new FakeEl('canvas'), dbg, knobs });
+  try {
+    const gp = { axes: [0, 0, 0, 0], buttons: [] };
+    session = { inputSources: [{ handedness: 'right', gamepad: gp }] };
+    let t = 0;
+    const frames = (secs) => { const n = Math.round(secs / 0.011); for (let i = 0; i < n; i++) { t += 11; core.beginFrame(t, 0.011); } };
+    rl.sessionstart();
+    assert.equal(S.xr.speedScale, 1.5);
+    assert.equal(nav.opts.speedScale(), 1.5, 'the fall reads the live number');
+    // the slider (the picker calls stepRange / setRange): eased, never a jump
+    switches.setRange('speed', 2.5);
+    assert.equal(S.xr.speedScale, 1.5, 'nothing jumps at the change');
+    frames(0.1);
+    assert.ok(S.xr.speedScale > 1.5 && S.xr.speedScale < 1.75, `0.1 s in: under a quarter of the way (${S.xr.speedScale})`);
+    frames(0.3);
+    assert.ok(S.xr.speedScale < 2.4, `0.4 s in: still easing (${S.xr.speedScale})`);
+    frames(1.2);
+    assert.equal(S.xr.speedScale, 2.5);
+    assert.equal(typeof nav.opts.speedScale(), 'number');
+    assert.deepEqual(JSON.parse(store.get('dtrh.xr.ranges.v1')), { speed: 2.5 });
+    // the thumbstick with the panel closed: forward is one 15 % step, eased, and it writes the same saved value
+    gp.axes[3] = -0.9;
+    frames(0.011);
+    gp.axes[3] = 0;
+    frames(0.011);
+    const stepped = S.clampSpeed(2.5 * 1.15);
+    assert.ok(Math.abs(stepped - 2.875) < 0.006);
+    assert.equal(switches.rangeValue('speed'), stepped);
+    assert.deepEqual(JSON.parse(store.get('dtrh.xr.ranges.v1')), { speed: stepped }, 'saved');
+    assert.ok(S.xr.speedScale < 2.6, `eased, not jumped (${S.xr.speedScale})`);
+    frames(1.5);
+    assert.equal(S.xr.speedScale, stepped);
+    assert.equal(dbg.speedTarget, stepped);
+    // a new session starts on the saved value at once (under the entry fade)
+    rl.sessionend();
+    switches.setRange('speed', 1);
+    rl.sessionstart();
+    assert.equal(S.xr.speedScale, 1, 'the new session starts on the slider value, not easing from the last one');
+    rl.sessionend();
+  } finally {
+    core.dispose();
+    delete fakeWindow.requestAnimationFrame; delete fakeWindow.cancelAnimationFrame;
+    if (hadLs) Object.defineProperty(globalThis, 'localStorage', hadLs); else delete globalThis.localStorage;
+    switches._reset('');
+  }
 });
 
 test('inside the desktop app none of the hands code is imported', () => {

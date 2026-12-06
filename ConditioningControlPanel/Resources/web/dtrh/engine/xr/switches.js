@@ -25,15 +25,36 @@
  *   listOptions()     [{ name, choices, value }] in registration order, for
  *                     the in-headset picker and for devtools.
  *
+ * Sliders (wave 9b, additive; nothing above changed): a named number the owner
+ * moves in the headset (the fall speed), kept apart from the options so the
+ * picker can tell a slider row from a choice row.
+ *
+ *   range(name, { min, max, step, fallback, label })
+ *                     registers a slider and returns its live value. The start
+ *                     value comes from ?opt=<name>:<number> (so ?opt=speed:1.5),
+ *                     then from the last value saved on this device, then from
+ *                     `fallback` (else min), always clamped to min..max. `step`
+ *                     is one stop of the slider; label is what the picker shows.
+ *   rangeValue(name)  the live value (null if nobody registered it).
+ *   setRange(name, value, { save = true })  a new value, clamped, saved unless
+ *                     save is false, listeners told. Returns the live value.
+ *   stepRange(name, dir = 1)  to the next stop up (or down), saved, told.
+ *   onRange(name, fn) hear changes; fn(value, name). Returns an unsubscribe.
+ *   listRanges()      [{ name, label, min, max, step, stops, value, fallback }]
+ *                     in registration order.
+ *
  * Reads location and localStorage lazily and survives both being absent, so
  * node tests can import it bare. `_reset(search)` is for tests only.
  * ==========================================================================*/
 
 const SAVE_KEY = 'dtrh.xr.options.v1';
+const RANGE_KEY = 'dtrh.xr.ranges.v1';
 
 let parsed = null;            // { off:Set<string>, opt:Map<string,string> }
 let saved = null;             // { [name]: value }
 const options = new Map();    // name -> { name, choices, value, listeners:Set }
+let savedRanges = null;       // { [name]: number }
+const ranges = new Map();     // name -> { name, label, min, max, step, fallback, value, listeners:Set }
 
 function readSearch() {
   try { return (typeof location !== 'undefined' && location.search) || ''; } catch (e) { return ''; }
@@ -145,9 +166,110 @@ export function listOptions() {
   return [...options.values()].map((o) => ({ name: o.name, choices: o.choices.slice(), value: o.value }));
 }
 
-/** Tests only: forget everything and read flags from the given search string. */
-export function _reset(search = '') {
+// ---- sliders ----------------------------------------------------------------
+
+function loadRanges() {
+  if (savedRanges) return savedRanges;
+  savedRanges = {};
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(RANGE_KEY) : null;
+    const o = raw ? JSON.parse(raw) : null;
+    if (o && typeof o === 'object') savedRanges = o;
+  } catch (e) { savedRanges = {}; }
+  return savedRanges;
+}
+
+function storeRanges() {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(RANGE_KEY, JSON.stringify(savedRanges || {})); } catch (e) { /* private mode: the value lasts the session */ }
+}
+
+function clampTo(r, v) {
+  return Math.round(Math.min(r.max, Math.max(r.min, v)) * 1000) / 1000;
+}
+
+function numberOf(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Register a slider and get its live value. Registering twice keeps the first registration's value. */
+export function range(name, { min = 0, max = 1, step = 0, fallback = null, label = null } = {}) {
+  const key = String(name).toLowerCase();
+  let r = ranges.get(key);
+  if (r) return r.value;
+  let lo = numberOf(min), hi = numberOf(max);
+  if (lo == null) lo = 0;
+  if (hi == null) hi = lo;
+  if (hi < lo) { const t = lo; lo = hi; hi = t; }
+  const st = numberOf(step) > 0 ? numberOf(step) : ((hi - lo) / 10 || 1);
+  r = { name: key, label: label == null ? key : String(label), min: lo, max: hi, step: st, fallback: lo, value: lo,
+    listeners: new Set() };
+  const fb = numberOf(fallback);
+  if (fb != null) r.fallback = clampTo(r, fb);
+  let v = r.fallback;
+  const fromSave = loadRanges()[key];
+  if (typeof fromSave === 'number' && Number.isFinite(fromSave)) v = clampTo(r, fromSave);
+  const fromUrl = numberOf(flags().opt.get(key));
+  if (fromUrl != null) v = clampTo(r, fromUrl);
+  r.value = v;
+  ranges.set(key, r);
+  return r.value;
+}
+
+/** The live value of a registered slider, or null. */
+export function rangeValue(name) {
+  const r = ranges.get(String(name).toLowerCase());
+  return r ? r.value : null;
+}
+
+/** Hear changes of one slider; returns an unsubscribe. */
+export function onRange(name, fn) {
+  const r = ranges.get(String(name).toLowerCase());
+  if (!r) return () => {};
+  r.listeners.add(fn);
+  return () => r.listeners.delete(fn);
+}
+
+/** Move a slider to a value (clamped). Returns the live value (unchanged when the value is not a number). */
+export function setRange(name, value, { save = true } = {}) {
+  const r = ranges.get(String(name).toLowerCase());
+  if (!r) return null;
+  const n = numberOf(value);
+  if (n == null) return r.value;
+  const v = clampTo(r, n);
+  if (v === r.value) return r.value;
+  r.value = v;
+  if (save) { loadRanges()[r.name] = v; storeRanges(); }
+  for (const fn of r.listeners) { try { fn(v, r.name); } catch (e) { /* a listener must never break the picker */ } }
+  return v;
+}
+
+/** One stop up (dir > 0) or down: a value between stops goes to the next stop in that direction. */
+export function stepRange(name, dir = 1) {
+  const r = ranges.get(String(name).toLowerCase());
+  if (!r) return null;
+  const k = (r.value - r.min) / r.step;
+  const i = dir < 0 ? Math.ceil(k - 1e-6) - 1 : Math.floor(k + 1e-6) + 1;
+  return setRange(r.name, r.min + i * r.step);
+}
+
+function stopsOf(r) {
+  const n = Math.floor((r.max - r.min) / r.step + 1e-6);
+  return n + 1 + (r.min + n * r.step < r.max - 1e-9 ? 1 : 0);
+}
+
+/** Every registered slider, in registration order. */
+export function listRanges() {
+  return [...ranges.values()].map((r) => ({ name: r.name, label: r.label, min: r.min, max: r.max, step: r.step,
+    stops: stopsOf(r), value: r.value, fallback: r.fallback }));
+}
+
+/** Tests only: forget everything and read flags from the given search string (reload: read the device's saved values again, as a fresh page would). */
+export function _reset(search = '', { reload = false } = {}) {
   parsed = parse(search);
-  saved = {};
+  saved = reload ? null : {};
   options.clear();
+  savedRanges = reload ? null : {};
+  ranges.clear();
 }
