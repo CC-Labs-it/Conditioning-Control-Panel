@@ -59,16 +59,16 @@ public class YearOneShotTests
     [Fact]
     public void The_frame_is_a_gift_in_the_shop_registry_and_has_its_name_and_picture()
     {
-        var item = ShopCosmetics.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "cosmetics", "shop-registry.json")))
+        var item = ShopCosmetics.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "Assets", "cosmetics", "shop-registry.json")))
             .Single(i => i.Id == ProfileFrames.YearOne);
         Assert.True(item.IsFrame);
         Assert.True(item.Gift);
         Assert.Equal("cos.profile.frame.year-one", item.Grant);
         Assert.Equal("shop_item_profile_frame_year_one_name", item.NameKey);
-        Assert.True(File.Exists(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "cosmetics", item.File)), item.File);
+        Assert.True(File.Exists(Path.Combine(RepoRoot(), "Assets", "cosmetics", item.File)), item.File);
         // only this one is a gift: every sold frame is still listed, locked or not
-        Assert.Single(ShopCosmetics.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "cosmetics", "shop-registry.json"))), i => i.Gift);
-        foreach (var lang in Directory.GetFiles(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages"), "*.json"))
+        Assert.Single(ShopCosmetics.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "Assets", "cosmetics", "shop-registry.json"))), i => i.Gift);
+        foreach (var lang in Directory.GetFiles(SourceRoots.LanguagesDirectory, "*.json"))
             Assert.Contains("\"shop_item_profile_frame_year_one_name\"", File.ReadAllText(lang));
     }
 

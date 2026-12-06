@@ -177,10 +177,7 @@ public class YearOneWireTests
 
     private static JObject Language(string code)
     {
-        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir.FullName, "ConditioningControlPanel", "Localization", "Languages"))) dir = dir.Parent;
-        Assert.NotNull(dir);
-        return Plain(System.IO.File.ReadAllText(System.IO.Path.Combine(dir!.FullName, "ConditioningControlPanel", "Localization", "Languages", code + ".json")));
+        return Plain(System.IO.File.ReadAllText(System.IO.Path.Combine(SourceRoots.LanguagesDirectory, code + ".json")));
     }
 
     [Fact]
