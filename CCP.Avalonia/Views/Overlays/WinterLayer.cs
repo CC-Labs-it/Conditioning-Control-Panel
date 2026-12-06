@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Services.Season;
 using Serilog;
 using SkiaSharp;
@@ -25,12 +26,12 @@ public sealed class WinterLayer : Control
     private readonly Window _win; private readonly Panel _root; private readonly WinterWindowKind _kind;
     private readonly object _gate = new(); private readonly Stopwatch _sw = Stopwatch.StartNew(); private readonly SnowFall _fall = new(new Random(), 0);
     private readonly SpriteBatch _batch = new(); private readonly SnowSplat _splat = new();
-    private readonly DispatcherTimer _timer; private DispatcherTimer? _panicTimer;
+    private readonly BeatLoop _timer; private DispatcherTimer? _panicTimer; // the fast clock rides the window's shared 30 fps beat (WPF FrameClock 33 ms)
     private double _last, _panicUntil; private int _stopGen;
     private SKSurface? _off; private int _offW, _offH; // CPU surface for the fine-snow splat when the lease surface is GPU-backed, rebuilt only on size change
     private float _w, _h, _fallA, _mx = -999, _my = -999; private bool _seeded, _snapIn, _detached, _mouseIn;
     internal Func<double> Clock { get; set; }
-    internal bool TimerRunning => _timer.IsEnabled;
+    internal bool TimerRunning => _timer.IsRunning;
     internal int FlakeCount { get { lock (_gate) return _fall.Count; } }
     internal int SplatDots { get { lock (_gate) return _splat.Drawn; } }
     internal float Density { get { lock (_gate) return _fall.Density; } }
@@ -40,7 +41,14 @@ public sealed class WinterLayer : Control
         _win = win; _root = root; _kind = kind; Clock = () => _sw.Elapsed.TotalSeconds;
         IsHitTestVisible = false; Focusable = false; ZIndex = 9990; // WPF WinterLayer.cs:186 IsVisible = false;
         Grid.SetRowSpan(this, 99); Grid.SetColumnSpan(this, 99);
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Tick());
+        _timer = new BeatLoop(this, t => { if (t > 0) Tick(); }); // Start steps t = 0 inline; the caller's Tick already ran
+    }
+
+    /// <summary>--render-all (RenderProof): mid-fall snow over a 1100x780 window; no window events, no clock.</summary>
+    internal WinterLayer() : this(new Window(), new Grid(), WinterWindowKind.Panel)
+    {
+        IsVisible = true; _w = 1100; _h = 780; _fallA = 1;
+        for (int i = 0; i < 90; i++) _fall.Step(i / 30.0, 1 / 30f, _w, _h, spawn: true, start: i == 0, false, -999, -999, null);
     }
 
     public static WinterLayer? Attach(Window win, Panel root, WinterWindowKind kind)
@@ -62,7 +70,7 @@ public sealed class WinterLayer : Control
     private void OnSeasonChanged() { int g = Volatile.Read(ref _stopGen); if (Dispatcher.UIThread.CheckAccess()) Wake(); else Dispatcher.UIThread.Post(() => { if (Volatile.Read(ref _stopGen) == g) Wake(); }); }
     private void OnPanic() { Interlocked.Increment(ref _stopGen); if (Dispatcher.UIThread.CheckAccess()) PanicClear(); else Dispatcher.UIThread.Post(PanicClear, DispatcherPriority.Send); }
     private bool Showing => !_detached && _win.IsVisible && _win.WindowState != WindowState.Minimized;
-    private void StopAndClear() { if (_timer.IsEnabled) _timer.Stop(); lock (_gate) { _fall.Clear(); _fallA = 0; _seeded = false; } }
+    private void StopAndClear() { _timer.Stop(); lock (_gate) { _fall.Clear(); _fallA = 0; _seeded = false; } }
     private void StopPanicTimer() { _panicTimer?.Stop(); _panicTimer = null; }
     internal void Wake(bool show = false) { if (_detached) return; double now = Clock(); if (show && now >= _panicUntil) _snapIn = true; _last = now; Tick(0f); }
 
@@ -103,11 +111,11 @@ public sealed class WinterLayer : Control
                     if (fading = _fallA > 0) { _w = w; _h = h; _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now); _fall.Step(now, dt, w, h, spawn: false, start: false, _mouseIn, _mx, _my, null); }
                 }
             }
-            if (fading) { IsVisible = true; if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual(); return; }
+            if (fading) { IsVisible = true; _timer.Start(); InvalidateVisual(); return; }
             IsVisible = active; StopAndClear(); InvalidateVisual(); return;
         }
         IsVisible = true;
-        if (w <= 0 || h <= 0) { if (!_timer.IsEnabled) _timer.Start(); return; }
+        if (w <= 0 || h <= 0) { _timer.Start(); return; }
         lock (_gate)
         {
             _w = w; _h = h; _fall.Density = CoreSettings.Current.WinterHeavySnow ? SnowFall.Heavy : 1f;
@@ -115,7 +123,7 @@ public sealed class WinterLayer : Control
             _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now);
             _fall.Step(now, dt, w, h, spawn: true, start: !_seeded, _mouseIn, _mx, _my, null); _seeded = true;
         }
-        if (!_timer.IsEnabled) _timer.Start(); InvalidateVisual();
+        _timer.Start(); InvalidateVisual();
     }
     public override void Render(DrawingContext context) => context.Custom(new Op(this, new Rect(Bounds.Size)));
     private static byte A(float a) => (byte)(Math.Clamp(a, 0, 1) * 255);
