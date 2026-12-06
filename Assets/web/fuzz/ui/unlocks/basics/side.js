@@ -13,6 +13,28 @@ import { createBoxFx } from './box-fx.js';
 import { CONFIG } from '../../../data/config.js';
 import { autopilotShare, boxHoldMs, frenzyMult, goldGapMult, goldStay, prizeMult } from '../prestige/boosts.js';  // prestige hooks (Renewal Sky, boosts lane)
 import { sunriseStay } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
+import { PHONE_SHELL } from '../../perf.js';
+import { isGoldLlama, goldLlamaSvg } from '../../llama-drops.js';   // the golden llama (owner 2026-11-30)
+import { editionState } from '../../edition.js';
+import { goldenGap } from '../../../sim/moods.js';   // the Lucky mood (owner 2026-12-01)
+import { autoGate } from '../../auto-gate.js';   // feedback round 2, item D
+import { boxLanding, toyPace, toyWaitMs, popupPace } from '../../cockpit-rules.js';   // phone cockpit (round sixteen); item 7 of feedback round 1; round 2, item C
+
+/* Mystery Boxes on a phone (round sixteen, owner: "the mistery boxes dont need a window or an icon, they can just drop and
+ * be clicked on screen, stayng on top"): no casing, tag or pill any more. A box falls onto the page as on the desktop,
+ * into the cockpit's own layer (#ck-boxes, over everything a player arranges), on a spot clear of the main button, the
+ * top row, the power-up strip, the bottom strip and the other boxes (ui/cockpit-rules.js boxLanding). The drop clock, the
+ * three at most, the wait, the pay and the sounds are the desktop's. */
+function phoneLanding(ctx, layer, lying) {
+  const d = docOf(ctx), W = d.defaultView.innerWidth;
+  const rect = (sel) => { const r = d.querySelector(sel)?.getBoundingClientRect?.(); return r && r.width ? r : null; };
+  const ctl = rect('#game-controls'), ups = rect('#ck-ups') || rect('#ck-deck'), strip = rect('#ck-strip'), b = rect('#btn');   // lane S: under the deck
+  const top = Math.max(ctl ? ctl.bottom : 52, ups ? ups.bottom : 0) + 8;
+  const bottom = strip ? strip.top : d.defaultView.innerHeight;
+  // feedback round 1, item 11: clear of the things on the glass too (the cockpit's cached boxes), least overlap when full
+  const glass = ctx.cockpit?.taken?.() || [];
+  return boxLanding({ W, top, bottom, btn: b && { x: b.left, y: b.top, w: b.width, h: b.height }, taken: [...lying, ...glass], rng: () => ctx.rng() });
+}
 
 const pick = (ctx, list) => list[Math.floor(ctx.rng() * list.length)];
 
@@ -38,7 +60,7 @@ export default {
       doc.addEventListener('keydown', present, true);
       ctx.cleanup(() => { doc.removeEventListener('pointerdown', present, true); doc.removeEventListener('keydown', present, true); });
       const here = () => now - lastPress < CONFIG.GOLD_PRESENT_S * 1000;
-      const gap = () => (CONFIG.GOLD_MIN_S + ctx.rng() * (CONFIG.GOLD_MAX_S - CONFIG.GOLD_MIN_S)) * 1000 * goldGapMult(ctx.prestige);  // prestige hook: Golden Habit (active_4)
+      const gap = () => (CONFIG.GOLD_MIN_S + ctx.rng() * (CONFIG.GOLD_MAX_S - CONFIG.GOLD_MIN_S)) * 1000 * goldGapMult(ctx.prestige) * goldenGap(ctx.state);   // Lucky mood: twice as often  // prestige hook: Golden Habit (active_4)
       ctx.mod({ timed: true, click: (v, s, t) => (t < frenzyUntil ? v * GOLD_FRENZY : v) });
       ctx.mod({ timed: true, fps: (v, s, t) => (t < deepUntil ? v * GOLD_DEEP : v) });
       ctx.mod({ price: (v, s, t, item) => (free && item.kind === 'item' ? 0 : v) });
@@ -71,12 +93,13 @@ export default {
         ctx.say(themed(runThemes(ctx.state), 'golden', p.line, { sub: key }));   // themed line per prize; pay and odds untouched
       };
 
-      const launch = () => {
+      /* The golden llama (ui/llama-drops.js): decided as it sets off, from the run's seed and clock, never from ctx.rng. */
+      const launch = ({ llama = isGoldLlama(ctx.state, editionState()) } = {}) => {
         const { w, h } = ctx.bounds();
         gy = 90 + ctx.rng() * (h * 0.42); gt = 0; wait = 1;
         path = fx.route(w, h, gy);
         fx.glint(path);
-        g = fx.makeButton();
+        g = fx.makeButton({ llama: llama ? goldLlamaSvg() : null });
         g.style.opacity = '0';
         g.style.transform = `translate(${path.start.x}px,${path.start.y}px)`;
         const me = g;
@@ -92,12 +115,13 @@ export default {
           sfx(ctx, 'sfx/golden_pop.mp3', 0.7);
           ctx.emit('golden', { x, y });
           prize(x, y);
+          if (llama) ctx.emit('golden-llama', { x, y });   // main.js finds the llama (ui/llama-drops.js findLlama)
         });
       };
       /* Dev door (window.fuzz exists only where the debug door is on): launch now, or start a buff, to judge the feel. */
       const view = doc.defaultView;
       if (view?.fuzz) {
-        view.fuzz.gold = { launch: () => { if (!g) launch(); }, buff: (key, ms) => { if (key === 'frenzy') frenzyUntil = now + (ms || GOLD_FRENZY_MS); if (key === 'deep') deepUntil = now + (ms || GOLD_DEEP_MS); } };
+        view.fuzz.gold = { launch: (llama) => { if (!g) launch(llama === undefined ? undefined : { llama: !!llama }); }, buff: (key, ms) => { if (key === 'frenzy') frenzyUntil = now + (ms || GOLD_FRENZY_MS); if (key === 'deep') deepUntil = now + (ms || GOLD_DEEP_MS); } };
         ctx.cleanup(() => { if (view.fuzz) delete view.fuzz.gold; });
       }
       /* Ghost Run Replay (ui/unlocks/prestige/ghost.js, star ghost_10): a Golden Button the ghost caught comes round now, if none is up. */
@@ -166,7 +190,8 @@ export default {
         draw();
         return { draw, tip };
       };
-      const host = ctx.dock({ edge: 'left', width: 230 });
+      // Phone cockpit: a passive card that starts in the strip, not on screen (owner's sorting).
+      const host = ctx.dock({ edge: 'left', width: 230, phone: { kind: 'passive', aspect: 230 / 132, minW: 110, startDocked: true } });
       const paper = ctx.el('div', 'padding:7px;background:var(--panel);color:var(--ink);border-radius:6px;', null, host);
       paper.dataset.dockSurface = '';
       const card = build(paper);
@@ -230,22 +255,30 @@ export default {
   /* Mystery Boxes: fall in, wait six seconds, leave. Sparkle hooks in through the `box` event. The look and feel live in
    * box-fx.js (owner 2026-11-08): a crayon gift box that lands, idles, counts down on its paper tag, pops or poofs. */
   boxes: {
-    mount(ctx) {
-      let live = 0;
+    mount(ctx, { phoneShell = PHONE_SHELL, gate = autoGate } = {}) {
+      let live = 0, seq = 0;
       const fx = createBoxFx(ctx);
+      const layer = phoneShell ? docOf(ctx).getElementById('ck-boxes') : null;   // the phone cockpit's box layer
+      const lying = new Set();   // phone: the footprints of the boxes on the page, so the next one lands clear of them
       const drop = () => {
         if (live >= 3) return;
         const { w, h } = ctx.bounds();
-        const x = 20 + ctx.rng() * (w - 110), y = 80 + ctx.rng() * (h * 0.5);
+        let x = 20 + ctx.rng() * (w - 110), y = 80 + ctx.rng() * (h * 0.5);
+        const spot = layer ? phoneLanding(ctx, layer, lying) : null;
+        if (layer && !spot) return;   // no room clear of the button: this drop is skipped, as a fourth box is
+        if (spot) { x = spot.x; y = spot.y; lying.add(spot.foot); }
         live += 1;
-        const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)));
+        const key = layer ? `box:${++seq}` : null;   // item D: a box lying on the phone page holds the gate
+        if (key) gate?.opened(key);
+        const box = fx.make(x, y, themed(runThemes(ctx.state), 'boxLabels', pick(ctx, BOXES.labels)), spot ? { side: spot.side } : undefined);
+        if (layer) layer.appendChild(box.el);
         const landMs = box.arrive();
         const life = 6000 + boxHoldMs(ctx.prestige);  // prestige hook: Hold On (luck_8)
         box.countdown(life);
         box.idle(landMs, life);
         let gone = false;
         if (!(ctx.gentle || ctx.reduced)) ctx.after(landMs, () => { if (!gone) sfx(ctx, 'sfx/thud.mp3', 0.15); });
-        const leave = () => { gone = true; live -= 1; };
+        const leave = () => { gone = true; live -= 1; if (spot) lying.delete(spot.foot); if (key) gate?.closed(key); };
         const stop = ctx.after(life, () => {
           if (gone) return; leave(); box.expire(); ctx.say(themed(runThemes(ctx.state), 'boxExpired', pick(ctx, BOXES.expired)));
           if (autopilotShare(ctx.prestige)) ctx.pay(worth(ctx, 12) * prizeMult(ctx.prestige) * autopilotShare(ctx.prestige), 'boxes', box.center);  // prestige hook: Autopilot (idle_6)
@@ -264,8 +297,18 @@ export default {
           ctx.emit('box', { x: cx, y: cy });
         });
       };
-      if (fresh(ctx)) ctx.after(500, drop);
-      ctx.every(26000, drop);
+      /* Item D: on the phone a drop that comes due while the gate is shut waits for it to open (one deferred drop at most,
+       * never two stacked), then lands. */
+      let deferred = null;
+      const due = () => {
+        if (!layer || !gate) { drop(); return; }
+        if (deferred) return;
+        if (gate.can()) { drop(); return; }
+        const ms = gate.waitMs();
+        deferred = ctx.after(Number.isFinite(ms) ? Math.max(250, Math.ceil(ms)) : 1000, () => { deferred = null; due(); });
+      };
+      if (fresh(ctx)) ctx.after(500, due);
+      ctx.every(toyWaitMs(26000, toyPace(phoneShell) * popupPace('boxes', phoneShell)), due);   // feedback round 1, item 7 and round 2, item C: fewer boxes on the phone, each paying more
       return {};
     },
   },
@@ -299,7 +342,7 @@ export default {
   inbox: {
     mount(ctx) {
       let shown = 0, n = ctx.store.get('n') || 0;
-      const host = ctx.dock({ edge: 'right', width: 230 });
+      const host = ctx.dock({ edge: 'right', width: 230, phone: { kind: 'passive', aspect: 230 / 64, minW: 110 } });   // phone cockpit: ad-like notices
       ctx.css(".fz-inbox:empty::before{content:'Nothing new.';font-size:12px;color:var(--ink-soft);}");
       const tray = ctx.el('div', 'display:flex;flex-direction:column;gap:3px;padding:5px;background:var(--panel);border-radius:6px;', null, host);
       tray.className = 'fz-inbox'; tray.dataset.dockSurface = '';
@@ -340,7 +383,7 @@ export default {
   fakechat: {
     mount(ctx) {
       const css = 'display:flex;flex-direction:column;justify-content:flex-end;gap:3px;max-height:150px;padding:6px;background:#17132c;color:#fff;border-radius:4px;overflow:hidden;font:500 12px/1.2 var(--game-bubble-font,"Segoe UI",system-ui,sans-serif);';
-      const box = ctx.el('div', css, null, ctx.dock({ edge: 'right' }));
+      const box = ctx.el('div', css, null, ctx.dock({ edge: 'right', phone: { kind: 'passive', aspect: 1.5, minW: 100 } }));   // phone cockpit: decorative chatter
       const COLS = ['#ff9ccf', '#8fd4ff', '#ffe08a', '#a6f0b0'];
       const cap = 12;
       let n = 0;

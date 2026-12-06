@@ -168,6 +168,11 @@ export const FATE_GUIDE_CSS = `
 .gr .tk.fate.fate-stamp { opacity: .7; }
 `;
 
+/** The lock the small edition's locked things wear (the shop's locked tile and seeds, ui/shop-locked.js .fl-lock; the
+ *  Guide map's locked tiles). */
+export const LOCK_SVG = '<svg viewBox="0 0 20 20" width="30" height="30" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" '
+  + 'stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8.5" rx="1.5"/><path d="M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9"/></g></svg>';
+
 /** One style block per document, by id. */
 export function fateCss(doc, id = 'fate-look-css', css = FATE_CSS) {
   if (doc.getElementById(id)) return;

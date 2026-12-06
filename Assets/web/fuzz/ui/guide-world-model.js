@@ -12,6 +12,7 @@ import { THEME_PALETTES } from './palette.js';
 import * as E from '../sim/economy.js';
 import { gateLine, gateOf, gateOpen } from './shop-gates.js';
 import { FATE_BY_ID, ALL_SETS, herdOpens } from '../data/fate.js';
+import { lockedOnMap } from './edition.js';
 
 /* ---- types: what kind of thing a power-up is. Shape family first, then per-item corrections read off the names. ---- */
 export const TYPES = Object.freeze({
@@ -378,7 +379,10 @@ export function worldStates(run, world = layoutWorld(), { canOffer = null } = {}
   const states = {}, device = {};
   const paid = lastPaid(run);
   const fuzz = run.fuzz || 0;
+  const ed = E.runEdition(run);   // small only (sim/economy.js); the full game never has a locked tile
   for (const n of world.nodes) {
+    /* Small: a cut row the full game would show here is a locked tile ('cut', ui/edition.js lockedOnMap), owned or not. */
+    if (ed && lockedOnMap(n.shop ? SHOP_BY_ID[n.id]?.item : n.id, ed)) { states[n.id] = 'cut'; continue; }
     /* Small (sim/economy.js asleep): a cut row, or a shop good that comes with one, is gone from the map, owned or not. */
     if (E.asleep(run, n.shop ? SHOP_BY_ID[n.id]?.item : n.id)) { states[n.id] = 'gone'; continue; }
     if (n.shop) {
@@ -402,11 +406,18 @@ export function worldStates(run, world = layoutWorld(), { canOffer = null } = {}
   here ||= 'start';
   const next = world.nodes.filter((n) => !n.shop && !n.fork && states[n.id] === 'offer').sort((a, b) => a.cost - b.cost)[0]?.id || null;
   const counts = {};
-  for (const n of world.nodes) if (!n.fork && states[n.id] !== 'gone') counts[states[n.id]] = (counts[states[n.id]] || 0) + 1;
+  for (const n of world.nodes) if (!n.fork && states[n.id] !== 'gone' && states[n.id] !== 'cut') counts[states[n.id]] = (counts[states[n.id]] || 0) + 1;
   return { states, here, next, counts, device };
 }
-/** An island with nothing left on it here (small: every row of the lane is cut, the crossovers): not drawn. */
+/** An island with nothing left on it here (small: every row of the lane is cut, and none of them shows locked): not drawn. */
 export const islandGone = (view, world, isl) => {
   const rows = world.nodes.filter((n) => n.lane === isl.id);
   return rows.length > 0 && rows.every((n) => view?.states?.[n.id] === 'gone');
+};
+/** An island that only the full game has (small: every row on it is a locked tile; today the crossovers): drawn as one
+ *  small locked island in its own place, with no name and no tiles, so a run is never shown a wall of locks and the map
+ *  keeps its length. */
+export const islandLocked = (view, world, isl) => {
+  const rows = world.nodes.filter((n) => n.lane === isl.id);
+  return rows.length > 0 && rows.every((n) => view?.states?.[n.id] === 'cut');
 };

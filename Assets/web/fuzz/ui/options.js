@@ -11,11 +11,38 @@
  *                   During a visit the Expo keeps its own copy on the pause card, so this one stands down.
  *   Account         a host with an account page of its own (caps.account, CONTRACT.md 3.3): the row names who is signed
  *                   in and the button asks the host for that page (`account`), where signing out lives.
+ *   Version         a host that can look for a newer version of itself (caps.update, CONTRACT.md 3.3: the standalone
+ *                   program): the row shows the version and what the last check found, Check now asks the host
+ *                   (`update-check`), Get it asks it to open the download page (`update-open`), and the switch is
+ *                   `set-setting update.auto`. The pause card's made-by line then also names the version.
  * Mute, Gentle visuals and the pictures row keep their ids and their wiring in ui/app.js. */
-import { PICTURE_CARD as C } from '../data/content/terms.js';
+import { PICTURE_CARD as C, VERSION_ROW as V } from '../data/content/terms.js';
 import { createCameraPreferences, mountCameraOptions } from './expo/door.js';
 
 export const FULLSCREEN_KEY = 'window.fullscreen';
+export const UPDATE_AUTO_KEY = 'update.auto';
+/** How long Check now waits for the host's `update` before the row says it could not check. */
+export const UPDATE_WAIT_MS = 20000;
+
+const versionText = (v) => (typeof v === 'string' ? v.trim().slice(0, 40) : '');
+
+/** caps.update as the page uses it, or null for a host that cannot check (the CCP app, the website, a plain browser). */
+export function updateCap(caps, hosted) {
+  const u = caps?.update;
+  if (hosted !== true || !u || typeof u !== 'object') return null;
+  const current = versionText(u.current);
+  if (!current) return null;
+  return { current, latest: versionText(u.latest) || null, auto: u.auto === true };
+}
+
+/** The row's state line: 'found', 'newest', 'checking', 'failed', or '' while nothing has been checked yet. */
+export function versionLine(state, latest) {
+  if (state === 'found') return V.found.replace('{latest}', latest || '');
+  if (state === 'newest') return V.newest;
+  if (state === 'checking') return V.checking;
+  if (state === 'failed') return V.failed;
+  return '';
+}
 
 /** How the Full screen row works here: 'host', 'page', or '' for no row. */
 export function fullscreenRoute({ hosted = false, caps = null, doc = null } = {}) {
@@ -131,6 +158,55 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
   if (!accountRow.hidden) {
     $('account-now').textContent = typeof identity?.displayName === 'string' ? identity.displayName : '';
     $('account-open').addEventListener('click', (ev) => { if (ev.isTrusted) send('account', {}); });
+  }
+
+  /* ---- the version, and the host's look for a newer one ---- */
+  const update = updateCap(caps, hosted);
+  const versionRow = $('version-row'), madeVersion = $('made-version');
+  if (versionRow) versionRow.hidden = !update;
+  if (madeVersion) madeVersion.hidden = !update;
+  if (update && versionRow) {
+    const getIt = $('version-get'), check = $('version-check'), auto = $('version-auto');
+    let current = update.current, latest = update.latest, autoOn = update.auto, timer = 0;
+    /* At start a found version is known; a null latest claims nothing until a check has answered. */
+    let state = latest ? 'found' : '';
+    $('version-label').textContent = V.label;
+    getIt.textContent = V.get;
+    check.textContent = V.check;
+    $('version-auto-label').textContent = V.auto;
+    $('version-auto-sub').textContent = V.autoSub;
+    const paintVersion = () => {
+      $('version-current').textContent = current;
+      $('version-state').textContent = versionLine(state, latest);
+      getIt.hidden = state !== 'found';
+      check.disabled = state === 'checking';
+      auto.checked = autoOn;
+      $('made-version-text').textContent = V.madeBy.replace('{current}', current);
+    };
+    const stopWaiting = () => { if (timer) { win?.clearTimeout?.(timer); timer = 0; } };
+    check.addEventListener('click', (ev) => {
+      if (!ev.isTrusted || state === 'checking') return;
+      state = 'checking';
+      paintVersion();
+      send('update-check', {});
+      stopWaiting();
+      timer = win?.setTimeout?.(() => { timer = 0; if (state === 'checking') { state = 'failed'; paintVersion(); } }, UPDATE_WAIT_MS) || 0;
+    });
+    getIt.addEventListener('click', (ev) => { if (ev.isTrusted && state === 'found') send('update-open', {}); });
+    auto.addEventListener('change', (ev) => {
+      if (!ev.isTrusted) { auto.checked = autoOn; return; }   // only the player's own press moves the switch
+      autoOn = auto.checked;
+      send('set-setting', { key: UPDATE_AUTO_KEY, value: autoOn });
+    });
+    on('update', (f) => {
+      if (typeof f?.ok !== 'boolean') return;
+      stopWaiting();
+      if (versionText(f.current)) current = versionText(f.current);
+      if (f.ok) { latest = versionText(f.latest) || null; state = latest ? 'found' : 'newest'; } else state = 'failed';
+      paintVersion();
+    });
+    on('setting', (f) => { if (f?.key === UPDATE_AUTO_KEY) { autoOn = !!f.value; paintVersion(); } });
+    paintVersion();
   }
 
   /* ---- camera ---- */

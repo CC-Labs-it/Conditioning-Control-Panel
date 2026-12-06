@@ -99,13 +99,14 @@ export const PROPS = Object.freeze({
   scarf: '<g fill="#c8507a" stroke="#7d2a4a" stroke-width=".35"><rect x="14.1" y="10.6" width="4.8" height="1.9" rx=".5"/><rect x="15" y="12.3" width="1.5" height="4" rx=".4"/></g><path d="M15.3 13.6 H16.2 M15.3 14.9 H16.2" stroke="#7d2a4a" stroke-width=".3"/>',
 });
 
-/** One llama icon as inline SVG. Outline first (ink, fat stroke), fleece on top, so only the outer edge shows. */
-export function llamaSvg(prop = null) {
-  const two = (shapes) => `<g fill="${INK}" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round">${shapes}</g><g fill="${FLEECE}">${shapes}</g>`;
+/** One llama icon as inline SVG. Outline first (ink, fat stroke), fleece on top, so only the outer edge shows. The
+ *  colours default to the pen's; the golden llama (ui/llama-drops.js) draws the same llama in gold. */
+export function llamaSvg(prop = null, { ink = INK, fleece = FLEECE } = {}) {
+  const two = (shapes) => `<g fill="${ink}" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round">${shapes}</g><g fill="${fleece}">${shapes}</g>`;
   return '<svg class="lp-ic" viewBox="0 0 26 28" width="20" height="22" aria-hidden="true">'
     + `<g class="lp-body">${two(BODY)}</g>`
     + `<g class="lp-head">${two(HEAD)}<circle cx="19.2" cy="7.2" r=".7" fill="#2a2130"/>`
-    + `<path d="M22.6 9.4 Q23.3 9.9 23.8 9.5" fill="none" stroke="${INK}" stroke-width=".5"/>${PROPS[prop] || ''}</g>`
+    + `<path d="M22.6 9.4 Q23.3 9.9 23.8 9.5" fill="none" stroke="${ink}" stroke-width=".5"/>${PROPS[prop] || ''}</g>`
     + '<circle class="lp-drop" cx="24" cy="9" r="1.4" fill="#eaf6ff" stroke="#6f97b8" stroke-width=".5"/></svg>';
 }
 

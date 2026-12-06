@@ -6,6 +6,7 @@
 
 import { brandText } from '../data/brand.js';
 import { setRich } from './rich-text.js';
+import { mark } from './state-marks.js';
 
 const GUARD_MS = 350;
 
@@ -57,6 +58,9 @@ export function createCards(doc, host) {
     current = spec;
     spec.dom = build(spec);
     host.appendChild(spec.dom);
+    /* body[data-card-open]: a backdrop is in the queue's host (a card showing, or one stepped aside, hidden), for the
+       rules that step aside under a card (ui/cockpit.js); held until its dom leaves, so no rule tests the page for it. */
+    spec.unmark = mark(doc.body, 'data-card-open');
     lift();
     spec.onOpen?.(spec.dom);
     if (spec.ms) spec.timer = setTimeout(() => spec.handle.close(), spec.ms);
@@ -97,9 +101,10 @@ export function createCards(doc, host) {
         const i = queue.indexOf(s);
         if (i >= 0) queue.splice(i, 1);
         const j = aside.indexOf(s);
-        if (j >= 0) { aside.splice(j, 1); s.dom.remove(); s.onClose?.(); }
+        if (j >= 0) { aside.splice(j, 1); s.dom.remove(); s.unmark?.(); s.onClose?.(); }
         if (current === s) {
           s.dom.remove();
+          s.unmark?.();
           current = null;
           lift();
           s.onClose?.();
