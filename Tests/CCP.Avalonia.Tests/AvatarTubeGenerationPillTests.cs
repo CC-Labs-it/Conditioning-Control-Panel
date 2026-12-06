@@ -33,7 +33,8 @@ public class AvatarTubeGenerationPillTests
             .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var root = Path.Combine(Path.GetTempPath(), "rain-pill-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        var service = new SettingsService();
+        // A private file: the pill click saves, and that must never reach the shared settings.json.
+        var service = new SettingsService(Path.Combine(root, "settings.json"));
         var (savedSettings, savedMod) = (CoreSettings.ServiceProvider, CoreMods.ActiveModIdProvider);
         try { CoreSettings.ServiceProvider = () => service; CoreMods.ActiveModIdProvider = () => "builtin-bambisleep"; await body(service, root); }
         finally { CoreSettings.ServiceProvider = savedSettings; CoreMods.ActiveModIdProvider = savedMod; if (Directory.Exists(root)) Directory.Delete(root, true); }
