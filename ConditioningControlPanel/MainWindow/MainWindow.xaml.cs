@@ -238,6 +238,12 @@ namespace ConditioningControlPanel
                 button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, button));
             };
             Services.Diagnostics.FxBisect.Watch(this);
+            // Winter dressing (handoff-1201/WINTER-BRIEF.md lane 1): idle outside the season.
+            Services.Season.WinterLayer.Attach(this, RootGrid, Services.Season.WinterWindowKind.Panel);
+            // The holiday card: once per winter, the first time the panel is really on screen (Services/Season/HolidayCard.cs).
+            Services.Season.HolidayCard.Watch(this);
+            // The Year One card: when the anniversary gift's card is owed (Services/Season/YearOne.cs).
+            Services.Season.YearOneCard.Watch(this);
             // Nav rework: lane-owned pages register their ShowTab hosts (MainWindow.TabNavigation.cs).
             RegisterLaneNavTabs();
 
@@ -610,6 +616,9 @@ namespace ConditioningControlPanel
             {
                 // Nav rework (2026-10-06): the one-time "What moved" card, upgrades only.
                 OfferWhatMovedIfNeeded(freshInstall: false);
+
+                // The assets nudge (2026-11-25), upgrades only when the library is still empty.
+                OfferAssetsNudgeIfNeeded(freshInstall: false);
 
                 // Not first launch - check if we need to show "What's New" after an update.
                 // Both of these now END in an EnqueueStartupModal (priorities 30 and 40); their
@@ -2075,7 +2084,9 @@ namespace ConditioningControlPanel
         /// </summary>
         private void PanicStopEverySurface()
         {
-            static void Step(string name, Action action)
+            // Freeze hunt (#1747 #1748 #1760 #1721): one line with each step's ms when the pass is slow.
+            var trace = Services.Diagnostics.StopTrace.Begin("panic stop-all");
+            void Step(string name, Action action)
             {
                 try { action(); }
                 catch (Exception ex)
@@ -2083,6 +2094,7 @@ namespace ConditioningControlPanel
                     try { App.Logger?.Warning("PANIC stop-all: {Step} failed: {Error}", name, ex.Message); } catch { }
                     VideoDiag.Log("PANIC", $"stop-all step '{name}' failed: {ex.Message}");
                 }
+                trace.Mark(name);
             }
 
             // --- media ---
@@ -2165,6 +2177,7 @@ namespace ConditioningControlPanel
 
             Step("interaction queue", () => App.InteractionQueue?.ForceReset());
 
+            trace.Finish();
             VideoDiag.Log("PANIC", "stop-all pass complete");
         }
 
