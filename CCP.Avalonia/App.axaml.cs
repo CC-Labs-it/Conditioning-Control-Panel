@@ -2124,7 +2124,6 @@ namespace ConditioningControlPanel.Avalonia
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
             Services.Haptics.Core.MockProviderV2.Toast = null;
             StopHapticsForExit();
-            _winterSounds?.Dispose();
             try { Views.Overlays.HapticMockToast.Close(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Mock haptics feedback close failed"); }
 
             // #1704: save now, so a teardown step that hangs below cannot lose the session; the saves further
@@ -2148,6 +2147,8 @@ namespace ConditioningControlPanel.Avalonia
             try { CoreEngine.Video?.Dispose(); } catch { }
             // WPF App.xaml.cs:6609: the audio player's own libvlc player goes before libvlc does.
             try { (AudioPlaylist as IDisposable)?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug("AudioPlaylist dispose error: {Error}", ex.Message); }
+            // After the first save and ArmExitBackstop: a libvlc Stop that hangs here cannot lose settings.
+            try { _winterSounds?.Dispose(); } catch { }
 
             // Restore any app we ducked; a pending Unduck would otherwise die with the process.
             try { Platform.KeywordTriggerHead.Stop(); } catch { }
