@@ -52,7 +52,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static GameWindow? LaunchPrizeCounter(string from = "wallet", string? tab = null, Action<string>? onClosed = null)
         {
             tab = PrizeCounterRules.CounterTab(tab);
+            // WPF Launch: a wallet door slides the 2D sheet down inside its own window (PrizeSheetHost); its second
+            // press closes it; one counter at a time. Game doors keep this window on this head (no game sheet yet).
+            var want = CounterSheetRules.PickSurface(from, onClosed != null, force3D: true);   // force3D: no game sheet here, game doors get the window
+            if (want == CounterSheetRules.Surface.DoorSheet && PrizeSheetHost.IsOpen)
+            {
+                if (PrizeSheetHost.TryLaunch(from, tab, onClosed)) return null;
+            }
+            else if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(PrizeCounterRules.CloseBack);
             var w = OpenCounterWindow();
+            if (w == null && want == CounterSheetRules.Surface.DoorSheet && PrizeSheetHost.TryLaunch(from, tab, onClosed)) return null;
             if (w != null)
             {
                 w.Counter.AddOnClosed(onClosed);
@@ -80,7 +89,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF App.OnExit (:6433) CloseFor(CloseAppExit).</summary>
-        internal static void CloseCounterForExit() => OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseAppExit);
+        internal static void CloseCounterForExit()
+        {
+            PrizeSheetHost.CloseForExit();
+            OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseAppExit);
+        }
         private static GameWindow? OpenCounterWindow() { lock (Open) return Open.Find(x => x.Spec.Id == PrizeCounterId); }
 
         /// <summary>WPF CloseFor (:412): the first reason named wins.</summary>

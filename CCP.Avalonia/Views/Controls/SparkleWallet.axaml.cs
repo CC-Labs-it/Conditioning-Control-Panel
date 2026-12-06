@@ -35,6 +35,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private bool _animate, _particles, _listening;
         public event EventHandler? VisitRequested;
 
+        /// <summary>WPF SparkleWallet.xaml.cs:31: with a listener the pill opens the Prize Counter instead of the invite card.</summary>
+        public event EventHandler? CounterRequested;
+
         public SparkleWallet()
         {
             InitializeComponent();
@@ -56,7 +59,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             {
                 if (e.Property == IsVisibleProperty && !IsVisible) { ClosePopup(); StopWave(); ClearReward(); }
             };
-            WalletButton.Click += (_, _) => { HelpPopup.IsOpen = false; InvitePopup.IsOpen = !InvitePopup.IsOpen; };
+            WalletButton.Click += (_, _) =>
+            {
+                if (CounterRequested is { } counter) { ClosePopup(); counter(this, EventArgs.Empty); return; }   // WPF :58
+                HelpPopup.IsOpen = false; InvitePopup.IsOpen = !InvitePopup.IsOpen;
+            };
             WalletButton.PointerEntered += (_, _) => Wave();
             WalletButton.PointerExited += (_, _) => StopWave();
             WalletButton.GotFocus += (_, _) => Wave();
