@@ -346,7 +346,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 bool redo = await Dialogs.MessageDialog.ConfirmAsync(this, "Calibration inaccurate",
                     "This calibration came out very inaccurate — the dots didn't line up, so eye tracking would be unreliable.\n\n" +
                     "For a better result: good, even lighting; avoid glare on glasses (or try without them); keep your head still and look right at each dot.\n\n" +
-                    "Try the calibration again?", okText: "Yes");
+                    "Try the calibration again?", okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"));
                 if (_cancelled) return;
                 if (redo) { WantsRecalibrate = true; Close(false); return; }
                 Log.Information("WebcamCalibration: user kept low-quality calibration despite high residual");

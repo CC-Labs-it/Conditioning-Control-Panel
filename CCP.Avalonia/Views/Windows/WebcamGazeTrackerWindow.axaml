@@ -16,6 +16,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.WebcamGazeTrackerWindow"
         Title="Gaze Tracker Test"
         Background="#000000"
@@ -72,7 +73,7 @@
                         Background="#00B0FF" Foreground="Black" BorderThickness="0"
                         FontWeight="Bold" Cursor="Hand"
                         HorizontalAlignment="Center">
-                    <TextBlock Text="Close"/>
+                    <TextBlock Text="{loc:Str btn_close}"/>
                 </Button>
             </StackPanel>
         </Border>
