@@ -130,8 +130,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal async Task WriteOriginalTexts(IStorageFile file, IReadOnlyList<ModTextEntry> entries)
         {
             await using (var stream = await file.OpenWriteAsync())
-            await using (var writer = new StreamWriter(stream))
+            {
+                // OpenWriteAsync does not truncate; a shorter export would keep the old file's tail.
+                stream.SetLength(0);
+                await using var writer = new StreamWriter(stream);
                 await writer.WriteAsync(ModTextCatalog.ToExportText(entries, CoreReleaseContent.AppVersion, Loc.Get, LocalizeTextGroup));
+            }
             _txtStatus.Text = Loc.GetF("mod_text_export_success", entries.Count, file.Name);
         }
     }

@@ -229,7 +229,8 @@ public sealed class ModCreatorTextListTests
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
         {
             "get_Name" => Path.GetFileName(PathValue),
-            "OpenWriteAsync" => Task.FromResult<Stream>(File.Create(PathValue)),
+            // Like a real picker file: opens without truncating, so a longer old file keeps its tail unless the writer truncates.
+            "OpenWriteAsync" => Task.FromResult<Stream>(new FileStream(PathValue, FileMode.OpenOrCreate, FileAccess.Write)),
             "Dispose" => null,
             _ => throw new NotSupportedException(method?.Name)
         };
@@ -252,8 +253,11 @@ public sealed class ModCreatorTextListTests
         try
         {
             var entries = new[] { new ModTextEntry(ModTextCatalog.Other, "Example", "feature label") };
+            File.WriteAllText(path, new string('x', 100_000) + "STALE-TAIL");
             await window.WriteOriginalTexts(file, entries);
             var output = File.ReadAllText(path);
+            Assert.DoesNotContain("STALE-TAIL", output);
+            Assert.DoesNotContain("xxxx", output);
             Assert.Contains("Example", output);
             Assert.Contains("App version: 9.8.7", output);
             var status = (TextBlock)typeof(ModCreatorWindow).GetField("_txtStatus", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
