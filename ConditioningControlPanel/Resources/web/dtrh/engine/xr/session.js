@@ -19,7 +19,8 @@
  *   xr.headLocked         child of rig, eases after the head (position + yaw, ~0.25 s lag)
  *   xr.rigLocked          child of rig, fixed in the cockpit
  *   xr.addRayTarget(t)    t = { object3D, onRay(evt) }; returns a remove function
- *   xr.speedScale         live fall speed multiplier in the headset (thumbsticks tune it)
+ *   xr.speedScale         live fall speed multiplier in the headset (thumbsticks and the picker's fall speed
+ *                         slider tune it; wave 9b: a plain number that eases to each new value, never jumps)
  *
  * Added in VR wave 9 (lane H; additive, nothing above changed):
  *
@@ -62,7 +63,48 @@ import * as switches from './switches.js';
 // The fall's own pace is 3.5 units a second calm to 16 hot (engine/director.js), far under the old tunnel's 26,
 // whose 0.2..1.5 range and 0.6 default made this game crawl at about 2 a second with steps too small to feel.
 // The scale is a multiplier on that pace: each thumbstick step is a clear 15 % and the range runs half to four times (64 a second at the hottest).
-const SPEED_MIN = 0.5, SPEED_MAX = 4, SPEED_STEP = 1.15, SPEED_DEFAULT = 2.5;
+// Wave 9b: the default is a calmer 2 (was 2.5; the owner settles the real value with the slider), and the scale is also
+// the option picker's "fall speed" slider (switches.js range 'speed', saved on the device, ?opt=speed:1.5), one stop a
+// quarter, fifteen stops from half to four times. The ?speed= debug knob still wins over everything when present.
+const SPEED_MIN = 0.5, SPEED_MAX = 4, SPEED_STEP = 1.15, SPEED_DEFAULT = 2;
+const SPEED_STOP = 0.25;
+const SPEED_RANGE = 'speed';
+// Every change of the fall speed, from the slider or the thumbstick, eases in on a critically damped spring
+// (no overshoot, a new target mid-way carries on without a jolt): a tenth of the change by 0.09 s, two thirds by 0.4 s,
+// nine tenths by 0.65 s, and it lands on the value within about 1.5 s. xr.speedScale stays a plain number: it is the eased value, written
+// once a frame before the fall moves, so every reader (fallNav, the dust, the vignette) follows the ease for free.
+const SPEED_EASE_W = 6;                // rad/s
+/**
+ * createSpeedEase(start) -> { value, target, aim(v), snap(v), step(dt) }: the fall speed's ease (exported for tests).
+ * step(dt) advances the exact critically damped solution, stable for any dt, and lands exactly on the target.
+ */
+export function createSpeedEase(start = SPEED_DEFAULT, w = SPEED_EASE_W) {
+  let x = start, v = 0, to = start;
+  return {
+    get value() { return x; },
+    get target() { return to; },
+    get moving() { return x !== to || v !== 0; },
+    aim(t) { const n = Number(t); if (Number.isFinite(n)) to = n; },
+    snap(t) { const n = Number(t); if (Number.isFinite(n)) { x = to = n; v = 0; } },
+    step(dt) {
+      if (x === to && v === 0) return x;
+      const h = Math.max(0, Number(dt) || 0);
+      const e = Math.exp(-w * h);
+      const d = x - to;
+      const c = v + w * d;
+      x = to + (d + c * h) * e;
+      v = (v - w * c * h) * e;
+      if (Math.abs(x - to) < 2e-3 && Math.abs(v) < 2e-2) { x = to; v = 0; }   // the last thousandth: unfelt
+      return x;
+    },
+  };
+}
+const speedEase = createSpeedEase(SPEED_DEFAULT);
+/** Registers the fall speed slider (once) and returns its live value. */
+function speedRange() {
+  return switches.range(SPEED_RANGE, { min: SPEED_MIN, max: SPEED_MAX, step: SPEED_STOP, fallback: SPEED_DEFAULT,
+    label: 'fall speed' });
+}
 const FADE_ENTRY = 0.9;              // s, fade up from black on session start (the spike's curtain timing)
 const FADE_CUT = 0.6;                // s, fade up after the fall teleports (a fresh plunge)
 const VIG_INNER = 0.52;              // rad from the line of sight where the ring starts (~30 deg)
@@ -144,11 +186,26 @@ export function clampSpeed(v) {
   return Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, n)) * 100) / 100;
 }
 
-/** URL knobs: speed=0.5..4 (default 2.5), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). */
+/**
+ * URL knobs: speed=0.5..4 (the debug knob: wins over everything; without it the fall speed slider's value, saved on
+ * the device, else 2), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). speedFromUrl says the knob was there.
+ */
 export function readKnobs(search) {
   const p = new URLSearchParams(search || '');
   const sp = p.has('speed') ? clampSpeed(p.get('speed')) : null;
-  return { speed: sp != null ? sp : SPEED_DEFAULT, vig: p.get('vig') !== '0', hud: p.get('hud') === '1' };
+  const slid = sp != null ? null : clampSpeed(speedRange());
+  return { speed: sp != null ? sp : (slid != null ? slid : SPEED_DEFAULT), speedFromUrl: sp != null,
+    vig: p.get('vig') !== '0', hud: p.get('hud') === '1' };
+}
+
+/** The fall speed now, at once (page load, before any session): the knob also moves the slider, unsaved. */
+function setSpeedNow(value, fromKnob) {
+  const s = clampSpeed(value);
+  if (s == null) return;
+  speedRange();
+  if (fromKnob) switches.setRange(SPEED_RANGE, s, { save: false });
+  speedEase.snap(s);
+  xr.speedScale = s;
 }
 
 /** Resolves true only when immersive-vr can be offered (the caller already knows it is not hosted). */
@@ -172,8 +229,9 @@ export function installDebug(knobs) {
     offered: false, presenting: false, frames: 0, fps: 0, fpsLow: null,
     speedScale: xr.speedScale, vignette: !!(knobs && knobs.vig), selects: 0, state: null, lastError: null,
   };
-  if (knobs) xr.speedScale = knobs.speed;
+  if (knobs) setSpeedNow(knobs.speed, !!knobs.speedFromUrl);
   dbg.speedScale = xr.speedScale;
+  dbg.speedTarget = speedEase.target;
   window.__dtrhVR = dbg;
   window.addEventListener('error', (e) => noteError(dbg, e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => noteError(dbg, e.reason));
@@ -181,6 +239,7 @@ export function installDebug(knobs) {
     dbg.offered = xr.offered;
     dbg.presenting = xr.presenting;
     dbg.speedScale = xr.speedScale;
+    dbg.speedTarget = speedEase.target;
     const h = window.__dtrhHost;
     dbg.state = (h && typeof h.state === 'string') ? h.state : null;
   };
@@ -592,11 +651,27 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       }
     }
   }
+  // the closed-panel stick steps from where the speed is heading (not from the eased value, which lags), and writes the
+  // slider's saved value; the slider's listener below aims the ease, so both doors change the fall the same way
   function stepSpeed(dir) {
-    xr.speedScale = clampSpeed(dir > 0 ? xr.speedScale * SPEED_STEP : xr.speedScale / SPEED_STEP);
-    if (dbg) dbg.speedScale = xr.speedScale;
+    const cur = speedEase.target;
+    const next = clampSpeed(dir > 0 ? cur * SPEED_STEP : cur / SPEED_STEP);
+    if (switches.setRange(SPEED_RANGE, next) == null) aimSpeed(next);
+  }
+  function aimSpeed(v) {
+    const s = clampSpeed(v);
+    if (s == null) return;
+    speedEase.aim(s);
+    if (dbg) dbg.speedTarget = s;
     hudDirty = true;
   }
+  function easeSpeed(dt) {
+    if (!speedEase.moving) return;
+    xr.speedScale = Math.min(SPEED_MAX, Math.max(SPEED_MIN, speedEase.step(dt)));
+    hudDirty = true;
+  }
+  speedRange();
+  const offSpeed = switches.onRange(SPEED_RANGE, (v) => aimSpeed(v));
 
   function drawHud() {
     hudDirty = false;
@@ -624,6 +699,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     holdRaf();
     head.position.set(0, 0, 0);
     head.quaternion.identity();
+    // a new session starts at the slider's value (saved on the device, or the ?speed= knob), at once under the entry fade
+    setSpeedNow(switches.rangeValue(SPEED_RANGE), false);
     nav.mount(rig, {
       speedScale: () => xr.speedScale,
       onCut: () => startFade(1, 0, FADE_CUT),   // a fresh plunge teleports the fall: cut under black, fade up
@@ -675,6 +752,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     stepFade(dt);
     try { handsCore.poll(dt); } catch (err) { note(err); }   // button edges and the picker, before the speed stick
     pollSticks(dt);
+    easeSpeed(dt);
 
     // comfort ring strength follows the speed actually travelled (the spike's formula)
     const travelled = (getSpeed ? getSpeed() : 0) * xr.speedScale;
@@ -746,6 +824,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     window.cancelAnimationFrame = nativeCaf;
     renderer.xr.removeEventListener('sessionstart', onXrStart);
     renderer.xr.removeEventListener('sessionend', onXrEnd);
+    offSpeed();
     try { if (ownButton) button.remove(); else button.hidden = true; } catch (_) {}
     scene.remove(rig);
     hudTex.dispose();
