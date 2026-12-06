@@ -186,6 +186,7 @@ public sealed partial class BubbleLayer
             if (skin == BubbleSkinIds.Marble) { DrawMarble(c, seed, seconds, motion, cx, cy, r, alpha, 0, false); return; }
             if (skin == BubbleSkinIds.Disco) { DrawDisco(c, seed, seconds, motion, cx, cy, r, alpha, 0, false, palette); return; }
             if (skin == BubbleSkinIds.Frost) { DrawFrost(c, seed, seconds, motion, cx, cy, r, alpha, 0, null); return; }
+            if (skin == BubbleSkinIds.Baubles) { DrawBaubles(c, seed, seconds, motion, cx, cy, r, alpha, 0); return; }
             int n = BubbleSkins.Interior(skin, seed, seconds, motion, r, _prims);
             if (n == 0) return;
             if (skin == BubbleSkinIds.Heart) { DrawHeart(c, _prims[0], _prims[1], cx, cy, r, alpha, 1, 0); return; }
@@ -235,6 +236,7 @@ public sealed partial class BubbleLayer
             if (skin == BubbleSkinIds.Marble) DrawMarble(c, seed, seconds, motion, cx, cy, r, 1f, (float)k, gentle);
             if (skin == BubbleSkinIds.Disco) DrawDisco(c, seed, seconds, motion, cx, cy, r, 1f, (float)k, gentle, palette);
             if (skin == BubbleSkinIds.Frost) DrawFrost(c, seed, seconds, motion, cx, cy, r, 1f, (float)k, sprite);
+            if (skin == BubbleSkinIds.Baubles) DrawBaubles(c, seed, seconds, motion, cx, cy, r, 1f, (float)k);
             if (skin == BubbleSkinIds.Heart)
             {
                 if (BubbleSkins.Interior(skin, seed, seconds, motion, r, _prims) < 2) return;
