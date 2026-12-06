@@ -91,3 +91,19 @@ test('fitting or returning the hooves preserves the tray and frees the right hoo
     hands.dispose();worn.dispose();
   }
 });
+
+test('the hooves fit on the phone pack, whose maps are GPU blocks no canvas can draw (owner, iPhone, 2026-12-01)',()=>{
+  const {api,scene,state,kit,lighting}=fixture();
+  api.ctx={audio:{play(){}}};api.assetURL=file=>file;
+  const level=size=>({data:new Uint8Array(size*size),width:size,height:size});
+  const map=new THREE.CompressedTexture([level(1024),level(512),level(256)],1024,1024,THREE.RGBA_ASTC_4x4_Format);
+  const glove=kit.clone();glove.name='hoof_hand_left';glove.material=new THREE.MeshStandardMaterial({map});
+  const worn=createWornHooves(api,state,lighting);
+  worn.fit([glove]);
+  const copy=scene.getObjectByName('worn_hoof_hand_left').material.map;
+  assert.ok(copy.isCompressedTexture&&copy!==map,'the glove owns its own copy');
+  assert.deepEqual(copy.mipmaps.map(l=>l.width),[512,256],'from 512 down, like the canvas path');
+  assert.notEqual(copy.mipmaps[0].data,map.mipmaps[1].data,'copied bytes: the room may free its own');
+  assert.notEqual(copy.source,map.source);
+  worn.dispose();
+});
