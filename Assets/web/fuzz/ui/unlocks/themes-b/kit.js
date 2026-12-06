@@ -209,7 +209,7 @@ export function gallery(ctx, { niche, mode = 'swap', decorate = null, parent = '
 
 /** A card in the dock. Answers the element to fill. */
 export function slot(ctx, css = '') {
-  const el = ctx.el('div', css, null, ctx.dock());
+  const el = ctx.el('div', css, null, ctx.dock({ phone: { kind: 'passive', aspect: 1.6, minW: 90 } }));   // phone cockpit: a theme card
   el.className = 'tb-card';
   return { el, roomy: true };
 }

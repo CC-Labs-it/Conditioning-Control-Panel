@@ -396,7 +396,7 @@ Object.assign(DEMOS, {
   },
   ce_text: (k) => {
     const t = themes2Ce; themes2Set(k, t);
-    const rows = [['Spiral', '300 ' + CUR + ''], ['Whispers', '450 ' + CUR + ''], ['Pictures', '900 ' + CUR + ''], ['Drop', '2M ' + CUR + '']];
+    const rows = [['Spiral', '300 ' + CUR + ''], ['Whispers', '450 ' + CUR + ''], ['Pictures', '900 ' + CUR + ''], ['Tunnel', '2M ' + CUR + '']];
     const spots = [];
     rows.forEach((r, i) => {
       const y = 12 + i * 33;
