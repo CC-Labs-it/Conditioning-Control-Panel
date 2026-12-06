@@ -226,7 +226,7 @@ internal static partial class TcHostService
             var init = TcHostRules.InitFrame(Localization.LocalizationManager.Instance.CurrentLanguage,
                 s?.MotionLevel ?? Models.MotionLevel.Full, Safety.GentleVisuals.On, App.Mods?.ActiveModId, caps,
                 picturesOn: PicturesOnNow, sparkles: App.Sparkles != null && !string.IsNullOrEmpty(App.UnifiedUserId),
-                toys: true, toysConnected: ToysReady);
+                toys: true, toysConnected: ToysReady, offlineMode: SafeOfflineMode());
             _host?.Post(init);
         }
         catch (Exception ex) { App.Logger?.Warning("Tc: init post failed: {E}", ex.Message); }
@@ -300,6 +300,11 @@ internal static partial class TcHostService
                     break;
                 case "expo-cancel":
                     StopExpo();
+                    break;
+                case "tab":
+                    // The Disguised Tab and the away titles ask a browser host to rename its tab, about once a
+                    // minute. CONTRACT.md lets the desktop host ignore it (the window title is its own), so it
+                    // is dropped here on purpose instead of logging "not handled" every minute (ccp-bugs #1770).
                     break;
                 default:
                     App.Logger?.Debug("Tc: {Type} not handled by this build yet", f.Type);
