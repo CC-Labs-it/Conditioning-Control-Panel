@@ -13,8 +13,9 @@
  *   - sag and drip for the melt (the CSS sag and drip keyframes, as uniforms);
  *   - a slow colour-split drift for the glitch (the flat page's 6 Hz shudder is
  *     not carried over: the split drifts over seconds);
- *   - an optional picture, mapped onto the screen patch and feathered out past
- *     it, either at full colour (the gif wash) or as faint luminosity only (the
+ *   - an optional picture, mapped onto the screen patch (or a patch `scale`
+ *     times it) and feathered out past it, either at full colour (the gif wash,
+ *     the glitch veil's faded picture) or as faint luminosity only (the
  *     braindrain's washed image).
  *
  * THREE is passed in. Colours are THREE.Color values (linear), and the fragment
@@ -51,6 +52,7 @@ uniform float uMapOn;
 uniform float uMapMix;
 uniform float uLuma;
 uniform vec2 uMapFeather;
+uniform float uMapScale;
 uniform vec2 uHalfTan;
 varying vec3 vDir;
 void main() {
@@ -82,9 +84,11 @@ void main() {
     a = min(1.0, a + uSplit * 0.10 * (m1 + m2));
   }
   if (uMapOn > 0.5) {
-    float edge = max(abs(s.x), abs(s.y));
+    vec2 sm = s / uMapScale;
+    vec2 muv = vec2(sm.x * 0.5 + 0.5, 0.5 - sm.y * 0.5);
+    float edge = max(abs(sm.x), abs(sm.y));
     float fade = 1.0 - smoothstep(uMapFeather.x, uMapFeather.y, edge);
-    vec4 tex = texture2D(uMap, vec2(clamp(uv.x, 0.0, 1.0), 1.0 - clamp(uv.y, 0.0, 1.0)));
+    vec4 tex = texture2D(uMap, vec2(clamp(muv.x, 0.0, 1.0), 1.0 - clamp(muv.y, 0.0, 1.0)));
     float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
     vec3 pic = mix(tex.rgb, uColA + vec3(lum) * 0.55, uLuma);
     float m = uMapMix * fade * tex.a;
@@ -110,7 +114,7 @@ export function createWashShell({ THREE, name = 'xr-wash', radius = 0.5, renderO
     uCentre: { value: new THREE.Vector2(0.5, 0.5) }, uRadius: { value: new THREE.Vector2(0.75, 0.75) },
     uOpacity: { value: 0 }, uSag: { value: 0 }, uDrip: { value: 0.5 }, uSplit: { value: 0 }, uPhase: { value: 0 },
     uMap: { value: null }, uMapOn: { value: 0 }, uMapMix: { value: 0 }, uLuma: { value: 0 },
-    uMapFeather: { value: new THREE.Vector2(0.85, 1.15) },
+    uMapFeather: { value: new THREE.Vector2(0.85, 1.15) }, uMapScale: { value: 1 },
     uHalfTan: { value: new THREE.Vector2(Math.tan((SCREEN.hSpanDeg / 2) * Math.PI / 180), Math.tan((SCREEN.vSpanDeg / 2) * Math.PI / 180)) },
   };
   const material = new THREE.ShaderMaterial({
@@ -136,12 +140,14 @@ export function createWashShell({ THREE, name = 'xr-wash', radius = 0.5, renderO
       uniforms.uCentre.value.set(st.centre[0], st.centre[1]);
       uniforms.uRadius.value.set(st.radius[0], st.radius[1]);
     },
-    setMap(texture, mix = 1, luma = 0, feather = null) {
+    /** scale > 1 lays the picture over a patch that many times the screen patch (the glitch picture fills the view). */
+    setMap(texture, mix = 1, luma = 0, feather = null, scale = 1) {
       uniforms.uMap.value = texture || null;
       uniforms.uMapOn.value = texture ? 1 : 0;
       uniforms.uMapMix.value = mix;
       uniforms.uLuma.value = luma;
       if (feather) uniforms.uMapFeather.value.set(feather[0], feather[1]);
+      uniforms.uMapScale.value = scale > 0 ? scale : 1;
     },
     setOpacity(v) {
       const o = v > 0 ? (v < 1 ? v : 1) : 0;
