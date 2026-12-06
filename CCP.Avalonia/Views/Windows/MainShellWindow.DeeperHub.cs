@@ -134,11 +134,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex)
             {
                 Log.Warning(ex, "Failed to open Deeper editor");
-                var dialog = new MessageDialog("Deeper", ex.Message, showCancel: false);
-                DeeperEditorErrors.Add(dialog);
-                dialog.Closed += (_, _) => DeeperEditorErrors.Remove(dialog);
-                _ = dialog.ShowDialogSafe<bool?>(this);
+                ShowDeeperWarningDialog(ex.Message);
             }
+        }
+
+        private void ShowDeeperWarningDialog(string message)
+        {
+            var dialog = new MessageDialog("Deeper", message, showCancel: false);
+            DeeperEditorErrors.Add(dialog);
+            dialog.Closed += (_, _) => DeeperEditorErrors.Remove(dialog);
+            _ = dialog.ShowDialogSafe<bool?>(this);
         }
 
         /// <summary>WPF EnhancementPlayerWindow.ShowOrActivate: one player window, reused.</summary>
@@ -178,15 +183,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { ReportDeeperOpenError(ex, "Player"); }
         }
 
-        /// <summary>WPF BtnDeeperOpenLibraryFolder_Click: create it if needed, then the file manager.</summary>
+        /// <summary>WPF BtnDeeperOpenLibraryFolder_Click (MainWindow.DeeperTab.cs:724): create it if needed, then the file manager.</summary>
         internal void OpenDeeperLibraryFolder()
         {
+            var folder = _deeperLibrary?.LibraryFolder ?? DeeperLocalLibrary.DefaultFolder;
+            if (string.IsNullOrEmpty(folder)) return;
             try
             {
-                Directory.CreateDirectory(DeeperLocalLibrary.DefaultFolder);
-                Platform.ExternalOpener.Open(DeeperLocalLibrary.DefaultFolder);
+                Directory.CreateDirectory(folder);
+                if (!Platform.ExternalOpener.Open(folder, out var error))
+                    throw new IOException(string.IsNullOrWhiteSpace(error) ? folder : error);
             }
-            catch (Exception ex) { Log.Warning(ex, "Failed to open Deeper library folder"); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed to open Deeper library folder");
+                ShowDeeperWarningDialog(ex.Message);
+            }
         }
 
         /// <summary>WPF DeeperRowMenuReveal_Click (explorer /select). Linux file managers have no
