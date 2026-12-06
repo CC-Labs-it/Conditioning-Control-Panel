@@ -287,6 +287,28 @@ public sealed class StudioRackWireTests
         Dispatcher.UIThread.RunJobs();
     }
 
+    /// <summary>WPF StudioTabView.xaml.cs:230-233: the rack accent is FxTheme.GlowColor, not the filter colour.</summary>
+    [Fact]
+    public Task RackAccentFollowsTheGlowColorNotTheFilterColor() => Run((shell, rack) =>
+    {
+        var res = Application.Current!.Resources;
+        var old = res.TryGetValue("FxGlowColor", out var v) ? v : null;
+        var glow = global::Avalonia.Media.Color.Parse("#22CC88");
+        try
+        {
+            res["FxGlowColor"] = glow;
+            rack.RepaintModAwareChrome();
+            var field = typeof(StudioTabView).GetField("_dotGlowColor",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            Assert.Equal(glow, field.GetValue(rack));
+        }
+        finally
+        {
+            if (old is null) res.Remove("FxGlowColor"); else res["FxGlowColor"] = old;
+            rack.RepaintModAwareChrome();
+        }
+    });
+
     private static Task Run(Action<MainShellWindow, StudioTabView> body) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
