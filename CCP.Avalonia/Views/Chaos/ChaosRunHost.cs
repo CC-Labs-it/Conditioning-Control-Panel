@@ -632,6 +632,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 CheckComboMilestone();
                 return;
             }
+            ChaosRunLessons.OnPayloadFired(spec.Payload.Kind, BubbleOverlay.Field.Clock());   // WPF OnTreatPopped :86
             spec.Payload.Fire();   // benign pop = a treat
             FirstTime(ChaosFirstTimes.Taste);   // WPF ChaosModeService :1844
             if (spec.VariantId == "subliminal") ChaosLessons.Tick("intrusive_thoughts");   // WPF OnTreatPopped
@@ -718,8 +719,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosRunLessons.OnDefuseCompleted(fuseSecLeft, b.DefusedViaChannel);
             var (pts, lastBreath, slowburn) = ChaosFieldMath.ApplyDefuse(_state, spec, fuseSecLeft,
                 b.DefusedViaChannel, free: _freezeRemainingSec > 0, pendulum: PendulumMultiplier, ChaosFieldMath.ChanceFlip(_state, Rng));
-            // WPF ChaosLessonHooks.cs:161, 250: live rain remains busy after its spawn window.
-            if (ChaosGifCascadeOverlay.IsRaining) ChaosLessons.Tick("blindfold");
+            // WPF ChaosLessonHooks.cs:163, :261-265: a recent payload, or video, rain or DVD logos still up.
+            ChaosRunLessons.OnDefuseWhileBusy(BubbleOverlay.Field.Clock(),
+                CoreEngine.Video?.IsPlaying == true || ChaosGifCascadeOverlay.IsRaining || ChaosDvdOverlay.AnyActive);
             ShowPopScore(pts);
             CreditPop();   // WPF ChaosModeService.cs:2025
             RollCamGirlTip();
@@ -748,8 +750,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (slowburn > 1) _state.PushEvent("🐌 slow burn! x3");
             _state.PushEvent($"✔ snapped {spec.Payload.DisplayName}");
             CheckComboMilestone();
-            // ponytail: blindfold lesson and
-            // the brink narrative -> chaos-payout-fallin-d.
+            // ponytail: the brink narrative -> chaos-payout-fallin-d.
         }
 
         /// <summary>WPF OnDetonated (:2055) + OnChannelBroken's feed line: the payload fires, the loop
@@ -1074,9 +1075,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             FireScaledPayload(payload);
         }
 
-        /// <summary>WPF FireScaledPayload (:2267) minus the lesson hook.</summary>
+        /// <summary>WPF FireScaledPayload (:2267).</summary>
         private static void FireScaledPayload(EffectPayload payload)
         {
+            ChaosRunLessons.OnPayloadFired(payload.Kind, BubbleOverlay.Field.Clock());   // WPF :2274 blindfold
             double m = _state?.DetonationDurationMult ?? 1.0;
             if (m == 1.0) { payload.Fire(); return; }
             EffectPayload.GlobalDurationMult *= m;
