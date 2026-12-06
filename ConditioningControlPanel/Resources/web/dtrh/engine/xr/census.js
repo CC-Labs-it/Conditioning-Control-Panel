@@ -83,12 +83,30 @@ export function twoPass(m) {
 
 const FLAT_GEOMETRY = new Set(['PlaneGeometry', 'CircleGeometry', 'RingGeometry']);
 
+/** The names engine/xr/cards/slab.js gives a solid card's body and its glass band (wave 9, lane O). */
+export const SLAB_PARTS = Object.freeze(['xr-slab', 'xr-slab-gloss']);
+
+/** True when the mesh is a part of a solid slab card: it, or a sibling under the same card group, is a slab part
+ *  (the card's picture, glow and frame quads sit beside the body in one group). */
+export function onSlabCard(o) {
+  if (!o) return false;
+  if (SLAB_PARTS.includes(o.name)) return true;
+  const kids = o.parent && o.parent.children;
+  if (!kids) return false;
+  for (let i = 0; i < kids.length; i++) if (SLAB_PARTS.includes(kids[i].name)) return true;
+  return false;
+}
+
 /**
  * A material the single-pass governor may switch: a plain MeshBasicMaterial (no shader of its own, no
  * onBeforeCompile) on one flat plane, circle or ring that is neither instanced, skinned nor morphed. Such a
  * mesh has no surface behind another part of itself, so of r169's two passes one always draws nothing and a
  * single pass lays down exactly the same pixels (proved in the emulator: 21 such materials at a junction, the
  * same frame rendered both ways, 0 of 589,824 pixels different).
+ * Every part of a solid slab card (wave 9, lane O) stays out: the slab body sits in the picture's own group,
+ * fades with the picture and changes its blending while it draws (slab.js apply), and wave 9's merged build
+ * showed black picture faces on slab cards with the governor on and pictures with it off (one sample each way,
+ * not reproduced on lane C's tree; see the lane C hand-back). Those cards keep r169's two passes.
  */
 export function flatMesh(o, m) {
   if (!o || !o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !m) return false;
@@ -97,7 +115,8 @@ export function flatMesh(o, m) {
   const g = o.geometry;
   if (!g || !FLAT_GEOMETRY.has(g.type)) return false;
   const morph = g.morphAttributes;
-  return !(morph && morph.position && morph.position.length);
+  if (morph && morph.position && morph.position.length) return false;
+  return !onSlabCard(o);
 }
 
 /** The family a drawn object belongs to: the nearest name from the object up to (not including) the scene. */
@@ -112,8 +131,9 @@ export function familyOf(obj, scene) {
 /**
  * The single-pass governor (family `singlepass`): during the census walk, every transparent double-sided
  * MeshBasicMaterial seen on a flat mesh (flatMesh) gets forceSinglePass, which saves one draw call per eye
- * per such object and changes no pixel. A material that also shows up on any other kind of mesh is put back
- * and never touched again. Returns settle(o, m) and the count of materials switched.
+ * per such object and changes no pixel. A material that also shows up on any other kind of mesh (or on a card
+ * that has since become a slab card) is put back, with needsUpdate so three rebuilds its program state at the
+ * very next draw, and never touched again. Returns settle(o, m) and the count of materials switched.
  */
 export function createSinglePass() {
   const flipped = new WeakSet();
@@ -123,7 +143,7 @@ export function createSinglePass() {
     if (!m || refused.has(m)) return;
     const flat = flatMesh(o, m);
     if (flipped.has(m)) {
-      if (!flat) { m.forceSinglePass = false; flipped.delete(m); refused.add(m); switched--; }
+      if (!flat) { m.forceSinglePass = false; m.needsUpdate = true; flipped.delete(m); refused.add(m); switched--; }
       return;
     }
     if (flat) {

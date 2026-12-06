@@ -184,6 +184,57 @@ test('the single-pass governor switches flat quads once and puts back a material
   assert.equal(opaque.forceSinglePass, false);
 });
 
+// Wave 9 integration: slab cards (engine/xr/cards/slab.js, lane O) showed black picture faces with the governor
+// on. Whatever the cause, no part of a slab card is switched, and a card that becomes a slab card after its
+// picture was switched gets its two passes back with a program rebuild. Real three.js objects, the spawner's own
+// picture material (map, rounded alphaMap, transparent, alphaTest 0.5, double sided) and slab.js's own names.
+test('the governor leaves every part of a slab card on two passes, and puts back a card that becomes one', async () => {
+  const T = await import(new URL('../vendor/three/three.module.min.js', import.meta.url).href);
+  const slabSrc = read('engine/xr/cards/slab.js');
+  assert.match(slabSrc, /body\.name = 'xr-slab';/, 'slab.js still names its body xr-slab');
+  assert.match(slabSrc, /gloss\.name = 'xr-slab-gloss';/, 'and its glass band xr-slab-gloss');
+  assert.deepEqual([...census.SLAB_PARTS], ['xr-slab', 'xr-slab-gloss']);
+  const tex = new T.Texture(), mask = new T.Texture();
+  const picture = () => new T.MeshBasicMaterial({ map: tex, alphaMap: mask, transparent: true, alphaTest: 0.5, side: T.DoubleSide });
+  const quad = (m) => new T.Mesh(new T.PlaneGeometry(1, 1), m);
+  const card = () => {
+    const g = new T.Group();
+    const glow = quad(new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: T.DoubleSide }));
+    const frame = quad(new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide })); frame.visible = false;
+    g.add(glow, frame, quad(picture()));
+    return g;
+  };
+  const dress = (g) => {   // what slab.js makeSlab adds to the card's group
+    const bm = new T.MeshBasicMaterial({ vertexColors: true }); bm.onBeforeCompile = () => {};
+    const body = new T.Mesh(new T.BufferGeometry(), bm); body.name = 'xr-slab';
+    const gm = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending }); gm.onBeforeCompile = () => {};
+    const gloss = new T.Mesh(new T.BufferGeometry(), gm); gloss.name = 'xr-slab-gloss';
+    g.add(body, gloss);
+  };
+  const sc = new T.Scene();
+  const slabCard = card(); dress(slabCard);
+  const later = card();                       // a card the walk meets before its slab lands
+  const plain = quad(picture());              // a flat quad on no card: still switched
+  sc.add(slabCard, later, plain);
+  const sp = createSinglePass();
+  const c = createCensus({ THREE: T, renderer: makeRenderer(), scene: sc, now: clock(), singlePass: sp });
+  c.refresh();
+  for (const o of slabCard.children) assert.equal(o.material.forceSinglePass, false, `slab card part ${o.name || 'quad'} keeps two passes`);
+  assert.equal(census.onSlabCard(slabCard.children[2]), true);
+  assert.equal(census.onSlabCard(plain), false);
+  assert.equal(plain.material.forceSinglePass, true);
+  assert.equal(later.children[2].material.forceSinglePass, true, 'not a slab card yet');
+  const pic = later.children[2].material, v0 = pic.version;
+  dress(later);
+  c.refresh();
+  assert.equal(pic.forceSinglePass, false, 'its slab landed: two passes again');
+  assert.ok(pic.version > v0, 'needsUpdate on the way back, so three rebuilds its program state at once');
+  c.refresh();
+  assert.equal(pic.forceSinglePass, false, 'never switched again');
+  assert.equal(later.children[0].material.forceSinglePass, false, 'the later card\'s glow went back with it');
+  assert.equal(sp.switched, 1, 'only the quad on no card stays switched');
+});
+
 test('the census walk runs the governor and books a switched quad as one call', () => {
   const sc = makeScene();
   const a = mat({ transparent: true, side: DoubleSide }), b = mat({ transparent: true, side: DoubleSide });
