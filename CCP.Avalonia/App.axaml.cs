@@ -968,6 +968,7 @@ namespace ConditioningControlPanel.Avalonia
 
         public override void OnFrameworkInitializationCompleted()
         {
+            BillboardServices.BoardPng.Install();
 #if DEBUG
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime preview && TryStartFirstShowPreview(preview))
             {
@@ -1675,7 +1676,6 @@ namespace ConditioningControlPanel.Avalonia
                         duration));
                 // WPF App.xaml.cs:505: the Reconnect answer for gates (Core PatreonReconnectRule).
                 TierGate.ReconnectIsTheAnswerProvider = Views.Windows.MainShellWindow.ReconnectIsTheAnswerNow;
-                // Dropped: WPF's EmiDesk "premiumTeaseSeen" fire - no EmiDesk service on this head.
                 var shell = (Views.Windows.MainShellWindow)desktop.MainWindow;
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
                 CoreEngine.StartedHook = shell.OnEngineStarted;
@@ -2076,6 +2076,8 @@ namespace ConditioningControlPanel.Avalonia
                     s.ActiveCompanionId = (int)og.CompanionId;
                 }
                 if (changed) settings.Save();
+                // WPF App.xaml.cs:2798 retries legacy personality migration on every launch; saves only on a change.
+                new ConditioningControlPanel.Services.PersonalityService().MigrateFromLegacy(s, saveWhenUnchanged: false);
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Settings migration failed (non-fatal, defaults apply)"); }
         }

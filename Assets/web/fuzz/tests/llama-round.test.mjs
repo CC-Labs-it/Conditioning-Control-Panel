@@ -62,7 +62,7 @@ test('phone ticker runs slower than the desktop one, desktop speed unchanged', (
   assert.ok(tickerMs(360, 300, true) > tickerMs(360, 300, false) * 1.5);
   assert.ok(tickerMs(10, 10, true) >= 7000);
   const css = read('../styles.css').split('\r\n').join('\n');   // the stylesheet is CRLF on disk
-  assert.ok(css.includes(`@media ${PHONE_QUERY} {\n  #stage:has(> #l-ticker.on)`), 'the phone rules use the same query as the script');
+  assert.ok(css.includes(`@media ${PHONE_QUERY} {\n  #stage[data-ticker]`), 'the phone rules use the same query as the script');
 });
 
 test('the home screen tip: iPhone Safari only, not standalone, once', () => {

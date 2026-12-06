@@ -455,6 +455,10 @@ namespace ConditioningControlPanel
             // BugReportService stays head-side in this layer, but its report assembly is portable.
             // The diagnostic writer/heartbeat remains WPF; only its bounded tail crosses the seam.
             BugReportService.DiagnosticTailProvider = VideoDiag.Tail;
+            // The report's "Active mod:" field also names the render path and Auto performance (ccp-bugs #1808).
+            BugReportService.ActiveModHeaderProvider = mod => Services.RenderLabels.ModHeader(mod,
+                RenderFlag(() => CompositorEnabled, false),
+                RenderFlag(() => Settings?.Current?.AutoPerformanceMode ?? true, true));
             // VideoSurfaceHealth moved to Core; its per-surface line still lands in video-diag.log.
             VideoSurfaceHealth.DiagSink = VideoDiag.Log;
             // The freeze-report trio main added: the ring dump, the newest dump on disk and this
@@ -1126,6 +1130,12 @@ namespace ConditioningControlPanel
         /// copy that drifts leaves that feature split-brained on the wrong render path.</summary>
         public static bool CompositorEnabled =>
             (CompositorForced || Settings?.Current?.UnifiedOverlayHost == true) && Compositor != null;
+        /// <summary>A diagnostics flag read that never throws (bug report header, ccp-bugs #1808).</summary>
+        private static bool RenderFlag(Func<bool> read, bool fallback)
+        {
+            try { return read(); }
+            catch { return fallback; }
+        }
         public static OverlayService Overlay { get; private set; } = null!;
         public static ScreenShakeService ScreenShake { get; private set; } = null!;
         public static BubbleService Bubbles { get; private set; } = null!;
@@ -1939,6 +1949,8 @@ namespace ConditioningControlPanel
             try { Audio?.StopSound(); } catch { }
             // Super Lights Down: no fade after a panic exit, in any mode.
             try { Services.Super.LightsDownService.Panic(); } catch { }
+            // Winter dressing + radio: snow layers clear, radio and winter sounds stop (handoff-1201/WINTER-BRIEF.md).
+            try { Services.Season.WinterSeason.RaisePanic(); } catch { }
             trace.Mark("toys + clip + lights down");
 
             try
@@ -2968,6 +2980,11 @@ namespace ConditioningControlPanel
             Services.PrizeCounter.PrizeCounterHostService.WireRainWardrobe();
             // Worn looks: new bubbles (and later fog, words, the Deck card) ask it what is on.
             Services.Prizes.WornLooks.Wire();
+            // Winter (lane DRESS): Santa hats over EMI and the two logos while the season is on.
+            Services.Season.WinterHats.Wire();
+            // Winter (lane SOUNDS, second design handoff-1201/WINTER-SFX-DESIGN.md): clicks on snow, bauble pops,
+            // the gift and the unmute tink, played from SeasonCues under the one mute. No beds, nothing on hover.
+            Services.Season.WinterSounds.Start();
             // Outside the preview the looks come from the account (owned = grants, worn = /v2/equip family looks).
             Services.Prizes.AccountLookStore.Wire();
             // Core relay (port): the counter relay reaches the look store through this seam.
@@ -3622,6 +3639,8 @@ namespace ConditioningControlPanel
             // Initialize lockdown service (ephemeral — not persisted). Recover from a
             // prior run that was killed mid-lockdown so the panic key isn't stuck off.
             LockdownService.PanicKeyUiSync = () => MainWindowRef?.SyncNoPanicState();
+            // Panel chrome stands down while a lockdown runs (7.4.4, ccp-bugs #1808).
+            LockdownService.RunningChanged = MotionFx.SetLockdownRunning;
             LockdownService.RecoverIfNeeded();
             // A Remote Control session the app died in: the controller's spiral / pink / strict lock
             // values go back to the wearer's own. After Lockdown's recovery, which can put a
