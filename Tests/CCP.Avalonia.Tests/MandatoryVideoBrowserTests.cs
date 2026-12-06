@@ -326,6 +326,41 @@ public sealed class MandatoryVideoBrowserTests
         else Assert.True(o.GracePaused && o.Windows.Count == 2);
     });
 
+    /// <summary>WPF VideoService.cs:5409-5446: under Lockdown a strict clip swallows Esc (no grace, no stop) and
+    /// fires the Escape tripwire once. Headless twin of the ffmpeg-gated overlay case, so CI covers the call site.</summary>
+    [Fact]
+    public Task LockdownKeepsAStrictClipPlayingOnEscapeAndTripsOnce() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.Settings.Current.LockdownTripwiresEnabled = true;
+        rig.Settings.Current.LockdownDisablePanicKey = true;
+        var previous = ConditioningControlPanel.Services.LockdownService.Current;
+        using var lockdown = new ConditioningControlPanel.Services.LockdownService();
+        ConditioningControlPanel.Services.LockdownService.Current = lockdown;
+        var attempts = 0;
+        lockdown.EscapeAttempted += _ => attempts++;
+        try
+        {
+            var o = MandatoryVideoOverlay.Instance;
+            await rig.Open(strict: true);
+            lockdown.Activate(TimeSpan.FromMinutes(10));
+            var page = o.Browser!.Views[0];
+            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            Send(page, new { type = "playing" });
+            Send(page, new { type = "key", key = "Escape" });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(o.Windows);
+            Assert.False(o.GracePaused);
+            Assert.Equal(1, attempts);
+        }
+        finally
+        {
+            lockdown.Deactivate();
+            ConditioningControlPanel.Services.LockdownService.Current = previous;
+        }
+    });
+
     [Fact]
     public void PageKeysMapToKeyNamesAndABrowserSessionIsNeverDucked() => AvaloniaTestDispatcher.Run(() =>
     {

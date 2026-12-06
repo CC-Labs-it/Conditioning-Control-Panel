@@ -476,8 +476,16 @@ namespace ConditioningControlPanel.Services
                     {
                         try
                         {
+                            // Any iframe (an ad included) can post here, so only the media
+                            // reporter's message is forwarded; fullscreen and takeover messages
+                            // come from top-document scripts and are dropped from a frame.
                             args.Frame.WebMessageReceived += (fs, fe) =>
-                                FrameWebMessageReceived?.Invoke(this, fe);
+                            {
+                                if (Browser.BrowserFrameRules.IsAllowedFromFrame(ReadFrameMessage(fe)))
+                                    FrameWebMessageReceived?.Invoke(this, fe);
+                                else
+                                    App.Logger?.Debug("Dropped a subframe web message that is not a media report");
+                            };
                         }
                         catch (Exception frameEx)
                         {
@@ -508,6 +516,21 @@ namespace ConditioningControlPanel.Services
                 // working browser down, so only a genuine bring-up failure clears readiness.
                 if (!_isInitialized) RaiseInitFailed($"{ex.GetType().Name}: {ex.Message}");
             }
+        }
+
+        /// <summary>Raw text of a frame message, read the way the host handler reads it: a
+        /// string post as is, an object post as its JSON.</summary>
+        private static string? ReadFrameMessage(CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            string? message = null;
+            try { message = e.TryGetWebMessageAsString(); }
+            catch (ArgumentException) { }
+            if (string.IsNullOrEmpty(message))
+            {
+                try { message = e.WebMessageAsJson; }
+                catch (Exception) { message = null; }
+            }
+            return message;
         }
 
         private void RaiseInitFailed(string reason)
@@ -541,6 +564,15 @@ namespace ConditioningControlPanel.Services
             // Block popups - handle them internally
             _webView.CoreWebView2.NewWindowRequested += (s, e) =>
             {
+                // Only an http(s) address is ever opened in place: a popup to file:, ms-*,
+                // javascript: or any other scheme is swallowed, never handed to Navigate.
+                if (!Browser.BrowserFrameRules.IsNavigablePopupUri(e.Uri))
+                {
+                    App.Logger?.Warning("Blocked popup with a non-web scheme");
+                    e.Handled = true;
+                    return;
+                }
+
                 // Partner pages: let popups through (still routed in-window, never a new OS window).
                 if (IsOnPartnerSite())
                 {
@@ -1459,6 +1491,14 @@ namespace ConditioningControlPanel.Services
             }
 
             var url = _webView?.CoreWebView2?.Source ?? "";
+
+            // ccp-bugs #1693: BambiCloud's menu spilled above the page in a short window.
+            if (e.IsSuccess && ConditioningControlPanel.Services.Browser.BambiCloudHeaderFit.AppliesTo(url))
+            {
+                try { await _webView!.CoreWebView2.ExecuteScriptAsync(ConditioningControlPanel.Services.Browser.BambiCloudHeaderFit.Script); }
+                catch (Exception ex) { App.Logger?.Debug("BambiCloud header fit not applied: {Error}", ex.Message); }
+            }
+
             NavigationCompleted?.Invoke(this, url);
         }
 
