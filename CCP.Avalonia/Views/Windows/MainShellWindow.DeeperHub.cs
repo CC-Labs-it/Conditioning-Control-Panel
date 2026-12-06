@@ -5,8 +5,7 @@
 // DeeperLocalLibrary; this partial owns the windows, dialogs, timers and files.
 //
 // Import picker/drop and the shared batch live in MainShellWindow.DeeperImport.cs.
-// Still out (shell-deeper-hub): startup demo seeding, the persistent library watcher,
-// and duration probing. The tab's tour uses the existing head tour lifecycle.
+// Library lifecycle follows WPF App.xaml.cs:3418,6541 and MainWindow.DeeperTab.cs:677-689.
 
 using System;
 using System.Collections.Generic;
@@ -40,14 +39,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private readonly Dictionary<string, DeeperEditorWindow> _deeperOpenEditors = new(StringComparer.OrdinalIgnoreCase);
         private EnhancementPlayerWindow? _deeperPlayer;
+        internal Func<EnhancementPlayerWindow>? DeeperPlayerFactory;   // test seam: an open failure
         private DispatcherTimer? _deeperDeleteTimer;
 
         private DeeperTabViewModel? DeeperModel => Named<DeeperTabView>("DeeperTab")?.DataContext as DeeperTabViewModel;
 
         /// <summary>Reloads the local index when the Deeper view is attached or the tab opens.</summary>
-        internal void InitializeDeeperHub() => ReloadDeeperLibraryFromDisk();
+        private EnhancementLibrary? _deeperLibrary;
+        private bool _deeperHubClosed;
+        internal EnhancementLibrary? BrowserEnhancementLibrary { get { EnsureDeeperLibrary(); return _deeperLibrary; } }
+        internal void InitializeDeeperHub()
+        {
+            if (_deeperHubClosed) return;
+            EnsureDeeperLibrary();
+            ReloadDeeperLibraryFromDisk();
+        }
 
-        private void ReloadDeeperLibraryFromDisk() => DeeperModel?.ReloadLibrary();
+        /// <summary>Creates the watched library once, without a rescan (import reloads once itself).</summary>
+        private void EnsureDeeperLibrary()
+        {
+            if (_deeperHubClosed) return;
+            if (_deeperLibrary == null)
+            {
+                // The app's library (App.StartDeeperLibrary); a shell of its own only on the headless path.
+                var shared = App.DeeperLibrary;
+                _deeperLibrary = shared ?? new EnhancementLibrary();
+                _deeperLibrary.LibraryChanged += OnDeeperLibraryChanged;
+                Closed += (_, _) =>
+                {
+                    _deeperHubClosed = true;
+                    _deeperLibrary.LibraryChanged -= OnDeeperLibraryChanged;
+                    if (shared == null) _deeperLibrary.Dispose();
+                };
+            }
+        }
+
+        private void OnDeeperLibraryChanged(object? sender, EventArgs e)
+            => Dispatcher.UIThread.Post(() => { if (!_deeperHubClosed && Named<DeeperTabView>("DeeperTab") is { IsVisible: true }) ReloadDeeperLibraryFromDisk(); });
+
+        private void ReloadDeeperLibraryFromDisk()
+        {
+            if (Named<DeeperTabView>("DeeperTab") is { DataContext: DeeperTabViewModel model } view)
+                model.ReloadLibrary(probeDurations: view.IsVisible);
+        }
 
         /// <summary>WPF ApplyDeeperFilterAndSort after a submission record changed: repaint badges.</summary>
         internal void RefreshDeeperLibraryRows() => DeeperModel?.Refresh();
@@ -70,27 +104,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF OpenDeeperEditor: one editor per file (re-activated, not duplicated); closing
         /// it refreshes the hub list.</summary>
+        private static readonly HashSet<MessageDialog> DeeperEditorErrors = new();
+
+        internal static void CloseDeeperEditorErrors()
+        {
+            foreach (var dialog in DeeperEditorErrors.ToArray()) dialog.Close();
+        }
+
         internal void OpenDeeperEditor(Models.Deeper.Enhancement enhancement, string? filePath)
         {
-            string? key = filePath is null ? null : DeeperTabViewModel.FullPath(filePath);
-            if (key != null && _deeperOpenEditors.TryGetValue(key, out var existing))
+            try
             {
-                if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
-                existing.Activate();
-                return;
+                string? key = filePath is null ? null : DeeperTabViewModel.FullPath(filePath);
+                if (key != null && _deeperOpenEditors.TryGetValue(key, out var existing))
+                {
+                    if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                    existing.Activate();
+                    return;
+                }
+                var window = new DeeperEditorWindow(enhancement, filePath);
+                if (key != null) _deeperOpenEditors[key] = window;
+                window.Closed += (_, _) =>
+                {
+                    if (key != null) _deeperOpenEditors.Remove(key);
+                    ReloadDeeperLibraryFromDisk();
+                };
+                if (IsVisible) window.Show(this); else window.Show();
             }
-            var window = new DeeperEditorWindow(enhancement, filePath);
-            if (key != null) _deeperOpenEditors[key] = window;
-            window.Closed += (_, _) =>
+            catch (Exception ex)
             {
-                if (key != null) _deeperOpenEditors.Remove(key);
-                ReloadDeeperLibraryFromDisk();
-            };
-            if (IsVisible) window.Show(this); else window.Show();
+                Log.Warning(ex, "Failed to open Deeper editor");
+                var dialog = new MessageDialog("Deeper", ex.Message, showCancel: false);
+                DeeperEditorErrors.Add(dialog);
+                dialog.Closed += (_, _) => DeeperEditorErrors.Remove(dialog);
+                _ = dialog.ShowDialogSafe<bool?>(this);
+            }
         }
 
         /// <summary>WPF EnhancementPlayerWindow.ShowOrActivate: one player window, reused.</summary>
-        private EnhancementPlayerWindow ShowOrActivateDeeperPlayer()
+        internal EnhancementPlayerWindow ShowOrActivateDeeperPlayer()
         {
             if (_deeperPlayer is { } open)
             {
@@ -98,7 +150,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 open.Activate();
                 return open;
             }
-            var player = new EnhancementPlayerWindow(null, null);
+            var player = DeeperPlayerFactory?.Invoke() ?? new EnhancementPlayerWindow(null, null) { LibraryShell = new(this) };
             player.Closed += (_, _) => { if (ReferenceEquals(_deeperPlayer, player)) _deeperPlayer = null; };
             _deeperPlayer = player;
             if (IsVisible) player.Show(this); else player.Show();
@@ -110,7 +162,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             CoreBark.NotifyUiAction("deeper_player");
             try { ShowOrActivateDeeperPlayer(); }
-            catch (Exception ex) { Log.Error(ex, "Failed to open Deeper player"); }
+            catch (Exception ex) { ReportDeeperOpenError(ex, "Player"); }   // WPF MainWindow.DeeperTab.cs:158-168
         }
 
         /// <summary>WPF DeeperRowPlay_Click (MainWindow.DeeperHub.cs:577): a player that already has
@@ -123,7 +175,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var player = ShowOrActivateDeeperPlayer();
                 if (!already) player.LoadEnhancementFile(path);
             }
-            catch (Exception ex) { Log.Error(ex, "Failed to open Deeper player for enhancement"); }
+            catch (Exception ex) { ReportDeeperOpenError(ex, "Player"); }
         }
 
         /// <summary>WPF BtnDeeperOpenLibraryFolder_Click: create it if needed, then the file manager.</summary>

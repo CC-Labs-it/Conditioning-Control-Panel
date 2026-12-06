@@ -1,56 +1,26 @@
-// PORTED-IN-PART from ConditioningControlPanel/MainWindow/MainWindow.Browser.cs (3,084 lines).
-//
-// LIVE here (the Profile entry BtnDiscordTab_Click left with the rail entries, cd426fe36):
-//   * the site navigation, the offline gate and the profile-viewer clear. Restored in full and
-//     each is complete, but NOTHING CALLS THEM YET - see "Callers still missing" below.
-//
-// WebHost supplies a script channel and navigation completion. Video autoplay uses that
-// completion as its earliest available signal; WPF also has an earlier DOM-ready signal.
-// The general media reporter, shared queue ownership and native fullscreen rig are missing.
-// The offline-block toast uses App.Notifications (WPF MainWindow.Browser.cs:489-494).
-//
-// THE MUTE PAIR is ported onto the card itself (Views/Tabs/SettingsTabView.BrowserCard.cs) over the WebHost
-// script channel (Views/Controls/WebHostMedia.cs), re-applied after each navigation. There is still no ENGINE
-// mute: a player inside a cross-origin iframe is out of reach.
-//
-// CALLERS STILL MISSING, each one line in a file this layer does not own:
-//   * (Resolved) SettingsTabView forwards RbBambiCloud / RbHypnoTube / BtnReloadBrowser and the
-//     WebHost's NavigationCompleted to this partial.
-//   * CCP.Avalonia/Views/Tabs/DiscordTabView.axaml.cs:BtnClearProfile_Click now forwards
-//     (`Host?.BtnClearProfile_Click`), which wires
-//     ClearProfileViewer -> SetProfileViewingSelf. NavigateToUrlInBrowser stays public for
-//     AvatarTubeWindow's speech-bubble links and the remote controller, neither on this head.
-// STILL BLOCKED, grouped by what is actually missing (60 members):
-//   * WebView2 itself (36): the init/teardown chain (InitializeBrowserAsync, InitAndNavigateAsync,
-//     TearDownBrowserForReinit, NavigateWhenBrowserReadyAsync, BrowserLoadingText_Click,
-//     OpenUrlExternallyAfterBrowserFailure, _browserInitializing, _browserCorePending); the
-//     media integration (playlist lifecycle, EndWebVideoTakeover, OnBrowserWebMessageReceived,
-//     HandleBrowserMediaMessage, the four HandleAudioSync* members, HookHapticAudioSyncRearm,
-//     OnHapticConnectionChangedForAudioSync, _hapticAudioSyncConnHooked); the pop-out and
-//     fullscreen rig (BtnPopOutBrowser_Click, FocusBrowserSurface's pop-out half,
-//     HandleBrowserFullscreenChanged, Arm/DisarmFullscreenEscapes, Enter/ExitBrowserFullscreen,
-//     ExitBrowserFullscreenForTeardown, the four _browserFs* fields); the remote video pair
-//     (PlayHypnotubeFromRemote, StopBrowserVideoFromRemote, _remoteBrowserVideoActive); the
-//     refused mute pair above.
-//   * the Trainer Card read (search, own card, lookup, badges, achievements, FormatNumber) is
-//     PORTED onto CCP.Avalonia/Views/Tabs/DiscordTabView.axaml.cs, text rules in Core
-//     TrainerCardText. Still missing: BtnDiscordTabLogin_Click, UpdateDiscordTabUI,
-//     ResolveProfilePictureUnavailable, LoadPatreonBadgeImage, ProfileDiscordHandle_Click,
-//     BtnProfileDiscord_Click (art). Change name / delete profile are ported below.
-//   * CoreMods (1): SyncSiteRadiosToActiveMod needs ShowBambiCloudOption() and
-//     GetDefaultBrowserUrl(); CCP.Core/CoreMods.cs carries neither yet. Its IsBrowserShowingKnownSite
-//     helper is NOT restored either: WebHost.CurrentUrl now answers it, but its only caller is
-//     SyncSiteRadiosToActiveMod, so write it with that caller.
+// PORTED-IN-PART from ConditioningControlPanel/MainWindow/MainWindow.Browser.cs.
+// Navigation, offline gating, profile clearing, tray restoration and the HTTPS-only missing-engine
+// escape hatch are live. WebHost also has a script channel and the card reapplies its mute script.
+// BrowserPopout.cs wires pop-out, focus and return without discarding the native page.
+// First load uses the mod default (WPF MainWindow.Browser.cs:225).
+// Native engine mute and construction retry are live (WebHost). Media reporting: BrowserMedia.cs. Missing: asynchronous
+// init retry and general document-created scripts. Page fullscreen, its zoom and mirroring live in
+// MainShellWindow.BrowserFullscreen.cs.
+// The remote controller's HypnoTube video (play_hypnotube) plays here with the same autoplay request. Watch links request video autoplay after navigation completes (#3961); WPF also has an
+// earlier DOM-ready signal that WebHost does not expose.
+// Profile account/art work belongs to its separate ledger rows. Site-radio mod sync lives on the card.
 
 using System;
 using System.Threading.Tasks;
+using System.Text.Json;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using Serilog;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Browser;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -67,6 +37,203 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private Tabs.SettingsTabView? BrowserPage => Named<Tabs.SettingsTabView>("SettingsTab");
 
         private WebHost? BrowserView => BrowserPage?.FindControl<WebHost>("BrowserWebHost");
+
+        /// <summary>Panic surface "browser-media" (WPF b9368d963 PanicEndBrowserMedia): page video stops, fullscreen drops.</summary>
+        internal void PanicPauseBrowserMedia()
+        {
+            StopBrowserAudioSync();
+            BrowserPage?.StopBrowserEnhancementForPanic();
+            LockCardWindow.EndWebVideo();
+            ExitBrowserPopoutFullscreen();
+            // Invalidate a delayed autoplay before the page is asked to stop (WPF MainWindow.Browser.cs:973-990).
+            CancelVideoAutoPlay();
+            if (BrowserView is not { } host) return;
+            // A watch-chip request still waiting for the gate must not load after panic.
+            host.CancelPendingNavigation();
+            host.CancelBrowserZoom();
+            _ = host.InvokeScriptAsync(WebHostMedia.PanicPauseScript + (BrowserPage?.BrowserEnhanceResumeScript() ?? ""));
+            // WPF PanicEndBrowserMedia -> EndWebVideoTakeover (Browser.cs:995): the controller's page goes too.
+            EndRemoteBrowserVideo();
+        }
+
+        /// <summary>WPF MainWindow.Browser.cs:973: stop pending takeover playback and page fullscreen.</summary>
+        internal void EndWebVideoTakeover()
+        {
+            LockCardWindow.EndWebVideo();
+            ExitBrowserPopoutFullscreen(); // WPF MainWindow.Browser.cs:990
+            CancelVideoAutoPlay();
+            if (BrowserView is { } host) _ = host.InvokeScriptAsync(WebHostTakeover.StopScript);
+            EndRemoteBrowserVideo();
+        }
+
+        // ============================== the remote controller's video ==============================
+
+        // WPF Browser.cs:3150: true only while a controller's play_hypnotube page is up, so a stop never
+        // takes the page the user was browsing themselves.
+        private bool _remoteBrowserVideoActive;
+
+        /// <summary>WPF ScreenOwningWebHostName (Browser.cs:3162): a host above the panel that would hide the
+        /// video. The Arcademy is not on this head.</summary>
+        private static string? ScreenOwningWebHostName() =>
+            Games.GameWindow.IsDtrhOpen() ? "Down the Rabbit Hole"
+            : IntakeHostWindow.IsAnyOpen() ? "Graded Intake" : null;
+
+        /// <summary>WPF PlayHypnotubeFromRemote (Browser.cs:3188): the URL is already allowlisted by Core
+        /// RemoteCommands. Null = handed to the browser, else the reason the controller sees.</summary>
+        internal string? PlayHypnotubeFromRemote(string url)
+        {
+            var ownedBy = ScreenOwningWebHostName();
+            if (ownedBy != null) return Loc.GetF("remote_browser_screen_busy", ownedBy);
+            // WPF NavigateToUrlInBrowser returns false with no browser (:698): a web view with no engine draws only
+            // its fallback panel (and NavigateToUrlInBrowser would open the link outside CCP), so the controller
+            // is refused instead of told "ok" for a video that cannot play.
+            if (BrowserView is not { HasEngine: true } || BrowserBlockedOffline(userInitiated: false))
+                return Loc.Get("remote_browser_unavailable");
+            _remoteBrowserVideoActive = true;
+            RevealBrowserForRemoteVideo(true);
+            // WPF :3209: the controller's video takes the media session over.
+            ++_browserMediaClaimGeneration;
+            BrowserMediaSession.Shared.ReplaceSession(BrowserMediaSession.MediaOwner.Remote, takeover: true);
+            if (NavigateToUrlInBrowser(url, autoPlayFullscreen: true, userInitiated: false)) return null;
+            _remoteBrowserVideoActive = false;
+            RevealBrowserForRemoteVideo(false);
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("remote-browser-unavailable");
+            return Loc.Get("remote_browser_unavailable");
+        }
+
+        /// <summary>WPF StopBrowserVideoFromRemote (Browser.cs:3228) via EndWebVideoTakeover's remote branch
+        /// (:995): the page stops, back to the site home, then the blindfold goes back on.</summary>
+        internal void StopBrowserVideoFromRemote()
+        {
+            if (!_remoteBrowserVideoActive) return;
+            // WPF :3234 ForceEndCore("remote-stop"): teardown first, then the session ends.
+            try { EndWebVideoTakeover(); }
+            finally { ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("remote-stop"); }
+        }
+
+        /// <summary>The remote branch of WPF EndWebVideoTakeover (:995); a no-op unless a controller's video is up.</summary>
+        private void EndRemoteBrowserVideo()
+        {
+            if (!_remoteBrowserVideoActive) return;
+            _remoteBrowserVideoActive = false;
+            try
+            {
+                // WPF MainWindow.Browser.cs:993-1001 returns the host before the card covers it.
+                if (Named<Border>("RemoteControlOverlay")?.IsVisible == true)
+                    _browserPopoutWindow?.Close();
+                NavigateBrowserToCurrentSiteHome();
+            }
+            finally { RevealBrowserForRemoteVideo(false); }
+        }
+
+        private int _browserRequestGeneration;
+        private int _browserMediaClaimGeneration;
+        private Action<Uri, bool>? _pendingVideoAutoPlay;
+        private WebHost? _pendingVideoHost;
+        private WebHost? _cutHost;
+        private Action<string>? _cutMessage;
+        private Action? _cutNavigation;
+
+
+        // WPF MainWindow.Browser.cs:793-815 arms once before navigation, and :835-837
+        // waits 1.5 seconds before injection. WebHost has completion but no DOM-ready event.
+        internal Func<Task> BrowserAutoPlayDelay = () => Task.Delay(1500);
+
+        /// <summary>Any new navigation, panic or takeover stop drops a pending or delayed autoplay.</summary>
+        private void CancelVideoAutoPlay()
+        {
+            ++_browserRequestGeneration;
+            LockCardWindow.CancelWebVideoTakeover();
+            if (_cutHost != null)
+            {
+                if (_cutMessage != null) _cutHost.WebMessage -= _cutMessage;
+                if (_cutNavigation != null) _cutHost.NavigationBeginning -= _cutNavigation;
+            }
+            _cutHost = null;
+            _cutMessage = null;
+            _cutNavigation = null;
+            if (_pendingVideoHost != null && _pendingVideoAutoPlay != null)
+                _pendingVideoHost.NavigationFinished -= _pendingVideoAutoPlay;
+            _pendingVideoHost = null;
+            _pendingVideoAutoPlay = null;
+        }
+
+        private static bool WantsVideoAutoPlay(string url, WebHost host) => host.HasEngine;
+
+        private static bool IsBambiPlaylist(string url) =>
+            url.Contains("bambicloud.com/playlist/", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Runs the autoplay script once, after the next successful navigation completes.</summary>
+        private void ArmVideoAutoPlay(WebHost host, string url, bool appDriven = false)
+        {
+            var request = _browserRequestGeneration;
+            void OnFinished(Uri completedUrl, bool success)
+            {
+                host.NavigationFinished -= OnFinished;
+                _pendingVideoHost = null;
+                _pendingVideoAutoPlay = null;
+                if (success) _ = PlayVideoAfterLoadAsync(host, request, appDriven, IsBambiPlaylist(url));
+            }
+            _pendingVideoHost = host;
+            _pendingVideoAutoPlay = OnFinished;
+            host.NavigationFinished += OnFinished;
+        }
+
+        // A random offset is only useful when the app can stop the capped slice.
+        // WPF BrowserMediaService.cs:304-321 force-ends it; that service is not ported yet.
+        private static bool BrowserPlaybackCapEnforced => false;
+
+        private async Task PlayVideoAfterLoadAsync(WebHost host, int request, bool appDriven, bool playlist)
+        {
+            await BrowserAutoPlayDelay();
+            if (request != _browserRequestGeneration) return;
+            // BambiCloud playlists take their own autoplay script (WPF AutoPlayBambiCloudPlaylistAsync).
+            if (playlist)
+            {
+                await host.InvokeScriptAsync(WebHostTakeover.PlaylistAutoPlayScript);
+                return;
+            }
+            // User-requested watch links do not need the cut metadata channel.
+            if (!appDriven)
+            {
+                await host.InvokeScriptAsync(WebHostTakeover.VideoAutoPlayScript);
+                return;
+            }
+            var token = Guid.NewGuid().ToString("N");
+            if (appDriven && BrowserPlaybackCapEnforced)
+            {
+                void OnMessage(string body)
+                {
+                    try
+                    {
+                        using var json = JsonDocument.Parse(body);
+                        var root = json.RootElement;
+                        if (!root.TryGetProperty("type", out var type) || type.GetString() != "ccpCutMetadata"
+                            || !root.TryGetProperty("request", out var id) || id.GetString() != token
+                            || !root.TryGetProperty("dur", out var duration) || !duration.TryGetDouble(out var seconds)
+                            || !double.IsFinite(seconds) || seconds <= 0 || seconds > long.MaxValue / 1000d
+                            || request != _browserRequestGeneration) return;
+                        var settings = CoreSettings.Current;
+                        if (!settings.VideoCutRandomStart || settings.VideoMaxDurationSeconds <= 0) return;
+                        host.WebMessage -= OnMessage;
+                        _cutMessage = null;
+                        var offset = ConditioningControlPanel.Services.Video.VideoLengthCapRules.StartOffsetMs(
+                            settings.VideoMaxDurationSeconds, (long)(seconds * 1000), Random.Shared);
+                        _ = host.InvokeScriptAsync("if(window.__ccpCutRequest==='" + token
+                            + "') window.__ccpSetCutStart?.(" + (offset / 1000d).ToString(CultureInfo.InvariantCulture) + ");");
+                    }
+                    catch (JsonException) { }
+                    catch (InvalidOperationException) { }
+                }
+                void OnNavigation() => CancelVideoAutoPlay();
+                _cutHost = host;
+                _cutMessage = OnMessage;
+                _cutNavigation = OnNavigation;
+                host.WebMessage += OnMessage;
+                host.NavigationBeginning += OnNavigation;
+            }
+            await host.InvokeScriptAsync(WebHost.CarrierShim + WebHostTakeover.VideoAutoPlayScript.Replace("__CCP_CUT_REQUEST__", token));
+        }
 
         /// <summary>Homepage of whichever site radio is selected. BambiCloud is the default, as on
         /// WPF, including the "both deselected after an external link" case.</summary>
@@ -92,288 +259,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return true;
         }
 
-        private int _browserRequestGeneration;
-        private Action<Uri, bool>? _pendingVideoAutoPlay;
-        private WebHost? _pendingVideoHost;
-        private WebHost? _playlistHost;
-        private string? _playlistToken;
-        private bool _playlistClaimed, _playlistLoaded, _playlistPassive, _playlistScriptInjected, _playlistTakeover;
-        private volatile bool _playlistPlaying, _playlistSlotHeld;
-        private DateTime _playlistHeartbeat;
-        private DispatcherTimer? _playlistWatchdog;
-        internal Func<DateTime> PlaylistClock = () => DateTime.UtcNow;
-
-        // WPF BrowserMediaService.cs:196-223 claims before navigation, best effort if busy.
-        // This head has no shared interaction queue; the slot here protects Takeover only.
-        internal bool PlaylistBlocksAutonomy => _playlistSlotHeld ||
-            (_playlistPlaying && CoreSettings.Current.ProtectBrowserVideoPlayback);
-
-        private void ClaimPlaylist(WebHost host)
-        {
-            _playlistHost = host;
-            _playlistToken = Guid.NewGuid().ToString("N");
-            _playlistLoaded = _playlistPassive = _playlistScriptInjected = false;
-            _playlistClaimed = _playlistTakeover = true;
-            _playlistPlaying = false;
-            _playlistSlotHeld = !Autonomy.IsBusy();
-            _playlistHeartbeat = PlaylistClock();
-            host.WebMessage += OnPlaylistMessage;
-            host.NavigationFinished += OnPlaylistNavigation;
-            _playlistWatchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-            _playlistWatchdog.Tick += OnPlaylistWatchdog;
-            _playlistWatchdog.Start();
-        }
-
-        private void ReleasePlaylist()
-        {
-            if (_playlistHost is { } host)
-            {
-                host.WebMessage -= OnPlaylistMessage;
-                host.NavigationFinished -= OnPlaylistNavigation;
-                _ = host.InvokeScriptAsync("window.__ccpPlaylistCleanup?.();");
-            }
-            _playlistHost = null;
-            _playlistToken = null;
-            _playlistClaimed = _playlistPlaying = _playlistSlotHeld = false;
-            if (_playlistWatchdog != null)
-            {
-                _playlistWatchdog.Stop();
-                _playlistWatchdog.Tick -= OnPlaylistWatchdog;
-                _playlistWatchdog = null;
-            }
-        }
-
-        private void OnPlaylistNavigation(Uri url, bool success)
-        {
-            if (!_playlistLoaded && success)
-            {
-                _playlistLoaded = true;
-                if (_playlistPassive && !_playlistScriptInjected) InstallPassivePlaylist();
-                return;
-            }
-            CancelVideoAutoPlay(); // failed first load or a later navigation, including an in-page link
-        }
-
-        private void OnPlaylistMessage(string raw)
-        {
-            var prefix = "ccp-playlist:" + _playlistToken + ":";
-            var message = raw.Trim().Trim('"');
-            if (_playlistToken == null || !message.StartsWith(prefix, StringComparison.Ordinal)) return;
-            switch (message[prefix.Length..])
-            {
-                case "playing":
-                    if (!_playlistClaimed)
-                    {
-                        _playlistClaimed = true; _playlistTakeover = false;
-                        _playlistSlotHeld = !Autonomy.IsBusy();
-                        _playlistWatchdog?.Start();
-                    }
-                    _playlistPlaying = true;
-                    _playlistHeartbeat = PlaylistClock();
-                    break;
-                case "progress":
-                    if (_playlistPlaying) _playlistHeartbeat = PlaylistClock();
-                    break;
-                case "ended":
-                    _playlistClaimed = _playlistPlaying = _playlistSlotHeld = false;
-                    _playlistWatchdog?.Stop();
-                    break;
-                case "failed":
-                    if (!_playlistPlaying) { _playlistClaimed = _playlistSlotHeld = false; _playlistWatchdog?.Stop(); }
-                    break;
-                case "navigated":
-                    CancelVideoAutoPlay();
-                    break;
-            }
-        }
-
-        // WPF BrowserMediaService.cs:70-78,523-543: 60s to load, then 20s without a beat.
-        private void OnPlaylistWatchdog(object? sender, EventArgs e) => CheckPlaylistTimeout();
-        internal void CheckPlaylistTimeout()
-        {
-            if (!_playlistClaimed || (PlaylistClock() - _playlistHeartbeat).TotalSeconds < (_playlistPlaying ? 20 : 60)) return;
-            if (_playlistTakeover) StopBrowserMediaForPanic();
-            else { _playlistClaimed = _playlistPlaying = _playlistSlotHeld = false; _playlistWatchdog?.Stop(); }
-        }
-
-        // WPF MainWindow.Browser.cs:793-815 arms once before navigation, and :835-837
-        // waits 1.5 seconds before injection. WebHost has completion but no DOM-ready event.
-        internal Func<Task> BrowserAutoPlayDelay = () => Task.Delay(1500);
-
-        private void InstallPassivePlaylist()
-        {
-            if (_playlistHost == null || _playlistToken == null) return;
-            _playlistScriptInjected = true;
-            _ = _playlistHost.InvokeScriptAsync(PlaylistAutoPlayScript.Replace("__CCP_PLAYLIST_TOKEN__", _playlistToken)
-                .Replace("__CCP_PLAYLIST_PASSIVE__", "yes"));
-        }
-
-        private void CancelVideoAutoPlay(bool keepPlaylist = false)
-        {
-            ++_browserRequestGeneration;
-            if (_pendingVideoHost != null && _pendingVideoAutoPlay != null)
-                _pendingVideoHost.NavigationFinished -= _pendingVideoAutoPlay;
-            _pendingVideoHost = null;
-            _pendingVideoAutoPlay = null;
-            if (keepPlaylist && _playlistHost != null)
-            {
-                _playlistClaimed = _playlistPlaying = _playlistSlotHeld = false;
-                (_playlistPassive, _playlistScriptInjected, _playlistToken) = (true, false, Guid.NewGuid().ToString("N"));
-                _playlistWatchdog?.Stop();
-            }
-            else ReleasePlaylist();
-        }
-
-        // WPF MainWindow.xaml.cs:2042-2045 and MainWindow.Browser.cs:973-990.
-        // Invalidate the delayed injection before asking the current page to stop.
-        internal void StopBrowserMediaForPanic()
-        {
-            CancelVideoAutoPlay(keepPlaylist: true);
-            if (BrowserView is { HasEngine: true } host)
-                _ = host.InvokeScriptAsync(PanicBrowserMediaScript);
-            if (_playlistLoaded && !_playlistScriptInjected) InstallPassivePlaylist();
-        }
-
-        internal const string PanicBrowserMediaScript = """
-            (function() {
-                window._ccpForcedFs = false;
-                window._ccpTakeoverStopped = true;
-                if (window.__ccpPlaylistCleanup) window.__ccpPlaylistCleanup();
-                document.querySelectorAll('video,audio').forEach(v => { try { v.pause(); } catch (e) {} });
-                try {
-                    const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
-                    if (exit && (document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement)) {
-                        const result = exit.call(document);
-                        if (result && result.catch) result.catch(() => {});
-                    }
-                } catch (e) {}
-            })();
-            """;
-
-        private void ArmVideoAutoPlay(WebHost host, bool playlist)
-        {
-            var request = _browserRequestGeneration;
-            void OnFinished(Uri completedUrl, bool success)
-            {
-                host.NavigationFinished -= OnFinished;
-                _pendingVideoHost = null;
-                _pendingVideoAutoPlay = null;
-                if (success) _ = PlayVideoAfterLoadAsync(host, request, playlist);
-            }
-            _pendingVideoHost = host;
-            _pendingVideoAutoPlay = OnFinished;
-            host.NavigationFinished += OnFinished;
-        }
-
-        private async Task PlayVideoAfterLoadAsync(WebHost host, int request, bool playlist)
-        {
-            await BrowserAutoPlayDelay();
-            if (request != _browserRequestGeneration) return;
-            if (playlist) _playlistScriptInjected = true;
-            var script = playlist ? PlaylistAutoPlayScript.Replace("__CCP_PLAYLIST_TOKEN__", _playlistToken!) : VideoAutoPlayScript;
-            await host.InvokeScriptAsync(script);
-        }
-
-        // WPF MainWindow.Browser.cs:843-955: poll for the player, play, request fullscreen,
-        // retry fullscreen after a blocked play, and leave fullscreen on end or double-click.
-        // Media reporting and metadata are deferred until the browser media service exists.
-        internal const string VideoAutoPlayScript = """
-            (async function() {
-                window._ccpTakeoverStopped = false;
-                let video = document.querySelector('video');
-                for (let i = 0; i < 20 && !video; i++) {
-                    await new Promise(r => setTimeout(r, 500));
-                    if (window._ccpTakeoverStopped) return;
-                    video = document.querySelector('video');
-                }
-                if (!video) return;
-                const exitFullscreen = () => {
-                    if (document.exitFullscreen) document.exitFullscreen();
-                    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-                    else if (document.msExitFullscreen) document.msExitFullscreen();
-                };
-                video.addEventListener('ended', exitFullscreen, { once: true });
-                video.addEventListener('dblclick', e => {
-                    if (document.fullscreenElement || document.webkitFullscreenElement) {
-                        exitFullscreen();
-                        e.preventDefault();
-                        e.stopPropagation();
-                    }
-                });
-                if (!window.__ccpMuted) video.muted = false;
-                const goFullscreen = () => {
-                    if (window._ccpTakeoverStopped) return;
-                    if (video.requestFullscreen) {
-                        const request = video.requestFullscreen();
-                        if (request && request.catch) request.catch(() => {});
-                    } else if (video.webkitRequestFullscreen) video.webkitRequestFullscreen();
-                    else if (video.msRequestFullscreen) video.msRequestFullscreen();
-                };
-                video.play().then(goFullscreen).catch(() => {
-                    video.addEventListener('playing', goFullscreen, { once: true });
-                });
-            })();
-            """;
-
-        // WPF MainWindow.Browser.cs:1017-1073 and BrowserService.cs:390-430.
-        // A per-navigation token keeps late messages from an outgoing page from releasing a new claim.
-        internal const string PlaylistAutoPlayScript = """
-            (async function() {
-                const token = '__CCP_PLAYLIST_TOKEN__';
-                window.__ccpPlaylistToken = token;
-                window._ccpTakeoverStopped = false;
-                const current = () => window.__ccpPlaylistToken === token && !window._ccpTakeoverStopped;
-                const post = state => {
-                    if (!current()) return;
-                    const message = 'ccp-playlist:' + token + ':' + state;
-                    try {
-                        if (window.invokeCSharpAction) window.invokeCSharpAction(message);
-                        else if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(message);
-                    } catch (_) {}
-                };
-                let active = null, notified = false, beat = null, fallback = null;
-                const observer = new MutationObserver(() => scan());
-                const cleanup = () => { observer.disconnect(); clearInterval(beat); clearTimeout(fallback); document.removeEventListener('playing', wake, true); beat = fallback = null; };
-                window.__ccpPlaylistCleanup = cleanup;
-                const bind = audio => {
-                    if (!audio || audio.__ccpPlaylistBound === token) return;
-                    audio.__ccpPlaylistBound = token;
-                    audio.addEventListener('playing', () => { active = audio; notified = true; post('playing'); });
-                    audio.addEventListener('ended', () => { active = null; notified = true; post('ended'); });
-                    audio.addEventListener('pause', () => setTimeout(() => {
-                        if (active === audio && audio.paused && !audio.ended) { active = null; post('ended'); }
-                    }, 2000));
-                };
-                const scan = () => document.querySelectorAll('audio').forEach(bind);
-                const start = () => {
-                    scan();
-                    observer.observe(document.body, { childList: true, subtree: true });
-                    if (beat === null) beat = setInterval(() => { if (active && !active.paused && !active.ended) post('progress'); }, 1000);
-                };
-                const wake = e => {
-                    if (window.__ccpPlaylistToken !== token || !window._ccpTakeoverStopped || e.target?.tagName !== 'AUDIO') return;
-                    window._ccpTakeoverStopped = false;
-                    active = e.target; notified = true; post('playing'); start();
-                };
-                document.addEventListener('playing', wake, true);
-                window.addEventListener('pagehide', () => { post('navigated'); cleanup(); document.removeEventListener('playing', wake, true); }, { once: true });
-                if ('__CCP_PLAYLIST_PASSIVE__' === 'yes') { window._ccpTakeoverStopped = true; return; }
-                start();
-                let btn = document.querySelector('button.play-action');
-                for (let i = 0; i < 20 && !btn; i++) {
-                    await new Promise(r => setTimeout(r, 250));
-                    if (!current()) return;
-                    btn = document.querySelector('button.play-action');
-                }
-                if (!btn) { post('failed'); return; }
-                if (!current()) return;
-                try { btn.click(); } catch (_) { post('failed'); return; }
-                fallback = setTimeout(() => { if (!notified) { notified = true; post('playing'); } }, 3000);
-            })();
-            """;
-
-        /// <summary>Points the web view at a URL. A missing host returns false.</summary>
-        private bool NavigateBrowser(string url, bool autoPlayFullscreen = false)
+        /// <summary>Points the web view at a URL. A missing host (the tab is not in the tree, as in
+        /// a single-view render) is a no-op that returns false, never a throw.</summary>
+        private bool NavigateBrowser(string url, bool linkNavigation = false, bool autoPlayFullscreen = false, bool appDriven = false)
         {
             CancelVideoAutoPlay();
             try
@@ -381,25 +269,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var host = BrowserView;
                 if (host == null) return false;
                 var target = new Uri(url);
-                var playlist = autoPlayFullscreen && url.Contains("bambicloud.com/playlist/", StringComparison.OrdinalIgnoreCase);
-                if (playlist && host.HasEngine) ClaimPlaylist(host);
-                if (autoPlayFullscreen && host.HasEngine) ArmVideoAutoPlay(host, playlist);
-                var refusals = host.RefusedNavigations;
-                host.Navigate(target);   // even when equal: WPF #867, re-click goes home
-                if (playlist && host.RefusedNavigations != refusals) { CancelVideoAutoPlay(); return false; }
-                Log.Information("Browser navigated to {Url}", url);
+                if (BrowserPage?.PrepareBrowserNavigation() == false) return false;
+                // WPF MainWindow.Browser.cs:458,730: later links waiting for init use 50%.
+                host.SetBrowserZoom(host.BrowserZoomReady || (linkNavigation && host.BrowserZoom is not null) ? 0.5 : 0.75);
+                if (autoPlayFullscreen && WantsVideoAutoPlay(url, host)) { LockCardWindow.BeginWebVideoTakeover(); ArmVideoAutoPlay(host, url, appDriven); }
+                if (!host.Navigate(target)) { CancelVideoAutoPlay(); return false; }   // even when equal: WPF #867, re-click goes home
+                Log.Information("Browser navigated to {Host}", ConditioningControlPanel.Services.Logging.UrlLog.Host(url));
                 return true;
             }
             catch (Exception ex)
             {
                 CancelVideoAutoPlay();
-                Log.Warning(ex, "Browser navigation failed for {Url}", url);
+                Log.Warning("Browser navigation failed for {Host}: {ErrorType}", ConditioningControlPanel.Services.Logging.UrlLog.Host(url), ex.GetType().Name);
                 return false;
             }
         }
 
         /// <summary>WPF's <c>_browser.NavigationCompleted</c> handler (MainWindow.Browser.cs:132-160),
-        /// minus the audio-sync injection. Forwarded by
+        /// minus the unported audio-sync service injection. Forwarded by
         /// SettingsTabView from its WebHost with the LIVE url, so a link clicked inside the page
         /// is looked up too, not just the URL we asked for.</summary>
         internal void OnBrowserNavigationCompleted(Uri url)
@@ -414,8 +301,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             TriggerCatalogueLookupForNavigation(url.AbsoluteUri);   // escaped, like CoreWebView2.Source
         }
 
-        /// <summary>Back to the selected site's homepage. Shared by the reload button and the
-        /// remote video-stop path, exactly as on WPF.</summary>
+        /// <summary>WPF MainWindow.Browser.cs:225: first load uses the mod's exact URL,
+        /// not a site root.</summary>
+        // Explicit Reload continues to use the selected site.
+        internal void LoadInitialBrowserHome()
+        {
+            if (BrowserBlockedOffline()) return;
+            RevealDashboardBrowser("browser-init");
+            NavigateBrowser(App.Mods?.GetDefaultBrowserUrl() ?? BambiCloudHome);
+        }
+
         private void NavigateBrowserToCurrentSiteHome()
         {
             RevealDashboardBrowser("reload");   // WPF Browser.cs:3153 / :603 (site-toggle)
@@ -442,21 +337,65 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>Navigates the embedded browser and brings its tab forward. Public because
         /// the callers live elsewhere on WPF (speech-bubble links, the remote controller).</summary>
-        /// <param name="autoPlayFullscreen">Requests video playback and fullscreen after navigation.
-        /// Playlist playback claims a Takeover guard; the shared browser media service remains unported.</param>
+        /// <param name="autoPlayFullscreen">Requests video playback and fullscreen once the page has loaded.
+        /// BambiCloud playlists take their own autoplay script.</param>
         public bool NavigateToUrlInBrowser(string url, bool autoPlayFullscreen = false, bool userInitiated = true)
         {
-            if (string.IsNullOrWhiteSpace(url) || BrowserBlockedOffline(userInitiated))
+            if (!PrepareBrowserNavigation(url, autoPlayFullscreen, userInitiated)) { CancelVideoAutoPlay(); return false; }
+            // WPF MainWindow/MainWindow.Browser.cs:487-498: HTTPS only, after the offline gate.
+            // ponytail: an unavailable adapter is known immediately; no 12-second ready poll is needed.
+            // The navigation may rebuild a failed adapter first (WebHost.RetryFailedConstruction).
+            var navigated = NavigateBrowser(url, linkNavigation: true, autoPlayFullscreen: autoPlayFullscreen, appDriven: !userInitiated);
+            if (BrowserView is { HasEngine: false })
             {
-                CancelVideoAutoPlay();
-                return false;
+                // reports false with no engine; the fallback panel still names the URL
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                    Platform.ExternalOpener.Open(url);
+                return true;
             }
+            return navigated;
+        }
 
-            // WPF's FocusBrowserSurface, minus the pop-out branch: there is no browser pop-out
-            // window on this head, so the embedded surface is always the one to bring forward.
-            ShowTab("settings");
-            RevealDashboardBrowser("focus-surface");   // WPF Browser.cs:349
-            Activate();
+        internal async System.Threading.Tasks.Task<bool?> NavigateCompanionUrlAsync(string url)
+        {
+            CancelVideoAutoPlay();
+            if (!PrepareBrowserNavigation(url, true, true)) return false;
+            if (BrowserPage?.PrepareBrowserNavigation() == false) return false;
+            var host = BrowserView;
+            if (host == null) return false;
+            // A companion link is a link (WPF NavigateToUrlInBrowser :729): 50% once the browser exists.
+            host.SetBrowserZoom(host.BrowserZoomReady || host.BrowserZoom is not null ? 0.5 : 0.75);
+            var request = _browserRequestGeneration;
+            var takeover = WantsVideoAutoPlay(url, host);
+            // WPF CompanionLinkLauncher.cs:48 / AvatarTubeWindow.Speech.cs:1610: claim the media session
+            // as AvatarLink before navigating and release it if the embedded browser cannot take the link.
+            var media = BrowserMediaSession.Shared;
+            var mediaClaim = ++_browserMediaClaimGeneration;
+            media.ReplaceSession(BrowserMediaSession.MediaOwner.AvatarLink, takeover: true);
+            if (takeover) LockCardWindow.BeginWebVideoTakeover();
+            void ReleaseClaim()
+            {
+                if (takeover && request == _browserRequestGeneration) LockCardWindow.EndWebVideo();
+                if (mediaClaim == _browserMediaClaimGeneration && media.Owner == BrowserMediaSession.MediaOwner.AvatarLink)
+                    media.OnMediaStopped("embedded-browser-unavailable");
+            }
+            bool? result;
+            try { result = await host.NavigateWhenReadyAsync(new Uri(url)); }
+            catch { ReleaseClaim(); throw; }
+            if (result != true) ReleaseClaim();
+            // Armed only once this request was the one that loaded: panic or a newer navigation
+            // during the gate wait bumps the generation, and a refused or cancelled wait plays nothing.
+            if (result == true && request == _browserRequestGeneration && WantsVideoAutoPlay(url, host))
+                ArmVideoAutoPlay(host, url);
+            return result;
+        }
+
+        private bool PrepareBrowserNavigation(string url, bool autoPlayFullscreen, bool userInitiated)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return false;
+            if (BrowserBlockedOffline(userInitiated)) return false;
+
+            FocusBrowserSurface(); // WPF MainWindow.Browser.cs:331-385
 
             // Move the radios to match the URL, deselecting both for an external link so that
             // clicking either one afterwards navigates back to it. Safe to write: the handlers
@@ -467,10 +406,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (bambi != null) bambi.IsChecked = lower.Contains("bambicloud.com");
             if (hypno != null) hypno.IsChecked = lower.Contains("hypnotube.com");
 
-            // WPF BrowserService.cs:1205-1214 returns false if no native adapter accepted
-            // the request. Naming a URL in WebHost's fallback panel is not navigation:
-            // companion watch chips need this failure to reach their HTTPS fallback.
-            return NavigateBrowser(url, autoPlayFullscreen) && BrowserView?.HasEngine == true;
+            return true;
         }
 
         // ============================== the profile viewer ==============================
@@ -495,6 +431,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var page = ProfilePage;
                 if (page == null) return;
+                page.InvalidateProfileRequests();
 
                 var wrapper = page.FindControl<Grid>("ProfileCardWrapper");
                 if (wrapper != null) wrapper.IsVisible = false;
@@ -509,6 +446,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var patreon = page.FindControl<Image>("ProfilePatreonTierBadge");
                 if (patreon != null) patreon.IsVisible = false;
 
+                var badge = page.FindControl<Image>("ProfilePatreonBadge");
+                if (badge != null) badge.IsVisible = false;
+                var banner = page.FindControl<Border>("ProfilePatreonTierBanner");
+                if (banner != null) banner.IsVisible = false;
                 SetProfileViewingSelf(true);
             }
             catch (Exception ex) { Log.Debug("ClearProfileViewer: {E}", ex.Message); }
@@ -556,12 +497,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// full sign-out that pushes nothing and wipes the quest file (AccountSeed.Logout(accountDeleted: true)).</summary>
         internal async System.Threading.Tasks.Task DeleteProfileAsync()
         {
-            var button = ProfilePage?.FindControl<Button>("BtnDeleteProfile");
+            // WPF MainWindow.Browser.cs:1826-1828: both doors (Profile bin, Settings > Data) are off during the request.
+            Button?[] doors = { ProfilePage?.FindControl<Button>("BtnDeleteProfile"), AppSettingsPage?.SectionData.BtnDeleteAccount };
             try
             {
                 if (!await new Dialogs.DisplayNameDialog("delete").ShowDialog<bool>(this)) return;
 
-                if (button != null) button.IsEnabled = false;
+                foreach (var d in doors) if (d != null) d.IsEnabled = false;
                 var (success, error) = await CoreAccount.DeleteAccountAsync();
                 if (success)
                 {
@@ -580,7 +522,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             finally
             {
-                if (button != null) button.IsEnabled = true;
+                foreach (var d in doors) if (d != null) d.IsEnabled = true;
             }
         }
     }

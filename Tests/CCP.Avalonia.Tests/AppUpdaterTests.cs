@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Media;
 using Avalonia.Headless;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -28,10 +32,18 @@ public sealed class AppUpdaterTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add(request.RequestUri!.AbsolutePath);
-            const string json = """
+            const string latest = """
                 {"tag_name":"v99.1.0","body":"notes","assets":[{"name":"ConditioningControlPanel-99.1.0-Setup.exe","size":1234,
                  "browser_download_url":"http://127.0.0.1:9/dl/ConditioningControlPanel-99.1.0-Setup.exe"}]}
                 """;
+            // ccp-bugs #1627: Latest (99.2.0) is Windows-only; the Linux head must offer the 99.1.0 beta instead.
+            const string list = """
+                [{"tag_name":"v99.2.0","draft":false,"prerelease":false,"body":"win","html_url":"https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.2.0",
+                  "assets":[{"name":"ConditioningControlPanel-99.2.0-Setup.exe","size":1,"browser_download_url":"http://127.0.0.1:9/dl/a"}]},
+                 {"tag_name":"v99.1.0-linux-beta1","draft":false,"prerelease":true,"body":"notes","html_url":"https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.1.0-linux-beta1",
+                  "assets":[{"name":"ConditioningControlPanel-99.1.0-linux-x64.tar.gz","size":1234,"browser_download_url":"http://127.0.0.1:9/dl/b"}]}]
+                """;
+            var json = request.RequestUri.AbsolutePath.EndsWith("/releases", StringComparison.Ordinal) ? list : latest;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
         }
     }
@@ -64,6 +76,7 @@ public sealed class AppUpdaterTests
         var feed = new FakeFeed();
         var oldVersion = CoreReleaseContent.AppVersionProvider;
         var oldOpen = AppUpdater.OpenUrl;
+        var oldBeta = AppUpdater.BetaInstall;
         var oldAccepted = CoreSettings.Current.HasAcceptedAgeVerification;
         string? opened = null;
         await AvaloniaTestDispatcher.RunAsync(async () =>
@@ -72,6 +85,7 @@ public sealed class AppUpdaterTests
             {
                 if (Application.Current is null)
                     AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
                         .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                         .SetupWithoutStarting();
 
@@ -84,6 +98,7 @@ public sealed class AppUpdaterTests
                 Assert.Equal("http://127.0.0.1:9/api", AppUpdater.ApiBase());
 
                 AppUpdater.Handler = feed;
+                AppUpdater.BetaInstall = () => true;
                 AppUpdater.OpenUrl = (_, url) => { opened = url; return Task.CompletedTask; };
                 CoreReleaseContent.AppVersionProvider = () => "6.11.3";
 
@@ -94,11 +109,24 @@ public sealed class AppUpdaterTests
                 CoreSettings.Current.HasAcceptedAgeVerification = false;
                 ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
                 var shell = new MainShellWindow();
+                StartupLadder.ModalWindowReady = () => shell.IsVisible;
                 shell.Show();
+                var prior = new TaskCompletionSource();
+                StartupLadder.EnqueueModal("prior", 20, () => prior.Task);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+                for (var i = 0; i < 5; i++) await Task.Yield();
                 var startup = AppUpdater.StartupAsync(shell);
                 await Task.Delay(1500);
                 Assert.Null(AppUpdater.OpenDialog);   // waits behind the age gate
                 CoreSettings.Current.HasAcceptedAgeVerification = true;
+                await startup;
+                Assert.True(MainShellWindow.IsStartupDialogShowing);
+                Assert.Null(AppUpdater.OpenDialog);
+                prior.SetResult();
+                for (var i = 0; i < 5; i++) await Task.Yield();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
                 for (var i = 0; i < 100 && AppUpdater.OpenDialog is null; i++) await Task.Delay(50);
                 var dialog = AppUpdater.OpenDialog;
                 Assert.NotNull(dialog);   // offered once at startup, as WPF App.xaml.cs:4903
@@ -112,13 +140,14 @@ public sealed class AppUpdaterTests
                 Assert.Equal(Loc.GetF("tooltip_update_to_version_download", "99.1.0"), ToolTip.GetTip(pill));
 
                 await AppUpdater.PillClickedAsync(shell);
-                Assert.Equal(ReleaseLinks.ReleasesPageUrl, opened);
-                // Only the feed was read: no releases/tags lookup, no asset GET.
-                Assert.Equal(new[] { "/api/releases/latest" }, feed.Requests);
+                // The Linux beta's own page, never /releases/latest (Windows-only 99.2.0, ccp-bugs #1627).
+                Assert.Equal("https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.1.0-linux-beta1", opened);
+                // Only the release list was read: no releases/latest, no releases/tags lookup, no asset GET.
+                Assert.Equal(new[] { "/api/releases" }, feed.Requests);
 
                 // "Later": the version is skipped for 24h, so the next startup neither lights nor asks.
                 dialog.FindControl<Button>("BtnLater")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                await startup;
+                for (var i = 0; i < 100 && ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData) != "99.1.0"; i++) await Task.Delay(50);
                 Assert.Equal("99.1.0", ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData));
                 var shell2 = new MainShellWindow();
                 shell2.Show();
@@ -131,6 +160,7 @@ public sealed class AppUpdaterTests
             finally
             {
                 AppUpdater.Handler = null;
+                AppUpdater.BetaInstall = oldBeta;
                 AppUpdater.OpenUrl = oldOpen;
                 CoreReleaseContent.AppVersionProvider = oldVersion;
                 CoreSettings.Current.HasAcceptedAgeVerification = oldAccepted;
@@ -139,6 +169,179 @@ public sealed class AppUpdaterTests
             }
         });
     }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public Task FailedUpdateReportWaitsForTheEarlierModal(bool tray) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var version = CoreReleaseContent.AppVersionProvider;
+        var accepted = CoreSettings.Current.HasAcceptedAgeVerification;
+        MainShellWindow? shell = null;
+        try
+        {
+            CoreReleaseContent.AppVersionProvider = () => "99.1.0";
+            CoreSettings.Current.HasAcceptedAgeVerification = true;
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+            AppUpdater.Handler = new FakeFeed();
+            ReleaseFeed.SetPendingUpdateAttempt(CorePaths.UserData, "99.2.0");
+            shell = new MainShellWindow();
+            var ready = true;   // tray: the ladder never sees a ready panel and abandons the report
+            StartupLadder.ModalWindowReady = () => ready && shell.IsVisible;
+            shell.Show();
+            var prior = new TaskCompletionSource();
+            StartupLadder.EnqueueModal("prior", 5, () => prior.Task);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+            for (var i = 0; i < 5; i++) await Task.Yield();
+            await AppUpdater.StartupAsync(shell);
+            Assert.Empty(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog>());
+            ready = !tray;
+            prior.SetResult();
+            for (var i = 0; i < 5; i++) await Task.Yield();
+            ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+            for (var i = 0; tray && i <= (int)(StartupLadder.ModalMaxWait / StartupLadder.ModalPoll); i++)
+            { ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalPoll); for (var j = 0; j < 5; j++) await Task.Yield(); }
+            for (var i = 0; i < 100 && !shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog>().Any(); i++) await Task.Delay(20);
+            Assert.Single(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog>()).Close();
+        }
+        finally
+        {
+            shell?.Close();
+            AppUpdater.Handler = null;
+            CoreReleaseContent.AppVersionProvider = version;
+            CoreSettings.Current.HasAcceptedAgeVerification = accepted;
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+        }
+    });
+
+    [Fact]
+    public async Task LauncherChipOffersOnceBeforeStartupAndFollowsLockdown()
+    {
+        var (installed, offered, latest) = (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest);
+        var (offline, motion, accepted, version, lockdown) = (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel,
+            CoreSettings.Current.HasAcceptedAgeVerification, CoreReleaseContent.AppVersionProvider, LockdownService.Current);
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            AppUpdater.Installed = () => true;
+            AppUpdater._offered = false;
+            CoreSettings.Current.OfflineMode = false;
+            AppUpdater.Latest = null;
+            AppUpdater.Handler = new FakeFeed();
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+            CoreReleaseContent.AppVersionProvider = () => "6.11.3";
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+            CoreSettings.Current.HasAcceptedAgeVerification = false;
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+            var ld = LockdownService.Current = new LockdownService();
+            var shell = new MainShellWindow();
+            var launcher = new LauncherWindow();
+            try
+            {
+                shell.Show();
+                launcher.Show();
+                var chip = launcher.FindControl<Button>("UpdateChip")!;
+                Assert.False(chip.IsVisible);
+                var startup = AppUpdater.StartupAsync(shell);
+                for (var i = 0; i < 100 && !chip.IsVisible; i++) await Task.Delay(50);
+                Assert.True(chip.IsVisible);
+                Assert.Equal(Loc.GetF("launcher_update_tooltip", "99.1.0"), ToolTip.GetTip(chip));
+                ld.Activate(TimeSpan.FromMinutes(30));
+                Assert.False(chip.IsVisible);
+                ld.Deactivate();
+                Assert.True(chip.IsVisible);
+                chip.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 100 && AppUpdater.OpenDialog is null; i++) await Task.Delay(50);
+                Assert.NotNull(AppUpdater.OpenDialog);
+                AppUpdater.OpenDialog!.FindControl<Button>("BtnLater")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                CoreSettings.Current.HasAcceptedAgeVerification = true;
+                Assert.Same(startup, await Task.WhenAny(startup, Task.Delay(3000)));
+                Assert.Null(AppUpdater.OpenDialog);
+            }
+            finally
+            {
+                if (ld.IsActive) ld.Deactivate();
+                launcher.Close(); shell.Close();
+                AppUpdater.Handler = null;
+                ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest) = (installed, offered, latest);
+                (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel, CoreSettings.Current.HasAcceptedAgeVerification) = (offline, motion, accepted);
+                CoreReleaseContent.AppVersionProvider = version;
+                LockdownService.Current = lockdown;
+            }
+        });
+    }
+
+    [Fact]
+    public async Task UninstalledWindowsCheckStaysOffline()
+    {
+        var feed = new FakeFeed();
+        var oldApi = Environment.GetEnvironmentVariable("CCP_UPDATE_API_URL");
+        var (installed, offline) = (AppUpdater.Installed, CoreSettings.Current.OfflineMode);
+        try
+        {
+            AppUpdater.Installed = () => false;
+            AppUpdater.Handler = feed;
+            CoreSettings.Current.OfflineMode = false;
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+            Assert.Null(await AppUpdater.CheckAsync(force: true));
+            Assert.Empty(feed.Requests);
+        }
+        finally
+        {
+            AppUpdater.Handler = null; Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", oldApi);
+            (AppUpdater.Installed, CoreSettings.Current.OfflineMode) = (installed, offline);
+        }
+    }
+
+    [Fact]
+    public void LauncherChipMotionUsesMatchingWpfCurves() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var (motion, gentle, probe, stamp, lockdown, latest) = (CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals,
+            UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp, LockdownService.Current, AppUpdater.Latest);
+        CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+        CoreSettings.Current.GentleVisuals = false;
+        UiMotionPreference.OsProbe = () => true;
+        UiMotionPreference.CacheStamp = long.MinValue;
+        LockdownService.Current = null;
+        AppUpdater.Latest = null;
+        var launcher = new LauncherWindow();
+        try
+        {
+            launcher.Show();
+            var chip = launcher.FindControl<Button>("UpdateChip")!;
+            var scale = Assert.IsType<ScaleTransform>(chip.RenderTransform);
+            AppUpdater.Latest = new ConditioningControlPanel.Models.UpdateInfo { Version = "99.1.0", IsNewer = true };
+            var x = scale.Transitions!.OfType<DoubleTransition>().Single(t => t.Property == ScaleTransform.ScaleXProperty);
+            var y = scale.Transitions!.OfType<DoubleTransition>().Single(t => t.Property == ScaleTransform.ScaleYProperty);
+            Assert.Equal(TimeSpan.FromMilliseconds(240), x.Duration);
+            Assert.Equal(x.Duration, y.Duration);
+            var pop = Assert.IsType<ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude>(x.Easing);
+            Assert.Equal(0.4, pop.Amplitude);
+            Assert.Same(pop, y.Easing);
+            Assert.Equal(1 - (0.5 * 0.5 * 0.5 - 0.4 * 0.5 * Math.Sin(Math.PI * 0.5)), pop.Ease(0.5), 10);
+
+            AppUpdater.Latest = null;
+            x = scale.Transitions!.OfType<DoubleTransition>().Single(t => t.Property == ScaleTransform.ScaleXProperty);
+            y = scale.Transitions!.OfType<DoubleTransition>().Single(t => t.Property == ScaleTransform.ScaleYProperty);
+            Assert.Equal(TimeSpan.FromMilliseconds(160), x.Duration);
+            Assert.Equal(x.Duration, y.Duration);
+            Assert.IsType<QuadraticEaseIn>(x.Easing);
+            Assert.Same(x.Easing, y.Easing);
+            Assert.Equal(0.25, x.Easing.Ease(0.5), 10);
+        }
+        finally
+        {
+            launcher.Close();
+            (CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals) = (motion, gentle);
+            (UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = (probe, stamp);
+            (LockdownService.Current, AppUpdater.Latest) = (lockdown, latest);
+        }
+    });
 
     /// <summary>
     /// WPF ddc9dd047 on this head: a loopback server sends the installer's headers and 1000 bytes, then

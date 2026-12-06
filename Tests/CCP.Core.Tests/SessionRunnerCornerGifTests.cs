@@ -53,6 +53,103 @@ public sealed class SessionRunnerCornerGifTests : IDisposable
         },
     };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IdleSessionStartRefreshesStandaloneBeforeSessionAdmission(bool sessionCornerEnabled)
+    {
+        CoreEngine.Stop();
+        var previous = CoreCornerGif.RefreshHandler;
+        var refreshes = 0;
+        CoreCornerGif.RefreshHandler = index =>
+        {
+            Assert.True(CoreEngine.IsRunning);
+            Assert.Equal(-1, index);
+            refreshes++;
+            _standalone = true; // the surface claims a saved standalone slot, including queued shows
+        };
+        try
+        {
+            var session = Gamer();
+            session.Settings.CornerGifEnabled = sessionCornerEnabled;
+            _runner.Start(session);
+            Assert.True(CoreEngine.IsRunning);
+            Assert.Equal(1, refreshes);
+            Assert.True(_standalone);
+            Assert.False(_runner.CornerGifShown);
+            Assert.Empty(_events);
+        }
+        finally { CoreCornerGif.RefreshHandler = previous; }
+    }
+
+    private sealed class FailureSink : Serilog.Core.ILogEventSink
+    {
+        public readonly List<string> Steps = new();
+        public void Emit(Serilog.Events.LogEvent e)
+        {
+            if (e.Exception != null && e.Properties.TryGetValue("Step", out var step))
+                Steps.Add((string)((Serilog.Events.ScalarValue)step).Value!);
+        }
+    }
+
+    [Fact]
+    public void Stop_reports_each_failure_and_still_restores_and_notifies()
+    {
+        _runner.Start(Gamer());
+        var sink = new FailureSink();
+        var previous = Serilog.Log.Logger;
+        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        Serilog.Log.Logger = logger;
+        bool stopped = false;
+        _runner.Stopped += (_, _) => stopped = true;
+        CoreCornerGif.SessionCloseHandler = _ => throw new InvalidOperationException("close");
+        System.ComponentModel.PropertyChangedEventHandler failRestore = (_, _) => throw new InvalidOperationException("restore");
+        CoreSettings.Current.PropertyChanged += failRestore;
+        try
+        {
+            _runner.Stop();
+            Assert.Contains("stop:corner-gif", sink.Steps);
+            Assert.Contains("stop:restore-settings", sink.Steps);
+            Assert.True(stopped);
+            Assert.Null(_runner.CurrentSession);
+            Assert.False(_runner.IsRunning || CoreEngine.IsRunning);
+        }
+        finally
+        {
+            CoreSettings.Current.PropertyChanged -= failRestore;
+            Serilog.Log.Logger = previous;
+        }
+    }
+
+    [Fact]
+    public void Resume_reports_first_failure_per_step_and_resets_for_the_next_session()
+    {
+        _runner.Start(Gamer());
+        var sink = new FailureSink();
+        var previous = Serilog.Log.Logger;
+        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        Serilog.Log.Logger = logger;
+        try
+        {
+            CoreCornerGif.SessionShowHandler = _ => throw new InvalidOperationException("show");
+            for (int i = 0; i < 2; i++) { _runner.Pause(); _runner.Resume(); }
+            Assert.Equal(new[] { "resume:corner-gif" }, sink.Steps);
+            // Another guarded step gets its own first trace in the same session.
+            _runner.RunStep("resume:other", () => throw new InvalidOperationException("other"));
+            _runner.RunStep("resume:other", () => throw new InvalidOperationException("other"));
+            Assert.Equal(new[] { "resume:corner-gif", "resume:other" }, sink.Steps);
+            Assert.True(_runner.IsRunning && !_runner.IsPaused);
+            _runner.Stop();
+            CoreCornerGif.SessionShowHandler = _ => { };
+            _runner.Start(Gamer());
+            CoreCornerGif.SessionShowHandler = _ => throw new InvalidOperationException("show");
+            _runner.Pause();
+            _runner.Resume();
+            Assert.Equal(2, sink.Steps.FindAll(s => s == "resume:corner-gif").Count);
+        }
+        finally { Serilog.Log.Logger = previous; }
+    }
+
     [Fact]
     public void ShownAtStart_HiddenByPause_BackOnResume_EndMinuteHandsTheCornerBack()
     {
@@ -145,6 +242,58 @@ public sealed class SessionRunnerCornerGifTests : IDisposable
         _runner.UpdateCornerGif(ss => ss.CornerGifOpacity = 55);
         Assert.Equal(new[] { "show TopRight 250 40", "hide", "show TopRight 250 55" }, _events);
         Assert.Equal(55, _runner.CurrentSession!.Settings.CornerGifOpacity);
+    }
+
+    [Fact]
+    public void OpacityEditChangesShownSessionWithoutRecreatingIt_AndIsIgnoredWhileHidden()
+    {
+        var edits = new List<int>();
+        var previous = CoreCornerGif.SessionOpacityHandler;
+        CoreCornerGif.SessionOpacityHandler = edits.Add;
+        try
+        {
+            var session = Gamer(start: 2);
+            _standalone = true;
+            _runner.Start(session);
+            _runner.UpdateCornerGifOpacity(70);
+            Assert.Equal(40, session.Settings.CornerGifOpacity);
+            Assert.Empty(edits);
+            _standalone = false;
+            _runner.Tick(TimeSpan.FromMinutes(2));
+            _runner.UpdateCornerGifOpacity(70);
+            Assert.Equal(70, session.Settings.CornerGifOpacity);
+            Assert.Equal(new[] { 70 }, edits);
+            Assert.Equal(new[] { "show TopRight 250 40" }, _events);
+            _runner.Pause();
+            _runner.UpdateCornerGifOpacity(20);
+            Assert.Equal(70, session.Settings.CornerGifOpacity);
+            Assert.Single(edits);
+        }
+        finally { CoreCornerGif.SessionOpacityHandler = previous; }
+    }
+
+    [Fact]
+    public void PositionEditRemembersHiddenCornerAndMovesShownSurfaceWithoutRecreate()
+    {
+        var moves = new List<CornerPosition>();
+        var previous = CoreCornerGif.SessionPositionHandler;
+        CoreCornerGif.SessionPositionHandler = moves.Add;
+        try
+        {
+            var session = Gamer(start: 2);
+            _standalone = true;
+            _runner.Start(session);
+            _runner.UpdateCornerGifPosition(CornerPosition.BottomLeft);
+            Assert.Equal(CornerPosition.BottomLeft, session.Settings.CornerGifPosition);
+            Assert.Empty(moves);
+            _standalone = false;
+            _runner.Tick(TimeSpan.FromMinutes(2));
+            _runner.UpdateCornerGifPosition(CornerPosition.BottomRight);
+            Assert.Equal(CornerPosition.BottomRight, session.Settings.CornerGifPosition);
+            Assert.Equal(new[] { CornerPosition.BottomRight }, moves);
+            Assert.Equal(new[] { "show BottomLeft 250 40" }, _events);
+        }
+        finally { CoreCornerGif.SessionPositionHandler = previous; }
     }
 
     [Theory]

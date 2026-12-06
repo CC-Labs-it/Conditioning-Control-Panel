@@ -3,11 +3,14 @@ import { runInNewContext } from 'node:vm';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-const source = readFileSync(new URL('../../CCP.Avalonia/Views/Windows/MainShellWindow.Browser.cs', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../CCP.Avalonia/Views/Controls/WebHostTakeover.cs', import.meta.url), 'utf8');
 const script = source.match(/internal const string VideoAutoPlayScript = """\s*([\s\S]*?)\s*""";/)?.[1];
 assert.ok(script, 'production script exists');
-const stopScript = source.match(/internal const string PanicBrowserMediaScript = """\s*([\s\S]*?)\s*""";/)?.[1];
-assert.ok(stopScript, 'production panic script exists');
+// The panic surface runs WebHostMedia.PanicPauseScript, a concatenation of plain C# string literals.
+const media = readFileSync(new URL('../../CCP.Avalonia/Views/Controls/WebHostMedia.cs', import.meta.url), 'utf8');
+const panicBody = media.split('internal const string PanicPauseScript =')[1]?.split(/;\r?\n/)[0];
+assert.ok(panicBody, 'production panic script exists');
+const stopScript = [...panicBody.matchAll(/"([^"\n]*)"/g)].map(m => m[1]).join('');
 
 function page({ availableAfter = 0, blocked = false, muted = false, manualTimers = false, deferredPlay = null } = {}) {
     const listeners = {};
@@ -22,17 +25,21 @@ function page({ availableAfter = 0, blocked = false, muted = false, manualTimers
         pause: () => videoPauses++,
         requestFullscreen: () => { enters++; return Promise.resolve(); },
     };
+    const docListeners = {};
+    const posts = [];
     const document = {
+        addEventListener: (event, handler) => { (docListeners[event] ??= []).push(handler); },
         querySelector: () => ++queries > availableAfter ? video : null,
         querySelectorAll: () => [video, audio],
         fullscreenElement: video,
         exitFullscreen: () => { exits++; },
     };
-    const window = { __ccpMuted: muted };
+    const window = { __ccpMuted: muted, chrome: { webview: { postMessage: m => posts.push(JSON.parse(m).type) } } };
     const context = { document, window, setTimeout: (f, ms) => { intervals.push(ms); if (manualTimers) timers.push(f); else f(); } };
     const run = () => runInNewContext(script, context);
     const stop = () => runInNewContext(stopScript, context);
-    return { video, document, window, run, stop, listeners, intervals, timers,
+    const fire = event => (docListeners[event] ?? []).forEach(h => h());
+    return { video, document, window, run, stop, listeners, intervals, timers, posts, fire,
         counts: () => ({ queries, plays, enters, exits }), pauses: () => [videoPauses, audioPauses] };
 }
 
@@ -46,6 +53,22 @@ test('waits for video, plays, requests fullscreen and exits on end or double cli
     p.listeners.dblclick({ preventDefault: () => prevented++, stopPropagation: () => prevented++ });
     assert.equal(prevented, 2);
     assert.equal(p.counts().exits, 2);
+});
+
+test('Esc or F11 leaving fullscreen posts fsExit once, only after fullscreen was entered', async () => {
+    const p = page();
+    p.document.fullscreenElement = null;
+    await p.run();
+    p.fire('fullscreenchange');
+    assert.deepEqual(p.posts, []);
+    p.document.fullscreenElement = p.video;
+    p.fire('fullscreenchange');
+    p.document.fullscreenElement = null;
+    p.fire('webkitfullscreenchange');
+    assert.deepEqual(p.posts, ['fsExit']);
+    p.fire('fullscreenchange');
+    p.listeners.ended();
+    assert.deepEqual(p.posts, ['fsExit']);
 });
 
 test('blocked playback requests fullscreen once the user starts it and keeps the saved mute', async () => {
@@ -89,6 +112,17 @@ test('panic pauses page audio and video and exits active fullscreen', async () =
     assert.equal(p.window._ccpTakeoverStopped, true);
 });
 
+test('panic exits a prefixed WebKit fullscreen too', () => {
+    let exits = 0;
+    const document = {
+        querySelectorAll: () => [],
+        webkitFullscreenElement: {},
+        webkitExitFullscreen: () => { exits++; },
+    };
+    runInNewContext(stopScript, { document, window: {} });
+    assert.equal(exits, 1);
+});
+
 test('panic prevents a late play promise or a later user play event from reopening fullscreen', async () => {
     let resolvePlay;
     const p = page({ deferredPlay: new Promise(resolve => { resolvePlay = resolve; }) });
@@ -104,16 +138,4 @@ test('panic prevents a late play promise or a later user play event from reopeni
     blocked.stop();
     blocked.listeners.playing();
     assert.equal(blocked.counts().enters, 0);
-});
-
-
-test('panic exits the WebKit fullscreen variant', () => {
-    const p = page();
-    let exited = 0;
-    p.document.fullscreenElement = null;
-    p.document.exitFullscreen = null;
-    p.document.webkitFullscreenElement = p.video;
-    p.document.webkitExitFullscreen = () => { exited++; };
-    p.stop();
-    assert.equal(exited, 1);
 });

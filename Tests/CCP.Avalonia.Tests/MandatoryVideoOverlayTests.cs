@@ -23,6 +23,54 @@ namespace CCP.Avalonia.Tests;
 /// closes it. Skips where ffmpeg (to make the clip) or libvlc is missing.</summary>
 public sealed class MandatoryVideoOverlayTests
 {
+    [Theory]
+    [InlineData(true, 0.75)]
+    [InlineData(false, 0.0)]
+    public Task BrowserSurfaceControlsUseTheInjectedInvokerAndKeepMirrorsSilent(bool primary, double expected) =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var scripts = new System.Collections.Generic.List<string>();
+            var surface = new BrowserVideoSurface(script => { scripts.Add(script); return Task.FromResult<string?>("true"); });
+            surface.Start("http://localhost/clip.mp4", primary, 50);
+            surface.View.OnNavigationCompleted(new Uri("about:blank"));
+            scripts.Clear();
+            surface.Pause();
+            surface.Resume();
+            surface.Seek(-10);
+            surface.Seek(2500);
+            surface.SetVolume(75);
+            Assert.Equal(expected, surface.Volume);
+            Assert.Equal(new[] { "window.ccpVideo?.pause();", "window.ccpVideo?.resume();",
+                "window.ccpVideo?.seek(0);", "window.ccpVideo?.seek(2500);",
+                $"window.ccpVideo?.volume({System.Text.Json.JsonSerializer.Serialize(expected)});" }, scripts);
+            surface.Dispose();
+            var count = scripts.Count;
+            surface.Resume();
+            surface.Seek(1);
+            surface.SetVolume(100);
+            Assert.Equal(count, scripts.Count);
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task BrowserSurfaceReportsOnlyTheFirstFailure() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var failures = new System.Collections.Generic.List<bool>();
+        var messages = 0;
+        var surface = new BrowserVideoSurface(_ => Task.FromResult<string?>("true"));
+        surface.Start("http://localhost/clip.mp4", true, 50);
+        surface.View.OnNavigationCompleted(new Uri("about:blank"));
+        surface.Failed += media => failures.Add(media);
+        surface.Message += _ => messages++;
+        var error = $"{{\"session\":\"{surface.SessionId}\",\"type\":\"error\",\"code\":4}}";
+        surface.Receive(error);
+        surface.Receive(error);
+        Assert.Equal(new[] { true }, failures);
+        Assert.Equal(1, messages);
+        surface.Dispose();
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void NoVideosDialogBlamesTheLengthFilterWhenItEmptiedTheLibrary()
     {
@@ -51,9 +99,14 @@ public sealed class MandatoryVideoOverlayTests
     {
         Assert.True(v.Trigger(strict));
         Assert.Empty(o.Windows);                          // the 1.3 s pre-roll
-        await Until(() => o.Windows.Count > 0 && (o.Sink?.FrameCount ?? 0) >= 3 && o.FirstFrameMs >= 0);
+        // The test starts waiting before the pre-roll, while the WPF-aligned watchdog allows eight
+        // seconds after Play for the first frame. Include both periods and a second for dispatch.
+        var frameWait = (int)Math.Ceiling(ConditioningControlPanel.Services.MandatoryVideoScheduler.PreRoll.TotalSeconds
+            + ConditioningControlPanel.Services.MandatoryVideoScheduler.NoFrameSeconds) + 1;
+        await Until(() => o.Windows.Count > 0 && (o.Sink?.FrameCount ?? 0) >= 3 && o.FirstFrameMs >= 0, frameWait);
         Assert.Single(o.Windows);
-        Assert.True(o.Sink!.FrameCount >= 3, "frames decoded");
+        Assert.True(o.Sink!.FrameCount >= 3, $"frames decoded (count={o.Sink.FrameCount}, first={o.FirstFrameMs}ms)");
+        Assert.True(o.FirstFrameMs >= 0, "first frame delivered to the window");
         var w = o.Windows[0];
         Assert.True(w.Topmost && w.WindowState == WindowState.FullScreen && w.IsVisible);
         Assert.Same(o.Sink.Bitmap, o.Surfaces[0].Video.Source);
@@ -110,7 +163,7 @@ public sealed class MandatoryVideoOverlayTests
                 await AvaloniaTestDispatcher.RunAsync(async () =>
                 {
                     if (Application.Current is null)
-                        AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                             .UseSkia()
                             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                             .SetupWithoutStarting();
@@ -278,6 +331,7 @@ public sealed class MandatoryVideoOverlayTests
                     w = await Open(strict: false);
                     o.FrameTs -= System.Diagnostics.Stopwatch.Frequency * 6;
                     o.GuardTick();
+                    await Until(() => o.Windows.Count == 1 && o.Windows[0] != w);
                     Assert.True(v.IsPlaying && o.Windows.Count == 1 && o.Windows[0] != w, "lost output replays the clip once");
                     await Framed();
                     o.FrameTs -= System.Diagnostics.Stopwatch.Frequency * 6;
@@ -293,6 +347,7 @@ public sealed class MandatoryVideoOverlayTests
                     o.PlayedSkew = 9;
                     o.FrameTs -= System.Diagnostics.Stopwatch.Frequency * 6;
                     o.GuardTick();
+                    await Until(() => o.Windows.Count == 1 && o.Windows[0] != w);
                     Assert.True(v.IsPlaying && o.Windows.Count == 1 && o.Windows[0] != w, "lost output at 9 s replays the clip");
                     await Framed();
                     o.GuardTick();
@@ -339,11 +394,11 @@ public sealed class MandatoryVideoOverlayTests
                     Assert.False(v.IsPlaying || o.GracePaused, "override on: panic wins");
                     shell.Close();
 
-                    // The max-length cap (VideoMaxDurationSeconds = 1) ends the next clip.
+                    // The max-length cap (VideoMaxDurationSeconds = 1) ends the next clip. The cap counts advancing
+                    // playback (VideoPlaybackClock, #3822), so the guard samples until it trips (3 s bound).
                     s.VideoMaxDurationSeconds = 1;
                     w = await Open(strict: false);
-                    await Task.Delay(1100);
-                    o.GuardTick();
+                    await Until(() => { o.GuardTick(); return !v.IsPlaying; }, 3);
                     Assert.False(v.IsPlaying, "max-length cap ends the clip");
                     Assert.Empty(o.Windows);
                 });
@@ -378,12 +433,14 @@ public sealed class MandatoryVideoOverlayTests
         var clip = Path.Combine(dir, "clip.y4m");
         try
         {
-            // A raw YUV4MPEG2 clip written here (CI has libvlc but no ffmpeg): 160x90, 25 fps, 10 s.
+            // A raw YUV4MPEG2 clip written here (CI has libvlc but no ffmpeg): 160x90, 25 fps, 60 s.
+            // Restack b77 (#3327): the test closes each run itself; a short clip can reach EOF on a loaded
+            // CI box before the mute/close assertions run.
             using (var f = File.Create(clip))
             {
                 f.Write(System.Text.Encoding.ASCII.GetBytes("YUV4MPEG2 W160 H90 F25:1 Ip A1:1 C420jpeg\n"));
                 var frame = new byte[160 * 90 * 3 / 2];
-                for (var n = 0; n < 250; n++)
+                for (var n = 0; n < 25 * 60; n++)
                 {
                     Array.Fill(frame, (byte)(n % 200 + 30), 0, 160 * 90);
                     Array.Fill(frame, (byte)128, 160 * 90, frame.Length - 160 * 90);
@@ -406,8 +463,9 @@ public sealed class MandatoryVideoOverlayTests
             {
                 await AvaloniaTestDispatcher.RunAsync(async () =>
                 {
+                    // Use the app's font collection when this test is run by itself.
                     if (Application.Current is null)
-                        AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                             .UseSkia()
                             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                             .SetupWithoutStarting();
@@ -437,7 +495,7 @@ public sealed class MandatoryVideoOverlayTests
                     // The output heal replays the same clip: still muted.
                     o.FrameTs -= Stopwatch.Frequency * 6;
                     o.GuardTick();
-                    await Until(() => o.FirstFrameMs >= 0);
+                    await Until(() => o.Windows.Count == 1 && o.FirstFrameMs >= 0);
                     Assert.True(v.IsPlaying && o.UserMuted && o.PlayerVolume == 0, "the heal replay stays muted");
                     Assert.Equal(IconKind.SpeakerMute, o.Surfaces[0].Buttons.MuteGlyph.Kind);
 

@@ -15,12 +15,19 @@ internal static class WebcamScreens
         (global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow?.Screens.All
         ?? Array.Empty<Screen>();
 
-    internal static string Name(Screen screen) => screen.DisplayName ?? $"{screen.Bounds.X},{screen.Bounds.Y}";
+    // WPF WebcamCalibrationWindow.xaml.cs:427 saves a monitor identity. Some Avalonia backends
+    // return an empty display name, so use the existing position fallback for that case too.
+    internal static string Name(Screen screen) => string.IsNullOrEmpty(screen.DisplayName)
+        ? $"{screen.Bounds.X},{screen.Bounds.Y}" : screen.DisplayName;
 
-    internal static Screen? Resolve(IReadOnlyList<Screen> screens, string? saved) =>
-        (!string.IsNullOrEmpty(saved) && !string.Equals(saved, "Primary", StringComparison.OrdinalIgnoreCase)
-            ? screens.FirstOrDefault(s => string.Equals(Name(s), saved, StringComparison.OrdinalIgnoreCase)) : null)
-        ?? screens.FirstOrDefault(s => s.IsPrimary) ?? screens.FirstOrDefault();
+    internal static Screen? Resolve(IReadOnlyList<Screen> screens, string? saved)
+    {
+        var names = screens.Select(Name).ToArray();
+        var primary = -1;
+        for (int i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
+        var choice = WebcamMonitorRule.Select(saved, names, primary);
+        return choice.Index >= 0 ? screens[choice.Index] : null;
+    }
 
     internal static void Place(Window window)
     {
