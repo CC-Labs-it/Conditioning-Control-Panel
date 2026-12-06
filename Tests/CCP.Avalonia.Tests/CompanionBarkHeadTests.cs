@@ -247,6 +247,42 @@ public sealed class CompanionBarkHeadTests
         finally { BarkHead.Stop(); ConditioningControlPanel.Avalonia.Views.Tabs.RemoteControlTabView.Relay = old; }
     });
 
+    [Theory]   // WPF BarkService.cs:939-941 and TutorialService.cs:254,548-560: finish and skip both raise TutorialCompleted
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TutorialCompletionReachesBarkAndStopDetaches(bool walkToEnd) => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var service = ConditioningControlPanel.Avalonia.Tours.TutorialHead.Service;
+        if (service.IsActive) service.Skip();
+        var rule = Rule("TutorialCompleted", "understood");
+        rule.ClassRaw = "safety";
+        var e = Seeded(rule, out var spoken);
+        int count = 0;
+        e.BarkSpoken += (_, _) => count++;
+        try
+        {
+            BarkHead.WireSources(e);
+            service.Start(ConditioningControlPanel.Avalonia.Tours.TutorialType.Achievements);
+            if (walkToEnd) while (service.IsActive) service.Next();
+            else service.Skip();
+            Assert.Equal("understood", spoken());
+            Assert.Equal(1, count);
+
+            BarkHead.Stop();
+            e.ReloadRules();
+            service.Start(ConditioningControlPanel.Avalonia.Tours.TutorialType.Achievements);
+            if (walkToEnd) while (service.IsActive) service.Next();
+            else service.Skip();
+            Assert.Equal(1, count);
+        }
+        finally
+        {
+            BarkHead.Stop();
+            if (service.IsActive) service.Skip();
+        }
+    });
+
     [Fact]
     public void BrainDrainTriggerReachesBarkAndStopDetaches() => WithSeamsRestored(_ =>
     {
