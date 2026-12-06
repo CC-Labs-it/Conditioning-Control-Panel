@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -22,6 +23,7 @@ using ConditioningControlPanel.Services.Video;
 using ConditioningControlPanel.Services.Fyp.Online;
 using Avalonia.Threading;
 using Xunit;
+using IconKind = FluentIcons.Common.Symbol;
 
 namespace CCP.Avalonia.Tests;
 
@@ -44,9 +46,10 @@ public sealed class MandatoryVideoFloatingHostTests
         public bool IsSeekable => true;
         public bool HasVideo => true;
         public bool Paused, Stopped;
+        public Action? BeforeStop;
         public bool? AudioOff;
         public void SetPause(bool paused) => Paused = paused;
-        public void Stop() => Stopped = true;
+        public void Stop() { BeforeStop?.Invoke(); Stopped = true; }
         public void Dispose() { }
         public readonly List<bool> AudioCalls = new();
         public void SetAudioOff(bool off) { AudioOff = off; AudioCalls.Add(off); }
@@ -79,6 +82,7 @@ public sealed class MandatoryVideoFloatingHostTests
                 = (true, 3, together, keepSound, false, false, false, false, 0, false);
             var decoders = new List<Decoder>();
             var o = new MandatoryVideoOverlay(() => { var d = new Decoder(); decoders.Add(d); return d; });
+            o.FloatingInputRegionWriter = (_, _, _) => true;
             o.Scheduler = new MandatoryVideoScheduler(o, new StillTime(), () => new[] { "/v/a.mp4", "/v/b.mp4", "/v/c.mp4", "/v/d.mp4", "/v/e.mp4" });
             try
             {
@@ -96,6 +100,166 @@ public sealed class MandatoryVideoFloatingHostTests
             }
             return Task.CompletedTask;
         });
+
+    private static int Sound() => MandatoryVideoScheduler.EffectiveVolume(CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
+    [Fact]
+    public Task Panic_stops_an_added_window_reveal_on_the_same_tick() => Run((o, decoders) =>
+    {
+        var settings = CoreSettings.Current;
+        var oldLevel = settings.MotionLevel;
+        var oldProbe = ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe;
+        var previous = CoreEngine.Video;
+        try
+        {
+            settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+            CoreEngine.Video = o.Scheduler;
+            var regions = new List<PixelRect[]?>();
+            o.FloatingInputRegionWriter = (_, rects, _) => { regions.Add(rects); return true; };
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            var reveal = Assert.IsType<FloatingVideoReveal>(joined.Surface.Reveal);
+            Assert.True(reveal.IsAnimating);
+            Assert.NotEmpty(regions);
+            Assert.NotNull(regions[^1]);
+            var stoppedBeforeDecoder = false;
+            decoders[^1].BeforeStop = () => stoppedBeforeDecoder = !reveal.IsAnimating && regions[^1] == null;
+            PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+            Assert.True(stoppedBeforeDecoder);
+            Assert.Null(regions[^1]);
+            Assert.False(reveal.IsAnimating);
+            Assert.False(joined.Window.IsVisible);
+            reveal.RevealAt(260);
+            Assert.False(joined.Window.IsVisible);
+        }
+        finally
+        {
+            CoreEngine.Video = previous;
+            settings.MotionLevel = oldLevel;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = oldProbe;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Joined_controls_wait_for_reveal_and_do_not_return_after_panic(bool panic) => Run((o, _) =>
+    {
+        var settings = CoreSettings.Current;
+        var oldLevel = settings.MotionLevel;
+        var oldProbe = ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe;
+        var oldTime = BeatLoop.Time;
+        var previous = CoreEngine.Video;
+        var time = new SteppedTime();
+        try
+        {
+            settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+            BeatLoop.Time = time;
+            CoreEngine.Video = o.Scheduler;
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            Assert.True(joined.Surface.Reveal!.IsAnimating);
+            Assert.False(joined.Surface.Buttons.Row.IsVisible);
+            time.Advance(TimeSpan.FromMilliseconds(259));
+            BeatLoop.StepAll();
+            Assert.False(joined.Surface.Buttons.Row.IsVisible);
+            if (panic)
+            {
+                PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+                Assert.False(joined.Window.IsVisible);
+                time.Advance(TimeSpan.FromMilliseconds(100));
+                BeatLoop.StepAll();
+                Assert.False(joined.Surface.Buttons.Row.IsVisible);
+            }
+            else
+            {
+                time.Advance(TimeSpan.FromMilliseconds(1));
+                BeatLoop.StepAll();
+                Assert.True(joined.Surface.Buttons.Row.IsVisible);
+                Assert.False(joined.Surface.Reveal.IsAnimating);
+            }
+        }
+        finally
+        {
+            CoreEngine.Video = previous;
+            BeatLoop.Time = oldTime;
+            settings.MotionLevel = oldLevel;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = oldProbe;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+        }
+    });
+
+    [Fact]
+    public Task Joined_controls_recheck_lockdown_when_reveal_finishes() => Run((o, _) =>
+    {
+        var settings = CoreSettings.Current;
+        var oldLevel = settings.MotionLevel;
+        var oldProbe = ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe;
+        var oldTime = BeatLoop.Time;
+        var previous = LockdownService.Current;
+        var lockdown = new LockdownService();
+        var time = new SteppedTime();
+        try
+        {
+            settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+            BeatLoop.Time = time;
+            LockdownService.Current = lockdown;
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            Assert.False(joined.Surface.Buttons.Row.IsVisible);
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(joined.Surface.Buttons.Close.IsVisible);
+            time.Advance(TimeSpan.FromMilliseconds(260));
+            BeatLoop.StepAll();
+            Assert.True(joined.Surface.Buttons.Row.IsVisible);
+            Assert.True(joined.Surface.Buttons.Mute.IsVisible);
+            Assert.False(joined.Surface.Buttons.Close.IsVisible);
+        }
+        finally
+        {
+            lockdown.Deactivate();
+            lockdown.Dispose();
+            LockdownService.Current = previous;
+            BeatLoop.Time = oldTime;
+            settings.MotionLevel = oldLevel;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = oldProbe;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+        }
+    });
+
+    [Theory]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, true)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false)]
+    public Task Joined_controls_show_immediately_without_an_animation(ConditioningControlPanel.Models.MotionLevel level, bool regionAvailable) => Run((o, _) =>
+    {
+        var settings = CoreSettings.Current;
+        var oldLevel = settings.MotionLevel;
+        var oldProbe = ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe;
+        try
+        {
+            settings.MotionLevel = level;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+            o.FloatingInputRegionWriter = (_, _, _) => regionAvailable;
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            Assert.False(joined.Surface.Reveal!.IsAnimating);
+            Assert.True(joined.Surface.Buttons.Row.IsVisible);
+        }
+        finally
+        {
+            settings.MotionLevel = oldLevel;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = oldProbe;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+        }
+    });
 
     [Fact]
     public Task Joined_blur_uses_its_own_frames_and_panic_releases_it() => Run((o, decoders) =>
@@ -577,20 +741,22 @@ public sealed class MandatoryVideoFloatingHostTests
         Assert.False(decoders[1].AudioOff, "then the newest takes the sound");
     });
 
-    // LibVLC volume is one process-wide session on Windows (WPF VideoService.FloatingInstances.cs:74-75): a joined
-    // window's own mute and its closing hold silence its audio track, never the shared volume the other window plays at.
+    // LibVLC volume is one process-wide session on Windows (WPF VideoService.FloatingInstances.cs:74-75): every window's
+    // mute button is the shared mute (WPF VideoService.Controls.cs:67,80,157) and a closing hold silences only its own track.
     [Fact]
-    public Task A_joined_windows_mute_and_close_silence_only_its_own_track() => Run((o, decoders) =>
+    public Task A_joined_windows_mute_is_shared_and_its_close_silences_only_its_own_track() => Run((o, decoders) =>
     {
         o.Scheduler.Trigger();
         o.Scheduler.Trigger();
         Assert.Same(decoders[2], decoders.Single(d => d.AudioOff != true));   // the newest has the sound
         var newest = o.Floaters[1];
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.True(newest.UserMuted);
-        Assert.True(decoders[2].AudioOff, "its own mute deselects its track");
+        Assert.True(o.UserMuted && o.PlayerVolume == 0, "a joined window's button mutes the shared volume");
+        Assert.All(o.Floaters, f => Assert.Equal(IconKind.SpeakerMute, f.Surface.Buttons.MuteGlyph.Kind));
+        Assert.False(decoders[2].AudioOff, "the audio focus stays a separate track-level switch");
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.False(decoders[2].AudioOff, "unmuted, the focus holder plays again");
+        Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "pressed again, the sound is back");
+        Assert.All(o.Floaters, f => Assert.Equal(IconKind.Speaker2, f.Surface.Buttons.MuteGlyph.Kind));
 
         var middle = o.Floaters[0].Window;   // the middle window takes the sound, then the newest closes
         middle.MouseDown(new Point(5, 5), MouseButton.Left);
@@ -598,6 +764,22 @@ public sealed class MandatoryVideoFloatingHostTests
         Assert.False(decoders[1].AudioOff);
         newest.Surface.Buttons.Close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(decoders[1].AudioOff, "a closing window's hold leaves the holder's sound alone");
+    });
+
+    // The run's window muted, then closed while a joined one plays: the mute stays (one shared volume) and the
+    // remaining window's button shows it and lifts it (WPF VideoService.Controls.cs:72-81, :157).
+    [Fact]
+    public Task A_global_mute_outlives_the_first_window_and_the_remaining_button_lifts_it() => Run((o, _) =>
+    {
+        o.Scheduler.Trigger();
+        o.ToggleUserMute();
+        o.OnNaturalVideoEnd();   // the first window goes: the joined one carries the run
+        var left = Assert.Single(o.Floaters);
+        Assert.True(o.UserMuted && o.PlayerVolume == 0);
+        Assert.Equal(IconKind.SpeakerMute, left.Surface.Buttons.MuteGlyph.Kind);
+        left.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "the remaining window restores the sound");
+        Assert.Equal(IconKind.Speaker2, left.Surface.Buttons.MuteGlyph.Kind);
     });
 
     // WPF VideoService.cs:6444-6456: a Resume card on every screen holding a floating window, kept when its host closes.

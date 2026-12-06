@@ -155,11 +155,27 @@ public sealed class SandboxNetTests
     }
 
     /// <summary>The guard covers a client only while it leaves the proxy alone. A client that opts out
-    /// (UseProxy = false, its own Proxy) must be routed through SandboxNet first, so this names it.</summary>
+    /// (UseProxy = false, its own Proxy) must be routed through SandboxNet first, so this names it. A line
+    /// (UseProxy = false, its own Proxy) must be routed through SandboxNet first, so this names it.
+    /// VideoDownloader.cs is exempt: its connect callback refuses in the sandbox itself (tested below).</summary>
     [Fact]
     public void NoProductCodeOptsOutOfTheDefaultProxy()
     {
         var optOut = new Regex(@"\bUseProxy\b|\.Proxy\s*=|\bProxy\s*=\s*new\b|new\s+WebProxy\b");
-        Assert.Empty(Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut));
+        var hits = Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut)
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"));
+        Assert.Empty(hits);
+    }
+
+    /// <summary>VideoDownloader opts out of the proxy, so it must refuse a sandboxed download before DNS.
+    /// The subdomain does not resolve: a lookup ahead of the refusal ends in HostNotFound, not "sandbox".</summary>
+    [Theory]
+    [InlineData("https://hypnotube.com/x.mp4")]
+    [InlineData("https://sandbox-probe-no-dns.hypnotube.com/x.mp4")]
+    public async Task VideoDownloaderRefusesInTheSandboxBeforeDns(string url)
+    {
+        using var downloader = new ConditioningControlPanel.Services.Audio.VideoDownloader();
+        var refused = await Assert.ThrowsAsync<ConditioningControlPanel.Services.Audio.DownloadRefusedException>(() => downloader.DownloadAsync(url));
+        Assert.Equal("sandbox", refused.Reason);
     }
 }
