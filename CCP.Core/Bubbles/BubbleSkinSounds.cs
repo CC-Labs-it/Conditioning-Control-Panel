@@ -22,6 +22,8 @@ public static class BubbleSkinSounds
         id => id, id => Enumerable.Range(1, Variants).Select(v => $"bubbles/{id}_{v}.wav").ToArray());
 
     /// <summary>The clips for a skin: its own three, or <see cref="SoapPops"/> for soap and anything unknown.</summary>
+    // Baubles is not in BubbleSkinIds.All, so it pops with today's soap pops (owner 2026-12-01: its glass crack
+    // and chime were removed).
     public static IReadOnlyList<string> PopClips(string? skin) =>
         skin != null && Clips.TryGetValue(skin, out var own) ? own : SoapPops;
 
