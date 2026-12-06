@@ -56,8 +56,8 @@
                                LineHeight="9"/>
                     <StackPanel x:Name="BalanceRow" Orientation="Horizontal" RenderTransformOrigin="50%,50%">
                         <StackPanel.RenderTransform><ScaleTransform/></StackPanel.RenderTransform>
-                        <fx:IconGlyph Kind="Diamond" Variant="Filled" Size="11" Foreground="#FFD580"
-                                      VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <!-- WPF SparkleWallet.xaml:62: the one Sparkles star (owner 2026-11-17), where the stars land. -->
+                        <local:SparkleStar Height="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
                         <TextBlock x:Name="BalanceText" Text="0" Foreground="#FFF0CA" FontSize="15" FontWeight="Bold"
                                    LineHeight="17"/>
                     </StackPanel>
