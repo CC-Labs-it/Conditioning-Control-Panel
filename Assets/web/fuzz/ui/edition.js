@@ -15,32 +15,49 @@ import { BY_ID } from '../data/items.js';
 import { setOf } from '../data/fate.js';
 import {
   SMALL_CUT, SMALL_CUT_IDS, SMALL_REQ, SMALL_BALANCE, SMALL_ENDING_SET, PHONE_CAPS, NUDGE_WHERE, NUDGE_LINKS, SAVE_CARRY_MAX_BYTES, SAVE_CARRY_MAX_CHARS, SAVE_FROM,
-  TRANSMISSION_AT_LLAMAS, EXPO_DEFAULT_BASE,
+  TRANSMISSION_AT_LLAMAS, EXPO_DEFAULT_BASE, EXPO_WEB_HOSTS,
 } from '../data/editions.js';
 import { allowedLink, openAllowedLink } from './links.js';
 import { isPhone } from './phone.js';
+import { tuneHost } from './perf.js';
 
 const LOCAL = new Set(['127.0.0.1', 'localhost']);
 const CUT = new Set(SMALL_CUT_IDS);
 const LOCAL_EXPO = Object.freeze({ state: 'ready', base: EXPO_DEFAULT_BASE });
 
-/** An Expo base a host may name: https, no login part, ends in a slash. The host is trusted, the shape still is checked. */
-export function expoBaseOk(base) {
+/** An Expo base a host may name: https, no login part, ends in a slash. The host is trusted, the shape still is checked.
+ *  A web host (platform other than desktop) may only name the hosts in data/editions.js EXPO_WEB_HOSTS (contract C1):
+ *  there the web pack streams from that folder, with no download step and no transmission card. */
+export function expoBaseOk(base, platform = 'desktop') {
   if (typeof base !== 'string' || !base.endsWith('/')) return false;
   let u;
   try { u = new URL(base); } catch { return false; }
-  return u.protocol === 'https:' && !u.username && !u.password;
+  if (u.protocol !== 'https:' || u.username || u.password) return false;
+  return platform === 'desktop' || (EXPO_WEB_HOSTS.includes(u.hostname) && !u.port);
 }
 
-function readExpo(caps, edition, platform, localWhole) {
+/* A local page may point its Expo at another folder of the same server, for the web pack (dev/expo-light):
+ * ?expo-base=<relative folder ending in />. Local pages only, never a scheme or a host. */
+function localExpo(search) {
+  let q = null;
+  try { q = new URLSearchParams(search).get('expo-base'); } catch { /* an odd query changes nothing */ }
+  if (typeof q === 'string' && q.endsWith('/') && /^[\w./-]+$/.test(q) && !q.startsWith('/') && !q.includes('//')) return Object.freeze({ state: 'ready', base: q, mb: null });
+  return LOCAL_EXPO;
+}
+
+function readExpo(caps, edition, platform, localWhole, search) {
   if (edition !== 'full') return null;
   const e = caps?.expo;
-  if (platform === 'desktop' && e && typeof e === 'object') {
+  if (e && typeof e === 'object') {
     const mb = Number.isInteger(e.mb) && e.mb > 0 ? e.mb : null;
-    if (e.state === 'ready' && expoBaseOk(e.base)) return Object.freeze({ state: 'ready', base: e.base, mb });
-    return Object.freeze({ state: 'absent', base: null, mb });
+    if (platform === 'desktop') {
+      if (e.state === 'ready' && expoBaseOk(e.base)) return Object.freeze({ state: 'ready', base: e.base, mb });
+      return Object.freeze({ state: 'absent', base: null, mb });
+    }
+    /* The web: only a ready pack on an allowed host counts; anything else is the Llama hole, as with no expo at all. */
+    if (e.state === 'ready' && expoBaseOk(e.base, platform)) return Object.freeze({ state: 'ready', base: e.base, mb });
   }
-  return localWhole ? LOCAL_EXPO : null;
+  return localWhole ? localExpo(search) : null;
 }
 
 /** The reading for one init frame. `where`: { hostname, search, hosted, noPage }. Pure. */
@@ -65,7 +82,7 @@ export function readEdition(init, { hostname = '', search = '', hosted = false, 
     hosted: !!hosted,
     signedIn: !!hosted && !!identity && typeof identity === 'object',
     saveSlot: !!hosted && caps.saveSlot === true,
-    expo: readExpo(caps, edition, platform, localWhole),
+    expo: readExpo(caps, edition, platform, localWhole, local ? search : ''),
   });
 }
 
@@ -92,6 +109,13 @@ const EXPO_CUT = new Set(SMALL_CUT.expo);
 /** True for a full web reading without the Expo's files: the Llama set is cut there as in small. */
 export const expoHole = (ed = editionState()) => ed?.edition === 'full' && ed.platform !== 'desktop' && ed.expo?.state !== 'ready';
 const cutHere = (id, ed) => (ed.edition === 'small' ? CUT.has(id) : EXPO_CUT.has(id) && expoHole(ed));
+
+/* LOCKED TILES ON THE GUIDE MAP (owner 2026-11-29, "Locked tiles, no names"): in small a cut row stands on the map where
+ * the full game has it, as a locked tile with no name, icon, words or price. Never the rows that are a desktop thing by
+ * nature (SMALL_CUT.desktop: a lie on a phone) or the Llama Expo's two (SMALL_CUT.expo: a tease), which stay gone. */
+const NEVER_LOCKED = new Set([...SMALL_CUT.desktop, ...SMALL_CUT.expo]);
+/** True when the Guide map shows this row as a locked tile here: small, cut, and not a desktop or Expo row. */
+export const lockedOnMap = (id, ed = editionState()) => ed?.edition === 'small' && CUT.has(id) && !NEVER_LOCKED.has(id);
 
 /** True when this row is never offered here. A save that owns one keeps it, asleep (CONTRACT.md 6.4). */
 export const isCut = (id, ed = editionState()) => cutHere(id, ed);
@@ -132,10 +156,20 @@ export function reqFor(item, ed = editionState()) {
 /** Renewal (Sky, Depth, Stardust, the Renewal menu and badge) is a full-edition thing, for everyone. */
 export const renewalAllowed = (ed = editionState()) => ed.edition === 'full';
 
-/** The phone caps, or null where they do not apply (full, or any screen that is not a phone). */
 /** The small edition's balance table (data/editions.js SMALL_BALANCE), or null: the full game is never rebalanced. */
 export const smallBalance = (ed = editionState()) => (ed?.edition === 'small' ? SMALL_BALANCE : null);
-export const phoneCaps = (win, ed = editionState()) => (ed.edition === 'small' && isPhone(win) ? PHONE_CAPS : null);
+/** The phone caps (data/editions.js PHONE_CAPS) on a phone, in BOTH editions, or null on any screen that is not a phone.
+ *  Lane FULL (2026-11-30, the tester beta): the full edition on a phone draws what the small one draws (one picture frame,
+ *  one bouncing word, one ad strip, the copies' cap), each drawn one standing for the rest, so income is unchanged
+ *  (ui/phone-caps.js); his iPhone measured full at 33 fps without them and 37 with. A desktop and a tablet stay uncapped. */
+export const phoneCaps = (win, ed = editionState()) => (isPhone(win) && (ed.edition === 'small' || !benchNoCaps(win)) ? PHONE_CAPS : null);
+
+/** The phone bench (fuzz/dev/phone-bench): `?phone-caps=0` lifts the caps in the FULL edition so a phone can measure it
+ *  both ways (it was `?phone-caps=1` to add them while full was uncapped). Only on the hosts that take the heat numbers
+ *  (ui/perf.js tuneHost: local, LAN, *.pages.dev); the live site ignores it, and the small edition always keeps its caps. */
+function benchNoCaps(win) {
+  try { return tuneHost(win?.location?.hostname) && new URLSearchParams(win.location.search).get('phone-caps') === '0'; } catch { return false; }
+}
 
 /** The Expo may load: full edition and its files are within reach. */
 export const expoAllowed = (ed = editionState()) => ed.edition === 'full' && ed.expo?.state === 'ready';
@@ -146,7 +180,7 @@ export const expoBase = (ed = editionState()) => (ed.expo?.state === 'ready' && 
 /** The host's `expo-ready`: the download landed. Answers whether the Expo is now open. */
 export function expoArrived(base) {
   const ed = editionState();
-  if (ed.edition !== 'full' || ed.platform !== 'desktop' || !ed.expo || !expoBaseOk(base)) return false;
+  if (ed.edition !== 'full' || !ed.expo || !expoBaseOk(base, ed.platform)) return false;
   cur = Object.freeze({ ...ed, expo: Object.freeze({ state: 'ready', base, mb: ed.expo.mb ?? null }) });
   return true;
 }
