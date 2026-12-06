@@ -217,6 +217,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
             foreach (var item in ShopCosmeticsRegistry.Avatars)
             {
+                if (HiddenGift(item)) continue;
                 if (ModArt.AvatarPreset(item.Id) is not { } image) continue;
                 var tile = BuildAvatarTile(item.Id, Loc.Get(item.NameKey), new ImageBrush(image));
                 LockShopTile(tile, item);
@@ -266,6 +267,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         }
 
         private readonly Dictionary<string, Border> _frameTiles = new(StringComparer.Ordinal);
+
+        // WPF 7.4.4: a gift is never sold, so it is listed only for an account that holds it, never locked.
+        private static bool HiddenGift(ShopProfileItem item) => item.Gift && !Platform.PrizeOwnership.IsGranted(item.Grant);
         private static void LockShopTile(Border tile, ShopProfileItem item)
         {
             if (Platform.PrizeOwnership.IsGranted(item.Grant)) return;
@@ -280,7 +284,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var host = this.FindControl<WrapPanel>("FrameHost")!;
             Add(NoneKey, Loc.Get("profile_customize_none"), null, null);
             foreach (var item in ShopCosmeticsRegistry.Frames)
-                if (ModArt.ShopFrame(item.Id) is { } art) Add(item.Id, Loc.Get(item.NameKey), art, item);
+                if (!HiddenGift(item) && ModArt.ShopFrame(item.Id) is { } art) Add(item.Id, Loc.Get(item.NameKey), art, item);
             this.FindControl<Border>("FrameSection")!.IsVisible = ShopCosmeticsRegistry.Frames.Any();
             SelectFrame(_draft.FrameId ?? NoneKey);
 

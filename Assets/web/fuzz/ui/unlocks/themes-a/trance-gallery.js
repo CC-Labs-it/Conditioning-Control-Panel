@@ -2,7 +2,7 @@ import { thumbnailKeyReader } from '../../photo-identity.js';
 
 export function mountTranceGallery(ctx) {
   const limit = 4;
-  const wall = ctx.el('div', '', null, ctx.dock());
+  const wall = ctx.el('div', '', null, ctx.dock({ phone: { kind: 'passive', aspect: 1, minW: 90 } }));   // phone cockpit: pictures
   wall.className = 'trance-photo-wall';
   ctx.css(`
 .trance-photo-wall {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}

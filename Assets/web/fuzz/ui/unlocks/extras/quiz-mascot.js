@@ -4,6 +4,7 @@ export function attachQuestion(ctx, emi, spot, idle) {
   const clamp = (value, max) => Math.max(4, Math.min(value, max));
   const align = () => {
     if (!spot.dock.visible) return;
+    if (root.hasAttribute('data-pile-wait')) return;   // waiting in the phone pile (ui/pile.js): no size to read, EMI keeps hers
     // The resize grip scales the shared sprite with the question, as it did for the original question window.
     const scale = root.offsetWidth / (spot.offsetWidth || root.offsetWidth || 1);
     emi.setQuizScale(scale);

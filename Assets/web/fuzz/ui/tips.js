@@ -9,8 +9,11 @@
 import { brandText } from '../data/brand.js';
 import { setRich } from './rich-text.js';
 import { TIP_COPY } from '../data/content/tips.js';
-import { ALL_TIP_IDS, createTipSchedule } from './tips-schedule.js';
+import { ALL_TIP_IDS, CLUTTER_AT, createTipSchedule } from './tips-schedule.js';
+import { gestureObject, soundPill, stripShift, pinchFound, clutterCount, clutterPill, hidTab, HIDE_TAP_MS } from './tips-gestures.js';
+import { soundOwners, ownerSources } from './dock-volume.js';
 import { canMoveFrom } from './dock.js';
+import { PHONE_TIP_TARGETS, PHONE_TIP_AVOID } from './cockpit-rules.js';
 
 export const TIPS_KEY = 'fuzz.tips.v1';
 export const PREVIEW_TIPS_KEY = 'fuzz.preview.tips.v1';
@@ -55,6 +58,9 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   const schedule = createTipSchedule({ seen: readTipsSeen(storage, key) });
   const still = () => !!(ui?.gentle?.() || ui?.reduced?.() || doc.body.classList.contains('gentle'));
   const touch = () => !!win.matchMedia?.('(pointer: coarse)').matches;
+  /* The phone cockpit (ui/cockpit.js): its tips are drawn where their targets are, outside the pile (ui/app.js skips
+     them there since round six: the pile moved and shrank the whole-screen tip layer, so arrows pointed at nothing). */
+  const cockpitOn = () => doc.documentElement.hasAttribute('data-phone-cockpit');
 
   if (!doc.getElementById('tc-tips-css')) {
     const st = doc.createElement('style');
@@ -91,6 +97,23 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   let missed = null;
   const onMiss = (e) => { if (e?.detail?.root) missed = e.detail.root; };
   doc.addEventListener('fz-dock-hold-miss', onMiss);
+  /* The phone's gestures, read without touching their owners (ui/cockpit.js, ui/dock-volume.js): two fingers down is a
+     pinch, and the volume card standing open on the cockpit is a held pill. */
+  const onTouch = (e) => { if (cockpitOn() && pinchFound(e.touches)) done.add('pinch'); };
+  doc.addEventListener('touchstart', onTouch, { capture: true, passive: true });
+  const volumeOpen = () => { const v = doc.getElementById('dock-vol'); return !!v && !v.hidden && v.classList.contains('on'); };
+  /* The clutter tip learns early: a tap on a lit pill whose pill then goes dark is a thing hidden by its tab. Read from
+     the pill's own class only (the cockpit lights a pill while its thing is not docked); a held pill docks nothing. */
+  let pillTap = null;
+  const onPillClick = (e) => {
+    const chip = cockpitOn() ? e.target?.closest?.('#ck-pills .dk-chip') : null;
+    if (chip) pillTap = { chip, lit: chip.classList.contains('on'), at: win.performance.now() };
+  };
+  doc.addEventListener('click', onPillClick, true);
+  const cockpitObjects = () => [...doc.querySelectorAll('#l-side .dk[data-phone-state]')].filter((el) => !!rectOf(el) || el.dataset.phoneState === 'docked')
+    .map((el) => ({ owner: el.dataset.fzOwner || '', state: el.dataset.phoneState, kind: el.dataset.phoneKind || '' }));
+  const clutterTab = (anywhere = false) => clutterPill(doc.querySelectorAll('#ck-pills .dk-chip'), cockpitObjects(), rectOf, win, { anywhere });
+  const hasSound = (owner) => ownerSources(owner, audio?.mixer?.sources?.() || [], soundOwners).length > 0;
 
   const objects = () => [...doc.querySelectorAll('#l-side .dk:not(.door):not(.min)')].filter((el) => {
     const r = rectOf(el);
@@ -120,7 +143,11 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   };
 
   /* ---- targets: what each tip points at, or null ---- */
+  /* The phone shell (ui/phone-shell.js): objects open in a sheet and never move or resize, so those tips have nothing to show. */
+  const shellOff = (id) => ((id === 'move' || id === 'resize' || id === 'keep') && doc.documentElement.hasAttribute('data-phone-shell'))
+    || (cockpitOn() && PHONE_TIP_TARGETS[id] === null);
   function target(id) {
+    if (shellOff(id)) return null;
     const objs = objects();
     switch (id) {
       case 'move': {
@@ -156,6 +183,21 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
         const el = missed?.isConnected && !missed.classList?.contains('min') ? missed : null, r = rectOf(el);
         return r ? { el, rect: r, at: { x: r.left + r.width / 2, y: r.top + Math.min(10, r.height / 3) }, gesture: 'hold' } : null;
       }
+      case 'pinch': {
+        if (!cockpitOn()) return null;
+        const el = gestureObject(doc.querySelectorAll('#l-side .dk[data-phone-state]'), rectOf, win), r = rectOf(el);
+        return r ? { el, rect: r, at: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, gesture: 'pinch' } : null;
+      }
+      case 'volume': {
+        if (!cockpitOn()) return null;
+        const el = soundPill(doc.querySelectorAll('#ck-pills .dk-chip'), rectOf, win, hasSound), r = rectOf(el);
+        return r ? { el, rect: r, at: { x: r.left + r.width / 2, y: r.top + 4 }, gesture: 'hold' } : null;
+      }
+      case 'clutter': {
+        if (!cockpitOn()) return null;
+        const el = clutterTab(), r = rectOf(el);
+        return r ? { el, rect: r, at: { x: r.left + r.width / 2, y: r.top + 4 }, gesture: 'tap' } : null;
+      }
       case 'wake': {
         const r = rectOf(doc.getElementById('wake'));
         return r ? { rect: r, at: { x: r.left + r.width / 2, y: r.bottom - 6 }, gesture: 'tap' } : null;
@@ -171,11 +213,16 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     const w = note.offsetWidth, h = note.offsetHeight;
     if (!t) return { x: (W - w) / 2, y: Math.max(64, H * 0.22) };
     const r = t.rect;
-    const avoid = [r, rectOf(doc.getElementById('game-controls'))].filter(Boolean);
+    /* round six: on the phone cockpit a note never covers the controls row, the power-up strip, the main button's zone
+       or the bottom strip (its arrow still reaches its target) */
+    const phoneAvoid = cockpitOn() ? PHONE_TIP_AVOID.map((sel) => rectOf(doc.querySelector(sel))).filter(Boolean) : [];   // a place not on the page yet (no power-up strip early) has no rect
+    const avoid = [r, rectOf(doc.getElementById('game-controls')), ...phoneAvoid].filter(Boolean);
     const cx = (r.left + r.right) / 2 - w / 2, cy = (r.top + r.bottom) / 2 - h / 2;
     const tries = [
       { x: cx, y: r.bottom + GAP }, { x: r.left - GAP - w, y: cy }, { x: r.right + GAP, y: cy }, { x: cx, y: r.top - GAP - h },
       { x: r.right - w, y: r.bottom + GAP }, { x: r.left, y: r.bottom + GAP }, { x: r.left - GAP - w, y: r.bottom + GAP * 0.6 },
+      // the phone: under the counter block or the power-up strip, the arrow reaching up to a target in the controls row
+      ...phoneAvoid.filter((a) => a.bottom < r.top + 200).map((a) => ({ x: Math.min(Math.max(M, cx), W - w - M), y: a.bottom + 16 })),
     ];
     const clampX = (x) => Math.min(Math.max(M, x), W - w - M), clampY = (y) => Math.min(Math.max(M, y), H - h - M);
     for (const p of tries) {
@@ -215,6 +262,12 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
   function draw(id, t) {
     const s = shown;
     const p = place(s.note, t);
+    /* hectic-run round (2026-11-30, PLAN.md lane B point 2): the poll draws again every 250 ms; when the note and its
+       target have not moved since the last drawing, nothing is written, so nothing has to be read again after a write */
+    const rr = t?.rect, key = [id, Math.round(p.x), Math.round(p.y), s.note.offsetWidth, s.note.offsetHeight,
+      rr ? [rr.left, rr.top, rr.right, rr.bottom].join(',') : '-', t?.at ? t.at.x + ',' + t.at.y : '-', t?.extra ? t.extra.x + ',' + t.extra.y : '-'].join('|');
+    if (s.drawn === key) return;
+    s.drawn = key;
     s.note.style.left = `${Math.round(p.x)}px`;
     s.note.style.top = `${Math.round(p.y)}px`;
     s.arrow.replaceChildren();
@@ -236,8 +289,16 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
       }
     });
   }
+  /* The volume tip's pill may sit scrolled out along the strip: bring it in once, as the tip shows (never while it stays). */
+  function bringPillIn(id = 'volume') {
+    const el = id === 'clutter' ? clutterTab(true) : soundPill(doc.querySelectorAll('#ck-pills .dk-chip'), rectOf, win, hasSound, { anywhere: true });
+    const strip = el?.closest?.('#ck-pills');
+    const dx = stripShift(rectOf(el), rectOf(strip));
+    if (dx) strip.scrollBy?.({ left: dx, behavior: 'instant' });
+  }
   function show(id, hasTarget) {
     drop(true);
+    if ((id === 'volume' || id === 'clutter') && hasTarget) bringPillIn(id);
     const t = hasTarget ? target(id) : null;
     const group = doc.createElement('div');
     group.className = 'tip-group';
@@ -275,10 +336,21 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
     for (const id of ALL_TIP_IDS) {
       if (id === 'resize') {   // read without touching the grip class
         const el = objs[objs.length - 1];
-        has.resize = !!el?.querySelector(':scope > .dk-resize');
+        has.resize = !shellOff(id) && !!el?.querySelector(':scope > .dk-resize');
+      } else if (id === 'volume') {   // a sounding pill scrolled out along the strip still counts: show() brings it in
+        has.volume = cockpitOn() && !!soundPill(doc.querySelectorAll('#ck-pills .dk-chip'), rectOf, win, hasSound, { anywhere: true });
+      } else if (id === 'clutter') {   // the same for the clutter tab; waiting in the queue, it shows only while the screen is still full
+        has.clutter = cockpitOn() && !!clutterTab(true) && (shown?.id === 'clutter' || clutterCount(cockpitObjects()) >= CLUTTER_AT);
       } else has[id] = !!target(id);
     }
+    if (cockpitOn() && volumeOpen()) done.add('volume');
+    const now = win.performance.now();
+    if (pillTap && hidTab(pillTap, pillTap.chip.classList.contains('on'), now)) { done.add('clutter'); pillTap = null; }
+    else if (pillTap && now - pillTap.at > HIDE_TAP_MS) pillTap = null;
+    const clutter = cockpitOn() ? clutterCount(cockpitObjects()) : 0;
+    const root = doc.documentElement;
     const out = {
+      phone: cockpitOn(), clutter, phoneBusy: root.hasAttribute('data-ck-open') || root.hasAttribute('data-ck-card-big'),
       blocked: b.any, hardBlocked: b.hard, fork: !!forkCard(), objects: objs.length, overlap: overlapping(objs),
       sounds: audio?.mixer?.sources?.().length || 0, clock: engine.run.clock || 0,
       fpsvAt: fpsvAt === -Infinity ? -1e12 : fpsvAt, guide: !!engine.run.owned?.guide, has, done: [...done], holdMiss: !!has.keep,
@@ -310,6 +382,8 @@ export function createTips({ doc = document, engine, ui, audio, storage, key = T
       win.removeEventListener('resize', onResize);
       doc.removeEventListener('pointerdown', onDown, true);
       doc.removeEventListener('fz-dock-hold-miss', onMiss);
+      doc.removeEventListener('touchstart', onTouch, true);
+      doc.removeEventListener('click', onPillClick, true);
       for (const o of offs) o?.();
       drop(true);
       host.remove();
