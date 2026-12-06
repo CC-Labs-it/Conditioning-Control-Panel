@@ -649,19 +649,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (e.Key == Key.Escape && !VideoTakesEscape()) return;
                 var s = CoreSettings.Current;
                 var live = s.PanicKeyEnabled && PanicListenerLive();
+                var lockdown = LockdownService.Current;
+                var lockdownActive = lockdown?.IsActive == true;
                 var panicKey = HotkeyNames.Canonical(s.PanicKey);   // "Enter" prints as "Return"
-                if (MandatoryVideoScheduler.GraceKey(strict, e.Key.ToString(), s.PanicKeyEnabled, panicKey, live) is { } fromPanic
+                if (MandatoryVideoScheduler.GraceKey(strict, e.Key.ToString(), s.PanicKeyEnabled, panicKey, live, lockdownActive) is { } fromPanic
                     && TryGracePause(fromPanic))
                 {
                     e.Handled = true;
                     return;
                 }
                 switch (MandatoryVideoScheduler.KeyAction(strict, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt), s.PanicKeyEnabled, panicKey,
-                    s.PanicKeyEnabled && PanicListenerLive()))
+                    live, lockdownActive))
                 {
                     case VideoKeyAction.Dismiss: e.Handled = true; Scheduler.End(); break;
                     case VideoKeyAction.ForceStop: e.Handled = true; Scheduler.ForceCleanup(); break;
-                    case VideoKeyAction.Swallow: e.Handled = true; break;
+                    case VideoKeyAction.Swallow:
+                        e.Handled = true;
+                        if (lockdownActive && e.Key == Key.Escape)
+                        {
+                            try { lockdown?.NotifyEscapeAttempt(Services.Possession.EscapeKinds.SystemKey); }
+                            catch { }
+                        }
+                        break;
                 }
             }
             w.KeyDown += (_, e) => OnKey(e);
