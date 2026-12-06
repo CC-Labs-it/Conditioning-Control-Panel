@@ -177,7 +177,8 @@ public class FlashCuesTests
     {
         var saved = (CoreFlash.StartProvider, CoreFlash.StopProvider, CoreFlash.IsBusyProvider,
             CoreFlash.ShowProvider, CoreFlash.AmbientShowProvider, CoreFlash.EmiMomentProvider,
-            CoreFlash.UtcNow, FlashOverlay.EmiMoment, CoreSettings.Current.FlashEnabled);
+            CoreFlash.UtcNow, FlashOverlay.EmiMoment, CoreSettings.Current.FlashEnabled,
+            ConditioningControlPanel.Services.Flash.RemoteFlashSource.ClipConsumer);
         var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var events = new List<(string Name, object? Context)>();
         try
@@ -226,7 +227,8 @@ public class FlashCuesTests
             CoreFlash.Stop();
             (CoreFlash.StartProvider, CoreFlash.StopProvider, CoreFlash.IsBusyProvider,
                 CoreFlash.ShowProvider, CoreFlash.AmbientShowProvider, CoreFlash.EmiMomentProvider,
-                CoreFlash.UtcNow, FlashOverlay.EmiMoment, CoreSettings.Current.FlashEnabled) = saved;
+                CoreFlash.UtcNow, FlashOverlay.EmiMoment, CoreSettings.Current.FlashEnabled,
+                ConditioningControlPanel.Services.Flash.RemoteFlashSource.ClipConsumer) = saved;
         }
         return Task.CompletedTask;
     });
