@@ -32,7 +32,7 @@ public class OwnAvatarShotTests
     {
         Assert.True(PackUriBootstrap.Failure == null, PackUriBootstrap.Failure);
         var frames = ShopCosmetics.Frames.Select(f => f.Id).ToList();
-        Assert.Equal(5, frames.Count);
+        Assert.Equal(6, frames.Count);   // the five sold and the Year One gift
         WpfRenderHarness.OnStaThread(() =>
         {
             foreach (var id in frames.Prepend(null))
