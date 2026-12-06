@@ -211,6 +211,66 @@ public sealed class MandatoryVideoBrowserTests
     });
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]   // a process crash after playing still hands the monitor back (WPF :921-931)
+    [InlineData(true, true, true)]
+    public Task FailedBrowserMirrorUncoversOnlyNonStrictPlayback(bool strict, bool mirrorStarted, bool processCrash) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.TwoScreens();
+        var pagesCreated = 0;
+        BrowserVideoSurface.Create = () =>
+        {
+            var primaryPage = pagesCreated++ == 0;
+            return new BrowserVideoSurface(_ => Task.FromResult<string?>(primaryPage || mirrorStarted ? "true" : "false"));
+        };
+        var o = MandatoryVideoOverlay.Instance;
+        await rig.Open(strict, windows: 2);
+        var browser = o.Browser!;
+        var primary = browser.Views[0];
+        var mirror = browser.Views[1];
+        var mirrorSurface = o.Surfaces[1];
+        var mirrorClosed = false;
+        mirrorSurface.Window.Closed += (_, _) => mirrorClosed = true;
+
+        primary.View.OnNavigationCompleted(new Uri("about:blank"));
+        Send(primary, new { type = "playing" });
+        for (var i = 0; i < 5; i++)
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Equal(2, o.ControlHosts.Count);
+        Assert.Equal(!strict, mirrorSurface.Buttons.Close.IsVisible);
+
+        mirror.View.OnNavigationCompleted(new Uri("about:blank"));
+        if (mirrorStarted)
+        {
+            Send(mirror, new { type = "playing" });
+            if (processCrash) mirror.View.OnBrowserProcessFailed();
+            else Send(mirror, new { type = "error", code = 0 });
+        }
+        Dispatcher.UIThread.RunJobs();
+
+        var keepCover = strict || (mirrorStarted && !processCrash);
+        Assert.Equal(keepCover, mirrorSurface.Window.IsVisible);
+        Assert.Equal(keepCover, o.Windows.Contains(mirrorSurface.Window));
+        Assert.Equal(!keepCover, mirrorClosed);
+        Assert.DoesNotContain(mirror.View, mirrorSurface.Picture.Children);
+        Assert.Equal(keepCover ? 2 : 1, o.ControlHosts.Count);
+        Assert.Same(primary, Assert.Single(browser.Views));
+        Assert.Same(browser, o.Browser);
+        Assert.True(browser.IsPlaying && rig.Video.IsPlaying);
+
+        rig.Video.Stop();
+        Assert.True(mirrorClosed);
+        Assert.Empty(o.Windows);
+        Assert.Empty(o.ControlHosts);
+    });
+
+    [Theory]
     [InlineData(false, false, 4, true)]    // media error before playing: LibVLC replay, the file is marked
     [InlineData(false, false, 0, true)]    // engine failure before playing: LibVLC replay, the engine stands down
     [InlineData(true, false, 100, false)]  // mid-clip: the clip ends

@@ -45,6 +45,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal event Action<JsonElement>? Message;
     internal event Action<bool>? Failed;
     internal bool Playing { get; private set; }
+    internal bool ProcessFailed { get; private set; }
     internal double Volume { get; private set; }
     private readonly Func<string, Task<string?>> _execute;
     private readonly string _id = Guid.NewGuid().ToString("N");
@@ -56,6 +57,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         View.AllowNavigation = uri => uri.ToString() == "about:blank";
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
+        View.BrowserProcessFailed += OnProcessFailed;
     }
     internal void Start(string url, bool primary, int masterVolume) {
         _url = url;
@@ -97,6 +99,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal string SessionId => _id;
     internal bool StartupArmed => _startup?.IsEnabled == true;
     private void Fail(bool mediaFailure = false) => FailWithMessage(mediaFailure, null);
+    private void OnProcessFailed() { ProcessFailed = true; Fail(); }
     private void FailWithMessage(bool mediaFailure, JsonElement? message) {
         if (_closed || _failed) return;
         _failed = true;
@@ -141,6 +144,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         _startup = null;
         View.NavigationCompleted -= Navigated;
         View.WebMessage -= Receive;
+        View.BrowserProcessFailed -= OnProcessFailed;
         Message = null;
         Failed = null;
         View.Content = null;
