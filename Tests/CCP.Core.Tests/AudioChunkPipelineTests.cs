@@ -23,6 +23,7 @@ public sealed class AudioChunkPipelineTests : IDisposable
 
     public AudioChunkPipelineTests()
     {
+        VideoDownloader.TrustLoopbackForTests = true; // loopback http listener; AudioSyncUrlRules refuses it in production
         new Random(7).NextBytes(_video);
         // HttpListener cannot bind port 0, so it claims a random port itself and retries on a clash
         // (no reserve-then-close window another process could steal).
