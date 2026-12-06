@@ -33,7 +33,7 @@ import { normalizeParams2, loopMs2, composeFrame, drawFallbackFrame, createField
 import { capCycles, spanAt, createChannel, channelAt, channelTo, channelSet, channelMoving, COMFORT } from './ease.js';
 import { loomFor, noteSpiral } from './loomPick.js';
 
-export const WEAVE_PX = 256;
+export const WEAVE_PX = 512;           // wave 9b: the disc now fills the view, and 256 showed stair-steps on its bands (owner: sharpen it)
 export const WEAVE_FRAME_MS = 33;      // at most ~30 redraws a second on the WebGL field
 export const FALLBACK_FRAME_MS = 66;   // at most ~15 a second on the 2D fallback (it fills arcs on the CPU)
 export const MIN_DISC_M = 0.9;         // never nearer than this, whatever a placement asks
