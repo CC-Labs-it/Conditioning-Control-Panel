@@ -28,6 +28,34 @@ namespace CCP.Avalonia.Tests;
 /// MainWindow.RemoteControl.cs overlay, toast, Start lock, big emotes and End Session.</summary>
 public sealed class RemoteControlShellTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemoteUnduckAndStopReleaseAllDucks(bool stop)
+    {
+        var oldDuck = CoreAudio.DuckProvider;
+        var oldUnduck = CoreAudio.UnduckProvider;
+        var oldForce = CoreAudio.ForceUnduckProvider;
+        var count = 0;
+        try
+        {
+            CoreAudio.DuckProvider = _ => count++;
+            CoreAudio.UnduckProvider = _ => count--;
+            CoreAudio.ForceUnduckProvider = () => count = 0;
+            CoreAudio.Duck();
+            CoreAudio.Duck();
+            if (stop) RemoteCommands.StopEffects(force: true);
+            else Assert.Null(RemoteCommands.Execute("unduck_audio", null));
+            Assert.Equal(0, count);
+        }
+        finally
+        {
+            CoreAudio.DuckProvider = oldDuck;
+            CoreAudio.UnduckProvider = oldUnduck;
+            CoreAudio.ForceUnduckProvider = oldForce;
+        }
+    }
+
     private sealed class WallpaperPlatform : IWallpaperPlatform
     {
         public string? Capture() => "original";
