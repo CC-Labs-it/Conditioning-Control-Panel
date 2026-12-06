@@ -4,8 +4,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using Xunit;
+using AvApp = global::ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 public class OverlayZOrderTests
@@ -41,6 +46,40 @@ public class OverlayZOrderTests
         OverlayZOrder.Stop(); Assert.False(OverlayZOrder.Running);
         return Task.CompletedTask;
     });
+    // WPF SessionEngine.cs:1762 starts the overlay sweep for a prescribed session too (OverlayService.cs:595).
+    [Fact]
+    public Task PrescribedSessionStartArmsTheSweepAndEngineStopDisarmsIt() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var previousSessions = AvApp.Sessions;
+        var previousStopped = CoreEngine.StoppedHook;
+        var runner = AvApp.Sessions = new SessionRunner(new SessionLogService());
+        var shell = new MainShellWindow();
+        try
+        {
+            CoreEngine.StoppedHook = shell.OnEngineStopped;
+            OverlayZOrder.Stop();
+            shell.StartSession(new Session { Id = "zorder", Name = "Z-order", DurationMinutes = 10 });
+            Assert.True(CoreEngine.IsRunning);
+            Assert.True(OverlayZOrder.Running);
+            runner.Stop();
+            CoreEngine.Stop();
+            Assert.False(OverlayZOrder.Running);
+        }
+        finally
+        {
+            runner.Stop();
+            CoreEngine.Stop();
+            OverlayZOrder.Stop();
+            CoreEngine.StoppedHook = previousStopped;
+            AvApp.Sessions = previousSessions;
+            shell.Close();
+        }
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
