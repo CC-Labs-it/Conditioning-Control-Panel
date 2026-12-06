@@ -613,7 +613,8 @@ namespace ConditioningControlPanel.Services.Awareness
                     _ledger.Heartbeat(now);
                     return null;
                 }
-                idle = AfkSuspendSeconds;
+                // Watching keeps accruing; read it as recent input so the fullscreen DND gate holds.
+                idle = 0;
             }
             else if (idle >= AfkSuspendSeconds && !watching)
             {

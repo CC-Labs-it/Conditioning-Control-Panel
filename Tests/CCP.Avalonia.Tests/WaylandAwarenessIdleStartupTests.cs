@@ -202,7 +202,7 @@ public sealed class WaylandAwarenessIdleStartupTests
     }
 
     [Fact]
-    public async Task InhibitorBoundV1NotifierIsUnavailableSoAwarenessFailsClosed()
+    public async Task InhibitorBoundV1NotifierFallsBackToXWaylandIdle()
     {
         var w = WaylandIdleNotify.Message;
         var notify = new WaylandIdleNotify(30_000, observeInitialActivity: true);
@@ -216,6 +216,9 @@ public sealed class WaylandAwarenessIdleStartupTests
         Assert.False(notify.ActivityObserved);
         notify.Done = true; // the connection thread ends after Run returns
         Assert.Null(await WaylandAwarenessInputProbe.ReadCompositor(notify, () => Task.FromResult<int?>(null)));
+        // Without Mutter either, XWayland idle keeps awareness speaking for ordinary apps, as on base.
+        Assert.Equal(12, await WaylandAwarenessInputProbe.ReadCompositor(notify, () => Task.FromResult<int?>(null), () => 12));
+        Assert.Equal(400, await WaylandAwarenessInputProbe.ReadCompositor(notify, () => Task.FromResult<int?>(400), () => 12));
         // The preview's shared notifier keeps v1 unchanged.
         var preview = new WaylandIdleNotify();
         rx.Position = 0;

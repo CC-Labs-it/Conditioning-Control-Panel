@@ -79,14 +79,15 @@ internal sealed class WaylandAwarenessInputProbe : IInputProbe
         var notify = Notifier;
         if (X11ActiveWindow.Disabled || notify is null) return Task.FromResult<int?>(null);
         notify.Start();
-        return ReadCompositor(notify, static () => DesktopIdle.ReadWaylandAsync(DesktopIdle.ReadMutterMillisecondsAsync));
+        return ReadCompositor(notify, static () => DesktopIdle.ReadWaylandAsync(DesktopIdle.ReadMutterMillisecondsAsync), () => _burst.IdleSeconds);
     }
 
-    internal static Task<int?> ReadCompositor(WaylandIdleNotify notify, Func<Task<int?>> fallback)
+    // No compositor source at all (v1-only notifier without Mutter): fall back to XWayland idle, as base did.
+    internal static async Task<int?> ReadCompositor(WaylandIdleNotify notify, Func<Task<int?>> fallback, Func<int>? xwaylandIdle = null)
     {
-        if (notify.Live) return Task.FromResult(ConfirmedIdle(notify));
-        if (!notify.Done) return Task.FromResult<int?>(null);
-        return fallback();
+        if (notify.Live) return ConfirmedIdle(notify);
+        if (!notify.Done) return null;
+        return await fallback().ConfigureAwait(false) ?? (xwaylandIdle?.Invoke() is int s && s >= 0 ? s : null);
     }
 
     internal static int? ConfirmedIdle(WaylandIdleNotify notify) =>
