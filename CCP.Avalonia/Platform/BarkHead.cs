@@ -109,6 +109,7 @@ internal static class BarkHead
             Wire<Action>(h => game.GameFailed += h, h => game.GameFailed -= h, () => e.Raise("BubbleCountFailed"));
         }
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Popped += h, h => Views.Overlays.BubbleOverlay.Popped -= h, () => e.Raise("BubblePopped"));
+        Wire<Action>(h => Views.Overlays.BubbleOverlay.Missed += h, h => Views.Overlays.BubbleOverlay.Missed -= h, () => e.Raise("BubbleMissed"));
         // WPF AttachSessionEngine (BarkService.cs:956-1003, MainWindow.Presets.cs:1627). Stopped fuses WPF's
         // SessionStopped and SessionCompleted, which WPF raises in that order (SessionEngine.cs:395, :438).
         if (App.Sessions is { } run)
