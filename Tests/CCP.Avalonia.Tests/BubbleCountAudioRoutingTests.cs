@@ -68,7 +68,11 @@ public sealed class BubbleCountAudioRoutingTests
         using var surface = new BrowserVideoSurface();
         var server = WebAssetServer.Shared;
         var ownPage = server.AssetUrl("clip.mp4");
+        surface.Start(ownPage, true, 50);
 
+        // The player page itself must hold the grant (WPF BrowserVideoSurface.cs:223-228), or the label probe never runs.
+        Assert.True(surface.View.DecideSinkPermission(true, surface.View.Source!.AbsoluteUri));
+        Assert.True(surface.View.AllowNavigation!(surface.View.Source!));
         Assert.False(surface.View.DecideSinkPermission(true, "about:blank"));
         Assert.False(surface.View.DecideSinkPermission(true, "https://example.test/"));
         Assert.False(surface.View.DecideSinkPermission(true, server.RelayOrigin));

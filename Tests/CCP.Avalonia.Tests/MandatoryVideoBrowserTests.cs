@@ -50,7 +50,7 @@ public sealed class MandatoryVideoBrowserTests
             Assert.Equal(o.EffectivePlayerVolume / 100.0, page.Volume);
             Assert.Equal(1, rig.Ducks);
 
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             var times = new List<long>();
             using var sub = new Unsub(MandatoryVideoOverlay.SubscribePlaybackTime(times.Add));
@@ -113,7 +113,7 @@ public sealed class MandatoryVideoBrowserTests
             Assert.True(o.EnhancementRunning);
             var browser = o.Browser!;
             var page = browser.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "playing" });
             Send(page, new { type = "time", ms = 1500, playedMs = 1500, paused = false });
@@ -164,7 +164,7 @@ public sealed class MandatoryVideoBrowserTests
 
         Assert.True(o.TryGracePause(false));                            // Esc before the page is even loaded
         Assert.False(page.StartupArmed);
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Assert.Contains("\"paused\":true", scripts.Single(s => s.StartsWith("(function(c)")));   // the page starts paused
         Dispatcher.UIThread.RunJobs();
@@ -224,7 +224,7 @@ public sealed class MandatoryVideoBrowserTests
         var o = MandatoryVideoOverlay.Instance;
         await rig.Open(strict);
         var page = o.Browser!.Views[0];
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         if (started) Send(page, new { type = "playing" });
         Send(page, new { type = "error", code });
@@ -259,7 +259,7 @@ public sealed class MandatoryVideoBrowserTests
         await rig.Open(strict, windows: 2);
         var mirror = o.Browser!.Views[1];
         Assert.Contains(mirror.View, o.Surfaces[1].Picture.Children);
-        mirror.View.OnNavigationCompleted(new Uri("about:blank"));
+        mirror.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Send(o.Browser.Views[0], new { type = "playing" });
         Send(mirror, new { type = "key", key = dom });
