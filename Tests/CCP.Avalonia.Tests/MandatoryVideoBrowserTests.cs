@@ -211,10 +211,12 @@ public sealed class MandatoryVideoBrowserTests
     });
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public Task FailedBrowserMirrorUncoversOnlyNonStrictPlayback(bool strict, bool mirrorStarted) => AvaloniaTestDispatcher.RunAsync(async () =>
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]   // a process crash after playing still hands the monitor back (WPF :921-931)
+    [InlineData(true, true, true)]
+    public Task FailedBrowserMirrorUncoversOnlyNonStrictPlayback(bool strict, bool mirrorStarted, bool processCrash) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var rig = new Rig();
         rig.TwoScreens();
@@ -247,11 +249,12 @@ public sealed class MandatoryVideoBrowserTests
         if (mirrorStarted)
         {
             Send(mirror, new { type = "playing" });
-            Send(mirror, new { type = "error", code = 0 });
+            if (processCrash) mirror.View.OnBrowserProcessFailed();
+            else Send(mirror, new { type = "error", code = 0 });
         }
         Dispatcher.UIThread.RunJobs();
 
-        var keepCover = strict || mirrorStarted;
+        var keepCover = strict || (mirrorStarted && !processCrash);
         Assert.Equal(keepCover, mirrorSurface.Window.IsVisible);
         Assert.Equal(keepCover, o.Windows.Contains(mirrorSurface.Window));
         Assert.Equal(!keepCover, mirrorClosed);

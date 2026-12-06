@@ -159,8 +159,8 @@ internal sealed partial class MandatoryVideoOverlay
             {
                 if (!ReferenceEquals(_browser, playback) || _closing || !playback.Views.Contains(view)) return;
                 var surface = _surfaces.FirstOrDefault(x => x.Picture.Children.Contains(view.View));
-                // WPF closes a startup failure outside strict playback and keeps a late page error covered.
-                var uncover = !view.Playing && VideoSurfaceHealth.ShouldUncoverDeadSurface(_strict);
+                // WPF closes a startup failure or a process crash outside strict playback and keeps a late page error covered.
+                var uncover = (!view.Playing || view.ProcessFailed) && VideoSurfaceHealth.ShouldUncoverDeadSurface(_strict);
                 playback.Drop(view);
                 if (!uncover || surface == null || !_surfaces.Remove(surface)) return;
                 var controls = _controlHosts.FirstOrDefault(w => ReferenceEquals(w.Content, surface.Buttons.Row));
