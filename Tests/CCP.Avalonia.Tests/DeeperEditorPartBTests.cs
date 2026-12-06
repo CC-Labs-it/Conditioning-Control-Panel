@@ -161,6 +161,15 @@ public sealed class DeeperEditorPartBTests
     });
 
     [Fact]
+    public Task CtrlRAndCtrlHStillCreateRegionAndHapticInTheEditor() => RunEditor(new Enhancement { MediaSource = "*" }, editor =>
+    {
+        // WPF DeeperEditorWindow.xaml.cs:5063 and :5070 have no Ctrl check.
+        SetField(editor, "_totalSeconds", 60d); SetField(editor, "_currentSeconds", 10d);
+        PressKey(editor, Key.R, KeyModifiers.Control); Assert.Single(Model(editor).Regions);
+        PressKey(editor, Key.H, KeyModifiers.Control); Assert.Single(Model(editor).HapticTracks.SelectMany(t => t.Events));
+    });
+
+    [Fact]
     public Task PageMessagesCannotEditTheTimeline() => RunEditor(new Enhancement { MediaSource = "*" }, editor =>
     {
         SetField(editor, "_totalSeconds", 60d); SetField(editor, "_currentSeconds", 10d);

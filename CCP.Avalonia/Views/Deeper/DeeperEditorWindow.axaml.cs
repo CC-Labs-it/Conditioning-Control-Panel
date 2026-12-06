@@ -3320,14 +3320,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 SeekToFraction(0);
                 e.Handled = true;
             }
-            else if (e.Key == Key.R && !inTextBox && !ctrl && _totalSeconds > 0)
+            else if (e.Key == Key.R && !inTextBox && _totalSeconds > 0)
             {
                 var start = _currentSeconds;
                 var end = Math.Min(_totalSeconds, start + 5);
                 CreateRegion(start, end);
                 e.Handled = true;
             }
-            else if (e.Key == Key.H && !inTextBox && !ctrl && _totalSeconds > 0)
+            else if (e.Key == Key.H && !inTextBox && _totalSeconds > 0)
             {
                 CreateHapticEventAtPlayhead();
                 e.Handled = true;
