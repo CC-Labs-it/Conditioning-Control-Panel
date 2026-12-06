@@ -51,7 +51,7 @@ namespace ConditioningControlPanel.Services.Super
                 TierGate.DemandPremium(SuperNames.Name(effect));
                 return false;
             }
-            SuperAccess.Set(effect, !SuperAccess.IsSwitchedOn(effect));
+            SuperAccess.Set(effect, !SuperAccess.IsShownOn(effect));
             return true;
         }
     }

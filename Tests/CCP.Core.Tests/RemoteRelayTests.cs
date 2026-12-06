@@ -815,6 +815,8 @@ public sealed class RemoteRelayTests
     [InlineData("disable_panic", "ignored", "Not allowed: the panic key stays on")]
     [InlineData("resume_session", "panic", "Not allowed: panic")]
     [InlineData("trigger_haptic", "no_device", "Can't open that: no_device")]
+    [InlineData("haptic_pattern", "no pattern", "Not played: no pattern")]
+    [InlineData("haptic_level", "bad level", "Not played: bad level")]
     [InlineData("play_hypnotube", "browser unavailable", "Can't open that: browser unavailable")]
     public async Task Refused_commands_send_an_emote(string action, string reason, string expected)
     {
@@ -843,8 +845,11 @@ public sealed class RemoteRelayTests
         Assert.Equal(("Can't open that: " + new string('x', 100)).Substring(0, 60), (string?)emote["text"]);
     }
 
-    [Fact]
-    public async Task Panic_during_dispatch_drops_the_refusal_emote()
+    [Theory]
+    [InlineData("resume_session")]
+    [InlineData("haptic_pattern")]
+    [InlineData("haptic_level")]
+    public async Task Panic_during_dispatch_drops_the_refusal_emote(string action)
     {
         var previous = CoreDispatch.InvokeProvider;
         try
@@ -853,7 +858,7 @@ public sealed class RemoteRelayTests
             using var r = Relay(f);
             await r.StartAsync("full");
             CoreDispatch.InvokeProvider = (fn, _) => { RemoteCommands.StopHaptics(); return (true, "panic"); };
-            Poll(f, Cmd("1", "resume_session"));
+            Poll(f, Cmd("1", action));
             await r.PollOnceAsync();
             Assert.DoesNotContain(f.Seen, x => x.Path == "/v2/remote/emote");
         }
@@ -1505,6 +1510,65 @@ public sealed class RemoteRelayTests
             Assert.Empty(spoken);                          // never fall back to an audible phrase
         }
         finally { (CoreSubliminal.ShowProvider, CoreSubliminal.CustomShowProvider) = old; }
+    }
+
+    // WPF RemoteControlService.cs:1145-1171, 1191-1195: a controller leave stops Brain Drain
+    // when opted in, but a remote-started session and its engine continue.
+    [Theory]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, true, false)]
+    public async Task Controller_leave_stops_session_owned_brain_drain_only_for_opted_in_remote_run(bool remote, bool stopOnDisconnect, bool remainsPlaying, bool remoteStoppedFirst)
+    {
+        var oldProvider = CoreSettings.ServiceProvider;
+        var old = (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider,
+            CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain, RemoteCommands.IsSessionRemoteStarted, RemoteCommands.StopSession);
+        var dir = Directory.CreateTempSubdirectory("ccp-remote-brain-");
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        var playing = false;
+        SessionRunner? runner = null;
+        try
+        {
+            CoreSettings.ServiceProvider = () => settings;
+            settings.Current.StopEffectsOnRemoteDisconnect = stopOnDisconnect;
+            CoreEngine.StartBrainDrain = () => playing = true;
+            CoreEngine.StopBrainDrain = () => playing = false;
+            runner = new SessionRunner(new SessionLogService());
+            var session = new Session { Id = "remote-brain", DurationMinutes = 30 };
+            session.Settings.BrainDrainEnabled = true;
+            runner.Start(session);
+            RemoteCommands.IsSessionRemoteStarted = () => remote && ReferenceEquals(runner.CurrentSession, session);
+            RemoteCommands.StopSession = () => runner.Stop();
+            Assert.True(playing);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, "{\"controller_connected\":true}"); await r.PollOnceAsync();
+            if (remoteStoppedFirst)
+            {
+                Poll(f, Cmd("1", "stop_brain_drain")); await r.PollOnceAsync();
+                Assert.False(playing);
+            }
+            Poll(f, "{\"controller_connected\":false}"); await r.PollOnceAsync();
+            Assert.True(settings.Current.BrainDrainEnabled); // the saved session setting is handed back
+            Assert.Equal(remainsPlaying, playing);
+            Assert.True(runner.IsRunning);
+            Assert.Same(session, runner.CurrentSession);
+            Assert.True(CoreEngine.IsRunning);
+        }
+        finally
+        {
+            try { runner?.Stop(); CoreEngine.Stop(); ConditioningControlPanel.Services.Remote.RemoteWearer.Drop(); }
+            finally
+            {
+                (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider,
+                    CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain, RemoteCommands.IsSessionRemoteStarted, RemoteCommands.StopSession) = old;
+                settings.SealForReset();
+                CoreSettings.ServiceProvider = oldProvider;
+                dir.Delete(recursive: true);
+            }
+        }
     }
 
     [Theory]
