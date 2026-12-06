@@ -43,24 +43,39 @@ public partial class AvatarTubeWindow
         if (e.PropertyName is nameof(AppSettings.AvatarGeneration) or nameof(AppSettings.RainPackHash))
             RunOnAvatar(() => { if (!_avatarSetsClosed) _ = RefreshRainPlayback(); });
     }
+    private static (string modId, string generation, string folder)[]? _registeredEmoteGenerations;
+    internal static string? EmoteGenerationFolder(string? modId, string generation) {
+        if (string.IsNullOrEmpty(modId) || string.IsNullOrEmpty(generation)) return null;
+        if (_registeredEmoteGenerations == null) {
+            try { using var r = new StreamReader(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/avatar_emotes_registry.json"))); _registeredEmoteGenerations = AvatarGenerationRule.ParseRegistry(r.ReadToEnd()).generations.ToArray(); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Avatar emote generation lookup failed"); _registeredEmoteGenerations = Array.Empty<(string, string, string)>(); }
+        }
+        return _registeredEmoteGenerations.FirstOrDefault(row => string.Equals(row.modId, modId, StringComparison.OrdinalIgnoreCase) && string.Equals(row.generation, generation, StringComparison.OrdinalIgnoreCase)).folder;
+    }
+    /// <summary>WPF AvatarTubeWindow.RainLook.cs:13-17: re-resolve the Rain folder on the UI thread.</summary>
+    internal void RefreshRainLook() {
+        try { Dispatcher.UIThread.Post(() => { if (!_avatarSetsClosed) _ = RefreshRainPlayback(); }, DispatcherPriority.Normal); }
+        catch (Exception ex) { Serilog.Log.Debug("Avatar tube: Rain look refresh failed ({Error})", ex.Message); }
+    }
+    private string? ResolveRainReaction(string emotionLineId) => _rainMap?["stemPrefix"] is not JObject prefixes || string.IsNullOrEmpty(emotionLineId) ? null
+        : prefixes.Properties().Where(p => emotionLineId.StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)).Select(p => (string?)p.Value)
+            .FirstOrDefault(clip => !string.IsNullOrEmpty(clip) && RainPackReader.IsValidClip(clip) && (_rainPack == null || _rainPack.Clips.ContainsKey(clip)));
     internal async Task RefreshRainPlayback() {
         StopRainPlayback();
         if (_avatarSetsClosed) return;
         try {
-            using var registry = AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/avatar_emotes_registry.json"));
-            using var reader = new StreamReader(registry);
-            var v2 = AvatarGenerationRule.ParseRegistry(reader.ReadToEnd()).generations.FirstOrDefault(row =>
-                string.Equals(row.modId, CoreMods.ActiveModId, StringComparison.OrdinalIgnoreCase) && AvatarGenerationRule.IsV2(row.generation)).folder;
+            var v2 = EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2);
             // WPF CirceEmotes.cs:169: RainV2Gate off, a saved "v2" plays V1 and stays saved.
             _rainFolder = RainPackPlayback.ResolveTubeFolder(AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, RainGateOn()), v2, CoreSettings.Current.RainPackHash,
                 hash => (_rainPack = RainPackReader.TryRead(RainPackRoot, hash))?.Folder, ResolveV1EmoteFolder);
+            UpdateGenerationPill();
             if (_rainFolder == null) return;
             using var stream = OpenRainFile("emotes.json");
             using var map = new StreamReader(stream);
             _rainMap = JObject.Parse(map.ReadToEnd());
             if (IsVisible) await PlayRainClip(PickRainIdle());
         }
-        catch (Exception ex) { Serilog.Log.Warning(ex, "Rain emote playback could not start"); StopRainPlayback(); }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "Rain emote playback could not start"); StopRainPlayback(); UpdateGenerationPill(); }
     }
     // WPF ResolveV1EmoteFolder + ModLocalEmoteFolder (CirceEmotes.cs:178-206): the mod's own set{N}
     // folder first, then the embedded registry row for (mod, set). A row whose clips this head does

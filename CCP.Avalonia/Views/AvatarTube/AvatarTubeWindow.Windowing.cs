@@ -267,6 +267,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void OnDragPointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (_isAttached || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            // The V1/V2 pill on TitleBox marks its press handled, so it never reaches here (WPF Windowing.cs:2557).
             _restorePending = false;   // she is being moved by hand now; the saved spot is stale
             BeginMoveDrag(e);
         }
