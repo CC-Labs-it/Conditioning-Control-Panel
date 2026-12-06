@@ -333,9 +333,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             int gen = Volatile.Read(ref _gen);
             Interlocked.Increment(ref _queued);   // counts as starting before the pool picks it up
-            return Task.Run(() => { try { return Start(gen); } finally { Interlocked.Decrement(ref _queued); } });
+            return Task.Run(() => { try { StartHopForTest?.Invoke(); return Start(gen); } finally { Interlocked.Decrement(ref _queued); } });
         }
         private int _queued;
+        /// <summary>Tests: runs where the pool picks up a start, so a stop can be forced in before it.</summary>
+        internal static Action? StartHopForTest;
         /// <summary>The generation is bumped before the hop, so a start in flight cannot publish its
         /// camera even if it finishes before the queued Stop runs.</summary>
         public Task StopAsync() { lock (_gate) _gen++; return Task.Run(Stop); }
@@ -343,7 +345,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>A Start is between its consent check and publishing (camera open / model load).</summary>
         internal bool IsStarting => Volatile.Read(ref _busy) != 0 || Volatile.Read(ref _queued) != 0;
 
-        public bool Start() => Start(Volatile.Read(ref _gen));
+        public bool Start() { StartHopForTest?.Invoke(); return Start(Volatile.Read(ref _gen)); }
 
         private bool Start(int gen)
         {

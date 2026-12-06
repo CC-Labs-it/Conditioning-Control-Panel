@@ -15,7 +15,6 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 internal static class DareHead
 {
     internal static DaresService? Service { get; set; }
-    private static MeterHooks? _hooks;
     private static Host? _host;
 
     internal static void Start()
@@ -24,21 +23,26 @@ internal static class DareHead
             Environment.GetEnvironmentVariable(FriendsHead.EnvVar));
         if (url == null || Service != null) return;
         var host = new Host();
-        var meter = new DareMeter(new DareMeter.FileStore(Path.Combine(CorePaths.UserData, "dares_meter.json")));
+        var meter = DareMeterHead.Meter ?? new DareMeter(new DareMeter.FileStore(Path.Combine(CorePaths.UserData, "dares_meter.json")));
         var keeper = new DareLockdownKeeper(host, new DareLockdownKeeper.FileStore(Path.Combine(CorePaths.UserData, "dares_lockdown_serve.json")));
         var service = new DaresService(new DaresApi(identity: FriendsHead.Identity, baseUrl: url), host, meter, keeper);
-        var hooks = new MeterHooks(meter);
+        DareMeterHead.Start(meter);
         _host = host;
-        _hooks = hooks;
+
         Service = service;
-        service.BetsRead += hooks.Wake;
-        service.CameraProbe = () => hooks.Camera;
-        hooks.Attach();
+        service.BetsRead += WakeMeter;
+        service.CameraProbe = () => DareMeterHead.CameraState;
         AccountSeed.ProfileLoaded += Kick;
         service.Start(new FriendsHead.Timer());
     }
 
     private static void Kick() => Service?.Kick();
+    private static void WakeMeter()
+    {
+        void Run() { if (!_held) DareMeterHead.Wake(); }
+        if (Dispatcher.UIThread.CheckAccess()) Run();
+        else Dispatcher.UIThread.Post(Run);
+    }
 
     private static volatile bool _held;
 
@@ -67,12 +71,12 @@ internal static class DareHead
     private static void Cancel()
     {
         try { Service?.CancelPending(); }
-        finally { try { _host?.Invalidate(); } finally { _hooks?.Suspend(); } }
+        finally { try { _host?.Invalidate(); } finally { DareMeterHead.StopForPanic(); } }
     }
 
     private static void Continue()
     {
-        _hooks?.Resume();
+        WakeMeter();
         Service?.Resume();
     }
 
@@ -80,14 +84,13 @@ internal static class DareHead
     {
         StopForSafety();
         AccountSeed.ProfileLoaded -= Kick;
-        try { _hooks?.Dispose(); }
+        try { DareMeterHead.Stop(); }
         finally
         {
             try { Service?.Dispose(); }
             finally
             {
                 _host?.Dispose();
-                _hooks = null;
                 Service = null;
                 _host = null;
                 _held = false;
