@@ -55,6 +55,8 @@ public sealed class NavRailLobbyBadgeTests
                 Assert.True(social.Badge!.IsVisible);
                 Assert.Equal("3", social.BadgeText!.Text);
                 Assert.Equal(1, timer.Starts);
+                // WPF MainWindow.Lobby.cs:62: the badge holds the slow lease, never the 10 s Lobby pace.
+                Assert.Equal(LobbyPollPlan.Badge, timer.Interval);
                 seats = 0; timer.Fire(); Dispatcher.UIThread.RunJobs();
                 Assert.False(social.Badge.IsVisible);
                 shell.WindowState = WindowState.Minimized;

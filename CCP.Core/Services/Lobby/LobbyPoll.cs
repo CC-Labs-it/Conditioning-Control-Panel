@@ -5,7 +5,8 @@ using System.Threading.Tasks;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.GoonGame;
 namespace ConditioningControlPanel.Services.Lobby;
-/// <summary>Adapted from WPF LobbyService: one poll while watched, shared rounds, 10 to 60s backoff.
+/// <summary>Adapted from WPF LobbyService: one poll while watched, shared rounds, 10 to 60s backoff;
+/// the rail badge alone (<see cref="WatchBadge"/>) polls every <see cref="LobbyPollPlan.Badge"/>.
 /// Call Watch/Dispose on the timer's UI thread. Changed is delivered on that thread too.</summary>
 public sealed class LobbyPoll : IDisposable
 {
@@ -20,7 +21,9 @@ public sealed class LobbyPoll : IDisposable
     private readonly Func<IReadOnlyList<Friend>> _friends;
     private readonly object _gate = new();
     private Task? _inflight;
-    private int _watchers;
+    private int _watchers, _badgeWatchers;
+    private readonly Func<long> _nowMs;
+    private long _lastRoundMs;
     private bool _disposed;
     /// <summary>False once the account that fetched the last round is no longer the current one.</summary>
     public bool SnapshotIsCurrent => string.Equals(_snapshotAccount, _account(), StringComparison.Ordinal);
@@ -31,23 +34,34 @@ public sealed class LobbyPoll : IDisposable
     public LobbyPoll(IUiTimer timer, Func<bool> signedIn, Func<IReadOnlyList<Friend>> friends,
         Func<Task<PbpLobbyReply>> chess, Func<Task<OpenTablesReply>> goon,
         Func<Task<(IReadOnlyList<RemoteSeat> Seats, bool Ok)>> remote,
-        Func<Task<RaceOpenReply>>? race = null, Func<string?>? account = null)
+        Func<Task<RaceOpenReply>>? race = null, Func<string?>? account = null, Func<long>? nowMs = null)
     {
         _timer = timer; _signedIn = signedIn; _friends = friends;
         _chess = chess; _goon = goon; _remote = remote; _race = race; _account = account ?? (() => null);
+        _nowMs = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         _timer.Interval = LobbyPollPlan.Base;
         _timer.Tick += OnTick;
     }
     public IDisposable Watch()
     {
-        if (_disposed) return new Lease(null);
+        if (_disposed) return new Lease(null, false);
         if (++_watchers == 1) { _timer.Interval = LobbyPollPlan.Base; _timer.Start(); }
         _ = RefreshAsync();
-        return new Lease(this);
+        return new Lease(this, false);
     }
+    /// <summary>WPF LobbyService.WatchBadge: the rail badge's slow lease. No round on taking it while
+    /// the last one is fresher than the badge pace; a full <see cref="Watch"/> beside it wins.</summary>
+    public IDisposable WatchBadge()
+    {
+        if (_disposed) return new Lease(null, true);
+        if (++_badgeWatchers == 1 && _watchers == 0) { _timer.Interval = LobbyPollPlan.Badge; _timer.Start(); }
+        if (_watchers == 0 && LobbyPollPlan.BadgeWantsRoundNow(_nowMs(), _lastRoundMs)) _ = RefreshAsync();
+        return new Lease(this, true);
+    }
+    private bool BadgeOnly => _watchers == 0 && _badgeWatchers > 0;
     private void OnTick(object? sender, EventArgs e)
     {
-        if (!_disposed && _watchers > 0) _ = RefreshAsync();
+        if (!_disposed && _watchers + _badgeWatchers > 0) _ = RefreshAsync();
     }
     public Task RefreshAsync()
     {
@@ -101,8 +115,8 @@ public sealed class LobbyPoll : IDisposable
                 // A round fetched for another account is never published (WPF reads one account at a time).
                 switched = !string.Equals(account, _account(), StringComparison.Ordinal);
                 if (switched) result = LobbySnapshot.Empty;
-                _snapshot = result; _snapshotAccount = _account(); LastRoundOk = success;
-                _timer.Interval = LobbyPollPlan.Next(_timer.Interval, success);
+                _snapshot = result; _snapshotAccount = _account(); LastRoundOk = success; _lastRoundMs = _nowMs();
+                _timer.Interval = LobbyPollPlan.Next(_timer.Interval, success, BadgeOnly);
                 try { Changed?.Invoke(result); } catch { /* WPF isolates subscriber failures. */ }
             }
             finally
@@ -115,16 +129,21 @@ public sealed class LobbyPoll : IDisposable
     }
     public void Dispose()
     {
-        _disposed = true; _watchers = 0;
+        _disposed = true; _watchers = 0; _badgeWatchers = 0;
         _timer.Stop(); _timer.Tick -= OnTick;
     }
-    private sealed class Lease(LobbyPoll? owner) : IDisposable
+    private sealed class Lease(LobbyPoll? owner, bool badge) : IDisposable
     {
         private LobbyPoll? _owner = owner;
         public void Dispose()
         {
             var service = Interlocked.Exchange(ref _owner, null);
-            if (service != null && service._watchers > 0 && --service._watchers == 0) service._timer.Stop();
+            if (service == null) return;
+            if (badge) { if (service._badgeWatchers > 0) service._badgeWatchers--; }
+            else if (service._watchers > 0) service._watchers--;
+            else return;
+            if (service._watchers + service._badgeWatchers == 0) service._timer.Stop();
+            else if (!badge && service.BadgeOnly) service._timer.Interval = LobbyPollPlan.Badge;
         }
     }
 }

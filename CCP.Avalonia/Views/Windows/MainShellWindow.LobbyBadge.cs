@@ -13,7 +13,8 @@ public partial class MainShellWindow
     private IDisposable? _badgeLease;
     private bool _badgeClosed;
 
-    // WPF MainWindow.Lobby.cs:31-71,98-104: one shared feed, watched only on screen.
+    // WPF MainWindow.Lobby.cs:31-71,98-104: one shared feed, watched only on screen through the
+    // slow badge lease (LobbyService.WatchBadge, one round every 2 min).
     private void HookLobbyBadge()
     {
         PropertyChanged += (_, e) =>
@@ -40,7 +41,7 @@ public partial class MainShellWindow
                 _badgeLobby = LobbyBadgeForTest ?? LobbyHead.Service;
                 _badgeLobby.Changed += OnLobbyBadgeChanged;
             }
-            _badgeLease ??= _badgeLobby.Watch();
+            _badgeLease ??= _badgeLobby.WatchBadge();
             OnLobbyBadgeChanged(_badgeLobby.Snapshot);
         }
         else
