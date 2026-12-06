@@ -145,6 +145,18 @@ public sealed class AchievementEngineTests : IDisposable
         Assert.True(OnDisk(MainPath, "eyes_front"));
     }
 
+    [Fact]
+    public void DeeperMinutesUnlockPermanentResidentAtThreshold()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.TrackDeeperMinutes(599);
+        Assert.Equal(599, engine.Progress.DeeperMinutes);
+        Assert.False(engine.Progress.IsUnlocked("permanent_resident"));
+        engine.TrackDeeperMinutes(1);
+        Assert.Equal(600, engine.Progress.DeeperMinutes);
+        Assert.True(OnDisk(MainPath, "permanent_resident"));
+    }
+
     /// <summary>WPF AchievementService.TrackTimeBasedProgress :226-275.</summary>
     [Fact]
     public void PinkMinutesUnlockAtWpfThreshold()
