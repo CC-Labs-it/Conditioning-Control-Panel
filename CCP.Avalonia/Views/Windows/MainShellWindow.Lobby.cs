@@ -9,8 +9,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
 public partial class MainShellWindow
 {
-    internal Func<LobbyService> GetLobby = LobbyHead.Get;
-    private LobbyService? _badgeLobby;
+    internal Func<LobbyPoll> GetLobby = LobbyHead.Get;
+    private LobbyPoll? _badgeLobby;
     private IDisposable? _lobbyBadgeLease;
 
     // WPF MainWindow.Lobby.cs:38-68: visible, non-minimized panel owns a rail lease.

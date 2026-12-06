@@ -511,7 +511,7 @@ public sealed class LobbyPageTests
     {
         var timer = new LobbyTimer();
         var signedIn = true;
-        using var service = new LobbyService(timer, () => signedIn, () => Array.Empty<Friend>(),
+        using var service = new LobbyPoll(timer, () => signedIn, () => Array.Empty<Friend>(),
             () => Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_shared", "Shared", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)),
             () => Task.FromResult(OpenTablesReply.Empty),
             () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
@@ -563,7 +563,7 @@ public sealed class LobbyPageTests
         var timer = new LobbyTimer();
         var pending = new TaskCompletionSource<PbpLobbyReply>();
         var first = true;
-        using var service = new LobbyService(timer, () => true, () => Array.Empty<Friend>(),
+        using var service = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
             () => { if (!first) return pending.Task; first = false; return Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_cached", "Cached", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)); },
             () => Task.FromResult(OpenTablesReply.Empty),
             () => Task.FromResult(((System.Collections.Generic.IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));

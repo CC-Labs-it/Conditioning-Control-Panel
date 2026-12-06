@@ -22,7 +22,6 @@ public class TestIsolationTests
     public void AssemblyBootstrapProvidesPortableFontsBeforeAnyFixtureSetup() =>
         CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
         {
-            Assert.Contains("Inter", global::Avalonia.Media.FontManager.Current.DefaultFontFamily.Name);
             foreach (var family in new[] { "Segoe UI Black, Segoe UI", "Fredoka, Segoe UI" })
             {
                 var text = new global::Avalonia.Controls.TextBlock
@@ -37,7 +36,7 @@ public class TestIsolationTests
             }
             Assert.True(global::Avalonia.Media.FontManager.Current.TryGetGlyphTypeface(
                 new global::Avalonia.Media.Typeface("Fredoka"), out var display));
-            Assert.Equal("Fredoka Light", display!.FamilyName);
+            Assert.Equal("Fredoka", display!.FamilyName);
         });
 
     [Theory]

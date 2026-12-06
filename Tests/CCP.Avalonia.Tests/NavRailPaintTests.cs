@@ -47,7 +47,7 @@ public sealed class NavRailPaintTests
         NavBadges.ResetForTests();
         // This fixture drives NavBadges directly. Keep discovery pending so opening Social
         // cannot replace those counts with an unrelated signed-out service snapshot.
-        using var lobby = new LobbyService(
+        using var lobby = new LobbyPoll(
             new FriendsHead.Timer(), () => true,
             () => Array.Empty<Friend>(),
             () => new TaskCompletionSource<PbpLobbyReply>().Task,

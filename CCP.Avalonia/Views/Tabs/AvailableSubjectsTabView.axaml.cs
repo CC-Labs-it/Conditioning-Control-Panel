@@ -61,8 +61,9 @@ public partial class AvailableSubjectsTabView : UserControl
             {
                 _ownsLobby = CreateLobby != null;
                 _lobby = CreateLobby?.Invoke() ?? GetLobby();
-                _snapshot = _lobby.Snapshot;
                 _lobby.Changed += OnLobbyChanged;
+                // The shared poll may already hold rows (rail lease): paint them through the diff, not around it.
+                OnLobbyChanged(_lobby.Snapshot);
             }
             Repaint();
             SyncWatch();
