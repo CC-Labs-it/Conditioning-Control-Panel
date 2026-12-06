@@ -83,6 +83,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     try { root.Children.Remove(overlay); } catch (Exception ex) { Serilog.Log.Debug("[Chaster] bill remove: {E}", ex.Message); }
                     continueExit();   // always: the exit must never be lost behind the bill
                 }
+                // A closed shell is the app ending (OnMainWindowClose): the timer must not root it.
+                Closed += (_, _) => { finished = true; timer.Stop(); };
                 overlay.PointerReleased += (_, _) => Finish();
                 void Tick()
                 {
