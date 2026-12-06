@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -360,6 +361,36 @@ public sealed class ChaosAnnouncerOverlayTests
         ChaosAnnouncerOverlay.AnnounceNarrator("story beat", (int)ChaosBand.Story, interrupt: true, holdMs: 2400);
         Step(clock, ChaosAnnounceTiming.OutMs);
         Assert.Equal(("story beat", ChaosAnnounceKind.Narrator), (ChaosAnnouncerOverlay.Active!.Current!.Text, ChaosAnnouncerOverlay.Active.Current.Kind));
+    }));
+
+    [Fact]   // WPF ChaosNarrator.cs:131 ducks once per window; ResolveAudio never leaves assets/Chaos/narrator.
+    public async Task Narrator_ducks_once_per_speaking_window_and_rejects_escaping_keys() => await Run(clock => WithNarrator(clock, "line1", (audio, _, _, _) =>
+    {
+        ChaosNarrator.Speak(new ChaosNarrativeCue { Text = "one", AudioKey = "line1", Band = ChaosBand.Reactive }, interrupt: false);
+        ChaosNarrator.PlayCardLine("line1", "two");
+        Assert.Equal((1, 2, 1), (audio.Ducks.Count, audio.Played.Count, audio.Stops));
+        Assert.Null(ChaosNarrator.ResolveAudio("../narrator/line1"));
+        Assert.Null(ChaosNarrator.ResolveAudio(Path.GetFullPath("line1")));
+    }));
+
+    [Fact]   // WPF announces with a blocking Invoke, so nothing lands after CloseActive (panic, run end).
+    public async Task Close_drops_announcements_posted_from_another_thread() => await Run(clock => WithNarrator(clock, "cut", (_, _, _, _) =>
+    {
+        Task.Run(() => ChaosAnnouncerOverlay.Announce("late", ChaosAnnounceKind.Item)).Wait();
+        Task.Run(() => ChaosAnnouncerOverlay.AnnounceNarrator("late madam", (int)ChaosBand.Story, true, 2400)).Wait();
+        ChaosAnnouncerOverlay.CloseActive();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(ChaosAnnouncerOverlay.Active);
+    }));
+
+    [Fact]   // WPF CutShort only restarts the hold timer; a line already fading keeps its fade.
+    public async Task Story_interrupt_during_fade_out_does_not_restart_the_fade() => await Run(clock => WithNarrator(clock, "cut", (_, _, _, _) =>
+    {
+        ChaosAnnouncerOverlay.Announce("fading", ChaosAnnounceKind.Item);
+        Step(clock, ChaosAnnounceTiming.LifeMs(ChaosAnnounceTiming.HoldMs) + 100);
+        ChaosAnnouncerOverlay.AnnounceNarrator("story beat", (int)ChaosBand.Story, interrupt: true, holdMs: 2400);
+        Step(clock, ChaosAnnounceTiming.OutMs - 100);
+        Assert.Equal("story beat", ChaosAnnouncerOverlay.Active!.Current!.Text);
     }));
 
     [Fact]

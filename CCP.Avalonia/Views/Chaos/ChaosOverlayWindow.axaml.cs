@@ -1132,6 +1132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             try { RemoveCountdownSkipHooks(); } catch { }
             _rankBeatTimer?.Stop(); _rankBeatTimer = null;
             _rankCardTimer?.Stop(); _rankCardTimer = null;
+            // A card closed with its window never reaches CloseConversation; do not leave the duck or bark hold behind.
             if (_storyLines != null || _storyCardPanel.IsVisible) ChaosNarrator.EndCard();
             OnDismissed?.Invoke();
         }
