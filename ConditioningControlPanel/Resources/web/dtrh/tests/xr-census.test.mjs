@@ -184,6 +184,57 @@ test('the single-pass governor switches flat quads once and puts back a material
   assert.equal(opaque.forceSinglePass, false);
 });
 
+// Wave 9 integration: slab cards (engine/xr/cards/slab.js, lane O) showed black picture faces with the governor
+// on. Whatever the cause, no part of a slab card is switched, and a card that becomes a slab card after its
+// picture was switched gets its two passes back with a program rebuild. Real three.js objects, the spawner's own
+// picture material (map, rounded alphaMap, transparent, alphaTest 0.5, double sided) and slab.js's own names.
+test('the governor leaves every part of a slab card on two passes, and puts back a card that becomes one', async () => {
+  const T = await import(new URL('../vendor/three/three.module.min.js', import.meta.url).href);
+  const slabSrc = read('engine/xr/cards/slab.js');
+  assert.match(slabSrc, /body\.name = 'xr-slab';/, 'slab.js still names its body xr-slab');
+  assert.match(slabSrc, /gloss\.name = 'xr-slab-gloss';/, 'and its glass band xr-slab-gloss');
+  assert.deepEqual([...census.SLAB_PARTS], ['xr-slab', 'xr-slab-gloss']);
+  const tex = new T.Texture(), mask = new T.Texture();
+  const picture = () => new T.MeshBasicMaterial({ map: tex, alphaMap: mask, transparent: true, alphaTest: 0.5, side: T.DoubleSide });
+  const quad = (m) => new T.Mesh(new T.PlaneGeometry(1, 1), m);
+  const card = () => {
+    const g = new T.Group();
+    const glow = quad(new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: T.DoubleSide }));
+    const frame = quad(new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide })); frame.visible = false;
+    g.add(glow, frame, quad(picture()));
+    return g;
+  };
+  const dress = (g) => {   // what slab.js makeSlab adds to the card's group
+    const bm = new T.MeshBasicMaterial({ vertexColors: true }); bm.onBeforeCompile = () => {};
+    const body = new T.Mesh(new T.BufferGeometry(), bm); body.name = 'xr-slab';
+    const gm = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending }); gm.onBeforeCompile = () => {};
+    const gloss = new T.Mesh(new T.BufferGeometry(), gm); gloss.name = 'xr-slab-gloss';
+    g.add(body, gloss);
+  };
+  const sc = new T.Scene();
+  const slabCard = card(); dress(slabCard);
+  const later = card();                       // a card the walk meets before its slab lands
+  const plain = quad(picture());              // a flat quad on no card: still switched
+  sc.add(slabCard, later, plain);
+  const sp = createSinglePass();
+  const c = createCensus({ THREE: T, renderer: makeRenderer(), scene: sc, now: clock(), singlePass: sp });
+  c.refresh();
+  for (const o of slabCard.children) assert.equal(o.material.forceSinglePass, false, `slab card part ${o.name || 'quad'} keeps two passes`);
+  assert.equal(census.onSlabCard(slabCard.children[2]), true);
+  assert.equal(census.onSlabCard(plain), false);
+  assert.equal(plain.material.forceSinglePass, true);
+  assert.equal(later.children[2].material.forceSinglePass, true, 'not a slab card yet');
+  const pic = later.children[2].material, v0 = pic.version;
+  dress(later);
+  c.refresh();
+  assert.equal(pic.forceSinglePass, false, 'its slab landed: two passes again');
+  assert.ok(pic.version > v0, 'needsUpdate on the way back, so three rebuilds its program state at once');
+  c.refresh();
+  assert.equal(pic.forceSinglePass, false, 'never switched again');
+  assert.equal(later.children[0].material.forceSinglePass, false, 'the later card\'s glow went back with it');
+  assert.equal(sp.switched, 1, 'only the quad on no card stays switched');
+});
+
 test('the census walk runs the governor and books a switched quad as one call', () => {
   const sc = makeScene();
   const a = mat({ transparent: true, side: DoubleSide }), b = mat({ transparent: true, side: DoubleSide });
@@ -361,4 +412,142 @@ test('nothing of the census or the comfort guard is imported when the page is ho
   // both modules are pure: no static import of their own
   assert.doesNotMatch(read('engine/xr/census.js'), /^\s*import\s/m);
   assert.doesNotMatch(read('engine/xr/comfort.js'), /^\s*import\s/m);
+});
+
+// ---- wave 9b: the game's own tags, the zero-alpha skip, the proof switches, the render() clock ---------------
+const { zeroAlphaCandidate, createZeroAlpha } = census;
+const T3 = await import(new URL('../vendor/three/three.module.min.js', import.meta.url).href);
+
+test('familyOf books an unnamed spawner card, pickup or tagged group under the game\'s own tag', () => {
+  const sc = makeScene();
+  const card = new Obj(''); card.userData = { rec: { kind: 'video' } };
+  const cm = mesh('', geo(), mat()); card.add(cm);
+  const pick = new Obj(''); pick.userData = { rec: { kind: 'pickup', pickup: true } };
+  const pm = mesh('', geo(), mat()); pick.add(pm);
+  const door = new Obj(''); door.userData = { type: 'booncard', index: 1 };
+  const dm = mesh('', geo(), mat()); door.add(dm);
+  const plain = mesh('', geo('CircleGeometry'), mat());
+  sc.add(card, pick, door, plain);
+  assert.equal(familyOf(cm, sc), 'card-video');
+  assert.equal(familyOf(pm, sc), 'pickup');
+  assert.equal(familyOf(dm, sc), 'booncard');
+  assert.equal(familyOf(plain, sc), '~CircleGeometry/MeshBasicMaterial');
+  const named = new Obj('junction-door'); named.userData = { type: 'veinmouth' };
+  const nm = mesh('', geo(), mat()); named.add(nm); sc.add(named);
+  assert.equal(familyOf(nm, sc), 'junction-door', 'a name still wins over a tag');
+});
+
+test('the burst families carry their names in the game files', () => {
+  const j = read('engine/junctions.js');
+  for (const n of ['junction-door', 'junction-vein', 'junction-seal', 'junction-end', 'junction-room', 'junction-title', 'junction-biomes', 'junction-shatter']) {
+    assert.ok(j.includes(`.name = '${n}'`), `${n} is named in junctions.js`);
+  }
+  const s = read('engine/scene.js');
+  assert.match(s, /tunnel\.mesh\.name = 'tunnel';/);
+  assert.match(s, /fog\.mesh\.name = 'fog';/);
+  const fx = read('engine/fx.js');
+  for (const n of ['ribbons', 'sparkles', 'lightning']) assert.ok(fx.includes(`.name = '${n}'`), `${n} is named in fx.js`);
+});
+
+test('zeroAlphaCandidate takes only plain blended materials that write no depth and run no hook', () => {
+  const o = new T3.Mesh(new T3.PlaneGeometry(1, 1));
+  const ok = new T3.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  assert.equal(zeroAlphaCandidate(o, ok), true);
+  assert.equal(zeroAlphaCandidate(o, new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: T3.AdditiveBlending })), true);
+  assert.equal(zeroAlphaCandidate(o, new T3.PointsMaterial({ transparent: true, depthWrite: false })), true);
+  assert.equal(zeroAlphaCandidate(o, new T3.MeshBasicMaterial({ transparent: true })), false, 'writes depth');
+  assert.equal(zeroAlphaCandidate(o, new T3.MeshBasicMaterial({ depthWrite: false })), false, 'not blended');
+  assert.equal(zeroAlphaCandidate(o, new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: T3.MultiplyBlending, premultipliedAlpha: true })), false);
+  assert.equal(zeroAlphaCandidate(o, new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, premultipliedAlpha: true })), false);
+  assert.equal(zeroAlphaCandidate(o, new T3.ShaderMaterial({ transparent: true, depthWrite: false })), false, 'its own shader');
+  const hooked = new T3.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  hooked.onBeforeCompile = () => {};
+  assert.equal(zeroAlphaCandidate(o, hooked), false);
+  const slabBody = new T3.Mesh(new T3.PlaneGeometry(1, 1));
+  slabBody.onBeforeRender = () => {};
+  assert.equal(zeroAlphaCandidate(slabBody, ok), false, 'an object hook may be what raises the opacity');
+});
+
+test('the zero-alpha skip hides a material only while its opacity is 0 and lets go of what it stops seeing', () => {
+  const za = createZeroAlpha();
+  const o = new T3.Mesh(new T3.PlaneGeometry(1, 1));
+  const m = new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 });
+  za.consider(o, m); za.settle(); za.apply();
+  assert.equal(m.visible, false);
+  assert.equal(za.hidden, 1);
+  m.opacity = 0.01; za.apply();
+  assert.equal(m.visible, true, 'shown the frame its opacity rises');
+  m.opacity = 0; za.apply();
+  assert.equal(m.visible, false);
+  za.settle();   // a walk that no longer saw it
+  assert.equal(m.visible, true);
+  assert.equal(za.held, 0);
+  // a material shared with an object that does not qualify is never taken
+  const shared = new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 });
+  const hooked = new T3.Mesh(new T3.PlaneGeometry(1, 1)); hooked.onBeforeRender = () => {};
+  za.consider(o, shared); za.consider(hooked, shared); za.settle(); za.apply();
+  assert.equal(shared.visible, true);
+  assert.equal(za.held, 0);
+  za.consider(o, m); za.settle(); za.apply();
+  za.release();
+  assert.equal(m.visible, true);
+});
+
+test('the census runs the skip before each render, books what is hidden, and times render()', () => {
+  const sc = new T3.Scene();
+  const faded = new T3.Mesh(new T3.PlaneGeometry(1, 1), new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 }));
+  const shown = new T3.Mesh(new T3.PlaneGeometry(1, 1), new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.5 }));
+  faded.name = 'a'; shown.name = 'b';
+  sc.add(faded, shown);
+  const now = clock();
+  const c = createCensus({ renderer: makeRenderer(), scene: sc, now, zeroAlpha: createZeroAlpha() });
+  c.refresh();                      // first walk: both offered
+  now.set(10); c.before();
+  assert.equal(faded.material.visible, false);
+  assert.equal(shown.material.visible, true);
+  now.set(13); c.frame(null);
+  const g = c.refresh();
+  assert.equal(g.zeroAlpha, 1);
+  assert.equal(g.families.a, undefined, 'a hidden material is not booked as a draw');
+  assert.equal(g.families.b, 1);
+  assert.equal(g.renderMs.p50, 3);
+  c.dispose();
+  assert.equal(faded.material.visible, true, 'dispose gives every material back');
+});
+
+test('?off=<family> moves that family to a layer no camera draws, and only that family', () => {
+  const sc = new T3.Scene();
+  const tun = new T3.Mesh(new T3.PlaneGeometry(1, 1), new T3.MeshBasicMaterial()); tun.name = 'tunnel';
+  const rib = new T3.Mesh(new T3.PlaneGeometry(1, 1), new T3.MeshBasicMaterial()); rib.name = 'ribbons';
+  sc.add(tun, rib);
+  const c = createCensus({ renderer: makeRenderer(), scene: sc, now: clock(), hideFamily: (n) => n === 'tunnel' });
+  const g = c.refresh();
+  const cam = new T3.PerspectiveCamera();
+  assert.equal(tun.layers.test(cam.layers), false);
+  assert.equal(rib.layers.test(cam.layers), true);
+  assert.deepEqual(g.hiddenFamilies, ['tunnel']);
+  assert.equal(g.families.tunnel, undefined);
+});
+
+test('mountCensus chains scene.onBeforeRender and puts it back; ?off=zeroalpha keeps every material drawn', () => {
+  const sc = makeScene();
+  let before = 0;
+  const prev = function () { before++; };
+  sc.onBeforeRender = prev;
+  const m0 = new T3.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 });
+  sc.add(mesh('x', geo(), m0));
+  let tick = null;
+  const win = { __dtrhVR: {}, setInterval: (fn) => { tick = fn; return 1; }, clearInterval() {} };
+  const m = mountCensus({ renderer: makeRenderer(), scene: sc, win, familyOff: () => false });
+  tick();
+  sc.onBeforeRender();
+  assert.equal(before, 1);
+  assert.equal(m0.visible, false);
+  m.dispose();
+  assert.equal(sc.onBeforeRender, prev);
+  assert.equal(m0.visible, true);
+  const m2 = mountCensus({ renderer: makeRenderer(), scene: sc, win, familyOff: (n) => n === 'zeroalpha' });
+  tick(); sc.onBeforeRender();
+  assert.equal(m0.visible, true);
+  m2.dispose();
 });

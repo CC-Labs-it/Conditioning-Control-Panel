@@ -153,6 +153,7 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'ribbons';   // a family for lane C's census (headset draw counts)
     scene.add(mesh);
     ribbons.push({ mesh, geo, mat, flow });
   }
@@ -177,6 +178,7 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
     transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false,
   });
   const sparks = new THREE.Points(sparkGeo, sparkMat);
+  sparks.name = 'sparkles';
   scene.add(sparks);
 
   // ---- lightning -----------------------------------------------------------------
@@ -210,6 +212,7 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const line = new THREE.Line(geo, mat);
+    line.name = 'lightning';
     scene.add(line);
     bolts.push({ line, geo, mat, life: 0, dur: rand(0.22, 0.4) });
     flash = Math.min(1.3, flash + 0.9);
