@@ -37,8 +37,18 @@ public class AvatarTubeGenerationPillTests
         var service = new SettingsService(Path.Combine(root, "settings.json"));
         var (savedSettings, savedMod) = (CoreSettings.ServiceProvider, CoreMods.ActiveModIdProvider);
         try { CoreSettings.ServiceProvider = () => service; CoreMods.ActiveModIdProvider = () => "builtin-bambisleep"; await body(service, root); }
-        finally { CoreSettings.ServiceProvider = savedSettings; CoreMods.ActiveModIdProvider = savedMod; if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally { CoreSettings.ServiceProvider = savedSettings; CoreMods.ActiveModIdProvider = savedMod; TryDeleteRoot(root); }
     });
+
+    // Best-effort: on Windows CI a scanner can still hold a pack file written moments ago (sharing violation on emotes.json).
+    private static void TryDeleteRoot(string root)
+    {
+        for (var i = 0; i < 5 && Directory.Exists(root); i++)
+        {
+            try { Directory.Delete(root, true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { System.Threading.Thread.Sleep(100); }
+        }
+    }
 
     private static void WritePack(string dir, string hash, bool withGreeting)
     {
