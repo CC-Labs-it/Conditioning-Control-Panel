@@ -81,6 +81,23 @@ public class EmiDeskMuteVerdictTests
     });
 
     [Fact]
+    public Task MutePromptOpensTopmost() => WithDesk(async _ =>
+    {
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var answer = EmiMutePromptWindow.Ask(owner);
+            var prompt = Assert.Single(owner.OwnedWindows.OfType<EmiMutePromptWindow>());
+            Assert.True(prompt.IsVisible);
+            Assert.True(prompt.Topmost);
+            prompt.Close();
+            Assert.Equal(EmiMuteChoice.Keep, await answer);
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
     public Task PanicSurfaceClosesTheRealPrompt() => WithDesk(async desk =>
     {
         var owner = new Window();
