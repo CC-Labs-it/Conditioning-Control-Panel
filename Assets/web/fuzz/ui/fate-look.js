@@ -7,10 +7,55 @@
  * mid-stamp just shows the shop without them.
  * Pure helpers first (node tests in tests/fate-look.test.mjs), then the style block the shop and the tip share. */
 
-import { isSeed } from '../data/fate.js';
+import { isSeed, SEEDS, FATE_BY_ID } from '../data/fate.js';
+import { FORKS } from '../data/items.js';
 
 /** The shelf caption over the seeds. Plain, dry, no spoiler of which ending. */
 export const FATE_CAPTION = 'Pick one. It decides how this ends.';
+
+/* T&C 1.0.1 (owner 2026-12-02, #tnc-feedback): three players ended on Go Outside without meaning to, because nothing on a
+ * set card said it picks the ending and Go Outside sat first on the shelf. Every seed now says so on its face and in its
+ * tip, and the shelf order is shuffled per run with Go Outside always last. Owner change the same day: every set card
+ * and ending card whose ending the player already has wears an "Already seen" sticker, and buying into such a set asks
+ * once whether they want it again (ui/app.js). A first run has seen nothing, so it is never asked. All words below are
+ * DRAFT until the owner approves them. */
+/** The chalk words on the face of every seed card. */
+export const FATE_PICK_TAG = 'Picks your ending';
+/** The line a seed's tip reads: plain about what the card decides, never which ending it is. */
+export function fatePickLine(item) {
+  const theme = FATE_BY_ID[item?.fate]?.theme;
+  const name = theme && FORKS.f5?.opts?.[theme]?.name;
+  return name ? `This card decides how this run ends. It is here because you picked ${name}.` : 'This card decides how this run ends.';
+}
+/** The paper sticker on a set card or ending card whose ending is already in the player's life record. */
+export const FATE_SEEN_TAG = 'Already seen';
+/** The ending a fate card or ending card leads to (data/fate.js), or null for any other row. */
+export const endingOfCard = (item) => (item?.fate ? FATE_BY_ID[item.fate]?.end || null : null);
+/** True when this card's ending is already in life.endings (sim/save.js recordEnding). */
+export const seenEnding = (life, item) => { const end = endingOfCard(item); return Boolean(end && life?.endings?.[end] > 0); };
+/** The Guide map shows the sticker once per set (owner 2026-12-02): on the set's ending card only, never its other cards. The shop keeps it on every card. */
+export const mapSeen = (life, item) => Boolean(item && item.id === endingOfCard(item) && seenEnding(life, item));
+/** The card a buy into an already-seen set asks first (ui/app.js). It never names the ending. */
+export const FATE_AGAIN = Object.freeze({
+  title: 'You have seen this ending',
+  body: 'This set leads to an ending you already got. Want it again?',
+  yes: 'Keep going',
+  back: 'Pick another',
+});
+/** Ask before this purchase: a seed, no set picked yet, and its ending already seen. */
+export const asksAgain = (life, item, picked) => Boolean(item && isSeed(item.id) && !picked && seenEnding(life, item));
+
+/** The shelf order for one run (owner 2026-12-02): the seeds shuffled by the run's seed, Go Outside always last, so the
+ *  easy first click is never the same set and never Go Outside. The same run always gets the same order (a reload keeps
+ *  it). Pure. */
+export function seedOrder(runSeed = 1, seeds = SEEDS) {
+  const last = FATE_BY_ID.outside?.cards[0];
+  const rest = seeds.filter((id) => id !== last);
+  let h = (Number(runSeed) >>> 0) || 1;
+  const rnd = () => { h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0; h = (h ^ (h >>> 13)) >>> 0; return h / 2 ** 32; };
+  for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  return seeds.includes(last) ? [...rest, last] : rest;
+}
 /** The stamp on a seed that was not picked. */
 export const FATE_STAMP = 'NOT THIS RUN';
 /** How long a stamped seed stays before it leaves (ms), and the stagger between seeds. */
@@ -112,6 +157,20 @@ export const FATE_CSS = `
   border: 2px solid ${FATE_RED}; color: ${FATE_RED}; background: #fff; font-size: 9px; font-weight: 900; letter-spacing: .05em;
   line-height: 1.1; padding: 2px 4px; white-space: nowrap; font-style: normal; pointer-events: none; }
 #shop .row.fate.fate-out { pointer-events: none; }
+.row.fate.fate-seed { padding-top: 24px; justify-content: flex-start; gap: 2px; }   /* room for the two chalk lines above the icon */
+.row.fate .fate-pick-tag { position: absolute; left: 10px; right: 10px; top: 8px; z-index: 2; color: ${FATE_CHALK}; font: 900 8px/1.05 system-ui, sans-serif;
+  letter-spacing: .03em; text-transform: uppercase; text-align: center; font-style: normal; pointer-events: none; }
+.row.fate.fate-out .fate-pick-tag { opacity: .5; }
+/* Phone grids (ui/phone-shop.js, ui/phone-ups.js) paint a seed in the shop's own tile colours: the line sits in the flow,
+   first, in ink, so it never lands on the icon and reads on the light tile. */
+#ck-shopgrid > .row .fate-pick-tag, #ck-ups > .row .fate-pick-tag { position: static; order: -1; width: 100%; color: currentColor;
+  font: 900 8px/1.1 system-ui, sans-serif; letter-spacing: .02em; margin-bottom: 1px; }
+.row.tip .fate-pick { display: block; font-style: normal; font-weight: 700; margin-top: 4px; }
+.row.fate .fate-seen { position: absolute; left: 50%; translate: -50% 0; bottom: -10px; z-index: 3; rotate: -5deg; background: #fbf6ee; color: #2a2031;
+  border: 1.5px solid #2a2031; border-radius: 3px; padding: 1px 5px; font: 800 10px/1.15 system-ui, sans-serif; white-space: nowrap;
+  font-style: normal; box-shadow: 1px 2px 0 rgba(0, 0, 0, .4); pointer-events: none; }
+.row .fate-seen[hidden] { display: none !important; }
+.row.tip .fate-seen, .row.tip.fate .fate-seen { position: static; display: inline-block; margin: 4px 0 2px; rotate: -3deg; }
 #shop .row.fate.fate-out .fate-no { display: block; }
 
 .row.tip.fate { --fk: ${FATE_CHALK}; background: ${FATE_CARD} !important; color: var(--fk) !important;
@@ -165,6 +224,11 @@ export const FATE_GUIDE_CSS = `
   border: 2px solid ${FATE_RED}; color: ${FATE_RED}; background: #fff; font: 900 8px/1.1 system-ui, sans-serif; letter-spacing: .04em;
   padding: 2px 3px; white-space: nowrap; font-style: normal; pointer-events: none; }
 .gr .tk.fate.fate-stamp .fate-no { display: block; }
+.gr .tk .fate-pick-tag { display: none; }
+.gr .tk .fate-seen { position: absolute; left: 50%; translate: -50% 0; bottom: -11px; z-index: 5; rotate: -5deg; background: #fbf6ee; color: #2a2031;
+  border: 2px solid #2a2031; border-radius: 3px; padding: 0 4px; font: 800 12px/1.2 system-ui, sans-serif; white-space: nowrap;
+  font-style: normal; box-shadow: 1px 2px 0 rgba(0, 0, 0, .4); pointer-events: none; }
+.gr .tk .fate-seen[hidden] { display: none; }
 .gr .tk.fate.fate-stamp { opacity: .7; }
 `;
 
@@ -188,5 +252,6 @@ export function fateMarks(doc, item) {
   if (!isFate(item)) return out;
   if (item.kind === 'end') { const s = doc.createElement('i'); s.className = 'fate-seal'; s.setAttribute('aria-hidden', 'true'); s.textContent = 'END'; out.push(s); }
   if (item.step === 1) { const n = doc.createElement('i'); n.className = 'fate-no'; n.setAttribute('aria-hidden', 'true'); n.textContent = FATE_STAMP; out.push(n); }
+  if (item.step === 1 && isSeed(item.id)) { const t = doc.createElement('i'); t.className = 'fate-pick-tag'; t.setAttribute('aria-hidden', 'true'); t.textContent = FATE_PICK_TAG; out.push(t); }
   return out;
 }

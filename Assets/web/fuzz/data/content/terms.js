@@ -203,6 +203,15 @@ export const PICTURE_CARD = Object.freeze({
   filesSub: 'About 50 GIFs, a few videos and some photos work best. They stay on this device.',
   folder: 'Pick a whole folder',
   folderDrop: 'or drop files and folders here',
+  /* Keep them on this device (ui/keep-files.js, T&C 1.0.1, DRAFT): the plain web and phone page only. */
+  keep: 'Keep them on this device',
+  keepSub: 'Stored in this browser only and never uploaded, so a reload keeps them.',
+  keptSub: 'Your {n} kept files are still here, ready to go.',
+  pickNew: 'Pick new ones',
+  forget: 'Forget them',
+  forgotten: 'Forgotten. Nothing of them is left on this device.',
+  keeping: 'Keeping them on this device…',
+  keptSome: 'Kept {k} of {n}. The rest did not fit on this device.',
   reading: 'Reading your files…',
   none: 'Continue without pictures',
   noneSub: 'You can add pictures later.',
@@ -223,6 +232,7 @@ export const PICTURE_CARD = Object.freeze({
   rowOwn: 'Pictures: your files ({n} on this visit)',
   rowOwnEmpty: 'Pictures: your files, not loaded',
   rowFolder: 'Pictures: your folder ({n} files)',   // a host that keeps the folder (CONTRACT.md 3.3)
+  rowKept: 'Pictures: your files ({n}, kept on this device)',   // ui/keep-files.js, DRAFT 1.0.1
   rowNone: 'Pictures: empty frames',
   rowChange: 'Change',
 });

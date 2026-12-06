@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.BackRoom;
 using ConditioningControlPanel.Services.Prizes;
+using ConditioningControlPanel.Services.Startup.Conversion;
 
 namespace ConditioningControlPanel.Services.Season;
 
@@ -32,8 +33,18 @@ public static class WinterGiftService
     private static DispatcherTimer? _timer;
     private static bool _started, _fetching, _claiming;
 
+    /// <summary>Outside the winter look the server is asked this seldom, and only inside the Year One window.</summary>
+    public static readonly TimeSpan OffSeasonPoll = TimeSpan.FromHours(6);
+
     /// <summary>The last status the server gave. Null = not asked yet or no answer.</summary>
     public static WinterGiftStatus? Status { get; private set; }
+
+    /// <summary>The anniversary gift this account was handed (the claim's own answer, or a status that still owes its
+    /// card). Kept for the launch so an open card can redraw; null on every ordinary day.</summary>
+    public static YearOnePresent? YearOne { get; private set; }
+
+    /// <summary>The Year One card has not been shown on this PC yet (<see cref="YearOneCard"/> opens it).</summary>
+    public static bool YearOneCardOwed { get; private set; }
 
     public static bool Claiming => _claiming;
 
@@ -71,6 +82,11 @@ public static class WinterGiftService
         return V2WalletAdoption.Decide(sameAccount, fromBuy: false, sp, localSp, out var next) ? next : null;
     }
 
+    /// <summary>Ask the server at all: signed in, and either the winter look is on or a Year One card may be owed
+    /// (the gift days and the weeks after them, whatever the look switch says).</summary>
+    public static bool ShouldAsk(bool seasonOn, bool signedIn, DateTime utcNow)
+        => signedIn && (seasonOn || YearOneRules.InWindow(utcNow));
+
     public static bool SignedIn => BackRoomApi.AppIdentity() != null;
 
     public static bool Visible => ShouldShow(WinterSeason.IsOn, SignedIn, Status);
@@ -95,7 +111,7 @@ public static class WinterGiftService
 
     private static void OnSeasonChanged() => OnUi(() => { Raise(); if (WinterSeason.IsOn && Status == null) Refresh(); });
 
-    private static void OnAccountMaybeChanged() => OnUi(() => { Status = null; Raise(); Refresh(); });
+    private static void OnAccountMaybeChanged() => OnUi(() => { Status = null; YearOne = null; YearOneCardOwed = false; Raise(); Refresh(); });
 
     /// <summary>Ask the server for today's status (only while the season is on and signed in).</summary>
     public static void Refresh()
@@ -103,13 +119,14 @@ public static class WinterGiftService
         OnUi(async () =>
         {
             if (_fetching) return;
-            if (!WinterSeason.IsOn || !SignedIn) { Schedule(MaxPoll); Raise(); return; }
+            if (!ShouldAsk(WinterSeason.IsOn, SignedIn, DateTime.UtcNow)) { Schedule(MaxPoll); Raise(); return; }
             _fetching = true;
             try
             {
                 var s = await Task.Run(() => _api.StatusAsync());
                 if (s != null) Status = s;
-                Schedule(s == null ? RetryPoll : NextPoll(s));
+                if (s?.YearOne is { } owed) NoteYearOne(owed);
+                Schedule(s == null ? RetryPoll : WinterSeason.IsOn ? NextPoll(s) : OffSeasonPoll);
             }
             catch (Exception ex) { App.Logger?.Debug("Winter gift status: {E}", ex.Message); Schedule(RetryPoll); }
             finally { _fetching = false; Raise(); }
@@ -135,6 +152,12 @@ public static class WinterGiftService
                     return;
                 }
                 if (Status is { } cur) Status = cur with { Open = false, Claimed = true };
+                // An ordinary day's claim holds no anniversary gift: one whose card was already shown must not turn the
+                // holiday card over again, while one still owed (a set earned by subscribing) keeps waiting for its card.
+                if (o.YearOne is { } gift && account != null && string.Equals(BackRoomApi.AppIdentity()?.UnifiedId, account, StringComparison.Ordinal))
+                    NoteYearOne(gift);
+                else if (!YearOneCardOwed)
+                    YearOne = null;
                 // The jingle first, then the stars (the sounds lane listens).
                 try { SeasonCues.RaiseGiftOpened(); } catch { }
                 AdoptWallet(account, o);
@@ -145,6 +168,60 @@ public static class WinterGiftService
                 ClaimFailed?.Invoke("unreachable");
             }
             finally { _claiming = false; Raise(); }
+        });
+    }
+
+    /// <summary>The server handed over an anniversary gift whose card it still owes. A card this PC already showed
+    /// to this account is not owed again (the server only never heard); the set's grants are asked for at once,
+    /// because "Wear them" needs them on this PC.</summary>
+    private static void NoteYearOne(YearOnePresent p)
+    {
+        var account = BackRoomApi.AppIdentity()?.UnifiedId;
+        if (account == null) return;
+        YearOne = p;
+        if (YearOneRules.CardOwed(App.Settings?.Current?.InboxStamps, account, p)) YearOneCardOwed = true;
+        else { YearOneCardOwed = false; SendSeen(); }
+        try
+        {
+            if (p.Set && App.Ownership?.IsGranted("cos." + YearOneRules.Frame) != true)
+                PrizeCounter.PrizeCounterHostService.RefreshWalletInBackground(force: true);
+        }
+        catch (Exception ex) { App.Logger?.Debug("Year One grants: {E}", ex.Message); }
+    }
+
+    /// <summary>The Year One card is on screen (or its inbox row was waved away): stamped on this PC, and the server
+    /// is told so no other device offers it again.</summary>
+    public static void YearOneShown()
+    {
+        OnUi(() =>
+        {
+            if (YearOne is not { } p) return;
+            YearOneCardOwed = false;
+            try
+            {
+                var account = BackRoomApi.AppIdentity()?.UnifiedId;
+                if (account != null && App.Settings?.Current is { } s)
+                {
+                    var stamps = s.InboxStamps;
+                    if (ConversionRules.Stamp(stamps, YearOneRules.StampKey, YearOneRules.StampValue(account, p)))
+                    {
+                        s.InboxStamps = stamps;
+                        App.Settings.Save();
+                    }
+                }
+            }
+            catch (Exception ex) { App.Logger?.Debug("Year One stamp: {E}", ex.Message); }
+            SendSeen();
+        });
+    }
+
+    private static void SendSeen()
+    {
+        var api = _api;
+        _ = Task.Run(async () =>
+        {
+            try { await api.SeenAsync().ConfigureAwait(false); }
+            catch (Exception ex) { App.Logger?.Debug("Year One seen: {E}", ex.Message); }
         });
     }
 
