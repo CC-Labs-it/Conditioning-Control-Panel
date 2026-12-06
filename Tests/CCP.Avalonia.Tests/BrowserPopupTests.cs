@@ -77,4 +77,44 @@ public sealed class BrowserPopupTests
         Assert.Equal(0, other.NavigationRequests);
     });
 
+    [Theory]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("ms-settings:privacy")]
+    public Task NonWebPopupIsSwallowedWithoutNavigating(string target) => Run((page, host) =>
+    {
+        host.DocumentUrlReader = () => "https://example.org/";
+        var before = host.NavigationRequests;
+        Assert.True(host.OnBrowserPopup(new Uri(target)));
+        Assert.Equal(before, host.NavigationRequests);
+    });
+
+    [Fact]
+    public Task OnlyTheTopFrameTokenCarriesHostMessages() => Run((page, host) =>
+    {
+        host.TopFrameGateWithoutEngine = true;
+        var scripts = new System.Collections.Generic.List<string>();
+        host.ScriptInvoker = js => { scripts.Add(js); return Task.FromResult<string?>(null); };
+        var got = new System.Collections.Generic.List<string>();
+        host.WebMessage += got.Add;
+        host.OnNavigationCompleted(new Uri("https://example.org/watch"));
+        if (OperatingSystem.IsWindows())
+        {
+            // WebView2 keeps its own per-frame channel, so the gate is off: no token, no wrapper, messages unchanged.
+            Assert.Null(host.TopFrameToken);
+            Assert.DoesNotContain(scripts, js => js.Contains("ccpTop"));
+            var raw = new[] { "{\"type\":\"fsExit\"}", "{\"ccpTop\":\"stale\",\"m\":\"ccp_browser_fullscreen_off\"}" };
+            foreach (var m in raw) host.OnWebMessage(m);
+            Assert.Equal(raw, got);
+            return;
+        }
+        var token = host.TopFrameToken!;
+        Assert.Contains(scripts, js => js.Contains("'" + token + "'"));
+        host.OnWebMessage("{\"type\":\"fsExit\"}");                       // an iframe's spoof
+        host.OnWebMessage("{\"ccpTop\":\"stale\",\"m\":\"ccp_browser_fullscreen_off\"}");
+        host.OnWebMessage("{\"type\":\"ccpMedia\",\"active\":true}");     // the frame rule's one exception
+        host.OnWebMessage(System.Text.Json.JsonSerializer.Serialize(new { ccpTop = token, m = "{\"type\":\"fsExit\"}" }));
+        Assert.Equal(new[] { "{\"type\":\"ccpMedia\",\"active\":true}", "{\"type\":\"fsExit\"}" }, got);
+        host.OnNavigationCompleted(new Uri("https://example.org/next"));
+        Assert.NotEqual(token, host.TopFrameToken);
+    });
 }
