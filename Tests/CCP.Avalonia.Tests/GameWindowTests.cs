@@ -516,6 +516,34 @@ public sealed partial class GameWindowTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PieceByPiece_BrowserFailureClosesBoard(bool ready) => RunBoard(() =>
+    {
+        var board = GameWindow.Launch(GameWindow.PbpId)!;
+        if (ready)
+        {
+            board.PbpOsAnimations = () => Task.FromResult(true);
+            board.Web.OnNavigationCompleted(board.PageUrl!);
+            board.Web.OnWebMessage("{\"type\":\"ready\"}");
+        }
+        Assert.Equal(ready, board.IsReady);
+        Assert.True(board.IsVisible);
+
+        board.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(board.IsVisible);
+        Assert.DoesNotContain(board, GameWindow.OpenWindowsForTests());
+
+        var replacement = GameWindow.Launch(GameWindow.PbpId)!;
+        board.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotSame(board, replacement);
+        Assert.True(replacement.IsVisible);
+    });
+
     /// <summary>WPF PieceByPieceHostService.cs:165,230-232,284: opening, ready and a repeat
     /// launch all return keyboard focus. The headless WebHost fallback is focusable for this probe;
     /// the same FocusPage call targets NativeWebView when an engine is attached.</summary>
