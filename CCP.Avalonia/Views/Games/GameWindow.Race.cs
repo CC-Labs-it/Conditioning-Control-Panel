@@ -179,7 +179,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var raceMedia = new GameMediaManifest.Manifest { Skipped = m.Skipped, Truncated = m.Truncated };
                 raceMedia.Images.AddRange(m.Images);
                 raceMedia.Videos.AddRange(m.Videos);
-                GameMediaManifest.MergeRaceModMedia(raceMedia, rel => "/ccp.mod/" + string.Join('/', rel.Split('/').Select(Uri.EscapeDataString)));
+                var modRoot = GameMediaManifest.RaceModRoot();
+                if (_server != null) _server.RaceModRoot = modRoot;
+                GameMediaManifest.MergeRaceModMedia(raceMedia, modRoot, rel => "/ccp.mod/" + string.Join('/', rel.Split('/').Select(Uri.EscapeDataString)));
                 Post(GameMediaManifest.Frame(raceMedia));
                 var favorites = DtrhAssetStatsStore.TopAssets(12);
                 if (favorites.Count > 0) Post(new { type = "favorites", names = favorites });

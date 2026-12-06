@@ -32,13 +32,13 @@ public sealed class RaceModMediaTests
             var m = new GameMediaManifest.Manifest();
             m.Images.Add(new("local", "/local.png"));
             m.Videos.Add(new("local-video", "/local.mp4"));
-            GameMediaManifest.MergeRaceModMedia(m, rel => "/mod/" + rel);
+            GameMediaManifest.MergeRaceModMedia(m, GameMediaManifest.RaceModRoot(), rel => "/mod/" + rel);
             Assert.Equal(images, m.Images.Count);
             Assert.Contains(new GameMediaManifest.Entry("mod:mod pic.png", "/mod/images/mod pic.png"), m.Images);
             Assert.Single(m.Videos);
             File.WriteAllText(Path.Combine(root, "videos", "clip.mp4"), "video");
             var next = new GameMediaManifest.Manifest();
-            GameMediaManifest.MergeRaceModMedia(next, rel => rel);
+            GameMediaManifest.MergeRaceModMedia(next, GameMediaManifest.RaceModRoot(), rel => rel);
             Assert.Contains(new GameMediaManifest.Entry("mod:clip.mp4", "videos/clip.mp4"), next.Videos);
         }
         finally { CoreMods.ActiveModPackageProvider = old; Directory.Delete(dir, true); }

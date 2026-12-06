@@ -1090,6 +1090,18 @@ public sealed partial class GameWindowTests
             Assert.Equal(file, server.ResolveFile((string)entry["url"]!));
             Assert.Null(server.ResolveFile("/ccp.mod/../dtrh.json"));
             Assert.Null(server.ResolveFile("/ccp.mod/images/../dtrh.json"));
+            // WPF CaucusHostService.cs:177-179 maps ccp.mod once per race page: a mid-race mod switch keeps serving it.
+            var other = Directory.CreateTempSubdirectory("race-mod-other-").FullName;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(other, "resources", "dtrh", "images"));
+                File.WriteAllText(Path.Combine(other, "resources", "dtrh", "images", "mod pic.png"), "other");
+                CoreMods.ActiveModPackageProvider = () => new ModPackage(new ModManifest(), other, false);
+                Assert.Equal(file, server.ResolveFile((string)entry["url"]!));
+                CoreMods.ActiveModPackageProvider = () => null;
+                Assert.Equal(file, server.ResolveFile((string)entry["url"]!));
+            }
+            finally { Directory.Delete(other, true); }
             GameWindow.CloseAllForPanic();
             w.HandleMessage("{\"type\":\"exit-done\"}");
             Dispatcher.UIThread.RunJobs();

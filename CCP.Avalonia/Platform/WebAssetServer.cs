@@ -384,6 +384,10 @@ public sealed class WebAssetServer : IDisposable
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
     public Func<string?>? ContentRoot { get; init; }
 
+    /// <summary>Creator mod dtrh root behind <c>ccp.mod/</c>, captured when the race page opens (WPF CaucusHostService.cs:177-179
+    /// maps it once per page), so a mid-race mod switch keeps serving the manifest it built.</summary>
+    internal string? RaceModRoot { get; set; }
+
     /// <summary>The file a URL path names, or null if it is missing or lies outside its root, symlinks followed.</summary>
     internal string? ResolveFile(string urlPath)
     {
@@ -414,7 +418,7 @@ public sealed class WebAssetServer : IDisposable
         bool raceMod = rel.StartsWith("ccp.mod/", StringComparison.Ordinal);
         if (raceMod)
         {
-            var modRoot = GameMediaManifest.RaceModRoot();
+            var modRoot = RaceModRoot;
             if (modRoot == null) return null;
             root = Path.GetFullPath(modRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             rel = rel["ccp.mod/".Length..];

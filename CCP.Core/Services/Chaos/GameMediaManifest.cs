@@ -110,9 +110,8 @@ namespace ConditioningControlPanel.Services.Chaos
             catch { return null; }
         }
 
-        internal static void MergeRaceModMedia(Manifest manifest, Func<string, string> url)
+        internal static void MergeRaceModMedia(Manifest manifest, string? root, Func<string, string> url)
         {
-            var root = RaceModRoot();
             if (root == null) return;
             try
             {
