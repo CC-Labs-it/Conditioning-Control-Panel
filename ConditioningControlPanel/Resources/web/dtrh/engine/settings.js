@@ -259,13 +259,43 @@ export const WORD_PACKS = [
     words: ['Blank', 'Empty', 'Mindless', 'Sleep', 'Deeper', 'Sink', 'Drop', "Don't think"] },
 ];
 const packById = (id) => WORD_PACKS.find((p) => p.id === id) || WORD_PACKS[0];
+
+// ---- the browser host's niche pack (headset build, wave 10) -----------------
+// ONE seam, and only webhost/packApply.js calls it. webhost/* is loaded in web
+// mode only, so inside the desktop app this stays null for the whole life of
+// the page and every reader below takes its old road through WORD_PACKS, the
+// crafted pick (S.wordPack) and enforceCraftedDefaults exactly as before.
+// When set, the pack's words stand in for the word pack's (the player's own
+// custom words still join them) and its veil words for the four punch-throughs.
+let hostWords = null;   // { words: string[], veil: { spiral, pinkfilter, glitch, flash }, thoughts: string[] } | null
+export function setHostWords(pack) {
+  const strs = (a) => (Array.isArray(a) ? a.filter((w) => typeof w === 'string' && w.trim()) : []);
+  const words = pack ? strs(pack.words) : [];
+  if (!words.length) {
+    hostWords = null;
+  } else {
+    const base = packById(S.wordPack).veil;
+    const veil = {};
+    for (const k of Object.keys(base)) {
+      const w = pack.veil && pack.veil[k];
+      veil[k] = typeof w === 'string' && w.trim() ? w : base[k];
+    }
+    hostWords = { words, veil, thoughts: strs(pack.thoughts) };
+  }
+  emit('words');   // word-card consumers redraw from the new list
+}
+/** The pack in force, as copies ({ words, veil, thoughts }), or null: always null inside the desktop app. */
+export function getHostWords() {
+  return hostWords ? { words: hostWords.words.slice(), veil: { ...hostWords.veil }, thoughts: hostWords.thoughts.slice() } : null;
+}
+
 export function getWordPack() { return packById(S.wordPack).id; }
 export function setWordPack(id) {
   updateSetting('wordPack', packById(id).id);
   emit('words');   // word-card consumers redraw from the new pack
 }
 /** The veil punch-through words of the active pack (bubbles.js triggerVeil). */
-export function getVeilWords() { return packById(S.wordPack).veil; }
+export function getVeilWords() { return hostWords ? hostWords.veil : packById(S.wordPack).veil; }
 
 // ---- crafted-gate enforcement (slot load) ------------------------------------
 // The crafted picks (word pack / bubble skin / music box) persist in the shared
@@ -283,6 +313,11 @@ export function enforceCraftedDefaults(ownedFn) {
 
 // ---- subliminal word list -------------------------------------------------
 export function allWords() {
+  if (hostWords) {
+    // the niche pack's words, then the player's own (a custom word the pack already has is not listed twice)
+    const have = new Set(hostWords.words.map((w) => w.toLowerCase()));
+    return [...hostWords.words, ...S.customWords.filter((w) => !have.has(String(w).toLowerCase()))];
+  }
   return [...packById(S.wordPack).words, ...S.customWords];
 }
 
