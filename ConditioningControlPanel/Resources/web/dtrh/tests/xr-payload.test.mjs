@@ -350,8 +350,9 @@ test('the spirals are the game\'s own Loom weave, made comfortable, on discs dow
   p.mount();   // the session starts mid-effect: both come in as they stand
   const { spiral, pinned } = p.world.discs;
   assert.equal(spiral.state.mode, 'weave');
-  assert.equal(spiral.mesh.parent, xr.rigLocked);
-  assert.ok(spiral.mesh.position.z <= -0.9 && pinned.mesh.position.z < spiral.mesh.position.z, 'ahead in the tube, the pinned one behind');
+  assert.equal(spiral.mesh.parent, p.world.gaze.group, 'wave 10: on the gaze anchor');
+  assert.equal(p.world.gaze.group.parent, xr.rigLocked);
+  assert.ok(spiral.mesh.position.z <= -0.9 && pinned.mesh.position.z < spiral.mesh.position.z, 'ahead of the gaze, the pinned one behind');
   const across = (2 * Math.atan(spiral.mesh.scale.x / 2 / -spiral.mesh.position.z) * 180) / Math.PI;
   assert.ok(Math.abs(across - LAYOUT.spiral.sizeDeg) < 0.5, `the hold disc spans the placement's ${LAYOUT.spiral.sizeDeg} degrees (${across.toFixed(1)})`);
   assert.ok(pinned.mesh.scale.x / -pinned.mesh.position.z < spiral.mesh.scale.x / -spiral.mesh.position.z, 'the pinned disc is smaller');
@@ -438,6 +439,61 @@ test('detach frees every texture, material and geometry, and a session that star
   inst.dispose();
   assert.deepEqual(live(), before);
   void p;
+});
+
+/** A quaternion from YXZ Euler degrees (three.js order), as a plain object the gaze anchor reads. */
+function quatYXZ(pitchDeg, yawDeg, rollDeg = 0) {
+  const h = Math.PI / 360;
+  const c1 = Math.cos(pitchDeg * h), c2 = Math.cos(yawDeg * h), c3 = Math.cos(rollDeg * h);
+  const s1 = Math.sin(pitchDeg * h), s2 = Math.sin(yawDeg * h), s3 = Math.sin(rollDeg * h);
+  return { x: s1 * c2 * c3 + c1 * s2 * s3, y: c1 * s2 * c3 - s1 * c2 * s3, z: c1 * c2 * s3 - s1 * s2 * c3, w: c1 * c2 * c3 + s1 * s2 * s3 };
+}
+const deg = (r) => (r * 180) / Math.PI;
+
+test('wave 10 lane Y: the spirals follow the gaze with a soft lag and no roll; ?off=spiralfollow keeps the rig lock', async () => {
+  const sw = await import('../engine/xr/switches.js');
+  sw._reset('');
+  const { p, c, xr } = makePresenter();
+  xr.head.quaternion = quatYXZ(0, 40);   // the player looks 40 degrees to the left
+  xr.head.position.set(0.05, 0.02, -0.01);
+  p.mount();
+  const g = p.world.gaze;
+  assert.equal(p.world.discs.spiral.mesh.parent, g.group);
+  assert.equal(p.world.discs.pinned.mesh.parent, g.group, 'the pinned spiral hangs on the same anchor');
+  run(p, c, 100);
+  assert.ok(Math.abs(deg(g.group.rotation.y) - 40) < 0.01, 'while nothing shows the anchor sits on the gaze at once');
+  // a gate's spiral (the veil starts the same hold) comes in centred where the player looks
+  p.handle('hold', { kind: 'spiral', opacity: 0.8, durMs: 6000 });
+  p.handle('paint', { kind: 'spiral', src: WEAVE });
+  run(p, c, 600);
+  assert.ok(p.world.discs.spiral.mesh.visible && p.world.discs.spiral.material.opacity > 0.3);
+  assert.ok(Math.abs(deg(g.group.rotation.y) - 40) < 0.01, 'it came in on the gaze');
+  // the head turns back to dead ahead, looks up 10 degrees and rolls 20: the spiral comes after it softly, never rolled
+  xr.head.quaternion = quatYXZ(10, 0, 20);
+  run(p, c, 1000 / 72 + 1);
+  assert.ok(deg(g.group.rotation.y) > 37, `one frame later it has barely moved (${deg(g.group.rotation.y).toFixed(1)})`);
+  let maxRoll = 0;
+  const dt = 1000 / 72;
+  for (let t = 0; t < 330; t += dt) { c.step(dt); p.tick(dt / 1000); maxRoll = Math.max(maxRoll, Math.abs(g.group.rotation.z)); }
+  const at330 = deg(g.group.rotation.y);
+  assert.ok(at330 > 10 && at330 < 22, `about 59 % made up after a third of a second (${at330.toFixed(1)} degrees left of 40)`);
+  for (let t = 0; t < 1500; t += dt) { c.step(dt); p.tick(dt / 1000); maxRoll = Math.max(maxRoll, Math.abs(g.group.rotation.z)); }
+  assert.ok(Math.abs(deg(g.group.rotation.y)) < 0.3 && Math.abs(deg(g.group.rotation.x) - 10) < 0.3, 'then it settles on the gaze');
+  assert.equal(maxRoll, 0, 'never a roll');
+  assert.equal(g.group.rotation.order, 'YXZ');
+  assert.deepEqual([g.group.position.x, g.group.position.y, g.group.position.z], [0.05, 0.02, -0.01], 'it hangs at the head');
+  assert.ok(p.world.discs.spiral.mesh.position.z <= -0.9, 'the disc stays at the placement distance in front of the gaze');
+  p.unmount();
+  assert.equal(xr.rigLocked.children.length, 0, 'the anchor leaves with the session');
+
+  sw._reset('?off=spiralfollow');
+  const b = makePresenter();
+  b.xr.head.quaternion = quatYXZ(0, 40);
+  b.p.mount();
+  assert.equal(b.p.world.gaze, null);
+  assert.equal(b.p.world.discs.spiral.mesh.parent, b.xr.rigLocked, '?off=spiralfollow: the rig lock straight down the tube');
+  b.p.unmount();
+  sw._reset('');
 });
 
 test('the layout keeps every quad 0.6 m out or more and under the HUD', () => {

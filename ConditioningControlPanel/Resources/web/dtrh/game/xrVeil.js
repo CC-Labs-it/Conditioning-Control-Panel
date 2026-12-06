@@ -12,9 +12,11 @@
  *
  * What each one becomes, reusing the wave 3 pieces rather than drawing new ones:
  *   - the spiral overlay is the payload layer's own spiral hold (game/xrPayload.js,
- *     the disc of engine/xr/fx/spiral.js straight down the tube), started through
- *     its handle(): one spiral disc in the scene, never two. A spiral already up
- *     keeps its weave and is only held longer. The overlay's own picture (a
+ *     the disc of engine/xr/fx/spiral.js, centred on the gaze since wave 10), started
+ *     through its handle(): one spiral disc in the scene, never two. A spiral still
+ *     on the disc keeps its weave and is only held longer; every other crossing
+ *     paints a fresh one (wave 10: before, only the first crossing of a session
+ *     did, see spiralOn). The overlay's own picture (a
  *     bundled gif, a saved spiral's gif, the custom spiral, spiral.png) is only
  *     the key the disc weaves Loom params for (engine/xr/fx/loomPick.js): the
  *     headset never shows it as a picture;
@@ -30,7 +32,8 @@
  *     clip playing on it at most 20 frames a second (wave 9b: before this the
  *     headset showed the colour split only, with no picture);
  *   - a flash clip is a tile quad from engine/xr/fx/tiles.js at 2 m where the DOM
- *     puts it, showing a still of the clip (the DOM element's own frame when it
+ *     puts it (a gate's clip taken round where the player looks as it lands, wave
+ *     10, ?off=veilgaze for the tube's straight ahead), showing a still of the clip (the DOM element's own frame when it
  *     has one, else one frame from a short-lived muted copy, then let go);
  *   - a whispered word is the payload layer's world word (its 'subliminal' word).
  * Each has an IN and an OUT of at least 300 ms, lasts as long as its DOM twin,
@@ -85,7 +88,7 @@ export const VEIL_TIMING = Object.freeze({
  */
 export const VEIL_LAYOUT = Object.freeze({
   washRadiusM: PAYLOAD_LAYOUT.washRadiusM,
-  clip: { distanceM: PAYLOAD_LAYOUT.flash.distanceM, minDeg: F.vminToDeg(PAYLOAD_LAYOUT.flash.longVmin), maxHeightVh: 0.43 },
+  clip: { distanceM: PAYLOAD_LAYOUT.flash.distanceM, minDeg: F.vminToDeg(PAYLOAD_LAYOUT.flash.longVmin), maxHeightVh: 0.43, maxElDeg: 70 },
   pic: { mapW: 512, mapH: 288, mapScale: 1.45, feather: [0.86, 1.2], filter: 'saturate(1.5) contrast(1.2) hue-rotate(8deg)' },
 });
 
@@ -162,8 +165,8 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
   const surf = { drain: 0, next: 0, src: null };
   const surfOut = { melt: 0, drain: 0 };
   const ang = { az: 0, el: 0 };
-  const stats = { events: 0, washes: 0, extended: 0, spirals: 0, words: 0, wordsSkipped: 0, clips: 0, clipsShown: 0,
-    clipsSkipped: 0, burstSkipped: 0, stillFromDom: 0, stillFromCopy: 0, stillFromImage: 0, stillFailed: 0, surfacings: 0,
+  const stats = { events: 0, washes: 0, extended: 0, spirals: 0, spiralsPainted: 0, words: 0, wordsSkipped: 0, clips: 0, clipsShown: 0,
+    clipsSkipped: 0, clipsAtGaze: 0, burstSkipped: 0, stillFromDom: 0, stillFromCopy: 0, stillFromImage: 0, stillFailed: 0, surfacings: 0,
     pics: 0, picsShown: 0, picsSkipped: 0, picsFailed: 0, picFrames: 0 };
   // the glitch clip's faded picture: its own eased channel, kept whether or not a session is up
   const pic = { ch: F.createChannel(), deadline: Infinity, outMs: VEIL_TIMING.washOutMs, gen: 0, last: -1e9 };
@@ -180,6 +183,17 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
   const rig = () => (xr && xr.rigLocked) || null;
   const headObj = () => (xr && xr.head) || null;
   const motionNow = () => { try { return motion(); } catch (e) { return 'full'; } };
+  const gaze = { yaw: 0, pitch: 0 };
+  /** Where the head points in the rig, in degrees (yaw left positive, pitch up positive); false without a head pose. */
+  function gazeAngles(out) {
+    const h = headObj(), q = h && h.quaternion;
+    if (!q) return false;
+    const fx = -2 * (q.x * q.z + q.w * q.y), fy = -2 * (q.y * q.z - q.w * q.x), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+    const flat = Math.hypot(fx, fz);
+    out.yaw = flat > 1e-4 ? (Math.atan2(-fx, -fz) * 180) / Math.PI : 0;
+    out.pitch = (Math.atan2(fy, flat) * 180) / Math.PI;
+    return true;
+  }
 
   function newTexture(canvas) {
     const tex = new THREE.CanvasTexture(canvas);
@@ -233,15 +247,20 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
     const target = F.clamp01(d.opacity == null ? 0.3 : Number(d.opacity) || 0);
     const holdMs = Math.max(0, (Number(d.durMs) || 5000) * VEIL_TIMING.washHoldFrac);
     const live = !!(h && h.deadline !== Infinity && h.ch.to > 0);
+    // one disc: a spiral still on screen (holding or fading) keeps its picture, so nothing swaps under the eyes.
+    // Wave 10 (lane Y; the owner: "passing through the spiral gates does nothing"): this is read BEFORE the hold is
+    // raised, and only counts while the disc still holds its weave. The payload layer frees the disc once a hold has
+    // faded but keeps the hold's last source, so the old check, made after raising the hold, read every crossing after
+    // the first one of a session as "already showing" and never painted it: the disc stayed blank.
+    const disc = payload.world && payload.world.discs ? payload.world.discs.spiral : null;
+    const showing = !!(h && h.src && (h.ch.to > 0 || F.channelAt(h.ch, t) > 0.002) && (!disc || disc.state.mode !== 'none'));
     stats.spirals++;
-    if (live && h.deadline >= t + holdMs && h.ch.to >= target * PAYLOAD_SPIRAL_PEAK) { stats.extended++; return; }   // already covering it
+    if (live && showing && h.deadline >= t + holdMs && h.ch.to >= target * PAYLOAD_SPIRAL_PEAK) { stats.extended++; return; }   // already covering it
     if (live) stats.extended++;
     const opacity = live ? Math.max(target, h.ch.to / PAYLOAD_SPIRAL_PEAK) : target;
     const durMs = live ? Math.max(holdMs, h.deadline - t) : holdMs;
     payload.handle('hold', { kind: 'spiral', opacity, durMs, rampMs: VEIL_TIMING.spiralRampMs });
-    // one disc: a spiral still on screen (holding or fading) keeps its picture, so nothing swaps under the eyes
-    const showing = !!(h && h.src && (h.ch.to > 0 || F.channelAt(h.ch, t) > 0.002));
-    if (!showing) payload.handle('paint', { kind: 'spiral', src: d.video ? SPIRAL_FALLBACK : (d.src || SPIRAL_FALLBACK) });
+    if (!showing) { payload.handle('paint', { kind: 'spiral', src: d.video ? SPIRAL_FALLBACK : (d.src || SPIRAL_FALLBACK) }); stats.spiralsPainted++; }
   }
 
   // ---------------- the word (the payload layer's own world word) ----------------
@@ -423,6 +442,14 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
     try { aspect = tile.show(img); } catch (e) { W.pool.release(tile); stats.stillFailed++; return; }
     const d = VEIL_LAYOUT.clip.distanceM;
     F.screenToAngles(setup.left / 100, setup.top / 100, ang);
+    // wave 10 (lane Y): a gate's clip lands where the player looks at that moment (the DOM's place taken round the
+    // gaze, then left standing in the world), not straight down the tube where a player looking aside never saw it.
+    // ?off=veilgaze brings back the tube's own straight ahead.
+    if (setup.kind === 'veil' && !familyOff('veilgaze') && gazeAngles(gaze)) {
+      ang.az -= gaze.yaw;
+      ang.el = Math.max(-VEIL_LAYOUT.clip.maxElDeg, Math.min(VEIL_LAYOUT.clip.maxElDeg, ang.el + gaze.pitch));
+      stats.clipsAtGaze++;
+    }
     const deg = Math.max(VEIL_LAYOUT.clip.minDeg, (setup.widthVw / 100) * F.SCREEN.hSpanDeg);
     let w = F.spanAt(deg, d), h = w / Math.max(0.2, aspect);
     const maxH = F.spanAt(VEIL_LAYOUT.clip.maxHeightVh * F.SCREEN.vSpanDeg, d);
