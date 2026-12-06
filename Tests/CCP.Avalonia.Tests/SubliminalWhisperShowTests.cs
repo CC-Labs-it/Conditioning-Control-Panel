@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Threading.Tasks;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services;
@@ -353,6 +354,48 @@ public sealed class SubliminalWhisperShowTests
         Assert.Equal(TimeSpan.FromMilliseconds(100), SubliminalOverlay.Hold(85, 30));
         Assert.Equal(TimeSpan.FromMilliseconds(1445), SubliminalOverlay.Hold(85, null));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemoteStopSilencesAWhisperBeforeAmbientSubliminalsEverStart(bool stopDuringStart) =>
+        CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() => With(audible: true, roll: 0.5, run =>
+        {
+            // Other tests can leave a disarmed timer in this process. Recreate a cold scheduler.
+            Assert.False(CoreSubliminal.IsRunning);
+            var timer = typeof(CoreSubliminal).GetField("_timer", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var savedTimer = timer.GetValue(null);
+            var savedHook = CoreSubliminal.RunStateChanged;
+            try
+            {
+                timer.SetValue(null, null);
+                CoreSubliminal.RunStateChanged = SubliminalWhisperShow.RunStateChanged;
+                CoreAudio.PlayStoppableProvider = (_, _, _, _, done) =>
+                {
+                    if (stopDuringStart) RemoteCommands.Execute("stop_subliminal", null);
+                    return () =>
+                    {
+                        run.Log.Add("whisper stopped");
+                        done?.Invoke();
+                    };
+                };
+
+                SubliminalWhisperShow.Phrase("reset");
+                if (!stopDuringStart) RemoteCommands.Execute("stop_subliminal", null);
+
+                Assert.Contains("whisper stopped", run.Log);
+                foreach (var pending in run.Timers.ToArray()) pending.Then();
+                foreach (var pending in run.Timers.ToArray()) pending.Then();
+                Assert.DoesNotContain("card reset", run.Log);
+            }
+            finally
+            {
+                SubliminalWhisperShow.StopAll();
+                CoreSubliminal.RunStateChanged = savedHook;
+                timer.SetValue(null, savedTimer);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            }
+        }));
 
     /// <summary>A Stop that lands while the whisper is starting still silences it and drops its card.</summary>
     [Fact]
