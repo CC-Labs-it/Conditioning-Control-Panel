@@ -134,4 +134,29 @@ public sealed class BrowserMediaSessionTests
         Assert.False(m.HoldsScreen);
         Assert.Equal(3, teardowns);
     });
+
+    // WPF BrowserMediaService.cs:159-185: claim before navigating, refuse a held slot, release a page that never plays.
+    [Fact]
+    public void BeginTakeoverRefusesABusySlotAndTheLoadWindowReleasesAnUnplayedClaim() => With(true, 0, 0, () =>
+    {
+        var clock = new FakeTimeProvider();
+        var m = new BrowserMediaSession(clock);
+        var teardowns = 0;
+        m.TearDownTakeover = () => teardowns++;
+
+        Assert.False(m.BeginTakeover(BrowserMediaSession.MediaOwner.Chaos, () => true));
+        Assert.False(m.HoldsScreen);
+
+        m.OnMediaPlaying(120);                           // the user's own video holds the slot
+        Assert.False(m.BeginTakeover(BrowserMediaSession.MediaOwner.Chaos));
+        Assert.Equal(BrowserMediaSession.MediaOwner.User, m.Owner);
+        m.OnMediaStopped("paused");
+
+        Assert.True(m.BeginTakeover(BrowserMediaSession.MediaOwner.Chaos, () => false));
+        Assert.Equal(BrowserMediaSession.MediaOwner.Chaos, m.Owner);
+        Assert.True(m.IsTakeover && m.TickArmed);
+        clock.Advance(TimeSpan.FromSeconds(61));         // 60 s load window
+        Assert.False(m.HoldsScreen);
+        Assert.Equal(1, teardowns);
+    });
 }
