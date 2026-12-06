@@ -12,7 +12,9 @@ using Avalonia.Styling;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Fyp.Online;
 using Serilog;
 
@@ -31,7 +33,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private Popup? _onlineHover;
         private DispatcherTimer? _onlineHoverLeave, _onlineSpentWait;
         private readonly OnlineSpentNoticeQueue _onlineSpentQueue = new();
-        private Helpers.OnlineSpentToast? _onlineSpentToast;
         internal bool OnlineSpentPolling => _onlineSpentWait?.IsEnabled == true;
         internal StackPanel? OnlineHoverBody => _onlineHover?.Child is Border b ? b.Child as StackPanel : null;
 
@@ -57,7 +58,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     OnlineMeterHead.Refresh -= RefreshOnlineMeterPill;
                     ScrolllerAllowance.SpentReached -= OnOnlineAllowanceSpent;
                     _onlineSpentWait.Stop();
-                    _onlineSpentToast?.Dispose();
                     CloseOnlineHover();
                 };
                 Deactivated += (_, _) => CloseOnlineHover();
@@ -201,35 +201,48 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ReleaseOnlineSpentNotice();
         }
 
-        /// <summary>WPF MainWindow.OnlineMeter.cs:506-518. Also folds a shown notice when a hold starts, so the hold
-        /// puts it back in the queue (WPF Missed :543).</summary>
+        /// <summary>WPF MainWindow.OnlineMeter.cs:506-518.</summary>
         internal void ReleaseOnlineSpentNotice()
         {
             try
             {
-                _onlineSpentToast?.PollHold();
                 if (_onlineSpentQueue.TryRelease(ScrolllerAllowance.Now(), OnlineNoticeHolding()) && ScrolllerAllowance.Spent)
                     ShowOnlineSpentNotice();
-                if (_onlineSpentQueue.Pending || _onlineSpentToast?.Active == true) _onlineSpentWait?.Start();
+                if (_onlineSpentQueue.Pending) _onlineSpentWait?.Start();
                 else _onlineSpentWait?.Stop();
             }
             catch (Exception ex) { Log.Debug("Online spent notice queue: {E}", ex.Message); }
         }
 
-        /// <summary>WPF MainWindow.OnlineMeter.cs:522-552, through the shell's toast stack.
-        /// <para>ponytail: a plain Info toast, no Spent 100% ring icon yet.</para></summary>
+        /// <summary>WPF MainWindow.OnlineMeter.cs:522-552: a corner notice in the shared FriendNotices stack, bottom
+        /// right of the game, panel or launcher screen. A hold that folds it before it is read puts it back in the queue.</summary>
         private void ShowOnlineSpentNotice()
         {
             try
             {
                 RefreshOnlineMeterPill();
                 var tier = OnlineMeterRules.SpentNoticePlansTier(ScrolllerAllowance.Plan, LockdownActive);
-                _onlineSpentToast?.Dispose();
-                if (Named<Panel>("NotificationHost") is not { } host) return;
-                _onlineSpentToast = new Helpers.OnlineSpentToast(App.Notifications, host, OnlineNoticeHolding,
-                    QueueOnlineSpentNotice, Loc.Get("online_toast_spent"),
-                    tier != null ? Loc.Get("online_see_plans") : null,
-                    tier is int t ? () => OpenOnlinePlans(t) : null);
+                var notice = new FriendNotice(NoticeKind.Watch, "ccp:online-media", Loc.Get("online_meter_label"),
+                    DateTimeOffset.UtcNow, OnlineMeterRules.NoticeLifetimeMs);
+                FriendNotices.Present(FriendsLanding.ActiveGameWindow() ?? FriendsLanding.Anchor(), notice, new NoticeLook
+                {
+                    Line = Loc.Get("online_toast_spent"),
+                    Icon = () => new Grid
+                    {
+                        Width = 34,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Children = { new OnlineMeterRing { Width = 22, Height = 22, Tone = OnlineMeterTone.Spent, Percent = 100, Margin = new Thickness(0, 4, 0, 0) } },
+                    },
+                    ActionLabel = tier != null ? Loc.Get("online_see_plans") : null,
+                    Act = tier is int t ? _ => OpenOnlinePlans(t) : null,
+                    // Missed = ran out, pushed off, or folded by a hold; only the hold brings it back.
+                    Missed = _ =>
+                    {
+                        if (!OnlineNoticeHolding()) return;
+                        _onlineSpentQueue.Arm(ScrolllerAllowance.Now());
+                        _onlineSpentWait?.Start();
+                    },
+                });
             }
             catch (Exception ex) { Log.Debug("Online spent notice: {E}", ex.Message); }
         }
