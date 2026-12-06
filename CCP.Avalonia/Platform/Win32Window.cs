@@ -51,12 +51,13 @@ internal static class Win32Window
     }
 
     /// <summary>Keep the Chaos video window non-activating across Avalonia style rebuilds.</summary>
-    internal static void MakeNonActivating(TopLevel window)
+    internal static void MakeNonActivating(TopLevel window, bool toolWindow = false)
     {
         var hwnd = Hwnd(window);
         if (hwnd == IntPtr.Zero) return;
-        Win32Properties.AddWindowStylesCallback(window, (style, ex) => (style, ex | Win32Overlay.WsExNoActivate));
-        SetWindowLong(hwnd, -20, Win32Overlay.GetWindowLong(hwnd, -20) | Win32Overlay.WsExNoActivate);
+        uint Apply(uint ex) => toolWindow ? (ex | Win32Overlay.WsExNoActivate | Win32Overlay.WsExToolWindow) & ~0x00040000u : ex | Win32Overlay.WsExNoActivate;
+        Win32Properties.AddWindowStylesCallback(window, (style, ex) => (style, Apply(ex)));
+        SetWindowLong(hwnd, -20, Apply(Win32Overlay.GetWindowLong(hwnd, -20)));
     }
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
