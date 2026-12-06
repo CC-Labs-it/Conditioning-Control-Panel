@@ -22,6 +22,7 @@ internal sealed class WhereYouAreScene : IPossessionScene
     private double _amp, _lean;
     private int _generation;
     private CancellationTokenRegistration _cancellation;
+    private Task? _returning;
     public string Id => "scene_where_you_are";
     public PossessionRung MinRung => PossessionRung.Melt;
     public int Beats => 2;
@@ -83,7 +84,16 @@ internal sealed class WhereYouAreScene : IPossessionScene
         if (ms >= 2860) { _frames?.Unsubscribe(OnFrame); _done?.TrySetResult(); }
     }
 
-    public async Task UndoAsync(TimeSpan duration)
+    public Task UndoAsync(TimeSpan duration)
+    {
+        // Once the eased return has started, panic leaves it to finish within its bound, as WPF PossessionSceneBase._undone (owner call).
+        if (_returning is { IsCompleted: false }) return _returning;
+        var undo = UndoCoreAsync(duration);
+        if (!undo.IsCompleted) _returning = undo;
+        return undo;
+    }
+
+    private async Task UndoCoreAsync(TimeSpan duration)
     {
         ++_generation;
         _cancellation.Dispose(); _cancellation = default;

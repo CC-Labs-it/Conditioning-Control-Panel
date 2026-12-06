@@ -87,7 +87,7 @@ public class PossessionWhereSceneTests
         Assert.Same(original, card.RenderTransform);
     });
     [Fact]
-    public void AnimatedReturnCanBeInterruptedByPanic() => AvaloniaTestDispatcher.Run(() =>
+    public Task PanicDuringReturnStillEndsWithinTheReturnBound() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var host = new Host(); var attribution = new Attribution(); var card = new Button();
         var original = new RotateTransform(12); card.RenderTransform = original;
@@ -99,17 +99,17 @@ public class PossessionWhereSceneTests
         _ = scene.RunAsync(ctx, host, _ => target, CancellationToken.None);
         host.Frames.Frame(TimeSpan.Zero); host.Frames.Frame(TimeSpan.FromMilliseconds(2600));
         var returning = scene.UndoAsync(TimeSpan.FromMilliseconds(600));
-        Assert.False(returning.IsCompleted);
         host.Frames.Frame(TimeSpan.FromMilliseconds(2600));
         host.Frames.Frame(TimeSpan.FromMilliseconds(2900));
+        PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+        Assert.False(returning.IsCompleted);
         var group = Assert.IsType<TransformGroup>(card.RenderTransform);
         Assert.InRange(group.Children.OfType<TranslateTransform>().Single().Y, 0.01, 6.99);
-        PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+        await returning.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Same(original, card.RenderTransform);
         Assert.False(attribution.AnyPossessed);
         Assert.Equal(0, host.Frames.Count);
-        host.Frames.Frame(TimeSpan.FromSeconds(5));
-        Assert.Same(original, card.RenderTransform);
+        Assert.False(scene.IsRunning);
     });
 
     [Fact]
