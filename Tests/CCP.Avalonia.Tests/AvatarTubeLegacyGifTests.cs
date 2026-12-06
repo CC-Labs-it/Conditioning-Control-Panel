@@ -40,7 +40,7 @@ public sealed class AvatarTubeLegacyGifTests
         var dir = Directory.CreateTempSubdirectory("tube-legacy-gif-");
         var resDir = Path.Combine(dir.FullName, "resources"); Directory.CreateDirectory(resDir); seed(resDir);
         var mod = new ModPackage(new ModManifest { Id = id }, dir.FullName, isBuiltIn: false);
-        var service = new SettingsService(); service.Current.SelectedAvatarSet = 1; service.Current.AvatarTubeDetached = false;
+        var service = new SettingsService(Path.Combine(dir.FullName, "settings.json")); service.Current.SelectedAvatarSet = 1; service.Current.AvatarTubeDetached = false;
         var saved = (CoreSettings.ServiceProvider, CoreMods.ActiveModIdProvider, CoreMods.ActiveModPackageProvider, CoreModArt.OverridePathProvider);
         try {
             CoreSettings.ServiceProvider = () => service; CoreMods.ActiveModIdProvider = () => mod.Manifest.Id;
@@ -110,6 +110,27 @@ public sealed class AvatarTubeLegacyGifTests
             Assert.True(tube.SelectAvatarSet(1)); await tube.LegacyGifLoadTask;
             Assert.False(tube.IsLegacyGifActive); Assert.Null(tube.LegacyGifPlayer);
             Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible); Assert.False(tube.FindControl<Image>("ImgAvatarAnimated")!.IsVisible);
+        } finally { tube.Close(); }
+    });
+
+    [Fact]
+    public Task SingleFrameGifHoldsWithoutTimerAndRefreshFallsBackWhenGifIsGone() => WithMod("test-legacy-single", res => {
+        var oneFrame = new byte[62]; Array.Copy(TwoFrameGif, oneFrame, 61); oneFrame[61] = 0x3B; // header, frame 0, trailer
+        File.WriteAllBytes(Path.Combine(res, "animated1_1.gif"), oneFrame);
+        WritePng(Path.Combine(res, "avatar_pose1.png"), SKColors.Green); WritePng(Path.Combine(res, "avatar_pose2.png"), SKColors.Yellow);
+    }, async res => {
+        var tube = new AvatarTubeWindow(null);
+        try {
+            tube.Show(); await tube.LegacyGifLoadTask;
+            var player = Assert.IsType<RainClipPlayer>(tube.LegacyGifPlayer);
+            Assert.Equal(1, player.FrameCount); Assert.True(player.IsReady); Assert.False(player.TimerRunning);
+            player.Tick(player.FrameStarted + 10_000); Assert.Equal(0, player.FrameIndex); Assert.False(player.IsComplete);
+            tube.Hide(); tube.Show(); Assert.False(player.TimerRunning);
+
+            File.Delete(Path.Combine(res, "animated1_1.gif"));
+            for (int i = 0; i < 4; i++) tube.HandleAvatarClick();
+            Assert.False(tube.IsLegacyGifActive); Assert.Null(tube.LegacyGifPlayer); Assert.False(player.IsReady);
+            Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible); Assert.True(tube.IsPoseRotating);
         } finally { tube.Close(); }
     });
 
