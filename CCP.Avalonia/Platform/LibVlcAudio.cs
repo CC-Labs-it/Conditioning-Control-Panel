@@ -192,7 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _win = WindowsDucker.ForApp(Path.GetDirectoryName(path)!);
                 CoreAudio.DuckProvider = _win.Duck;
                 CoreAudio.UnduckProvider = _win.Unduck;
-                CoreAudio.ForceUnduckProvider = _win.ForceUnduck;
+                CoreAudio.ForceUnduckProvider = ForceUnduck;
                 CoreAudio.DuckGenerationProvider = () => _win.Generation;
                 return;
             }
