@@ -40,7 +40,7 @@ export const ROOM_LAYOUT = Object.freeze({
   cols: 4, distanceM: 1.25, azStep: 22, rowsEl: [8, -2, -12],
   panel: { w: 960, h: 420 },
   title: { w: 1500, h: 170, el: 18 },
-  backdrop: { distanceM: 1.45, azHalf: 52, elTop: 25, elBottom: -22 },
+  backdrop: { distanceM: 1.45, azHalf: 62, elTop: 32, elBottom: -30 },   // covers the Warren's descent hole and its menus
   popAt: { az: 25, el: -8, d: 2.4 },        // where a placed pop sounds (a bubble on the field, ahead and right)
   stingerAt: { az: -25, el: -4, d: 2.4 },   // where a placed stinger sounds (a bubble ahead and left)
   cardAt: { az: 60, el: 2, d: 2.6 },        // the card's marker, right of the panels
@@ -301,7 +301,8 @@ export function createSoundRoom({ THREE, kit, xr, space, ctx, out, loadBuffer, r
       const where = { x: pose.x + L.eight.radiusM * Math.sin(a), y: pose.y, z: pose.z - L.eight.radiusM * Math.cos(a) };
       const g = ctx.createGain();
       g.gain.value = 1;
-      const handle = route(g, where, true, { level: 1, kind: 'soak' });
+      // level 3: the soak outranks a whisper or pop still sounding (they move to panning), so all eight panners are held
+      const handle = route(g, where, true, { level: 3, kind: 'soak' });
       buses.push({ gain: g, handle, next: clock + rand() * 0.8 });
     }
     eight = { buses, until: clock + L.eight.seconds, bufs, rec, fired: 0 };
