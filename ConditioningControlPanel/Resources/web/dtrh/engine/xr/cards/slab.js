@@ -378,7 +378,8 @@ export function makeSlab(THREE, { group, mode = 'window', w = 1, h = 1, frameCol
     mat.color.copy(base).multiplyScalar(lit);
     const solid = vis >= 0.999;
     // opaque when whole (fill rate, early depth), blended only while it fades
-    if (mat.transparent === solid) { mat.transparent = !solid; mat.depthWrite = solid; }
+    // needsUpdate: three keys the program on `transparent`, so without it the body kept its opaque program while fading
+    if (mat.transparent === solid) { mat.transparent = !solid; mat.depthWrite = solid; mat.needsUpdate = true; }
     mat.opacity = solid ? 1 : vis;
     body.visible = vis > 0.002;
     gmat.opacity = spec.gloss * vis * lit;
