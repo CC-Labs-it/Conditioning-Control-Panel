@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -112,6 +113,34 @@ public sealed class FlashPopTests
             Assert.Contains(w, FlashOverlay.Exiting);
         }
         finally { (s.FlashDraggable, PrizeOwnership.IsGranted) = (drag, granted); }
+    });
+
+    [Theory]
+    [InlineData(MouseButton.Left, 1, 0, false)]
+    [InlineData(MouseButton.Right, 0, 1, true)]
+    [InlineData(MouseButton.Middle, 0, 0, false)]
+    public Task Only_left_and_right_mouse_presses_act_on_a_flash(MouseButton button,
+        int expectedTaps, int expectedPops, bool handled) => OnUi((s, _) =>
+    {
+        var draggable = s.FlashDraggable;
+        s.FlashDraggable = false;
+        try
+        {
+            var w = Shown(clickable: false);
+            var taps = 0;
+            var pops = 0;
+            var observed = new System.Collections.Generic.List<bool>();
+            w.MakeClickable(() => pops++, () => taps++);
+            w.AddHandler(InputElement.PointerPressedEvent, (_, e) => observed.Add(e.Handled),
+                RoutingStrategies.Bubble, handledEventsToo: true);
+
+            var point = new Point(200, 150);
+            w.MouseDown(point, button);
+            w.MouseUp(point, button);
+
+            Assert.Equal((expectedTaps, expectedPops, handled), (taps, pops, Assert.Single(observed)));
+        }
+        finally { s.FlashDraggable = draggable; }
     });
 
     [Fact]
