@@ -48,7 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         // WPF :93-163: independent autoreversing sine breaths, or a still lit flame.
         private void StartFuseCandleFlicker()
         {
-            if (!Env.AllowAmbientLoops) { StopFuseCandleFlicker(); return; }
+            if (!Env.AmbientAllowedByLevel) { StopFuseCandleFlicker(); return; }
             if (_candleLoop != null) return;
             var halo = this.FindControl<Ellipse>("FuseCandleHalo")!;
             _candleLoop = new BeatLoop(halo, t =>

@@ -92,6 +92,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// the tier budget still stop it. Never set it on a surface inside the shell.
         /// </summary>
         public bool RunWhileInactive { get; set; }
+
+        /// <summary>Keep running while the show is on screen (<see cref="AmbientFxCanvas.Env.PanelQuiet"/>).
+        /// Only for a surface that is never on screen with the panel: the launcher (WPF AmbientFxCanvas.cs:200).</summary>
+        public bool RunDuringShow { get; set; }
     }
 
     /// <summary>
@@ -808,7 +812,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (!oneShotLive)
             {
                 if (_targetFps <= 0) return false;
-                if (!Env.AllowAmbientLoops && !ReducedFogMayRun() && !ReducedVaultMayRun()) return false;
+                if (!_config.RunDuringShow && Env.PanelQuiet) return false;
+                if (!Env.AmbientAllowedByLevel && !ReducedFogMayRun() && !ReducedVaultMayRun()) return false;
             }
             var w = _window;
             if (w != null)
@@ -1464,9 +1469,67 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 CoreSettings.Current.MotionLevel, Platform.UiMotionPreference.AnimationsEnabled,
                 CoreSettings.Current.GentleVisuals);
 
-            /// <summary>MotionFx.AllowAmbientLoops, now the real gate.</summary>
-            public static bool AllowAmbientLoops =>
+            /// <summary>MotionFx.AllowAmbientLoops (WPF MotionFx.cs:64): the panel's gate, closed while the show runs.</summary>
+            public static bool AllowAmbientLoops => AmbientAllowedByLevel && !PanelQuiet;
+
+            /// <summary>WPF MotionFx.AmbientAllowedByLevel: motion level and tier only, without the panel's stand-down.
+            /// For what the show itself draws (bubbles, fog, the tube, takeover and remote HUDs) and the launcher.</summary>
+            public static bool AmbientAllowedByLevel =>
                 Level == MotionLevel.Full && AllowAmbientMotion(CurrentTier);
+
+            /// <summary>WPF MotionFx.ParticlesAllowedByLevel: <see cref="AllowParticles"/> without the panel's stand-down.</summary>
+            public static bool ParticlesAllowedByLevel => AmbientAllowedByLevel && MaxAmbientParticles(CurrentTier) > 0;
+
+            private static bool _showRunning, _lockdownRunning;
+
+            /// <summary>WPF MotionFx.ShowRunning: the engine or a session is running.</summary>
+            public static bool ShowRunning => _showRunning;
+
+            /// <summary>WPF MotionFx.LockdownRunning: a Lockdown is running.</summary>
+            public static bool LockdownRunning => _lockdownRunning;
+
+            /// <summary>WPF MotionFx.ShowOnScreen: engine, session or Lockdown, whatever Auto performance says.</summary>
+            public static bool ShowOnScreen => QuietRule(_showRunning, _lockdownRunning);
+
+            /// <summary>WPF MotionFx.PanelQuiet (owner call 2026-12-02, ccp-bugs #1808): the panel's ambient loops park
+            /// on static art while the show is on screen, and resume when it stops.</summary>
+            public static bool PanelQuiet => ShowOnScreen;
+
+            /// <summary>The pure rule behind <see cref="ShowOnScreen"/> and <see cref="PanelQuiet"/>.</summary>
+            public static bool QuietRule(bool showRunning, bool lockdownRunning) => showRunning || lockdownRunning;
+
+            /// <summary>WPF MotionFx.SetShowRunning, from App.IsEngineRunning / IsSessionRunning's setters.</summary>
+            public static void SetShowRunning(bool running)
+            {
+                if (_showRunning == running) return;
+                _showRunning = running;
+                RaiseGateOnUiThread();
+            }
+
+            /// <summary>WPF MotionFx.SetLockdownRunning, from LockdownService's Activate / Deactivate.</summary>
+            public static void SetLockdownRunning(bool running)
+            {
+                if (_lockdownRunning == running) return;
+                _lockdownRunning = running;
+                RaiseGateOnUiThread();
+            }
+
+            /// <summary>The engine and session start/stop points: WPF's <c>SetShowRunning(session || engine)</c>.</summary>
+            internal static void SyncShowRunning() => SetShowRunning(CoreSession.IsEngineRunning || CoreSession.IsSessionRunning);
+
+            /// <summary>LockdownService lives in Core here, so the head follows its events (WPF sets the flag inside it).</summary>
+            internal static void WatchLockdown(LockdownService lockdown)
+            {
+                lockdown.LockdownActivated += () => SetLockdownRunning(true);
+                lockdown.LockdownDeactivated += () => SetLockdownRunning(false);
+            }
+
+            // WPF RaiseAmbientChanged: always on the UI dispatcher (an engine start can come from a remote thread).
+            private static void RaiseGateOnUiThread()
+            {
+                if (Dispatcher.UIThread.CheckAccess()) RaiseMotionGateChanged();
+                else Dispatcher.UIThread.Post(RaiseMotionGateChanged);
+            }
 
             /// <summary>
             /// The marquee's own gate: <see cref="AllowAmbientLoops"/> without the software-render floor.
@@ -1475,7 +1538,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             /// it exactly as WPF's MainWindow.Marquee.cs does.
             /// </summary>
             public static bool AllowMarqueeScroll =>
-                Level == MotionLevel.Full && AllowAmbientMotion(SettingsTier);
+                Level == MotionLevel.Full && AllowAmbientMotion(SettingsTier) && !PanelQuiet;
 
             /// <summary>
             /// True while the lighter tier for the CPU path applies (<see cref="Platform.SoftwareRender.FloorActive"/>).
