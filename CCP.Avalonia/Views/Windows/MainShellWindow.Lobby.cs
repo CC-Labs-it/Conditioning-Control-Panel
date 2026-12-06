@@ -42,7 +42,7 @@ public partial class MainShellWindow
                 _badgeLobby = GetLobby();
                 _badgeLobby.Changed += PaintLobbyBadge;
             }
-            _lobbyBadgeLease ??= _badgeLobby.Watch();
+            _lobbyBadgeLease ??= _badgeLobby.WatchBadge();
             PaintLobbyBadge(_badgeLobby.Snapshot);
         }
         else
