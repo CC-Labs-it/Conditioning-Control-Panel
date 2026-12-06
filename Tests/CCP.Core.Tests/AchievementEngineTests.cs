@@ -56,6 +56,34 @@ public sealed class AchievementEngineTests : IDisposable
         Assert.False(denied.Progress.IsUnlocked("puppet_strings"));
     }
 
+    // WPF GamificationBridge.cs:79,441-469.
+    [Fact]
+    public void DeeperSaveCountsBuildsAndUnlocksNotAVideoEditorAndMadScientist()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath), () => false);
+        engine.TrackEnhancementSaved(4);
+        Assert.Equal(1, engine.Progress.EnhancementsBuilt);
+        Assert.True(OnDisk(MainPath, "not_a_video_editor"));
+        Assert.False(engine.Progress.IsUnlocked("mad_scientist"));
+
+        engine.IsDirty = false;
+        engine.TrackEnhancementSaved(4);
+        Assert.Equal(2, engine.Progress.EnhancementsBuilt);
+        Assert.True(engine.IsDirty);
+        Assert.False(engine.Progress.IsUnlocked("mad_scientist"));
+
+        engine.TrackEnhancementSaved(5);
+        Assert.Equal(3, engine.Progress.EnhancementsBuilt);
+        Assert.True(OnDisk(MainPath, "mad_scientist"));
+
+        var fivePath = Path.Combine(_dir, "five.json");
+        var fresh = new AchievementEngine(new AchievementStore(fivePath), () => false);
+        fresh.TrackEnhancementSaved(6);
+        Assert.Equal(1, fresh.Progress.EnhancementsBuilt);
+        Assert.True(OnDisk(fivePath, "not_a_video_editor"));
+        Assert.True(OnDisk(fivePath, "mad_scientist"));
+    }
+
     // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
     [Fact]
     public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()

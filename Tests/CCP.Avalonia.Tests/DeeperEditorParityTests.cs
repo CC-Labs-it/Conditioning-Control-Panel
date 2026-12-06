@@ -16,7 +16,9 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Deeper;
 using ConditioningControlPanel.Models.Deeper;
+using ConditioningControlPanel.Services;
 using Xunit;
+using AvApp = ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
@@ -213,6 +215,50 @@ public sealed class DeeperEditorParityTests
         finally
         {
             CoreTutorialEvents.Event -= OnEvent;
+            CoreTutorialEvents.LastSavedEnhancementPath = oldSavedPath;
+            editor.ForceClose(); Directory.Delete(dir, true);
+        }
+    });
+
+    // WPF GamificationBridge.cs:79,441-469; DeeperEditorWindow.xaml.cs:4528-4529.
+    [Fact]
+    public Task SaveTracksNotAVideoEditorAndMadScientistAchievements() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var dir = Directory.CreateTempSubdirectory("ccp-editor-ach-").FullName;
+        var path = System.IO.Path.Combine(dir, "project.ccpenh.json");
+        var achPath = System.IO.Path.Combine(dir, "achievements.json");
+        var achProp = typeof(AvApp).GetProperty("Achievements", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var oldAchievements = achProp.GetValue(null);
+        var oldSavedPath = CoreTutorialEvents.LastSavedEnhancementPath;
+        var engine = new AchievementEngine(new AchievementStore(achPath), () => false);
+        var enhancement = new Enhancement { MediaType = MediaTypes.Audio, MediaSource = "*" };
+        static EnhancementRule ValidRule(int sec) => new()
+        {
+            Trigger = new TimeReachedTrigger { Time = sec },
+            Action = new ScreenShakeAction { Intensity = 0.4, DurationMs = 600 },
+            CooldownMs = 1000,
+            Enabled = true,
+        };
+        for (var i = 1; i <= 4; i++) enhancement.Rules.Add(ValidRule(i));
+        var editor = new DeeperEditorWindow(enhancement, null);
+        achProp.SetValue(null, engine);
+        try
+        {
+            editor.Show(); Dispatcher.UIThread.RunJobs();
+            await (Task)typeof(DeeperEditorWindow).GetMethod("SaveToAsync", Private)!.Invoke(editor, new object[] { path })!;
+            Assert.Equal(1, engine.Progress.EnhancementsBuilt);
+            Assert.True(engine.Progress.IsUnlocked("not_a_video_editor"));
+            Assert.False(engine.Progress.IsUnlocked("mad_scientist"));
+
+            enhancement.Rules.Add(ValidRule(5));
+            await (Task)typeof(DeeperEditorWindow).GetMethod("SaveToAsync", Private)!.Invoke(editor, new object[] { path })!;
+            Assert.Equal(2, engine.Progress.EnhancementsBuilt);
+            Assert.True(engine.Progress.IsUnlocked("mad_scientist"));
+        }
+        finally
+        {
+            achProp.SetValue(null, oldAchievements);
             CoreTutorialEvents.LastSavedEnhancementPath = oldSavedPath;
             editor.ForceClose(); Directory.Delete(dir, true);
         }
