@@ -807,9 +807,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosSfx.Play("surface", 0.55f);
             if (isPb)
             {
-                var pbTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
-                pbTimer.Tick += (_, _) => { pbTimer.Stop(); if (!_closed) ChaosSfx.Play("pb_fanfare", 0.6f); };   // a closed recap stays quiet
-                pbTimer.Start();
+                _pbTimer?.Stop();
+                _pbTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+                _pbTimer.Tick += (_, _) => { _pbTimer?.Stop(); _pbTimer = null; if (!_closed) ChaosSfx.Play("pb_fanfare", 0.6f); };
+                _pbTimer.Start();
             }
 
             var dim = new SolidColorBrush(Color.FromRgb(170, 170, 200));
@@ -891,6 +892,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private DispatcherTimer? _rankBeatTimer;
         private DispatcherTimer? _rankCardTimer;
+        private DispatcherTimer? _pbTimer;
+        private DispatcherTimer? _scoreTallyTimer;
 
         /// <summary>
         /// The rank-up beat, after the score tally has landed: the announcer murmurs the
@@ -987,14 +990,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             line.Text = $"score {score:N0}";
             if (score <= 0 || _renderSample) return;
 
+            _scoreTallyTimer?.Stop();
             int elapsed = 0, lastTick = -TICK_EVERY_MS;
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FRAME_MS) };
+            var timer = _scoreTallyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FRAME_MS) };
             timer.Tick += (_, _) =>
             {
                 elapsed += FRAME_MS;
                 if (_closed || elapsed >= DURATION_MS || !_resultsPanel.IsVisible)   // a closed recap must not tick on
                 {
                     timer.Stop();
+                    if (ReferenceEquals(_scoreTallyTimer, timer)) _scoreTallyTimer = null;
                     line.Text = $"score {score:N0}";
                     return;
                 }
@@ -1132,6 +1137,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             try { RemoveCountdownSkipHooks(); } catch { }
             _rankBeatTimer?.Stop(); _rankBeatTimer = null;
             _rankCardTimer?.Stop(); _rankCardTimer = null;
+            _pbTimer?.Stop(); _pbTimer = null;
+            _scoreTallyTimer?.Stop(); _scoreTallyTimer = null;
             OnDismissed?.Invoke();
         }
 

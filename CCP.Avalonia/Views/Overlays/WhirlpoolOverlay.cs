@@ -80,7 +80,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Halt();
                 SpiralOverlay.SnapVeil();
             }
-            else Start();   // the base spiral comes back from behind its veil
+            else { _raisedOver = Array.Empty<Window>(); Start(); }   // the base spiral comes back from behind its veil
         }
 
         internal static void Start()
@@ -95,6 +95,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _timer?.Stop();
             _timer = null;
+            _raisedOver = Array.Empty<Window>();
         }
 
         /// <summary>One frame. Internal for tests (headless has no running timer).</summary>
