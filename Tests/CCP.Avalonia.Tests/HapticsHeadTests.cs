@@ -238,6 +238,8 @@ public sealed class HapticsHeadTests
             var tab = new HapticsTabView();
             var host = new Window { Content = tab };
             host.Show();
+            HapticDeviceConfig? config = null;
+            var original = "";
             try
             {
                 host.UpdateLayout();
@@ -245,8 +247,8 @@ public sealed class HapticsHeadTests
                     .Cast<ConditioningControlPanel.Views.Controls.HapticToyCardVm>().First();
                 var editor = Assert.Single(tab.ToyCardsList.GetVisualDescendants().OfType<TextBox>(),
                     box => ReferenceEquals(box.DataContext, toy));
-                var config = h.Settings.V2.Device(toy.DeviceKey);
-                var original = config.Nickname;
+                config = h.Settings.V2.Device(toy.DeviceKey);
+                original = config.Nickname;
                 var nickname = original + " Desk toy";
 
                 Assert.True(editor.Focus());
@@ -262,7 +264,11 @@ public sealed class HapticsHeadTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(nickname, config.Nickname);
             }
-            finally { host.Close(); }
+            finally
+            {
+                host.Close();
+                if (config != null) config.Nickname = original;   // shared in-process settings
+            }
         });
     });
 
