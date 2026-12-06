@@ -1,0 +1,14 @@
+<Project>
+  <!-- Microsoft.ML.OnnxRuntime 1.20.1 and sherpa-onnx 1.13.3 both ship linux-x64 libonnxruntime.so and only one
+       can sit in the output. The SDK kept Microsoft's, and libsherpa-onnx-c-api then fails to load
+       (VERS_1.24.4 not found). Drop Microsoft's linux-x64 copy: sherpa's 1.24.4 still serves GetApi(20) to the
+       managed 1.20.1 webcam face models. Imported by CCP.Avalonia and its tests so both get the same file. -->
+  <Target Name="KeepSherpaOnnxRuntimeOnLinux" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+        Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime' And '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' == 'linux-x64' And '%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'libonnxruntime.so'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+        Condition="'$(RuntimeIdentifier)' == 'linux-x64' And '%(NativeCopyLocalItems.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime' And '%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'libonnxruntime.so'" />
+    </ItemGroup>
+  </Target>
+</Project>

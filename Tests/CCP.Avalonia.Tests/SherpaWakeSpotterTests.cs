@@ -22,6 +22,15 @@ public sealed class SherpaWakeSpotterTests
         Assert.Equal(0, calls);
     }
 
+    // Microsoft.ML.OnnxRuntime and sherpa both ship linux-x64 libonnxruntime.so; sherpa needs its own 1.24.4.
+    [Fact]
+    public void SherpaNativeLoadsFromTheBuildOutput()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var handle = System.Runtime.InteropServices.NativeLibrary.Load("sherpa-onnx-c-api", typeof(SherpaOnnx.KeywordSpotter).Assembly, null);
+        Assert.NotEqual(IntPtr.Zero, handle);
+    }
+
     [Fact]
     public void FingerprintChangesRebuildAndFailureIsMemoizedUntilReset()
     {
