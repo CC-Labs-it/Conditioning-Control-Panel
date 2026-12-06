@@ -205,6 +205,32 @@ public sealed class LeashPunishTests
         finally { LockCardWindow.ForceCloseAll(); (PanicSurfaces.All, s.PanicKeyEnabled) = (oldSurfaces, oldKey); }
     });
 
+    /// <summary>WPF MainWindow.xaml.cs:932-937: Lockdown and its leash panic come before the capture branches (:951,
+    /// :971), so a panic-key capture left waiting under Lockdown still lets the leash-only panic park the task.</summary>
+    [Fact]
+    public void PanicKey_UnderLockdown_WithCapturePending_StillRunsTheLeashPanic() => Run((shell, launcher, svc, host, runner) =>
+    {
+        var (oldSurfaces, oldLockdown, oldCapture) = (PanicSurfaces.All, LockdownService.Current, MainShellWindow.CapturingPanicKey);
+        var lockdown = new LockdownService();
+        try
+        {
+            StartFromTheGate(shell, launcher, host, runner);
+            PanicSurfaces.All = Array.Empty<PanicSurfaces.Surface>();
+            LockdownService.Current = lockdown;
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            MainShellWindow.CapturingPanicKey = true;
+            shell.HandlePanicKeyPress(DateTime.Now);
+            Assert.False(runner.IsRunning);             // PanicKeyLeashOnly parked the task
+            Assert.NotNull(svc.GateDue);                // still owed
+        }
+        finally
+        {
+            LockCardWindow.ForceCloseAll();
+            lockdown.Deactivate(); lockdown.Dispose();
+            (PanicSurfaces.All, LockdownService.Current, MainShellWindow.CapturingPanicKey) = (oldSurfaces, oldLockdown, oldCapture);
+        }
+    });
+
     [Fact]
     public void BlinkStopParksLinesBeforeClosingCards() => Run((shell, launcher, svc, host, runner) =>
     {
