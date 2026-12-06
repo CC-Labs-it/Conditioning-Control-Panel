@@ -132,6 +132,8 @@ public sealed class ExclusivesVaultClickTests
                 .SetupWithoutStarting();
         var settings = CoreSettings.Current;
         var old = (settings.MotionLevel, settings.PerformanceMode);
+        // The Back Room has a host now (WPF MainWindow.Exclusives.cs:236); the Arcademy card is shown but still hostless.
+        ExclusiveFeature.ArcademyDoorProvider = () => true;
         var shell = new MainShellWindow { Width = 1400, Height = 900 };
         try
         {
@@ -143,7 +145,7 @@ public sealed class ExclusivesVaultClickTests
             Dispatcher.UIThread.RunJobs();
             var view = shell.Named<ExclusivesTabView>("ExclusivesTab")!;
             var card = view.GetVisualDescendants().OfType<Control>().First(c => c.Name == "ExCard" &&
-                c.DataContext is ExclusiveCardRow row && row.Feature.Key == "backroom");
+                c.DataContext is ExclusiveCardRow row && row.Feature.Key == "arcademy");
             card.BringIntoView();
             shell.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
@@ -164,6 +166,7 @@ public sealed class ExclusivesVaultClickTests
         finally
         {
             shell.Close();
+            ExclusiveFeature.ArcademyDoorProvider = null;
             (settings.MotionLevel, settings.PerformanceMode) = old;
         }
         return Task.CompletedTask;
@@ -175,7 +178,7 @@ public sealed class ExclusivesVaultClickTests
     [InlineData("breakout", true)]
     [InlineData("dtrh", true)]
     [InlineData("focusgaze", true)]
-    [InlineData("backroom", false)]
+    [InlineData("backroom", true)]
     [InlineData("arcademy", false)]
     public void PremiumCardsMatchThePlayWallDoors(string key, bool onThisBuild) =>
         Assert.Equal(onThisBuild, ExclusivesTabView.IsOnThisBuild(key));
