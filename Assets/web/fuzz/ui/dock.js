@@ -13,6 +13,18 @@ export const HOLD_SLOP = 8;
  * a press-and-settle (owner 2026-11-09: "feels about 1 s", the hold kept restarting), so touch gets 14 px. */
 export const TOUCH_HOLD_SLOP = 14;
 export const holdSlop = touch => touch ? TOUCH_HOLD_SLOP : HOLD_SLOP;
+/** Round seven (owner 2026-11-29): on the phone cockpit a passive thing (a picture, a screen, the radio) moves on a plain
+ *  drag, no hold: a finger that travels this far starts it at once; a finger that lifts without moving is still a tap. */
+export const FREE_DRAG_SLOP = 8;
+/** Feedback round 1, item 12 (owner: "i say we tap an item to interact, drag to move it, pinch to resize - this keeping
+ *  pressed to move is counter intuitive"): what a press on a thing on the phone glass is. Two fingers: a pinch (ui/cockpit.js
+ *  resizes it); one finger past FREE_DRAG_SLOP: a drag that moves it at once, no hold; lifted before that: a tap, however
+ *  long it stayed down; still down and inside the slop: not decided yet ('press'). Pure. */
+export function glassGesture({ fingers = 1, travel = 0, lifted = false, slop = FREE_DRAG_SLOP } = {}) {
+  if (fingers >= 2) return 'pinch';
+  if (travel > slop) return 'drag';
+  return lifted ? 'tap' : 'press';
+}
 /** The layout lock and the extent outline are owner 2026-11-09 asks: a lock beside the speaker, a dashed outline of the
  *  whole object (toys that hang below their box included) while the resize corner is hovered. */
 export const LOCK_COPY = Object.freeze({ lock: 'Lock layout', unlock: 'Unlock layout',
@@ -145,6 +157,7 @@ export function scrollContainer(target, root) {
 
 /** Semantic controls and custom game gestures always own their pointer. */
 export function canMoveFrom(target, root) {
+  if (target?.closest?.('[data-ck-grip]')) return true;
   if (!target || target.closest?.('button,input,select,textarea,a,[role="button"],[contenteditable="true"],[data-dock-interactive]')) return false;
   const canvas = target.closest?.('canvas');
   if (canvas && !canvas.hasAttribute?.('data-dock-surface')) return false;
@@ -165,13 +178,17 @@ const overlapsRect = (a, b) => !!a && !!b && a.width > 0 && a.height > 0 && b.wi
 
 /* lock: { host, read(), write(on) } puts the layout lock in the HUD row (host, before #audio-controls) and keeps its
  * state with the dock layout preferences. Without it the dock simply never locks. */
-export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null }) {
+/* cockpit: the phone cockpit (ui/cockpit.js), only where ui/perf.js PHONE_SHELL is on. Without it every line below runs
+ * exactly as before. With it the cockpit places each object (a whole prop in a slot, a tag, a toy opened on the glass,
+ * or docked in the strip), its chip is a pill in the cockpit's strip, objects still move with the hold-to-drag, and
+ * nothing is resized. */
+export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null, cockpit = null }) {
   const win = doc.defaultView;
   const slots = new Set();
   let topZ = 0, queued = false, active = null, serial = 0;
   let locked = false;
   try { locked = !!lockPrefs?.read?.(); } catch { locked = false; }
-  const isRail = () => dockIsRail(win.innerWidth);
+  const isRail = () => !cockpit && dockIsRail(win.innerWidth);
   const paused = () => doc.getElementById('pause')?.hidden === false;
   const timer = (fn, ms) => win.setTimeout(fn, ms);
   const untimer = id => { if (id != null) win.clearTimeout(id); };
@@ -188,12 +205,19 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     return Math.max(40, occupied) + 8;
   };
   const width = s => s.defaultW ?? defaultWindowWidth(win.innerWidth);
-  const layout = s => ({ version: LAYOUT_VERSION, edge: s.side, x: s.x, y: s.y, w: s.w, h: null, min: s.min, z: s.z, tabOrder: s.tabOrder, ...(s.anchor ? { attached:true } : {}), ...(typeof s.seen === 'boolean' ? { seen: s.seen } : {}) });
+  const layout = s => ({ version: LAYOUT_VERSION, edge: s.side, x: s.x, y: s.y, w: s.w, h: null, min: s.min, z: s.z, tabOrder: s.tabOrder, ...(s.anchor ? { attached:true } : {}), ...(typeof s.seen === 'boolean' ? { seen: s.seen } : {}), ...(cockpit && s.ck ? { ck: cockpit.saved(s) } : {}) });
   const save = s => s.onLayout?.(layout(s));
   const moved = s => {
     if (win.CustomEvent) doc.dispatchEvent(new win.CustomEvent('fz-dock-move', { detail: { root: s.root, x: s.x, y: s.y } }));
   };
   function paint(s, notify = false) {
+    if (cockpit) {
+      if (!s.anchor && !s.door && s.ck) cockpit.paint(s);
+      else { s.root.classList.toggle('min', s.min); s.root.classList.toggle('open', !s.min); s.root.setAttribute('aria-hidden', String(s.min || s.door)); }
+      s.root.classList.toggle('locked', locked);
+      if (notify) moved(s);
+      return;
+    }
     const size = windowSize(s, { W: win.innerWidth, defaultW: width(s) });
     s.root.style.width = `${size.w}px`;
     // Scale the complete feature, including fixed-size art and its hit targets.
@@ -217,7 +241,11 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
   }
   function raise(s) {
     if (s.z === topZ) return;
-    s.z = ++topZ; s.root.style.zIndex = String(s.z); save(s);
+    s.z = ++topZ;
+    /* feedback round 1, item 9: on the phone cockpit a toy opened on the glass keeps the cockpit's z when it is touched, so
+     * a picture tapped beside it (raised to the next z) never comes up over it */
+    const kept = cockpit?.zFor?.(s);
+    s.root.style.zIndex = kept != null ? kept : String(s.z); save(s);
   }
   /** Another open object above this one overlaps it, so a tab press should bring it up rather than fold it. */
   function covered(s) {
@@ -284,6 +312,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     paint(s, true); save(s); s.onMin?.(value);
   }
   function drawStrip() {
+    if (cockpit) return;   // the cockpit's strip holds the pills
     const any = strip.childElementCount > 0;
     if (strip.hidden === any) { strip.hidden = !any; onStrip?.(); }
     for (const [i, s] of ordered().entries()) s.chip.style.order = String(i);
@@ -292,6 +321,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
   }
   /** Full tabs, compact tabs, then icon pills on up to three rows: the strip never scrolls. */
   function fitStrip() {
+    if (cockpit) return;
     const root = doc.documentElement, st = strip.style;
     const before = `${strip.dataset.fit || 'full'}/${rows}`;
     // A chip's max-width transition would let over() read the old widths and pick a mode that overflows once they grow.
@@ -363,6 +393,7 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     if (paused()) return;
     const placed = [...slots].filter(s => !s.fresh && !s.min && !s.door);
     for (const s of slots) {
+      if (s.fresh && cockpit) s.fresh = false;   // the cockpit placed it when it was added
       if (s.fresh) {
         if (!s.min && !s.door) {
           const spot = firstSpot(s, placed, true);
@@ -403,13 +434,15 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     if (d.kind === 'tab' && d.moved) {
       for (const item of ordered()) save(item);
       syncTabDom();
-    } else if ((d.kind === 'object' || d.kind === 'resize') && d.moved) { save(s); moved(s); }
+    } else if ((d.kind === 'object' || d.kind === 'resize') && d.moved) { cockpit?.moved(s); save(s); moved(s); }
+    cockpit?.dragEnd?.(s);   // a hold that never moved (or a cancelled one) must not leave the drag's lift on the object
     if (d.kind === 'resize' && !s.gripHover) hideExtent(s);
     if (cancelled) s.root.classList.remove('holding');
   }
   function cancel(s) { finish(s, {}, true); }
   function begin(s, ev, kind) {
     if (paused() || s.gesture || ev.button > 0 || ev.isPrimary === false) return;
+    if (cockpit && (kind === 'tab' || !cockpit.canDrag(s))) return;   // the cockpit: pills scroll, docked things have no place
     // A new physical press may hit a button just after a drag suppressed its own release click.
     s.suppressClick = false;
     if (kind === 'object' && (locked || s.anchor || s.min || !canMoveFrom(ev.target, s.root))) return;
@@ -430,7 +463,9 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     if (kind === 'object' && !d.touch) {
       try { d.target.setPointerCapture?.(d.id); } catch { /* unsupported pointer */ }
     }
-    if (kind === 'object' || d.touch) d.timer = timer(hold, HOLD_MS);
+    // item 12: a touch on a thing the phone cockpit lets move freely arms no hold, so a still press that lifts stays a tap
+    d.free = kind === 'object' && d.touch && !!cockpit?.freeDrag?.(s) && !scrollContainer(d.from, s.root);
+    if ((kind === 'object' || d.touch) && !d.free) d.timer = timer(hold, HOLD_MS);
   }
   function reorder(s, index) {
     const list = ordered();
@@ -468,10 +503,12 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     if (paused()) { cancel(s); return; }
     const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
     if (!d.held) {
-      if (Math.hypot(dx, dy) <= holdSlop(d.touch)) return;
+      // round seven, item 12: a thing on the phone glass needs no hold (never from a scrolling list inside it, begin)
+      const free = d.free;
+      if (free ? glassGesture({ travel: Math.hypot(dx, dy) }) !== 'drag' : Math.hypot(dx, dy) <= holdSlop(d.touch)) return;
       // Touch needs the hold to distinguish moving an object from scrolling.
       // A mouse drag already expresses that intent and must not be cancelled.
-      if (d.touch) {
+      if (d.touch && !free) {
         // A swipe that starts in a scrolling list is a scroll. Anywhere else on the casing it was a try at moving it.
         const missed = !scrollContainer(d.from, s.root);
         const after = Math.round((win.performance?.now?.() ?? Date.now()) - d.at);
@@ -536,8 +573,9 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     if (s.seen !== false) { s.seen = false; paintNew(s); save(s); }
     return true;
   }
+  if (cockpit) cockpit.attach({ save, cancelGesture() { if (active) cancel(active); }, hide(s, off) { s.onMin?.(off); }, markNew(s) { if (s.seen !== true) { s.seen = false; paintNew(s); save(s); } } });
   function add({ edge, anchor = null, title = '', icon = '', order = 100000, chip = true, onChip = null, door = null,
-    min, onMin = null, width: defaultWidth = null, reserveHeight = 0, allowUnderStrip = false, layout: original = {}, onLayout = null }) {
+    min, onMin = null, width: defaultWidth = null, reserveHeight = 0, allowUnderStrip = false, layout: original = {}, onLayout = null, owner = '', lane = '', phone = null }) {
     const saved = migrateLayout(original);
     const counts = [...slots].reduce((n, s) => { if (!s.min && !s.door) n[s.side]++; return n; }, { left: 0, right: 0 });
     const side = edge === 'left' || edge === 'right' ? edge : emptierEdge(counts.left, counts.right);
@@ -554,6 +592,8 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
       // wantOpen: the caller asked for it open (theme screens on a phone). With no free room it still waits as a NEW tab.
       serial: serial++, min: typeof min === 'boolean' ? min : typeof saved.min === 'boolean' ? saved.min : !isRail(), fresh: !restored && !anchor, wantOpen: min === false,
       ready: false, readyLabel: 'Ready', gesture: null, suppressClick: false, seen: typeof saved.seen === 'boolean' ? saved.seen : null };
+    // the cockpit's descriptor (handoff-1129/tc-phone-cockpit/BRIEF.md): no descriptor is an alive prop
+    if (cockpit) { s.phone = phone && typeof phone === 'object' ? phone : null; s.owner = owner; if (!anchor && !door) s.min = true; }
     if (!door) {
       const handle = doc.createElement('button'); handle.type = 'button'; handle.className = 'dk-resize';
       handle.setAttribute('aria-label', `Resize ${title}`);
@@ -584,13 +624,13 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
       });
     }
     slots.add(s);
-    if (!restored && !anchor) Object.assign(s, firstSpot(s, [...slots].filter(item => item !== s)));
+    if (!restored && !anchor && !cockpit) Object.assign(s, firstSpot(s, [...slots].filter(item => item !== s)));
     const suppress = ev => {
       if (!s.suppressClick || ev.detail === 0) return;
       ev.preventDefault(); ev.stopImmediatePropagation?.(); s.suppressClick = false;
     };
     root.addEventListener('click', suppress, true);
-    root.addEventListener('pointerdown', ev => { if (!paused()) raise(s); begin(s, ev, 'object'); }, true);
+    root.addEventListener('pointerdown', ev => { if (!paused()) { raise(s); cockpit?.touched(s); } begin(s, ev, 'object'); }, true);
     root.addEventListener('pointermove', ev => objectMove(s, ev));
     root.addEventListener('touchstart', ev => {
       if (!paused() && !locked && canMoveFrom(ev.target, root) && !scrollContainer(ev.target, root) && ev.touches?.length === 1) ev.preventDefault();
@@ -600,7 +640,12 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
     }, { passive: false });
     root.addEventListener('contextmenu', ev => { if (s.gesture || canMoveFrom(ev.target, root)) ev.preventDefault(); });
     root.addEventListener('dragstart', ev => { if (canMoveFrom(ev.target, root)) ev.preventDefault(); });
-    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(event, ev => finish(s, ev, event !== 'pointerup'));
+    // round seven: a touch is captured by the part it landed on until the drag takes it over for the casing; that part
+    // losing it is the hand-over, not the end of the drag (it ended every touch drag after its first step in Chrome)
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(event, ev => {
+      if (event === 'lostpointercapture' && s.gesture && ev.target !== s.gesture.target) return;
+      finish(s, ev, event !== 'pointerup');
+    });
     if (chip) {
       const c = doc.createElement('button'); c.type = 'button'; c.className = 'dk-chip';
       const i = doc.createElement('span'); i.className = 'dk-i'; i.textContent = icon;
@@ -614,6 +659,9 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
         if (s.suppressClick && ev.detail !== 0) { suppress(ev); return; }
         if (paused()) return;
         if (door || onChip) { (door || onChip)(); return; }
+        if (cockpit && !s.anchor) { seeTab(s); cockpit.chipClick(s); return; }
+        // An object anchored to EMI (her quiz) lives in the phone pile: its pill asks the pile for it (ui/pile.js).
+        if (cockpit && s.anchor) { if (win.CustomEvent) doc.dispatchEvent(new win.CustomEvent('fz-pile-front', { detail: { root } })); return; }
         // Open but under another object: the first press brings it up, the next one folds it.
         if (covered(s)) { raise(s); paint(s); return; }
         minimize(s, !s.min);
@@ -645,14 +693,17 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
           s.fresh = false; raise(s); paint(s, true); save(s);
         } else if (dx) { ev.preventDefault(); list[(index + dx + list.length) % list.length].chip.focus?.(); }
       });
-      strip.appendChild(c); s.chip = c; s.dot = dot; s.tag = tag; s.iconEl = i; s.labelEl = n; drawStrip(); paintNew(s);
+      (cockpit ? cockpit.pillHost : strip).appendChild(c); s.chip = c; s.dot = dot; s.tag = tag; s.iconEl = i; s.labelEl = n; drawStrip(); paintNew(s);
     }
     s.layout = () => layout(s);
     s.cancelMove = () => cancel(s);
     body.dock = {
       get root() { return root; }, get chip() { return s.chip; },
       get visible() { return !s.min && !s.door; }, get moving() { return s.gesture?.kind === 'object' && s.gesture.held; },
-      setVisible(value) { minimize(s, !value); }, cancelMove: s.cancelMove,
+      setVisible(value) {
+        if (cockpit && !s.anchor && !s.door && s.ck) { cockpit.setVisible(s, !!value); return; }
+        minimize(s, !value);
+      }, cancelMove: s.cancelMove,
       bringToFront() { raise(s); },
       setReady(value, label = 'Ready') {
         const next = !!value;
@@ -698,11 +749,13 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
       get disguised() { return !!s.mask; },
     };
     s.remove = () => {
+      cockpit?.unregister(s);
       cancel(s); hideExtent(s); untimer(s.suppressTimer); untimer(s.hintTimer); untimer(s.seenTimer); s.observer?.disconnect(); slots.delete(s);
       root.remove(); s.chip?.remove(); drawStrip();
     };
     // New content may be taller than the idle toy. Clamp it without changing its chosen width.
     if (win.ResizeObserver) { s.observer = new win.ResizeObserver(() => { if (!s.min && !s.gesture) paint(s); }); s.observer.observe(body); }
+    if (cockpit) cockpit.register(s, { saved: saved.ck || null, fresh: !restored && !anchor });
     paint(s); queueFit();
     return s;
   }
@@ -710,5 +763,5 @@ export function createDock({ doc, rails, strip, onStrip, lock: lockPrefs = null 
   win.addEventListener?.('pointerup', ev => { if (active) finish(active, ev); });
   win.addEventListener?.('pointercancel', ev => { if (active) finish(active, ev, true); });
   return { add, isRail, fitStrip, markNew, setLocked, get locked() { return locked; }, get lockButton() { return lockButton; },
-    cancelMove() { if (active) cancel(active); }, close() { for (const s of slots) minimize(s, true); } };
+    cancelMove() { if (active) cancel(active); }, close() { if (cockpit) return; for (const s of slots) minimize(s, true); } };
 }

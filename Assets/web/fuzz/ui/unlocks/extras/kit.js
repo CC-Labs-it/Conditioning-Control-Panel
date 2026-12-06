@@ -54,10 +54,11 @@ export function dockTop(ctx) {
 export const roomy = () => true;
 
 /** A place for a small widget: ctx.dock, centred in its slot. */
-export function slot(ctx, css = '') {
+export function slot(ctx, css = '', phone = null) {
   const base = 'pointer-events:auto;flex:none;box-sizing:border-box;margin:0 auto;';
   const fixed = /(?:^|;)\s*width:\s*(\d+(?:\.\d+)?)px/.exec(css);
-  const host = ctx.dock({ width: fixed ? Number(fixed[1]) : undefined });
+  // Phone cockpit: a small widget is passive (decorative, fills gaps) unless its caller says otherwise.
+  const host = ctx.dock({ width: fixed ? Number(fixed[1]) : undefined, phone: phone || { kind: 'passive', aspect: 1.6, minW: 82 } });
   const el = ctx.el('div', base + css, null, host);
   el.dataset.dockSurface = '';
   return { el, wide: true };
