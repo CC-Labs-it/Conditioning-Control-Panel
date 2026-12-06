@@ -1,6 +1,6 @@
 // PORTED from WPF 583d5e464d Controls/Friends/FriendsDrawer.Dares.cs: the Dares strip under the feed. Answer and Pay
 // open the offer and debt cards (panic closes both via PanicSurfaces "dares-cards"); Tick, I did it, Cancel act in place.
-// Part B: the menu's Dare door and its slip (WPF :39-64) come with s19-dares-slip-window.
+// The menu's Dare door opens the slip (WPF :40-64); panic closes it with the cards.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls.Dares;
 using ConditioningControlPanel.Avalonia.Views.Dialogs.Dares;
 using ConditioningControlPanel.Controls.Dares;
@@ -17,6 +18,7 @@ using ConditioningControlPanel.Controls.Friends;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Dares;
+using ConditioningControlPanel.Services.Friends;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls;
 
@@ -31,6 +33,31 @@ public sealed partial class FriendsDrawer
 
     private static DaresSnapshot DaresSnap() { try { return DaresSource()?.Snapshot ?? DaresSnapshot.Dark; } catch { return DaresSnapshot.Dark; } }
     private static IDaresService? DaresSvc() { try { return DaresSource(); } catch { return null; } }
+
+    /// <summary>WPF :40-54: "Dare" leads the menu in the house pink; shut, with the date, while a renounce ban runs.</summary>
+    private static void DressDareItem(MenuItem mi)
+    {
+        (mi.Foreground, mi.FontWeight) = (Pink, FontWeight.SemiBold);
+        mi.Icon = new IconGlyph { Kind = IconKind.Mail, Size = 18, Foreground = Pink };
+        var snap = DaresSnap();
+        if (!DareCardRules.CanDare(snap, ServerClock.UtcNow) && snap.Me.BannedUntil is DateTimeOffset until)
+        {
+            mi.IsEnabled = false;
+            ToolTip.SetShowOnDisabled(mi, true);
+            ToolTip.SetTip(mi, Loc.GetF("dares_banned_until", until.ToLocalTime().ToString("ddd d MMM HH:mm")));
+        }
+        else ToolTip.SetTip(mi, Loc.Get("dares_menu_tip"));
+    }
+
+    /// <summary>WPF :56-64: opens the slip with this friend filled in. Internal for the suite.</summary>
+    internal void OpenDareSlip(Friend f)
+    {
+        FriendsSfx.Click();
+        var friends = _svc?.Snapshot?.Friends ?? Array.Empty<Friend>();
+        DareSlipWindow.Present(OwnerWindow(), new DareFriend(f.Id, f.Name, f.AvatarUrl), friends.Select(x => new DareFriend(x.Id, x.Name, x.AvatarUrl)).ToList(),
+            friends.GroupBy(x => x.Id).ToDictionary(x => x.Key, x => x.First().Tier));
+        CloseRequested?.Invoke();
+    }
 
     private void AddDares()
     {

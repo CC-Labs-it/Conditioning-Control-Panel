@@ -66,17 +66,20 @@ public class DareLookTests
     }
 
     [Fact]
-    public void ChoiceIsSquareCorneredAndInvokesAction()
+    public void ChoiceIsSquareCorneredAndInvokesAction() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
     {
+        PanicSurfacesTests.EnsureApp();
         var clicks = 0;
         var choice = DareLook.Choice("10", Colors.Red, "tip", () => clicks++, "choice");
-        Assert.Equal(new CornerRadius(7), choice.CornerRadius);
-        Assert.Equal(new Thickness(1, 1, 1, 4), choice.BorderThickness);
+        var face = Assert.IsType<Border>(choice.Content);   // WPF :785-824: the tray chip is a light face on its edge
+        Assert.Equal(new CornerRadius(7), face.CornerRadius);
+        Assert.Equal(new Thickness(1, 1, 1, 4), face.BorderThickness);
+        Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(face.BorderBrush).Color);
         Assert.Equal("tip", ToolTip.GetTip(choice));
         Assert.Equal("choice", choice.Tag);
         choice.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(1, clicks);
-    }
+    });
 
     // WPF DareLook.Bare :311-338: no chrome (the content is the look), Big/Quiet sit left, disabled fades to 0.45.
     [Fact]

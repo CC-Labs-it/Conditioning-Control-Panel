@@ -71,42 +71,27 @@ internal static class DareLook
     /// <summary>WPF e0065f6b76 DareLook.cs:783: a compact choice's word size before any shrink to fit.</summary>
     public const double CompactWord = 15;
 
-    // WPF 8d480c7d3f Controls/Dares/DareLook.cs:774-790: choices have a flat base edge.
+    // WPF 8d480c7d3f Controls/Dares/DareLook.cs:774-824: one light chip with a flat base edge in <paramref name="color"/>.
+    // The tray chip (WPF edge null = TileEdge) is 19 px print; compact is the friend card's word stamp.
     public static Button Choice(string label, Color color, string? tip, Action onClick, string tag, bool compact = false, bool on = false)
-    {
-        if (compact) return WordStamp(label, color, tip, onClick, tag, on);
-        var button = new Button
-        {
-            Content = new TextBlock { Text = label, FontSize = 14, FontWeight = FontWeight.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xF1, 0xEA, 0xFF)) },
-            Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0xA0, color.R, color.G, color.B)),
-            BorderThickness = new Thickness(1, 1, 1, 4),
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(14, 6, 14, 5),
-            Margin = new Thickness(0, 0, 8, 8),
-            Tag = tag,
-        };
-        ToolTip.SetTip(button, tip);
-        button.Click += (_, _) => onClick();
-        return button;
-    }
+        => WordStamp(label, color, tip, onClick, tag, on, compact);
 
     // ---- the friend card (WPF 67fadbf70f DareLook.cs:784-905): one family of light tiles, no ovals ----
 
     /// <summary>WPF Choice(compact): a word stamp, 15 px bold print on a light face with an <paramref name="edge"/>
     /// base, pressing onto it; <paramref name="on"/> sits pressed in, white, outlined in ink. The word shrinks to fit.</summary>
-    private static Button WordStamp(string label, Color edge, string? tip, Action onClick, string tag, bool on)
+    private static Button WordStamp(string label, Color edge, string? tip, Action onClick, string tag, bool on, bool compact = true)
     {
-        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = CompactWord, FontWeight = FontWeight.Bold, Foreground = CardInkBrush };
+        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = compact ? CompactWord : 19, FontWeight = FontWeight.Bold, Foreground = CardInkBrush };
         var face = new Border
         {
             Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(edge),
-            BorderThickness = on ? new Thickness(1.5) : new Thickness(1.5, 1.5, 1.5, 4), CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(9, 3, 9, 3), Margin = on ? new Thickness(0, 0, 0, 2.5) : default,
-            Child = new Viewbox { Child = t, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly },
+            BorderThickness = on ? new Thickness(1.5) : compact ? new Thickness(1.5, 1.5, 1.5, 4) : new Thickness(1, 1, 1, 4),
+            CornerRadius = new CornerRadius(compact ? 6 : 7), Padding = compact ? new Thickness(9, 3, 9, 3) : new Thickness(14, 6, 14, 5),
+            Margin = on ? new Thickness(0, 0, 0, 2.5) : default,
+            Child = compact ? new Viewbox { Child = t, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly } : t,
         };
-        var b = Pressable(face, face, tag, label, on ? 2.5 : 0, 2.5);
+        var b = Pressable(face, face, tag, label, on ? 2.5 : 0, compact || on ? 2.5 : 0);
         b.Margin = new Thickness(0, 0, 8, 8);
         ToolTip.SetTip(b, tip);
         b.Click += (_, _) => onClick();
@@ -190,7 +175,7 @@ internal static class DareLook
 
     public static readonly Color SlipPaper = Color.FromRgb(0xFF, 0xD3, 0xE6), SlipLine = Color.FromRgb(0xF3, 0xA9, 0xC9),
         Print = Color.FromRgb(0x4B, 0x1F, 0x45), Ink = Color.FromRgb(0x3A, 0x1D, 0x78), StampRed = Color.FromRgb(0xD2, 0x26, 0x5F),
-        TileFace = Color.FromRgb(0xF7, 0xEE, 0xF8), CardInk = Color.FromRgb(0x2E, 0x18, 0x3A);
+        TileFace = Color.FromRgb(0xF7, 0xEE, 0xF8), TileEdge = Color.FromRgb(0xDC, 0xC6, 0xDD), CardInk = Color.FromRgb(0x2E, 0x18, 0x3A);
     public static readonly IBrush ChalkBrush = new SolidColorBrush(Color.FromRgb(0xEF, 0xE6, 0xFF));
     public static readonly IBrush MutedBrush = new SolidColorBrush(Color.FromRgb(0xA9, 0x93, 0xCF));
     public static readonly IBrush WarnBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xCF, 0x6B));
@@ -245,7 +230,9 @@ internal static class DareLook
     }
 
     /// <summary>WPF :474-500, read only: sentence lines on the slip's 44 px line grid, print words and fills.</summary>
-    public static StackPanel Sentence(System.Collections.Generic.IReadOnlyList<DareLine> lines, string? friendName, double size = 23, double lineHeight = 44)
+    /// <remarks><paramref name="onChip"/> set = the slip: a fill opens its blank again, <paramref name="current"/> is the blank in hand.</remarks>
+    public static StackPanel Sentence(System.Collections.Generic.IReadOnlyList<DareLine> lines, string? friendName, double size = 23, double lineHeight = 44,
+        DareStep? current = null, Action<DareStep>? onChip = null)
     {
         var host = new StackPanel { Tag = "dares-sentence" };
         foreach (var line in lines)
@@ -254,7 +241,9 @@ internal static class DareLook
             if (line.Mark != DareMark.None) row.Children.Add(Mark(line.Mark, friendName));
             foreach (var seg in line.Segs)
                 if (seg.Kind == DareSegKind.Text) AddWords(row, seg.Text, size, PrintBrush);
-                else row.Children.Add(seg.Kind == DareSegKind.Chip ? Fill(seg) : Blank(seg));
+                else row.Children.Add(seg.Kind == DareSegKind.Chip
+                    ? Fill(seg, onClick: onChip == null ? null : () => onChip(seg.Step ?? DareStep.Who), current: seg.Step == current)
+                    : Blank(seg, seg.Step == current));
             host.Children.Add(row);
         }
         return host;
@@ -281,7 +270,7 @@ internal static class DareLook
 
     /// <summary>WPF :336-388, read only: a white handwritten box, its kind's colour on the border and the icon;
     /// the friend shows a round initial; a Lockdown is ink inverted. <paramref name="small"/> = the drawer strip's size, no shadow.</summary>
-    public static Control Fill(DareSeg seg, bool small = false)
+    public static Control Fill(DareSeg seg, bool small = false, Action? onClick = null, bool current = false)
     {
         bool inverted = seg.Tone == DareTone.Lockdown, who = seg.Tone == DareTone.Who;
         var c = who ? FriendColor(seg.Text) : ToneColor(seg.Tone);
@@ -302,33 +291,60 @@ internal static class DareLook
         words.VerticalAlignment = VerticalAlignment.Center;
         if (small) words.TextTrimming = TextTrimming.CharacterEllipsis;
         sp.Children.Add(words);
-        var g = new Grid { Margin = small ? new Thickness(0) : new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
-            Tag = "dares-chip:" + seg.Step };
+        var g = new Grid { VerticalAlignment = VerticalAlignment.Center };
         if (!small) g.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x22, 0, 0, 0)), CornerRadius = new CornerRadius(8), Margin = new Thickness(1, 2, -1, -2) });
-        g.Children.Add(new Border
+        IBrush rest = inverted ? InkBrush : new SolidColorBrush(Color.FromRgb(0xFF, 0xFA, 0xF8));
+        var face = new Border
         {
-            Child = sp, Background = inverted ? InkBrush : new SolidColorBrush(Color.FromRgb(0xFF, 0xFA, 0xF8)),
+            Child = sp, Background = rest,
             // WPF :358: small sits on the drawer's dark violet, so an inverted fill keeps a lilac edge.
             BorderBrush = inverted ? (small ? new SolidColorBrush(Color.FromRgb(0x8F, 0x6F, 0xE0)) : InkBrush) : line,
             BorderThickness = new Thickness(seg.Tone == DareTone.When || small ? 1.5 : 2),
             CornerRadius = new CornerRadius(small ? 6 : 8), Padding = small ? new Thickness(4, 1, 7, 1) : new Thickness(7, 3, 10, 3),
-        });
-        if (seg.TipKey != null) ToolTip.SetTip(g, Loc.Get(seg.TipKey));
-        AutomationProperties.SetName(g, seg.Text);
-        return g;
+        };
+        g.Children.Add(face);
+        // WPF :366-391: the blank in hand wears an ink ring; a pressable fill whitens on hover and says it can change.
+        Control result = current ? new Border { Child = g, BorderBrush = InkBrush, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(11), Padding = new Thickness(1) } : g;
+        var tip = seg.TipKey == null ? onClick == null ? null : Loc.Get("dares_tip_change") : Loc.Get(seg.TipKey) + (onClick == null ? "" : " " + Loc.Get("dares_tip_change"));
+        if (onClick != null)
+        {
+            var b = Bare(result, "");
+            IBrush hover = inverted ? new SolidColorBrush(Color.FromRgb(0x4A, 0x2A, 0x90)) : Brushes.White;
+            b.PropertyChanged += (_, e) => { if (e.Property == InputElement.IsPointerOverProperty) face.Background = b.IsPointerOver ? hover : rest; };
+            b.Click += (_, _) => onClick();
+            result = b;
+        }
+        (result.Margin, result.VerticalAlignment, result.HorizontalAlignment, result.Tag) =
+            (small ? new Thickness(0) : new Thickness(4, 0), VerticalAlignment.Center, HorizontalAlignment.Left, "dares-chip:" + seg.Step);
+        if (tip != null) ToolTip.SetTip(result, tip);
+        AutomationProperties.SetName(result, seg.Text);
+        return result;
     }
 
-    /// <summary>WPF :413, read only: a blank not yet filled, a dashed underline with its small hint.</summary>
-    private static Control Blank(DareSeg seg)
+    /// <summary>WPF :413: a blank not yet filled, a dashed underline with its small hint; the one in hand is solid ink.</summary>
+    private static Control Blank(DareSeg seg, bool current = false)
     {
         var b = new Border
         {
-            Child = Caps(seg.Text, 14, PrintBrush, FontWeight.Medium, 0.12), MinWidth = 92, Height = 28, Padding = new Thickness(6, 0),
-            Margin = new Thickness(4, 0), BorderThickness = new Thickness(0, 0, 0, 2), Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center,
-            BorderBrush = PrintBrush, Tag = "dares-blank:" + seg.Step,
+            Child = Caps(seg.Text, 14, current ? InkBrush : PrintBrush, FontWeight.Medium, 0.12), MinWidth = 92, Height = 28, Padding = new Thickness(6, 0),
+            Margin = new Thickness(4, 0), BorderThickness = new Thickness(0, 0, 0, 2), Opacity = current ? 1 : 0.55, VerticalAlignment = VerticalAlignment.Center,
+            BorderBrush = current ? InkBrush : PrintBrush, Tag = "dares-blank:" + seg.Step,
         };
         AutomationProperties.SetName(b, seg.Text);
+        if (current) { PopIn(b); Nudge(b); }
         return b;
+    }
+
+    /// <summary>WPF :436-449: the blank in hand glows paper-white three times and settles clear; never a Forever loop,
+    /// none with motion off or Gentle visuals on.</summary>
+    private static void Nudge(Border line)
+    {
+        if (Amount <= 0 || GentleVisuals.On) return;
+        var brush = new SolidColorBrush(Color.FromArgb(0, 0xFF, 0xFF, 0xFF));
+        line.Background = brush;
+        _ = new Animation { Duration = TimeSpan.FromMilliseconds(550), IterationCount = new IterationCount(6), PlaybackDirection = PlaybackDirection.Alternate,
+            Easing = new SineEaseInOut(), Children = { new KeyFrame { Cue = new Cue(0), Setters = { new Setter(SolidColorBrush.ColorProperty, brush.Color) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(SolidColorBrush.ColorProperty, Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)) } } } }.RunAsync(brush);
     }
 
     /// <summary>WPF :453: the round mark at the head of an outcome line: tick, cross, or an ink disc with an initial.</summary>
@@ -350,13 +366,79 @@ internal static class DareLook
         return disc;
     }
 
-    /// <summary>WPF :690: a kind's 46 px disc with its white icon.</summary>
-    public static Control Disc(DareTone tone)
+    /// <summary>WPF :690: a kind's 46 px disc with its white icon (a padlock badge when it is an ad).</summary>
+    public static Control Disc(DareTone tone, bool locked = false)
     {
         var g = new Grid { Width = 46, Height = 46 };
-        g.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(ToneColor(tone)) });
-        g.Children.Add(Icon(ToneKind(tone), 28, Brushes.White));
+        var disc = new Grid { Opacity = locked ? 0.55 : 1 };
+        disc.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(ToneColor(tone)) });
+        disc.Children.Add(Icon(ToneKind(tone), 28, Brushes.White));
+        g.Children.Add(disc);
+        if (locked)
+            g.Children.Add(new Grid { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -3, -3),
+                Children = { new global::Avalonia.Controls.Shapes.Ellipse { Fill = Brushes.White, Stroke = InkBrush, StrokeThickness = 1.2 }, Icon(IconKind.LockClosed, 13, InkBrush) } });
         return g;
+    }
+
+    /// <summary>WPF :230: a friend's face for a tile, the real avatar when there is one, else the initial disc.</summary>
+    public static Control Face(string name, string? url, double size) =>
+        string.IsNullOrEmpty(url) ? InitialDisc(name, size, FriendColor(name)) : FriendsDrawer.Avatar(name, size, null, null, url);
+
+    /// <summary>WPF :613: the tray's question in spaced capitals, its (?) after it.</summary>
+    public static Control Ask(string text, string? helpKey)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+        sp.Children.Add(Caps(text, 15, MutedBrush, FontWeight.Medium, 0.16));
+        if (helpKey != null) sp.Children.Add(Help(helpKey, MutedBrush));
+        return sp;
+    }
+
+    /// <summary>WPF :714-783 TileOf: a light card, <paramref name="top"/> over the word, <paramref name="accent"/> along the
+    /// bottom; pressed = white with an ink ring. A shut tile is greyed and still says why; an upsell wears the Basic plate.</summary>
+    public static Button Tile(Control top, string label, Color? accent, string? tip, string? shut, bool pressed, Action onClick, string tag, bool upsell = false)
+    {
+        top.HorizontalAlignment = HorizontalAlignment.Center;
+        var w = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = 16, FontWeight = FontWeight.Medium, Foreground = CardInkBrush, TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 112, Margin = new Thickness(0, 4, 0, 0) };
+        var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Children = { top, w } };
+        if (upsell && FriendsDrawer.TierPlate(1, 13) is { } plate) { plate.Margin = new Thickness(0, 4, 0, 0); plate.HorizontalAlignment = HorizontalAlignment.Center; sp.Children.Add(plate); }
+        var face = new Border { Background = pressed ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = new SolidColorBrush(TileEdge), BorderThickness = new Thickness(1, 1, 1, 0),
+            CornerRadius = new CornerRadius(8, 8, 3, 3), Padding = new Thickness(8, 10, 8, 8), Margin = new Thickness(0, 0, 0, 4), Child = sp };
+        var g = new Grid { MinWidth = 92, Children = { new Border { Background = new SolidColorBrush(accent ?? TileEdge), CornerRadius = new CornerRadius(8) }, face } };
+        if (pressed) g.Children.Add(new Border { BorderBrush = InkBrush, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(8), IsHitTestVisible = false });
+        var b = Bare(g, upsell ? tag + ":locked" : tag);
+        (b.Margin, b.VerticalAlignment) = (new Thickness(0, 0, 10, 10), VerticalAlignment.Top);
+        AutomationProperties.SetName(b, label);
+        ToolTip.SetTip(b, shut ?? tip);
+        if (shut != null) { b.IsEnabled = false; ToolTip.SetShowOnDisabled(b, true); AutomationProperties.SetHelpText(b, shut); }
+        b.Click += (_, _) => onClick();
+        // WPF :776-778 and HoverTilt :1123: the face whitens, the tile lifts 3 px and tips 1 deg.
+        var rest = face.Background;
+        var lift = new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Easing = new QuadraticEaseOut() };
+        b.Transitions = new Transitions { lift };
+        b.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != InputElement.IsPointerOverProperty) return;
+            var on = b.IsPointerOver && b.IsEffectivelyEnabled;
+            face.Background = on ? Brushes.White : rest;
+            lift.Duration = TimeSpan.FromMilliseconds(Amount > 0 ? GentleVisuals.RiseMs(120) : 0);
+            b.RenderTransform = TransformOperations.Parse(on && Amount > 0 ? FormattableString.Invariant($"translateY({-3 * Amount}px) rotate({-Amount}deg)") : "translateY(0px) rotate(0deg)");
+        };
+        return b;
+    }
+
+    /// <summary>WPF :1104: a fill that just landed swells a little and settles.</summary>
+    public static void PopIn(Control el)
+    {
+        var k = Amount;
+        if (k <= 0) return;
+        el.RenderTransformOrigin = RelativePoint.Center;
+        el.RenderTransform = new ScaleTransform();
+        var rise = GentleVisuals.RiseMs(120);
+        var a = new Animation { Duration = TimeSpan.FromMilliseconds(rise + 260) };
+        foreach (var (cue, s) in new[] { (0.0, 0.7), ((double)rise / (rise + 260), 1 + 0.12 * k), (1.0, 1.0) })
+            a.Children.Add(new KeyFrame { Cue = new Cue(cue), Setters = { new Setter(ScaleTransform.ScaleXProperty, s), new Setter(ScaleTransform.ScaleYProperty, s) } });
+        _ = a.RunAsync(el);
     }
 
     public static TextBlock Words(string text, double size, IBrush? fg = null, string? tag = null) => new()
@@ -486,15 +568,16 @@ internal static class DareLook
         return g;
     }
 
-    /// <summary>WPF DareLook.Big (go, a face on its ledge) and Quiet (an outline, a small line under it).</summary>
-    public static Button Act(string label, string? sub, bool big, Action onClick, string tag, bool onCard = false)
+    /// <summary>WPF DareLook.Big (go, a face on its ledge; <paramref name="hot"/> = DareBig.Hot, the slip's pink Send)
+    /// and Quiet (an outline, a small line under it).</summary>
+    public static Button Act(string label, string? sub, bool big, Action onClick, string tag, bool onCard = false, bool hot = false)
     {
-        var fg = big ? new SolidColorBrush(Color.FromRgb(0x05, 0x33, 0x24)) : onCard ? CardInkBrush : ChalkBrush;
+        var fg = hot ? Brushes.White : big ? new SolidColorBrush(Color.FromRgb(0x05, 0x33, 0x24)) : onCard ? CardInkBrush : ChalkBrush;
         var words = new StackPanel();
         words.Children.Add(Caps(label, big ? 24 : 19, fg, big ? FontWeight.Bold : FontWeight.Medium, big ? 0.14 : 0.1));
         if (sub != null) words.Children.Add(new TextBlock { Text = sub, FontFamily = PrintFont, FontSize = 13, Foreground = fg, Opacity = 0.75 });
         var face = big
-            ? new Border { Child = words, Background = new SolidColorBrush(Color.FromRgb(0x2F, 0xD3, 0x9A)), CornerRadius = new CornerRadius(8),
+            ? new Border { Child = words, Background = new SolidColorBrush(hot ? Color.FromRgb(0xFF, 0x4F, 0xA3) : Color.FromRgb(0x2F, 0xD3, 0x9A)), CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(30, 9, 30, 10), Margin = new Thickness(0, 0, 0, 6) }
             : new Border { Child = words, BorderBrush = onCard ? new SolidColorBrush(Color.FromRgb(0xC9, 0xAF, 0xCC)) : MutedBrush,
                 BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(8), Padding = new Thickness(20, 8), Background = Brushes.Transparent };
@@ -502,7 +585,7 @@ internal static class DareLook
         if (big)
         {
             var g = new Grid();
-            g.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(0x17, 0x80, 0x5A)), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 6, 0, 0) });
+            g.Children.Add(new Border { Background = new SolidColorBrush(hot ? Color.FromRgb(0xA3, 0x17, 0x5F) : Color.FromRgb(0x17, 0x80, 0x5A)), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 6, 0, 0) });
             g.Children.Add(face);
             button = Bare(g, tag);
             // WPF :940-942,1146: the face presses 4 px onto its ledge (70 ms ease-out); a Transition on the face, no per-frame effect.
@@ -601,7 +684,9 @@ internal static class DareLook
         w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         w.PointerPressed += (_, e) =>
         {
-            if (e.Source is Control c && c.FindAncestorOfType<Button>(includeSelf: true) == null && e.GetCurrentPoint(w).Properties.IsLeftButtonPressed)
+            // WPF :1228-1236 OnClickable: buttons and text boxes (the slip's /bet write line) are not drag handles.
+            if (e.Source is Control c && c.FindAncestorOfType<Button>(includeSelf: true) == null && c.FindAncestorOfType<TextBox>(includeSelf: true) == null
+                && e.GetCurrentPoint(w).Properties.IsLeftButtonPressed)
                 try { w.BeginMoveDrag(e); } catch (InvalidOperationException) { }
         };
         var body = new StackPanel();
