@@ -50,6 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void WireQuickMenu()
         {
             Wire("MenuItemTalkToBambi", OpenChatInput);
+            Wire("MenuItemRainWardrobe", () => { if (RainGateOn()) Platform.RainWardrobeHost.Open(_parentWindow); });   // WPF CirceEmotes.cs:317
             Wire("MenuItemEngine", OnMenuEngine);
             Wire("MenuItemTriggerMode", OnMenuTriggerMode);
             Wire("MenuItemBambiTakeover", OnMenuTakeover);
@@ -176,6 +177,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             else RunOnAvatar(Hide);
         }
 
+        internal static bool RegisteredRainMod()
+        {
+            try { using var reader = new System.IO.StreamReader(global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/avatar_emotes_registry.json")));
+            return Services.Companion.AvatarGenerationRule.ParseRegistry(reader.ReadToEnd()).generations.Exists(r => r.modId == CoreMods.ActiveModId && r.generation == "v2"); } catch { return false; }
+        }
+
         private bool _isBrowserPaused;
 
         /// <summary>WPF MenuItemPauseBrowser_Click: flip, pause/resume the Home browser, and tell the
@@ -211,6 +218,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(UpdateQuickMenuState); return; }
             var s = CoreSettings.Current;
             var mods = CoreMods.Service;
+            if (QuickItem("MenuItemRainWardrobe") is { } wardrobe)
+                // WPF IsRainLookActive (CirceEmotes.cs:306): RainV2Gate is off in this release, so no door and no unbaked Apply.
+                wardrobe.IsVisible = RainGateOn() && Services.Companion.AvatarGenerationRule.IsV2(s.AvatarGeneration)
+                    && RegisteredRainMod();
 
             if (QuickItem("MenuItemTalkToBambi") is { } talk)
             {
