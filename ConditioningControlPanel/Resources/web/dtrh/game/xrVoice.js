@@ -37,13 +37,23 @@
  * page is not hosted by the desktop app; it waits for xr 'start', draws on
  * 'frame', and on 'end' removes every object and frees every texture, leaving
  * the page's own lines exactly as they are.
+ *
+ * The menu (wave 10, lane X): the presenter also follows the Warren's seam
+ * (game/warren.js observe / snapshot, its 'visible' record only), which is up
+ * while the headset's main menu is. While it is, the cards that stand ahead (the
+ * Cheshire's scene, her figure, a hub lesson) ease to VOICE_HUB_LAYOUT, right of
+ * the menu, so the welcome never covers the FALL IN sheet, the dock or the niche
+ * card. And when a run hands back to the menu, a lesson card the run left up
+ * (the last "discovered" explainer) is cleared through the card's own advance
+ * verb, the very press a trigger would give it, so the page's card and its hold
+ * on the field go too; a lesson the menu itself opens is left alone.
  * ==========================================================================*/
 
 import { onCheshireVn } from './cheshireVn.js';
 import { onLessonCard } from './lessonCard.js';
 import { onVnPortrait } from './vnPortrait.js';
 import { onOverlays } from './overlays.js';
-import { VOICE_LAYOUT, VOICE_FADES, HOLD_ORDER, VOICE_HINTS, VOICE_COLORS as VC, VOICE_RADII }
+import { VOICE_LAYOUT, VOICE_FADES, HOLD_ORDER, VOICE_HINTS, VOICE_COLORS as VC, VOICE_RADII, VOICE_HUB_LAYOUT, VOICE_HUB }
   from '../engine/xr/voice/look.js';
 import { paragraph } from '../engine/xr/voice/text.js';
 import { createCatchAll } from '../engine/xr/voice/catchAll.js';
@@ -81,13 +91,14 @@ function defaultLoadImage() {
 }
 
 /**
- * createXrVoice({ THREE, kit, xr, sources?, doc?, loadImage?, resolveUrl?, createCanvas? })
+ * createXrVoice({ THREE, kit, xr, sources?, doc?, loadImage?, resolveUrl?, createCanvas?, warren? })
  * sources = { chesh, lesson, vn, overlays }: each { observe(fn), snapshot() } (the seams). doc = where the pause card
- * and the skip button are looked up (the page's document). Returns { mount(), unmount(), tick(dt), handle(type, data),
- * setSource(name, src), press(), panels, widgets, catchAll, surfaces, topHold(), mounted }.
+ * and the skip button are looked up (the page's document). warren = the live Warren's seam (game/warren.js), or null.
+ * Returns { mount(), unmount(), tick(dt), handle(type, data), setSource(name, src), setWarren(w), press(), panels,
+ * widgets, catchAll, surfaces, topHold(), hub, mounted }.
  */
 export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof document !== 'undefined' ? document : null),
-  loadImage = defaultLoadImage(), resolveUrl = (u) => u, createCanvas } = {}) {
+  loadImage = defaultLoadImage(), resolveUrl = (u) => u, createCanvas, warren = null } = {}) {
   const { createPanel, text, button, paint, textPx, CSS_PX, COLORS, plate, drawText, drawContain, imageReady } = kit;
   const px = (cssPx) => Math.round(cssPx * CSS_PX);
   const T = (step) => textPx(step);
@@ -101,6 +112,11 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
   const fig = { want: null, shown: undefined, alpha: 1, speaker: '' };
   const panelOpts = (o) => ({ THREE, createCanvas, ...o });
   const url = (u) => (u ? resolveUrl(u) : u);
+  // wave 10 (lane X): the menu. shown = the Warren is up; mix eases 0 (the run's places) to 1 (VOICE_HUB_LAYOUT);
+  // leftovers = run cards being cleared through their own verb; cleared counts them (for a probe)
+  const hub = { shown: false, mix: 0, placed: -1, src: warren || null, off: null, cleared: 0, leftovers: [] };
+  const HUB_PANELS = Object.keys(VOICE_HUB_LAYOUT);
+  const spot = { az: 0, el: 0, distanceM: 1.6 };
 
   // ---------------- drawing helpers ----------------
   /** A portrait: the image fitted to the box and standing on its floor, or the speaker's name when it is missing. */
@@ -362,10 +378,73 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
       return;
     }
     let r = recOf(id);
-    if (!r) { r = { c: null, alpha: 0, closing: false, from: from || SURFACE_SOURCE[id] }; surfaces.set(id, r); }
+    if (!r) { r = { c: null, alpha: 0, closing: false, from: from || SURFACE_SOURCE[id], hub: hub.shown, gen: 1 }; surfaces.set(id, r); }
+    else if (r.closing) { r.hub = hub.shown; r.gen++; }   // a fresh open (not a change of the one up): the menu's or a run's
     r.c = data;
     r.closing = false;
     apply(id);
+  }
+
+  // ---------------- the menu (wave 10, lane X) ----------------
+  /** The Warren went up or down. Up after a run: clear what the run left up (VOICE_HUB.leftovers). */
+  function hubVisible(on) {
+    const was = hub.shown;
+    hub.shown = !!on;
+    if (hub.shown && !was) clearRunLeftovers();
+  }
+  function clearRunLeftovers() {
+    for (const id of VOICE_HUB.leftovers) {
+      const r = recOf(id);
+      if (!r || r.closing || r.hub) continue;
+      hub.cleared++;
+      const advance = r.c && typeof r.c.advance === 'function' ? r.c.advance : null;
+      r.closing = true;   // out of the menu's way at once, fading over its own out time
+      if (STORY.includes(id)) applyStory();
+      if (advance && !runVerb(advance)) hub.leftovers.push({ id, r, gen: r.gen, advance, until: t + VOICE_HUB.retryMs });
+    }
+  }
+  /** The card's own verb, as a click runs it; true when it took (a card still inside its arm guard answers false). */
+  function runVerb(fn) {
+    try { return fn() !== false; } catch (e) { return true; }
+  }
+  /** Follow the live Warren's seam (or none). Only its 'visible' record is read. */
+  function setWarren(src) {
+    if (hub.off) { try { hub.off(); } catch (e) { /* ignore */ } hub.off = null; }
+    hub.src = src || null;
+    if (!mounted) return;
+    let vis = false;
+    if (hub.src && typeof hub.src.snapshot === 'function') { try { vis = !!(hub.src.snapshot() || {}).visible; } catch (e) { vis = false; } }
+    hub.shown = vis;   // where things stand when the session starts: nothing to clear
+    if (hub.src && typeof hub.src.observe === 'function') {
+      hub.off = hub.src.observe((type, data) => { if (type === 'visible') hubVisible(!!data); });
+    }
+  }
+  /** Ease the standing cards between the run's places and the menu's; a card nobody sees moves at once. */
+  function placeHub(ms) {
+    const want = hub.shown ? 1 : 0;
+    if (hub.mix !== want) {
+      const seen = HUB_PANELS.some((n) => panels[n] && panels[n].opacity > 0.05);
+      hub.mix = seen ? (want > hub.mix ? Math.min(1, hub.mix + ms / VOICE_HUB.moveMs) : Math.max(0, hub.mix - ms / VOICE_HUB.moveMs)) : want;
+    }
+    if (hub.mix === hub.placed) return;
+    hub.placed = hub.mix;
+    const k = hub.mix * hub.mix * (3 - 2 * hub.mix);   // smoothstep: eased in and out
+    for (const n of HUB_PANELS) {
+      const a = n === 'storyFigure' ? VOICE_LAYOUT.storyFigure : VOICE_LAYOUT[n], b = VOICE_HUB_LAYOUT[n];
+      spot.az = a.az + (b.az - a.az) * k;
+      spot.el = a.el + (b.el - a.el) * k;
+      spot.distanceM = a.distanceM + (b.distanceM - a.distanceM) * k;
+      panels[n].placeAt(spot);
+    }
+  }
+  function retryLeftovers() {
+    for (let i = hub.leftovers.length - 1; i >= 0; i--) {
+      const l = hub.leftovers[i];
+      const cur = recOf(l.id);
+      // a new card of that kind opened since (the menu's own): the leftover is gone, and the page's verb (one tap for
+      // whichever card is up) must never press the new one
+      if (t > l.until || (cur && (cur !== l.r || cur.gen !== l.gen)) || runVerb(l.advance)) hub.leftovers.splice(i, 1);
+    }
   }
 
   /** The surface that holds the run right now (the DOM's z order), or null. */
@@ -433,6 +512,8 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     rig.add(catchAll.object3D);
     removeCatch = xr.addRayTarget({ object3D: catchAll.object3D, onRay: catchAll.onRay });
     mounted = true;
+    setWarren(hub.src);   // first, so the cards already up are booked as the menu's or a run's
+    hub.mix = hub.shown ? 1 : 0; hub.placed = -1;
     for (const name of Object.keys(live)) setSource(name, live[name]);
     pollDom();
     for (const r of surfaces.values()) if (r.alpha === 0 && r.from === 'dom') r.alpha = 1;
@@ -443,6 +524,8 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     if (!mounted) return;
     mounted = false;
     for (const name of Object.keys(offs)) { if (offs[name]) { try { offs[name](); } catch (e) { /* ignore */ } } offs[name] = null; }
+    if (hub.off) { try { hub.off(); } catch (e) { /* ignore */ } hub.off = null; }
+    hub.leftovers.length = 0; hub.placed = -1;
     if (removeCatch) { try { removeCatch(); } catch (e) { /* ignore */ } removeCatch = null; }
     if (catchAll && catchAll.object3D.parent) catchAll.object3D.parent.remove(catchAll.object3D);
     catchAll = null;
@@ -470,6 +553,7 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     t += ms;
     if (!mounted) return;
     pollDom();
+    if (hub.leftovers.length) retryLeftovers();
     for (const [id, r] of surfaces) {
       step(r, id, ms);
       if (r.closing && r.alpha <= 0) {
@@ -506,12 +590,13 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     // the pause card sits under every narration card (z 20 against 40 and up), so it shows only when none is up
     const coveredPause = ['lesson', 'scene', 'overlay', 'vn'].some((id) => upNow(id));
     panels.pause.setOpacity(coveredPause ? 0 : a('pause'));
+    placeHub(ms);
 
     for (const p of Object.values(panels)) if (p.mesh.visible) p.update(t);
   }
 
   return {
-    mount, unmount, tick, handle, setSource, press, topHold,
+    mount, unmount, tick, handle, setSource, setWarren, press, topHold, hub,
     get panels() { return panels; },
     get widgets() { return w; },
     get catchAll() { return catchAll; },
@@ -528,18 +613,26 @@ export const VOICE_SOURCES = Object.freeze({ chesh: onCheshireVn, lesson: onLess
  * on 'frame' and unmounts on 'end' (a new one each session, so nothing outlives the session). Returns
  * { voice(), dispose() }.
  */
-export function installXrVoice({ THREE, kit, xr, registries = VOICE_SOURCES, ...opts } = {}) {
+export function installXrVoice({ THREE, kit, xr, registries = VOICE_SOURCES, onWarren = null, ...opts } = {}) {
   if (!xr || typeof xr.on !== 'function') return null;
   const live = {};
+  let liveWarren = null;
   let voice = null;
   let offFrame = null;
   const offRegs = Object.entries(registries).map(([name, on]) => on((src) => {
     live[name] = src || null;
     if (voice) voice.setSource(name, src || null);
   }));
+  // wave 10 (lane X): the Warren's seam (game/warren.js onWarren), when the caller hands it in
+  if (typeof onWarren === 'function') {
+    offRegs.push(onWarren((w) => {
+      liveWarren = w || null;
+      if (voice) voice.setWarren(liveWarren);
+    }));
+  }
   const onStart = () => {
     if (voice) return;
-    voice = createXrVoice({ THREE, kit, xr, sources: { ...live }, ...opts });
+    voice = createXrVoice({ THREE, kit, xr, sources: { ...live }, warren: liveWarren, ...opts });
     voice.mount();
     offFrame = xr.on('frame', (dt) => { if (voice) voice.tick(dt); });
   };
@@ -564,14 +657,15 @@ let installed = null;
 export async function autoInstall() {
   if (installed) return installed;
   installed = (async () => {
-    const [THREE, session, kit] = await Promise.all([
+    const [THREE, session, kit, warren] = await Promise.all([
       import('three'),
       import('../engine/xr/session.js'),
       import('../engine/xr/ui/index.js'),
+      import('./warren.js').catch(() => null),   // the menu's seam (wave 10): a failed import leaves the cards where they were
     ]);
     const xr = session && session.xr;
     if (!xr) return null;
-    return installXrVoice({ THREE, kit, xr });
+    return installXrVoice({ THREE, kit, xr, onWarren: warren && typeof warren.onWarren === 'function' ? warren.onWarren : null });
   })().catch(() => null);
   return installed;
 }

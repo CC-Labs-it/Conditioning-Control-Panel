@@ -15,8 +15,10 @@
  *     programs,                   compiled shader programs
  *     frames,                     frames in the last second
  *     frameMs: { p50, p95, p99, max },   frame period over the last second, ms
- *     slowFrames,                 frames in the last second longer than CENSUS.slowMs (a missed 90 Hz deadline)
+ *     slowFrames,                 frames in the last second that missed the display's deadline (slowMs)
  *     slowTotal,                  the same, counted since the census mounted
+ *     displayHz, slowMs,          the rate those are timed against (displayHz(): the rate the session runs at,
+ *                                 72 by default since wave 10, the device's own with ?off=rate) and its threshold
  *     frameHist,                  frames of the last second per CENSUS.histMs bucket (the last bucket is open)
  *     families: { <name>: calls } per eye, the biggest CENSUS.maxFamilies, the rest under '(other)'
  *     familyCalls,                the families' sum (compare with calls: the walk is an estimate, see below)
@@ -58,12 +60,32 @@
  * ==========================================================================*/
 
 export const CENSUS = Object.freeze({
-  ringSize: 512,          // frame periods kept (5.7 s at 90 Hz); a power of two
+  ringSize: 512,          // frame periods kept (5.7 s at 90 Hz, 7.1 s at 72); a power of two
   refreshMs: 1000,
-  slowMs: 1000 / 90 * 1.5,   // 16.7 ms: a frame that missed its 90 Hz deadline
+  displayHz: 90,          // the display rate assumed until the session reports one (wave 10, lane X: see displayHz())
+  slowMs: 1000 / 90 * 1.5,   // 16.7 ms at 90 Hz: a frame that missed its deadline (slowMsFor follows the live rate)
   histMs: Object.freeze([11.2, 13.9, 16.7, 22.3, 33.4]),   // 90, 72, 60, 45, 30 Hz periods (a little slack)
   maxFamilies: 24,
 });
+
+/**
+ * Wave 10 (lane X): the rate the display really runs at, from window.__dtrhVR.rate = { supported, asked, got }
+ * (engine/xr/session.js, option `rate`): `got` (what the session reports it runs at: the rate asked for once the device
+ * accepts it, and the device's own with ?off=rate, where nothing is asked), else `asked`, else CENSUS.displayHz.
+ */
+export function displayHz(rate) {
+  const ok = (v) => { const n = Number(v); return v != null && Number.isFinite(n) && n >= 20 && n <= 240 ? n : null; };
+  if (!rate || typeof rate !== 'object') return CENSUS.displayHz;
+  const got = ok(rate.got);
+  if (got != null) return got;
+  const asked = ok(rate.asked);
+  return asked != null ? asked : CENSUS.displayHz;
+}
+/** A frame that missed its deadline at hz frames a second: half a period late (16.7 ms at 90, 20.8 ms at 72). */
+export function slowMsFor(hz) {
+  const n = Number(hz);
+  return 1000 / (Number.isFinite(n) && n > 0 ? n : CENSUS.displayHz) * 1.5;
+}
 
 const round1 = (v) => Math.round(v * 10) / 10;
 
@@ -230,8 +252,19 @@ export function createZeroAlpha() {
  * governor inside the same once-a-second walk; `zeroAlpha` (a createZeroAlpha()) is offered every material there.
  * `hideFamily(name)` true = that family is switched off for a device proof (?off=<family>): the walk moves its
  * drawables to layer 31, which no camera draws.
+ * `rate()` (wave 10, lane X) answers the session's { supported, asked, got } or null: slow frames are timed against
+ * displayHz(rate()), read once a second in refresh() (and once at creation), never per frame.
  */
-export function createCensus({ THREE, renderer, scene, now = () => performance.now(), singlePass = null, zeroAlpha = null, hideFamily = null }) {
+export function createCensus({ THREE, renderer, scene, now = () => performance.now(), singlePass = null, zeroAlpha = null, hideFamily = null,
+  rate = null }) {
+  let hz = CENSUS.displayHz, slowMs = CENSUS.slowMs;
+  function readRate() {
+    let r = null;
+    try { r = typeof rate === 'function' ? rate() : null; } catch (e) { r = null; }
+    hz = displayHz(r);
+    slowMs = slowMsFor(hz);
+  }
+  readRate();
   const ring = new Float32Array(CENSUS.ringSize);
   const mask = CENSUS.ringSize - 1;
   const sorted = new Float32Array(CENSUS.ringSize);
@@ -252,7 +285,7 @@ export function createCensus({ THREE, renderer, scene, now = () => performance.n
   const gpu = {
     calls: 0, triangles: 0, points: 0, callsPeak: 0, views: 1,
     textures: 0, geometries: 0, programs: 0,
-    frames: 0, frameMs: { p50: 0, p95: 0, p99: 0, max: 0 }, slowFrames: 0, slowTotal: 0,
+    frames: 0, frameMs: { p50: 0, p95: 0, p99: 0, max: 0 }, slowFrames: 0, slowTotal: 0, displayHz: hz, slowMs: round1(slowMs),
     frameHist: CENSUS.histMs.map(() => 0).concat(0),
     families: {}, familyCalls: 0, twoPass: 0, singlePassed: 0, walkMs: 0,
     renderMs: { p50: 0, p95: 0 }, zeroAlpha: 0, hiddenFamilies: [],
@@ -278,7 +311,7 @@ export function createCensus({ THREE, renderer, scene, now = () => performance.n
       ring[head] = d;
       head = (head + 1) & mask;
       if (inWindow < CENSUS.ringSize) inWindow++;
-      if (d > CENSUS.slowMs) slowTotal++;
+      if (d > slowMs) slowTotal++;
     }
     last = t;
     const r = renderer && renderer.info && renderer.info.render;
@@ -369,13 +402,16 @@ export function createCensus({ THREE, renderer, scene, now = () => performance.n
     for (let b = 0; b < gpu.frameHist.length; b++) gpu.frameHist[b] = 0;
     for (let i = 0; i < frames; i++) {
       const d = win[i];
-      if (d > CENSUS.slowMs) slow++;
+      if (d > slowMs) slow++;
       let b = 0;
       while (b < CENSUS.histMs.length && d >= CENSUS.histMs[b]) b++;
       gpu.frameHist[b]++;
     }
     gpu.slowFrames = slow;
     gpu.slowTotal = slowTotal;
+    gpu.displayHz = hz;
+    gpu.slowMs = round1(slowMs);
+    readRate();   // the next second is timed against the rate the session reports now (a live `rate` pick, a frameratechange)
     const mem = renderer && renderer.info && renderer.info.memory;
     if (mem) { gpu.textures = mem.textures | 0; gpu.geometries = mem.geometries | 0; }
     const progs = renderer && renderer.info && renderer.info.programs;
@@ -428,7 +464,10 @@ export function mountCensus({ THREE, renderer, scene, win = (typeof window !== '
   const singlePass = familyOff && familyOff('singlepass') ? null : createSinglePass();
   const zeroAlpha = familyOff && familyOff('zeroalpha') ? null : createZeroAlpha();
   const hideFamily = familyOff ? (name) => familyOff(name) : null;
-  const census = createCensus({ THREE, renderer, scene, singlePass, zeroAlpha, hideFamily });
+  // wave 10 (lane X): slow frames follow the rate the session runs at (engine/xr/session.js publishes it); the
+  // single-pass governor itself times nothing (it switches by a material's shape alone), so it needs no rate
+  const rate = () => (win && win.__dtrhVR ? win.__dtrhVR.rate || null : null);
+  const census = createCensus({ THREE, renderer, scene, singlePass, zeroAlpha, hideFamily, rate });
   const prev = scene.onAfterRender;
   const hook = function (r, s, cam, ...rest) {
     census.frame(cam);

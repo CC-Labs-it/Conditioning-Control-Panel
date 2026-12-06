@@ -32,6 +32,27 @@ export const VOICE_LAYOUT = Object.freeze({
 });
 
 /**
+ * Wave 10 (lane X): where the cards that stand ahead go while the Warren (the headset's main menu, game/xrWarren.js)
+ * is up, so the Cheshire's welcome and a hub lesson sit clear of the menu instead of over the top of its FALL IN
+ * sheet. The menu holds the middle (engine/xr/warren/look.js WARREN_LAYOUT and game/xrWarren.js MENU_LAYOUT, in
+ * degrees round the rig origin; a panel is its canvas px / 48 degrees wide): the FALL IN sheet az -17.5 to 17.5 below
+ * el -13, the dock az -36.5 to -21.5 below el -13, the niche card az -18.75 to 18.75 from el 20 down, the marquee over
+ * el 16, the rank and wallet chips az 13.5 to 36.5 at el 14 to 16. The right of that, under the chips, is open: the
+ * text card (26 degrees wide) stands from az 22 to 48 and her figure (11.7 degrees) just right of it, both under el 8.
+ * Moving between the two places eases over VOICE_HUB.moveMs (never a snap while a card shows).
+ */
+export const VOICE_HUB_LAYOUT = Object.freeze({
+  storyFigure: { az: 54.5, el: -3, distanceM: 1.6 },
+  story: { az: 35, el: -3, distanceM: 1.6 },
+  lesson: { az: 35, el: -3, distanceM: 1.6 },
+});
+export const VOICE_HUB = Object.freeze({
+  moveMs: 700,                 // the ease between the run's place and the menu's (comfort floor 300 ms)
+  leftovers: Object.freeze(['lesson']),   // run cards a return to the menu clears (the "discovered" explainer)
+  retryMs: 2000,               // how long a refused clear keeps asking the card's own verb (its 300 ms arm guard)
+});
+
+/**
  * The trigger catch-all is a sphere round the rig origin this far inside the
  * bubble shell (engine/xr/field/shell.js SHELL.radiusM, 2.2 m): every ray from
  * the player meets it after the cards (1.6 m) and the HUD (1 m) and before the
