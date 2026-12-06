@@ -55,14 +55,27 @@ internal static class GameSurfaces
         new("breakout", () => BackRoom.BackRoomHostService.IsBreakoutFullActive, () => BackRoom.BackRoomHostService.CloseActive("panic")),
         new("fyp", () => Fyp.FypHostService.IsActive, Fyp.FypHostService.Close),
         new("justdrop", () => JustDrop.JustDropHostService.IsActive, JustDrop.JustDropHostService.CloseActive),
+        // The Loom (declutter wave 2): a Tools door that opens its own WebView2 window.
+        new("loom", () => Chaos.LoomHostService.IsActive, Chaos.LoomHostService.Close),
         // The four the two copies had missed. Racing Thoughts is the reported one; the other three
         // are the same shape (a WebView2 game window the player is sitting in).
         new("race", () => Chaos.CaucusHostService.IsActive, Chaos.CaucusHostService.CloseActive),
+        // Racing Thoughts Classic (2026-11-05): the launcher id of the 2D race's own tile. The same
+        // window as "race" above; both closes are idempotent, so naming it twice costs nothing.
+        new("raceclassic", () => Chaos.CaucusHostService.IsActive, Chaos.CaucusHostService.CloseActive),
         new("goon", () => GoonGame.GoonHostService.IsActive, GoonGame.GoonHostService.CloseActive),
         new("piecebypiece", () => PieceByPiece.PieceByPieceHostService.IsActive, PieceByPiece.PieceByPieceHostService.Close),
         new("intake", () => Quiz.IntakeHostService.IsActive, Quiz.IntakeHostService.CloseActive),
+        // The 7.2 shop. Not a launcher tile (its door is the Sparkle wallet), but a window the
+        // player sits in all the same: panic closes it at once.
+        new(PrizeCounter.PrizeCounterHostService.GameId, () => PrizeCounter.PrizeCounterHostService.IsActive,
+            () => PrizeCounter.PrizeCounterHostService.CloseFor(PrizeCounter.PrizeCounterHostService.ClosePanic)),
         // Glassroad (Racing Thoughts 3D, every race door since 7.2): its own window, so panic closes it.
         new("glassroad", () => Glassroad.GlassroadHostService.IsActive, Glassroad.GlassroadHostService.Close),
+        // Terms & Conditioning (7.4.0): its own WebView2 window, so panic closes it.
+        new(Tc.TcHostService.GameId, () => Tc.TcHostService.IsActive, Tc.TcHostService.Close),
+        // Rain's wardrobe (7.2): a normal window, not a game, but a WebView2 surface panic must close.
+        new("rain-wardrobe", () => Companion.RainWardrobeHostService.IsActive, Companion.RainWardrobeHostService.Close),
     };
 
     /// <summary>True while any of them is on screen. Read BEFORE the stop pass closes them. Never

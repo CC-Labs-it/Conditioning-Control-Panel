@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Animation;
+using ConditioningControlPanel.Services.Safety;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -12,6 +15,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
 using ConditioningControlPanel.Services;                  // SpiralFrames
+using ConditioningControlPanel.Services.Compositor;       // CompositorLayers
 using Serilog;
 using SkiaSharp;
 
@@ -37,6 +41,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool SkipPlatformChecksForTests;
 
         private static readonly List<SpiralOverlayWindow> Windows = new();
+        // WPF OverlayService.cs:1589 SpiralLayer: GIF spirals on the shared per-screen stage.
+        private static readonly List<(SharedOverlayHost.Lease Lease, Grid Root, Image Image)> Hosted = new();
+        private static bool _hostMode;
+        private static IDisposable? _hostFade;
         private static int[] _shownOn = Array.Empty<int>();
         private static List<Bitmap> _frames = new();
         private static string _framesKey = "";
@@ -44,26 +52,84 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static DispatcherTimer? _timer;
         private static int _index;
         private static bool _refused;
+        private static readonly List<Action> Fading = new();
 
         /// <summary>The off-thread decode in flight, if any (tests await it).</summary>
         internal static Task? Decoding { get; private set; }
+        private static string? _wantedPath;
 
         /// <summary>Refresh calls so far (tests: the session tick only refreshes on a change).</summary>
         internal static int Refreshes { get; private set; }
 
-        internal static bool IsShowing => Windows.Count > 0;
+        internal static bool IsShowing => Windows.Count > 0 || Hosted.Count > 0;
         internal static bool IsAnimating => _timer is { IsEnabled: true };
         internal static int FrameIndex => _index;
-        internal static TimeSpan FrameDelay => _delay;
         internal static IReadOnlyList<SpiralOverlayWindow> Shown => Windows;
+        /// <summary>The window an overlay pulse beats on: a classic window, else the stage hosting the spiral.</summary>
+        internal static Window? PulseOwner => Windows.Count > 0 ? Windows[0]
+            : Hosted.Count > 0 ? TopLevel.GetTopLevel(Hosted[0].Root) as Window : null;
 
         private static readonly SpiralPool Pool = new();
         private static string? _sourcePath;
         private static string? _configuredPath;
         private static bool? _randomizeAtStart;
         private static bool _repicked;
+        private static DispatcherTimer? _reconcileTimer;
+        private static (int Index, PixelRect Bounds, double Scale)[]? _layout;
+        private static bool _dualMonitor;
+        private static int _runId;
+        // WPF OverlayService.cs:1562,1590-1594 remembers a failed decode instead of retry churn.
+        // Suppress each failed candidate for this run, or until its file metadata changes.
+        private static readonly Dictionary<string, (DateTime Write, long Length)> FailedSources = new();
 
-        /// <summary>Pick once per run; repainting opacity/monitors never resamples the pool.
+        private static (DateTime Write, long Length) FileVersion(string path)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                return (file.LastWriteTimeUtc, file.Exists ? file.Length : -1);
+            }
+            catch { return (default, -1); }
+        }
+
+        private static bool IsUnchangedFailure(string path)
+        {
+            if (!FailedSources.TryGetValue(path, out var failed)) return false;
+            if (failed == FileVersion(path)) return true;
+            FailedSources.Remove(path);
+            if (_framesKey == path) _framesKey = "";
+            return false;
+        }
+
+        // WPF OverlayService.cs:463,797-802: retry an absent spiral every 500 ms.
+        // Decode completion still gets one immediate retry; subsequent attempts yield to the timer.
+        internal static void Reconcile(Visual host)
+        {
+            if (!IsShowing && Decoding is not { IsCompleted: false })
+            {
+                _sourcePath = null;
+                _randomizeAtStart = null; // WPF OverlayService.cs:416 rereads policy on restart.
+                _repicked = false;
+            }
+            bool was = IsShowing;
+            Refresh(host);
+            // A refresh that ended with no window (a failed decode) tells the stage too. Only on a
+            // change: every sync restarts the stage clock, so a sync per tick would drop a step.
+            if (IsShowing != was) SyncSuper();
+        }
+
+        private static void StartReconciler(Visual host)
+        {
+            if (_reconcileTimer != null) return;
+            _reconcileTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _reconcileTimer.Tick += (_, _) => Reconcile(host);
+            _reconcileTimer.Start();
+        }
+
+        internal static bool IsReconciling => _reconcileTimer is { IsEnabled: true };
+
+        /// <summary>Pick once per run; repainting opacity never resamples the pool.
+        /// Monitor rebuilds and failed starts clear the pick through the reconciler.
         /// Explicit file changes take effect live. Randomize changes take effect next start.</summary>
         internal static string SourcePath()
         {
@@ -79,19 +145,153 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ?? Path.Combine(AppContext.BaseDirectory, "Resources", "spiral.gif");
         }
 
+        // WPF ShowOverlaySustained: voice owns a runtime hold, never the saved feature flag.
+        // ponytail: retain the request through asynchronous decode; panic clears it even if no window opened.
+        internal static double? VoiceOpacity { get; private set; }
+        internal static void SetVoiceHold(Visual host, bool on)
+        {
+            VoiceOpacity = on ? Math.Clamp(CoreSettings.Current.SpiralOpacity / 100.0, 0, 1) : null;
+            Refresh(host);
+        }
+        // WPF Session/SessionEngine.cs:799,814: a later session tick overwrites the
+        // sustained opacity, while its visibility hold remains owned by the voice action.
+        internal static bool ApplySessionOpacity(double? percent)
+        {
+            if (VoiceOpacity == null || percent == null) return false;
+            var next = Math.Clamp(percent.Value / 100.0, 0, 1);
+            var changed = VoiceOpacity != next;
+            VoiceOpacity = next;
+            return changed;
+        }
+        internal static void Stop() { VoiceOpacity = null; FadeOut(); }
+        // WPF OverlayService.cs:1129,1189: a Deeper band shares the sustained hold at its own opacity.
+        internal static void SetSustained(Visual host, double? opacity) { VoiceOpacity = opacity is { } o ? Math.Clamp(o, 0, 1) : null; Refresh(host); }
+
         /// <summary>The painted alpha: the slider through WPF's #722 curve. A ramping session's value
         /// holds it instead (WPF _rampSpiralOpacity; SetSustainedOverlayOpacity clamps to 0..1).</summary>
-        internal static double PaintedOpacity => SpiralFrames.Paint(
-            Math.Clamp((App.Sessions?.SpiralOpacity ?? CoreSettings.Current.SpiralOpacity) / 100.0, 0, 1));
+        // WPF ResolveAdHocOverlayOpacity: a bubble payload raises a live spiral, never lowers it.
+        internal static double PaintedOpacity => SpiralFrames.Paint(HasTimedPayload
+            ? Math.Max(VoiceOpacity ?? (CoreSettings.Current.SpiralEnabled && ShouldShow() ? SliderFraction : 0), PayloadHold.Opacity)
+            : VoiceOpacity ?? SliderFraction);
+        private static double SliderFraction => Math.Clamp((App.Sessions?.SpiralOpacity ?? CoreSettings.Current.SpiralOpacity) / 100.0, 0, 1);
+
+        private static double? _pulseWeight;
+        private static double _pulseBase, _pulsePeak;
+        private static double PulseOpacity => (_pulseWeight is { } k
+            ? Math.Clamp(_pulseBase + (_pulsePeak - _pulseBase) * k, 0, 1) : PaintedOpacity)
+            * ConditioningControlPanel.Services.Super.SuperStepAside.Ease(Veil);
+
+        /// <summary>WPF <c>SpiralLayer</c>'s step-aside veil: 1 = the spiral fully drawn, 0 = stepped
+        /// aside for the Whirlpool (<see cref="WhirlpoolOverlay"/>).</summary>
+        internal static double Veil { get; private set; } = 1;
+        private static bool _stepAside;
+        internal static bool VeilSettled => Veil == (_stepAside ? 0 : 1);
+
+        /// <summary>WPF <c>OverlayService.PushStepAside</c>: the spiral steps aside while the Whirlpool
+        /// really replaces it, unless something else holds the overlay (a voice hold, a timed pop, a
+        /// session ramp). A spiral not on screen snaps, so a fresh show never flashes. UI thread.</summary>
+        internal static void PushStepAside()
+        {
+            bool held = VoiceOpacity.HasValue || HasTimedPayload || App.Sessions?.SpiralOpacity != null;
+            _stepAside = ConditioningControlPanel.Services.Super.SuperStepAside.Hides(
+                ConditioningControlPanel.Services.Super.SuperAccess.ReplacesBase(ConditioningControlPanel.Services.Super.SuperEffect.Vortex), held);
+            if (!IsShowing) Veil = _stepAside ? 0 : 1;
+            else if (!VeilSettled) WhirlpoolOverlay.Start();
+        }
+
+        internal static void SnapVeil()
+        {
+            _stepAside = false;
+            Veil = 1;
+            foreach (var w in Windows) w.Spiral.Opacity = PulseOpacity;
+            foreach (var h in Hosted) h.Image.Opacity = PulseOpacity;
+        }
+
+        /// <summary>One tick of the veil, on the Whirlpool's clock.</summary>
+        internal static void StepVeil(double dt)
+        {
+            if (VeilSettled) return;
+            Veil = ConditioningControlPanel.Services.Super.SuperStepAside.Step(Veil, _stepAside, dt,
+                ConditioningControlPanel.Services.Super.SuperStepAside.FadeSecondsFor(UiMotionPreference.ResolveLevel(
+                    CoreSettings.Current.MotionLevel, UiMotionPreference.AnimationsEnabled, GentleVisuals.On)));
+            foreach (var w in Windows) w.Spiral.Opacity = PulseOpacity;
+            foreach (var h in Hosted) h.Image.Opacity = PulseOpacity;
+        }
+
+        /// <summary>The Super stage follows these windows (the pool rides them): tell it whenever they
+        /// come, go or change. Never throws into a spiral refresh.</summary>
+        private static void SyncSuper()
+        {
+            try { ConditioningControlPanel.Services.Super.SuperStageHost.Sync(); }
+            catch (Exception ex) { Log.Debug("Spiral: Super sync failed: {E}", ex.Message); }
+        }
+
+        internal static void SetPulse(double? weight)
+        {
+            // WPF OverlayService.cs:659-660: ramp base, settings peak, both fixed for this pulse.
+            if (_pulseWeight == null && weight != null)
+            {
+                _pulseBase = PaintedOpacity;
+                _pulsePeak = Math.Min(SpiralFrames.Paint(CoreSettings.Current.SpiralOpacity / 100.0) * 2, 1);
+            }
+            _pulseWeight = weight;
+            foreach (var w in Windows) w.Spiral.Opacity = PulseOpacity;
+            foreach (var h in Hosted) h.Image.Opacity = PulseOpacity;
+        }
+
+        internal static readonly TimedOverlayHold PayloadHold = new();
+        internal static bool HasTimedPayload => PayloadHold.IsActive;
+        internal static void ShowTimed(Visual host, int ms, double opacity)
+        {
+            var release = PayloadHold.Acquire(opacity);
+            Refresh(host);
+            global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+            {
+                if (release()) Refresh(host);
+            }, TimeSpan.FromMilliseconds(Math.Max(50, ms)));
+        }
 
         /// <summary>WPF RefreshOverlays' spiral half: show, hide, move or repaint to match the settings.</summary>
         public static void Refresh(Visual host)
         {
             Refreshes++;
             var s = CoreSettings.Current;
-            if (!s.SpiralEnabled || !ShouldShow()) { CloseAll(); return; }
+            if (VoiceOpacity == null && !HasTimedPayload && (!s.SpiralEnabled || !ShouldShow())) { FadeOut(); return; }
+
+            // No compositor means no per-pixel alpha; a recorded native refusal is permanent.
+            // Gate before the timer and decode so unsupported platforms do no periodic work.
+            if (!SkipPlatformChecksForTests && (_refused || !X11Overlay.IsAvailable || !X11Overlay.IsCompositing))
+            {
+                CloseAll();
+                return;
+            }
+            StartReconciler(TopLevel.GetTopLevel(host) ?? host);
+            var screens = ScreenList.Enumerate(host);
+            var primary = -1;
+            for (var i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
+            var want = PinkFilterOverlay.ResolveScreenIndices(s.SpiralTargetMonitor, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
+            var layout = want.Select(i => (i, screens[i].Bounds, screens[i].Scaling)).ToArray();
+            // WPF OverlayService.cs:759-765: a monitor rebuild starts with a fresh random pick.
+            // Include geometry so a resolution/scale change cannot leave an old-sized window up.
+            if (_layout != null && (!_layout.SequenceEqual(layout) || _dualMonitor != s.DualMonitorEnabled))
+            {
+                CloseWindows();
+                _sourcePath = null;
+                _randomizeAtStart = null; // WPF OverlayService.cs:416 rereads policy on restart.
+                _repicked = false;
+            }
+            _layout = layout;
+            _dualMonitor = s.DualMonitorEnabled;
 
             var path = SourcePath();
+            _wantedPath = path;   // #4512: a decode for any other path is stale
+            if (IsUnchangedFailure(path))
+            {
+                if (Windows.Count > 0) CloseWindows();
+                // One immediate random re-pick; later ticks can try other candidates or changed files.
+                if (_sourcePath != null && !_repicked) { _repicked = true; _sourcePath = null; Refresh(host); }
+                return;
+            }
             var video = IsVideo(path);
             if (_framesKey != path)
             {
@@ -104,37 +304,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var old in _frames) old.Dispose();
                 (_frames, _framesKey, _index) = (new List<Bitmap>(), path, 0);
             }
-            if (_frames.Count == 0 && !video)   // undecodable: logged once by the decode
-            {
-                // WPF's 500 ms tick re-picks past a broken random file; re-pick once so the run is not blank.
-                if (_sourcePath != null && !_repicked) { _repicked = true; _sourcePath = null; Refresh(host); return; }
-                CloseWindows();
-                return;
-            }
+            PushStepAside();
+            var opacity = PulseOpacity;
+            // WPF OverlayService.cs:1581: only the GIF path uses the compositor; video keeps its windows.
+            var hostMode = s.UnifiedOverlayHost && !video
+                // The Whirlpool rides the classic spiral windows (WhirlpoolOverlay): while it may run, keep them.
+                // A star flip reseats on the next 500 ms reconcile (hostMode != _hostMode).
+                && !ConditioningControlPanel.Services.Super.SuperAccess.IsOn(ConditioningControlPanel.Services.Super.SuperEffect.Vortex);
 
-            var screens = ScreenList.Enumerate(host);
-            var primary = -1;
-            for (var i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
-            var want = PinkFilterOverlay.ResolveScreenIndices(s.SpiralTargetMonitor, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
-            var opacity = PaintedOpacity;
-
-            if (Windows.Count > 0 && want.SequenceEqual(_shownOn))
+            if (IsShowing && hostMode == _hostMode && want.SequenceEqual(_shownOn))
             {
                 foreach (var w in Windows) w.Spiral.Opacity = opacity;   // WPF UpdateSpiralOpacity
+                foreach (var h in Hosted) h.Image.Opacity = opacity;
+                // WPF BaseLayer gentle fade: re-showing mid fade-out turns the same stage back up.
+                if (_hostFade != null)
+                {
+                    _hostFade.Dispose();
+                    _hostFade = null;
+                    foreach (var h in Hosted) h.Root.Opacity = 1;
+                }
                 return;
             }
 
             CloseWindows();
-            // No compositor = no per-pixel alpha: the spiral would be an opaque screen-sized block.
-            if (!SkipPlatformChecksForTests && (_refused || !X11Overlay.IsAvailable || !X11Overlay.IsCompositing))
-            {
-                Log.Debug("Spiral: no composited click-through overlay on this platform, so no spiral");
-                return;
-            }
-
+            _hostMode = hostMode;
             foreach (var i in want)
             {
+                if (hostMode && ShowHosted(screens[i].Bounds, _frames[_index % _frames.Count])) continue;
                 var w = new SpiralOverlayWindow();
+                w.Place(screens[i].Bounds, screens[i].Scaling);
                 if (!video) w.Spiral.Source = _frames[_index % _frames.Count];
                 w.Spiral.Opacity = opacity;
                 // Click-through and override-redirect (with the geometry) before Show, the order
@@ -149,43 +347,156 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     CloseAll();
                     return;
                 }
+                if (GentleVisuals.On)
+                {
+                    w.Opacity = 0;
+                    w.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds) } };
+                }
                 w.Show();
                 Windows.Add(w);
+                if (GentleVisuals.On) w.Opacity = 1;
             }
             _shownOn = want;
-            QuestMinutes.Follow(Windows.Count > 0);
+            SyncSuper();
+            QuestMinutes.Follow(IsShowing);
             if (video && Windows.Count > 0)
             {
-                try { _videoPlayer = VideoStart(path, ShowVideoFrame); }
+                var version = FileVersion(path);
+                var videoWindows = Windows.ToArray();
+                try { _videoPlayer = VideoStart(path, frame => ShowVideoFrame(videoWindows, frame)); }
                 catch (Exception ex) { Log.Warning(ex, "Spiral: video could not start"); }
-                if (_videoPlayer == null) { CloseWindows(); return; }
+                if (_videoPlayer == null) { FailedSources[path] = version; CloseWindows(); return; }
             }
-            if (_frames.Count > 1 && Windows.Count > 0)
+            if (_frames.Count > 1 && IsShowing)
             {
-                _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = _delay };
+                _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = FrameDelay };
                 _timer.Tick += (_, _) => Tick();
                 _timer.Start();
             }
-            Log.Debug("Spiral showing on {Count} screen(s) at {Opacity}%", Windows.Count, s.SpiralOpacity);
+            Log.Debug("Spiral showing on {Count} screen(s) at {Opacity}%", Windows.Count + Hosted.Count, s.SpiralOpacity);
+        }
+
+        // WPF SpiralLayer.cs:31,130: ZIndex Spiral (above subliminals), UniformToFill. A refused stage falls back to a window.
+        private static bool ShowHosted(PixelRect bounds, Bitmap frame)
+        {
+            var lease = SharedOverlayHost.Acquire(bounds);
+            if (lease == null) return false;
+            var image = new Image { Source = frame, Opacity = PulseOpacity, Stretch = Stretch.UniformToFill };
+            var root = new Grid { ClipToBounds = true, IsHitTestVisible = false, ZIndex = CompositorLayers.Spiral, Children = { image } };
+            if (GentleVisuals.On)
+            {
+                root.Opacity = 0;
+                root.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds) } };
+            }
+            lease.Canvas.Children.Add(root);
+            Hosted.Add((lease, root, image));
+            root.Opacity = 1;
+            return true;
         }
 
         /// <summary>WPF GifFrameTimer_Tick: next frame on every window. Allocation-free.</summary>
+        internal static TimeSpan FrameDelay => TimeSpan.FromMilliseconds(
+            ConditioningControlPanel.Services.Safety.GentleVisuals.ScaleDelayMs(_delay.TotalMilliseconds));
+
         internal static void Tick()
         {
-            if (_frames.Count == 0 || Windows.Count == 0) return;
+            if (_frames.Count == 0 || !IsShowing) return;
+            if (_timer != null) _timer.Interval = FrameDelay;
             _index = (_index + 1) % _frames.Count;
             var frame = _frames[_index];
             for (var i = 0; i < Windows.Count; i++) Windows[i].Spiral.Source = frame;
+            foreach (var h in Hosted) h.Image.Source = frame;
         }
 
-        /// <summary>WPF StopSpiral: the windows and the clock go; the decoded frames stay cached.</summary>
+        private static void FadeOut()
+        {
+            if (Hosted.Count > 0 && Windows.Count == 0 && GentleVisuals.On)
+            {
+                // Keep frames, timer and run so a re-show reverses the fade (see Refresh).
+                if (_hostFade != null) return;
+                var fade = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
+                foreach (var h in Hosted)
+                {
+                    h.Root.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = fade } };
+                    h.Root.Opacity = 0;
+                }
+                _hostFade = DispatcherTimer.RunOnce(() => { _hostFade = null; CloseAll(); }, fade);
+                return;
+            }
+            if (Windows.Count == 0 && Hosted.Count == 0) { ResetRun(); return; } // do not cut an earlier fade
+            if (!GentleVisuals.On || Hosted.Count > 0) { CloseAll(); return; }
+
+            _timer?.Stop();
+            _timer = null;
+            var windows = Windows.ToArray();
+            Windows.Clear();
+            _shownOn = Array.Empty<int>();
+            SyncSuper();
+            var player = _videoPlayer;
+            _videoPlayer = null;
+            // A later decode must not dispose the last frame while the old windows use it.
+            var frames = _frames;
+            frames.RemoveAll(frame =>
+            {
+                if (windows.Any(window => ReferenceEquals(window.Spiral.Source, frame))) return false;
+                frame.Dispose();
+                return true;
+            });
+            _frames = new List<Bitmap>();
+            _framesKey = "";
+            _index = 0;
+            ResetRun();
+            App.Sessions?.RefreshCornerGifPolicy();
+
+            var duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
+            foreach (var window in windows)
+            {
+                window.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = duration } };
+                window.Opacity = 0;
+            }
+            IDisposable? timer = null;
+            void Finish()
+            {
+                if (!Fading.Remove(Finish)) return;
+                timer?.Dispose();
+                StopVideo(player, windows);
+                foreach (var window in windows)
+                {
+                    try { window.Close(); }
+                    catch (Exception ex) { Log.Debug("Spiral: failed to close a window: {E}", ex.Message); }
+                }
+                foreach (var frame in frames) frame.Dispose();
+            }
+            Fading.Add(Finish);
+            timer = DispatcherTimer.RunOnce(Finish, duration);
+        }
+
+        /// <summary>Cut active and fading windows immediately, including their media.</summary>
         public static void CloseAll()
         {
+            while (Fading.Count > 0) Fading[0]();
+            ResetRun();
+            CloseWindows();
+            SyncSuper();
+        }
+
+        private static void ResetRun()
+        {
+            _wantedPath = null;
+            _pulseWeight = null;
+            // WPF OverlayService.cs:1562,1633,1731 retries outside the failed compositor route.
+            _runId++;
+            if (FailedSources.ContainsKey(_framesKey)) _framesKey = "";
+            FailedSources.Clear();
+            _reconcileTimer?.Stop();
+            _reconcileTimer = null;
+            _layout = null;
             _sourcePath = null;
             _configuredPath = null;
             _randomizeAtStart = null;
             _repicked = false;
-            CloseWindows();
+            PayloadHold.Clear();
+            QuestMinutes.Follow(false);
         }
 
         private static void CloseWindows()
@@ -199,20 +510,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 catch (Exception ex) { Log.Debug("Spiral: failed to close a window: {E}", ex.Message); }
             }
             Windows.Clear();
+            _hostFade?.Dispose();
+            _hostFade = null;
+            foreach (var h in Hosted) { h.Lease.Canvas.Children.Remove(h.Root); h.Lease.Dispose(); }
+            Hosted.Clear();
             _shownOn = Array.Empty<int>();
-            QuestMinutes.Follow(false);
+            // Rebuilding windows keeps the logical run and minute clock (WPF AchievementService.cs:203,246-253).
             // WPF OverlayService.cs:2094: the fullscreen spiral left, so a session may raise its corner GIF again.
             App.Sessions?.RefreshCornerGifPolicy();
         }
 
-        /// <summary>WPF AchievementService:276 - quest minutes while the spiral is on screen.</summary>
-        internal static readonly OverlayQuestMinutes QuestMinutes = new(m => App.Quests?.TrackSpiralMinutes(m));
+        /// <summary>WPF AchievementService:249-275 - achievement and quest minutes while the spiral is on
+        /// screen or rebuilding; deactivation restarts the continuous run (spiral_eyes).</summary>
+        internal static readonly OverlayQuestMinutes QuestMinutes = new(
+            m => { App.Achievements?.TrackSpiralMinutes(m); App.Quests?.TrackSpiralMinutes(m); },
+            () => App.Achievements?.ResetContinuousSpiral());
 
         /// <summary>Same gate as the pink tint (WPF RefreshOverlays returns early unless the engine runs):
-        /// a running engine or session, not paused. Unseeded (renders, tests) means the card owns it.</summary>
+        /// an AI overlay start, or an unpaused engine or session. Unseeded means the card owns it.</summary>
         private static bool ShouldShow()
-            => App.Sessions?.IsPaused != true
-               && (CoreSession.IsEngineRunningProvider is null || CoreSession.IsEngineRunning || App.Sessions?.IsRunning == true);
+            => !RemoteCommands.OverlaysStopped && (PinkFilterOverlay.AiHold || RemoteCommands.OverlayRunning || (App.Sessions?.IsPaused != true
+               && (CoreSession.IsEngineRunningProvider is null || CoreSession.IsEngineRunning || App.Sessions?.IsRunning == true)));
 
         private static void BeginDecode(Visual host, string path)
         {
@@ -222,8 +540,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static async Task DecodeThenRefresh(Visual host, string path)
         {
+            var runId = _runId;
+            var version = FileVersion(path);
+            // Publish Decoding before a fast worker can complete and clear it on the UI thread.
+            await Task.Yield();
             var (frames, delay) = await Task.Run(() => Decode(path));
-            if (frames.Count == 0) Log.Warning("Spiral: no frames decoded from {Path}; spiral not shown", path);
+            if (runId != _runId)
+            {
+                foreach (var frame in frames) frame.Dispose();
+                Decoding = null;
+                if (IsReconciling) Refresh(host); // a new run may be waiting for this worker
+                return;
+            }
+            // #4512: a newer request may already be showing cached frames. Never dispose those for a stale decode.
+            if (_wantedPath != path)
+            {
+                foreach (var frame in frames) frame.Dispose();
+                Decoding = null;   // Refresh can now start a decode for the newer path
+                if (_wantedPath != null) Refresh(host);
+                return;
+            }
+            if (frames.Count == 0)
+            {
+                FailedSources[path] = version;
+                Log.Warning("Spiral: no frames decoded from {Path}; spiral not shown", path);
+            }
             foreach (var old in _frames) old.Dispose();
             (_frames, _framesKey, _delay, _index) = (frames, path, delay, 0);
             Decoding = null;   // or the Refresh below, still inside this task, cannot start a newer path's decode
@@ -236,24 +577,70 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// pixels (the corner GIF decodes to the pixels its overlay occupies, WPF CornerGifMedia).</param>
         /// <param name="maxFrames">When &gt; 0, at most this many frames are kept, strided across the whole
         /// animation (the chaos wash keeps 40, WPF ChaosFlashOverlay.cs:222 after the #476 OOM).</param>
-        internal static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int fitLongSide = 0, int maxFrames = 0)
+        /// <param name="flash">Plan with the flash rules instead (<see cref="FlashFrames"/>): <paramref name="fitLongSide"/>
+        /// is the display long side, capped at 2048, and <paramref name="maxFrames"/> is ignored.</param>
+        /// <param name="maxMemoryBytes">When positive, cap kept frames by their scaled byte size (minimum ten).</param>
+        /// <param name="maxDecodedFrames">When positive, bound the frames visited, including discarded frames.</param>
+        /// <param name="maxSourcePixels">When positive, reject larger source canvases before allocating them.</param>
+        /// <param name="averageFrameDelay">Use WPF AnimatedWebp timing (average kept frame, times the stride).</param>
+        /// <param name="cancellationToken">Cancel a removed cascade faller's pending decode.</param>
+        internal static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int fitLongSide = 0, int maxFrames = 0,
+            List<TimeSpan>? frameDurations = null, bool flash = false, long maxMemoryBytes = 0, int maxDecodedFrames = 0,
+            long maxSourcePixels = 0, bool averageFrameDelay = false, CancellationToken cancellationToken = default) =>
+            RunGatedDecode(() => DecodeCore(path, fitLongSide, maxFrames, frameDurations, flash, maxMemoryBytes,
+                maxDecodedFrames, maxSourcePixels, averageFrameDelay, cancellationToken), cancellationToken);
+
+        // WPF AnimatedWebp.cs:62-84: bound native decode memory across concurrent callers.
+        private static readonly SemaphoreSlim DecodeGate = new(2, 2);
+
+        internal static T RunGatedDecode<T>(Func<T> decode, CancellationToken cancellationToken = default)
+        {
+            DecodeGate.Wait(cancellationToken);
+            try { cancellationToken.ThrowIfCancellationRequested(); return decode(); }
+            finally { DecodeGate.Release(); }
+        }
+
+        private static (List<Bitmap> Frames, TimeSpan Delay) DecodeCore(string path, int fitLongSide, int maxFrames,
+            List<TimeSpan>? frameDurations, bool flash, long maxMemoryBytes, int maxDecodedFrames, long maxSourcePixels,
+            bool averageFrameDelay, CancellationToken cancellationToken)
         {
             var frames = new List<Bitmap>();
             try
             {
                 using var codec = SKCodec.Create(path);
                 if (codec is null) return (frames, TimeSpan.FromMilliseconds(50));
+                // WPF AnimatedWebp.cs:175: refuse an oversized canvas (>4096x4096 for flashes) before allocating it.
+                var sourceCap = maxSourcePixels > 0 ? maxSourcePixels : (flash ? FlashFrames.MaxSourcePixels : 0);
+                if (sourceCap > 0 && (codec.Info.Width <= 0 || codec.Info.Height <= 0 ||
+                    (long)codec.Info.Width * codec.Info.Height > sourceCap))
+                    return (frames, TimeSpan.FromMilliseconds(50));
                 var count = Math.Max(1, codec.FrameCount);
                 var info = codec.FrameInfo;
                 var plan = SpiralFrames.Plan(codec.Info.Width, codec.Info.Height, count,
                     codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 50);
-                if (fitLongSide > 0 && Math.Max(plan.Width, plan.Height) > fitLongSide)
+                var decodeCount = count;
+                if (flash)
+                {
+                    var f = FlashFrames.Plan(codec.Info.Width, codec.Info.Height, count, fitLongSide);
+                    (plan.Width, plan.Height, plan.Frames, plan.Step, decodeCount) = (f.Width, f.Height, f.Keep, f.Step, f.DecodeCount);
+                }
+                else if (fitLongSide > 0 && Math.Max(plan.Width, plan.Height) > fitLongSide)
                 {
                     var k = fitLongSide / (double)Math.Max(plan.Width, plan.Height);
                     plan.Width = Math.Max(1, (int)Math.Round(plan.Width * k));
                     plan.Height = Math.Max(1, (int)Math.Round(plan.Height * k));
                 }
-                if (maxFrames > 0 && plan.Frames > maxFrames)
+                if (!flash && maxMemoryBytes > 0)
+                {
+                    // Cascade frames are budgeted at their displayed size, not their source size.
+                    plan = SpiralFrames.Plan(plan.Width, plan.Height, count,
+                        codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 50);
+                    long bytesPerFrame = (long)plan.Width * plan.Height * 4;
+                    int memoryFrames = (int)Math.Max(10, maxMemoryBytes / Math.Max(1, bytesPerFrame));
+                    maxFrames = maxFrames > 0 ? Math.Min(maxFrames, memoryFrames) : memoryFrames;
+                }
+                if (maxDecodedFrames > 0) decodeCount = Math.Min(decodeCount, maxDecodedFrames);
+                if (!flash && maxFrames > 0 && plan.Frames > maxFrames)
                 {
                     var step = (int)Math.Ceiling(count / (double)maxFrames);
                     plan.DelayMs = plan.DelayMs / plan.Step * step;
@@ -262,24 +649,54 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var full = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
                 using var canvas = new SKBitmap(full);
                 using var scaled = new SKBitmap(new SKImageInfo(plan.Width, plan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
-                for (var i = 0; i < count && frames.Count < plan.Frames; i++)
+                long keptMs = 0;
+                var keptTimed = 0;
+                for (var i = 0; i < decodeCount && (frameDurations != null
+                    ? i < (long)plan.Frames * plan.Step : frames.Count < plan.Frames); i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     // canvas holds frame i-1. Reuse it only when that is the frame i builds on; otherwise
                     // (restore-previous disposal) the codec decodes the required frame itself.
                     var required = i < info.Length ? info[i].RequiredFrame : -1;
                     var r = codec.GetPixels(full, canvas.GetPixels(), new SKCodecOptions(i, required == i - 1 ? i - 1 : -1));
                     if (r != SKCodecResult.Success && r != SKCodecResult.IncompleteInput) break;
+                    if (frameDurations != null)
+                    {
+                        // A sampled frame holds for the sum of the source frames it replaces.
+                        // Unlike ambient spirals, round GIFs keep long holds and unequal delays.
+                        if (i % plan.Step == 0) frameDurations.Add(TimeSpan.Zero);
+                        var ms = i < info.Length ? info[i].Duration : 100;
+                        frameDurations[^1] += TimeSpan.FromMilliseconds(ms > 0 ? ms : 100);
+                    }
                     if (i % plan.Step != 0) continue;
+                    if (i < info.Length && info[i].Duration > 0) { keptMs += info[i].Duration; keptTimed++; }
                     canvas.ScalePixels(scaled, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
                     frames.Add(new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, scaled.GetPixels(),
                         new PixelSize(plan.Width, plan.Height), new Vector(96, 96), scaled.RowBytes));
                 }
-                Log.Information("Spiral: decoded {Count} frames ({W}x{H}) from {Path}", frames.Count, plan.Width, plan.Height, path);
-                return (frames, TimeSpan.FromMilliseconds(plan.DelayMs));
+                cancellationToken.ThrowIfCancellationRequested();
+                Log.Information("Spiral: decoded {Count} frames ({W}x{H}) from {Path}", frames.Count, plan.Width, plan.Height, CornerGifPlanner.LogWhere(path));
+                double delay = flash ? FlashFrames.DelayMs(keptMs, keptTimed, plan.Step) : plan.DelayMs;
+                if (!flash && averageFrameDelay)
+                {
+                    // WPF AnimatedWebp.cs:235-244: average the kept frames, then account for the stride.
+                    double average = keptTimed > 0 ? (double)keptMs / keptTimed : 100;
+                    if (average < 20) average = 100;
+                    delay = Math.Clamp(average * plan.Step, 20, 2000);
+                }
+                return (frames, TimeSpan.FromMilliseconds(delay));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                foreach (var frame in frames) frame.Dispose();
+                throw;
             }
             catch (Exception ex)
             {
-                Log.Warning("Spiral: failed to decode {Path}: {E}", path, ex.Message);
+                Log.Warning("Spiral: failed to decode {Path}: {E}", CornerGifPlanner.LogWhere(path), ex.Message);
+                // A duration is recorded before its bitmap; drop it if that bitmap threw.
+                if (frameDurations?.Count > frames.Count)
+                    frameDurations.RemoveRange(frames.Count, frameDurations.Count - frames.Count);
                 return (frames, TimeSpan.FromMilliseconds(50));
             }
         }
@@ -290,6 +707,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// Win32 style mapping is <see cref="TintOverlayWindow"/>'s.</summary>
     internal sealed class SpiralOverlayWindow : Window
     {
+        private readonly Panel _layers;
+        private WhirlpoolCanvas? _pool;
+        private PixelRect _px;
+        private double _scale = 1;
+
         internal readonly Image Spiral = new()
         {
             Stretch = Stretch.UniformToFill,
@@ -311,7 +733,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             WindowStartupLocation = WindowStartupLocation.Manual;
             Width = 640;
             Height = 400;
-            Content = new Panel { ClipToBounds = true, Children = { Spiral } };
+            Content = _layers = new Panel { ClipToBounds = true, Children = { Spiral } };
         }
+
+        /// <summary>The monitor this window covers, in device pixels, for the pool.</summary>
+        internal void Place(PixelRect px, double scale)
+        {
+            _px = px;
+            _scale = scale > 0 ? scale : 1;
+        }
+
+        internal WhirlpoolCanvas? Pool => _pool;
+
+        /// <summary>The Whirlpool over the picture, or gone.</summary>
+        internal void SetPool(bool on)
+        {
+            if (on == (_pool != null)) return;
+            if (on) _layers.Children.Add(_pool = new WhirlpoolCanvas(_px, _scale));
+            else { _layers.Children.Remove(_pool!); _pool = null; }
+        }
+
+        internal void InvalidatePool() => _pool?.InvalidateVisual();
     }
 }

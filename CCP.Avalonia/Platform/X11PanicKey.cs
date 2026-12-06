@@ -26,7 +26,7 @@ internal static class X11PanicKey
     private const string LibX11 = "libX11.so.6";
     private const string LibXi = "libXi.so.6";
     // Values and offsets from the compiler against X11/extensions/XInput2.h on x86_64.
-    private const int MappingNotify = 34, GenericEvent = 35, XI_RawKeyPress = 13, XI_RawKeyRelease = 14, XIAllMasterDevices = 1;
+    private const int MappingNotify = 34, GenericEvent = 35, XI_RawKeyPress = 13, XI_RawKeyRelease = 14, XI_RawButtonPress = 15, XIAllMasterDevices = 1;
     private const int XEventSize = 192, CookieExtension = 32, CookieEvType = 36, CookieData = 48, RawDetail = 56;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -45,6 +45,58 @@ internal static class X11PanicKey
     [DllImport(LibX11)] private static extern byte XKeysymToKeycode(IntPtr display, ulong keysym);
     [DllImport(LibXi)] private static extern int XIQueryVersion(IntPtr display, ref int major, ref int minor);
     [DllImport(LibXi)] private static extern int XISelectEvents(IntPtr display, IntPtr window, ref XIEventMask mask, int count);
+
+    // Countdown handlers post to the UI thread and never consume input.
+    internal static event Action? CountdownPress;
+    internal static void RouteCountdownPress(int eventType, int detail)
+    {
+        if (eventType == XI_RawKeyPress || eventType == XI_RawButtonPress && detail is 1 or 3)
+            CountdownPress?.Invoke();
+    }
+
+    [DllImport(LibX11)] private static extern IntPtr XkbGetMap(IntPtr display, uint which, uint device);
+    [DllImport(LibX11)] private static extern int XkbGetNames(IntPtr display, uint which, IntPtr keyboard);
+    [DllImport(LibX11)] private static extern void XkbFreeKeyboard(IntPtr keyboard, uint which, bool freeAll);
+
+    // XKBstr.h XkbDescRec. Keep native pointer alignment on both 32 and 64 bit.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XkbDesc
+    {
+        public IntPtr Display;
+        public ushort Flags, Device;
+        public byte MinKeycode, MaxKeycode;
+        public IntPtr Controls, Server, Map, Indicators, Names, Compat, Geometry;
+    }
+
+    private static bool IsOem102(string? name) =>
+        string.Equals(name?.Trim(), "OemBackslash", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name?.Trim(), "Oem102", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>WPF GlobalKeyboardHook.cs:115 uses VK_OEM_102, not the symbol it produces.
+    /// Resolve that key by its active XKB name, LSGT; on UK layouts "less" belongs to comma.</summary>
+    internal static int KeycodeOf(IntPtr display, string? name)
+    {
+        if (!IsOem102(name))
+        {
+            var sym = KeysymOf(name);
+            return sym == 0 ? 0 : XKeysymToKeycode(display, sym);
+        }
+        var keyboard = XkbGetMap(display, 0, 0x0100); // XkbUseCoreKbd, descriptor only
+        if (keyboard == IntPtr.Zero) return 0;
+        try
+        {
+            if (XkbGetNames(display, 1u << 9, keyboard) != 0) return 0; // XkbKeyNamesMask
+            var desc = Marshal.PtrToStructure<XkbDesc>(keyboard);
+            if (desc.Names == IntPtr.Zero) return 0;
+            // XkbNamesRec: 5 atoms, 16 virtual modifiers, 32 indicators, 4 groups, then keys.
+            var keys = Marshal.ReadIntPtr(desc.Names, 57 * IntPtr.Size);
+            if (keys == IntPtr.Zero) return 0;
+            for (int code = desc.MinKeycode; code <= desc.MaxKeycode; code++)
+                if (Marshal.PtrToStringAnsi(IntPtr.Add(keys, code * 4), 4) == "LSGT") return code;
+            return 0; // No ISO key: never arm a different key as a fallback.
+        }
+        finally { XkbFreeKeyboard(keyboard, 0, true); }
+    }
 
     private static int _started;
 
@@ -81,6 +133,23 @@ internal static class X11PanicKey
         if (press) onPress();
         else PanicReleased?.Invoke();
         return true;
+    }
+
+    // Keyword input must never prevent panic or the remaining listener handlers from running.
+    // The callback is installed by the keyword source when that source is available.
+    internal static volatile Action<IntPtr, int>? KeywordPress;
+
+    internal static void RoutePress(int keycode, Action onPress, Action<int>? keyword)
+    {
+        Route(true, keycode, onPress);
+        RouteKeyword(keycode, keyword);
+    }
+
+    // After the panic (or the video Escape) has had the press: keyword input never blocks either.
+    internal static void RouteKeyword(int keycode, Action<int>? keyword)
+    {
+        try { keyword?.Invoke(keycode); }
+        catch (Exception ex) { Log.Warning(ex, "Keyword input failed"); }
     }
 
     [DllImport(LibX11)] private static extern int XQueryKeymap(IntPtr display, byte[] keys);
@@ -128,7 +197,7 @@ internal static class X11PanicKey
             if (XIQueryVersion(display, ref major, ref minor) != 0) return Fail("XInput 2.2 unavailable");
 
             var bits = Marshal.AllocHGlobal(4);   // bit 13 (XI_RawKeyPress) lives in the first 4 mask bytes
-            Marshal.WriteInt32(bits, (1 << XI_RawKeyPress) | (1 << XI_RawKeyRelease));
+            Marshal.WriteInt32(bits, (1 << XI_RawKeyPress) | (1 << XI_RawKeyRelease) | (1 << XI_RawButtonPress));
             var mask = new XIEventMask { DeviceId = XIAllMasterDevices, MaskLen = 4, Mask = bits };
             XISelectEvents(display, XDefaultRootWindow(display), ref mask, 1);
             XFlush(display);
@@ -155,15 +224,25 @@ internal static class X11PanicKey
     private static void Listen(IntPtr display, int opcode, Func<string?> currentKey, Action onPress)
     {
         var ev = Marshal.AllocHGlobal(XEventSize);
-        string? boundName = null;
+        string? boundName = null, pauseName = null;
+        int pauseCode = 0;
+        bool escapeDown = false, pauseDown = false;
+        var escapeCode = XKeysymToKeycode(display, KeysymOf("Escape"));
         void Resolve()
         {
             var name = currentKey();
-            if (name == boundName) return;
-            boundName = name;
-            var sym = KeysymOf(name);
-            _boundCode = sym == 0 ? 0 : XKeysymToKeycode(display, sym);
-            if (_boundCode == 0) Log.Warning("Panic key: '{Key}' has no X keycode; only the tray can panic", name);
+            if (name != boundName)
+            {
+                boundName = name;
+                _boundCode = ResolveKeycode(name, n => KeycodeOf(display, n));
+            }
+            var pause = CoreSettings.Current.PauseKey;
+            if (pause != pauseName)
+            {
+                pauseName = pause;
+                pauseCode = KeycodeOf(display, pause);
+                pauseDown = false;
+            }
         }
         Resolve();
         while (true)
@@ -175,28 +254,42 @@ internal static class X11PanicKey
                 {
                     // Layout/keymap change: refresh Xlib's cache and re-resolve the keycode.
                     XRefreshKeyboardMapping(ev);
+                    escapeCode = XKeysymToKeycode(display, KeysymOf("Escape"));
                     boundName = null;
+                    pauseName = null;
                     Resolve();
                     continue;
                 }
                 if (Marshal.ReadInt32(ev) != GenericEvent || Marshal.ReadInt32(ev, CookieExtension) != opcode) continue;
                 if (!XGetEventData(display, ev)) continue;
                 int keycode = -1;
+                ulong eventTime = 0;
                 var evType = Marshal.ReadInt32(ev, CookieEvType);
-                if (evType is XI_RawKeyPress or XI_RawKeyRelease)
-                    keycode = Marshal.ReadInt32(Marshal.ReadIntPtr(ev, CookieData), RawDetail);
+                if (evType is XI_RawKeyPress or XI_RawKeyRelease or XI_RawButtonPress)
+                {
+                    var data = Marshal.ReadIntPtr(ev, CookieData);
+                    keycode = Marshal.ReadInt32(data, RawDetail);
+                    if (evType is XI_RawKeyPress or XI_RawKeyRelease)
+                        eventTime = (ulong)Marshal.ReadInt64(data, 40); // XIRawEvent.time
+                }
                 XFreeEventData(display, ev);
                 if (keycode < 0) continue;
+                if (evType == XI_RawButtonPress) { RouteCountdownPress(evType, keycode); continue; }
 
                 Resolve();
-                if (evType == XI_RawKeyRelease) { Route(false, keycode, onPress); continue; }
-                Route(true, keycode, onPress);
+                RouteRawKeys(evType == XI_RawKeyPress, keycode, escapeCode, ref escapeDown,
+                    () => QueueVideoEscape(eventTime), onPress, pauseCode, _boundCode, ref pauseDown, Win32Input.QueuePause);
+                if (evType == XI_RawKeyRelease) continue;
+                var keyword = KeywordPress;
+                RouteKeyword(keycode, keyword == null ? null : code => keyword(display, code));
+                // Preserve the base safety order: panic posts before countdown completion.
+                RouteCountdownPress(evType, keycode);
                 // She's Listening push-to-talk rides the same XI2 listener (WPF GlobalKeyboardHook).
-                if (PushToTalk is { } ptt && KeysymOf(PushToTalkKey?.Invoke()) is var ps and not 0
-                    && keycode == XKeysymToKeycode(display, ps)) ptt();
+                if (PushToTalk is { } ptt && KeycodeOf(display, PushToTalkKey?.Invoke()) is var pc and not 0
+                    && keycode == pc) ptt();
                 if (ToyKey is { } toy && ToyKeys?.Invoke() is { } toyKeys)
                     foreach (var k in toyKeys)
-                        if (KeysymOf(k) is var ts and not 0 && keycode == XKeysymToKeycode(display, ts)) { toy(k); break; }
+                        if (KeycodeOf(display, k) is var tc and not 0 && keycode == tc) { toy(k); break; }
             }
             catch (Exception ex)
             {
@@ -205,8 +298,75 @@ internal static class X11PanicKey
         }
     }
 
+    internal static void RouteRawKeys(bool press, int code, int escapeCode, ref bool escapeDown,
+        Func<bool> video, Action panic, int pauseCode, int panicCode, ref bool pauseDown, Action pause)
+    {
+        RouteRawKey(press, code, escapeCode, ref escapeDown, video, panic);
+        RoutePauseKey(press, code, pauseCode, panicCode, ref pauseDown, pause);
+    }
+
+    internal static void RoutePauseKey(bool press, int code, int pauseCode, int panicCode, ref bool down, Action queue)
+    {
+        if (pauseCode == 0 || code != pauseCode) return;
+        if (!press) { down = false; return; }
+        if (down) return;
+        down = true;
+        var s = CoreSettings.Current;
+        if (Services.Safety.PanicPolicy.PauseKeyIsShadowedByPanicKey(s.PanicKey, s.PanicKeyEnabled, s.PauseKey)
+            || (pauseCode == panicCode && (s.PanicKeyEnabled || Leashed()))
+            || Views.Windows.MainShellWindow.CapturingPanicKey || Views.Windows.MainShellWindow.LockdownActive
+            || Views.Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey) return;
+        queue();
+    }
+
+    internal static void RouteRawKey(bool press, int code, int escapeCode, ref bool down, Func<bool> queue, Action onPress)
+    {
+        bool videoOwnsPress = false;
+        RouteVideoEscape(press, code, escapeCode, ref down, () => videoOwnsPress = queue());
+        // Under a leash the panic press also starts the hold-to-cut: the sub can cut the leash
+        // any time, so a video that took the Escape never keeps it from the panic route.
+        if (!videoOwnsPress || Leashed()) Route(press, code, onPress);
+    }
+
+    /// <summary>Is this account on a leash right now (listener thread; tests swap it)?</summary>
+    internal static Func<bool> Leashed = () =>
+    {
+        try { return LeashHead.Service?.Snapshot.Me != null; } catch { return false; }
+    };
+
+    // XI2 raw events reach the listener even when another X11 client has focus. WPF gives
+    // a non-strict video Escape when panic is disabled or Lockdown prevents it from running.
+    internal static void RouteVideoEscape(bool press, int code, int escapeCode, ref bool down, Action queue)
+    {
+        if (escapeCode == 0 || code != escapeCode) return;
+        if (!press) { down = false; return; }
+        if (down) return;
+        down = true;
+        var s = CoreSettings.Current;
+        if (Services.Safety.PanicPolicy.EscapeDismissesVideo(true, false, false,
+                s.PanicKeyEnabled, s.PanicKey, Views.Windows.MainShellWindow.LockdownActive)) queue();
+    }
+
+    internal static bool QueueVideoEscape(ulong? timestamp = null)
+    {
+        var video = Views.Overlays.MandatoryVideoOverlay.Instance;
+        var generation = video.EscapeGeneration;
+        var s = CoreSettings.Current;
+        if (generation != video.EscapeGeneration || EscapeClaim.SurfaceOwnsEscape(timestamp)
+            || !Services.Safety.PanicPolicy.EscapeDismissesVideo(video.WantsGlobalEscape,
+                Views.Windows.LockCardWindow.IsAnyOpen(), Views.Windows.SettingsPaletteWindow.IsOpen,
+                s.PanicKeyEnabled, s.PanicKey, Views.Windows.MainShellWindow.LockdownActive)
+            || generation != video.EscapeGeneration) return false;
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (generation == video.EscapeGeneration && !EscapeClaim.SurfaceOwnsEscape(timestamp))
+                Win32Input.EscapeDoor();
+        });
+        return true;
+    }
+
     // WPF/Avalonia Key names (the setting stores Key.ToString()) whose X keysym name differs.
-    // ponytail: common keys only; anything else is tried verbatim, and an unknown one logs a warning.
+    // Other names pass through to Xlib; an unknown one logs a warning.
     private static readonly Dictionary<string, string> XNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Space"] = "space", ["Back"] = "BackSpace", ["Enter"] = "Return", ["PageUp"] = "Prior", ["PageDown"] = "Next",
@@ -219,7 +379,42 @@ internal static class X11PanicKey
         ["Oem4"] = "bracketleft", ["OemCloseBrackets"] = "bracketright", ["Oem6"] = "bracketright",
         ["OemPipe"] = "backslash", ["Oem5"] = "backslash", ["LeftCtrl"] = "Control_L", ["RightCtrl"] = "Control_R",
         ["LeftShift"] = "Shift_L", ["RightShift"] = "Shift_R", ["LeftAlt"] = "Alt_L", ["RightAlt"] = "Alt_R",
+        ["Apps"] = "Menu", ["LWin"] = "Super_L", ["RWin"] = "Super_R",
+        ["Cancel"] = "Break", ["Separator"] = "KP_Separator", ["Oem8"] = "grave",
+        ["VolumeMute"] = "XF86AudioMute", ["VolumeDown"] = "XF86AudioLowerVolume", ["VolumeUp"] = "XF86AudioRaiseVolume",
+        ["MediaNextTrack"] = "XF86AudioNext", ["MediaPreviousTrack"] = "XF86AudioPrev", ["MediaStop"] = "XF86AudioStop",
+        ["MediaPlayPause"] = "XF86AudioPlay", ["Sleep"] = "XF86Sleep",
+        ["BrowserBack"] = "XF86Back", ["BrowserForward"] = "XF86Forward", ["BrowserRefresh"] = "XF86Refresh",
+        ["BrowserStop"] = "XF86Stop", ["BrowserSearch"] = "XF86Search", ["BrowserFavorites"] = "XF86Favorites",
+        ["BrowserHome"] = "XF86HomePage", ["LaunchMail"] = "XF86Mail", ["SelectMedia"] = "XF86AudioMedia",
+        ["LaunchApplication1"] = "XF86MyComputer", ["LaunchApplication2"] = "XF86Calculator",
     };
+
+    /// <summary>The bound key cannot fire on this desktop (no keysym, or none on this layout): the key name,
+    /// raised on the listener thread once per key name (start, rebind; a keymap change that leaves it dead does
+    /// not repeat it). WPF's hook hears any bound key (GlobalKeyboardHook.cs:165), so a dead key here is news the
+    /// user must see, not only a log line. Handlers post, never work.</summary>
+    internal static volatile Action<string?>? Unhearable;
+
+    /// <summary>The keycode for <paramref name="name"/> via <paramref name="keycodeOf"/>; 0 = cannot fire,
+    /// which is logged AND raised on <see cref="Unhearable"/>, so a dead panic key is never silent.</summary>
+    internal static int ResolveKeycode(string? name, Func<string?, int> keycodeOf)
+    {
+        var code = keycodeOf(name);
+        if (code != 0) { _unhearableName = null; _unhearableSent = false; return code; }
+        Log.Warning("Panic key: '{Key}' has no X keycode; only the tray can panic", name);
+        if (!_unhearableSent || name != _unhearableName)
+        {
+            try { Unhearable?.Invoke(name); }
+            catch (Exception ex) { Log.Warning(ex, "Panic key: unhearable notice failed"); }   // never into the listener loop
+        }
+        _unhearableName = name;
+        _unhearableSent = true;
+        return 0;
+    }
+
+    private static string? _unhearableName;
+    private static bool _unhearableSent;
 
     /// <summary>The X keysym for a stored key name ("Escape", "F8", "A", "D1", "NumPad0", "OemTilde"); 0 when unknown.</summary>
     internal static ulong KeysymOf(string? name) => string.IsNullOrWhiteSpace(name) ? 0 : XStringToKeysym(XKeyName(name));
@@ -228,6 +423,8 @@ internal static class X11PanicKey
     internal static string XKeyName(string name)
     {
         name = name.Trim();
+        // No portable keysym for OEM102. The portal must ask the user to choose its trigger.
+        if (IsOem102(name)) return "";
         if (XNames.TryGetValue(name, out var x)) return x;
         if (name.Length == 1 && char.IsLetter(name[0])) return name.ToLowerInvariant();
         if (name.Length == 2 && name[0] == 'D' && char.IsDigit(name[1])) return name[1..];

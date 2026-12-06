@@ -179,6 +179,7 @@ namespace ConditioningControlPanel.Services
             // picture of its own, so it is not listed and FavoritesRailRule keeps it off the rail.
             ["game.backroom"] = Cover("features/backroom.png"),
             ["game.race"] = Cover("features/race.png"),
+            ["game.raceclassic"] = Cover("features/race_classic.png"),
             ["game.dtrh"] = Cover("features/dtrh.png"),
             ["game.arcademy"] = Cover("features/arcademy.png"),
             ["game.goon"] = Cover("features/goon_game_tile.png"),
@@ -191,6 +192,7 @@ namespace ConditioningControlPanel.Services
             ["rack.subliminal"] = Cover("features/subliminal.png"),
             ["rack.spiral"] = Cover("features/spiral_overlay.png"),
             ["rack.pinkfilter"] = Cover("features/Pink_filter.png"),
+            ["rack.wallpaper"] = Cover("features/wallpaper.png"),
             ["rack.bubbles"] = Cover("features/Bubble_pop.png"),
             ["rack.bubblecount"] = Cover("features/Bubble_count.png"),
             ["rack.lockcard"] = Cover("features/Phrase_Lock.png"),

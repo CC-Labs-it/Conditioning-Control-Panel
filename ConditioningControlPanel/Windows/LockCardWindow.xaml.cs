@@ -471,7 +471,7 @@ namespace ConditioningControlPanel
             {
                 SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-                SetForegroundWindow(_hwnd);
+                ForegroundGrab.Take(_hwnd);   // #1698
             }
             Activate();
             FocusInput();
@@ -629,13 +629,14 @@ namespace ConditioningControlPanel
             {
                 SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-                SetForegroundWindow(_hwnd);
+                // #1698: a plain SetForegroundWindow fails silently while another app holds the keyboard.
+                ForegroundGrab.Take(_hwnd);
             }
             Activate();
             FocusInput();
 
-            App.Logger?.Information("Lock Card shown - PhraseChars: {Chars}, Repeats: {Repeats}, Strict: {Strict}, Voice: {Voice}, Monitors: {Count}",
-                (_phrase ?? "").Length, _requiredRepeats, _strictMode, _voiceMode, _allWindows.Count);
+            App.Logger?.Information("Lock Card shown - PhraseChars: {Chars}, Repeats: {Repeats}, Strict: {Strict}, Voice: {Voice}, Monitors: {Count}, Foreground: {Fg}",
+                (_phrase ?? "").Length, _requiredRepeats, _strictMode, _voiceMode, _allWindows.Count, ForegroundGrab.Owns(_hwnd));
 
             // Begin the spoken-solve listen loop on the primary monitor.
             if (_voiceMode) StartVoiceSolve();
@@ -675,9 +676,15 @@ namespace ConditioningControlPanel
         private void RefreshEscHint()
         {
             if (TxtEscHint == null) return;
-            TxtEscHint.Text = EscClosesCard
-                ? Loc.Get("label_press_esc_to_close")
-                : Loc.GetF("label_strict_only_panic_key_closes", App.Settings?.Current?.PanicKey ?? "?");
+            // #1547: Escape is the default panic key, so on a strict card it still ends the card
+            // through panic. Say so instead of "only the panic key (Escape) closes this".
+            var panicKey = App.Settings?.Current?.PanicKey;
+            // #1582: a strict card with panic switched off closes on Escape by design; say why.
+            var strictPanicOff = _strictMode && App.Settings?.Current?.PanicKeyEnabled == false;
+            var hintKey = LockCardStrictCopy.HintKey(EscClosesCard, panicKey, strictPanicOff);
+            TxtEscHint.Text = hintKey == LockCardStrictCopy.HintOnlyPanicKey
+                ? Loc.GetF(hintKey, panicKey ?? "?")
+                : Loc.Get(hintKey);
         }
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
@@ -1774,8 +1781,22 @@ namespace ConditioningControlPanel
             }
 
             // Focus primary window
-            primaryWindow?.Activate();
-            primaryWindow?.FocusInput();
+            primaryWindow?.TakeKeyboard();
+        }
+
+        /// <summary>
+        /// #1698: the mirrors shown after the primary can take activation inside our process, so the
+        /// primary takes the foreground back here, then checks again once the show has settled: a card
+        /// that only LOOKS focused while another app (Discord) keeps the keys is the reported bug.
+        /// </summary>
+        private void TakeKeyboard()
+        {
+            ForegroundGrab.Take(_hwnd);
+            Activate();
+            FocusInput();
+            ForegroundGrab.RecheckSoon(this, () => _hwnd,
+                () => _isPrimary && !_isCompleted && IsVisible,
+                FocusInput, "LockCardWindow");
         }
     }
 }

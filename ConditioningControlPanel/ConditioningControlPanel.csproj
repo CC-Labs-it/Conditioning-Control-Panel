@@ -88,7 +88,13 @@
          CPU SKElement path is used for now (reliable on AllowsTransparency layered windows);
          native libSkiaSharp extracts via IncludeNativeLibrariesForSelfExtract for single-file. -->
     <PackageReference Include="SkiaSharp.Views.WPF" Version="2.88.8" />
-    
+
+    <!-- Dynamic wallpaper (DynamicWallpaperService): Direct3D11 + Direct2D + DirectComposition bindings.
+         Managed-only (no native DLLs), bundled inside the signed single-file exe like the other libs. -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.6.2" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.6.2" />
+
     <!-- MVVM Framework -->
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
     
@@ -143,7 +149,9 @@
     <!-- Embedded Browser -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2535.41" />
 
-    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21">
+    <!-- 3.0.24 bundles FFmpeg 8.1.2 (Lavc62.28.102), which carries the MagicYUV fix for
+         CVE-2026-8461 "PixelSmash"; 3.0.21 had FFmpeg 4.4 (Lavc58.134.100), unpatched. -->
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24">
       <IncludeAssets>all</IncludeAssets>
     </PackageReference>
 
@@ -229,6 +237,17 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
+    <!-- profile.avatar.rain-portrait is Rain-derived (CC BY 4.0): its attribution ships beside it. -->
+    <Content Include="..\Assets\cosmetics\shop\ATTRIBUTION.txt" Link="Resources\cosmetics\shop\ATTRIBUTION.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- EMI desk Prize Counter items (Resources\emi\desk-items\<id>\over-body-*.png, Astra's ten-pose
+         over-layer sheets): read off disk by Services\EmiDesk\EmiDeskItems like the outfit overlays.
+         The registry.json beside them already ships through the Resources\emi\**\*.json Content below. -->
+    <None Remove="..\Assets\emi\desk-items\**\*.png" />
+    <Content Include="..\Assets\emi\desk-items\**\*.png" Link="Resources\emi\desk-items\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
     <!-- The Exclusives vault backdrop used to live at assets\exclusives\ as loose Content and
          was loaded off AppContext.BaseDirectory - outside Resources\, so no .ccpmod could ever
          shadow it. It moved to Resources\exclusives\ (declared as <Resource> further down) and
@@ -250,6 +269,16 @@
     <!-- Rounded display font (Fredoka, OFL) for the Chaos multiplier hero number. Embedded as a
          Resource so the pack:// font URI (/Fonts/#Fredoka) resolves in the single-file build. -->
     <Resource Include="Fonts\Fredoka.ttf" />
+    <!-- Readable Rows (owner 2026-11-24): Nunito static cuts (OFL, licence OFL-Nunito.txt beside them),
+         Google Fonts' own instances of the variable font. WPF picks weights only from static files:
+         family string /Fonts/#Nunito, Segoe UI, Bold = row labels, ExtraBold = row numbers. -->
+    <Resource Include="Fonts\Nunito-Bold.ttf" />
+    <Resource Include="Fonts\Nunito-ExtraBold.ttf" />
+    <!-- Dares slip fonts (OFL, licences beside them): Barlow Condensed prints the slip, Caveat writes the fills. -->
+    <Resource Include="Fonts\Dares\*.ttf" />
+    <!-- Promo card fonts (OFL, licences beside them): static Fredoka 600/500 and Courier Prime Bold,
+         the Terms & Conditioning title screen's own faces. -->
+    <Resource Include="Fonts\Promo\*.ttf" />
   </ItemGroup>
 
   <ItemGroup>
@@ -376,6 +405,12 @@
     <Resource Include="..\Assets\avatar0_emotes\*.gif" Link="Resources\avatar0_emotes\%(RecursiveDir)%(Filename)%(Extension)" />
     <Resource Include="..\Assets\avatar0_emotes\emotes.json" Link="Resources\avatar0_emotes\emotes.json" Condition="Exists('..\Assets\avatar0_emotes\emotes.json')" />
     <Resource Include="..\Assets\avatar0_emotes\clip_timing.json" Link="Resources\avatar0_emotes\clip_timing.json" Condition="Exists('..\Assets\avatar0_emotes\clip_timing.json')" />
+    <!-- Rain (7.2, the V2 avatar generation on BambiSleep, Sissy and CCP Default): animated WebP with real
+         alpha, played by the tube's SkiaSharp lane (AvatarTube\EmoteClipPlayer.cs). CC BY 4.0: ATTRIBUTION.txt. -->
+    <Resource Include="..\Assets\rain_emotes\*.webp" Link="Resources\rain_emotes\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Resource Include="..\Assets\rain_emotes\emotes.json" Link="Resources\rain_emotes\emotes.json" />
+    <Resource Include="..\Assets\rain_emotes\clip_timing.json" Link="Resources\rain_emotes\clip_timing.json" />
+    <Content Include="..\Assets\rain_emotes\ATTRIBUTION.txt" Link="Resources\rain_emotes\ATTRIBUTION.txt" CopyToOutputDirectory="PreserveNewest" />
 
     <!-- Achievement images -->
     <Resource Include="..\Assets\achievements\*.png" Link="Resources\achievements\%(RecursiveDir)%(Filename)%(Extension)" />
@@ -553,6 +588,9 @@
     <!-- Racing Thoughts 3D (Glassroad, 7.2) ships. Only its node tests, the node dev tools
          (dev\*.mjs; dev\hook.js and dev\uploadCensus.js are page modules and stay) and its notes
          are left out. -->
+    <!-- Terms & Conditioning (fuzz, 7.4.0) ships without its node tests, dev tools, notes and
+         package.json, and WITHOUT the Llama Expo (assets\expo, about 380 MB): the Expo is a download
+         the player accepts inside the game (Services\Tc), never in the build output or the installer. -->
     <ArcademyHarnessExclude>
       ..\Assets\web\arcademy\annex\demo.html;
       ..\Assets\web\arcademy\vn\demo.html;
@@ -560,6 +598,7 @@
       ..\Assets\web\arcademy\shell\recordsroom.demo.html;
       ..\Assets\web\arcademy\games\**\smoke\**\*;
       ..\Assets\web\backroom\smoke\**\*;
+      ..\Assets\web\glassroad-shell\**\*;
       ..\Assets\web\glassroad\tests\**\*;
       ..\Assets\web\glassroad\dev\**\*.mjs;
       ..\Assets\web\glassroad\**\*.md;
@@ -575,7 +614,17 @@
       ..\Assets\web\piecebypiece\**\*.md;
       ..\Assets\web\piecebypiece\package.json;
       ..\Assets\web\dtrh\tests\**\*;
-      ..\Assets\web\intake\tests\**\*
+      ..\Assets\web\rain-wardrobe\tests\**\*;
+      ..\Assets\web\intake\tests\**\*;
+      ..\Assets\web\prizecounter\tests\**\*;
+      ..\Assets\web\prizecounter\mock\**\*;
+      ..\Assets\web\prizecounter\dev.html;
+      ..\Assets\web\prizecounter\**\*.md;
+      ..\Assets\web\fuzz\assets\expo\**\*;
+      ..\Assets\web\fuzz\tests\**\*;
+      ..\Assets\web\fuzz\dev\**\*;
+      ..\Assets\web\fuzz\**\*.md;
+      ..\Assets\web\fuzz\package.json
     </ArcademyHarnessExclude>
     <!-- Remix engine (Resources\web\remix, vendored from cclabs-site/remix for the Jackpot Remix
          flash): its node tests ride along so the vendored copy stays checkable, but they are
@@ -593,6 +642,7 @@
       $(MSBuildProjectDirectory)\..\Assets\web\arcademy\shell\recordsroom.demo.html;
       $(MSBuildProjectDirectory)\..\Assets\web\arcademy\games\**\smoke\**\*;
       $(MSBuildProjectDirectory)\..\Assets\web\backroom\smoke\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\glassroad-shell\**\*;
       $(MSBuildProjectDirectory)\..\Assets\web\glassroad\tests\**\*;
       $(MSBuildProjectDirectory)\..\Assets\web\glassroad\dev\**\*.mjs;
       $(MSBuildProjectDirectory)\..\Assets\web\glassroad\**\*.md;
@@ -608,7 +658,17 @@
       $(MSBuildProjectDirectory)\..\Assets\web\piecebypiece\**\*.md;
       $(MSBuildProjectDirectory)\..\Assets\web\piecebypiece\package.json;
       $(MSBuildProjectDirectory)\..\Assets\web\dtrh\tests\**\*;
-      $(MSBuildProjectDirectory)\..\Assets\web\intake\tests\**\*
+      $(MSBuildProjectDirectory)\..\Assets\web\rain-wardrobe\tests\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\intake\tests\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\prizecounter\tests\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\prizecounter\mock\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\prizecounter\dev.html;
+      $(MSBuildProjectDirectory)\..\Assets\web\prizecounter\**\*.md;
+      $(MSBuildProjectDirectory)\..\Assets\web\fuzz\assets\expo\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\fuzz\tests\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\fuzz\dev\**\*;
+      $(MSBuildProjectDirectory)\..\Assets\web\fuzz\**\*.md;
+      $(MSBuildProjectDirectory)\..\Assets\web\fuzz\package.json
     </ArcademyHarnessExcludeAbs>
   </PropertyGroup>
 
@@ -632,6 +692,9 @@
     <!-- Awareness v2 angle cards ship as Content next to app_clusters.json by the glob above so a
          mod can REPLACE the file on disk; the embedded fail-closed floor moved to CCP.Core with
          AwarenessAngleCards.cs. -->
+    <!-- DEBUG shop preview only (CCP_SHOP_PREVIEW=1, Services\PrizeCounter\ShopPreviewBackend.cs): the
+         real tabs behind the preview's effects tab. Never in a Release build. -->
+    <EmbeddedResource Include="..\Assets\web\prizecounter\mock\state.sample.json" LogicalName="ShopPreview.state.sample.json" Condition="'$(Configuration)' == 'Debug'" />
     <!-- Endless three.js "rabbit hole" tunnel background (HTML/JS + vendored three.js) and the
          DtRH browser game (Resources\web\dtrh). Served to a WebView2 via virtual hosts, so they
          must live on disk in the output. Remove from the default None glob first so a no-copy
@@ -937,7 +1000,7 @@
   <!-- Copy LibVLC native libraries after publish (required for video playback on Windows N/KN) -->
   <Target Name="CopyLibVLCAfterPublish" AfterTargets="Publish">
     <PropertyGroup>
-      <LibVLCPath>$(NuGetPackageRoot)videolan.libvlc.windows\3.0.21\build\x64\</LibVLCPath>
+      <LibVLCPath>$(NuGetPackageRoot)videolan.libvlc.windows\3.0.24\build\x64\</LibVLCPath>
     </PropertyGroup>
     <ItemGroup>
       <LibVLCFiles Include="$(LibVLCPath)**\*" />

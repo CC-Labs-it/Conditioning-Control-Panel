@@ -18,6 +18,7 @@ using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Speech;
+using ConditioningControlPanel.Services.Safety;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -31,8 +32,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// gate, the progress bar, the encouragement line, the pulse/shake feedback and the voice
     /// panel's visuals. What does NOT survive, and why:
     ///
-    ///  - <b>Every Win32 call is gone.</b> <c>SetWindowPos(HWND_TOPMOST)</c> is the XAML's
-    ///    <c>Topmost="True"</c>; <c>SetForegroundWindow</c> is <c>Activate()</c>;
+    ///  - <b>Window placement is portable.</b> <c>SetWindowPos(HWND_TOPMOST)</c> is the XAML's
+    ///    <c>Topmost="True"</c>; foreground uses a Windows helper and portable activation;
     ///    <c>WS_EX_TOOLWINDOW</c> is <c>ShowInTaskbar="False"</c>;
     ///    <c>SetLayeredWindowAttributes</c> + <c>AllowsTransparency</c> is
     ///    <c>TransparencyLevelHint="Transparent"</c> + <c>SystemDecorations="None"</c>.
@@ -57,9 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// </summary>
     public partial class LockCardWindow : Window
     {
-        // ponytail: needs ConditioningControlPanel/Services/LockCard/LockCardService.cs, which is
-        // pinned to the head by App.* and the WPF window itself. Placeholder card so the render
-        // (and any manual run) shows the real layout with real strings.
+        // Sample card for the headless render; live cards are scheduled by CoreLockCard.
         private const int SampleRepeats = 3;
 
         /// <summary>
@@ -76,6 +75,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>A test card awards no XP and notifies no service - WPF's own gate.</summary>
         private bool _isTest;
+        private bool _covered;   // CoverScreen ran; the Opened fallback must not re-place the card
 
         // Per-session config (mutable: the WPF original pooled windows and reconfigured on reuse).
         private string _phrase = "";
@@ -87,6 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _completedRepeats;
         private bool _isCompleted;
         private DispatcherTimer? _closeTimer;
+        private bool _fadingOut;
 
         // ── Anti-cheat: the phrase must actually be TYPED (#734) ───────────────
         // Blocking the clipboard keys alone was never enough, and undo was the bigger hole:
@@ -137,13 +138,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtEscHint = this.FindControl<TextBlock>("TxtEscHint")!;
 
             // WPF :167-185: losing focus snaps it back so keystrokes cannot leak into another app.
-            // Win32 SetForegroundWindow has no portable twin; Activate() is the WM-permitting best.
+            // Windows borrows input when needed; other window managers receive Activate().
             Deactivated += (_, _) =>
             {
                 if (!_isPrimary || _isCompleted) return;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_isCompleted || !IsVisible) return;
+                    if (_isCompleted || _fadingOut || !IsVisible) return;
+                    Platform.ForegroundGrab.Take(Platform.ForegroundGrab.Handle(this));
                     Activate();
                     FocusInput();
                 }, DispatcherPriority.Input);
@@ -176,7 +178,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtInput.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) TxtInput_TextChanged(); };
             KeyDown += (_, e) => Window_KeyDown(e);
             Loaded += (_, _) => OnShown();
-            Opened += (_, _) => CoverScreen(Screens.ScreenFromWindow(this) ?? Screens.Primary);
+            // Fallback only: ShowOnAllMonitors places every card before Show. Covering here again
+            // re-placed the primary onto the monitor it spawned on first, and KWin then clamped
+            // its move to the real one (the bottom 302 px of a 1.0x screen stayed usable).
+            Opened += (_, _) => { if (!_covered) CoverScreen(Screens.ScreenFromWindow(this) ?? Screens.Primary); };
 
             Configure(Loc.Get("label_good_girls_obey"), SampleRepeats, strictMode: false, voiceMode: false);
         }
@@ -205,7 +210,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// Apply per-session configuration: phrase, repeat count, strict/voice mode, and reset every
         /// transient piece of card state. The WPF original also positioned the window on a specific
         /// <c>System.Windows.Forms.Screen</c> in device pixels via <c>SetWindowPos</c>; here the
-        /// window is simply <c>WindowState="Maximized"</c> on its screen.
+        /// window is placed and sized by <c>CoverScreen</c> before it is shown.
         /// </summary>
         private void Configure(string phrase, int repeats, bool strictMode, bool voiceMode)
         {
@@ -218,7 +223,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ResetKeystrokeGate();
 
             _phrase = phrase;
-            _requiredRepeats = repeats;
+            _requiredRepeats = Math.Max(1, repeats);
             _strictMode = strictMode;
             // WPF :338-342: voice degrades to typing if the offline engine isn't usable, so the
             // user can never be trapped behind a mic that won't cooperate.
@@ -299,9 +304,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>
-        /// Runs on every show. <c>SetWindowPos(HWND_TOPMOST)</c> + <c>SetForegroundWindow</c> become
-        /// the XAML's <c>Topmost="True"</c> plus <c>Activate()</c>; the device-pixel re-cover
-        /// (ApplyPhysicalBounds) is gone with the hwnd it needed.
+        /// Runs on every show. Topmost comes from XAML; Windows foreground uses the native helper.
+        /// Other platforms use Activate().
         /// </summary>
         private void OnShown()
         {
@@ -313,12 +317,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // user can actually type into.
             if (_isPrimary)
             {
+                Platform.ForegroundGrab.Take(Platform.ForegroundGrab.Handle(this));
                 Activate();
                 FocusInput();
             }
 
-            Log.Information("Lock Card shown - Phrase: {Phrase}, Repeats: {Repeats}, Strict: {Strict}, Voice: {Voice}",
-                _phrase, _requiredRepeats, _strictMode, _voiceMode);
+            Log.Information("Lock Card shown - PhraseChars: {Chars}, Repeats: {Repeats}, Strict: {Strict}, Voice: {Voice}, Foreground: {Foreground}",
+                (_phrase ?? "").Length, _requiredRepeats, _strictMode, _voiceMode, Platform.ForegroundGrab.Owns(Platform.ForegroundGrab.Handle(this)));
 
             // Begin the spoken-solve listen loop on the primary monitor (WPF :620).
             if (_isPrimary && _voiceMode) StartVoiceSolve();
@@ -348,6 +353,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             _closeTimer?.Stop();
+            _fadingOut = false;
             _voiceMode = false;
             StopVoiceSolve();   // the mic closes with the card, not 10 s later
             base.OnClosing(e);
@@ -481,6 +487,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (input.Length > 0 && !LockCardText.IsPrefixOf(input, _phrase))
             {
                 _totalErrors++;
+                ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("typo");   // WPF TypoMade (:774)
 
                 // "Reset on typo" (WPF :763-775, ccp-bugs #1163, off by default): a mistake wipes
                 // the line the way a finished repeat does, so the user starts this repeat over.
@@ -571,27 +578,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var completionTime = (DateTime.Now - _startTime).TotalSeconds;
 
             // The XP award, WPF's body verbatim including the !_isTest gate and the strict 1.5x
-            // multiplier. App.Progression is CoreProgression here; the WPF call is already a
-            // null-conditional fire-and-forget, and unseeded (this head today) the seam is the same
-            // no-op, so restoring it cannot mis-award - it only starts working the day a head seeds
-            // progression. XPSource.LockCard crosses as its member NAME: the enum is declared inside
-            // Services/Companion/CompanionService.cs, which cannot move, so CoreProgression takes a
-            // string and the seeding head parses it.
+            // multiplier. CoreProgression keeps its string-based provider contract, so the shared
+            // CCP.Core/Services/XPSource.cs member LockCard crosses as its name.
             if (!_isTest)
             {
                 var xpAmount = (50 * _requiredRepeats) + 200;
                 if (_strictMode) xpAmount = (int)(xpAmount * 1.5);
                 CoreProgression.AddXP(xpAmount, "LockCard");
-                // WPF AchievementService.TrackLockCardCompletion:544, the quest half (programs-3a decision).
+                // WPF LockCardWindow.xaml.cs:910 -> AchievementService.TrackLockCardCompletion:508: the
+                // count + unlocks (Core), the quest credit, then Circe's tab (typos cost, the card pays back).
+                App.Achievements?.TrackLockCardCompletion(completionTime, _totalErrors, _requiredRepeats);
                 App.Quests?.TrackLockCardCompleted();
+                try { Platform.ChasterHead.Service?.Note("typo", _totalErrors); Platform.ChasterHead.Service?.Note("lockcard"); }
+                catch (Exception ex) { Log.Debug("chaster lock card hook: {E}", ex.Message); }
+                try { ReactionCompleted?.Invoke(_phrase, _totalErrors, _requiredRepeats); } catch (Exception ex) { Log.Debug("lock card reaction handler: {E}", ex.Message); }
                 try { Completed?.Invoke(); } catch (Exception ex) { Log.Debug("lock card completed handler: {E}", ex.Message); }
+                ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("done");   // WPF LockCardCompleted
             }
 
-            // ponytail: the rest stays stubbed and has no Core seam to reach through.
-            // App.Achievements.TrackLockCardCompletion's achievement half (TotalLockCardsCompleted,
-            //   Chaster notes) - ConditioningControlPanel/Services/Progression/AchievementService.cs
-            // App.LockCard.NotifyCompleted(_phrase, _totalErrors, _requiredRepeats) (!_isTest only)
-            //   - ConditioningControlPanel/Services/LockCard/LockCardService.cs
+            // ponytail: NotifyCompleted also announces to EMI and other service subscribers (WPF LockCardService.cs:47-71).
             Log.Information("Lock Card completed - {Repeats} repeats in {Time:F1}s with {Errors} errors{Test}",
                 _requiredRepeats, completionTime, _totalErrors, _isTest ? " (TEST)" : "");
 
@@ -608,7 +613,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _closeTimer.Tick += (_, _) =>
             {
                 _closeTimer?.Stop();
-                CloseAllWindows();
+                if (GentleVisuals.On) FadeOutThenDismiss();
+                else CloseAllWindows();
             };
             _closeTimer.Start();
         }
@@ -686,9 +692,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void RefreshEscHint()
         {
             if (_txtEscHint == null) return;
-            if (EscClosesCard) SetLocalized(_txtEscHint, "label_press_esc_to_close");
-            // A strict card with the panic listener live: only the panic key gets out.
-            else SetPlain(_txtEscHint, Loc.GetF("label_strict_only_panic_key_closes", CoreSettings.Current.PanicKey));
+            // #1547 (WPF 7.2.2): a strict card with a live panic key names it; when it IS Escape, say
+            // Escape still ends the card (panic always does), not "only the panic key (Escape)".
+            var panicKey = CoreSettings.Current.PanicKey;
+            // #1582 (WPF 7.2.3): a strict card with panic switched off closes on Escape by design; say why.
+            var strictPanicOff = _strictMode && !CoreSettings.Current.PanicKeyEnabled;
+            var hintKey = LockCardStrictCopy.HintKey(EscClosesCard, panicKey, strictPanicOff);
+            if (hintKey == LockCardStrictCopy.HintOnlyPanicKey) SetPlain(_txtEscHint, Loc.GetF(hintKey, panicKey ?? "?"));
+            else SetLocalized(_txtEscHint, hintKey);
         }
 
         private void Window_KeyDown(KeyEventArgs e)
@@ -1040,6 +1051,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
+        private void FadeOutThenDismiss()
+        {
+            var windows = Fanout();
+            var duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
+            foreach (var window in windows)
+            {
+                window._fadingOut = true;
+                window.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = duration } };
+                window.Opacity = 0;
+            }
+            DispatcherTimer.RunOnce(() =>
+            {
+                // A closed or replaced card must never dismiss its successor.
+                foreach (var window in windows)
+                    if (window._fadingOut && window.IsVisible)
+                    {
+                        window._isCompleted = true;
+                        try { window.Close(); } catch { }
+                    }
+            }, duration);
+        }
+
+        private void ShowWithGentle()
+        {
+            if (GentleVisuals.On) Opacity = 0;
+            Show();
+            if (!GentleVisuals.On) return;
+            var duration = TimeSpan.FromMilliseconds(GentleVisuals.RiseMs(GentleVisuals.FadeMs(0)));
+            Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = duration } };
+            Opacity = 1;
+        }
+
         /// <summary>
         /// Put a lock card up: one cover on the primary, plus one per further monitor when
         /// <c>DualMonitorEnabled</c> is on, with the primary owning the keyboard and the rest
@@ -1058,15 +1101,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         ///    <c>DisableProcessWindowsGhosting</c> / the <c>WM_DPICHANGED</c> swallow-hook, both
         ///    Windows-only and simply dropped.
         ///
-        /// <para>ponytail: the mirror's monitor placement is best effort. A maximized X11 window
-        /// ignores <c>Position</c>, so a mirror is un-maximized, moved and re-maximized and the WM
-        /// decides — where WPF could insist with <c>SetWindowPos</c> in device pixels.</para>
+        /// <para>Placement: each card is un-maximized and given its screen's pixel rect before it
+        /// is shown, so the WM maps it there. A move after mapping is the WM's call (KWin clamped
+        /// it, leaving the bottom of a screen usable); WPF could insist with <c>SetWindowPos</c>.</para>
         /// </summary>
         public static void ShowOnAllMonitors(string phrase, int repeats, bool strictMode, bool isTest = false, bool voiceMode = false)
         {
             // A card is already up. Reconfiguring live covers would drop the lock mid-solve, which
             // is also why the WPF original deferred a second show rather than reusing the set.
-            if (_allWindows.Count > 0) return;
+            if (_allWindows.Count > 0)
+            {
+                if (!_allWindows.All(w => w._fadingOut)) return;
+                ForceCloseAll();
+            }
 
             // #763 (WPF LockCardService.cs:157): a visible pop quiz blocks the card. Hold one
             // replay until the last quiz closes, as PopQuizHost does the other way round.
@@ -1079,27 +1126,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             try
             {
+                // Every card gets its screen's geometry BEFORE Show, so it maps there. Moving a
+                // mapped window across monitors is the WM's call, and KWin clamped it.
+                // Avalonia has no screen list without a TopLevel, so the set is drawn off the
+                // primary once it is constructed (Screens exist before Show).
                 var primary = Build(phrase, repeats, strictMode, voiceMode, isTest, isPrimary: true);
-                primary.Show();
+                var all = Features.ScreenList.Enumerate(primary);
+                var primaryScreen = all.FirstOrDefault(s => s.IsPrimary) ?? all.FirstOrDefault();
+                primary.CoverScreen(primaryScreen);   // the keyboard card sits on the primary (WPF :1705-1717)
+                primary.ShowWithGentle();
 
-                // One cover per monitor when the user asked for it. Avalonia has no screen list
-                // without a TopLevel, so the set is drawn off the primary once it exists.
-                if (CoreSettings.Current.DualMonitorEnabled)
+                // Lock cards always cover every monitor, as WPF does (:1705-1717).
+                foreach (var screen in all.Where(s => s != primaryScreen))
                 {
-                    var all = Features.ScreenList.Enumerate(primary);
-                    var primaryScreen = all.FirstOrDefault(s => s.IsPrimary) ?? all.FirstOrDefault();
-                    primary.CoverScreen(primaryScreen);   // the keyboard card sits on the primary (WPF :1635)
-                    foreach (var screen in all.Where(s => s != primaryScreen))
-                    {
-                        var mirror = Build(phrase, repeats, strictMode, voiceMode, isTest, isPrimary: false);
-                        mirror.Show();
-                        // Placement is the WM's call on X11/Wayland: best effort, not SetWindowPos.
-                        mirror.CoverScreen(screen);
-                    }
+                    var mirror = Build(phrase, repeats, strictMode, voiceMode, isTest, isPrimary: false);
+                    mirror.CoverScreen(screen);
+                    mirror.ShowWithGentle();
                 }
 
                 // Last, so the card that can be typed into owns the foreground.
-                primary.Activate();
+                primary.TakeKeyboard();
+                // A refused activation leaves the card on top but never active, so Deactivated never reclaims it.
+                Platform.KeyboardReclaim.Start(primary, () => !primary._isCompleted && !primary._fadingOut,
+                    primary.FocusInput, "Lock Card");
                 Log.Information("Lock Card shown on {Count} window(s) - {Repeats} repeat(s), strict={Strict}, test={Test}",
                     _allWindows.Count, repeats, strictMode, isTest);
             }
@@ -1108,6 +1157,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Warning("LockCardWindow.ShowOnAllMonitors failed: {Error}", ex.Message);
                 ForceCloseAll();
             }
+        }
+
+        private void TakeKeyboard()
+        {
+            Platform.ForegroundGrab.Take(Platform.ForegroundGrab.Handle(this));
+            Activate();
+            FocusInput();
+            Platform.ForegroundGrab.RecheckSoon(this, () => _isPrimary && !_isCompleted && !_fadingOut && IsVisible,
+                FocusInput, "LockCardWindow");
         }
 
         /// <summary>
@@ -1134,6 +1192,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void CoverScreen(global::Avalonia.Platform.Screen? screen)
         {
             if (screen is null) return;
+            _covered = true;
             var b = screen.Bounds;
             if (Position == b.Position && ClientSize.Width * RenderScaling >= b.Width - 1
                 && ClientSize.Height * RenderScaling >= b.Height - 1) return;
@@ -1145,10 +1204,99 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>A real (not test) card was completed (WPF TotalLockCardsCompleted; the leash task counts these).</summary>
         internal static event Action? Completed;
+        internal static event Action<string, int, int>? ReactionCompleted;
 
         /// <summary>The CoreLockCard surface (seeded in App): draw the next phrase and resolve its repeat
         /// count through the three modes exactly as WPF LockCardService.ShowLockCard does.</summary>
         internal static void ShowNext(bool isTest) => ShowNext(isTest, null);
+
+        /// <summary>The CoreLockCard.ShowHandler hop from any thread. A ForceCloseAll between the post and
+        /// the show (panic, remote teardown, engine stop) drops the card, as WPF's synchronous show would.</summary>
+        internal static void PostNext(bool isTest)
+        {
+            var gen = CloseGeneration;
+            void Request() { if (gen == CloseGeneration) EnqueueOrRun("card", () => ShowNext(isTest)); }
+            if (Dispatcher.UIThread.CheckAccess()) Request(); else Dispatcher.UIThread.Post(Request);
+        }
+
+        // WPF InteractionQueueService.TryStart: one pending request per type, in request order.
+        private static DispatcherTimer? _pendingTimer;
+        private static readonly Queue<(string Type, Action Run)> _pending = new();
+        private static bool _replaying;
+        private static bool _webSession, _webClaim, _webPlaying, _webNavigating, _webTakeover;
+        private static long _webDeadline;
+        // WPF BrowserMediaService.cs:158-180, 225-260: the WebVideo slot is independent of protection.
+        internal static bool WebVideoClaimed => _webClaim && Environment.TickCount64 < _webDeadline
+            && (!_webPlaying || Tabs.SettingsTabView.BrowserMediaRecent);
+        internal static void BeginWebVideoTakeover()
+        {
+            var available = WebVideoClaimed || !OtherInteractionActive;
+            _webSession = _webNavigating = _webTakeover = true; _webPlaying = false; _webClaim = available;
+            _webDeadline = Environment.TickCount64 + 60_000;
+        }
+        internal static void NoteWebVideo(bool playing)
+        {
+            if (!playing) { if (_webPlaying) EndWebVideo(); return; }
+            if (!_webSession || Environment.TickCount64 >= _webDeadline)
+            { _webSession = true; _webTakeover = false; _webClaim = !OtherInteractionActive; }
+            _webPlaying = true; _webNavigating = false; _webDeadline = Environment.TickCount64 + 20_000;
+        }
+        internal static void NavigateWebVideo() { if (!_webNavigating) EndWebVideo(); }
+        internal static void CompleteWebVideoNavigation(bool success) { _webNavigating = false; if (!success) EndWebVideo(); }
+        internal static void CancelWebVideoTakeover() { if (_webTakeover && !_webPlaying) EndWebVideo(); }
+        internal static void EndWebVideo() { _webSession = _webClaim = _webPlaying = _webNavigating = _webTakeover = false; _webDeadline = 0; }
+
+        private static bool OtherInteractionActive => IsAnyOpen() || PopQuizWindow.IsAnyOpen()
+            || CoreEngine.Video?.IsPlaying == true || CoreEngine.BubbleCount?.IsBusy == true
+            || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 || WebVideoClaimed;
+
+        internal static bool InteractionBusy => !_replaying && (OtherInteractionActive || _pending.Count != 0);
+        internal static bool DeferQuiz(Action run) => Dispatcher.UIThread.Invoke(() => Defer("quiz", run));
+        internal static void DropQuiz() => Dispatcher.UIThread.Invoke(() =>
+        {
+            var keep = _pending.Where(item => item.Type != "quiz").ToArray();
+            _pending.Clear();
+            foreach (var item in keep) _pending.Enqueue(item);
+            if (_pending.Count == 0) { _pendingTimer?.Stop(); _pendingTimer = null; }
+        });
+
+        internal static bool DeferVideo(Action run) => Dispatcher.UIThread.Invoke(() =>
+            CoreEngine.Video?.IsRequestingFloatingJoin != true && Defer("video", run));
+        internal static bool DeferBubble(Action run) => Dispatcher.UIThread.Invoke(() => Defer("bubble", run));
+
+        private static bool Defer(string type, Action run)
+        {
+            if (_replaying || (!OtherInteractionActive && _pending.Count == 0)) return false;
+            if (!_pending.Any(item => item.Type == type)) _pending.Enqueue((type, run));
+            if (_pendingTimer == null)
+            {
+                _pendingTimer = new DispatcherTimer { Interval = BubbleCountScheduler.QueuePoll };
+                _pendingTimer.Tick += (_, _) => RetryPendingCard();
+                _pendingTimer.Start();
+            }
+            return true;
+        }
+
+        private static void EnqueueOrRun(string type, Action run)
+        {
+            if (!Defer(type, run)) run();
+        }
+
+        internal static void RetryPendingCard()
+        {
+            if (_pending.Count == 0 || OtherInteractionActive) return;
+            var item = _pending.Dequeue();
+            if (_pending.Count == 0) { _pendingTimer?.Stop(); _pendingTimer = null; }
+            try { _replaying = true; item.Run(); }
+            finally { _replaying = false; }
+        }
+
+        private static void DropPendingCard()
+        {
+            _pending.Clear();
+            _pendingTimer?.Stop();
+            _pendingTimer = null;
+        }
 
         /// <param name="strict">Null: the player's own setting. The leash passes false (never a strict card).</param>
         internal static void ShowNext(bool isTest, bool? strict)
@@ -1187,10 +1335,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         static LockCardWindow() =>
             PopQuizWindow.AllClosed += () => { var r = _heldForQuiz; _heldForQuiz = null; r?.Invoke(); };
 
+        /// <summary>Moves on every ForceCloseAll: a card posted before it is dropped (WPF shows synchronously).</summary>
+        internal static int CloseGeneration => System.Threading.Volatile.Read(ref _closeGeneration);
+        private static int _closeGeneration;
+
         /// <summary>Drop every card, solved or not - the panic exit. Strict mode does not survive
         /// this: <c>_isCompleted</c> is set first on each window so OnClosing cannot refuse.</summary>
         public static void ForceCloseAll()
         {
+            System.Threading.Interlocked.Increment(ref _closeGeneration);
+            DropPendingCard();
             _heldForQuiz = null;
             var windows = _allWindows.ToList();
             _allWindows.Clear();

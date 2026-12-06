@@ -131,6 +131,43 @@ namespace ConditioningControlPanel.Models
     }
 
     /// <summary>
+    /// Settings ▸ Performance ▸ Lighter effects (Avalonia head only; WPF has no software tier).
+    /// Auto = take WPF's Performance-mode FX tier when Skia draws on the CPU (no GPU: WSLg, VMs, old
+    /// laptops); On = always take it; Off = never. The ordinal is the combo's item index: never reorder.
+    /// </summary>
+    public enum LighterEffectsMode
+    {
+        Auto,
+        On,
+        Off
+    }
+
+    /// <summary>
+    /// Studio › Wallpaper mode. Static = the composed still-image collage; Dynamic = the same collage
+    /// with its gifs moving, live behind the desktop icons (not in performance mode); OwnImage = one
+    /// picture the user picked. Only one runs.
+    /// </summary>
+    public enum WallpaperMode
+    {
+        Static,
+        Dynamic,
+        OwnImage
+    }
+
+    /// <summary>How Studio > Wallpaper's Static and Own image pictures sit on each screen (#1544).
+    /// Windows = the user's own Windows fit, untouched (the behaviour before 7.2.3). Any other is written
+    /// with each picture, and the user's own fit comes back on stop, panic included.</summary>
+    public enum WallpaperFit
+    {
+        Windows,
+        Fill,
+        Fit,
+        Stretch,
+        Span,
+        Center
+    }
+
+    /// <summary>
     /// Flashes v2 (Back Room prizes): how a compositor flash moves while it is up. Still is the
     /// base; DriftBounce and Pendulum are owned styles (Services/Prizes/PrizeGrants); Mix rolls
     /// per flash among Still plus whatever is owned. Ownership is never read from settings: an
@@ -383,6 +420,46 @@ namespace ConditioningControlPanel.Models
             }
         }
 
+        private string _rainLook = "";
+        /// <summary>
+        /// Rain's wardrobe look (7.2 V2 avatar), JSON per Services/Companion/RainLookCodec:
+        /// <c>{"rev":1,"items":{slot:id, accessories:[ids]},"colors":{channel:"#rrggbb"}}</c>. Empty = Rain's
+        /// authored default look. Written by the wardrobe window, always clamped to the items the account
+        /// owns (RainWardrobeCatalog). Cosmetic: rides the settings backup like SelectedAvatarSet, and every
+        /// machine clamps it to that account's grants again on open.
+        /// </summary>
+        public string RainLook
+        {
+            get => _rainLook;
+            set { _rainLook = value ?? ""; OnPropertyChanged(); }
+        }
+
+        private string _chessLook = "";
+        /// <summary>
+        /// What the player's chess men wear (7.2 shop, Services/PieceByPiece/PbpLookRules), JSON
+        /// <c>{"set":id|null,"banner":id|null,"insignia":id|null,"at":unixMs}</c>. Empty = bare men. Always
+        /// clamped to the account's grants before the board sees it; synced through <c>/v2/equip</c> family
+        /// chess (newer <c>at</c> wins) and rides the settings backup like RainLook.
+        /// </summary>
+        public string ChessLook
+        {
+            get => _chessLook;
+            set { _chessLook = value ?? ""; OnPropertyChanged(); }
+        }
+
+        private string _avatarGeneration = "v1";
+        /// <summary>
+        /// The tube's avatar generation, one GLOBAL choice: "v1" (the classic avatar, default) or
+        /// "v2" (Rain, on mods with a v2 emote row: Bambi, Sissy, CCP Default). Flipped by the tube's
+        /// V1 | V2 pill; a mod with no v2 row plays V1 and leaves this alone. Rides the settings backup.
+        /// </summary>
+        [JsonProperty]
+        public string AvatarGeneration
+        {
+            get => _avatarGeneration;
+            set { _avatarGeneration = Services.Companion.AvatarGenerationRule.Normalize(value); OnPropertyChanged(); }
+        }
+
         // Retired with tube EMI (companion pivot, 2026-09-25). Kept only so settings files that
         // carry these keys still load; nothing reads or writes them.
         [Obsolete("Tube EMI was retired as the companion (2026-09-25).")]
@@ -590,7 +667,6 @@ namespace ConditioningControlPanel.Models
             set { _lastPerfectWeekStreakAwarded = Math.Max(0, value); OnPropertyChanged(); }
         }
 
-        private bool _suppressPerkNotifications = false;
         /// <summary>
         /// Silences the ANNOUNCEMENT of a progression payout - never the payout. When true the
         /// app stops raising the four interrupting celebrations meadow reported as immersion
@@ -608,12 +684,42 @@ namespace ConditioningControlPanel.Models
         /// would be solving the wrong half.
         ///
         /// Defaults false: nobody's experience changes until they ask for it.
+        ///
+        /// 2026-11-05: now a view of <see cref="PerkEffects"/> (true = anything but Full). Still
+        /// written to disk so an older build reading a newer file keeps the cards off; reading
+        /// true lifts Full to NoCards and never lowers Off (<see cref="PerkEffectsRules.FromLegacySuppress"/>).
         /// </summary>
         [JsonProperty]
         public bool SuppressPerkNotifications
         {
-            get => _suppressPerkNotifications;
-            set { _suppressPerkNotifications = value; OnPropertyChanged(); }
+            get => _perkEffects != PerkEffectsMode.Full;
+            set
+            {
+                var next = PerkEffectsRules.FromLegacySuppress(_perkEffects, value);
+                if (next == _perkEffects) return;
+                _perkEffects = next;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(PerkEffects));
+            }
+        }
+
+        private PerkEffectsMode _perkEffects = PerkEffectsMode.Full;
+        /// <summary>
+        /// Settings > Notifications "Perk effects: Full / No cards / Off" (owner, 2026-11-05). See
+        /// <see cref="PerkEffectsMode"/>. XP never depends on it.
+        /// </summary>
+        [JsonProperty]
+        public PerkEffectsMode PerkEffects
+        {
+            get => _perkEffects;
+            set
+            {
+                var next = PerkEffectsRules.Clamp(value);
+                if (next == _perkEffects) return;
+                _perkEffects = next;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(SuppressPerkNotifications));
+            }
         }
 
         #region Bark system
@@ -1463,6 +1569,27 @@ namespace ConditioningControlPanel.Models
         {
             get => _videoMinDurationSeconds;
             set { _videoMinDurationSeconds = Math.Max(0, value); OnPropertyChanged(); }
+        }
+
+        // On: a clip shorter than the minimum is kept and replayed in place until the minimum has
+        // played, then ends once (Services/Video/VideoMinLoop). Off (default, and for every older
+        // settings file, which has no such key): the minimum only skips shorter clips, as before.
+        private bool _mandatoryVideoLoopShortClips = false;
+        public bool MandatoryVideoLoopShortClips
+        {
+            get => _mandatoryVideoLoopShortClips;
+            set { _mandatoryVideoLoopShortClips = value; OnPropertyChanged(); }
+        }
+
+        // On: a clip shorter than the minimum is kept and followed by other random clips from the
+        // pool until the minimum has played, then the run ends once (Services/Video/VideoMinFill).
+        // A pool of one, or LibVLC, loops the clip instead. Off (default, and for every older
+        // settings file): the loop option above, or the plain skip, decides as before.
+        private bool _mandatoryVideoFillShortWithOthers = false;
+        public bool MandatoryVideoFillShortWithOthers
+        {
+            get => _mandatoryVideoFillShortWithOthers;
+            set { _mandatoryVideoFillShortWithOthers = value; OnPropertyChanged(); }
         }
 
         private int _videoMaxDurationSeconds = 0;
@@ -2702,6 +2829,116 @@ namespace ConditioningControlPanel.Models
             set { _mandatoryVideoReplayAfterFailedCheck = value; OnPropertyChanged(); }
         }
 
+        private Services.Super.CreepSpeed _superCreepSpeed = Services.Super.CreepSpeed.Normal;
+        /// <summary>Super Creep: how fast the pink fog climbs to its cap (Slow 15, Normal 10, Fast 5 minutes).</summary>
+        public Services.Super.CreepSpeed SuperCreepSpeed
+        {
+            get => _superCreepSpeed;
+            set { _superCreepSpeed = value; OnPropertyChanged(); }
+        }
+
+        private double _superCreepCap = 0.9;
+        /// <summary>Super Creep: the most the fog may cover, 0.2..0.9 (clamped where it is read).</summary>
+        public double SuperCreepCap
+        {
+            get => _superCreepCap;
+            set { _superCreepCap = value; OnPropertyChanged(); }
+        }
+
+        // ---- Lane B: Undertow, Lights Down and Deck options (owner, 2026-11-15). Clamps and
+        // defaults live in CCP.Core/Super (UndertowOptions, LightsDownOptions, DeckOptions);
+        // every default is the effect as it shipped before it had options.
+
+        private int _undertowLensSize = SuperCore.UndertowOptions.SizeDefault;
+        /// <summary>Undertow: the whole lens (widest, smallest, still) in percent of the stock lens.</summary>
+        public int UndertowLensSize
+        {
+            get => _undertowLensSize;
+            set { _undertowLensSize = SuperCore.UndertowOptions.ClampSize(value); OnPropertyChanged(); }
+        }
+
+        private int _undertowShrinkSpeed = SuperCore.UndertowOptions.ShrinkDefault;
+        /// <summary>Undertow: how fast the lens shrinks on its own, percent of stock (0 = holds open).</summary>
+        public int UndertowShrinkSpeed
+        {
+            get => _undertowShrinkSpeed;
+            set { _undertowShrinkSpeed = SuperCore.UndertowOptions.ClampShrink(value); OnPropertyChanged(); }
+        }
+
+        private int _undertowClickWiden = SuperCore.UndertowOptions.WidenDefault;
+        /// <summary>Undertow: how much a click widens the lens, percent of stock (0 = a click only ripples).</summary>
+        public int UndertowClickWiden
+        {
+            get => _undertowClickWiden;
+            set { _undertowClickWiden = SuperCore.UndertowOptions.ClampWiden(value); OnPropertyChanged(); }
+        }
+
+        private int _lightsDownDarkness = SuperCore.LightsDownOptions.DarknessDefault;
+        /// <summary>Lights Down: how dark the room gets, 0..100 (50 = stock).</summary>
+        public int LightsDownDarkness
+        {
+            get => _lightsDownDarkness;
+            set { _lightsDownDarkness = SuperCore.LightsDownOptions.ClampDarkness(value); OnPropertyChanged(); }
+        }
+
+        private int _lightsDownDimSpeed = SuperCore.LightsDownOptions.DimSpeedDefault;
+        /// <summary>Lights Down: how fast the room dims while the video is watched, percent of stock.</summary>
+        public int LightsDownDimSpeed
+        {
+            get => _lightsDownDimSpeed;
+            set { _lightsDownDimSpeed = SuperCore.LightsDownOptions.ClampDimSpeed(value); OnPropertyChanged(); }
+        }
+
+        private int _lightsDownReturnSpeed = SuperCore.LightsDownOptions.ReturnSpeedDefault;
+        /// <summary>Lights Down: how fast the lights come back when the eyes leave, percent of stock.</summary>
+        public int LightsDownReturnSpeed
+        {
+            get => _lightsDownReturnSpeed;
+            set { _lightsDownReturnSpeed = SuperCore.LightsDownOptions.ClampReturnSpeed(value); OnPropertyChanged(); }
+        }
+
+        private bool _lightsDownFollow = false;
+        /// <summary>Lights Down "Follow eyes or mouse" (owner, 2026-11-19, ccp-bugs #1672): on, the dim comes
+        /// in only while a video is watched (calibrated gaze when the camera already runs, else the mouse on a
+        /// video) and pulls back when not. Off (default, every older settings file): the reworked 7.3.1 effect.</summary>
+        public bool LightsDownFollow
+        {
+            get => _lightsDownFollow;
+            set { _lightsDownFollow = value; OnPropertyChanged(); }
+        }
+
+        private int _deckFlips = SuperCore.DeckOptions.FlipsDefault;
+        /// <summary>Deck: about how many flips a card takes before it breaks (each card rolls one either side).</summary>
+        public int DeckFlips
+        {
+            get => _deckFlips;
+            set { _deckFlips = SuperCore.DeckOptions.ClampFlips(value); OnPropertyChanged(); }
+        }
+
+        private int _deckFlipsFewest, _deckFlipsMost;
+        /// <summary>Deck "Fewest flips" (ccp-bugs #1636): the low end of the break roll, 1..9. 0 (every
+        /// older settings file and preset) = follow <see cref="DeckFlips"/>, one either side.</summary>
+        public int DeckFlipsFewest
+        {
+            get => _deckFlipsFewest;
+            set { _deckFlipsFewest = SuperCore.DeckOptions.ClampEnd(value); OnPropertyChanged(); }
+        }
+
+        /// <summary>Deck "Most flips": the high end of the break roll, 1..9. 0 = follow <see cref="DeckFlips"/>.</summary>
+        public int DeckFlipsMost
+        {
+            get => _deckFlipsMost;
+            set { _deckFlipsMost = SuperCore.DeckOptions.ClampEnd(value); OnPropertyChanged(); }
+        }
+
+        private int _deckBreakReach = SuperCore.DeckOptions.ReachDefault;
+        /// <summary>Deck: how far a break knocks the cards and bubbles around it, percent of stock.</summary>
+        public int DeckBreakReach
+        {
+            get => _deckBreakReach;
+            set { _deckBreakReach = SuperCore.DeckOptions.ClampReach(value); OnPropertyChanged(); }
+        }
+
         private bool _fillAllMonitorsWithVideo;
         /// <summary>
         /// On 3+ monitors, give every secondary screen its own video decoder. Each LibVLC
@@ -2826,6 +3063,16 @@ namespace ConditioningControlPanel.Models
         // switch mirrored IsActive, so it dropped and popped back on its own and
         // never survived a restart (#1116). The switch now reads this flag and
         // the status line underneath says whether the engine is actually running.
+        // The player stopped the camera by hand (Stop tracker, Ctrl+Alt+K): the next launch leaves it
+        // off even with Focus Gaze on (tier-2 report, 7.3.2: it came back at every start). Cleared when
+        // they start the camera or switch Focus Gaze on themselves.
+        private bool _cameraHeldOff;
+        public bool CameraHeldOff
+        {
+            get => _cameraHeldOff;
+            set { _cameraHeldOff = value; OnPropertyChanged(); }
+        }
+
         private bool _focusGazeEnabled;
         public bool FocusGazeEnabled
         {
@@ -3022,6 +3269,13 @@ namespace ConditioningControlPanel.Models
             get => _launcherSoundEnabled;
             set { _launcherSoundEnabled = value; OnPropertyChanged(); }
         }
+
+        // The launcher's doors (Services/Launcher/LauncherDoorRules.cs). The last game started
+        // from the launcher feeds the Games door's Continue button; the seen list is the NEW
+        // cards the Games page has already shown, so the door's "N new" stamp can leave. Both
+        // describe this PC's launcher, nobody's progress.
+        public string LauncherLastPlayedId { get; set; } = "";
+        public List<string> LauncherSeenNewIds { get; set; } = new();
 
         private bool _panicKeyEnabled = true; // ESC to stop
         public bool PanicKeyEnabled
@@ -3370,6 +3624,29 @@ namespace ConditioningControlPanel.Models
             set { _serverTierSeen = value; OnPropertyChanged(); }
         }
 
+        private int? _graceClosedTier = null;
+        /// <summary>
+        /// The tier whose grace a confirmed server reading ended (EntitlementTierRule.ApplyReading), until
+        /// the server gives it back. The close moves <see cref="PatreonTier"/> down, so this is what keeps
+        /// the closed lapse row owed, and what says "subscribe" rather than "reconnect". Machine-local.
+        /// </summary>
+        [JsonProperty("grace_closed_tier")]
+        public int? GraceClosedTier
+        {
+            get => _graceClosedTier;
+            set { _graceClosedTier = value; OnPropertyChanged(); }
+        }
+
+        private DateTime? _graceClosedAtUtc = null;
+        /// <summary>When <see cref="GraceClosedTier"/> closed: the closed row's day, and the end of what
+        /// the close still says (EntitlementTierRule.ClosedTierNow). Machine-local.</summary>
+        [JsonProperty("grace_closed_at")]
+        public DateTime? GraceClosedAtUtc
+        {
+            get => _graceClosedAtUtc;
+            set { _graceClosedAtUtc = value; OnPropertyChanged(); }
+        }
+
         private int? _lastKnownEffectiveTier = null;
         /// <summary>
         /// The effective tier (0..2) this install last knew, for the "Your Prime is on" card
@@ -3428,6 +3705,16 @@ namespace ConditioningControlPanel.Models
         {
             get => _serverPaidUntil;
             set { _serverPaidUntil = value; OnPropertyChanged(); }
+        }
+
+        private DateTime? _passEndsUtc;
+        /// <summary>When the account's prepaid pass (a redeemed code) ends, from the server's
+        /// <c>crypto_pass.ends_at</c>. Feeds the "pass ends in N days" inbox row, never a gate.</summary>
+        [JsonProperty("pass_ends_utc")]
+        public DateTime? PassEndsUtc
+        {
+            get => _passEndsUtc;
+            set { _passEndsUtc = value; OnPropertyChanged(); }
         }
 
         #endregion
@@ -3798,6 +4085,14 @@ namespace ConditioningControlPanel.Models
         {
             get => _bubbleSharedHost;
             set { _bubbleSharedHost = value; OnPropertyChanged(); }
+        }
+        private bool _bubbleClassicPop;
+        /// <summary>Every bubble plays the original pop, whatever skin it wears (owner 2026-11-17: an opt-out
+        /// for people who do not like the skins' own pops). The lucky chime is untouched.</summary>
+        public bool BubbleClassicPop
+        {
+            get => _bubbleClassicPop;
+            set { _bubbleClassicPop = value; OnPropertyChanged(); }
         }
         private int _bubblesVolume = 50;
         public int BubblesVolume
@@ -4738,6 +5033,50 @@ namespace ConditioningControlPanel.Models
             set { _scrolllerOfficialNoteSeen = value; OnPropertyChanged(); }
         }
 
+        private string _rainPackHash = "";
+        /// <summary>The look hash of the baked Rain clip pack the tube plays (a folder under
+        /// &lt;userdata&gt;/rain-packs, Services/Companion/RainPackStore). "" = the embedded default
+        /// clips. Machine-local: the pack lives on this PC only, so it is left out of the cloud
+        /// backup and kept across a restore (ProfileSyncService).</summary>
+        public string RainPackHash
+        {
+            get => _rainPackHash;
+            set { _rainPackHash = value ?? ""; OnPropertyChanged(); }
+        }
+
+        private bool _rainLookPushOwed;
+        /// <summary>Rain look sync (/v2/equip family rain, Services/Companion/RainLookSync): this PC changed
+        /// the look and the server has not taken it yet. While true the next sync PUTs instead of adopting.
+        /// Machine-local (left out of the cloud backup, kept across a restore).</summary>
+        public bool RainLookPushOwed
+        {
+            get => _rainLookPushOwed;
+            set { _rainLookPushOwed = value; OnPropertyChanged(); }
+        }
+
+        private DateTime? _rainLookAgreedUtc;
+        /// <summary>The server's equip <c>updatedAt</c> the last time this PC and the server agreed on
+        /// Rain's look (a push landed, an adopt, or both already equal). Null = never synced. A newer server
+        /// copy is adopted. Machine-local like <see cref="RainPackHash"/>.</summary>
+        public DateTime? RainLookAgreedUtc
+        {
+            get => _rainLookAgreedUtc;
+            set { _rainLookAgreedUtc = value; OnPropertyChanged(); }
+        }
+
+        private Dictionary<string, int> _walletNetSeen = new();
+        /// <summary>The last <c>wallet_net</c> a <c>/v2/user/sync</c> reply carried, per unified id
+        /// (<see cref="Services.Prizes.V2WalletNet"/>). Machine-local: it records what THIS PC has seen, so a
+        /// backup carrying it to another PC would invent or hide a spend. Survives signing out, since it
+        /// belongs to the account. Replaced whole on every change, because a save can serialize it on
+        /// another thread.</summary>
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public Dictionary<string, int> WalletNetSeen
+        {
+            get => _walletNetSeen;
+            set { _walletNetSeen = value ?? new Dictionary<string, int>(); OnPropertyChanged(); }
+        }
+
         /// <summary>True when the user has agreed to see remote content anywhere. Read THIS,
         /// not the raw flag: users who already accepted the FYP feed's consent card agreed to
         /// exactly this, and asking them a second time in different words would read as the
@@ -4745,6 +5084,14 @@ namespace ConditioningControlPanel.Models
         /// does not silently enable the premium feed.</summary>
         [JsonIgnore]
         public bool HasRemoteMediaConsent => _remoteMediaConsented || _fypOnlineConsented;
+
+        /// <summary>True when remote media is really being drawn: the source is not "local" AND
+        /// the user has said yes. A fresh install starts on "mixed" with no consent yet
+        /// (<c>FirstRunGate.ApplyFreshInstallMediaDefault</c>), so the source alone no longer
+        /// tells the new-user rescues whether the library is empty: read this instead.</summary>
+        [JsonIgnore]
+        public bool UsesRemoteMedia =>
+            !string.Equals(_mediaSource, "local", StringComparison.OrdinalIgnoreCase) && HasRemoteMediaConsent;
         #endregion
 
         #region Lock Card
@@ -5253,6 +5600,154 @@ namespace ConditioningControlPanel.Models
             set { _pinkFilterColor = value ?? ""; OnPropertyChanged(); }
         }
 
+        // ccp-bugs #1546: draw the tint UNDER spirals, subliminals, bubbles and bouncing text so it
+        // stops washing them out. Off = today's order (tint over every session effect). Compositor only.
+        private bool _pinkFilterUnderEffects = false;
+        public bool PinkFilterUnderEffects
+        {
+            get => _pinkFilterUnderEffects;
+            set { _pinkFilterUnderEffects = value; OnPropertyChanged(); }
+        }
+
+        // Steam (the pink filter's V2): words show in fog that was wiped and came back. Off = fog only.
+        private bool _steamWordsInFog = true;
+        public bool SteamWordsInFog
+        {
+            get => _steamWordsInFog;
+            set { _steamWordsInFog = value; OnPropertyChanged(); }
+        }
+
+        // Whirlpool (the spiral's V2): "" = always new Loom spirals, melting into each other;
+        // otherwise the slug of the saved Loom spiral it holds.
+        private string _whirlpoolSpiral = "";
+        public string WhirlpoolSpiral
+        {
+            get => _whirlpoolSpiral;
+            set { _whirlpoolSpiral = value ?? ""; OnPropertyChanged(); }
+        }
+
+        // Steam: how big the spot around the cursor that moves the fog is, in percent of the stock size.
+        public static int ClampSteamWipeSize(int v) => Math.Clamp(v, 40, 300);
+        private int _steamWipeSize = 100;
+        public int SteamWipeSize
+        {
+            get => _steamWipeSize;
+            set { _steamWipeSize = ClampSteamWipeSize(value); OnPropertyChanged(); }
+        }
+
+        // Steam's other gold-box options (owner, 2026-11-15). Its creep speed reuses SuperCreepSpeed.
+        // "Fog returns": how fast the fog closes over a wipe, percent of the stock speed.
+        private int _steamFogReturn = SuperCore.SteamOptions.ReturnDefault;
+        public int SteamFogReturn
+        {
+            get => _steamFogReturn;
+            set { _steamFogReturn = SuperCore.SteamOptions.ClampReturn(value); OnPropertyChanged(); }
+        }
+
+        // "Reach": how far in the fog may come, percent (100 = the whole screen, as shipped).
+        private int _steamReach = SuperCore.SteamOptions.ReachDefault;
+        public int SteamReach
+        {
+            get => _steamReach;
+            set { _steamReach = SuperCore.SteamOptions.ClampReach(value); OnPropertyChanged(); }
+        }
+
+        // Two-tone's second colour when the user picked their own (#RRGGBB); empty = the palette pick.
+        // This PC only: the account keeps a palette colour.
+        private string _fogSecondOwnColor = "";
+        public string FogSecondOwnColor
+        {
+            get => _fogSecondOwnColor;
+            set { _fogSecondOwnColor = SuperCore.FogLooks.TryHex(value) != null ? value.ToUpperInvariant() : ""; OnPropertyChanged(); }
+        }
+
+        // "Drift": how much the fog billows on its own, percent of the stock billow (0 = still).
+        private int _steamDrift = SuperCore.SteamOptions.DriftDefault;
+        public int SteamDrift
+        {
+            get => _steamDrift;
+            set { _steamDrift = SuperCore.SteamOptions.ClampDrift(value); OnPropertyChanged(); }
+        }
+
+        // Whirlpool (the spiral's V2): what the pool drags in. All on as shipped.
+        private bool _whirlpoolDragsFog = true;
+        public bool WhirlpoolDragsFog
+        {
+            get => _whirlpoolDragsFog;
+            set { _whirlpoolDragsFog = value; OnPropertyChanged(); }
+        }
+
+        private bool _whirlpoolDragsPictures = true;
+        public bool WhirlpoolDragsPictures
+        {
+            get => _whirlpoolDragsPictures;
+            set { _whirlpoolDragsPictures = value; OnPropertyChanged(); }
+        }
+
+        private bool _whirlpoolDragsBubbles = true;
+        public bool WhirlpoolDragsBubbles
+        {
+            get => _whirlpoolDragsBubbles;
+            set { _whirlpoolDragsBubbles = value; OnPropertyChanged(); }
+        }
+
+        // Whirlpool: it catches the bouncing word and Afterglow's line rises from its eye. On as shipped.
+        private bool _whirlpoolDragsWords = true;
+        public bool WhirlpoolDragsWords
+        {
+            get => _whirlpoolDragsWords;
+            set { _whirlpoolDragsWords = value; OnPropertyChanged(); }
+        }
+
+        // Whirlpool: its largest size, percent of the stock reach.
+        private int _whirlpoolSize = SuperCore.WhirlpoolOptions.SizeDefault;
+        public int WhirlpoolSize
+        {
+            get => _whirlpoolSize;
+            set { _whirlpoolSize = SuperCore.WhirlpoolOptions.ClampSize(value); OnPropertyChanged(); }
+        }
+
+        // V2 (Scrawl word, Whirlpool): moving effects pop bubbles and break flash images. Off by
+        // default (owner, 2026-11-18): off, they still pull and push but never pop or break anything.
+        private bool _movingEffectsPop;
+        public bool MovingEffectsPop
+        {
+            get => _movingEffectsPop;
+            set { _movingEffectsPop = value; OnPropertyChanged(); }
+        }
+
+        // Whirlpool: sits in the middle of the screen at full size instead of under the cursor.
+        private bool _whirlpoolStayCentred;
+        public bool WhirlpoolStayCentred
+        {
+            get => _whirlpoolStayCentred;
+            set { _whirlpoolStayCentred = value; OnPropertyChanged(); }
+        }
+
+        // Whirlpool: percent of full growth it never shrinks below (ccp-bugs #1719). 0 = as shipped.
+        private int _whirlpoolSmallest = SuperCore.WhirlpoolOptions.SmallestDefault;
+        public int WhirlpoolSmallest
+        {
+            get => _whirlpoolSmallest;
+            set { _whirlpoolSmallest = SuperCore.WhirlpoolOptions.ClampSmallest(value); OnPropertyChanged(); }
+        }
+
+        // Whirlpool: grows while the mouse moves or clicks, calms at rest (ccp-bugs #1707). Off = as shipped.
+        private bool _whirlpoolRestless;
+        public bool WhirlpoolRestless
+        {
+            get => _whirlpoolRestless;
+            set { _whirlpoolRestless = value; OnPropertyChanged(); }
+        }
+
+        // Whirlpool: seconds a Loom spiral holds before it melts into a new one ("Always new" only).
+        private int _whirlpoolNewEvery = SuperCore.WhirlpoolOptions.HoldDefault;
+        public int WhirlpoolNewEvery
+        {
+            get => _whirlpoolNewEvery;
+            set { _whirlpoolNewEvery = SuperCore.WhirlpoolOptions.ClampHold(value); OnPropertyChanged(); }
+        }
+
         #endregion
 
         #region Attention Game
@@ -5324,11 +5819,11 @@ namespace ConditioningControlPanel.Models
             set { _brainDrainEnabled = value; OnPropertyChanged(); }
         }
 
-        private int _brainDrainIntensity = 20; // 1-100%
+        private int _brainDrainIntensity = 20; // 0-100%, 0 = no clips (ccp-bugs #1536)
         public int BrainDrainIntensity
         {
             get => _brainDrainIntensity;
-            set { _brainDrainIntensity = Math.Clamp(value, 1, 100); OnPropertyChanged(); }
+            set { _brainDrainIntensity = Math.Clamp(value, 0, 100); OnPropertyChanged(); }
         }
 
         private int _brainDrainVolume = 100; // 0-100%
@@ -5451,6 +5946,19 @@ namespace ConditioningControlPanel.Models
             set { _autoPerformanceMode = value; OnPropertyChanged(); }
         }
 
+        private LighterEffectsMode _lighterEffects = LighterEffectsMode.Auto;
+        /// <summary>
+        /// Avalonia head only (CCP.Avalonia Platform/SoftwareRender.cs): whether the lighter FX tier for
+        /// machines without a GPU applies. Auto follows the renderer probe; On forces it; Off never applies it.
+        /// The WPF head ignores it.
+        /// </summary>
+        [JsonProperty("LighterEffects")]
+        public LighterEffectsMode LighterEffects
+        {
+            get => _lighterEffects;
+            set { _lighterEffects = value; OnPropertyChanged(); }
+        }
+
         private MotionLevel _motionLevel = MotionLevel.Full;
         /// <summary>
         /// How much UI motion is allowed. Full by default; Reduced keeps crossfades but kills
@@ -5491,6 +5999,26 @@ namespace ConditioningControlPanel.Models
         {
             get => _gentleSpeed;
             set { _gentleSpeed = Services.Safety.GentleVisuals.ClampSpeed(value); OnPropertyChanged(); }
+        }
+
+        private bool _pinkComfortLimitOn;
+        /// <summary>
+        /// Accessibility, "Limit pink filter to" (2026-11-23): off by default. When on, the pink tint
+        /// and the V2 fog never paint stronger than <see cref="PinkComfortLimitPct"/>, whatever a
+        /// preset, session, mod or ramp asks for. A global preference like Gentle visuals: never in
+        /// SessionSettings, Preset or the remote generators. Read through Services/Safety/PinkComfortLimit.
+        /// </summary>
+        public bool PinkComfortLimitOn
+        {
+            get => _pinkComfortLimitOn;
+            set { _pinkComfortLimitOn = value; OnPropertyChanged(); }
+        }
+
+        private int _pinkComfortLimitPct = Looks.PinkComfort.DefaultPct;
+        public int PinkComfortLimitPct
+        {
+            get => _pinkComfortLimitPct;
+            set { _pinkComfortLimitPct = Looks.PinkComfort.ClampPct(value); OnPropertyChanged(); }
         }
 
         private Services.BackRoom.BackRoomFxIntensity _backRoomFxIntensity = Services.BackRoom.BackRoomFxIntensity.Normal;
@@ -5663,11 +6191,23 @@ namespace ConditioningControlPanel.Models
             set { _chasterFlashDodge = value; OnPropertyChanged(); }
         }
 
+        private int _chasterNatashaTriggerWeight = 1;
+
+        /// <summary>ccp-bugs #1566: how much likelier a trigger bubble is to be Natasha's red one
+        /// than a plain bubble, 1-10. 1 (the default) = the same one in ten as before. Machine-local
+        /// like every Chaster* setting.</summary>
+        [JsonProperty]
+        public int ChasterNatashaTriggerWeight
+        {
+            get => _chasterNatashaTriggerWeight;
+            set { _chasterNatashaTriggerWeight = Services.Chaster.NatashasFavourite.ClampTriggerWeight(value); OnPropertyChanged(); }
+        }
+
         private int _chasterDailyLimitMinutes = 180;
         private int _chasterBacklogLimitMinutes = 720;
 
         /// <summary>The most a day can add to the lock, in minutes (owner default 3 hours).
-        /// Clamped by TabLimits when read, so a hand edit cannot go past 12 hours.</summary>
+        /// Clamped by TabLimits when read, so a hand edit cannot go past 24 hours.</summary>
         [JsonProperty]
         public int ChasterDailyLimitMinutes
         {
@@ -6070,7 +6610,7 @@ namespace ConditioningControlPanel.Models
         /// <summary>
         /// ccp-bugs #1468: false (default) keeps the idle-timer lines quiet while neither the engine
         /// nor a session runs; the bubble and text still show. True speaks them as before. Lines that
-        /// answer a player action are never affected. Rule: Services.Companion.CompanionIdleVoice.
+        /// answer a player action are never affected. Rule: Services.Companion.CompanionVoicePolicy.
         /// </summary>
         [JsonProperty]
         public bool CompanionSpeaksIdleWhenEngineOff
@@ -7364,6 +7904,32 @@ namespace ConditioningControlPanel.Models
             set { _wallpaperOriginalPath = value ?? ""; OnPropertyChanged(); }
         }
 
+        private string _wallpaperOriginalStyle = "";
+        /// <summary>
+        /// The user's own WallpaperStyle|TileWallpaper, taken before Studio > Wallpaper writes a fit of
+        /// its own (<see cref="CollageWallpaperFit"/>), cleared with <see cref="WallpaperOriginalPath"/> once
+        /// it is back. Empty while CCP writes no fit. Not user-facing; local to this PC.
+        /// </summary>
+        [JsonProperty]
+        public string WallpaperOriginalStyle
+        {
+            get => _wallpaperOriginalStyle;
+            set { _wallpaperOriginalStyle = value ?? ""; OnPropertyChanged(); }
+        }
+
+        private WallpaperFit _collageWallpaperFit = WallpaperFit.Windows;
+        /// <summary>
+        /// Fit for Studio > Wallpaper's Static and Own image pictures (ccp-bugs #1544: stretched on a
+        /// vertical monitor). Windows (default) keeps the user's own fit, as before. Dynamic ignores it:
+        /// it draws one collage per monitor at that monitor's own size.
+        /// </summary>
+        [JsonProperty]
+        public WallpaperFit CollageWallpaperFit
+        {
+            get => _collageWallpaperFit;
+            set { _collageWallpaperFit = Enum.IsDefined(value) ? value : WallpaperFit.Windows; OnPropertyChanged(); }
+        }
+
         private string _wallpaperSourceFolder = "";
         /// <summary>
         /// Folder the wallpaper takeover pulls images from. Empty = default to the
@@ -7374,6 +7940,82 @@ namespace ConditioningControlPanel.Models
         {
             get => _wallpaperSourceFolder;
             set { _wallpaperSourceFolder = value; OnPropertyChanged(); }
+        }
+
+        private bool _collageWallpaperEnabled = false;
+        /// <summary>
+        /// Cinematic collage wallpaper: while a session is active, compose a fresh collage from the
+        /// user's own images (assets/images) and set it as the desktop wallpaper, rotating on
+        /// <see cref="CollageWallpaperIntervalSeconds"/>. Independent of the Takeover
+        /// <see cref="WallpaperEnabled"/> behaviour. The original desktop is restored when it stops.
+        /// </summary>
+        [JsonProperty]
+        public bool CollageWallpaperEnabled
+        {
+            get => _collageWallpaperEnabled;
+            set { _collageWallpaperEnabled = value; OnPropertyChanged(); }
+        }
+
+        private bool _collageRunWithCcp = false;
+        /// <summary>
+        /// "Run with CCP": keep the wallpaper up the whole time CCP is open, not just while the engine
+        /// runs. A Stop leaves it. Panic takes it down until the next Start or launch, like every effect.
+        /// Local to this PC: never in a cloud backup (ProfileSyncService.ExcludedBackupProperties).
+        /// </summary>
+        [JsonProperty]
+        public bool CollageRunWithCcp
+        {
+            get => _collageRunWithCcp;
+            set { _collageRunWithCcp = value; OnPropertyChanged(); }
+        }
+
+        private WallpaperMode _collageMode = WallpaperMode.Static;
+        /// <summary>
+        /// Which wallpaper runs (see <see cref="WallpaperMode"/>): the still collage (default), the moving
+        /// one (<see cref="Services.DynamicWallpaperService"/>, not available in <see cref="PerformanceMode"/>),
+        /// or the user's own picture (<see cref="CollageOwnImagePath"/>). Only one at a time.
+        /// </summary>
+        [JsonProperty]
+        public WallpaperMode CollageMode
+        {
+            get => _collageMode;
+            set { _collageMode = value; OnPropertyChanged(); }
+        }
+
+        private string _collageOwnImagePath = "";
+        /// <summary>The image the user picked for Own image mode (jpg/png/bmp). Used where it is:
+        /// never copied, changed or deleted. Local to this PC: a path means nothing on another one.</summary>
+        [JsonProperty]
+        public string CollageOwnImagePath
+        {
+            get => _collageOwnImagePath;
+            set { _collageOwnImagePath = value ?? ""; OnPropertyChanged(); }
+        }
+
+        private int _collageWallpaperIntervalSeconds = 60;
+        /// <summary>
+        /// How often the collage wallpaper recomposes into a brand-new layout, in seconds. The
+        /// slider spans 10 s to 5 min; the text field can go past that, clamped to 10 s to 24 h.
+        /// Only used while <see cref="CollageWallpaperRotate"/> is on.
+        /// </summary>
+        [JsonProperty]
+        public int CollageWallpaperIntervalSeconds
+        {
+            get => _collageWallpaperIntervalSeconds;
+            set { _collageWallpaperIntervalSeconds = Math.Clamp(value, 10, 86400); OnPropertyChanged(); }
+        }
+
+        private bool _collageWallpaperRotate = true;
+        /// <summary>
+        /// When on, the collage recomposes on <see cref="CollageWallpaperIntervalSeconds"/>. When
+        /// off, it composes ONE collage for the session and holds it (still re-matching the active
+        /// mod's colour, just not cycling).
+        /// </summary>
+        [JsonProperty]
+        public bool CollageWallpaperRotate
+        {
+            get => _collageWallpaperRotate;
+            set { _collageWallpaperRotate = value; OnPropertyChanged(); }
         }
 
         #endregion
@@ -7412,6 +8054,7 @@ namespace ConditioningControlPanel.Models
 
         #region V5.5 Season System
 
+        public bool MergedSignInPending { get; set; }
         private string? _unifiedId = null;
         /// <summary>
         /// Unified user ID from v5.5+ server. Persists across logout to enable
@@ -8161,6 +8804,19 @@ namespace ConditioningControlPanel.Models
             set { _keywordTriggersEnabled = value; OnPropertyChanged(); }
         }
 
+        private bool _awarenessStartOnLaunch = false;
+        /// <summary>
+        /// ccp-bugs #1562: switch Awareness (<see cref="KeywordTriggersEnabled"/>) on at launch,
+        /// like the companion's resume. Off by default, so Awareness still starts off. The launch
+        /// only flips the session flag; the usual access check starts it once the tier is known,
+        /// and the entitlement lapse switches it off again for an account without access.
+        /// </summary>
+        public bool AwarenessStartOnLaunch
+        {
+            get => _awarenessStartOnLaunch;
+            set { _awarenessStartOnLaunch = value; OnPropertyChanged(); }
+        }
+
         private int _keywordBufferTimeoutMs = 3000;
         /// <summary>
         /// Time in ms before the typed text buffer resets (1000-10000)
@@ -8709,6 +9365,28 @@ namespace ConditioningControlPanel.Models
 
         // ---- Piece by Piece pictures (2026-09-28) ----
         // The chess game's Distraction pictures: the Goon Game's flavour model, host-owned.
+
+        private bool? _glassroadPictures;
+        /// <summary>The race's own Scrolller switch: null before the player has pressed it (it then follows the app-wide
+        /// online source), else their last press. App consent is still required (<c>GlassroadRules.PicturesOn</c>).</summary>
+        [JsonProperty("glassroadPictures")]
+        public bool? GlassroadPictures
+        {
+            get => _glassroadPictures;
+            set { _glassroadPictures = value; OnPropertyChanged(); }
+        }
+
+        private bool? _tcPictures;
+        /// <summary>Terms &amp; Conditioning's own Scrolller yes, like <see cref="GlassroadPictures"/>: true once the
+        /// player pressed "Use Scrolller" in the game and the app consent is given, so the game fetches pictures
+        /// although the app-wide source is local. Never false: an off clears it back to null (follow the app).
+        /// The Library's own <see cref="MediaSource"/> is never changed (<c>TcMediaRules.PicturesOn</c>).</summary>
+        [JsonProperty("tcPictures")]
+        public bool? TcPictures
+        {
+            get => _tcPictures;
+            set { _tcPictures = value; OnPropertyChanged(); }
+        }
 
         private string _pbpMediaFlavour = "";
         /// <summary>
@@ -9479,6 +10157,15 @@ namespace ConditioningControlPanel.Models
         /// presents it once, replay lives in Help).</summary>
         public int WhatMovedCardShown { get; set; }
 
+        /// <summary>True once the first-run "Start here" card has opened (the ladder offers it
+        /// once, after the first-run show; replay lives in Help and does not touch this).</summary>
+        public bool StartHereShown { get; set; }
+
+        /// <summary>True once the assets nudge (three cards with an arrow: Library source, adding
+        /// your own, Start on Home) has opened. Offered once per profile; replay lives in Help and
+        /// does not touch this.</summary>
+        public bool AssetsNudgeShown { get; set; }
+
         /// <summary>Old tab keys followed to their new home. The "Moved: Section > Page" toast
         /// shows for the first three hits, then retires itself.</summary>
         public int NavMovedToastHits { get; set; }
@@ -9807,6 +10494,79 @@ namespace ConditioningControlPanel.Models
             set { _emiDeskGlass = value; OnPropertyChanged(); }
         }
 
+        private string? _emiDeskHat;
+        /// <summary>
+        /// Prize Counter hat EMI wears on the desk (<c>desk.hat.*</c>), or null. Clamped to owned grants on
+        /// read (Services/EmiDesk/EmiDeskItems); synced through /v2/equip family desk (DeskEquipSync).
+        /// </summary>
+        [JsonProperty]
+        public string? EmiDeskHat
+        {
+            get => _emiDeskHat;
+            set { _emiDeskHat = value; OnPropertyChanged(); }
+        }
+
+        private string? _emiDeskToy;
+        /// <summary>Prize Counter toy EMI holds on the desk (<c>desk.toy.*</c>), or null. Same rules as the hat.</summary>
+        [JsonProperty]
+        public string? EmiDeskToy
+        {
+            get => _emiDeskToy;
+            set { _emiDeskToy = value; OnPropertyChanged(); }
+        }
+
+        private long _emiDeskEquipUpdatedMs;
+        /// <summary>When the desk pick last changed (unix ms, local or adopted server copy). A server copy is
+        /// adopted only when its updatedAt is newer.</summary>
+        [JsonProperty]
+        public long EmiDeskEquipUpdatedMs
+        {
+            get => _emiDeskEquipUpdatedMs;
+            set { _emiDeskEquipUpdatedMs = Math.Max(0, value); OnPropertyChanged(); }
+        }
+
+        private bool _emiDeskEquipPushOwed;
+        /// <summary>True while a local desk pick has not reached /v2/equip (route missing, offline, signed out).
+        /// The launch pull sends it up instead of adopting the server copy, so a pick made before the route
+        /// deployed is never replaced by an empty server copy stamped by another family's PUT.</summary>
+        [JsonProperty]
+        public bool EmiDeskEquipPushOwed
+        {
+            get => _emiDeskEquipPushOwed;
+            set { _emiDeskEquipPushOwed = value; OnPropertyChanged(); }
+        }
+
+        private string? _profileEquipAccount;
+        /// <summary>The account <see cref="ProfileEquipUpdatedMs"/> and <see cref="ProfileEquipPushOwed"/> belong to
+        /// (Services/Profile/ProfileEquipSync). Null = this client has not settled a frame or avatar here, so an
+        /// existing pick goes up once. Machine-local, like the other two: never in a cloud backup.</summary>
+        [JsonProperty]
+        public string? ProfileEquipAccount
+        {
+            get => _profileEquipAccount;
+            set { _profileEquipAccount = value; OnPropertyChanged(); }
+        }
+
+        private long _profileEquipUpdatedMs;
+        /// <summary>The equip stamp of the frame and avatar on this PC (unix ms). A server copy is adopted only
+        /// when its updatedAt is newer.</summary>
+        [JsonProperty]
+        public long ProfileEquipUpdatedMs
+        {
+            get => _profileEquipUpdatedMs;
+            set { _profileEquipUpdatedMs = Math.Max(0, value); OnPropertyChanged(); }
+        }
+
+        private bool _profileEquipPushOwed;
+        /// <summary>True while a local frame or avatar pick has not reached /v2/equip. It goes up instead of being
+        /// judged against the server copy, whose stamp any other family's PUT can move.</summary>
+        [JsonProperty]
+        public bool ProfileEquipPushOwed
+        {
+            get => _profileEquipPushOwed;
+            set { _profileEquipPushOwed = value; OnPropertyChanged(); }
+        }
+
         private double _emiDeskWidth = 220;
         /// <summary>
         /// Her body width in DIPs, mirrored from the widget's own resize handle. Clamped to the
@@ -9851,6 +10611,16 @@ namespace ConditioningControlPanel.Models
         {
             get => _deeperPlayerWindowTop;
             set { _deeperPlayerWindowTop = value; OnPropertyChanged(); }
+        }
+
+        // Avalonia's display scale and the WPF-compatible coordinates it was saved with.
+        // Null for WPF saves made before the hint existed.
+        private double[]? _deeperPlayerWindowPositionHint;
+        [JsonProperty]
+        public double[]? DeeperPlayerWindowPositionHint
+        {
+            get => _deeperPlayerWindowPositionHint;
+            set { _deeperPlayerWindowPositionHint = value; OnPropertyChanged(); }
         }
 
         private double _deeperPlayerWindowWidth;
@@ -9915,6 +10685,231 @@ namespace ConditioningControlPanel.Models
         {
             get => _audioPlaylistEnhancements;
             set { _audioPlaylistEnhancements = value; OnPropertyChanged(); }
+        }
+
+        private Dictionary<string, int> _superModes = new();
+        /// <summary>
+        /// The player's pick per Super effect, keyed by <c>SuperEffect</c> name: 0 Classic, 1 Both, 2 Super only
+        /// (<c>SuperMode</c>). Absent = Both. Read only through <c>SuperAccess</c>, which also asks the tier gate.
+        /// </summary>
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public Dictionary<string, int> SuperModes
+        {
+            get => _superModes;
+            set { _superModes = value ?? new(); OnPropertyChanged(); }
+        }
+
+        private List<string> _superEffectsOn = new();
+        /// <summary>
+        /// Super effects the player has switched on, as <c>SuperEffect</c> names. Read only through
+        /// <c>SuperAccess</c>, which also asks the tier gate; a name left here after a lapse is inert.
+        /// </summary>
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public List<string> SuperEffectsOn
+        {
+            get => _superEffectsOn;
+            set { _superEffectsOn = value ?? new(); OnPropertyChanged(); }
+        }
+
+        // Super Afterglow's own option box (Services/Super/AfterglowOptions). Defaults are the effect as
+        // it shipped. Cosmetic: they travel with the cloud profile like every neighbour.
+        private int _afterglowFrequency = Services.Super.AfterglowOptions.FrequencyDefault;
+        /// <summary>Afterglow pops, 1 (rare) to 10 (often). Its own clock, not the main subliminal's. 5 = 1.5..4.5 s.</summary>
+        [JsonProperty]
+        public int AfterglowFrequency
+        {
+            get => _afterglowFrequency;
+            set { _afterglowFrequency = Services.Super.AfterglowOptions.ClampFrequency(value); OnPropertyChanged(); }
+        }
+
+        private int _afterglowCount = Services.Super.AfterglowOptions.CountDefault;
+        /// <summary>Words per Afterglow pop, 1 to 4 (a small burst).</summary>
+        [JsonProperty]
+        public int AfterglowCount
+        {
+            get => _afterglowCount;
+            set { _afterglowCount = Services.Super.AfterglowOptions.ClampCount(value); OnPropertyChanged(); }
+        }
+
+        private int _afterglowSize = Services.Super.AfterglowOptions.SizeDefault;
+        /// <summary>Afterglow word size, 1 (20 DIP) to 10 (90 DIP). 5 = 40 DIP.</summary>
+        [JsonProperty]
+        public int AfterglowSize
+        {
+            get => _afterglowSize;
+            set { _afterglowSize = Services.Super.AfterglowOptions.ClampSize(value); OnPropertyChanged(); }
+        }
+
+        private string _afterglowColorA = Services.Super.AfterglowOptions.ColorADefault;
+        /// <summary>First Afterglow glow colour, "#RRGGBB". A bad value falls back to pink.</summary>
+        [JsonProperty]
+        public string AfterglowColorA
+        {
+            get => _afterglowColorA;
+            set { _afterglowColorA = Services.Super.AfterglowOptions.Normalise(value, Services.Super.AfterglowOptions.ColorADefault); OnPropertyChanged(); }
+        }
+
+        private string _afterglowColorB = Services.Super.AfterglowOptions.ColorBDefault;
+        /// <summary>Second Afterglow glow colour, "#RRGGBB". A bad value falls back to mint.</summary>
+        [JsonProperty]
+        public string AfterglowColorB
+        {
+            get => _afterglowColorB;
+            set { _afterglowColorB = Services.Super.AfterglowOptions.Normalise(value, Services.Super.AfterglowOptions.ColorBDefault); OnPropertyChanged(); }
+        }
+
+        private int _afterglowDuration = Services.Super.AfterglowOptions.DurationDefault;
+        /// <summary>How long Afterglow words stay, 1-10 (5 = the shipped 0.42 s, 10 = about 1.7 s).</summary>
+        [JsonProperty]
+        public int AfterglowDuration
+        {
+            get => _afterglowDuration;
+            set { _afterglowDuration = Services.Super.AfterglowOptions.ClampDuration(value); OnPropertyChanged(); }
+        }
+
+        private int _afterglowOpacity = Services.Super.AfterglowOptions.OpacityDefault;
+        /// <summary>Afterglow words, echoes and sparks opacity in percent, 10-100.</summary>
+        [JsonProperty]
+        public int AfterglowOpacity
+        {
+            get => _afterglowOpacity;
+            set { _afterglowOpacity = Services.Super.AfterglowOptions.ClampOpacity(value); OnPropertyChanged(); }
+        }
+
+        private int _afterglowTilt = Services.Super.AfterglowOptions.TiltSliderDefault;
+        /// <summary>How much Afterglow words tilt, 0-10 (0 = straight, 5 = about 8 degrees, 10 = double).</summary>
+        [JsonProperty]
+        public int AfterglowTilt
+        {
+            get => _afterglowTilt;
+            set { _afterglowTilt = Services.Super.AfterglowOptions.ClampTilt(value); OnPropertyChanged(); }
+        }
+
+        private bool _afterglowOnly;
+        /// <summary>
+        /// "Use only Afterglow": while Afterglow runs, the normal subliminal cards are not shown, only
+        /// the near-cursor words. Off by default; ignored whenever Afterglow itself is not running.
+        /// </summary>
+        [JsonProperty]
+        public bool AfterglowOnly
+        {
+            get => _afterglowOnly;
+            set { _afterglowOnly = value; OnPropertyChanged(); }
+        }
+
+        // Super option boxes, lane C (owner 2026-11-15). Clamps and defaults: CCP.Core/Super/*Options.cs.
+
+        // Scrawl: how long a wall stamp stays, in seconds.
+        private int _scrawlStampSeconds = SuperCore.ScrawlOptions.StampSecondsDefault;
+        public int ScrawlStampSeconds
+        {
+            get => _scrawlStampSeconds;
+            set { _scrawlStampSeconds = SuperCore.ScrawlOptions.ClampStampSeconds(value); OnPropertyChanged(); }
+        }
+
+        // Scrawl: the most stamps the walls hold at once.
+        private int _scrawlStampCap = SuperCore.ScrawlOptions.StampCapDefault;
+        public int ScrawlStampCap
+        {
+            get => _scrawlStampCap;
+            set { _scrawlStampCap = SuperCore.ScrawlOptions.ClampStampCap(value); OnPropertyChanged(); }
+        }
+
+        // Scrawl: stamp size in percent of the bouncing text size.
+        private int _scrawlStampSize = SuperCore.ScrawlOptions.StampSizeDefault;
+        public int ScrawlStampSize
+        {
+            get => _scrawlStampSize;
+            set { _scrawlStampSize = SuperCore.ScrawlOptions.ClampStampSize(value); OnPropertyChanged(); }
+        }
+
+        // Scrawl: slam strength in percent; 0 = a click on a word is never taken.
+        private int _scrawlSlam = SuperCore.ScrawlOptions.SlamDefault;
+        public int ScrawlSlam
+        {
+            get => _scrawlSlam;
+            set { _scrawlSlam = SuperCore.ScrawlOptions.ClampSlam(value); OnPropertyChanged(); }
+        }
+
+        // Afterglow (take two): how many ghosts make a line.
+        private int _afterglowLineWords = SuperCore.AfterglowLineOptions.WordsDefault;
+        public int AfterglowLineWords
+        {
+            get => _afterglowLineWords;
+            set { _afterglowLineWords = SuperCore.AfterglowLineOptions.ClampWords(value); OnPropertyChanged(); }
+        }
+
+        // Afterglow (take two): how long the finished line stays lit, in seconds.
+        private double _afterglowLineHold = SuperCore.AfterglowLineOptions.HoldDefault;
+        public double AfterglowLineHold
+        {
+            get => _afterglowLineHold;
+            set { _afterglowLineHold = SuperCore.AfterglowLineOptions.ClampHold(value); OnPropertyChanged(); }
+        }
+
+        // Afterglow (take two): how bright a resting ghost is, in percent.
+        private int _afterglowGhostOpacity = SuperCore.AfterglowLineOptions.GhostDefault;
+        public int AfterglowGhostOpacity
+        {
+            get => _afterglowGhostOpacity;
+            set { _afterglowGhostOpacity = SuperCore.AfterglowLineOptions.ClampGhost(value); OnPropertyChanged(); }
+        }
+
+        // Afterglow (take two): while the V2 runs, the normal subliminal cards rest unless this is on (owner 2026-11-17).
+        private bool _afterglowAlsoBase = SuperCore.AfterglowBase.AlsoBaseDefault;
+        public bool AfterglowAlsoBase
+        {
+            get => _afterglowAlsoBase;
+            set { _afterglowAlsoBase = value; OnPropertyChanged(); }
+        }
+
+        // Froth: the biggest a merged bubble may grow, in sizes of a fresh one. Never changes pay.
+        private double _frothMaxSize = SuperCore.FrothOptions.MaxSizeDefault;
+        public double FrothMaxSize
+        {
+            get => _frothMaxSize;
+            set { _frothMaxSize = SuperCore.FrothOptions.ClampMaxSize(value); OnPropertyChanged(); }
+        }
+
+        // Froth: how far a big pop sets off its neighbours, in percent; 0 = no chains.
+        private int _frothPopReach = SuperCore.FrothOptions.ReachDefault;
+        public int FrothPopReach
+        {
+            get => _frothPopReach;
+            set { _frothPopReach = SuperCore.FrothOptions.ClampReach(value); OnPropertyChanged(); }
+        }
+
+        // Froth: how hard the cursor pushes bubbles, in percent; 0 = never.
+        private int _frothCursorPush = SuperCore.FrothOptions.PushDefault;
+        public int FrothCursorPush
+        {
+            get => _frothCursorPush;
+            set { _frothCursorPush = SuperCore.FrothOptions.ClampPush(value); OnPropertyChanged(); }
+        }
+
+        private int _superPreviewUsedWeek = -1;
+        /// <summary>
+        /// Week index (<c>SuperPreviewRule.WeekIndex</c>, Monday UTC weeks) of the last weekly free
+        /// Super try. -1 = never. One 10 second try per week.
+        /// </summary>
+        [JsonProperty]
+        public int SuperPreviewUsedWeek
+        {
+            get => _superPreviewUsedWeek;
+            set { _superPreviewUsedWeek = value; OnPropertyChanged(); }
+        }
+
+        private Dictionary<string, bool> _studioSectionsOpen = new();
+        /// <summary>
+        /// Which Studio option sections (Features/OptionSection) this PC left open or closed, by
+        /// section id. A view preference of this PC only: never in a preset, the session journal,
+        /// sync or a cloud backup (ProfileSyncService.ExcludedBackupProperties).
+        /// </summary>
+        [JsonProperty]
+        public Dictionary<string, bool> StudioSectionsOpen
+        {
+            get => _studioSectionsOpen;
+            set => _studioSectionsOpen = value ?? new Dictionary<string, bool>();
         }
 
         private bool _companionAsksEnabled = true;

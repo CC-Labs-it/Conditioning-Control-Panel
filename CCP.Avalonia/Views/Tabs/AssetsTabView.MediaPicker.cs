@@ -32,9 +32,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     ///
     /// Deviations: the consent ask is AWAITED (MessageDialog is async) and MediaSource is written
     /// only after Yes; the chips are put back first so nothing reads "Reddit" while it waits.
-    /// WPF's InvalidateAssetPoolsAfterSelectionChange has no target here: no flash/video service
-    /// on this head consumes online media yet (parity row views-tab-assets), so the switch is
-    /// ResetAllChannels + Save, which is what intake (the one consumer) reads.
+    /// ResetAllChannels + Save updates intake and mandatory videos: the video pool checks the
+    /// live selection before accepting a batch or drawing.
     /// </summary>
     public partial class AssetsTabView
     {
@@ -67,6 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>Builds the picker once, then re-syncs it to settings (WPF InitializeRemoteMediaPicker).</summary>
         internal void InitializeRemoteMediaPicker()
         {
+            WireOnlineMeter();   // The meter must not depend on the picker successfully building its tiles.
             try
             {
                 if (!_pickerWired)
@@ -90,7 +90,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     };
                 }
                 RefreshRemoteMediaPicker();
-                WireOnlineMeter();   // AssetsTabView.OnlineMeter.cs: the card, the note and the credit
             }
             catch (Exception ex) { Log.Warning(ex, "Remote media picker init failed"); }
         }
@@ -99,9 +98,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void SetFineTuneOpen(bool open)
         {
             _fineTuneOpen = open;
-            RemoteFineTuneScroll.IsVisible = open;
-            AssetBrowserSection.IsVisible = !open;
-            TxtRemoteFineTuneChevron.Kind = open ? IconKind.ChevronUp : IconKind.ChevronDown;
+            ApplyFineTuneLayout(open, CoreSettings.Current.MediaSource != MediaSrcLocal);
+        }
+
+        internal RowDefinition RowMediaSource => MediaLayout.RowDefinitions[1];
+        internal RowDefinition RowAssetBrowser => MediaLayout.RowDefinitions[4];
+
+        internal void ApplyFineTuneLayout(bool open, bool remoteInPlay)
+        {
+            var shows = open && remoteInPlay;
+            RemoteFineTuneScroll.IsVisible = shows;
+            AssetBrowserSection.IsVisible = !shows;
+            RowMediaSource.Height = shows ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            RowAssetBrowser.MinHeight = shows ? 0 : 260;
+            RowAssetBrowser.Height = shows ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            TxtRemoteFineTuneChevron.Kind = shows ? IconKind.ChevronUp : IconKind.ChevronDown;
         }
 
         private void BuildSourceChips()
@@ -219,17 +230,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>The ask's title and text, shared with the launcher's media dialog (WPF asks the same, word for word).</summary>
-        internal static (string Title, string Message) RemoteMediaConsentText()
-        {
-            var title = LocOr("title_remote_media_consent", "Use Reddit media?");
-            var message = LocOr("msg_remote_media_consent",
-                "Pull media from Reddit?\n\n" +
-                "The app will stream images and clips from the subreddits you pick, straight from your own machine. " +
-                "Nothing is saved to your disk, nothing is uploaded, and none of it goes through our servers.\n\n" +
-                "It is adult content and it is not curated by us - you choose the niches and subreddits, and only those are ever fetched.\n\n" +
-                "Turn it on?");
-            return (title, message);
-        }
+        internal static (string Title, string Message) RemoteMediaConsentText() => (
+            LocOr(ConditioningControlPanel.Services.Fyp.Online.RemoteMediaConsentCopy.TitleKey, ConditioningControlPanel.Services.Fyp.Online.RemoteMediaConsentCopy.Title),
+            LocOr(ConditioningControlPanel.Services.Fyp.Online.RemoteMediaConsentCopy.MessageKey, ConditioningControlPanel.Services.Fyp.Online.RemoteMediaConsentCopy.Message));
 
         private void RemoteNicheChip_Changed()
         {

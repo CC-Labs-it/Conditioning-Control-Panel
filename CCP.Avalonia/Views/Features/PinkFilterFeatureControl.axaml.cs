@@ -37,8 +37,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public PinkFilterFeatureControl()
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
+            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Steam();   // the gold box's own rows (WPF SuperRows)
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
+            ChkUnderEffects.IsCheckedChanged += ChkUnderEffects_Changed;
             SliderOpacity.ValueChanged += SliderOpacity_Changed;
             CmbMonitor.DropDownOpened += (_, _) => PopulateMonitors();
             CmbMonitor.SelectionChanged += CmbMonitor_Changed;
@@ -89,6 +91,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 ChkEnable.IsChecked = s.PinkFilterEnabled;
                 SliderOpacity.Value = s.PinkFilterOpacity;
                 TxtOpacity.Text = $"{s.PinkFilterOpacity}%";
+                UpdateComfortClip(s.PinkFilterOpacity);
+                ChkUnderEffects.IsChecked = s.PinkFilterUnderEffects;
                 UpdateSwatch();
                 PopulateMonitors();
             }
@@ -102,10 +106,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (e.PropertyName == nameof(AppSettings.PinkFilterEnabled) ||
                 e.PropertyName == nameof(AppSettings.PinkFilterOpacity) ||
                 e.PropertyName == nameof(AppSettings.PinkFilterColor) ||
-                e.PropertyName == nameof(AppSettings.PinkFilterTargetMonitor))
+                e.PropertyName == nameof(AppSettings.PinkFilterUnderEffects) ||
+                e.PropertyName == nameof(AppSettings.PinkFilterTargetMonitor) ||
+                e.PropertyName == nameof(AppSettings.PinkComfortLimitOn) ||
+                e.PropertyName == nameof(AppSettings.PinkComfortLimitPct))
             {
                 Dispatcher.UIThread.Post(LoadFromSettings);
             }
+        }
+
+        /// <summary>The small note under the slider while the Accessibility limit holds it back
+        /// (WPF PinkFilterFeatureControl.UpdateComfortClip).</summary>
+        private void UpdateComfortClip(int filterPct)
+        {
+            var s = CoreSettings.Current;
+            bool clips = s != null && ConditioningControlPanel.Looks.PinkComfort.Clips(filterPct, s.PinkComfortLimitOn, s.PinkComfortLimitPct);
+            TxtComfortClip.IsVisible = clips;
+            if (clips)
+                TxtComfortClip.Text = string.Format(Loc.Get("hint_pink_comfort_clip"), ConditioningControlPanel.Looks.PinkComfort.ClampPct(s!.PinkComfortLimitPct));
         }
 
         private void ChkEnable_Changed(object? sender, RoutedEventArgs e)
@@ -119,11 +137,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             PinkFilterOverlay.Refresh(this);
         }
 
+        // #1546 (WPF PinkFilterFeatureControl.xaml.cs:90-98): tint under spirals, subliminals,
+        // bubbles and text. Re-sorts a live tint at once.
+        private void ChkUnderEffects_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            var s = CoreSettings.Current;
+            var want = ChkUnderEffects.IsChecked ?? false;
+            if (s.PinkFilterUnderEffects == want) return;   // an echo of the seed must not save
+            s.PinkFilterUnderEffects = want;
+            CoreSettings.Save();
+            PinkFilterOverlay.SyncOrder();
+        }
+
         private void SliderOpacity_Changed(object? sender, RangeBaseValueChangedEventArgs e)
         {
             if (_isLoading) return;
             var v = (int)e.NewValue;
             TxtOpacity.Text = $"{v}%";
+            UpdateComfortClip(v);
             CoreSettings.Current.PinkFilterOpacity = v;
             CoreSettings.Save();
             PinkFilterOverlay.Refresh(this);

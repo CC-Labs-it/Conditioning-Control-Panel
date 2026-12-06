@@ -22,6 +22,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public string Icon { get; init; } = "";
         public string Name { get; init; } = "";
         public string Description { get; init; } = "";
+        public string? DescriptionTooltip { get; init; }
         public int Current { get; init; }
         public int Target { get; init; }
         public bool IsCompleted { get; init; }
@@ -94,6 +95,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             AvaloniaXamlLoader.Load(this);
 
             _root = this.FindControl<Border>("Root")!;
+            _goHint = this.FindControl<Border>("GoHint")!;
+            _goHint.RenderTransform = _hintSlide;
             _track = this.FindControl<Border>("Track")!;
             _fill = this.FindControl<Border>("Fill")!;
             _completedOverlay = this.FindControl<Border>("CompletedOverlay")!;
@@ -149,6 +152,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _questIcon.IsVisible = !string.IsNullOrEmpty(m.Icon);
             _txtName.Text = m.Name;
             _txtDesc.Text = m.Description;
+            ToolTip.SetTip(_txtDesc, m.DescriptionTooltip);
             _txtDesc.IsVisible = !string.IsNullOrWhiteSpace(m.Description);
 
             _txtXp.Text = m.XpText;
@@ -198,6 +202,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         /// <summary>WPF's "+9%🔥 +10%🔃" multipliers: the text plus Fluent Fire / ArrowSync inline.
         /// Shared with the weekly card. False (and empty) when neither applies.</summary>
+        // shortcut: Avalonia #22339 (12.1.3-12.1.6): a TextBlock hidden on its own IsVisible that still holds an
+        // InlineUIContainer measures it inside the render pass and throws. Hide these lines with SetBonus(t, 0, 0),
+        // which empties the inlines, never with IsVisible = false alone. Drop when #22339 is fixed upstream.
         internal static bool SetBonus(TextBlock t, int streakPct, int rerollPct, string open = "", string close = "")
         {
             var inlines = new InlineCollection();
@@ -230,9 +237,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _xpIcon.IsVisible = false;
             _txtName.Text = title;
             _txtDesc.Text = subtitle;
+            ToolTip.SetTip(_txtDesc, null);
             _txtDesc.IsVisible = true;
             _txtXp.Text = "";
-            _txtXpBonus.IsVisible = false;
+            _txtXpBonus.IsVisible = SetBonus(_txtXpBonus, 0, 0);   // drops the seeded icon (#22339, see SetBonus)
             _art.Source = null;
             _completedOverlay.IsVisible = false;
             _root.BorderBrush = RestBorder;
@@ -284,6 +292,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             catch (Exception ex) { Log.Debug("DailyQuestCard bar: {E}", ex.Message); }
         }
 
+        internal void SetNavigable(bool value)
+        {
+            _canNavigate = value;
+            if (!value)
+            {
+                _lift.Active = _glow.Active = false;
+                SetHint(false, snap: true);
+                SetLift(1.0);
+                SetGlow(0);
+            }
+        }
+
+        private readonly Border _goHint;
+        private readonly TranslateTransform _hintSlide = new();
+        private readonly Tween _hint = new();
+        private bool _hintOn;
+
+        private bool _canNavigate = true; // The constructor paints a navigable design sample.
+
         // ---- INTERACTION ---------------------------------------------------------
 
         // WPF: MotionFx.HoverLift(Root) - scale to 1.02 over 150 ms QuadraticEase-out, snapped (not
@@ -293,8 +320,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         // layer), cleared once the fade lands so nothing is drawn at rest - the same contract.
         private void OnCardPointerEntered(object? sender, PointerEventArgs e)
         {
+            if (!_canNavigate) return;
             try
             {
+                SetHint(true);
                 if (!AllowTransitions()) { _lift.Active = false; SetLift(HoverLiftScale); return; }
                 Start(_lift, _liftScale.ScaleX, HoverLiftScale, HoverMs, quadOut: true);
                 Start(_glow, _glowLevel, 1, GlowInMs, quadOut: false);
@@ -306,6 +335,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             try
             {
+                SetHint(false);
                 if (!AllowTransitions())
                 {
                     _lift.Active = _glow.Active = false;
@@ -317,6 +347,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 Start(_glow, _glowLevel, 0, GlowOutMs, quadOut: false);
             }
             catch (Exception ex) { Log.Debug("DailyQuestCard hover out: {E}", ex.Message); }
+        }
+
+        // WPF QuestGoHint: fade and travel right, with motion-off snapping.
+        private void SetHint(bool on, bool snap = false)
+        {
+            if (on == _hintOn && !snap) return;
+            _hintOn = on;
+            if (snap || !AllowTransitions())
+            {
+                _hint.Active = false;
+                _goHint.Opacity = on ? 1 : 0;
+                _goHint.IsVisible = on;
+                _hintSlide.X = 0;
+                return;
+            }
+            _goHint.IsVisible = true;
+            _hintSlide.X = on ? -4 : 0;
+            Start(_hint, _goHint.Opacity, on ? 1 : 0,
+                ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(on ? 140 : 120), quadOut: on);
         }
 
         // ---- MOTION CLOCK --------------------------------------------------------
@@ -378,9 +427,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 if (_lift.Active) SetLift(_lift.Sample());
                 if (_glow.Active) SetGlow(_glow.Sample());
                 if (_bar.Active) _fill.Width = Math.Max(0, _bar.Sample());
+                if (_hint.Active)
+                {
+                    _goHint.Opacity = _hint.Sample();
+                    _hintSlide.X = _hintOn ? -4 * (1 - _goHint.Opacity) : 4 * (1 - _goHint.Opacity);
+                    if (!_hint.Active && !_hintOn) _goHint.IsVisible = false;
+                }
             }
-            catch (Exception ex) { _lift.Active = _glow.Active = _bar.Active = false; Log.Debug("DailyQuestCard motion: {E}", ex.Message); }
-            if (!_lift.Active && !_glow.Active && !_bar.Active) _clock?.Stop();
+            catch (Exception ex) { _lift.Active = _glow.Active = _bar.Active = _hint.Active = false; Log.Debug("DailyQuestCard motion: {E}", ex.Message); }
+            if (!_lift.Active && !_glow.Active && !_bar.Active && !_hint.Active) _clock?.Stop();
         }
 
         private void SetLift(double scale) => _liftScale.ScaleX = _liftScale.ScaleY = scale;

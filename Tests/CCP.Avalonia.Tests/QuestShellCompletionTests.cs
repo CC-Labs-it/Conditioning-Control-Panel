@@ -33,7 +33,7 @@ public sealed class QuestShellCompletionTests
         var s = settings.Current;
         (s.Welcomed, s.HasAcceptedAgeVerification, s.WhatMovedCardShown, s.AvatarEnabled) = (true, true, 1, false);
         s.MotionLevel = MotionLevel.Full;
-        s.SuppressPerkNotifications = true; // WPF's opt-out does not suppress the in-app burst.
+        s.PerkEffects = ConditioningControlPanel.Models.PerkEffectsMode.NoCards; // WPF's opt-out does not suppress the in-app burst.
         var dir = Directory.CreateTempSubdirectory("ccp-quest-shell-").FullName;
         using var quests = new QuestService(null, dir);
         quests.Progress.DailyQuests = new List<ActiveQuest> { new("pop_parade_d"), new("flash_rush_d"), new("spiral_sink_d") };
@@ -55,6 +55,44 @@ public sealed class QuestShellCompletionTests
             AvApp.Quests = oldQuests;
             CoreSettings.ServiceProvider = oldSettings;
             try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    });
+
+    [Fact]
+    public void CompletionVoiceHonoursOptOutAndBothStopPathsCutIt() => Run((shell, quests) =>
+    {
+        var oldBuild = ConditioningControlPanel.Services.Flash.FlashVoicePool.Build;
+        var oldPlay = CoreAudio.PlayStoppableProvider;
+        var file = Path.GetTempFileName();
+        int played = 0, stopped = 0;
+        try
+        {
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Reset();
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Build = _ => new List<string> { file };
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, _) => { played++; return () => stopped++; };
+            CoreSettings.Current.FlashAudioEnabled = false;
+            quests.TrackBubblesPopped(10_000);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, played);
+            CoreSettings.Current.PerkEffects = ConditioningControlPanel.Models.PerkEffectsMode.Full;
+            quests.TrackSpiralMinutes(10_000);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, played);
+            AvApp.StopDesktopOverlays();
+            Assert.Equal(1, stopped);
+            for (int i = 0; i < 200; i++) quests.TrackFlashImage();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, played);
+            PanicSurfaces.All.Single(s => s.Id == "quest-voice").Stop(shell);
+            Assert.Equal(2, stopped);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Flash.FlashCelebrationVoice.Stop();
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Build = oldBuild;
+            ConditioningControlPanel.Services.Flash.FlashVoicePool.Reset();
+            CoreAudio.PlayStoppableProvider = oldPlay;
+            File.Delete(file);
         }
     });
 

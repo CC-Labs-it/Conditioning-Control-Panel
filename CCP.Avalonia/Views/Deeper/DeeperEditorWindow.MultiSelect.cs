@@ -1,3 +1,4 @@
+using Avalonia.Interactivity;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -41,6 +42,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private Point _rbStartCanvasPt;
         private const double RubberBandThresholdPx = 3.0;
 
+        /// <summary>
+        /// Single removal path for a region, shared by bulk delete and the
+        /// inspector's Delete button: detaches any rule constrained to it and
+        /// drops the paired Rule-kind TimelineItem the loader projected for it
+        /// (otherwise BackProject on save resurrects the region from the orphan).
+        /// </summary>
+        internal void RemoveRegionFromModel(Region r)
+        {
+            _enhancement.Regions.Remove(r);
+            _selectionSet.Remove(r);
+            foreach (var rule in _enhancement.Rules)
+            {
+                if (rule.RegionConstraint == r.Id) rule.RegionConstraint = null;
+            }
+            if (!string.IsNullOrEmpty(r.Id))
+            {
+                _enhancement.TimelineItems.RemoveAll(ti =>
+                    ti != null
+                    && ti.Kind == TimelineItemKind.Rule
+                    && ti.Id == r.Id);
+            }
+        }
+
         // -- Clipboard ---------------------------------------------------------
         // Process-wide so the user can copy in one editor window and paste in another.
         internal static class DeeperClipboard
@@ -52,6 +76,110 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             public static bool HasContent =>
                 Items.Count > 0 || Regions.Count > 0 || Haptics.Count > 0;
         }
+
+        // WPF DeeperEditorWindow.MultiSelect.cs:406, :631, :731-797.
+        internal void EnsurePrimaryInSelectionSet()
+        {
+            if (_selectionSet.Count > 0) return;
+            if (_selectedRegion != null) _selectionSet.Add(_selectedRegion);
+            else if (_selectedHaptic != null) _selectionSet.Add(_selectedHaptic);
+            else if (_selectedEffect != null) _selectionSet.Add(_selectedEffect);
+        }
+
+        /// <summary>Redraw every lane plus the summary strip and Items list after a
+        /// selection-set change that did not go through a SelectXxx setter.</summary>
+        internal void RefreshSelectionVisuals()
+        {
+            RebuildRegionVisuals();
+            RebuildHapticVisuals();
+            RebuildEffectVisuals();
+            RebuildRuleVisuals();
+            RefreshRulesList();
+        }
+
+        internal bool HasAnySelection =>
+            _selectionSet.Count > 0 || _selectedRegion != null || _selectedHaptic != null
+            || _selectedEffect != null || _selectedRule != null;
+
+        /// <summary>Delete key / context "Delete": bulk when a set is active, else
+        /// the primary item through its inspector delete path (same undo + cleanup).</summary>
+        internal void DeleteCurrentSelection()
+        {
+            if (_selectionSet.Count > 1) { DeleteSelection(); return; }
+            if (_selectedRegion != null) { BtnDeleteRegion_Click(this, new RoutedEventArgs()); return; }
+            if (_selectedHaptic != null) { BtnDeleteHaptic_Click(this, new RoutedEventArgs()); return; }
+            if (_selectedEffect != null) { BtnDeleteEffect_Click(this, new RoutedEventArgs()); return; }
+            if (_selectedRule != null) { BtnDeleteRule_Click(this, new RoutedEventArgs()); return; }
+            if (_selectionSet.Count == 1) DeleteSelection();
+        }
+
+        // -- Keyboard nudge / jump --------------------------------------------
+
+        private double ClampStart(double start, double length)
+        {
+            var max = _totalSeconds > 0 ? Math.Max(0, _totalSeconds - length) : double.MaxValue;
+            return Math.Max(0, Math.Min(max, start));
+        }
+
+        /// <summary>Left / Right arrow: shift the selection by <paramref name="delta"/> seconds.</summary>
+        internal void NudgeSelection(double delta)
+        {
+            EnsurePrimaryInSelectionSet();
+            var rule = _selectionSet.Count == 0 ? _selectedRule : null;
+            if (_selectionSet.Count == 0 && rule == null) return;
+            PushUndoSnapshot();
+            if (rule != null)
+            {
+                if (rule.Trigger is TimeReachedTrigger tr) tr.Time = ClampStart(tr.Time + delta, 0);
+                var band = _enhancement.Regions.FirstOrDefault(r => r != null && r.Id == rule.RegionConstraint);
+                if (band != null) ShiftItem(band, delta);
+            }
+            foreach (var sel in _selectionSet) ShiftItem(sel, delta);
+            MarkDirty();
+            UpdateSelectedSidePanel();
+            RefreshSelectionVisuals(); // rebuilds the pin lane too
+            ScheduleValidation();
+        }
+
+        private void ShiftItem(object item, double delta)
+        {
+            switch (item)
+            {
+                case Region r:
+                    var len = Math.Max(0, r.End - r.Start);
+                    r.Start = ClampStart(r.Start + delta, len);
+                    r.End = r.Start + len;
+                    break;
+                case HapticEvent ev:
+                    ev.Start = ClampStart(ev.Start + delta, ev.Duration);
+                    break;
+                case TimelineItem ti:
+                    ti.Start = ClampStart(ti.Start + delta, Math.Max(0, ti.Duration));
+                    break;
+            }
+        }
+
+        /// <summary>[ / ]: move the playhead to the previous / next item start.</summary>
+        internal void JumpToAdjacentItemStart(bool forward)
+        {
+            if (_totalSeconds <= 0) return;
+            var starts = new List<double>();
+            foreach (var r in _enhancement.Regions) if (r != null) starts.Add(r.Start);
+            foreach (var t in _enhancement.HapticTracks)
+                if (t?.Events != null) foreach (var ev in t.Events) if (ev != null) starts.Add(ev.Start);
+            foreach (var ti in _enhancement.TimelineItems)
+                if (ti != null && ti.Kind == TimelineItemKind.Effect) starts.Add(ti.Start);
+            foreach (var rule in _enhancement.Rules)
+                if (rule?.Trigger is TimeReachedTrigger tr) starts.Add(tr.Time);
+            const double eps = 0.01;
+            var candidates = forward
+                ? starts.Where(s => s > _currentSeconds + eps)
+                : starts.Where(s => s < _currentSeconds - eps);
+            if (!candidates.Any()) return;
+            var target = forward ? candidates.Min() : candidates.Max();
+            SeekToFraction(target / _totalSeconds);
+        }
+
 
         // -- Undo / Redo (snapshot-based) -------------------------------------
         // Snapshots are JSON of the entire Enhancement; for a typical project (~10-100KB) and a
@@ -325,21 +453,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                     switch (sel)
                     {
                         case Region r:
-                            _enhancement.Regions.Remove(r);
-                            // Detach any rule that pointed at this region.
-                            foreach (var rule in _enhancement.Rules)
-                            {
-                                if (rule.RegionConstraint == r.Id) rule.RegionConstraint = null;
-                            }
-                            // Remove the paired Rule-kind TimelineItem the loader projected for
-                            // this region, otherwise BackProject on save resurrects it.
-                            if (!string.IsNullOrEmpty(r.Id))
-                            {
-                                _enhancement.TimelineItems.RemoveAll(ti =>
-                                    ti != null
-                                    && ti.Kind == TimelineItemKind.Rule
-                                    && ti.Id == r.Id);
-                            }
+                            RemoveRegionFromModel(r);
                             break;
                         case HapticEvent ev:
                             foreach (var track in _enhancement.HapticTracks)
@@ -361,6 +475,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 RebuildRegionVisuals();
                 RebuildHapticVisuals();
                 RebuildEffectVisuals();
+                RebuildRuleVisuals();
                 RefreshRulesList();
                 ScheduleValidation();
             }
@@ -514,25 +629,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         internal void PushUndoSnapshot()
         {
             if (_suppressUndoSnapshot) return;
+            ResetInspectorSession();
             try
             {
-                var json = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone());
-                _undo.Push(json);
-                while (_undo.Count > UndoCap)
-                {
-                    // Stack lacks Dequeue - copy, drop the oldest (bottom), rebuild.
-                    var arr = _undo.ToArray(); // top first
-                    _undo.Clear();
-                    int keep = Math.Min(arr.Length, UndoCap);
-                    for (int i = keep - 1; i >= 0; i--) _undo.Push(arr[i]);
-                    break;
-                }
-                _redo.Clear();
+                PushUndoJson(JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone()));
             }
             catch (Exception ex)
             {
                 Log.Debug("DeeperEditor: PushUndoSnapshot error: {Error}", ex.Message);
             }
+        }
+
+        private void PushUndoJson(string json)
+        {
+            _undo.Push(json);
+            while (_undo.Count > UndoCap)
+            {
+                var arr = _undo.ToArray();
+                _undo.Clear();
+                for (int i = Math.Min(arr.Length, UndoCap) - 1; i >= 0; i--) _undo.Push(arr[i]);
+            }
+            _redo.Clear();
+        }
+
+        private string? _inspectorPendingSnapshot;
+        private bool _inspectorSessionSnapshotted;
+
+        internal void ArmInspectorSnapshot(bool newSession)
+        {
+            if (_suppressUndoSnapshot) return;
+            if (newSession) _inspectorSessionSnapshotted = false;
+            if (_inspectorSessionSnapshotted || _inspectorPendingSnapshot != null) return;
+            try { _inspectorPendingSnapshot = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone()); }
+            catch (Exception ex) { Log.Debug("DeeperEditor: ArmInspectorSnapshot error: {Error}", ex.Message); }
+        }
+
+        internal void ResetInspectorSession()
+        {
+            _inspectorPendingSnapshot = null;
+            _inspectorSessionSnapshotted = false;
+        }
+
+        private void CommitPendingInspectorSnapshot()
+        {
+            if (_inspectorPendingSnapshot == null || _suppressUndoSnapshot) return;
+            PushUndoJson(_inspectorPendingSnapshot);
+            _inspectorPendingSnapshot = null;
+            _inspectorSessionSnapshotted = true;
         }
 
         internal void Undo()
@@ -543,6 +686,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var current = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone());
                 _redo.Push(current);
                 var snapshot = _undo.Pop();
+                ResetInspectorSession();
                 ApplyHistorySnapshot(snapshot);
             }
             catch (Exception ex)
@@ -559,6 +703,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var current = JsonConvert.SerializeObject(_enhancement, EnhancementSerializer.JsonReadSettingsForClone());
                 _undo.Push(current);
                 var snapshot = _redo.Pop();
+                ResetInspectorSession();
                 ApplyHistorySnapshot(snapshot);
             }
             catch (Exception ex)
@@ -584,6 +729,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 RebuildRegionVisuals();
                 RebuildHapticVisuals();
                 RebuildEffectVisuals();
+                RebuildRuleVisuals();
                 RefreshRulesList();
                 RestoreSelectionIds(sel);
                 ScheduleValidation();

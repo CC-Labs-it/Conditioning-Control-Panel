@@ -7,6 +7,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using ConditioningControlPanel.Avalonia.Platform;
 using LibVLCSharp.Shared;
 using Serilog;
@@ -21,6 +22,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private readonly object _gate = new();
         private Media? _media;
         private MediaPlayer? _player;
+        /// <summary>The media's length parse, still running in libvlc's preparser for up to 2 s after Load.</summary>
+        private Task _parse = Task.CompletedTask;
+        /// <summary>The last Unload's native release, for tests.</summary>
+        internal Task Released { get; private set; } = Task.CompletedTask;
+        /// <summary>How long a release waits for that parse before it leaks the media instead of freeing it.</summary>
+        internal const int ParseSettleMs = 5000;
         /// <summary>True while a Stop, a restart or a teardown is why playback ends (WPF _stopping).</summary>
         private volatile bool _stopping;
         /// <summary>Latch: an ending is reported once (WPF _endedFired).</summary>
@@ -70,13 +77,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             media.AddOption(LibVlcAudio.NoVideo);
             // The length before the first play, without blocking the UI thread: the parse finishes in the
             // background and the 250 ms track-clock carries DurationSec to the page once it is known.
-            try { _ = media.Parse(MediaParseOptions.ParseLocal, 2000); }
+            // Kept, so Unload never frees the media while libvlc's preparser still holds it (restack fixw4d).
+            var parse = Task.CompletedTask;
+            try { parse = LibVlcAudio.ParseAsync(media, MediaParseOptions.ParseLocal, 2000); }
             catch (Exception ex) { Log.Debug("RaceTrackPlayer: parse: {E}", ex.Message); }
             var player = new MediaPlayer(media);
             player.EndReached += OnEndReached;
             player.EncounteredError += OnError;
             player.Playing += OnPlaying;
-            lock (_gate) { _media = media; _player = player; }
+            lock (_gate) { _media = media; _player = player; _parse = parse; }
             _stopping = false;
             _endedFired = false;
             _started = false;
@@ -195,8 +204,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private void Unload()
         {
             _stopping = true;
-            MediaPlayer? player; Media? media;
-            lock (_gate) { player = _player; media = _media; _player = null; _media = null; }
+            MediaPlayer? player; Media? media; Task parse;
+            lock (_gate) { player = _player; media = _media; parse = _parse; _player = null; _media = null; _parse = Task.CompletedTask; }
             if (player == null && media == null) return;
             if (player != null)
             {
@@ -205,10 +214,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 player.Playing -= OnPlaying;
             }
             // Never stop or dispose a player on a libvlc event thread, and never make the UI wait on it.
-            ThreadPool.QueueUserWorkItem(_ =>
+            // The media waits for its length parse (LibVlcAudio.ParseAsync resumes off libvlc's thread):
+            // freeing it mid-parse released it under the preparser. A parse that never settles leaks the
+            // media rather than freeing a live one (as Core VideoMetadataCache does).
+            Released = Task.Run(async () =>
             {
                 try { player?.Stop(); } catch { }
                 try { player?.Dispose(); } catch (Exception ex) { Log.Debug("RaceTrackPlayer.Unload player: {E}", ex.Message); }
+                try { await parse.WaitAsync(TimeSpan.FromMilliseconds(ParseSettleMs)).ConfigureAwait(false); }
+                catch (TimeoutException) { Log.Debug("RaceTrackPlayer.Unload: leaking a media whose parse never settled"); return; }
+                catch (Exception ex) { Log.Debug("RaceTrackPlayer.Unload parse: {E}", ex.Message); }
                 try { media?.Dispose(); } catch (Exception ex) { Log.Debug("RaceTrackPlayer.Unload media: {E}", ex.Message); }
             });
         }
@@ -234,6 +249,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try
             {
                 TranscodeToWav(path, wav, progress, ct);
+                // A synchronous IProgress could cancel from Report(1), after the native wait. Real callers pass
+                // Progress<double> (posted, so asynchronous); this guards the seam, and the test hits it directly.
+                ct.ThrowIfCancellationRequested();
                 return ReadMono16(File.ReadAllBytes(wav));
             }
             finally { try { File.Delete(wav); } catch { } }
@@ -245,15 +263,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             ":sout=#transcode{vcodec=none,acodec=s16l,channels=1,samplerate=16000}:std{access=file,mux=wav,dst='"
             + dest.Replace('\\', '/').Replace("'", "\\'") + "'}";
 
-        private static void TranscodeToWav(string source, string dest, IProgress<double>? progress, CancellationToken ct)
+        // WPF MediaDurationProbe.cs:37: omit channel/rate conversion for waveform peaks.
+        internal static string WaveformSoutFor(string dest) => SoutFor(dest).Replace(",channels=1,samplerate=16000", "");
+
+        internal static ConditioningControlPanel.Services.Deeper.AudioWaveformResult DecodeWaveform(string path)
+        {
+            var wav = Path.Combine(Path.GetTempPath(), "ccp-peaks-" + Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                TranscodeToWav(path, wav, null, CancellationToken.None, WaveformSoutFor(wav));
+                using var stream = File.OpenRead(wav);
+                return ConditioningControlPanel.Services.Deeper.AudioWaveformCache.FromPcm16Wave(stream);
+            }
+            finally { try { File.Delete(wav); } catch { } }
+        }
+
+        internal static void TranscodeToWav(string source, string dest, IProgress<double>? progress, CancellationToken ct, string? sout = null, TimeSpan? start = null, TimeSpan? end = null, LibVLC? decoder = null)
         {
             // A short file transcodes inside the first 100 ms wait, so an already-cancelled pick must stop here.
             ct.ThrowIfCancellationRequested();
-            var vlc = LibVlcAudio.Shared ?? throw new InvalidOperationException(GameWindow.RaceNoAudioMessage);
+            var vlc = decoder ?? LibVlcAudio.Shared ?? throw new InvalidOperationException(GameWindow.RaceNoAudioMessage);
             using var done = new ManualResetEventSlim(false);
             bool failed = false;
             using var media = new Media(vlc, source, FromType.FromPath);
-            media.AddOption(SoutFor(dest));
+            media.AddOption(sout ?? SoutFor(dest));
+            if (start.HasValue) media.AddOption(":start-time=" + start.Value.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (end.HasValue) media.AddOption(":stop-time=" + end.Value.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
             media.AddOption(":no-sout-video");
             media.AddOption(":sout-keep");
             using var player = new MediaPlayer(media);
@@ -265,9 +300,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 // A sout chain has no clock, so it runs faster than real time; ten minutes means a wedged decoder.
                 var limit = DateTime.UtcNow.AddMinutes(10);
-                while (!done.Wait(100))
+                while (!done.Wait(100, ct))
                 {
-                    ct.ThrowIfCancellationRequested();
                     if (DateTime.UtcNow > limit) throw new TimeoutException("the track took too long to decode");
                 }
             }
@@ -276,13 +310,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 // The muxer patches the WAV header and closes the file on stop.
                 try { player.Stop(); } catch (Exception ex) { Log.Debug("RaceTrackPlayer.Transcode stop: {E}", ex.Message); }
             }
+            // EndReached can win the wait while cancellation arrives; Stop still runs before throwing.
+            ct.ThrowIfCancellationRequested();
             if (failed) throw new InvalidDataException("the track would not decode");
             progress?.Report(1);
         }
 
         /// <summary>The "data" chunk of a mono 16-bit PCM WAV as floats in [-1, 1). A header the muxer never
         /// patched (size 0 or past the end) reads to the end of the file.</summary>
-        internal static float[] ReadMono16(byte[] wav)
+        internal static float[] ReadMono16(byte[] wav, int sampleRate = 16000)
         {
             if (wav.Length < 12 || BitConverter.ToUInt32(wav, 0) != 0x46464952 || BitConverter.ToUInt32(wav, 8) != 0x45564157)
                 throw new InvalidDataException("the track would not decode");
@@ -295,7 +331,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 pos += 8;
                 if (id == 0x20746D66 && size >= 16)           // "fmt "
                     fmtOk = BitConverter.ToUInt16(wav, pos) == 1 && BitConverter.ToUInt16(wav, pos + 2) == 1
-                            && BitConverter.ToUInt32(wav, pos + 4) == 16000 && BitConverter.ToUInt16(wav, pos + 14) == 16;
+                            && BitConverter.ToUInt32(wav, pos + 4) == sampleRate && BitConverter.ToUInt16(wav, pos + 14) == 16;
                 else if (id == 0x61746164)                    // "data"
                 {
                     if (!fmtOk) break;

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Threading;
 using System;
 using System.IO;
 using System.Linq;
@@ -26,7 +27,7 @@ public sealed class StartModsTests
         AppContext.BaseDirectory, "..", "..", "..", "..", "CCP.Core.Tests", "Fixtures", name));
 
     [Fact]
-    public void StartModsSeedsCoreModsFromTheSavedActiveModAndMatchesTheGolden()
+    public void StartModsSeedsCoreModsFromTheSavedActiveModAndMatchesTheGolden() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
     {
         var root = CorePaths.UserData;
         Assert.Equal(TestUserDataProfile.Root, root);   // never the real profile
@@ -51,8 +52,14 @@ public sealed class StartModsTests
             string? switchedTo = null;
             EventHandler<ModPackage> onChanged = (_, p) => switchedTo = p.Id;
             CoreMods.ModChanged += onChanged;
-            try { AvApp.Mods.ActivateMod(BuiltInMods.SissyHypnoId); }
-            finally { CoreMods.ModChanged -= onChanged; }
+            var notifications = new System.Collections.Generic.List<string?>();
+            var loc = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+            System.ComponentModel.PropertyChangedEventHandler onText = (_, e) => notifications.Add(e.PropertyName);
+            loc.PropertyChanged += onText;
+            try { AvApp.Mods.ActivateMod(BuiltInMods.SissyHypnoId); Dispatcher.UIThread.RunJobs(); }
+            finally { CoreMods.ModChanged -= onChanged; loc.PropertyChanged -= onText; }
+            Assert.Contains("Item[]", notifications);
+            Assert.Contains("Item", notifications);
             Assert.Equal(BuiltInMods.SissyHypnoId, switchedTo);
             AvApp.Mods.ActivateMod(BuiltInMods.BambiSleepId);
 
@@ -77,7 +84,7 @@ public sealed class StartModsTests
             foreach (var dir in new[] { "mods", "builtin_mods" })
                 if (Directory.Exists(Path.Combine(root, dir))) Directory.Delete(Path.Combine(root, dir), recursive: true);
         }
-    }
+    });
 
     [Fact]
     public void ModSwitchPurgesOldBarkEchoesFromTheBrainCreatedAfterStartup() => WithBrainCreatedAfterStartup((_, brain) =>
@@ -122,6 +129,25 @@ public sealed class StartModsTests
             Assert.Contains("fresh pack persona", BambiSprite.GetStablePrompt());
         }
         finally { manifest.TextReplacements = priorReplacements; }
+    });
+
+    [Fact]
+    public void ModSwitchDropsPrewarmedArtEvenWhenThePathIsReused() => WithBrainCreatedAfterStartup((settings, brain) =>
+    {
+        var manifest = Path.GetTempFileName();
+        var request = new ConditioningControlPanel.Avalonia.Helpers.StartupArt.Request("o", "test.png", null);
+        try
+        {
+            File.WriteAllText(manifest, "[{\"K\":\"o\",\"N\":\"test.png\"}]");
+            ConditioningControlPanel.Avalonia.Helpers.StartupArt.Start(manifest, _ => "same-path", (_, _) => null)!.GetAwaiter().GetResult();
+            AvApp.Mods!.ActivateMod(BuiltInMods.SissyHypnoId);
+            Assert.False(ConditioningControlPanel.Avalonia.Helpers.StartupArt.Take(request, "same-path", out _));
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Helpers.StartupArt.Finish(manifest);
+            File.Delete(manifest);
+        }
     });
 
     private static void WithBrainCreatedAfterStartup(
@@ -190,6 +216,16 @@ public sealed class StartModsTests
                 var list = dialog.FindControl<global::Avalonia.Controls.ListBox>("ModList")!;
                 list.SelectedItem = list.Items.OfType<global::Avalonia.Controls.ListBoxItem>()
                     .First(i => (string?)i.Tag == BuiltInMods.SissyHypnoId);
+
+                // WPF Customise per-mod defaults: Keep current until picked; an explicit pick is stored
+                // for the previewed mod (ModPresetDefaults), before it is even switched to.
+                var defaults = dialog.FindControl<global::Avalonia.Controls.ComboBox>("CmbDefaultSettings")!;
+                Assert.Equal(ModPresetDefaults.KeepCurrent, (string?)((global::Avalonia.Controls.ComboBoxItem)defaults.SelectedItem!).Tag);
+                Assert.False(svc.Current.ModDefaultSettingsPreset.ContainsKey(BuiltInMods.SissyHypnoId));
+                defaults.SelectedIndex = 1;
+                Assert.Equal((string?)((global::Avalonia.Controls.ComboBoxItem)defaults.SelectedItem!).Tag,
+                    svc.Current.ModDefaultSettingsPreset[BuiltInMods.SissyHypnoId]);
+
                 dialog.FindControl<global::Avalonia.Controls.Button>("BtnActivate")!
                     .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
 

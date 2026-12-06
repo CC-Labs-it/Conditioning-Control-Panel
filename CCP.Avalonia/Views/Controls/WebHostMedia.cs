@@ -3,18 +3,24 @@ using System.Threading.Tasks;
 namespace ConditioningControlPanel.Avalonia.Views.Controls
 {
     /// <summary>
-    /// The WebHost media seam. Mute IMPORTED-AND-ADAPTED from trunk e3109afdf; playback shares the WPF script.
-    /// WPF mutes the Home browser with CoreWebView2.IsMuted (MainWindow.Browser.cs:2603); NativeWebView has no engine
-    /// mute on either adapter, so this rides the one channel WebHost does have, <see cref="WebHost.InvokeScriptAsync"/>,
-    /// and reads its answer as a plain string (both adapters; no window.chrome.webview on the page side).
-    ///
-    /// <para>The script keeps a flag on the page, mutes every media element it can reach (the document and same-origin
-    /// frames) and keeps new ones muted with a capturing play / volumechange listener and a MutationObserver. A new
-    /// document has no flag, so the Home card re-runs it after every navigation. Limit, stated rather than hidden: a
-    /// player inside a CROSS-ORIGIN iframe is out of reach; BambiCloud and HypnoTube play first-party video.</para>
+    /// The WebHost media seam. Mute goes to the engine first (WPF CoreWebView2.IsMuted, BrowserService.cs:119-122;
+    /// <see cref="Platform.WebViewAudio"/>), which covers cross-origin frames. Where the adapter has no native mute,
+    /// the page script below is the fallback; it reaches the document and same-origin frames only, and the Home card
+    /// re-runs it after every navigation. Playback shares the WPF script.
     /// </summary>
     internal static class WebHostMedia
     {
+        /// <summary>WPF b9368d963 (MainWindow.xaml.cs PanicEndBrowserMedia, EnhancementPlayerWindow.PanicPauseAll): a
+        /// panic pauses every page video/audio (playhead kept) and drops page fullscreen. Never latches the Workshop pause.</summary>
+        internal const string PanicPauseScript = "window._ccpForcedFs = false; window._ccpTakeoverStopped = true;"
+            + "(function(){var pause=function(d){try{"
+            + "d.querySelectorAll('video,audio').forEach(function(e){e.pause();});"
+            // WebKitGTK builds that only expose the prefixed API (the autoplay script enters through either).
+            + "if(d.fullscreenElement&&d.exitFullscreen)d.exitFullscreen();"
+            + "else if(d.webkitFullscreenElement&&d.webkitExitFullscreen)d.webkitExitFullscreen();"
+            + "d.querySelectorAll('iframe').forEach(function(f){try{if(f.contentDocument)pause(f.contentDocument);}catch(e){}});"
+            + "}catch(e){}};pause(document);})();";
+
         /// <summary>The script for a mute state. Idempotent: running it twice installs one observer.</summary>
         internal static string MuteScript(bool muted) =>
             "(function(m){try{" +
@@ -34,19 +40,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// The answer arrives JSON-quoted (WebView2) or raw (WebKitGTK); the quotes are trimmed to read both.</summary>
         internal static async Task<bool> SetMutedAsync(this WebHost host, bool muted)
         {
+            if (await host.SetEngineMutedAsync(muted)) return true;
             if (!host.HasEngine) return false;
             var result = await host.InvokeScriptAsync(MuteScript(muted));
             return result?.Trim('"') == (muted ? "muted" : "unmuted");
         }
 
         /// <summary>WPF's live pause switch mutes, then pauses/resumes top-document media.
-        /// It does not alter the saved Home mute preference, and resuming restores that preference rather than
-        /// unmuting outright (WPF unmutes, leaving the header icon saying "muted" over audible sound).</summary>
-        internal static async Task<bool> SetPausedAsync(this WebHost host, bool paused)
+        /// The saved Home mute preference stays unchanged. Resume restores it by default; the tube menu
+        /// passes false to unmute transiently, as WPF AvatarTubeWindow.ChatInput.cs:1407 does.</summary>
+        internal static async Task<bool> SetPausedAsync(this WebHost host, bool paused, bool preserveSavedMute = true)
         {
             host.MediaPaused = paused;
             if (!host.HasEngine) return false;
-            var muted = await host.SetMutedAsync(paused || CoreSettings.Current.BrowserVideoMuted);
+            var muted = await host.SetMutedAsync(paused || (preserveSavedMute && CoreSettings.Current.BrowserVideoMuted));
             var result = await host.InvokeScriptAsync(Services.BrowserMediaPlaybackScript.ForPaused(paused));
             return muted && result?.Trim('"') == (paused ? "paused" : "playing");
         }
