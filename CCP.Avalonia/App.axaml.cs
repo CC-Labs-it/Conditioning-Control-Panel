@@ -1070,15 +1070,21 @@ namespace ConditioningControlPanel.Avalonia
         }
 
         /// <summary>Seeds Core <see cref="Services.Season.WinterSeason"/> with this head's ambient-motion gate
-        /// (including the WPF MotionFx.PanelQuiet stand-down while the engine or a session runs).</summary>
+        /// (WPF MotionFx.PanelQuiet => QuietRule(show, lockdown): stands down while the engine, a session or a
+        /// Lockdown runs, whatever Auto performance says; ccp-bugs #1808).</summary>
         internal static void SeedWinter()
         {
             Services.Season.WinterSeason.AllowAmbientLoopsProvider = () =>
                 Controls.AmbientFxCanvas.Env.AllowAmbientLoops
-                && !((CoreSession.IsEngineRunning || CoreSession.IsSessionRunning) && CoreSettings.Current.AutoPerformanceMode);
+                && !(CoreSession.IsEngineRunning || CoreSession.IsSessionRunning
+                     || ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true);
             Controls.AmbientFxCanvas.Env.MotionGateChanged -= Services.Season.WinterSeason.RaiseChanged;
             Controls.AmbientFxCanvas.Env.MotionGateChanged += Services.Season.WinterSeason.RaiseChanged;
+            ConditioningControlPanel.Services.LockdownService.RunningChanged -= OnLockdownRunning;
+            ConditioningControlPanel.Services.LockdownService.RunningChanged += OnLockdownRunning;
         }
+
+        private static void OnLockdownRunning(bool _) => Services.Season.WinterSeason.RaiseChanged();
 
         private async Task StartDesktop(Func<double, string, Task> step)
         {

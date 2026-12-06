@@ -214,7 +214,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CoreSettings.Current.AutoPerformanceMode = ChkAutoPerformance.IsChecked ?? true;
             Log.Information("Auto performance mode set to {Enabled}", CoreSettings.Current.AutoPerformanceMode);
             CoreSettings.Save();
-            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
         }
 
         private void ChkUnifiedOverlay_Changed(object? sender, RoutedEventArgs e)

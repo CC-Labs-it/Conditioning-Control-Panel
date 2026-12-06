@@ -159,25 +159,39 @@ public sealed class WinterSettingsCardTests
     }
 
     [Fact]
-    public void SeedWinter_ConnectsMotionGate_AndEngineStandDown()
+    public void SeedWinter_ConnectsMotionGate_AndStandsDownForTheShowOrALockdown()
     {
         using var scope = new WinterScope(new DateTime(2026, 12, 20), ensureApp: false);
         var s = CoreSettings.Current;
-        (s.WinterLook, s.WinterSnowfall, s.GentleVisuals, s.AutoPerformanceMode) = (true, true, false, true);
+        // WPF MotionFx.QuietRule(show, lockdown) has no Auto performance input (ccp-bugs #1808).
+        (s.WinterLook, s.WinterSnowfall, s.GentleVisuals, s.AutoPerformanceMode) = (true, true, false, false);
         int changes = 0; Action onChanged = () => changes++;
+        var (oldLd, oldRunning) = (LockdownService.Current, LockdownService.RunningChanged);
+        var ld = LockdownService.Current = new LockdownService();
         App.SeedWinter();
         WinterSeason.Changed += onChanged;
         try
         {
             AmbientFxCanvas.Env.RaiseMotionGateChanged(); Assert.Equal(1, changes);
+            Assert.True(AmbientFxCanvas.Env.AllowAmbientLoops);   // so the stand-down asserts mean something
+            Assert.True(WinterSeason.SnowfallOn);
             CoreSession.IsEngineRunningProvider = () => true; Assert.False(WinterSeason.SnowfallOn);
-            s.AutoPerformanceMode = false; // opts out of panel stand-down (WPF MotionFx.QuietRule)
-            Assert.Equal(AmbientFxCanvas.Env.AllowAmbientLoops, WinterSeason.SnowfallOn);
+            CoreSession.IsEngineRunningProvider = () => false; Assert.True(WinterSeason.SnowfallOn);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.Equal(2, changes);
+            Assert.False(WinterSeason.SnowfallOn);
+            ld.Deactivate();
+            Assert.Equal(3, changes);
+            Assert.True(WinterSeason.SnowfallOn);
         }
         finally
         {
             WinterSeason.Changed -= onChanged;
             AmbientFxCanvas.Env.MotionGateChanged -= WinterSeason.RaiseChanged;
+            if (ld.IsActive) ld.Deactivate();
+            ld.Dispose();
+            LockdownService.Current = oldLd;
+            LockdownService.RunningChanged = oldRunning;
         }
     }
 }
