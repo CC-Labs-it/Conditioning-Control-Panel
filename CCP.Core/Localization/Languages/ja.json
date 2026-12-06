@@ -9446,5 +9446,14 @@
   "native_repair_title": "Conditioning Control Panel - 起動に失敗しました",
   "native_repair_message": "グラフィックライブラリを読み込めないため、Conditioning Control Panel を起動できません。\n\nアプリを閉じ、この一時フォルダーを削除してから、もう一度起動してください。\n\n{0}\n\nフォルダーは自動的に再作成されます。解決しない場合は、ウイルス対策ソフトがファイルを隔離していないか確認してください。\n\n詳細: {1}",
   "brain_drain_capture_failed": "Brain Drain は画面をキャプチャできませんでした。バグを報告してください。",
+  "tutorial_visit_support": "linktr.ee/CodeBambi を開く",
+  "tutorial_skip": "チュートリアルをスキップ",
+  "tutorial_skip_step": "この手順をスキップ",
+  "btn_finish": "完了",
+  "title_announcement": "お知らせ",
+  "btn_download_mod": "Modをダウンロード",
+  "mod_creator_add_phrase": "+ フレーズ追加",
+  "pink_rush_remaining": "残り {0} 秒",
+  "title_command_palette": "コマンドパレット",
   "avatar_companion_switch_greeting": "こんにちは。{0}が来たよ~"
 }
