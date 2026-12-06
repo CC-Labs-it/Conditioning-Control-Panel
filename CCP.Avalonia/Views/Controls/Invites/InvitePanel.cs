@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -104,7 +105,7 @@ public sealed class InvitePanel : Border
         _body.Children.Clear();
         var open = 0;
         foreach (var s in snap.Slots) if (s.State == InviteSlotState.Open) open++;
-        var right = snap.ResetsAtUtc is DateTime r ? Loc.GetF("invites_resets", r.ToLocalTime().ToString("d MMM")) : null;
+        var right = snap.ResetsAtUtc is DateTime r ? Loc.GetF("invites_resets", Loc.Date(r.ToLocalTime(), "d MMM")) : null;
         _body.Children.Add(Header(Loc.Get("invites_inviter_title"), right));
         _body.Children.Add(Para(Loc.Get("invites_inviter_body")));
         _body.Children.Add(Para(Loc.GetF("invites_left", open, snap.Slots.Count), Text, 13, new Thickness(0, 6, 0, 10)));
@@ -121,7 +122,7 @@ public sealed class InvitePanel : Border
         grid.Children.Add(new TextBlock
         {
             Text = slot.Code, Foreground = isOpen ? Pink : Muted, FontSize = 15, FontWeight = FontWeight.SemiBold,
-            FontFamily = FriendsDrawer.Mono, VerticalAlignment = VerticalAlignment.Center,
+            [!TextBlock.FontFamilyProperty] = new DynamicResourceExtension("Font.Mono"), VerticalAlignment = VerticalAlignment.Center,
         });
         var (label, brush) = slot.State switch
         {
@@ -183,7 +184,7 @@ public sealed class InvitePanel : Border
             badge.Children.Add(new Border
             {
                 CornerRadius = new CornerRadius(10), ClipToBounds = true, Opacity = reached ? 1 : 0.45,
-                Child = new Image { Source = art, Width = 60, Height = 60, Stretch = Stretch.UniformToFill },
+                Child = new Image { Source = reached ? art : Grey(art), Width = 60, Height = 60, Stretch = Stretch.UniformToFill },
             });
         if (!reached)
             badge.Children.Add(new Border
@@ -282,6 +283,34 @@ public sealed class InvitePanel : Border
         catch (Exception ex) { Diag.Swallowed(ex, "invite wardrobe preview crop"); return bmp; }
     }
 
+    /// <summary>WPF Controls/Invites/InvitePanel.cs:405-414: BadgeImage uses Gray8 when locked. Same luma, but alpha is kept
+    /// (Gray8 drops it); the badge art is opaque, so the tile looks the same.</summary>
+    internal static IImage Grey(Bitmap bmp)
+    {
+        try
+        {
+            int w = bmp.PixelSize.Width, h = bmp.PixelSize.Height, stride = w * 4;
+            var px = new byte[stride * h];
+            var pin = System.Runtime.InteropServices.GCHandle.Alloc(px, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try { bmp.CopyPixels(new PixelRect(0, 0, w, h), pin.AddrOfPinnedObject(), px.Length, stride); }
+            finally { pin.Free(); }
+            var format = bmp.Format ?? global::Avalonia.Platform.PixelFormat.Bgra8888;
+            bool rgba = format == global::Avalonia.Platform.PixelFormat.Rgba8888;
+            for (var i = 0; i < px.Length; i += 4)
+            {
+                int r = px[rgba ? i : i + 2], g = px[i + 1], b = px[rgba ? i + 2 : i];
+                var l = (byte)((299 * r + 587 * g + 114 * b + 500) / 1000);
+                px[i] = px[i + 1] = px[i + 2] = l;
+            }
+            var grey = new WriteableBitmap(bmp.PixelSize, bmp.Dpi, format, bmp.AlphaFormat ?? global::Avalonia.Platform.AlphaFormat.Premul);
+            using (var fb = grey.Lock())
+                for (var y = 0; y < h; y++)
+                    System.Runtime.InteropServices.Marshal.Copy(px, y * stride, fb.Address + y * fb.RowBytes, stride);
+            return grey;
+        }
+        catch (Exception ex) { Diag.Swallowed(ex, "invite badge grey"); return bmp; }
+    }
+
     // ============================== redeem ==============================
 
     /// <summary>The vault gate card's "have a code" box (WPF InviteRedeemBox("gate")).</summary>
@@ -298,7 +327,7 @@ public sealed class InvitePanel : Border
         _box = new TextBox
         {
             Background = RowBg, Foreground = Text, BorderBrush = Edge, BorderThickness = new Thickness(1), Padding = new Thickness(10, 7, 10, 7),
-            FontSize = 14, MaxLength = 80, FontFamily = FriendsDrawer.Mono, CaretBrush = Pink, Tag = "invite-code",
+            FontSize = 14, MaxLength = 80, [!TextBox.FontFamilyProperty] = new DynamicResourceExtension("Font.Mono"), CaretBrush = Pink, Tag = "invite-code",
         };
         _box.TextChanged += (_, _) => { if (_box.Text is { } t && t != t.ToUpperInvariant()) { var c = _box.CaretIndex; _box.Text = t.ToUpperInvariant(); _box.CaretIndex = c; } };
         _box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Redeeming = RedeemAsync(); };
@@ -333,7 +362,7 @@ public sealed class InvitePanel : Border
             ((Control)_box.Parent!).IsVisible = false;
             var s = CoreSettings.Current;
             if (s.HasInviteGrant && s.InviteGrantUntil is DateTime until)
-                Say(Loc.GetF("invites_redeem_ok", until.ToLocalTime().ToString("d MMM, HH:mm")), Good);
+                Say(Loc.GetF("invites_redeem_ok", Loc.Date(until.ToLocalTime(), "d MMM, HH:mm")), Good);
             else
             {
                 Log.Warning("[Invites] code accepted but no usable end date yet (sent: {Sent})", outcome.GrantUntilUtc.HasValue);

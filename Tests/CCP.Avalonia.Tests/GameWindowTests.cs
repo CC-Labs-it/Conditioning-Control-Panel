@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform;
 using Avalonia.Headless;
 using Avalonia.Skia;
 using Avalonia.Threading;
@@ -13,11 +15,15 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Launcher;
 using ConditioningControlPanel.Services.Race;
+using ConditioningControlPanel.Services.Webcam;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -75,6 +81,128 @@ public sealed partial class GameWindowTests
         });
     }
 
+    /// <summary>WPF ChaosWebViewHost.cs:222-225,1704: query/fragment changes are the same document;
+    /// a different path, origin or scheme cannot drive the game bridge.</summary>
+    [Fact]
+    public void PageFrames_OnlyTheLoadedDocumentCanDriveTheBridge() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var root = Directory.CreateTempSubdirectory("game-document-").FullName;
+        using var server = new WebAssetServer(root);
+        var w = new GameWindow(GameWindow.Games["breakoutdemo"]);
+        try
+        {
+            w.Load(server);
+            w.Show();
+            var sent = new List<string>();
+            w.Posted += sent.Add;
+            var page = w.PageUrl!;
+            foreach (var other in new[]
+            {
+                new Uri(page, "/intake/index.html"),
+                new UriBuilder(page) { Port = page.Port + 1 }.Uri,
+                new UriBuilder(page) { Scheme = "https" }.Uri,
+            })
+            {
+                w.Web.OnNavigationCompleted(other);
+                w.Web.OnWebMessage("{\"type\":\"ready\"}");
+                w.Web.OnWebMessage("{\"type\":\"exit-done\"}");
+                Assert.Empty(sent);
+                Assert.False(w.IsReady);
+                Assert.Contains(w, GameWindow.OpenWindowsForTests());
+            }
+            w.Web.OnNavigationCompleted(new UriBuilder(page) { Query = "changed=1", Fragment = "dock" }.Uri);
+            w.Web.OnWebMessage("{\"type\":\"ready\"}");
+            Assert.True(w.IsReady);
+            Assert.Equal("init", (string?)JObject.Parse(Assert.Single(sent))["type"]);
+            w.Web.OnWebMessage("{\"type\":\"exit-done\"}");
+            Assert.DoesNotContain(w, GameWindow.OpenWindowsForTests());
+        }
+        finally { w.Close(); Directory.Delete(root, true); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Breakout_PanicLadder_ClosesOnSecondPressOrResumes(bool resume) => Run((shell, launcher) =>
+    {
+        var s = CoreSettings.Current;
+        var tracker = WebcamTracker.Instance;
+        var old = (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory);
+        try
+        {
+            s.PanicKey = "F8"; s.PanicKeyEnabled = true; s.PanicOverridesAll = false;
+            s.WebcamConsentGiven = true; s.WebcamConsentVersion = WebcamConsent.ConsentVersion;
+            WebcamTracker.SourceFactory = () => new BlinkTrainerSessionTests.BlackFrames();
+            launcher.Hide();
+            var w = GameWindow.Launch("breakoutdemo")!;
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            Assert.True(tracker.Start(), tracker.LastError);
+            var now = DateTime.Now;
+            shell.HandlePanicKeyPress(now);
+            Assert.True(w.IsVisible);
+            Assert.True(SpinWait.SpinUntil(() => !tracker.IsRunning, TimeSpan.FromSeconds(5)));
+            Assert.True(WebcamConsent.IsCurrent(s));
+            var frame = Assert.Single(sent, x => (string?)x["type"] == "suspend");
+            Assert.True((bool)frame["on"]!);
+            Assert.Equal("panic", (string?)frame["reason"]);
+            Assert.Equal(0, shell.PanicPressCountForTest);
+            if (resume)
+            {
+                w.ResumeBreakoutAfterPanic(now.AddSeconds(2));
+                Assert.Single(sent);
+                w.ResumeBreakoutAfterPanic(now.AddSeconds(3));
+                Assert.False((bool)sent.Last()["on"]!);
+                Assert.Equal("panic", (string?)sent.Last()["reason"]);
+                Assert.True(w.IsVisible);
+            }
+            else
+            {
+                Assert.True(tracker.Start(), tracker.LastError); // manually restarted after press 1
+                shell.HandlePanicKeyPress(now.AddSeconds(1));
+                Assert.False(w.IsVisible);
+                Assert.True(SpinWait.SpinUntil(() => !tracker.IsRunning, TimeSpan.FromSeconds(5)));
+                Assert.Equal(0, shell.PanicPressCountForTest);
+            }
+        }
+        finally
+        {
+            tracker.Stop();
+            SpinWait.SpinUntil(() => !tracker.IsClosing, TimeSpan.FromSeconds(20));
+            (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory) = old;
+        }
+    });
+
+    [Fact]
+    public void Breakout_OverridePanicClosesImmediately() => Run((shell, launcher) =>
+    {
+        var s = CoreSettings.Current;
+        s.PanicKey = "F8"; s.PanicKeyEnabled = true; s.PanicOverridesAll = true;
+        launcher.Hide();
+        var w = GameWindow.Launch("breakoutdemo")!;
+        shell.HandlePanicKeyPress(DateTime.Now);
+        Assert.False(w.IsVisible);
+        Assert.Equal(0, shell.PanicPressCountForTest);
+    });
+
+    [Theory]
+    [InlineData("breakoutdemo")]
+    [InlineData("breakout")]
+    public void Breakout_ReadyIncludesCurrentPlans(string id) => Run((_, _) =>
+    {
+        var w = new GameWindow(GameWindow.Games[id]);
+        try
+        {
+            var sent = new List<string>();
+            w.Posted += sent.Add;
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var plans = JObject.Parse(Assert.Single(sent))["plans"];
+            Assert.True(JToken.DeepEquals(
+                ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current), plans));
+        }
+        finally { w.Close(); }
+    });
+
     [Fact]
     public void Play_OpensTheGameHost_AndPanicClosesIt() => Run((shell, launcher) =>
     {
@@ -120,6 +248,8 @@ public sealed partial class GameWindowTests
             File.WriteAllBytes(Path.Combine(lib, "images", "still.png"), new byte[] { 1 });   // not an animation
             CorePaths.EffectiveAssetsProvider = () => lib;
             var w = GameWindow.Launch("breakoutdemo")!;
+            w.RainBridgeFactory = () => new ConditioningControlPanel.Avalonia.Views.BackRoom.BackRoomRainBridge(
+                (a, b, c, d, e, f) => { }, () => { }, () => false, () => false, () => 100);
             Assert.Same(w, GameWindow.Launch("breakoutdemo"));   // focused, never relaunched
             Assert.Contains("backroom/stations/breakout/play.html", w.PageUrl!.AbsolutePath);
             Assert.Contains("desktop=1&demo=1", w.PageUrl.Query);   // 3 levels even before init (access.js)
@@ -150,8 +280,13 @@ public sealed partial class GameWindowTests
             var ack = sent.Last();
             Assert.Equal("fx-ack", (string?)ack["type"]);
             Assert.Equal("t7", (string?)ack["token"]);
-            Assert.Empty(ack["fired"]!);
-            Assert.Equal("unknown", (string?)ack["skipped"]!.Single()["why"]);
+            Assert.Equal(new[] { "gif-rain", "glitch-bubbles" }, ack["fired"]!.Select(x => (string?)x));
+            Assert.All(ack["skipped"]!, skip => Assert.Equal("unknown", (string?)skip["why"]));
+            w.Web.OnWebMessage("{\"type\":\"fx\",\"token\":\"t8\",\"fxId\":\"fx.unknown\",\"station\":\"breakout\"}");
+            var unknown = sent.Last();
+            Assert.Equal("t8", (string?)unknown["token"]);
+            Assert.Empty(unknown["fired"]!);
+            Assert.Equal("unknown", (string?)unknown["skipped"]!.Single()["why"]);
             w.Web.OnWebMessage("{\"type\":\"exit-done\"}");
             Dispatcher.UIThread.RunJobs();
             Assert.False(GameWindow.IsAnyOpen());
@@ -196,6 +331,61 @@ public sealed partial class GameWindowTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    /// <summary>WPF PieceByPieceHostService.cs:164-168 and SeasonRecapService.cs:182-197.
+    /// One day event per fresh attempt, including failed setup; no recap Catalog entry or refocus credit.</summary>
+    [Fact]
+    public void PieceByPiece_FreshLaunchCreditsDayLog_RefocusDoesNot() => Run((shell, launcher) =>
+    {
+        var property = typeof(ConditioningControlPanel.Avalonia.App).GetProperty("FeatureDayLog",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var previous = property.GetValue(null);
+        var folder = Directory.CreateTempSubdirectory("pbp-credit-").FullName;
+        using var log = new FeatureDayLogService(() => null, Path.Combine(folder, "day.json"));
+        try
+        {
+            property.SetValue(null, log);
+            int Uses() => log.BuildWirePayload(10).Sum(d => d.TryGetValue("e_pb", out var n) ? Convert.ToInt32(n) : 0);
+            var bucket = CoreSettings.Current.SeasonStatsSeason;
+            var counts = CoreSettings.Current.SeasonFeatureUse.ToArray();
+            launcher.Hide();
+            MainShellWindow.LeashGateDueProvider = () => true;
+            MainShellWindow.PresentLeashGateProvider = _ => { };
+            launcher.Play(LauncherCards.Find(GameWindow.PbpId)!);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, Uses());
+            MainShellWindow.LeashGateDueProvider = () => false;
+            var first = GameWindow.Launch(GameWindow.PbpId)!;
+            Assert.Equal(1, Uses());
+            Assert.Same(first, GameWindow.Launch(GameWindow.PbpId));
+            Assert.Equal(1, Uses());
+            first.Close();
+            Dispatcher.UIThread.RunJobs();
+            var second = GameWindow.Launch(GameWindow.PbpId)!;
+            Assert.NotSame(first, second);
+            Assert.Equal(2, Uses());
+            Assert.Equal(bucket, CoreSettings.Current.SeasonStatsSeason);
+            Assert.Equal(counts, CoreSettings.Current.SeasonFeatureUse.ToArray());
+            second.Close();
+            Dispatcher.UIThread.RunJobs();
+            var server = GameWindow.Server;
+            try
+            {
+                GameWindow.Server = () => throw new InvalidOperationException("setup failed");
+                var error = Assert.Throws<InvalidOperationException>(() => GameWindow.Launch(GameWindow.PbpId));
+                Assert.Equal("setup failed", error.Message);
+                Assert.Equal(3, Uses()); // WPF :168 runs before ChaosWebViewHost construction (:197).
+                Assert.False(GameWindow.IsAnyOpen());
+            }
+            finally { GameWindow.Server = server; }
+        }
+        finally
+        {
+            property.SetValue(null, previous);
+            log.Dispose();
+            Directory.Delete(folder, true);
+        }
+    });
 
     private sealed class FakeHttp : System.Net.Http.HttpMessageHandler
     {
@@ -257,7 +447,7 @@ public sealed partial class GameWindowTests
             w.Posted += json => sent.Add(JObject.Parse(json));
             w.Web.OnNavigationCompleted(w.PageUrl);
             w.Web.OnWebMessage("\"{\\\"type\\\":\\\"ready\\\"}\"");   // the string carrier's JSON-quoted frame
-            Assert.Equal(new[] { "pbp:settings", "pbp:identity" }, sent.Select(o => (string?)o["type"]));
+            Assert.Equal(new[] { "pbp:settings", "pbp:identity", "pbp:media-state", "owned", "pbp:look" }, sent.Select(o => (string?)o["type"]));
             Assert.Equal(15, (int)sent[0]["videoHoldSec"]!);
             Assert.Equal("tok", (string?)sent[1]["net"]!["authToken"]);
 
@@ -323,6 +513,91 @@ public sealed partial class GameWindowTests
             CoreSecrets.RetrieveProvider = oldSecret;
             Environment.SetEnvironmentVariable(FriendsHead.EnvVar, oldLoopback);
             Directory.Delete(lib, true);
+        }
+    });
+
+    /// <summary>WPF PieceByPieceHostService.cs:165,230-232,284: opening, ready and a repeat
+    /// launch all return keyboard focus. The headless WebHost fallback is focusable for this probe;
+    /// the same FocusPage call targets NativeWebView when an engine is attached.</summary>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("ready")]
+    [InlineData("reopen")]
+    public void PieceByPiece_ReturnsKeyboardToPage(string path) => RunBoard(() =>
+    {
+        var board = new GameWindow(GameWindow.Games[GameWindow.PbpId]);
+        board.Web.Focusable = true;
+        board.Load(GameWindow.Server());
+        board.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            if (path != "open")
+            {
+                var other = new global::Avalonia.Controls.Button { Content = "Focus probe" };
+                // A sibling can take focus without replacing the page or its native host.
+                var panel = new global::Avalonia.Controls.StackPanel();
+                board.Content = null;
+                panel.Children.Add(board.Web);
+                panel.Children.Add(other);
+                board.Content = panel;
+                Assert.True(other.Focus());
+                Assert.False(board.Web.IsFocused);
+                if (path == "ready") board.HandleMessage("{\"type\":\"ready\"}");
+                else Assert.Same(board, GameWindow.Launch(GameWindow.PbpId));
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.True(board.Web.IsFocused);
+        }
+        finally { board.Close(); }
+    });
+
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("gtk")]
+    [InlineData("wpe")]
+    public void PieceByPiece_NativeEnvironment_IsolatesProfileAndConfiguresAutoplay(string engine) => Run((shell, launcher) =>
+    {
+        var type = engine switch
+        {
+            "windows" => typeof(WindowsWebView2EnvironmentRequestedEventArgs),
+            "gtk" => typeof(GtkWebViewEnvironmentRequestedEventArgs),
+            _ => typeof(LinuxWpeWebViewEnvironmentRequestedEventArgs),
+        };
+        var board = GameWindow.Launch(GameWindow.PbpId)!;
+        var args = (WebViewEnvironmentRequestedEventArgs)RuntimeHelpers.GetUninitializedObject(type);
+        // Drive the registered native callback, not the policy helper directly.
+        board.Web.OnEnvironmentRequested(args);
+        var folder = Path.Combine(CorePaths.UserData, "browser_data_piecebypiece_avalonia");
+        Assert.True(Directory.Exists(folder));
+        Assert.NotEqual(WebViewProfile.Folder, folder);
+        switch (args)
+        {
+            case WindowsWebView2EnvironmentRequestedEventArgs windows:
+                Assert.Equal(folder, windows.UserDataFolder);
+                Assert.Equal(GameWindow.ChromiumCompositionArguments + " --autoplay-policy=no-user-gesture-required --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
+                break;
+            case GtkWebViewEnvironmentRequestedEventArgs gtk:
+                Assert.Equal(folder, gtk.BaseDataDirectory);
+                Assert.Equal(Path.Combine(folder, "cache"), gtk.BaseCacheDirectory);
+                break;
+            case LinuxWpeWebViewEnvironmentRequestedEventArgs wpe:
+                Assert.Equal(folder, wpe.DataDirectory);
+                Assert.Equal(Path.Combine(folder, "cache"), wpe.CacheDirectory);
+                break;
+        }
+        // The board policy must not leak to another game's environment.
+        var other = new GameWindow(GameWindow.Games["breakoutdemo"]);
+        var untouched = (WebViewEnvironmentRequestedEventArgs)RuntimeHelpers.GetUninitializedObject(type);
+        other.Web.OnEnvironmentRequested(untouched);
+        switch (untouched)
+        {
+            case WindowsWebView2EnvironmentRequestedEventArgs windows:
+                Assert.Null(windows.UserDataFolder);
+                Assert.Equal(GameWindow.ChromiumCompositionArguments + " --force-prefers-no-reduced-motion", windows.AdditionalBrowserArguments);
+                break;
+            case GtkWebViewEnvironmentRequestedEventArgs gtk: Assert.Null(gtk.BaseDataDirectory); break;
+            case LinuxWpeWebViewEnvironmentRequestedEventArgs wpe: Assert.Null(wpe.DataDirectory); break;
         }
     });
 
@@ -421,7 +696,8 @@ public sealed partial class GameWindowTests
         w.Posted += json => sent.Add(JObject.Parse(json));
         w.HandleMessage("{\"type\":\"ready\"}");
         w.HandleMessage("{\"type\":\"ready\"}");
-        Assert.Equal(new[] { "pbp:settings", "pbp:identity" }, sent.Select(o => (string?)o["type"]));
+        Assert.Equal(new[] { "pbp:settings", "pbp:identity", "pbp:media-state", "owned", "pbp:look" }, sent.Select(o => (string?)o["type"]));
+        Assert.Null(sent[0]["prizeCounter"]);
         Assert.Equal(reduced, (bool)sent[0]["reducedMotion"]!);
         Assert.Equal(speed, (double)sent[0]["gentleIntroSpeed"]!);
     });
@@ -474,6 +750,8 @@ public sealed partial class GameWindowTests
     {
         var answer = new TaskCompletionSource<bool>();
         var w = GameWindow.Launch(GameWindow.PbpId)!;
+        Assert.True(w.PbpLocalProbe.Wait(TimeSpan.FromSeconds(10)));
+        Dispatcher.UIThread.RunJobs();
         int queries = 0;
         w.PbpOsAnimations = () => { queries++; return answer.Task; };
         var sent = new List<JObject>();
@@ -487,11 +765,41 @@ public sealed partial class GameWindowTests
         Dispatcher.UIThread.RunJobs();
         Assert.True(w.PbpPending.IsCompletedSuccessfully);
         if (close) Assert.Empty(sent);
-        else Assert.Equal(new[] { "pbp:settings", "pbp:identity" }, sent.Select(o => (string?)o["type"]));
+        else Assert.Equal(new[] { "pbp:settings", "pbp:identity", "pbp:media-state", "owned", "pbp:look", "pbp:online-media" }, sent.Select(o => (string?)o["type"]));
     });
 
     // These tests exercise the real board and settings bridge, without the unrelated main shell FX.
-    private static void RunBoard(Action body) => AvaloniaTestDispatcher.Run(() =>
+    [Fact]
+    public void PieceByPiece_LobbyIntentsFollowIdentityAndFreshSpectateUsesSettings() => RunBoard(() =>
+    {
+        Assert.Null(GameWindow.OpenChessLobby("join", "invalid"));
+        Assert.Null(GameWindow.OpenChessLobby("spectate", "invalid"));
+        var window = GameWindow.OpenChessLobby("host")!;
+        window.PbpOsAnimations = () => Task.FromResult(true);
+        var sent = new List<JObject>();
+        window.Posted += json => sent.Add(JObject.Parse(json));
+        Assert.Empty(sent);
+        window.HandleMessage("{\"type\":\"ready\"}");
+        // WPF OnPageReady: the media state, the lobby intent, then the wardrobe (owned + look).
+        Assert.Equal(new[] { "pbp:settings", "pbp:identity", "pbp:media-state", "pbp:friend", "owned", "pbp:look" }, sent.Select(o => (string?)o["type"]));
+        Assert.Equal("host", (string?)sent.Last(o => (string?)o["type"] == "pbp:friend")["mode"]);
+        Assert.Same(window, GameWindow.OpenChessLobby("join", "p_table"));
+        Assert.Equal("p_table", (string?)sent.Last()["target"]);
+        GameWindow.OpenChessLobby("spectate", "m_0123456789abcdef");
+        Assert.Equal("spectate", (string?)sent.Last()["mode"]);
+        Assert.Equal("m_0123456789abcdef", (string?)sent.Last()["matchId"]);
+        window.Close();
+        window = GameWindow.OpenChessLobby("spectate", "m_fedcba9876543210")!;
+        window.PbpOsAnimations = () => Task.FromResult(true);
+        sent.Clear(); window.Posted += json => sent.Add(JObject.Parse(json));
+        window.HandleMessage("{\"type\":\"ready\"}");
+        Assert.Equal("m_fedcba9876543210", (string?)sent.First()["spectateMatchId"]);
+        Assert.Equal(new[] { "pbp:settings", "pbp:identity", "pbp:media-state", "owned", "pbp:look" }, sent.Select(o => (string?)o["type"]));
+        window.HandleMessage("{\"type\":\"ready\"}"); Assert.Equal(5, sent.Count);
+        GameWindow.CloseAllForPanic();
+        Assert.Empty(GameWindow.OpenWindowsForTests());
+    });
+    internal static void RunBoard(Action body) => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
@@ -636,51 +944,147 @@ public sealed partial class GameWindowTests
         }
     });
 
-    /// <summary>WPF CaucusHostService.Launch :132 + LauncherCatalogue :234: no track, no race (and no tile here,
-    /// where WPF draws the mystery card); an owned track opens it from the launcher after the leash check; panic closes it.</summary>
-    [Fact]
-    public void Race_DoorAndLauncher_LeashGate_AndPanic()
+    // Exercise the 2D bridge through its registered Classic specification.
+    private static GameWindow OpenRetiredRace()
     {
-        RunRace(null, (launcher, _, _) =>
-        {
-            Assert.DoesNotContain(LauncherWindow.VisibleCards, c => c.Id == "race");
-            Assert.Null(GameWindow.Launch("race"));
-            Assert.False(GameWindow.IsAnyOpen());
-        });
-        RunRace("rt.original.03", (launcher, _, _) =>
-        {
-            Assert.Contains(LauncherWindow.VisibleCards, c => c.Id == "race");
-            launcher.Hide();
-            int gates = 0;
-            MainShellWindow.LeashGateDueProvider = () => true;
-            MainShellWindow.PresentLeashGateProvider = _ => gates++;
-            launcher.Play(LauncherCards.Find("race")!);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(1, gates);
-            Assert.False(GameWindow.IsAnyOpen());
-            MainShellWindow.LeashGateDueProvider = () => false;
-            launcher.Play(LauncherCards.Find("race")!);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(GameWindow.IsAnyOpen());
-            PanicSurfaces.All.Single(x => x.Id == "games").Stop(MainShellWindow.Current!);
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(GameWindow.IsAnyOpen());
-        });
+        var w = new GameWindow(GameWindow.Games["raceclassic"]);
+        w.Load(GameWindow.Server());
+        w.Show();
+        return w;
     }
+
+    // WPF CaucusHostService.cs:131,219,263: launch, ready and relaunch return steering to the page.
+    [Theory]
+    [InlineData("open")]
+    [InlineData("ready")]
+    [InlineData("reopen")]
+    public void ClassicRace_ReturnsKeyboardToPage(string path) => RunRace("rt.original.03", (_, _, _) =>
+    {
+        var race = new GameWindow(GameWindow.Games["raceclassic"]);
+        race.Web.Focusable = true;
+        race.Load(GameWindow.Server());
+        race.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            if (path != "open")
+            {
+                var other = new global::Avalonia.Controls.Button { Content = "Focus probe" };
+                var panel = new global::Avalonia.Controls.StackPanel();
+                race.Content = null;
+                panel.Children.Add(race.Web);
+                panel.Children.Add(other);
+                race.Content = panel;
+                Assert.True(other.Focus());
+                Assert.False(race.Web.IsFocused);
+                if (path == "ready") race.HandleMessage("{\"type\":\"ready\"}");
+                else Assert.Same(race, GameWindow.Launch("raceclassic"));
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.True(race.Web.IsFocused);
+            GameWindow.CloseAllForPanic();
+            race.HandleMessage("{\"type\":\"exit-done\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(race.IsVisible);
+        }
+        finally { race.Close(); }
+    });
+
+    [Fact]
+    public void ClassicDoor_OpensThe2DHostAndLauncherTile() => RunRace("rt.original.03", (launcher, _, _) =>
+    {
+        launcher.SeatDoorPage(LauncherDoor.Games);   // declutter: the tiles live behind the Games door
+        Assert.Contains(launcher.FindControl<global::Avalonia.Controls.Primitives.UniformGrid>("GamesGrid")!.Children,
+            c => Equals(c.Tag, "raceclassic"));
+        var w = Assert.IsType<GameWindow>(GameWindow.Launch("raceclassic"));
+        Assert.Equal("dtrh/race.html", w.Spec.Page);
+        Assert.True(w.RaceWatchRunning);
+        Assert.Same(w, GameWindow.Launch("raceclassic"));
+        w.Close();
+        Dispatcher.UIThread.RunJobs();
+    });
+
+    [Fact]
+    public void Classic_FirstEscapePauses_SecondRequestsExit() => Run((shell, launcher) =>
+    {
+        var settings = CoreSettings.Current;
+        var (oldKey, oldEnabled, oldOverride) = (settings.PanicKey, settings.PanicKeyEnabled, settings.PanicOverridesAll);
+        try
+        {
+            (settings.PanicKey, settings.PanicKeyEnabled, settings.PanicOverridesAll) = ("Escape", true, false);
+            launcher.Hide();
+            var w = GameWindow.Launch("raceclassic")!;
+            w.Activate();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(w.IsActive);
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            var now = DateTime.Now;
+            shell.HandlePanicKeyPress(now);
+            Assert.True(w.IsVisible);
+            Assert.Equal("kept-escape", (string?)Assert.Single(sent)["type"]);
+            shell.HandlePanicKeyPress(now.AddSeconds(1));
+            Assert.True(w.IsVisible);
+            Assert.False(w.KeptEscapeReady);
+            Assert.Equal("exit-request", (string?)sent.Last()["type"]);
+            w.HandleMessage("{\"type\":\"exit-done\"}");
+            Assert.False(w.IsVisible);
+        }
+        finally { (settings.PanicKey, settings.PanicKeyEnabled, settings.PanicOverridesAll) = (oldKey, oldEnabled, oldOverride); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Classic_PanicSettlesOrTimesOut(bool responds) => RunRace("rt.original.03", (_, xp, _) =>
+    {
+        var w = GameWindow.Launch("raceclassic")!;
+        w.HandleMessage("{\"type\":\"ready\"}");
+        w.HandleMessage("{\"type\":\"run-started\"}");
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        GameWindow.CloseAllForPanic();
+        Assert.True(w.IsVisible);
+        Assert.Equal("exit-request", (string?)Assert.Single(sent)["type"]);
+        if (responds)
+        {
+            w.HandleMessage("{\"type\":\"run-ended\",\"score\":5000,\"durationSec\":60}");
+            w.HandleMessage("{\"type\":\"run-ended\",\"score\":5000,\"durationSec\":60}");
+            Assert.Equal(250.0, Assert.Single(xp));
+            w.HandleMessage("{\"type\":\"exit-done\"}");
+        }
+        else
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            w.Closed += (_, _) => deadline.Cancel();
+            Dispatcher.UIThread.MainLoop(deadline.Token);
+            Assert.InRange(clock.ElapsedMilliseconds, 1100, 2999);
+            Assert.Empty(xp);
+        }
+        Assert.False(w.IsVisible);
+    });
 
     /// <summary>WPF OnPageReady :255 (init with the race settings block, then manifest) and OnRunEnded :431:
     /// one payout per run, score / 5 under 250 XP a minute, Sparks banked on score / 5.</summary>
     [Fact]
     public void Race_BootAndOnePayoutPerRun() => RunRace("rt.original.03", (_, xp, sparks) =>
     {
-        var w = GameWindow.Launch("race")!;
+        Directory.CreateDirectory(Path.Combine(CorePaths.EffectiveAssets, "images"));
+        File.WriteAllBytes(Path.Combine(CorePaths.EffectiveAssets, "images", "pic.png"), new byte[] { 1 });
+        var w = OpenRetiredRace();
         Assert.Contains("dtrh/race.html", w.PageUrl!.AbsolutePath);
         var sent = new List<JObject>();
         w.Posted += json => sent.Add(JObject.Parse(json));
         w.HandleMessage("{\"type\":\"ready\"}");
-        Assert.Equal(new[] { "init", "manifest" }, sent.Select(o => (string?)o["type"]));
-        Assert.Equal(new[] { 3 }, sent[0]["settings"]!["racingTracks"]!.Values<int>());
+        Assert.Equal(new[] { "init", "manifest", "loom-list" }, sent.Select(o => (string?)o["type"]));
+        // Root-relative, the shape dtrh/hostMedia.js counts as local (WebGL draws it), as GameWindow.Dtrh sends.
+        Assert.Equal("/ccp.assets/images/pic.png", (string?)sent[1]["images"]!.Single()["url"]);
+        // WPF 7.2.3: the door is open, so init hands every track, not just the one owned.
+        Assert.Equal(Enumerable.Range(0, ConditioningControlPanel.Services.Prizes.PrizeGrants.RacingTrackMax + 1), sent[0]["settings"]!["racingTracks"]!.Values<int>());
         Assert.False((bool)sent[0]["settings"]!["cloud"]!);
+        Assert.False((bool)sent[0]["settings"]!["hostSfx"]!);
         sent.Clear();
         w.HandleMessage("{\"type\":\"run-ended\",\"score\":5000,\"durationSec\":60}");   // no run-started: nothing
         Assert.Empty(sent);
@@ -697,6 +1101,33 @@ public sealed partial class GameWindowTests
         Assert.Equal((40, 40), GameWindow.RacePayout(200, 60, 1.0));
     });
 
+    /// <summary>WPF 7.2.3 (owner 2026-11-05): the purchase door is open, Classic is free with every track.
+    /// The page gets every track whatever the store says, so a grant change neither restages the menu nor
+    /// closes the host; the 3D tile stays (Prime padlock). The armed-door branch stays in RacingAccess.</summary>
+    [Fact]
+    public void Race_with_the_door_open_ignores_grant_changes() => RunRace("rt.original.03", (launcher, _, _) =>
+    {
+        var tracks = new HashSet<string> { "rt.original.03" };
+        RacingAccess.IsGrantedProvider = tracks.Contains;
+        launcher.SeatDoorPage(LauncherDoor.Games);   // declutter: the tiles live behind the Games door
+        var w = OpenRetiredRace();
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        tracks.Add("rt.original.04");
+        ConditioningControlPanel.Services.Prizes.PrizeGrants.RaiseGrantsChanged();
+        tracks.Clear();
+        ConditioningControlPanel.Services.Prizes.PrizeGrants.RaiseGrantsChanged();
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(sent, m => (string?)m["type"] == "race-ownership");
+        Assert.True(GameWindow.IsAnyOpen());
+        Assert.Equal(ConditioningControlPanel.Services.Prizes.PrizeGrants.RacingTrackMax + 1, RacingAccess.OwnedTracks.Length);
+        Assert.Empty(RacingAccess.PurchasedTracks);
+        Assert.Contains(launcher.FindControl<global::Avalonia.Controls.Primitives.UniformGrid>("GamesGrid")!.Children,
+            c => Equals(c.Tag, "race"));
+        w.Close();
+        Dispatcher.UIThread.RunJobs();
+    });
+
     /// <summary>WPF StartHeartbeatWatch :595: idle until ready; silent past 20 s on the menu (10 s mid-run)
     /// gets one ping, a pong resets it, still silent on the next tick closes the window.</summary>
     [Fact]
@@ -705,7 +1136,7 @@ public sealed partial class GameWindowTests
         var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var now = t0;
         GameWindow.RaceUtcNow = () => now;                // stepped clock (P08); RunRace restores it
-        var w = GameWindow.Launch("race")!;
+        var w = OpenRetiredRace();
         Assert.True(w.RaceWatchRunning);                // WPF Launch arms the watch
         Assert.Equal("idle", w.CheckRaceHeartbeat(t0.AddSeconds(60)));
         w.HandleMessage("{\"type\":\"ready\"}");
@@ -723,6 +1154,30 @@ public sealed partial class GameWindowTests
     });
 
     // ---- Racing Thoughts own tracks (WPF CaucusHostService.cs :353-368, :736-1035) ----
+
+    // Restack b76 (#3286). WPF CaucusHostService.cs:383,435: both paths stop the file clock.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Race_RunEndAndExit_StopTheAudio(bool exit) => RunRace("rt.original.03", (_, _, _) =>
+        WithTrackFiles((_, _) => Tone(1), paths =>
+    {
+        var player = new FakeTrackPlayer();
+        try
+        {
+            var w = OpenRetiredRace();
+            w.RacePickFile = () => Task.FromResult<string?>(paths[0]);
+            w.RaceNewPlayer = () => player;
+            w.HandleMessage("{\"type\":\"track-pick\"}");
+            Settle(w);
+            w.HandleMessage("{\"type\":\"track-play\"}");
+            w.HandleMessage("{\"type\":\"run-started\"}");
+            w.HandleMessage(exit ? "{\"type\":\"exit\"}" : "{\"type\":\"run-ended\"}");
+            Assert.False(player.IsPlaying);
+            Assert.False(w.RaceTrackClockRunning);
+        }
+        finally { GameWindow.CloseAllForPanic(); }
+    }));
 
     private sealed class FakeTrackPlayer : IRaceTrackPlayer
     {
@@ -784,7 +1239,7 @@ public sealed partial class GameWindowTests
         WithTrackFiles((_, _) => { decodes++; return Tone(4); }, files =>
         {
             var player = new FakeTrackPlayer();
-            var w = GameWindow.Launch("race")!;
+            var w = OpenRetiredRace();
             using (var real = w.RaceNewPlayer!()) Assert.IsType<RaceTrackPlayer>(real);   // this head's own player
             w.RaceNewPlayer = () => player;
             w.RacePickFile = () => Task.FromResult<string?>(files[0]);
@@ -832,7 +1287,7 @@ public sealed partial class GameWindowTests
     {
         WithTrackFiles(null, files =>
         {
-            var w = GameWindow.Launch("race")!;
+            var w = OpenRetiredRace();
             w.RaceNewPlayer = null;   // a build with no player
             var sent = new List<JObject>();
             w.Posted += json => sent.Add(JObject.Parse(json));
@@ -867,7 +1322,7 @@ public sealed partial class GameWindowTests
             return Tone(3);
         }, files =>
         {
-            var w = GameWindow.Launch("race")!;
+            var w = OpenRetiredRace();
             w.RaceNewPlayer = () => new FakeTrackPlayer();
             var sent = new List<JObject>();
             w.Posted += json => sent.Add(JObject.Parse(json));
@@ -897,12 +1352,18 @@ public sealed partial class GameWindowTests
         var (oldLab, oldPremium, oldFree, oldDenied, oldBank, oldXp, oldAssets, oldClock) = (CoreEntitlement.HasLabProvider, CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider,
             CoreEntitlement.ShowDeniedHandler, GameWindow.DtrhBankSparks, CoreProgression.AddXPProvider, CorePaths.EffectiveAssetsProvider, GameWindow.DtrhUtcNow);
         var (oldRuns, oldForce) = (ChaosMeta.State.RunsCompleted, ChaosMeta.State.ForceScriptedRun);
+        var (oldFavorites, oldMerge) = (GameWindow.DtrhFavorites, GameWindow.DtrhMergeAssetStats);
+        var oldRelaunched = GameWindow.DtrhRelaunchedOnce;
+        GameWindow.DtrhRelaunchedOnce = false;
         var lib = Directory.CreateTempSubdirectory("dtrh-lib-").FullName;
         var xp = new List<double>();
         var runs = new List<bool>();
         var denied = new List<string>();
         try
         {
+            // The engagement store stays out of lifecycle tests: no profile write, no ambient history.
+            GameWindow.DtrhFavorites = _ => new List<string>();
+            GameWindow.DtrhMergeAssetStats = _ => { };
             CoreAccount.IsLoggedInProvider = () => true;
             CoreEntitlement.HasLabProvider = () => lab;
             CoreEntitlement.HasPremiumProvider = () => lab;
@@ -925,13 +1386,260 @@ public sealed partial class GameWindowTests
                 CoreProgression.AddXPProvider, CorePaths.EffectiveAssetsProvider, GameWindow.DtrhUtcNow) = (oldLab, oldPremium, oldFree, oldDenied, oldBank, oldXp, oldAssets, oldClock);
             (ChaosMeta.State.RunsCompleted, ChaosMeta.State.ForceScriptedRun) = (oldRuns, oldForce);
             GameWindow.CloseAllForPanic();
+            (GameWindow.DtrhFavorites, GameWindow.DtrhMergeAssetStats) = (oldFavorites, oldMerge);
+            GameWindow.DtrhRelaunchedOnce = oldRelaunched;
             Directory.Delete(lib, true);
+        }
+    });
+
+    /// <summary>WPF DtrhHostService.cs:925-954: an actual page boot failure opens the
+    /// classic first run or the Warren. The Warren's FALL IN then opens the bound HUD.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Dtrh_BootError_reaches_the_classic_Hud(int completed) => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var oldIntro = ChaosMeta.State.SeenIntroGuide;
+        ChaosMeta.State.RunsCompleted = completed;
+        ChaosMeta.State.SeenIntroGuide = true;
+        ChaosMeta.Save();   // the fallback routes from the loaded save, as WPF App.xaml.cs:2827 does
+        ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHubWindow? hub = null;
+        void Opened(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (sender is ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHubWindow h) hub = h;
+        }
+        using var subscription = Window.WindowOpenedEvent.AddClassHandler<Window>(Opened);
+        try
+        {
+            var web = GameWindow.Launch("dtrh")!;
+            Assert.True(web.IsVisible);
+            web.HandleMessage("{\"type\":\"boot-error\",\"msg\":\"renderer failed\"}");
+            Assert.False(web.IsVisible);
+            Dispatcher.UIThread.RunJobs();   // the classic door is queued behind the teardown (WPF BeginInvoke)
+            if (completed == 1)
+            {
+                Assert.NotNull(hub);
+                Assert.False(ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.IsActive);
+                hub.FallIn();
+                Dispatcher.UIThread.RunJobs();
+            }
+            var host = ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.Hud;
+            Assert.NotNull(host);
+            Assert.True(host.IsVisible);
+            Assert.Same(ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.State, host.DataContext);
+            Assert.Equal(completed == 0,
+                ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.State!.Config.ScriptedFirstRun);
+            var state = host.DataContext;
+            web.HandleMessage("{\"type\":\"boot-error\"}");
+            Assert.Same(state, ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.State);
+        }
+        finally
+        {
+            ChaosMeta.State.SeenIntroGuide = oldIntro;
+            hub?.Close();
+            ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.ForceShutdown();
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dtrh_PayoutUsesSkillTreeMultiplier(bool pinkRush) => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var settings = CoreSettings.Current;
+        var (oldLevel, oldXp, oldRush) = (settings.PlayerLevel, settings.PlayerXP, settings.PinkRushActive);
+        settings.PlayerLevel = 100;
+        settings.PlayerXP = 0;
+        settings.UnlockedSkills.Add("sparkle_boost_1");
+        settings.UnlockedSkills.Add("pink_rush");
+        settings.PinkRushActive = pinkRush;
+        CoreProgression.AddXPProvider = ProgressionBank.Add;
+        var awards = new List<ProgressionBank.XpAward>();
+        var questXp = new List<double>();
+        void Awarded(ProgressionBank.XpAward award) => awards.Add(award);
+        void QuestAwarded(double amount, string source) => questXp.Add(amount);
+        ProgressionBank.XPAwarded += Awarded;
+        ProgressionBank.QuestAwarded += QuestAwarded;
+        try
+        {
+            var w = GameWindow.Launch("dtrh")!;
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.HandleMessage("{\"type\":\"run-started\"}");
+            w.HandleMessage("{\"type\":\"run-ended\",\"score\":300,\"durationSec\":180}");
+            var payout = Assert.Single(sent);
+            var expected = global::ConditioningControlPanel.Models.SkillTreeRules.GetTotalXpMultiplier(settings, DateTime.Now.Hour, 0.0);
+            Assert.Equal(expected, (double)payout["skillMult"]!, 6);
+            Assert.Equal(300 * expected, (double)payout["finalXp"]!, 6);
+            var credited = 300 * expected * ConditioningControlPanel.Services.Descent.DescentCycleXp.XpBonusFor(settings);
+            Assert.Equal(credited, Assert.Single(awards).Amount, 6);
+            Assert.Equal(credited, settings.PlayerXP, 6);
+            Assert.Equal(300, Assert.Single(questXp), 6);
+            w.Close();
+        }
+        finally
+        {
+            ProgressionBank.XPAwarded -= Awarded;
+            ProgressionBank.QuestAwarded -= QuestAwarded;
+            (settings.PlayerLevel, settings.PlayerXP, settings.PinkRushActive) = (oldLevel, oldXp, oldRush);
+            settings.UnlockedSkills.Remove("pink_rush");
+            settings.UnlockedSkills.Remove("sparkle_boost_1");
         }
     });
 
     /// <summary>WPF LauncherCatalogue (Basic door, DemandPremium refusal), OnPageReady :271 (init with motionLevel
     /// and runSetup, then the manifest with videos), OnRequestRun :523, OnRunEnded :583 (one payout per descent)
     /// and DisposeAll :1002 (a window closed mid-descent banks its last snapshot, paid by the host's clock).</summary>
+    [Fact]
+    public void Dtrh_FullscreenSetRestoresFrameAndReplies() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var w = GameWindow.Launch("dtrh")!;
+        w.Position = new PixelPoint(120, 80);
+        w.Width = 800;
+        w.Height = 600;
+        Dispatcher.UIThread.RunJobs();
+        var position = w.Position;
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        w.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":true}");
+        Assert.Equal(WindowState.FullScreen, w.WindowState);
+        Assert.True((bool)Assert.Single(sent)["on"]!);
+        sent.Clear();
+        w.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":false}");
+        Assert.Equal(WindowState.Normal, w.WindowState);
+        Assert.Equal(position, w.Position);
+        Assert.Equal(800, w.Width);
+        Assert.Equal(600, w.Height);
+        Assert.False((bool)Assert.Single(sent)["on"]!);
+    });
+
+    private static global::Avalonia.Platform.Screen DtrhScreen(PixelRect bounds, double scale, bool primary)
+    {
+        var screen = (global::Avalonia.Platform.Screen)Activator.CreateInstance(typeof(global::Avalonia.Platform.PlatformScreen),
+            new object[] { new global::Avalonia.Platform.PlatformHandle(new IntPtr(bounds.X + 1), "headless-test") })!;
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Bounds")!.SetValue(screen, bounds);
+        typeof(global::Avalonia.Platform.Screen).GetProperty("WorkingArea")!.SetValue(screen, bounds);
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Scaling")!.SetValue(screen, scale);
+        typeof(global::Avalonia.Platform.Screen).GetProperty("IsPrimary")!.SetValue(screen, primary);
+        return screen;
+    }
+
+    [Fact]
+    public void Dtrh_FullscreenFromMaximizedPreservesNormalFrame() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var w = GameWindow.Launch("dtrh")!;
+        w.Position = new PixelPoint(120, 80);
+        w.Width = 800;
+        w.Height = 600;
+        Dispatcher.UIThread.RunJobs();
+        w.WindowState = WindowState.Maximized;
+        w.Position = new PixelPoint(0, 0); // model the native maximized position
+        w.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":true}");
+        w.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":false}");
+        Assert.Equal(WindowState.Maximized, w.WindowState);
+        w.WindowState = WindowState.Normal;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new PixelPoint(120, 80), w.Position);
+        Assert.Equal(800, w.Width);
+        Assert.Equal(600, w.Height);
+    });
+
+    [Fact]
+    public void Dtrh_RemovedMonitorCentersFrameOnLiveMonitor() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var previous = ScreenList.QueryOverride;
+        var primary = DtrhScreen(new PixelRect(0, 0, 1600, 900), 1, true);
+        var secondary = DtrhScreen(new PixelRect(1600, 0, 1600, 900), 1, false);
+        var screens = new[] { primary, secondary };
+        ScreenList.QueryOverride = _ => screens;
+        try
+        {
+            var w = GameWindow.Launch("dtrh")!;
+            w.Position = new PixelPoint(2000, 100);
+            w.Width = 800;
+            w.Height = 600;
+            Dispatcher.UIThread.RunJobs();
+            w.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":true}");
+            screens = new[] { primary };
+            w.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":false}");
+            Assert.Equal(WindowState.Normal, w.WindowState);
+            Assert.Equal(new PixelPoint(400, 150), w.Position);
+            Assert.Equal(800, w.Width);
+            Assert.Equal(600, w.Height);
+        }
+        finally { ScreenList.QueryOverride = previous; }
+    });
+
+    [Fact]
+    public void Dtrh_ModSwitchRequestsEndWithoutClosingOtherGames() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        using var snapshot = new CoreModsSnapshot();
+        var oldSettings = CoreSettings.ServiceProvider;
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.App.StartMods();
+            var w = GameWindow.Launch("dtrh")!;
+            var other = GameWindow.Launch("breakoutdemo")!;
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.HandleMessage("{\"type\":\"ready\"}");
+            sent.Clear();
+            var target = global::ConditioningControlPanel.Avalonia.App.Mods!.ActiveModId == BuiltInMods.SissyHypnoId
+                ? BuiltInMods.BambiSleepId : BuiltInMods.SissyHypnoId;
+            global::ConditioningControlPanel.Avalonia.App.Mods.ActivateMod(target);
+            Assert.Contains(sent, x => (string?)x["type"] == "end-run");
+            Assert.True(other.IsVisible);
+            w.HandleMessage("{\"type\":\"exit-done\"}");
+            Assert.False(w.IsVisible);
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Avalonia.App.ResetReleaseContent();
+            CoreSettings.ServiceProvider = oldSettings;
+        }
+    });
+
+    [Fact]
+    public void Dtrh_ActiveRunRefusesStampedLineLink() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var tab = new global::ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView();
+        var state = global::ConditioningControlPanel.Services.Fyp.Online.OnlineMeterRules.For(
+            "mixed", true, true, 10, false, global::ConditioningControlPanel.Services.Fyp.Online.ScrolllerPlan.Free, true, true);
+        tab.PaintOnlineMeter(state, DateTime.Now, DateTime.Now.AddHours(1));
+        Assert.True(tab.OnlineMeterStamped.IsVisible);
+        var link = tab.FindControl<Button>("OnlineStampedLink")!;
+        Assert.NotNull(link);
+        var sandbox = typeof(SandboxNet).GetProperty("Active")!;
+        var oldSandbox = (bool)sandbox.GetValue(null)!;
+        var oldShell = ExternalOpener.Shell;
+        var oldStrict = CoreSettings.Current.StrictLockEnabled;
+        var opened = new List<string>();
+        try
+        {
+            sandbox.SetValue(null, false);
+            CoreSettings.Current.StrictLockEnabled = false;
+            ExternalOpener.Shell = target => { opened.Add(target); return true; };
+            var w = GameWindow.Launch("dtrh")!;
+            link.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(opened);
+            w.HandleMessage("{\"type\":\"run-started\"}");
+            Assert.True(GameWindow.IsDtrhRunning);
+            link.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(opened);
+            w.HandleMessage("{\"type\":\"run-ended\",\"score\":0,\"durationSec\":1}");
+            Assert.False(GameWindow.IsDtrhRunning);
+            link.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, opened.Count);
+            Assert.All(opened, target => Assert.Equal(global::ConditioningControlPanel.Services.Fyp.Online.ScrolllerCreditRules.HomeLink, target));
+        }
+        finally
+        {
+            ExternalOpener.Shell = oldShell;
+            CoreSettings.Current.StrictLockEnabled = oldStrict;
+            sandbox.SetValue(null, oldSandbox);
+        }
+    });
+
     [Fact]
     public void Dtrh_BasicDoor_BootRunLifecycle_AndCloseBanks()
     {
@@ -957,7 +1665,7 @@ public sealed partial class GameWindowTests
             var sent = new List<JObject>();
             w.Posted += json => sent.Add(JObject.Parse(json));
             w.HandleMessage("{\"type\":\"ready\"}");
-            Assert.Equal(new[] { "init", "manifest" }, sent.Select(o => (string?)o["type"]));
+            Assert.Equal(new[] { "init", "manifest", "loom-list" }, sent.Select(o => (string?)o["type"]));
             Assert.Equal("reduced", (string?)sent[0]["motionLevel"]);
             Assert.Equal("Normal", (string?)sent[0]["runSetup"]!["difficulty"]);
             Assert.Equal("Basic", (string?)sent[0]["plans"]!["basic"]!["name"]);
@@ -975,8 +1683,15 @@ public sealed partial class GameWindowTests
             Assert.Empty(sent);
             w.HandleMessage("{\"type\":\"run-started\",\"difficulty\":\"Easy\"}");
             Assert.True(w.DtrhRunActive);
+            Assert.True(GameWindow.IsDtrhRunning);
+            var opener = global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditLine.Opener;
+            global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditLine.Opener = _ => true;
+            s.StrictLockEnabled = false;
+            try { Assert.False(global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditLine.OpenHome()); }
+            finally { global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditLine.Opener = opener; }
             w.HandleMessage("{\"type\":\"run-ended\",\"score\":300,\"durationSec\":180}");
             w.HandleMessage("{\"type\":\"run-ended\",\"score\":300,\"durationSec\":180}");   // a second end pays nothing
+            Assert.False(GameWindow.IsDtrhRunning);
             var pay = Assert.Single(sent);
             Assert.Equal("payout-result", (string?)pay["type"]);
             Assert.Equal(300, (double)pay["baseXp"]!);
@@ -998,6 +1713,179 @@ public sealed partial class GameWindowTests
         });
     }
 
+    /// <summary>WPF MainWindow.xaml.cs:1731-1766: a live descent takes priority over either game handoff.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Chaos_ActiveDescentPanicOutranksOpenGames(bool withDtrh, bool countdown) => RunDtrh(lab: true, (shell, _, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldKey, oldEnabled, oldOverride) = (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll);
+        try
+        {
+            (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = ("F8", true, false);
+            var breakout = GameWindow.Launch("breakoutdemo")!;
+            var frames = new List<JObject>();
+            breakout.Posted += json => frames.Add(JObject.Parse(json));
+            var dtrh = withDtrh ? GameWindow.Launch("dtrh")! : null;
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+            var overlay = ChaosRunHost.Overlay!;
+            if (!countdown) overlay.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            Assert.True(ChaosRunHost.IsActive);
+            Assert.Equal(!countdown, ChaosRunHost.IsDescending);
+
+            shell.HandlePanicKeyPress(DateTime.Now);
+            Assert.False(ChaosRunHost.IsActive);
+            overlay.FinishCountdown(); // a queued start must not revive the run after panic
+            Assert.False(ChaosRunHost.IsDescending);
+            Assert.False(breakout.IsVisible);
+            Assert.DoesNotContain(frames, f => (string?)f["type"] == "suspend");
+            if (dtrh != null) Assert.False(dtrh.IsVisible);
+            Assert.Equal(0, shell.PanicPressCountForTest);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = (oldKey, oldEnabled, oldOverride);
+        }
+    });
+
+    /// <summary>WPF MainWindow.xaml.cs:1742-1769: DtRH takes an unclaimed ladder press before Breakout.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dtrh_PanicTakesPriorityOverOpenBreakout(bool ready) => RunDtrh(lab: true, (shell, _, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldKey, oldEnabled, oldOverride) = (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll);
+        try
+        {
+            (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = ("F8", true, false);
+            var breakout = GameWindow.Launch("breakoutdemo")!;
+            var breakoutFrames = new List<JObject>();
+            breakout.Posted += json => breakoutFrames.Add(JObject.Parse(json));
+            var dtrh = GameWindow.Launch("dtrh")!;
+            var dtrhFrames = new List<JObject>();
+            dtrh.Posted += json => dtrhFrames.Add(JObject.Parse(json));
+            if (ready) dtrh.HandleMessage("{\"type\":\"ready\"}");
+            dtrhFrames.Clear();
+            var now = DateTime.Now;
+
+            shell.HandlePanicKeyPress(now);
+            Assert.True(breakout.IsVisible);
+            Assert.DoesNotContain(breakoutFrames, f => (string?)f["type"] == "suspend");
+            Assert.Equal(0, shell.PanicPressCountForTest);
+            if (ready)
+            {
+                var end = Assert.Single(dtrhFrames);
+                Assert.Equal("end-run", (string?)end["type"]);
+                Assert.Equal("host", (string?)end["reason"]);
+                dtrh.HandleMessage("{\"type\":\"exit-done\"}");
+            }
+            Assert.False(dtrh.IsVisible);
+
+            shell.HandlePanicKeyPress(now.AddSeconds(1));
+            var suspend = Assert.Single(breakoutFrames, f => (string?)f["type"] == "suspend");
+            Assert.True((bool)suspend["on"]!);
+            Assert.True(breakout.IsVisible);
+            Assert.Equal(0, shell.PanicPressCountForTest);
+        }
+        finally { (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = (oldKey, oldEnabled, oldOverride); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dtrh_PanicHandoffStopsCamera(bool ready) => RunDtrh(lab: true, (shell, _, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var tracker = WebcamTracker.Instance;
+        var old = (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll, s.WebcamConsentGiven,
+            s.WebcamConsentVersion, WebcamTracker.SourceFactory);
+        try
+        {
+            (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = ("F8", true, false);
+            s.WebcamConsentGiven = true; s.WebcamConsentVersion = WebcamConsent.ConsentVersion;
+            WebcamTracker.SourceFactory = () => new BlinkTrainerSessionTests.BlackFrames();
+            var w = GameWindow.Launch("dtrh")!;
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            if (ready) w.HandleMessage("{\"type\":\"ready\"}");
+            sent.Clear();
+            Assert.True(tracker.Start(), tracker.LastError);
+            shell.HandlePanicKeyPress(DateTime.Now);
+            Assert.True(SpinWait.SpinUntil(() => !tracker.IsRunning, TimeSpan.FromSeconds(5)));
+            Assert.True(WebcamConsent.IsCurrent(s));
+            Assert.Equal(0, shell.PanicPressCountForTest);
+            if (ready)
+            {
+                Assert.Equal("end-run", (string?)Assert.Single(sent)["type"]);
+                w.HandleMessage("{\"type\":\"exit-done\"}");
+            }
+            Assert.False(w.IsVisible);
+        }
+        finally
+        {
+            tracker.Stop();
+            SpinWait.SpinUntil(() => !tracker.IsClosing, TimeSpan.FromSeconds(20));
+            (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll, s.WebcamConsentGiven,
+                s.WebcamConsentVersion, WebcamTracker.SourceFactory) = old;
+        }
+    });
+
+    [Fact]
+    public void Dtrh_PanicRequestsEndAndPageSettlesOnlyOnce() => RunDtrh(lab: true, (shell, xp, runs, _) =>
+    {
+        var w = GameWindow.Launch("dtrh")!;
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        w.HandleMessage("{\"type\":\"ready\"}");
+        w.HandleMessage("{\"type\":\"run-started\"}");
+        w.HandleMessage("{\"type\":\"run-progress\",\"score\":100,\"durationSec\":180}");
+        sent.Clear();
+        PanicSurfaces.All.Single(x => x.Id == "games").Stop(shell);
+        var end = Assert.Single(sent);
+        Assert.Equal("end-run", (string?)end["type"]);
+        Assert.Equal("host", (string?)end["reason"]);
+        Assert.True(w.IsVisible);
+        w.HandleMessage("{\"type\":\"run-ended\",\"score\":300,\"durationSec\":180}");
+        w.HandleMessage("{\"type\":\"run-ended\",\"score\":300,\"durationSec\":180}");
+        w.HandleMessage("{\"type\":\"exit-done\"}");
+        Assert.False(w.IsVisible);
+        Assert.Single(xp);
+        Assert.Single(runs);
+    });
+
+    /// <summary>WPF LauncherCatalogue.cs:243-248: the Play door asks DtRH's gate before Launch, so lapsed access with
+    /// a descent still open is refused instead of refocusing it.</summary>
+    [Fact]
+    public void Dtrh_PlayDoor_LapsedAccessRefusesBeforeFocusingTheLiveHost() => RunDtrh(lab: true, (shell, _, _, denied) =>
+    {
+        var live = GameWindow.Launch("dtrh")!;
+        var oldLaunch = global::ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView.LaunchGame;
+        var launches = new List<string>();
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView.LaunchGame = launches.Add;
+            // DtRH is a Basic door now (DtrhGate demands premium), so a lapse drops Basic too.
+            CoreEntitlement.HasLabProvider = () => false;   // RunDtrh restores it
+            CoreEntitlement.HasPremiumProvider = () => false;   // RunDtrh restores it
+            shell.ShowTab("playeyes");
+            Dispatcher.UIThread.RunJobs();
+            shell.Named<global::Avalonia.Controls.Control>("PlayTab")!
+                .FindControl<global::Avalonia.Controls.Button>("BtnPlayDtrh")!
+                .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(launches);
+            Assert.Single(denied);
+            Assert.Same(live, Assert.Single(GameWindow.OpenWindowsForTests()));
+        }
+        finally { global::ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView.LaunchGame = oldLaunch; }
+    });
+
     [Fact]
     public void Dtrh_BasicAndDailyGiftAgreeAcrossDoorsAndPayout() => RunDtrh(lab: false, (shell, _, _, denied) =>
     {
@@ -1007,7 +1895,7 @@ public sealed partial class GameWindowTests
         CoreEntitlement.HasPremiumProvider = () => premium;
         CoreEntitlement.IsFreeTodayProvider = key => key == freeKey;
         shell.Show();
-        shell.ShowTab("play");
+        shell.ShowTab("playeyes");
         Dispatcher.UIThread.RunJobs();
         var play = shell.Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView>("PlayTab")!;
         var band = play.FindControl<global::Avalonia.Controls.Border>("PlayLockDtrh")!;
@@ -1205,8 +2093,105 @@ public sealed partial class GameWindowTests
 
             shell.HandlePanicKeyPress(t0.AddSeconds(1));                          // again within 2 s: panic
             Dispatcher.UIThread.RunJobs();
+            Assert.True(GameWindow.IsAnyOpen()); // WPF gives the page its settlement window
+            Assert.Equal("end-run", (string?)sent.Last()["type"]);
+            Assert.Equal("host", (string?)sent.Last()["reason"]);
+            Assert.False(w.KeptEscapeReady);
+            w.HandleMessage("{\"type\":\"exit-done\"}");
             Assert.False(GameWindow.IsAnyOpen());
             Assert.False(shellClosed);                                            // a game owned the screen: no exit rung
+        }
+        finally { (s.PanicKey, s.PanicKeyEnabled) = (oldKey, oldEnabled); }
+    });
+
+    /// <summary>WPF DtrhHostService.cs:250-266,1017-1028: final page booking wins over
+    /// the older progress snapshot; no response forces close after 1200 ms.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dtrh_PanicSettlesOrTimesOut(bool responds) => RunDtrh(lab: true, (_, xp, _, _) =>
+    {
+        var w = GameWindow.Launch("dtrh")!;
+        w.HandleMessage("{\"type\":\"ready\"}");
+        w.HandleMessage("{\"type\":\"run-started\"}");
+        w.HandleMessage("{\"type\":\"run-progress\",\"score\":10,\"durationSec\":180}");
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        GameWindow.CloseAllForPanic();
+        Assert.True(GameWindow.IsAnyOpen());
+        Assert.False(w.DtrhReady);
+        Assert.Equal("end-run", (string?)Assert.Single(sent)["type"]);
+        Assert.Equal("host", (string?)sent[0]["reason"]);
+        Assert.Empty(xp);
+        if (responds)
+        {
+            w.HandleMessage("{\"type\":\"run-ended\",\"score\":300,\"durationSec\":180}");
+            w.HandleMessage("{\"type\":\"exit-done\"}");
+            Assert.Equal(300.0, Assert.Single(xp));
+        }
+        else
+        {
+            // RunJobs drains queued work but does not service native dispatcher timers.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            w.Closed += (_, _) => deadline.Cancel();
+            Dispatcher.UIThread.MainLoop(deadline.Token);
+            Assert.InRange(clock.ElapsedMilliseconds, 1100, 2999);
+            Assert.Single(xp); // forced close still banks the last snapshot
+        }
+        Assert.False(GameWindow.IsAnyOpen());
+        Assert.Single(xp);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dtrh_PanicClosesBootingOrAlreadyExitingPage(bool ready) => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var w = GameWindow.Launch("dtrh")!;
+        if (ready)
+        {
+            w.HandleMessage("{\"type\":\"ready\"}");
+            GameWindow.CloseAllForPanic();
+            Assert.True(GameWindow.IsAnyOpen());
+        }
+        GameWindow.CloseAllForPanic();
+        Assert.False(GameWindow.IsAnyOpen());
+    });
+
+    /// <summary>WPF DtrhHostService.cs:266: a failed end-run post must still close the window.</summary>
+    [Fact]
+    public void Dtrh_PanicClosesIfTheBridgeThrows() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var w = GameWindow.Launch("dtrh")!;
+        w.HandleMessage("{\"type\":\"ready\"}");
+        w.Posted += _ => throw new InvalidOperationException("bridge failed");
+        GameWindow.CloseAllForPanic();
+        Assert.False(GameWindow.IsAnyOpen());
+    });
+
+    /// <summary>WPF HandlePanicFromStopButton (MainWindow.xaml.cs:1597-1607): the Remote HUD Stop is a click, never
+    /// a game's Escape, so a ready game in front is closed by the panic instead of paused.</summary>
+    [Fact]
+    public void RemoteHudStop_ClosesTheGameInFront_InsteadOfPausingIt() => Run((shell, launcher) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldKey, oldEnabled) = (s.PanicKey, s.PanicKeyEnabled);
+        try
+        {
+            (s.PanicKey, s.PanicKeyEnabled) = ("Escape", true);
+            launcher.Hide();
+            var w = GameWindow.Launch("breakoutdemo")!;
+            w.Activate();
+            Dispatcher.UIThread.RunJobs();
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            Assert.Same(w, GameWindow.EscapePauseInFront());
+            shell.StopFromRemoteHud();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.DoesNotContain(sent, m => (string?)m["type"] == "kept-escape");
         }
         finally { (s.PanicKey, s.PanicKeyEnabled) = (oldKey, oldEnabled); }
     });
@@ -1257,11 +2242,13 @@ public sealed partial class GameWindowTests
     /// <summary>Each hosted game's kept-Escape page and frame (WPF KeptEscapeType per host: the board reads
     /// pbp:escape, the race / Breakout / DtRH pages kept-escape). FYP and Just Drop do not pause on Escape.</summary>
     [Theory]
-    [InlineData("race", "Race", "kept-escape")]
+    [InlineData("race", "Glassroad", "kept-escape")]
+    [InlineData("raceclassic", "Race", "kept-escape")]
     [InlineData(GameWindow.PbpId, "Board", "pbp:escape")]
     [InlineData("breakoutdemo", "Breakout", "kept-escape")]
     [InlineData(GameWindow.DtrhId, "Dtrh", "kept-escape")]
     [InlineData(GameWindow.GlassroadId, "Glassroad", "kept-escape")]
+    [InlineData(GameWindow.PrizeCounterId, "Counter", "kept-escape")]
     [InlineData(GameWindow.FypId, "None", null)]
     [InlineData(GameWindow.JustDropId, "None", null)]
     public void EveryHostedGame_KnowsItsKeptEscapePage(string id, string page, string? frame) => Run((_, launcher) =>
@@ -1279,5 +2266,154 @@ public sealed partial class GameWindowTests
             Assert.Equal(frame, (string?)Assert.Single(sent)["type"]);
         }
         finally { w.Close(); }
+    });
+    [Fact]
+    public void Dtrh_BrowserFailure_RecoversOnceAndPanicCancelsQueuedRecovery() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var w = GameWindow.Launch("dtrh")!;
+        w.Web.OnBrowserProcessFailed(); // before ready
+        w.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+        var replacement = GameWindow.OpenForTests("dtrh");
+        Assert.NotNull(replacement);
+        Assert.NotSame(w, replacement);
+        replacement.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(GameWindow.IsAnyOpen());
+
+        GameWindow.DtrhRelaunchedOnce = false;
+        w = GameWindow.Launch("dtrh")!;
+        w.Web.OnBrowserProcessFailed();
+        PanicSurfaces.All.Single(x => x.Id == "games").Stop(MainShellWindow.Current!);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(GameWindow.IsAnyOpen());
+        Assert.False(GameWindow.DtrhRelaunchedOnce);
+    });
+
+    [Fact]
+    public void Dtrh_Heartbeat_RelaunchesOnceAndStopsWatching() => RunDtrh(lab: true, (_, xp, _, _) =>
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        GameWindow.DtrhUtcNow = () => now;
+        var w = GameWindow.Launch("dtrh")!;
+        Assert.True(w.DtrhWatchRunning);
+        Assert.Equal("idle", w.CheckDtrhHeartbeat(now.AddMinutes(1))); // loading is not a vanished page
+        w.Web.OnNavigationCompleted(w.PageUrl);
+        w.Web.OnWebMessage("{\"type\":\"ready\"}");
+        Assert.Equal("ok", w.CheckDtrhHeartbeat(now.AddSeconds(20))); // the hub's strict deadline
+        w.Web.OnWebMessage("{\"type\":\"run-started\"}");
+        Assert.Equal("ok", w.CheckDtrhHeartbeat(now.AddSeconds(10)));
+        w.HandleMessage("{\"type\":\"run-progress\",\"score\":100,\"durationSec\":120}");
+        now = now.AddSeconds(11);
+        Assert.Equal("recovering", w.CheckDtrhHeartbeat(now));
+        Assert.Equal("recovering", w.CheckDtrhHeartbeat(now)); // no second queued recovery
+        Dispatcher.UIThread.RunJobs();
+        var replacement = GameWindow.OpenForTests("dtrh");
+        Assert.NotNull(replacement);
+        Assert.NotSame(w, replacement);
+        Assert.Single(xp); // recovery uses the existing abandoned-run booking exactly once
+        Assert.False(w.DtrhWatchRunning);
+        Assert.True(replacement.DtrhWatchRunning);
+        replacement.Web.OnNavigationCompleted(replacement.PageUrl);
+        replacement.Web.OnWebMessage("{\"type\":\"ready\"}");
+        replacement.Web.OnWebMessage("{\"type\":\"heartbeat\"}");
+        Assert.Equal("ok", replacement.CheckDtrhHeartbeat(now.AddSeconds(20)));
+        now = now.AddSeconds(21);
+        Assert.Equal("recovering", replacement.CheckDtrhHeartbeat(now));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(GameWindow.IsAnyOpen());
+        Assert.False(replacement.DtrhWatchRunning);
+        Assert.True(GameWindow.DtrhRelaunchedOnce);
+
+        // The once-per-session budget is not refilled by manually reopening the game.
+        var reopened = GameWindow.Launch("dtrh")!;
+        reopened.Web.OnNavigationCompleted(reopened.PageUrl);
+        reopened.Web.OnWebMessage("{\"type\":\"ready\"}");
+        Assert.Equal("recovering", reopened.CheckDtrhHeartbeat(now.AddSeconds(21)));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(GameWindow.IsAnyOpen());
+    });
+
+    [Theory]
+    [InlineData("heartbeat")]
+    [InlineData("pong")]
+    public void Dtrh_Heartbeat_BeatsRefreshDeadline_ExitAndQueuedPanicCannotRelaunch(string frame) => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        GameWindow.DtrhUtcNow = () => now;
+        var w = GameWindow.Launch("dtrh")!;
+        w.Web.OnNavigationCompleted(w.PageUrl);
+        w.Web.OnWebMessage("{\"type\":\"ready\"}");
+        now = now.AddSeconds(19);
+        w.Web.OnWebMessage(new JObject { ["type"] = frame }.ToString());
+        Assert.Equal("ok", w.CheckDtrhHeartbeat(now.AddSeconds(20)));
+        w.Web.OnWebMessage("{\"type\":\"exit\"}");
+        Assert.Equal("idle", w.CheckDtrhHeartbeat(now.AddMinutes(1)));
+        w.Web.OnWebMessage("{\"type\":\"exit-done\"}");
+        Assert.False(w.DtrhWatchRunning);
+
+        w = GameWindow.Launch("dtrh")!;
+        w.Web.OnNavigationCompleted(w.PageUrl);
+        w.Web.OnWebMessage("{\"type\":\"ready\"}");
+        Assert.Equal("recovering", w.CheckDtrhHeartbeat(now.AddSeconds(21)));
+        GameWindow.CloseAllForPanic(); // recovery is queued, not permitted to resurrect this surface
+        Dispatcher.UIThread.RunJobs();
+        // WPF DtrhHostService.cs:250-266: panic asks the ready page to settle; its exit-done closes the window.
+        w.Web.OnWebMessage("{\"type\":\"exit-done\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(GameWindow.IsAnyOpen());
+        Assert.False(w.DtrhWatchRunning);
+        Assert.False(GameWindow.DtrhRelaunchedOnce);
+        Assert.Equal("idle", w.CheckDtrhHeartbeat(now.AddMinutes(2)));
+    });
+
+    [Fact]
+    public void Dtrh_Heartbeat_SlowReadyRestartsTheClock() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        // WPF OnPageReady (DtrhHostService.cs:275): a 25 s page load must not spend the hub's 20 s deadline.
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        GameWindow.DtrhUtcNow = () => now;
+        var w = GameWindow.Launch("dtrh")!;
+        now = now.AddSeconds(25);
+        w.Web.OnNavigationCompleted(w.PageUrl);
+        w.Web.OnWebMessage("{\"type\":\"ready\"}");
+        Assert.Equal("ok", w.CheckDtrhHeartbeat(now));
+        Assert.True(GameWindow.IsAnyOpen());
+    });
+
+    [Fact]
+    public void Dtrh_Heartbeat_PanicDuringRecoveryCloseCannotRelaunch() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        GameWindow.DtrhUtcNow = () => now;
+        var w = GameWindow.Launch("dtrh")!;
+        w.Web.OnNavigationCompleted(w.PageUrl);
+        w.Web.OnWebMessage("{\"type\":\"ready\"}");
+        w.Closed += (_, _) => GameWindow.CloseAllForPanic();
+        Assert.Equal("recovering", w.CheckDtrhHeartbeat(now.AddSeconds(21)));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(GameWindow.IsAnyOpen());
+        Assert.False(w.DtrhWatchRunning);
+    });
+
+    [Fact]
+    public void Dtrh_Heartbeat_FailedRelaunchDoesNotEscapeTheDispatcher() => RunDtrh(lab: true, (_, _, _, _) =>
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        GameWindow.DtrhUtcNow = () => now;
+        var w = GameWindow.Launch("dtrh")!;
+        w.Web.OnNavigationCompleted(w.PageUrl);
+        w.Web.OnWebMessage("{\"type\":\"ready\"}");
+        var oldServer = GameWindow.Server;
+        try
+        {
+            GameWindow.Server = () => throw new IOException("test recovery server failure");
+            Assert.Equal("recovering", w.CheckDtrhHeartbeat(now.AddSeconds(21)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.False(w.DtrhWatchRunning);
+            Assert.True(GameWindow.DtrhRelaunchedOnce);
+        }
+        finally { GameWindow.Server = oldServer; }
     });
 }

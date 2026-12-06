@@ -250,6 +250,8 @@ Friends invite (7.2, `host/friendInvite.js`): a host that sets `caps.friendInvit
 roomId }`; host -> page `friends-list-reply { id, friends: [{ uid, name }] }` and `invite-friend-reply { id, sent, note }`
 (note = the host's worded result in the player's language). Hosts without the cap (web, phone) keep the button hidden.
 Page -> host in A: `ready`, `heartbeat`, `pong`, `run-started`, `run-ended { timeS, laps }`, `telemetry`.
+Page -> host (7.2.2): `loading { stage, p }` once per loading stage; the desktop host gives a page that sent one in
+the last 120 s up to 90 s of silence before it closes the window (a course build may hold the main thread, ccp-bugs #1543).
 Escape only pauses; the page never sends `exit` on Escape.
 Owned kart bodies (owner 2026-10-29, `meta/owned.js`): the ten kart bodies are sold in the Prize Counter (CCP-Server
 proxy/shop.js rows `kart.body.<id>`, grants `cos.kart.body.<id>`), so the garage offers only the free kart
@@ -324,6 +326,12 @@ My files (2026-10-28, `host/localLibrary.js`): the Options Pictures row picks Sc
 turns the race's Scrolller switch off (`set-setting` false, so the host fetches nothing) and shows the player's own
 pictures and clips as `blob:` urls on the same display-only screens and flash stills, with no credit. No new
 message: files never cross the bridge or the room. Only the choice is kept (`glassroad.mediaSource.v1`).
+Desktop library (2026-11-24, `libraryRows`): a host that sets `caps.ownMedia: { library: true, mediaOrigin }` (the
+desktop, `https://ccp.assets`) gets one page -> host `own-media-list` per page load and answers `own-media { v: 1,
+rows: [{ url, kind: 'image' | 'video' }] }` with the app's own ticked files. My files then shows those (at most 12,
+sampled) on the same display-only route; a course's hand pick still wins and an empty answer falls back to the picker.
+With no saved pick and no Scrolller consent a course starts on My files there. Rows off that one origin are refused.
+Nothing goes the other way: the ask carries no data. Hosts without the cap (web, phone) are unchanged.
 
 ## 8. Events (the 10 juice beats)
 

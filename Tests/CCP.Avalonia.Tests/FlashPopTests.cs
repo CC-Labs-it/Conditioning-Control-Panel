@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using ConditioningControlPanel.Services.Haptics.Core;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -96,6 +97,59 @@ public sealed class FlashPopTests
     });
 
     [Fact]
+    public Task A_right_click_pops_the_flash_even_when_draggable() => OnUi((s, _) =>
+    {
+        // WPF FlashService.cs:4798-4807: right-click always pops; only the left press may start a drag.
+        var (drag, granted) = (s.FlashDraggable, PrizeOwnership.IsGranted);
+        s.FlashDraggable = true;
+        try
+        {
+            PrizeOwnership.IsGranted = _ => true;   // owned motion: the only case where a press can drag
+            Assert.True(FlashOverlay.OwnsMotion);
+            var w = Shown(clickable: true);
+            w.MouseDown(new Point(200, 150), MouseButton.Right);
+            Assert.DoesNotContain(FlashOverlay.Active, e => e.Window == w);
+            Assert.Contains(w, FlashOverlay.Exiting);
+        }
+        finally { (s.FlashDraggable, PrizeOwnership.IsGranted) = (drag, granted); }
+    });
+
+    [Fact]
+    public Task A_shown_flash_buzzes_once_and_a_refused_flash_does_not() => OnUi((s, _) =>
+    {
+        var hs = new HapticSettings { Enabled = true, FlashDisplayEnabled = true };
+        hs.EnsureV2Migrated();
+        hs.V2.Provider("lovense").Enabled = false;
+        hs.V2.Provider("mock").Enabled = true;
+        hs.V2.Rule(HapticEventKind.FlashDecay).Enabled = true;
+        using var haptics = new HapticService(hs);
+        var posted = new System.Collections.Generic.List<string>();
+        haptics.HapticTriggered += (_, label) => posted.Add(label);
+        var old = CoreHaptics.Service;
+        var present = FlashOverlay.Present;
+        try
+        {
+            CoreHaptics.Service = haptics;
+            FlashOverlay.Present = (_, _, _) => true;
+            var screen = new Window().Screens.All[0];
+            Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))),
+                new PixelRect(100, 100, 200, 200), "shown.png", screen, 1, TimeSpan.Zero,
+                TimeSpan.FromSeconds(6), false, false, 0));
+            Assert.Single(posted, p => p.StartsWith("Flash", StringComparison.Ordinal));
+            FlashOverlay.Present = (_, _, _) => false;
+            Assert.False(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))),
+                new PixelRect(100, 100, 200, 200), "refused.png", screen, 1, TimeSpan.Zero,
+                TimeSpan.FromSeconds(6), false, false, 0));
+            Assert.Single(posted, p => p.StartsWith("Flash", StringComparison.Ordinal));
+        }
+        finally
+        {
+            FlashOverlay.Present = present;
+            CoreHaptics.Service = old;
+        }
+    });
+
+    [Fact]
     public Task A_pop_buzzes_the_flash_click_haptic() => OnUi((s, _) =>
     {
         var hs = new HapticSettings { Enabled = true, FlashClickEnabled = true };
@@ -146,7 +200,7 @@ public sealed class FlashPopTests
     [Fact]
     public Task Startup_seeding_keeps_remote_and_voice_flashes_point_fired_and_skips_a_full_ambient_tick() => OnUi((s, _) =>
     {
-        var (show, ambient, busy, fire) = (CoreFlash.ShowProvider, CoreFlash.AmbientShowProvider, CoreFlash.IsBusyProvider, FlashOverlay.Fire);
+        var (show, ambient, busy, fire, stop) = (CoreFlash.ShowProvider, CoreFlash.AmbientShowProvider, CoreFlash.IsBusyProvider, FlashOverlay.Fire, CoreFlash.StopProvider);
         var (click, stay) = (s.FlashClickable, s.FlashStayUntilPopped);
         var fired = new System.Collections.Generic.List<bool>();
         var host = new Window();
@@ -165,7 +219,7 @@ public sealed class FlashPopTests
         }
         finally
         {
-            (CoreFlash.ShowProvider, CoreFlash.AmbientShowProvider, CoreFlash.IsBusyProvider, FlashOverlay.Fire) = (show, ambient, busy, fire);
+            (CoreFlash.ShowProvider, CoreFlash.AmbientShowProvider, CoreFlash.IsBusyProvider, FlashOverlay.Fire, CoreFlash.StopProvider) = (show, ambient, busy, fire, stop);
             (s.FlashClickable, s.FlashStayUntilPopped) = (click, stay);
         }
     });
@@ -248,11 +302,11 @@ public sealed class FlashPopTests
         // Point-fired (test button, companion command) keeps its authored timing.
         Assert.Equal(TimeSpan.FromSeconds(6), FlashOverlay.Lifetime(s, ambient: false, durationMs: null));
         Assert.Equal(TimeSpan.FromSeconds(3), FlashOverlay.Lifetime(s, ambient: false, durationMs: 2000));
-        Assert.Equal(30, FlashOverlay.Cap(s, ambient: false));
+        Assert.Equal(s.HydraLimit, FlashOverlay.Cap(s, ambient: false));
         // A flash nobody can click never stays.
         s.FlashClickable = false;
         Assert.Equal(TimeSpan.FromSeconds(6), FlashOverlay.Lifetime(s, ambient: true, durationMs: null));
-        Assert.Equal(30, FlashOverlay.Cap(s, ambient: true));
+        Assert.Equal(s.HydraLimit, FlashOverlay.Cap(s, ambient: true));
     }
 
     [Fact]

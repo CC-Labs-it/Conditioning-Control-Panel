@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -7,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Prizes;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Serilog;
@@ -15,15 +17,17 @@ namespace ConditioningControlPanel.Services
 {
     /// <summary>
     /// <c>POST /v2/user/sync</c> for a head that loaded only <c>GET /v2/user/profile</c> (WPF ProfileSyncService.SyncProfileAsync,
-    /// cut to what is known): the body carries ONLY <see cref="Sent"/>, achievements = server-loaded ∪ local. Gates, all
-    /// required: signed in, loaded THIS session (<see cref="MarkLoaded"/>; stricter than WPF's defaults-guard), the 30 s
-    /// cooldown and the XP watermark. Also the 120 s heartbeat and the coalesced XP nudge. No periodic push (WPF has none).
-    /// ponytail: no restore-from-backup reconcile, 401 recovery or heartbeat adopt - add with the features that need them.
+    /// cut to what is known): baseline fields, owned consents, adopted skills/progress, cosmetics and claim ack only.
+    /// Achievements = server-loaded ∪ local. Gates, all
+    /// required: signed in, loaded THIS session (<see cref="MarkLoaded"/>), the 30 s cooldown and the XP watermark.
+    /// The post-login failed-read fallback alone may send guarded XP and level without opening the loaded gate.
+    /// Also the 120 s heartbeat and the coalesced XP nudge. No periodic push (WPF has none).
+    /// ponytail: no 401 recovery or heartbeat adopt - add with the features that need them.
     /// </summary>
     public sealed class SyncPush
     {
         public const SyncBody.Field Sent = SyncBody.Field.UnifiedId | SyncBody.Field.Xp | SyncBody.Field.Level
-            | SyncBody.Field.DescentEpoch | SyncBody.Field.Achievements;
+            | SyncBody.Field.DescentEpoch | SyncBody.Field.DescentAuto | SyncBody.Field.Achievements;
         public const SyncBody.Field Privacy = SyncBody.Field.AllowDiscordDm | SyncBody.Field.ShowOnlineStatus
             | SyncBody.Field.ShareProfilePicture | SyncBody.Field.PublicShareAvatar
             | SyncBody.Field.GoonShareAvatar | SyncBody.Field.GoonShareDm;
@@ -95,8 +99,29 @@ namespace ConditioningControlPanel.Services
         private string[]? _serverAchievements;   // null: the profile carried none, so achievements are not known
         private Timer? _heartbeat;
         private int _nudgePending;
+        private int _sessionVersion;
         private readonly Func<ProfileCosmetics?, ProfileCosmetics>? _sanitizeCosmetics;
         private volatile bool _pendingCosmeticsClear;
+        private SyncBody.Field _knownProgress;
+        private volatile bool _adopted;
+        public bool Adopted => _adopted;
+        public const SyncBody.Field AfterAdopt = SyncBody.Field.UnlockedSkills | SyncBody.Field.SkillPoints;
+        public Action? LifetimeLifted { get; set; }
+        public Action? ResetDailyQuest { get; set; }
+        public Action? ResetWeeklyQuest { get; set; }
+        /// <summary>The head's lifetime stores for the stats block (WPF App.Achievements, App.Quests, App.FeatureDayLog).
+        /// Null engine: stats stay unknown and are neither merged nor sent.</summary>
+        internal Func<AchievementEngine?>? StatsEngine { get; set; }
+        internal Func<QuestService?>? StatsQuests { get; set; }
+        internal Func<FeatureDayLogService?>? StatsDayLog { get; set; }
+        /// <summary>WPF ProfileSyncService.cs:1574-1610 sends the stats block on every sync. Here it is sent once a reply's
+        /// stats were merged this session (read-before-write, as companion progress and minutes), with the override ack.</summary>
+        private Dictionary<string, object>? StatsPayload(AppSettings s)
+        {
+            if ((_knownProgress & SyncBody.Field.Stats) == 0 || StatsEngine?.Invoke()?.Progress is not { } progress) return null;
+            try { return SyncStats.Build(s, progress, StatsQuests?.Invoke()?.Progress, StatsDayLog?.Invoke()?.BuildWirePayload(400)); }
+            catch (Exception ex) { Log.Debug("V2 Sync: stats payload skipped: {Error}", ex.Message); return null; }
+        }
 
         /// <summary>WPF ProfileSyncService.PendingCosmeticsClear: set by an EMPTY Customize save (unequip everything),
         /// cleared once a sync carrying the clear succeeds. In memory, as WPF.</summary>
@@ -106,6 +131,10 @@ namespace ConditioningControlPanel.Services
         public Func<DateTime> UtcNow = () => DateTime.UtcNow;
 
         // Failure backoff (release/6.11.5, WPF ProfileSyncService.NoteSyncFailureForBackoff). Touched only inside _gate.
+        public event EventHandler<int>? SyncHealthChanged;
+        public int ConsecutiveSyncFailures { get; private set; }
+
+        private bool _hasSyncError;
         private int _backoffFailures;
         private DateTime? _blockedUntilUtc;
         private string? _backoffToken;
@@ -118,6 +147,9 @@ namespace ConditioningControlPanel.Services
 
         private void NoteFailureForBackoff(int? status, string? tokenUsed)
         {
+            _hasSyncError = true;
+            ConsecutiveSyncFailures++;
+            SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
             _backoffFailures++;
             var wait = SyncFailureBackoff.Delay(_backoffFailures);
             _blockedUntilUtc = UtcNow() + wait;
@@ -126,11 +158,29 @@ namespace ConditioningControlPanel.Services
                 wait.TotalSeconds, _backoffFailures, status?.ToString() ?? "none");
         }
 
+        public PrizesFeed? Prizes { get; set; }
+        /// <summary>Head notification after a successful authenticated receipt has queued its prize snapshot.</summary>
+        public Action<string>? ReceiptReceived { get; set; }
         public bool Loaded { get; private set; }
+        /// <summary>The account whose sync answer has been through the cloud-loadout fill (WPF: the sync precedes
+        /// ProfileLoaded). The frame/avatar equip pull waits for it, so it never makes an empty loadout non-empty first.</summary>
+        public string? CosmeticsAccount { get; private set; }
+        /// <summary>Raised (on the sync's thread) the first time <see cref="CosmeticsAccount"/> becomes an account.</summary>
+        public event Action? CosmeticsReady;
+        internal int SessionVersion => Volatile.Read(ref _sessionVersion);
         /// <summary>The fuse fed by each successful response's <c>descent_countdown</c> block.</summary>
         public Descent.DescentCountdownService? Countdown { get; set; }
         public Descent.DescentService? DescentReader { get; set; }
+        /// <summary>WPF DescentMigrationService.StageCeremonyDue: one queued stage released after a successful sync,
+        /// at most once per local day (the companion carries the moment). Raised on the UI dispatcher.</summary>
+        public Action<int>? StageCeremonyDue { get; set; }
         public DateTime? LastSyncTime { get; private set; }
+        private int _syncSuccesses;
+        internal Func<TimeSpan, Task> PurchaseRetryDelay = Task.Delay;
+        /// <summary>Called when recovery changes the level or XP displayed by the head.</summary>
+        public Action? RecoveredProgressionChanged { get; set; }
+        /// <summary>Raised on the UI dispatcher when a sync reply changes level or XP.</summary>
+        public Action? SyncProgressionChanged { get; set; }
 
         /// <param name="localAchievements">This install's unlocked achievement ids.</param>
         /// <param name="inSession">The heartbeat's in_session.</param>
@@ -148,14 +198,57 @@ namespace ConditioningControlPanel.Services
         {
             _serverAchievements = serverAchievements?.ToArray();
             Loaded = true;
+            RestoreCloudAchievements(CoreSettings.Current, _serverAchievements, Volatile.Read(ref _sessionVersion), CoreSettings.Current.UnifiedId);
         }
+
+        /// <summary>The head's silent union of cloud achievement ids into the local store.</summary>
+        public Action<IEnumerable<string>>? RestoreAchievements { get; set; }
+
+        // WPF ProfileSyncService.cs:2099-2118 (restack b164, #3712): the profile and every sync reply carry the
+        // account's cloud achievements; union them locally on the UI dispatcher, never into another session.
+        private void RestoreCloudAchievements(AppSettings s, IEnumerable<string>? ids, int session, string? account)
+        {
+            if (ids == null || RestoreAchievements == null) return;
+            var cloud = ids.ToArray();
+            if (cloud.Length == 0) return;
+            _serverAchievements = (_serverAchievements ?? Array.Empty<string>()).Union(cloud).ToArray();
+            CoreDispatch.Post(() =>
+            {
+                if (!Loaded || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account) return;
+                try { RestoreAchievements?.Invoke(cloud); }
+                catch (Exception ex) { Log.Debug("V2 Sync: cloud achievement restore failed: {Error}", ex.Message); }
+            });
+        }
+
+        // WPF ProfileSyncService.cs:2149-2165 (restack b164, #4120): the mobile quest ledger stays apart from the
+        // desktop counters and takes the server's totals verbatim.
+        internal static void AdoptMobileQuestTotals(AppSettings s, JObject reply)
+        {
+            if (reply["user"] is not JObject user || user["mobile_stats"] is not JObject mobile) return;
+            static int Total(JObject o, string key) => o[key]?.Type == JTokenType.Integer ? (int)o[key]! : 0;
+            s.MobileQuestDailyCompleted = Total(mobile, "total_daily_quests_completed");
+            s.MobileQuestWeeklyCompleted = Total(mobile, "total_weekly_quests_completed");
+            s.MobileQuestXP = Total(mobile, "total_xp_from_quests");
+        }
+
+        /// <summary>A profile read that carried these fields already took the higher value (WPF reads the
+        /// profile before its first sync), so the next pushes may send them. Only companion progress and
+        /// conditioning minutes are gated this way; a logout (<see cref="Reset"/>) disarms them again.</summary>
+        public void NoteProgressRead(SyncBody.Field fields)
+            => _knownProgress |= fields & (SyncBody.Field.CompanionProgress | SyncBody.Field.TotalConditioningMinutes);
 
         /// <summary>Logout: nothing is pushed until the next load.</summary>
         public void Reset()
         {
             StopHeartbeat();
+            Prizes?.Clear();
             DescentReader?.Reset();
+            Interlocked.Increment(ref _sessionVersion);
             Loaded = false;
+            CosmeticsAccount = null;
+            _adopted = false;
+            _knownProgress = SyncBody.Field.None;
             _serverAchievements = null;
             _pendingCosmeticsClear = false;   // never carry one account's unequip into the next
             LastSyncTime = null;
@@ -167,14 +260,29 @@ namespace ConditioningControlPanel.Services
         /// shrunk to local-only). Xp is the TOTAL, as WPF sends it.</summary>
         /// <param name="cosmetics">An explicit loadout save (WPF BuildCosmeticsPayload after a load: the sanitized
         /// loadout, the empty one included - that is the unequip-everything clear). Null leaves the key out.</param>
-        public static SyncBody Body(AppSettings s, IEnumerable<string>? achievements, ProfileCosmetics? cosmetics = null, SyncBody.Field consent = SyncBody.Field.None) => new()
+        public static SyncBody Body(AppSettings s, IEnumerable<string>? achievements, ProfileCosmetics? cosmetics = null, SyncBody.Field consent = SyncBody.Field.None, bool adopted = false, SyncBody.Field knownProgress = SyncBody.Field.None, Dictionary<string, object>? stats = null) => new()
         {
             Known = (achievements == null ? Sent & ~SyncBody.Field.Achievements : Sent)
-                    | (cosmetics == null ? SyncBody.Field.None : SyncBody.Field.Cosmetics) | (consent & Privacy),
+                    | (cosmetics == null ? SyncBody.Field.None : SyncBody.Field.Cosmetics) | (consent & Privacy)
+                    | SyncBody.Field.ResetDailyQuest | SyncBody.Field.ResetWeeklyQuest
+                    | (adopted ? AfterAdopt : SyncBody.Field.None)
+                    | (knownProgress & (SyncBody.Field.CompanionProgress | SyncBody.Field.TotalConditioningMinutes))
+                    | (stats == null ? SyncBody.Field.None : SyncBody.Field.Stats | SyncBody.Field.ForceStreakOverride)
+                    | (adopted && s.PendingSkillsResetAck ? SyncBody.Field.ForceSkillsReset : SyncBody.Field.None)
+                    | (s.LastWebXpClaimId == null ? SyncBody.Field.None : SyncBody.Field.WebXpClaimAck),
+            WebXpClaimAck = s.LastWebXpClaimId,
+            Stats = stats,
+            ForceStreakOverride = false,
+            CompanionProgress = s.CompanionProgressData,
+            TotalConditioningMinutes = s.TotalConditioningMinutes,
+            UnlockedSkills = s.UnlockedSkills?.ToList() ?? new List<string>(),
+            SkillPoints = s.SkillPoints,
+            ForceSkillsReset = false,
             UnifiedId = s.UnifiedId,
             Xp = (int)ProfileAdopt.TotalXp(s),
             Level = s.PlayerLevel,
             DescentEpoch = Descent.DescentEpochs.ClientEpoch,
+            DescentAuto = true,
             Achievements = achievements?.Distinct().OrderBy(a => a, StringComparer.Ordinal).ToList(),
             Cosmetics = cosmetics,
             AllowDiscordDm = s.AllowDiscordDm,
@@ -194,9 +302,8 @@ namespace ConditioningControlPanel.Services
             return PushAsync("cosmetics");
         }
 
-        /// <summary>WPF BuildCosmeticsPayload: the sanitized settings loadout. An empty one goes only as the explicit
-        /// clear - WPF also sends it after a load because it adopted the cloud loadout first (AdoptCloudCosmetics);
-        /// this head does not adopt, so an empty push would wipe the account's cosmetics from a fresh install.
+        /// <summary>WPF ProfileSyncService.BuildCosmeticsPayload: an empty loadout goes as an explicit clear
+        /// or after adopting the cloud response this session. Before adoption, omit empty fresh-install defaults.
         /// Any failure leaves the key out ("no change" never destroys anything).</summary>
         private ProfileCosmetics? CosmeticsPayload(AppSettings s, bool clear)
         {
@@ -204,16 +311,22 @@ namespace ConditioningControlPanel.Services
             try
             {
                 var clean = _sanitizeCosmetics(s.ProfileCosmetics);
-                return !clean.IsEmpty || clear ? clean : null;
+                return !clean.IsEmpty || clear || _adopted ? clean : null;
             }
             catch (Exception ex) { Log.Debug("SyncPush cosmetics payload: {E}", ex.Message); return null; }
         }
 
         /// <param name="waitForGate">Logout: wait (bounded) for an in-flight push instead of skipping.</param>
-        public async Task<bool> PushAsync(string reason, bool waitForGate = false)
+        public Task<bool> PushAsync(string reason, bool waitForGate = false) => PushCoreAsync(reason, waitForGate, false);
+
+        // WPF Login.cs:175-181: only the post-login fallback can try without a profile read.
+        internal Task<bool> PushAfterFailedReadAsync() => PushCoreAsync("after login", false, true);
+
+        private async Task<bool> PushCoreAsync(string reason, bool waitForGate, bool allowUnread)
         {
             var s = CoreSettings.Current;
-            if (!Loaded || !SignedIn(s)) { Log.Debug("Profile sync skipped ({Reason}) - not loaded this session or not signed in", reason); return false; }
+            var session = Volatile.Read(ref _sessionVersion);
+            if ((!Loaded && !allowUnread) || !SignedIn(s)) { Log.Debug("Profile sync skipped ({Reason}) - not loaded this session or not signed in", reason); return false; }
             if (!await _gate.WaitAsync(waitForGate ? TimeSpan.FromSeconds(5) : TimeSpan.Zero)) return false;
             try
             {
@@ -223,19 +336,64 @@ namespace ConditioningControlPanel.Services
                     Log.Debug("Profile sync skipped - backing off after {Failures} failure(s)", _backoffFailures);
                     return false;
                 }
+                var settings = CoreSettings.Service;
+                // A failed-read fallback never reconciles (it refuses a restored backup below).
+                if (Loaded && settings?.RestoredFromBackup == true)
+                {
+                    var idBeforeRead = s.UnifiedId!;
+                    var user = await new V2AuthService(() => s, _handler).GetUserProfileAsync(idBeforeRead);
+                    if (user == null || !string.Equals(user.UnifiedId, idBeforeRead, StringComparison.Ordinal) || !Loaded || !SignedIn(s) || !ReferenceEquals(settings, CoreSettings.Service)
+                        || !ReferenceEquals(s, settings.Current) || !string.Equals(idBeforeRead, s.UnifiedId, StringComparison.Ordinal)) return false;
+                    var beforeLevel = s.PlayerLevel;
+                    var beforeXp = s.PlayerXP;
+                    RecoveredProfileReconcile.Apply(s, user, settings.RestoredSeason, UtcNow());
+                    if (s.PlayerLevel != beforeLevel || Math.Abs(s.PlayerXP - beforeXp) >= 0.01)
+                    {
+                        try { RecoveredProgressionChanged?.Invoke(); }
+                        catch (Exception ex) { Log.Warning(ex, "Recovered progression notification failed"); }
+                    }
+                    if (!settings.TrySaveImmediate(suppressCloudBackup: true)) return false;
+                    settings.ClearRestoredFromBackupFlag();
+                }
                 var totalXp = ProfileAdopt.TotalXp(s);
-                var watermark = ProfileAdopt.ActiveXpWatermark(s);
+                var unread = !Loaded;
+                // WPF ProfileSyncService.cs:1473-1479,1513-1518: an unreconciled backup or
+                // default-looking profile cannot be asserted to the server after a failed read.
+                if (unread && (CoreSettings.Service?.RestoredFromBackup == true
+                    || (s.PlayerLevel <= 1 && totalXp < ProfileAdopt.MeaningfulProgressXp)
+                    || Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice))) return false;
+                var watermark = Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice)
+                    ? 0 : ProfileAdopt.ActiveXpWatermark(s);
                 if (watermark > 0 && totalXp < watermark)
                 {
                     Log.Error("[XP watermark] Sync REFUSED — would push {Xp} XP, below the {Watermark} XP last agreed", (int)totalXp, (int)watermark);
+                    _hasSyncError = true;
+                    ConsecutiveSyncFailures++;
+                    SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
                     return false;
                 }
                 var id = s.UnifiedId!;
-                if (!Loaded || !SignedIn(s)) return false;   // a logout between the check above and the gate
+                if ((!Loaded && !allowUnread) || !SignedIn(s) || !ReferenceEquals(s, CoreSettings.Current)
+                    || session != Volatile.Read(ref _sessionVersion)) return false;
+                Prizes?.NoteAccount(id);
                 var server = _serverAchievements;
-                var clearing = _pendingCosmeticsClear;
-                var cosmetics = CosmeticsPayload(s, clearing);
-                var body = JsonConvert.SerializeObject(Body(s, server?.Concat(_localAchievements() ?? Array.Empty<string>()), cosmetics, ConsentFields(s)));
+                var clearing = !unread && _pendingCosmeticsClear;
+                var cosmetics = unread ? null : CosmeticsPayload(s, clearing);
+                string body;
+                if (unread)
+                {
+                    // Unknown account fields must not be overwritten by local defaults.
+                    var recovery = Body(s, null);
+                    recovery.Known &= SyncBody.Field.UnifiedId | SyncBody.Field.Xp | SyncBody.Field.Level
+                        | SyncBody.Field.DescentEpoch | SyncBody.Field.DescentAuto;
+                    body = JsonConvert.SerializeObject(recovery);
+                }
+                else body = SerializeBody(s, server?.Concat(_localAchievements() ?? Array.Empty<string>()), cosmetics, ConsentFields(s), _adopted, _knownProgress, StatsPayload(s));
+                // The server books level and bubble credits from this same request.
+                var sent = JObject.Parse(body);
+                var sentSp = sent["level"]?.Type == JTokenType.Integer
+                    && sent["stats"]?["total_bubbles_popped"]?.Type == JTokenType.Integer
+                    ? sent["skill_points"]?.Value<int>() : null;
                 var tokenUsed = s.AuthToken;
                 HttpRequestMessage NewRequest()
                 {
@@ -263,7 +421,8 @@ namespace ConditioningControlPanel.Services
                 }
                 using var _ = response;
                 // Signed out (or into another account) while this was in flight: the answer is not ours to apply.
-                if (!Loaded || !string.Equals(s.UnifiedId, id, StringComparison.Ordinal))
+                if ((!Loaded && !allowUnread) || !SignedIn(s) || !ReferenceEquals(s, CoreSettings.Current)
+                    || session != Volatile.Read(ref _sessionVersion) || !string.Equals(s.UnifiedId, id, StringComparison.Ordinal))
                 {
                     Log.Information("Profile sync response dropped - the account changed while it was in flight");
                     return false;
@@ -271,10 +430,24 @@ namespace ConditioningControlPanel.Services
                 if (!response.IsSuccessStatusCode)
                 {
                     // Contract D: merged tombstone; the head's recovery re-signs in and reloads.
-                    if (V2AuthService.MergedRecovery is { } merged && await merged(response, json)) return false;
+                    if (V2AuthService.MergedRecovery is { } merged && await merged(response, json))
+                    {
+                        // WPF records the deferred merge as an error without starting backoff.
+                        _hasSyncError = true;
+                        ConsecutiveSyncFailures++;
+                        SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
+                        return false;
+                    }
                     // 429, and a 409 no recovery handled: cool down rather than retry on every trigger.
                     if (response.StatusCode is (HttpStatusCode)429 or HttpStatusCode.Conflict)
                     {
+                        // WPF retains LastSyncError on 429 and counts it in the finally block.
+                        if (response.StatusCode == HttpStatusCode.Conflict || _hasSyncError)
+                        {
+                            _hasSyncError = true;
+                            ConsecutiveSyncFailures++;
+                            SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
+                        }
                         LastSyncTime = UtcNow();
                         Log.Warning("V2 Profile sync refused by server ({Status}), will retry after the cooldown", (int)response.StatusCode);
                         return false;
@@ -284,24 +457,73 @@ namespace ConditioningControlPanel.Services
                     return false;
                 }
                 LastSyncTime = UtcNow();
+                Interlocked.Increment(ref _syncSuccesses);
                 (_backoffFailures, _blockedUntilUtc) = (0, null);
+                _hasSyncError = false;
+                if (ConsecutiveSyncFailures > 0)
+                {
+                    ConsecutiveSyncFailures = 0;
+                    SyncHealthChanged?.Invoke(this, 0);
+                }
                 // The clear has reached the server; an empty loadout goes back to meaning "no change" (WPF).
                 if (clearing && cosmetics?.IsEmpty == true) _pendingCosmeticsClear = false;
                 Log.Information("V2 Profile synced successfully ({Bytes} bytes)", json.Length);
+                int? stageDue = null;
+                var replyStartLevel = s.PlayerLevel;
+                var replyStartXp = s.PlayerXP;
                 try
                 {
                     var reply = JObject.Parse(json);
-                    ProfileAdopt.ApplySyncResponse(s, reply, UtcNow());
-                    // WPF HandleDescentMigrationAck: settle/heal an account migrated on any device. This head never
-                    // takes the offer (no descent_auto), so only the ack half runs here.
-                    Descent.DescentMigrationAck.Apply(s, reply);
+                    // WPF ProfileSyncService.cs:1874: ownership precedes other response flags.
+                    try
+                    {
+                        Prizes?.Apply(id, id, reply["prizes"]?.ToObject<PrizesBlock>(), "V2 sync");
+                        // #4811: Rain's look may also pull here, once a current-account snapshot is held (WPF pulls only after a validate).
+                        ReceiptReceived?.Invoke(id);
+                    }
+                    catch (Exception ex) { Log.Debug("V2 Sync: prize receipt failed: {Error}", ex.Message); }
+                    if (reply["user"] is JObject user && user["achievements"] is JArray achievements
+                        && achievements.All(a => a.Type == JTokenType.String))
+                        RestoreCloudAchievements(s, achievements.Values<string>().Select(a => a!), session, id);
+                    AdoptMobileQuestTotals(s, reply);
+                    if (AdoptFromResponse(s, reply, id, sentSp)) _adopted = true;
+                    // #3898: the loadout fill has run for this account (an answer that carries cosmetics, even null).
+                    if (_sanitizeCosmetics != null
+                        && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null) && CosmeticsAccount != id)
+                    {
+                        CosmeticsAccount = id;
+                        try { CosmeticsReady?.Invoke(); } catch (Exception ex) { Log.Debug("V2 Sync: CosmeticsReady handler threw: {Error}", ex.Message); }
+                    }
+                    ClaimWebXp(s, reply, allowUnread, session, id);
+                    ApplyQuestResets(s, id, session, reply);
+                    ApplyStats(s, id, session, reply, allowUnread);
+                    // Then the level/XP adopt (held while a migration is pending) and WPF's migration handshake
+                    // (ProfileSyncService.cs:1903-1904): the ack first, the offer second. A taken offer syncs again.
+                    if (ApplyReply(s, reply, DescentReader?.Current?.Stage, UtcNow(), PersistMigration))
+                        Nudge("descent migration");
+                    // WPF ProfileSyncService.cs:1915 -> DescentMigrationService.TickStageDrip (:390-412).
+                    stageDue = Descent.DescentMigration.ReleaseStageCeremony(s, DateTime.Now);
                 }
                 catch (Exception ex) { Log.Debug("V2 Sync: Could not parse server flags: {Error}", ex.Message); }
+                // WPF ProfileSyncService.cs:2597: repaint even if later reply processing failed.
+                if (s.PlayerLevel != replyStartLevel || Math.Abs(s.PlayerXP - replyStartXp) >= 0.01)
+                    CoreDispatch.Post(() =>
+                    {
+                        if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                            || !SignedIn(s) || s.UnifiedId != id) return;
+                        try { SyncProgressionChanged?.Invoke(); }
+                        catch (Exception ex) { Log.Warning(ex, "Sync progression notification failed"); }
+                    });
                 // THE FUSE's cache, off the RAW body (WPF ProfileSyncService.HandleDescentCountdown).
                 if (Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out var ceremonyAt))
                     Countdown.ApplyCeremonyAt(ceremonyAt);
                 if (DescentReader?.HasSeenBlock == true) DescentReader.RequestRefresh("profile synced");
                 CoreSettings.Save();
+                if (stageDue is { } due && StageCeremonyDue is { } speak)
+                {
+                    Log.Information("[Descent] Stage {Stage} ceremony released ({Left} still queued).", due, s.DescentPendingStageCeremonies.Count);
+                    CoreDispatch.Post(() => { try { speak(due); } catch (Exception ex) { Log.Debug("[Descent] StageCeremonyDue handler threw: {Error}", ex.Message); } });
+                }
                 return true;
             }
             catch (Exception ex)
@@ -316,15 +538,247 @@ namespace ConditioningControlPanel.Services
             finally { _gate.Release(); }
         }
 
+        // WPF ProfileSyncService.cs:1791-1800. The queued action belongs to the request's
+        // account and session, even if logout or another login happens before UI dispatch.
+        private void ApplyQuestResets(AppSettings s, string account, int session, JObject reply)
+        {
+            bool daily = reply["reset_daily_quest"]?.Type == JTokenType.Boolean && reply.Value<bool>("reset_daily_quest");
+            bool weekly = reply["reset_weekly_quest"]?.Type == JTokenType.Boolean && reply.Value<bool>("reset_weekly_quest");
+            if (!daily && !weekly) return;
+            CoreDispatch.Post(() =>
+            {
+                if (!Loaded || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account) return;
+                if (daily) ResetDailyQuest?.Invoke();
+                if (weekly) ResetWeeklyQuest?.Invoke();
+            });
+        }
+
+        // WPF ProfileSyncService.cs:1802-1807,2031-2051,2097: the force override, then the stats merge, its save and
+        // the day-log rebaseline, on the UI dispatcher for the request's account and session only.
+        private void ApplyStats(AppSettings s, string account, int session, JObject reply, bool allowUnread)
+        {
+            var stats = (reply["user"] as JObject)?["stats"] as JObject;
+            var force = reply["force_streak_override"]?.Type == JTokenType.Boolean && reply.Value<bool>("force_streak_override");
+            var streak = force ? reply["streak_stats"] as JObject : null;
+            if (stats == null && streak == null) return;
+            CoreDispatch.Post(() =>
+            {
+                if ((!Loaded && !allowUnread) || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account || StatsEngine?.Invoke() is not { } engine) return;
+                var quests = StatsQuests?.Invoke();
+                try
+                {
+                    if (streak != null)
+                    {
+                        Log.Information("V2 Sync: Force streak override - adopting server streak values");
+                        SyncStats.ApplyForceOverride(s, quests?.Progress, streak);
+                    }
+                    var lifted = stats != null && SyncStats.Merge(s, engine.Progress, quests?.Progress, () => quests?.RecalculateStreak(), stats, force);
+                    if (lifted)
+                    {
+                        // WPF AchievementProgressStreak.SyncCurrentStreak, before the save.
+                        s.CurrentStreak = engine.Progress.ConsecutiveDays;
+                        s.LastStreakDate = engine.Progress.LastLaunchDate;
+                    }
+                    if (lifted || streak != null)
+                    {
+                        CoreSettings.Save();
+                        engine.Save();
+                        quests?.Save();
+                    }
+                    if (lifted) StatsDayLog?.Invoke()?.Rebaseline("v2 cloud merge");
+                    if (Loaded) _knownProgress |= SyncBody.Field.Stats;
+                }
+                catch (Exception ex) { Log.Debug("V2 Sync: stats merge failed: {Error}", ex.Message); }
+            });
+        }
+
+        private static void PersistMigration()
+        {
+            if (!CoreSettings.TrySaveImmediate()) throw new IOException("Migration checkpoint was not saved.");
+        }
+
+        internal static string SerializeBody(AppSettings s, IEnumerable<string>? achievements,
+            ProfileCosmetics? cosmetics = null, SyncBody.Field consent = SyncBody.Field.None,
+            bool adopted = false, SyncBody.Field knownProgress = SyncBody.Field.None, Dictionary<string, object>? stats = null)
+        {
+            var body = JsonConvert.SerializeObject(Body(s, achievements, cosmetics, consent, adopted, knownProgress, stats));
+            if (!Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice)) return body;
+            var payload = JObject.Parse(body);
+            payload["descent_migration"] = new JObject { ["choice"] = s.PendingDescentMigrationChoice };
+            return payload.ToString(Formatting.None);
+        }
+
+        // All ordinary response handling precedes the local relevel. Until ack, the old server
+        // ledger must not resurrect a pending migration, including after a process restart.
+        internal static bool ApplyReply(AppSettings s, JObject reply, Descent.DescentStage? stage,
+            DateTime now, Action persist)
+        {
+            var ack = reply["descent_migration"] is JObject b
+                && b["completed"]?.Type == JTokenType.Boolean && b.Value<bool>("completed");
+            if (!Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice) || ack)
+                ProfileAdopt.ApplySyncResponse(s, reply, now);
+            Descent.DescentMigrationAck.Apply(s, reply);
+            return Descent.DescentAutoRestore.ApplyOffer(s, reply, stage, now, persist);
+        }
+
+        // WPF ProfileSyncService.cs:3964. Only successful syncs count, never a 429/409 cooldown stamp.
+        public async Task<bool> SyncBeforeRetryAsync()
+        {
+            var landed = Volatile.Read(ref _syncSuccesses);
+            if (!await _gate.WaitAsync(Cooldown)) return false;
+            _gate.Release();
+            if (Volatile.Read(ref _syncSuccesses) != landed || await PushAsync("purchase-retry")) return true;
+            var left = LastSyncTime is { } last ? Cooldown - (UtcNow() - last) : TimeSpan.Zero;
+            if (left <= TimeSpan.Zero || left > Cooldown) return false;
+            await PurchaseRetryDelay(left + TimeSpan.FromMilliseconds(250));
+            return await PushAsync("purchase-retry");
+        }
+
+        /// <summary>
+        /// WPF SyncProfileAsync:1897-1954, in its order: the force_skills_reset (clear the tree, take the server's points,
+        /// or level x PointsPerLevel; ack pending until a response no longer carries the flag), else skill points
+        /// wallet-net spend adoption (V2WalletNet, the named lower rule) or MergeMax; the unlocked-skills union (skipped on level_reset, whose own branch unions); then the cloud loadout
+        /// into an EMPTY local one only (WPF AdoptCloudCosmetics). Does not save. True when the response carried both
+        /// skill_points and unlocked_skills, i.e. the server's skills are now known.
+        /// </summary>
+        internal bool AdoptFromResponse(AppSettings s, JObject reply, string? syncAccount = null, int? sentSp = null)
+        {
+            bool Flag(string k) => reply[k]?.Type == JTokenType.Boolean && reply.Value<bool>(k);
+            int? points = reply["skill_points"]?.Type == JTokenType.Integer ? reply.Value<int>("skill_points") : null;
+            var forceReset = Flag("force_skills_reset");
+            if (forceReset && !s.PendingSkillsResetAck)
+            {
+                var refunded = points ?? s.PlayerLevel * PointsPerLevel;
+                Log.Information("V2 Sync: Force skills reset - clearing {Count} skills, setting points to {Points}", s.UnlockedSkills?.Count ?? 0, refunded);
+                s.UnlockedSkills = new List<string>();
+                global::ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(s, refunded, global::ConditioningControlPanel.Services.Prizes.SparkleSource.SkillTree);
+                s.PendingSkillsResetAck = true;
+            }
+            else if (s.PendingSkillsResetAck && !forceReset)
+                s.PendingSkillsResetAck = false;   // the server flag was cleared by our ack
+            else if (points is int p)
+            {
+                // WPF V2WalletNet (#3834): a wallet_net drop adopts a spend made on another device; else raise-only.
+                var live = CoreSettings.Current; var account = syncAccount ?? s.UnifiedId;
+                if (!string.IsNullOrEmpty(account))
+                {
+                    var same = string.Equals(live.UnifiedId, account, StringComparison.Ordinal);
+                    int? seen = live.WalletNetSeen.TryGetValue(account, out var stored) ? stored : null;
+                    var step = global::ConditioningControlPanel.Services.Prizes.V2WalletNet.Decide(same, global::ConditioningControlPanel.Services.Prizes.V2WalletNet.ParseNet(reply["wallet_net"]), seen, p, live.SkillPoints, Flag("level_reset") ? null : sentSp);
+                    if (step.NextSp != live.SkillPoints)
+                    {
+                        Log.Information("V2 Sync: Skill points server={Server}, local={Local} - now {Next}", p, live.SkillPoints, step.NextSp);
+                        global::ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(live, step.NextSp, global::ConditioningControlPanel.Services.Prizes.SparkleSource.Synced);
+                    }
+                    if (same && step.StoreNet is { } net && seen != net)
+                        live.WalletNetSeen = new Dictionary<string, int>(live.WalletNetSeen) { [account] = net };
+                }
+            }
+            var skills = reply["unlocked_skills"] as JArray;
+            if (skills is { Count: > 0 } && !Flag("level_reset"))
+            {
+                var local = s.UnlockedSkills ?? new List<string>();
+                var add = skills.Values<string>().OfType<string>().Where(k => k.Length > 0 && !local.Contains(k)).Distinct().ToList();
+                if (add.Count > 0)
+                {
+                    Log.Information("V2 Sync: Adding {Count} unlocked skills from server: {Skills}", add.Count, string.Join(", ", add));
+                    s.UnlockedSkills = local.Concat(add).ToList();
+                }
+            }
+            try
+            {
+                // WPF AdoptCloudCosmetics (ProfileSyncService.cs:2845): an unequip still owed to /v2/equip means the
+                // echo's frame and avatar are what the player just took off.
+                if (_sanitizeCosmetics != null && reply["cosmetics"] is JObject c && s.ProfileCosmetics.IsEmpty && !s.ProfileEquipPushOwed)
+                {
+                    var clean = _sanitizeCosmetics(c.ToObject<ProfileCosmetics>());
+                    if (!clean.IsEmpty)
+                    {
+                        s.ProfileCosmetics = clean;
+                        Log.Information("Adopted cloud profile cosmetics (banner {Banner}, accent {Accent}, {Pins} pinned) into an empty local loadout",
+                            clean.BannerId ?? "none", clean.Accent ?? "none", clean.PinnedAchievements.Count);
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Debug("AdoptCloudCosmetics skipped: {E}", ex.Message); }
+            // WPF ProfileSyncService:2175-2231: time takes higher; a companion's whole record
+            // is selected by level, then lifetime XP. Missing fields never arm a defaults push.
+            // Own try like the cosmetics block: a malformed record must not skip ApplySyncResponse/ClaimWebXp.
+            try
+            {
+                if (reply["total_conditioning_minutes"] is { Type: JTokenType.Integer or JTokenType.Float } minutes)
+                {
+                    // Take-higher through ProfileAdopt, whose ConditioningMinutesLifted the head rebaselines on.
+                    if (ProfileAdopt.AdoptConditioningMinutes(s, minutes.Value<double>())) LifetimeLifted?.Invoke();
+                    _knownProgress |= SyncBody.Field.TotalConditioningMinutes;
+                }
+                if (reply["companion_progress"] is JObject companions)
+                {
+                    foreach (var entry in companions.Properties())
+                    {
+                        if (!int.TryParse(entry.Name, out var id) || entry.Value is not JObject record) continue;
+                        var server = record.ToObject<CompanionProgress>();
+                        if (server == null) continue;
+                        s.CompanionProgressData.TryGetValue(id, out var local);
+                        if (local == null || server.Level > local.Level
+                            || server.Level == local.Level && server.TotalXPEarned > local.TotalXPEarned)
+                            s.CompanionProgressData[id] = server;
+                    }
+                    _knownProgress |= SyncBody.Field.CompanionProgress;
+                }
+            }
+            catch (Exception ex) { Log.Debug("Companion/time merge skipped: {E}", ex.Message); }
+            return points != null && skills != null;
+        }
+
+        /// <summary>WPF SyncProfileAsync:1970-1985: a new web XP claim is persisted (and saved) BEFORE its XP is added, so a
+        /// crash under-pays once instead of paying twice; skipped on level_reset, whose level/XP overwrite would eat it. The
+        /// id then goes back as <c>web_xp_claim_ack</c> on every push.</summary>
+        internal void ClaimWebXp(AppSettings s, JObject reply, bool allowUnread = false, int? responseSession = null, string? responseAccount = null)
+        {
+            if (reply["web_xp"]?["claim"] is not JObject claim || reply["level_reset"]?.Type == JTokenType.Boolean && reply.Value<bool>("level_reset")) return;
+            var id = claim["id"]?.Type == JTokenType.String ? (string?)claim["id"] : null;
+            var amount = claim["amount"]?.Type == JTokenType.Integer ? (int)claim["amount"]! : 0;
+            if (string.IsNullOrEmpty(id) || amount <= 0 || id == s.LastWebXpClaimId) return;
+            var account = responseAccount ?? s.UnifiedId;
+            var session = responseSession ?? Volatile.Read(ref _sessionVersion);
+            CoreDispatch.Post(() =>
+            {
+                // WPF ProfileSyncService:1970-1985 pays immediately. Keep its id/save/payment together on UI dispatch.
+                if ((!Loaded && !allowUnread) || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account || s.LastWebXpClaimId == id) return;
+                s.LastWebXpClaimId = id;
+                CoreSettings.Save();
+                ProgressionBank.AddClaimed(amount);
+            });
+        }
+
+        /// <summary>WPF SkillTreeService.PointsPerLevel (the force-reset refund when the server sends no balance).</summary>
+        private const int PointsPerLevel = 1;
+
         /// <summary>WPF NudgeSyncSoon: one coalesced push, 3 s out or just past the cooldown.</summary>
         public void Nudge(string reason)
         {
-            if (!Loaded || Interlocked.Exchange(ref _nudgePending, 1) == 1) return;
+            if (!Loaded) return;
+            var s = CoreSettings.Current;
+            var account = s.UnifiedId;
+            var session = Volatile.Read(ref _sessionVersion);
+            var ticket = unchecked(session + 1);
+            if (Interlocked.Exchange(ref _nudgePending, ticket) == ticket) return;
+            var now = UtcNow();
             var wait = NudgeSettle;
-            if (LastSyncTime is { } last && UtcNow() - last < Cooldown) wait = Cooldown - (UtcNow() - last) + NudgeCooldownSlack;
+            if (LastSyncTime is { } last && now - last < Cooldown)
+                wait = Cooldown - (now - last) + NudgeCooldownSlack;
+            if (SyncFailureBackoff.ShouldSkip(now, _blockedUntilUtc, _backoffToken, s.AuthToken, _backoffOffset, ServerClock.Offset)
+                && _blockedUntilUtc is { } blocked && blocked - now + NudgeCooldownSlack > wait)
+                wait = blocked - now + NudgeCooldownSlack;
             _ = Task.Delay(wait).ContinueWith(async _ =>
             {
-                Interlocked.Exchange(ref _nudgePending, 0);
+                Interlocked.CompareExchange(ref _nudgePending, 0, ticket);
+                if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || s.UnifiedId != account) return;
                 await PushAsync(reason);
             }, TaskScheduler.Default);
         }
@@ -332,6 +786,9 @@ namespace ConditioningControlPanel.Services
         /// <summary>A heartbeat reply's body, off the UI thread. It carries the server's effective_tier
         /// (WPF ProfileSyncService hands the same body to EntitlementTierSync.Offer).</summary>
         public Action<string>? HeartbeatBody;
+
+        /// <summary>The response with the identity used for the request. Never log the token.</summary>
+        public Action<string, string?, string>? HeartbeatIdentityBody;
 
         /// <summary>WPF StartHeartbeat: one now, then every 120 s.</summary>
         public void StartHeartbeat()
@@ -354,7 +811,13 @@ namespace ConditioningControlPanel.Services
         {
             var s = CoreSettings.Current;
             if (!SignedIn(s)) return Task.FromResult(false);
-            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(s.UnifiedId!, true, _inSession(), HeartbeatBody);
+            var id = s.UnifiedId!;
+            var token = s.AuthToken;
+            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(id, true, _inSession(), body =>
+            {
+                HeartbeatBody?.Invoke(body);
+                HeartbeatIdentityBody?.Invoke(id, token, body);
+            });
         }
     }
 }

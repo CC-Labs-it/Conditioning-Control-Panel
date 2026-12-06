@@ -15,6 +15,7 @@
        Checked/Unchecked/Click/...       -> wired in the constructor -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
@@ -137,6 +138,8 @@
                                 <CheckBox Grid.Column="1" x:Name="ChkWhispers" sessionLock:SessionLock.Owned="True"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
+                            <TextBlock x:Name="TxtWhispersSilentHint" Text="{loc:Str hint_silent_lines}" IsVisible="False"
+                                       TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,4"/>
 
                             <!-- Solid mode: shared-host renderer, mirrors the Flashes/Bubble Pop toggle -->
                             <Grid Height="34" Background="Transparent" ToolTip.Tip="Draws subliminal text on one shared overlay instead of a dedicated window per screen - lighter on the renderer and friendlier to fullscreen games. Ignored while 'steal focus' is on. Applies to the next flash.">
@@ -185,6 +188,9 @@
                         <fx:IconLabel Kind="Settings" Text="Advanced"/>
                     </Button>
                 </Grid>
+
+                <!-- The gold V2 box (WPF Controls/SuperBox): Super switch, BASIC sign, weekly try. -->
+                <super:SuperBox x:Name="SuperBoxMain" Kind="Afterglow"/>
             </StackPanel>
 
             <!-- SIDE ART. Background painted from code (ModArt.BindFeaturePlates); scrim kept verbatim. -->

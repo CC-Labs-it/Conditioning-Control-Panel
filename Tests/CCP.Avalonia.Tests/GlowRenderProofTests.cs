@@ -138,8 +138,10 @@ public sealed class GlowRenderProofTests
         return x1 < 0 ? default : new PixelRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 
-    [Fact]
-    public Task PadlockGlowIsTheGlyphsBakedShadow() => AvaloniaTestDispatcher.RunAsync(() =>
+    [Theory]
+    [InlineData(650)]
+    [InlineData(900)]
+    public Task PadlockGlowIsTheGlyphsBakedShadow(int height) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureApp();
         var s = CoreSettings.Current;
@@ -151,18 +153,31 @@ public sealed class GlowRenderProofTests
         {
             // Frozen clocks: the two frames differ only by the glow, not by the Ken Burns drift or a sheen.
             FxAdorner.Time = new SteppedTime();
-            ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = new SteppedTime();
+            var beat = new SteppedTime();
+            ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = beat;
             (s.MotionLevel, s.PerformanceMode) = (MotionLevel.Full, false);
             CoreEntitlement.HasPremiumProvider = null;
             CoreEntitlement.HasLabProvider = null;
             CoreEntitlement.IsFreeTodayProvider = null;
-            w = new MainShellWindow { Width = 1400, Height = 900 };
+            w = new MainShellWindow { Width = 1400, Height = height };
             w.Show();
             Dispatcher.UIThread.RunJobs();
             w.ShowTab("exclusives");
+            // P08: settle the tab entrance and the leaving tab's 100 ms compositor fade (b30) before reading
+            // pixels; on a loaded runner either one still covers the padlock when the frames are captured.
+            w.CompleteTabTransition();
             Dispatcher.UIThread.RunJobs();
+            // Finish the shelf entrance, then freeze both frames at the same visible state.
+            beat.Advance(TimeSpan.FromSeconds(2));
+            ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
             var view = w.Named<ExclusivesTabView>("ExclusivesTab")!;
             var lockGlyph = view.GetVisualDescendants().OfType<IconGlyph>().First(t => t.Name == "VeilLock" && t.IsEffectivelyVisible);
+            var card = lockGlyph.GetVisualAncestors().OfType<Border>().First(b => b.Name == "ExCard");
+            Assert.Equal(1, card.Opacity, 6);
+            // IsEffectivelyVisible does not account for ScrollViewer clipping. Include the halo
+            // in the requested rectangle so the screen proof samples the actual card.
+            lockGlyph.BringIntoView(new Rect(-24, -24, lockGlyph.Bounds.Width + 48, lockGlyph.Bounds.Height + 48));
+            Dispatcher.UIThread.RunJobs();
             var glow = ExclusivesTabView.LockGlow(lockGlyph)!;
             Assert.True(glow.IsVisible, "the padlock glow is not shown - the proof proves nothing");
             Assert.Null(lockGlyph.Effect);                                    // no live Effect on the glyph
@@ -177,13 +192,21 @@ public sealed class GlowRenderProofTests
             Assert.True(halo.X < plain.X - 2 && halo.Y < plain.Y - 2 && halo.Right > plain.Right + 2 && halo.Bottom > plain.Bottom + 2,
                 $"no halo around the glyph: ink {plain}, with glow {halo}");
 
-            // On screen: 2 DIP left of the glyph's ink, mid-height, the halo tints the frame.
+            // Compare the strip 2 DIP left of the ink. The halo's strongest pixel
+            // varies with font rasterization, so sample its height rather than one pixel.
             glow.Opacity = 1;
-            var p = lockGlyph.TranslatePoint(new Point(plain.X - pad - 2, plain.Y - pad + plain.Height / 2.0), w)!.Value;
-            var lit = Pixel(Frame(w, "padlock-glow-on"), p);
+            using var lit = Frame(w, "padlock-glow-on");
             glow.IsVisible = false;
-            var dark = Pixel(Frame(w, "padlock-glow-off"), p);
-            Assert.True(Diff(lit, dark) > 4, $"no halo beside the padlock: {lit:X6} vs {dark:X6}");
+            using var dark = Frame(w, "padlock-glow-off");
+            int maxDiff = 0, litPixels = 0;
+            for (int y = 0; y < plain.Height; y++)
+            {
+                var p = lockGlyph.TranslatePoint(new Point(plain.X - pad - 2, plain.Y - pad + y), w)!.Value;
+                int diff = Diff(Pixel(lit, p), Pixel(dark, p));
+                maxDiff = Math.Max(maxDiff, diff);
+                if (diff > 4) litPixels++;
+            }
+            Assert.True(litPixels >= 3, $"no halo beside the padlock: {litPixels} pixels, max difference {maxDiff}");
         }
         finally
         {

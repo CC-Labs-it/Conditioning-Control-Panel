@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Webcam;
 using Avalonia.Controls;
@@ -26,13 +27,14 @@ public sealed class WebcamTrackerTests
 
         public bool OpenResult = true;
         public int Opens, Reads;
+        public Action? Opening;
         public volatile bool Disposed;
         /// <summary>Set = the next Read blocks until <see cref="Released"/>, as a wedged driver does, and
         /// signals <see cref="Blocked"/> first. A flag, not a gate reset: a Read already past its counter
         /// when the gate closed would block without ever being counted (the old 25 s wedge).</summary>
         public volatile bool Wedge;
         public readonly ManualResetEventSlim Blocked = new(false), Released = new(false);
-        public bool Open() { Opens++; return OpenResult; }
+        public bool Open() { Opens++; Opening?.Invoke(); return OpenResult; }
         public bool Read(Mat bgr)
         {
             Interlocked.Increment(ref Reads);
@@ -68,6 +70,85 @@ public sealed class WebcamTrackerTests
         }
     });
 
+    private sealed class DriftHook : IDisposable
+    {
+        public bool Disposed;
+        public IDisposable? Native;
+        public void Dispose() { Disposed = true; Native?.Dispose(); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libX11.so.6")] private static extern IntPtr XOpenDisplay(IntPtr name);
+    [System.Runtime.InteropServices.DllImport("libX11.so.6")] private static extern int XCloseDisplay(IntPtr display);
+    [System.Runtime.InteropServices.DllImport("libX11.so.6")] private static extern int XFlush(IntPtr display);
+    [System.Runtime.InteropServices.DllImport("libXtst.so.6")] private static extern int XTestFakeMotionEvent(IntPtr display, int screen, int x, int y, ulong delay);
+    [System.Runtime.InteropServices.DllImport("libXtst.so.6")] private static extern int XTestFakeButtonEvent(IntPtr display, uint button, bool press, ulong delay);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DriftHookTracksConsentCalibrationAndAppliesClicksUntilStopped(bool native)
+    {
+        if (native) Assert.SkipWhen(!X11GazeDriftMouseHook.Available(), "XInput2 display unavailable");
+        if (native)
+        {
+            var oldWayland = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY");
+            try { Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", "wayland-test"); Assert.False(GazeDriftMouseHook.Available()); }
+            finally { Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", oldWayland); }
+        }
+        WithConsent(true, () =>
+        {
+            var t = WebcamTracker.Instance;
+            var settings = ConditioningControlPanel.CoreSettings.Current;
+            var oldCal = t.Calibration;
+            var oldEnabled = settings.WebcamAutoDriftCorrection;
+            var hook = new DriftHook();
+            Action<int, int>? click = null;
+            int installs = 0, delivered = 0;
+            try
+            {
+                WebcamTracker.SourceFactory = () => new FakeSource();
+                settings.WebcamAutoDriftCorrection = true;
+                t.SetCalibrationLive(null);
+                using var drift = new ConditioningControlPanel.Avalonia.Platform.GazeDriftCorrection(t, settings, cb =>
+                { installs++; click = cb; if (native) { hook.Native = X11GazeDriftMouseHook.Start((x, y) => { Interlocked.Increment(ref delivered); cb(x, y); }); Assert.NotNull(hook.Native); } return hook; });
+                Assert.True(t.Start(), t.LastError);
+                drift.Refresh();
+                Assert.Equal(0, installs);
+                t.SetCalibrationLive(new WebcamCalibrationData());
+                drift.Refresh();
+                Assert.Equal(1, installs);
+                for (int i = 0; i < 5; i++) t.EmitProjectedGaze(100, 100, DateTime.UtcNow);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (native)
+                {
+                    var display = XOpenDisplay(IntPtr.Zero);
+                    try { XTestFakeMotionEvent(display, -1, 200, 100, 0); XTestFakeButtonEvent(display, 1, true, 0); XTestFakeButtonEvent(display, 1, false, 0); XFlush(display); }
+                    finally { XCloseDisplay(display); }
+                    for (int i = 0; i < 25 && t.Calibration!.RuntimeOffset == null; i++) { Thread.Sleep(10); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                }
+                else click!(200, 100);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.Equal(15, t.Calibration!.RuntimeOffset!.Dx, 4);
+                click(200, 100); // queued before disable must not apply after it
+                settings.WebcamAutoDriftCorrection = false;
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(hook.Disposed);
+                if (native) { var d = XOpenDisplay(IntPtr.Zero); XTestFakeButtonEvent(d, 1, true, 0); XTestFakeButtonEvent(d, 1, false, 0); XFlush(d); XCloseDisplay(d); Thread.Sleep(40); Assert.Equal(1, Volatile.Read(ref delivered)); }
+                Assert.Equal(15, t.Calibration!.RuntimeOffset!.Dx, 4);
+                drift.Dispose();
+                settings.WebcamAutoDriftCorrection = true;
+                drift.Refresh();
+                Assert.Equal(1, installs);
+            }
+            finally
+            {
+                t.Stop();
+                t.SetCalibrationLive(oldCal);
+                settings.WebcamAutoDriftCorrection = oldEnabled;
+            }
+        });
+    }
+
     [Fact]
     public void NoConsent_NeverOpensTheSource()
     {
@@ -98,6 +179,61 @@ public sealed class WebcamTrackerTests
             Assert.True(src.Disposed);
         });
     }
+
+    /// <summary>WPF WebcamTrackingService.cs:617-645 (restack b163, #4038): an open that never returns is
+    /// abandoned after the timeout as CameraInUse, the source is disposed only once the driver returns, and
+    /// the next Start waits for that like a wedged capture loop.</summary>
+    [Fact]
+    public void WedgedOpen_TimesOutAsInUseAndHoldsTheNextStartUntilTheDriverReturns()
+    {
+        var src = new FakeSource();
+        using var driver = new ManualResetEventSlim(false);
+        src.Opening = () => driver.Wait(TimeSpan.FromSeconds(20));
+        var timeout = WebcamTracker.Instance.CameraOpenTimeout;
+        try
+        {
+            WithConsent(true, () =>
+            {
+                WebcamTracker.SourceFactory = () => src;
+                WebcamTracker.Instance.CameraOpenTimeout = TimeSpan.FromMilliseconds(200);
+                Assert.False(WebcamTracker.Instance.Start());
+                Assert.Equal(WebcamTrackingState.CameraInUse, WebcamTracker.Instance.State);
+                Assert.False(WebcamTracker.Instance.StartWasStopped);
+                Assert.Equal(Loc.Get("webcam_camera_unavailable_detail"), WebcamTracker.Instance.LastError);
+                Assert.True(WebcamTracker.Instance.IsClosing);
+                Assert.False(src.Disposed);
+                Assert.False(WebcamTracker.Instance.Start());
+                Assert.StartsWith("The previous camera session is still closing", WebcamTracker.Instance.LastError);
+                driver.Set();
+                Assert.True(SpinWait.SpinUntil(() => !WebcamTracker.Instance.IsClosing, TimeSpan.FromSeconds(10)));
+                Assert.True(src.Disposed);
+                Assert.Equal(1, src.Opens);
+            });
+        }
+        finally
+        {
+            driver.Set();
+            WebcamTracker.Instance.CameraOpenTimeout = timeout;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StopDuringOpenRetainsStoppedAndReleasesTheUnpublishedSource(bool opened) => WithConsent(true, () =>
+    {
+        var tracker = WebcamTracker.Instance;
+        var src = new FakeSource { OpenResult = opened, Opening = tracker.Stop };
+        WebcamTracker.SourceFactory = () => src;
+        Assert.False(tracker.Start());
+        Assert.True(tracker.StartWasStopped);
+        Assert.Equal(WebcamTrackingState.Stopped, tracker.State);
+        Assert.False(tracker.IsRunning);
+        Assert.False(tracker.IsStarting);
+        Assert.True(src.Disposed);
+        Assert.Equal(0, src.Reads);
+        Assert.StartsWith("Webcam tracking was stopped", tracker.LastError);
+    });
 
     [Fact]
     public void Consented_FramesFlowThroughTheModels_AndStopReleasesTheSource()
@@ -218,6 +354,7 @@ public sealed class WebcamTrackerTests
             Assert.True(wedged.Blocked.Wait(TimeSpan.FromSeconds(20))); // a Read is now blocked
             WebcamTracker.Instance.Stop();                          // 5 s join times out
             Assert.False(WebcamTracker.Instance.IsRunning);
+            Assert.Equal(WebcamTrackingState.Error, WebcamTracker.Instance.State);
             Assert.False(wedged.Disposed);
 
             WebcamTracker.SourceFactory = () => next;

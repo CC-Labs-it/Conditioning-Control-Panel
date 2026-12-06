@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using SkiaSharp;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -12,10 +14,15 @@ using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.UI;
+using ConditioningControlPanel.Services.Compositor;
+using ConditioningControlPanel.Services.Super;
+using ConditioningControlPanel.SuperCore;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays
@@ -25,7 +32,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// Core <see cref="AmbientBubbleField"/> moves and scores, this draws. WPF's default render is
     /// the shared host (one click-through surface, pops from a hook); here that is one override-
     /// redirect window per targeted screen whose X11 input region is exactly the live bubbles'
-    /// hit squares, so the desktop stays clickable everywhere else. Reached through
+    /// hit discs, so the desktop stays clickable everywhere else. With the unified host on, the
+    /// drawing moves to the shared stage (WPF BubbleService.cs:2353, :3544) and this window keeps
+    /// only the input region (WPF :3033 hook-pop contract). Reached through
     /// <see cref="CoreBubbles"/>, which App seeds.
     ///
     /// <para>Hot path is allocation-free: one cached frame delegate, one Render pass over the
@@ -34,22 +43,185 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>Chaos runs share the field: ChaosRunHost spawns treat bubbles here (BeginChaos/
     /// SpawnChaos/EndChaos) and gets their pops; they draw tinted and pay no ambient XP.</para>
     ///
-    /// <para>ponytail: FloatUp bubbles only. Not here yet: live chaos bubbles (fuses, defuse,
-    /// detonation), the dashboard's ambient trigger bubbles, Bubbles v2 motions (Rain/Spiral In) and
-    /// Brain Drain/Magnet, Natasha's red bubble, the avatar egg, gaze pops, the lucky gold glow and
-    /// sparkles, pop haptics, mod pop-sound overrides, Discord presence, and the achievement
-    /// (no AchievementService on this head; quests are credited).</para>
+    /// <para>ponytail: Natasha's red bubble, the avatar egg
+    /// and the milestone popup remain unported. The lucky gold glow is wired (LuckyGlow).
+    /// Gaze pops, pop sparkles, pop haptics, mod pop audio and achievement credit are wired.
+    /// See the feat-bubble-pop ledger row for the current parity evidence.</para>
     /// </summary>
     internal static class BubbleOverlay
     {
-        internal static readonly AmbientBubbleField Field = new();
+        internal static readonly AmbientBubbleField Field = new()
+        {
+            LuckyProc = multiplier => FlashOverlay.LuckyProc(App.Mods?.GetLuckyBubbleLabel()
+                ?? ConditioningControlPanel.Localization.Loc.Get("skill_lucky_bubble"), multiplier),
+        };
+        internal static readonly AmbientPayloadRunner Payloads = new();
         private static readonly List<BubbleOverlayWindow> Windows = new();
         private static readonly List<Screen> Targets = new();
         private static DispatcherTimer? _spawnTimer;
-        private static bool _running;
+        internal static Func<SuperEffect, bool> FrothEffectOn = SuperAccess.IsOn;
+        private static bool _frothHooked, _frothStar;
+        private static long _frothAsked;
+        private static double FrothFresh => BubbleSizing.Scale((BubbleSizing.BaseMinDip + BubbleSizing.BaseMaxDip) / 2,
+            CoreSettings.Current.BubblesSize, (CoreMods.ActiveModTokenProvider?.Invoke() as ModManifest)?.BubbleScale) * FrothRules.GlassOfSprite;
+        private static bool FrothOn => _running && !_chaosOpenedWindows && !_oneShotWindows && _chaosPopped == null && _frothStar;
+        private static void HookFroth()
+        {
+            if (_frothHooked) return;
+            _frothHooked = true;
+            SuperAccess.Changed += FrothChanged;
+            SuperStageHost.Stage.Blasted += FrothBlasted;
+            SuperStageHost.Stage.Swept += FrothSwept;
+        }
+        /// <summary>WPF OnStageSwept: the bouncing word pops the Froth bubbles under it (only with "Moving effects pop" on).</summary>
+        private static void FrothSwept(double left, double top, double right, double bottom)
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => FrothSwept(left, top, right, bottom)); return; }
+            if (FrothOn) Field.FrothSweep(ScaleFor, left, top, right, bottom, Pop);
+        }
+        // One step's read of the cursor and the push option, so the per-bubble force allocates nothing.
+        private static (double X, double Y)? _frothCursor;
+        private static double _frothPush, _frothFreshNow;
+        /// <summary>WPF StepFroth :149-162: the pool's pull (and eye) and the cursor's push. Every stage read
+        /// holds <see cref="SteamOverlay.Gate"/>; the pop of an eaten bubble happens outside it.</summary>
+        private static readonly Func<AmbientBubble, FrothPush> FrothForceOf = b =>
+        {
+            lock (SteamOverlay.Gate)
+                return AmbientBubbleField.FrothForce(SuperStageHost.Stage, b, ScaleFor(b), _frothCursor, _frothFreshNow, _frothPush);
+        };
+        private static void StepFrothNow(double dt)
+        {
+            var s = CoreSettings.Current;
+            bool on = FrothOn;
+            if (on)
+            {
+                _frothFreshNow = FrothFresh;
+                _frothPush = FrothOptions.PushFactor(s.FrothCursorPush);
+                (int X, int Y)? cur = null;
+                try { cur = SuperStageHost.CursorProvider(); } catch (Exception ex) { Log.Debug("Froth cursor: {E}", ex.Message); }
+                _frothCursor = cur is { } c ? (c.X, c.Y) : null;
+            }
+            Field.StepFroth(on, dt, on ? _frothFreshNow : FrothFresh, s.FrothMaxSize, Pop, on ? FrothForceOf : null);
+        }
+        private static void FrothChanged(SuperEffect effect)
+        {
+            if (effect != SuperEffect.InnerBloom) return;
+            if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => FrothChanged(effect)); return; }
+            RefreshFroth();
+            foreach (var w in Windows) w.Sync();
+        }
+        private static void RefreshFroth()
+        {
+            _frothAsked = Environment.TickCount64;
+            _frothStar = FrothEffectOn(SuperEffect.InnerBloom);
+            Field.StepFroth(FrothOn, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
+        }
+        private static void FrothBlasted(Blast blast)
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => FrothBlasted(blast)); return; }
+            if (!FrothOn || blast.ReachPx <= 0) return;
+            for (int i = 0; i < Windows.Count; i++)
+            {
+                double scale = Windows[i].Scaling;
+                Field.FrothBlast(i, blast.X / scale, blast.Y / scale, blast.ReachPx / scale, FrothFresh);
+            }
+        }
+
+        private static bool _running, _oneShotWindows;
+        internal static bool SkipPlatformChecksForTests;
         private static TimeSpan? _lastStep;
         private static bool _pending;   // a frame is requested; the loop idles while the field is empty
         internal static Bitmap? Image;
+        internal static Bitmap? TeaseImage;
+        internal static Bitmap? BrainDrainImage;   // WPF the bundled molten-spiral bubble (braindrain_melt.png)
+        internal static readonly Dictionary<AmbientBubble, (List<Bitmap> Frames, double Delay, long Start, bool Animated)> TeaseFaces = new();
+        private static int _teaseAnimated;
+
+        // WPF BubbleService.cs:5397: a random local face from the effective assets pool.
+        internal static string? PickTeaseFace(string root, Random random)
+        {
+            try
+            {
+                var dir = Path.Combine(root, "teasebubble");
+                if (!Directory.Exists(dir)) return null;
+                var files = Directory.GetFiles(dir).Where(f => new[] { ".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp" }
+                    .Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)).ToArray();
+                return files.Length == 0 ? null : files[random.Next(files.Length)];
+            }
+            catch (Exception ex) { Log.Debug("Tease face pool: {E}", ex.Message); return null; }
+        }
+
+        internal static (List<Bitmap> Frames, double Delay, bool Animated) DecodeTeaseFace(string path, int width, bool allowAnimation)
+        {
+            try
+            {
+                using var codec = SKCodec.Create(path);
+                if (codec == null) return (new(), 0, false);
+                // WPF AnimatedWebp.cs:173 decode limit (16 Mpx canvas) and the 48-frame AttachAnimation default.
+                if (allowAnimation && codec.FrameCount > 1 && (long)codec.Info.Width * codec.Info.Height <= 4096L * 4096L
+                    && new FileInfo(path).Length <= Services.Chaos.ChaosTuning.TEASE_ANIMATED_MAX_BYTES)
+                {
+                    var (frames, _) = SpiralOverlay.Decode(path, width, 48);
+                    var plan = SpiralFrames.Plan(codec.Info.Width, codec.Info.Height, codec.FrameCount, codec.FrameInfo[0].Duration);
+                    int step = plan.Frames > 48 ? (int)Math.Ceiling(codec.FrameCount / 48.0) : plan.Step;
+                    double avg = codec.FrameInfo.Where((f, i) => i < 600 && i % step == 0 && i / step < frames.Count && f.Duration > 0)
+                        .Select(f => (double)f.Duration).DefaultIfEmpty(100).Average();
+                    if (avg < 20) avg = 100;
+                    if (frames.Count > 0) return (frames, Math.Clamp(avg * step, 20, 2000), true);
+                }
+                using var stream = File.OpenRead(path);
+                int w = codec.Info.Width, h = codec.Info.Height, target = Math.Max(1, width);
+                if ((long)Math.Min(w, h) * target < Math.Max(w, h))
+                {
+                    using var thin = h > w ? Bitmap.DecodeToWidth(stream, 1) : Bitmap.DecodeToHeight(stream, 1);
+                    var size = h > w ? new PixelSize(1, target) : new PixelSize(target, 1);
+                    return (new() { thin.CreateScaledBitmap(size) }, 0, false);
+                }
+                var still = h > w ? Bitmap.DecodeToHeight(stream, target) : Bitmap.DecodeToWidth(stream, target);
+                return (new() { still }, 0, false);
+            }
+            catch (Exception ex) { Log.Debug("Tease face decode: {E}", ex.Message); return (new(), 0, false); }
+        }
+
+        private static async void LoadTeaseFace(AmbientBubble bubble)
+        {
+            var path = PickTeaseFace(CorePaths.EffectiveAssets, Field.Random);
+            if (path == null) return;
+            bool slot = _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier) && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
+            if (slot) _teaseAnimated++;
+            var (frames, delay, animated) = await Task.Run(() => DecodeTeaseFace(path, Math.Clamp((int)(bubble.Size * .86), 64, 512), slot));
+            if (slot && !animated) _teaseAnimated--;
+            if (!Field.Bubbles.Contains(bubble) || bubble.Popping)
+            {
+                foreach (var frame in frames) frame.Dispose();
+                if (animated) _teaseAnimated--;
+                return;
+            }
+            if (frames.Count > 0) TeaseFaces[bubble] = (frames, delay, Environment.TickCount64, animated);
+            RequestFrame();
+        }
+
+        // WPF PerformanceProfile.cs:69 MaxAnimatedTeaseBubbles.
+        internal static int MaxAnimatedTease(PerformanceTier tier) =>
+            tier switch { PerformanceTier.Performance => Services.Chaos.ChaosTuning.TEASE_MAX_ANIMATED, PerformanceTier.Balanced => 6, _ => 10 };
+
+        // WPF BubbleService.cs:5127-5166: the pill shows until the verb is learned or the bubble dies.
+        internal static bool ShowsTeaseHint(AmbientBubble b) =>
+            b.Spec?.IsTease == true && !b.Popping && !Services.Chaos.ChaosMeta.State.BubbleHintsLearned.Contains("tease");
+
+        private static void PruneTeaseFaces()
+        {
+            foreach (var entry in TeaseFaces)
+                if (!Field.Bubbles.Contains(entry.Key))
+                {
+                    foreach (var frame in entry.Value.Frames) frame.Dispose();
+                    if (entry.Value.Animated) _teaseAnimated--;
+                    TeaseFaces.Remove(entry.Key);
+                }
+        }
+        internal static int WindowCount => Windows.Count;
+        internal static IReadOnlyList<BubbleOverlayWindow> OpenWindows => Windows;
 
         /// <summary>WPF BubbleService.LoadBubbleImage (BubbleService.cs:221, :918-936): every Start re-resolves
         /// the active mod's bubble.png, so a mod switch shows its sprite on the next start (a <c>??=</c>
@@ -66,10 +238,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static readonly bool Stats = Environment.GetEnvironmentVariable("CCP_FRAME_STATS") == "1";
         private static readonly Stopwatch StatClock = new();
         private static double _statMax, _statSum;
-        private static int _statN, _statBubbles;
+        private static int _statN, _statBubbles, _statRectMax;
+        private static long _statRects;
 
         /// <summary>The ambient game is running (windows opened only for a Chaos run do not count).</summary>
-        public static bool IsRunning => _running && !_chaosOpenedWindows;
+        internal static void RaiseAll(Action<Window> raise)
+        {
+            foreach (var window in Windows)
+            {
+                if (window.StageWindow is { IsVisible: true } stage) raise(stage);   // drawing under its input window
+                if (window.IsVisible) raise(window);
+            }
+        }
+
+        // WPF BubbleService.cs:3428-3435: flash uses the base image; sweepers try their own art first.
+        internal static Bitmap? VariantImage(EffectBubbleSpec? spec)
+        {
+            if (spec == null) return null;
+            if (spec.VariantId == "flash") return Image;
+            return (spec.IsSweeper ? ChaosArt.Resolve("bubbles", "sweeper") : null)
+                ?? ChaosArt.Resolve("bubbles", spec.VariantId);
+        }
+
+        internal static bool ShowVariantLabel(EffectBubbleSpec? spec, Bitmap? image) =>
+            spec != null && image == null && !string.IsNullOrEmpty(spec.Label);
+
+        public static bool IsRunning => _running && !_chaosOpenedWindows && !_oneShotWindows;
         internal static bool IsFrameOwner(BubbleOverlayWindow w) => Windows.Count > 0 && Windows[0] == w;
 
         /// <summary><paramref name="frequency"/> per minute overrides the setting (WPF Start's).</summary>
@@ -78,24 +272,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <param name="ambient">False opens the windows for a Chaos run only: no ambient spawn timer.</param>
         private static void Start(Visual host, int? frequency, bool ambient)
         {
-            if (_running && ambient && _chaosOpenedWindows)
+            if (_running && ambient && (_chaosOpenedWindows || _oneShotWindows))
             {
+                _oneShotWindows = false;
                 _chaosOpenedWindows = false;   // the ambient game starts mid-run: it owns the windows now
                 StartSpawning(frequency);
                 return;
             }
             if (_running) return;
-            if (!X11Overlay.IsAvailable) { Log.Warning("Bubbles: this platform cannot show click-through overlays; skipped"); return; }
+            if (!SkipPlatformChecksForTests && !X11Overlay.IsAvailable) { Log.Warning("Bubbles: this platform cannot show click-through overlays; skipped"); return; }
             var screens = ScreenList.Enumerate(host);
             if (screens.Count == 0) return;
             var s = CoreSettings.Current;
             var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
             LoadBubbleImage();
+            TeaseImage = ChaosArt.Resolve("bubbles", "tease");
+            BrainDrainImage = ChaosArt.Resolve("bubbles", Services.Chaos.BrainDrainBubble.VariantId);
             foreach (var i in PinkFilterOverlay.ResolveScreenIndices(MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary))
             {
                 var sc = screens[i];
-                var w = new BubbleOverlayWindow(Targets.Count, sc.Bounds, sc.Scaling > 0 ? sc.Scaling : 1);
-                if (!X11Overlay.SetInputRects(w, w.Rects, 0) || !X11Overlay.SetOverrideRedirect(w, sc.Bounds))
+                var topmost = !ChaosRunHost.IsActive || s.ChaosPinOnTop;
+                var w = new BubbleOverlayWindow(Targets.Count, sc.Bounds, sc.Scaling > 0 ? sc.Scaling : 1, topmost);
+                if (!SkipPlatformChecksForTests && (!X11Overlay.SetInputRects(w, w.Rects, 0) || !X11Overlay.SetOverrideRedirect(w, sc.Bounds, topmost: topmost)))
                 {
                     Log.Warning("Bubbles: the platform refused a click-through topmost overlay window; skipped");
                     w.Close();
@@ -103,11 +301,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     return;
                 }
                 w.Show();
+                w.TryHost(s.UnifiedOverlayHost, sc.Bounds);
                 Windows.Add(w);
                 Targets.Add(sc);
             }
             _running = true;
+            HookFroth();
             _lastStep = null;
+            RefreshFroth();
             if (ambient) StartSpawning(frequency);
         }
 
@@ -125,6 +326,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         public static void Stop()
         {
+            BubblePayloadHost.Stop();
             // WPF Stop returns early when the ambient game is idle, so a chaos-only teardown keeps presence.
             var wasRunning = IsRunning;
             if (_chaosPopped != null && _running)
@@ -132,22 +334,41 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // The ambient game stops mid-run: its bubbles go, the run keeps the windows.
                 _spawnTimer?.Stop();
                 _spawnTimer = null;
-                Field.Bubbles.RemoveAll(b => b.Spec == null);
+                Field.Bubbles.RemoveAll(b => b.Spec == null || b.AmbientTrigger);
                 _chaosOpenedWindows = true;
                 foreach (var w in Windows) w.Sync();
                 if (wasRunning) App.DiscordRpc?.SetIdleActivity();   // WPF BubbleService.cs:853
                 return;
             }
             _chaosOpenedWindows = false;
+            ChaosRipples.Clear();
+            ChaosResidues.Clear();
+            _oneShotWindows = false;
             _running = false;
+            Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
             _pending = false;
             _spawnTimer?.Stop();
             _spawnTimer = null;
-            Field.Bubbles.Clear();   // WPF PopAllBubbles: force-destroy, no animation
+            Field.Bubbles.Clear();
+            PruneTeaseFaces();   // WPF PopAllBubbles: force-destroy, no animation
             foreach (var w in Windows) w.Close();
             Windows.Clear();
             Targets.Clear();
             if (wasRunning) App.DiscordRpc?.SetIdleActivity();   // WPF BubbleService.cs:827 (WPF Stop returns early when idle)
+        }
+
+        /// <summary>WPF Services/BubbleService.cs:1018-1054: a capped, display-gated one-shot
+        /// works with the ambient service stopped, without starting its spawn schedule.</summary>
+        internal static void SpawnOnce(Visual host)
+        {
+            if (DisplayChangeCoordinator.SpawnsSuppressed || !Field.CanSpawn(CoreSettings.Current)) return;
+            if (!_running)
+            {
+                Start(host, null, ambient: false);
+                if (!_running) return;
+                _oneShotWindows = true;
+            }
+            Spawn();
         }
 
         public static void RefreshFrequency()
@@ -166,8 +387,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // Outside sessions, bubbles are always clickable (no UI toggle exists for the setting).
             var clickable = !CoreSession.IsSessionRunning || s.BubblesClickable;
             var mod = (CoreMods.ActiveModTokenProvider?.Invoke() as ModManifest)?.BubbleScale;
-            Field.Bubbles.Add(AmbientBubble.Spawn(Field.Random, i, a.X, a.Y, a.Width, a.Height, Windows[i].Scaling, s, mod, clickable));
+            Field.Bubbles.Add(CreateAmbient(i, a, Windows[i].Scaling, s, mod, clickable));
             RequestFrame();
+        }
+
+        // WPF BubbleService.cs:1230-1265: ambient triggers share the field and its reward path.
+        internal static AmbientBubble CreateAmbient(int screen, PixelRect a, double scaling,
+            AppSettings settings, double? mod, bool clickable, Random? random = null)
+        {
+            var rng = random ?? Field.Random;
+            var spec = AmbientBubblePayloads.Roll(settings, rng,
+                Field.Bubbles.Count(b => b.AmbientTrigger || b.Spec is { IsLive: false }), PrizeOwnership.BubbleV2Owned());
+            AmbientBubble b;
+            if (spec == null)
+            {
+                // WPF AmbientBubbleMotion.RollForSpawn: picker + grants + motion level -> one concrete style.
+                var level = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level; // WPF MotionFx.Level, capped by OS and Gentle Visuals
+                var motion = BubbleMotionRoll.Resolve(settings.BubbleMotionStyle,
+                    PrizeOwnership.IsGranted(PrizeOwnership.BubbleRain),
+                    PrizeOwnership.IsGranted(PrizeOwnership.BubbleSpiralIn),
+                    level, rng.NextDouble());
+                b = AmbientBubble.Spawn(rng, screen, a.X, a.Y, a.Width, a.Height, scaling, settings, mod, clickable, level, motion);
+            }
+            else
+                b = AmbientBubble.SpawnChaos(rng, screen, a.X, a.Y, a.Width, a.Height, scaling, spec, spec.Motion, settings.BubbleSpeedBoost);
+            b.AmbientTrigger = spec != null;
+            b.Clickable = clickable;
+            return b;
         }
 
         /// <summary>WPF StartAnimationDriver/StopAnimationTimerIfIdle: one chain, parked while empty.</summary>
@@ -179,17 +425,212 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         // ---- Chaos field (WPF BubbleService.BeginChaosMode / SpawnChaosBubble / EndChaosMode) ----
+        // WPF BubbleService.cs:1631-1632, 1669-1677, 1704-1719. Physical-pixel
+        // distances, advanced once per logical field tick, never by the render clock.
+        private static readonly List<(Point Center, double AgeMs)> ChaosRipples = new();
+
+        /// <summary>The bubble owner's scale: its screen index is into the target-filtered list (WPF BubbleService.cs:4336-4337).</summary>
+        internal static double ScaleFor(AmbientBubble b) => b.Screen >= 0 && b.Screen < Targets.Count ? Targets[b.Screen].Scaling : 1;
+
+        internal static Point CenterPx(AmbientBubble b)
+        {
+            double scale = ScaleFor(b);
+            return new Point(b.CenterX * scale, b.CenterY * scale);
+        }
+
+        internal static void TriggerChaosRipple(AmbientBubble b)
+        {
+            if (_chaosPopped == null || Field.HoldChaos) return;
+            var center = CenterPx(b);
+            ChaosRipples.Add((center, 0));
+            if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.Ripple(center, 430, 550, strong: false);
+            else ChaosFieldFxOverlay.Ripple(center, 430, 550);
+            RequestFrame();
+        }
+
+        internal static void TickChaosRipples()
+        {
+            if (Field.HoldChaos || _chaosPopped == null) return;
+            for (int i = ChaosRipples.Count - 1; i >= 0; i--)
+            {
+                var (center, age) = ChaosRipples[i];
+                age += 32;
+                double radius = 430 * Math.Min(1, age / 550);
+                foreach (var b in Field.Bubbles.ToArray())
+                {
+                    if (b.Popping || b.Spec == null || b.Spec.IsLive || b.Spec.IsDarter || b.Spec.IsFreeze) continue;
+                    if (b.Spec.IsTease || b.Spec.IsBrittle) continue; // WPF BubbleService.cs:4653-4659
+                    var point = CenterPx(b);
+                    double dx = point.X - center.X, dy = point.Y - center.Y;
+                    if (dx * dx + dy * dy <= radius * radius) PopChaos(b);
+                }
+                if (age >= 550) ChaosRipples.RemoveAt(i);
+                else ChaosRipples[i] = (center, age);
+            }
+        }
+
+        // WPF BubbleService.cs:1680-1685, 1729-1737, 1786-1802 (hand-ported from #3502): Aftermath
+        // residue, a 2 s zone where treats drifting through pop and lives snap, with a small strike
+        // from the zone to each victim. Expiry is wall time; a held field neither pops nor ages it.
+        internal const double ResidueRadiusPx = 170, ResidueLifeMs = 2000;
+        private static readonly List<(Point Center, DateTime Until)> ChaosResidues = new();
+        internal static int ChaosResidueCount => ChaosResidues.Count;
+
+        internal static void AddChaosResidue(AmbientBubble b)
+        {
+            if (_chaosPopped == null) return;
+            var center = CenterPx(b);
+            ChaosResidues.Add((center, Field.Clock().AddMilliseconds(ResidueLifeMs)));
+            ChaosFieldFxOverlay.Residue(center, ResidueRadiusPx, ResidueLifeMs);
+            RequestFrame();
+        }
+
+        internal static void TickChaosResidues()
+        {
+            if (Field.HoldChaos || _chaosPopped == null) return;
+            var now = Field.Clock();
+            for (int i = ChaosResidues.Count - 1; i >= 0; i--)
+            {
+                if (i >= ChaosResidues.Count) continue;   // a pop callback cleared the field
+                var (center, until) = ChaosResidues[i];
+                if (now >= until) { ChaosResidues.RemoveAt(i); continue; }
+                foreach (var b in Field.Bubbles.ToArray())
+                {
+                    // WPF :1794 skips darters and freeze pickups; Pop() itself keeps Tease/Brittle immune.
+                    if (b.Popping || b.AmbientTrigger || b.Spec is not { } spec || spec.IsDarter || spec.IsFreeze
+                        || spec.IsTease || spec.IsBrittle || !Field.Bubbles.Contains(b)) continue;
+                    var point = CenterPx(b);
+                    double dx = point.X - center.X, dy = point.Y - center.Y;
+                    if (dx * dx + dy * dy > ResidueRadiusPx * ResidueRadiusPx) continue;
+                    if (IsShielded(b)) { BounceShield(b); continue; }
+                    if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.Strike(new[] { (center, point) });
+                    else ChaosEStimOverlay.Strike(new[] { (new PixelPoint((int)center.X, (int)center.Y),
+                        new PixelPoint((int)point.X, (int)point.Y)) });
+                    if (b.IsLiveThreat) { if (b.Snap()) Field.ChaosDefused?.Invoke(b); }
+                    else PopChaos(b);
+                    if (_chaosPopped == null) return;   // the callback ended the run
+                }
+            }
+        }
+
         private static Action<AmbientBubble>? _chaosPopped;
+        private static int _hoverScreen = -1;
+        private static double _hoverX, _hoverY;
+
+        internal static void SetHover(int screen, double x, double y)
+        {
+            _hoverScreen = screen;
+            _hoverX = x;
+            _hoverY = y;
+        }
+
+        internal static void ClearHover(int screen)
+        {
+            if (_hoverScreen == screen) _hoverScreen = -1;
+        }
+
+        // WPF BubbleService.IsCursorOverLiveChaosBubble: scan all armed lives, even behind a treat.
+        internal static bool CursorOnLive
+        {
+            get
+            {
+                if (_chaosPopped == null || _hoverScreen < 0) return false;
+                foreach (var b in Field.Bubbles)
+                    if (b.Screen == _hoverScreen && b.Spec is { IsLive: true } && !b.Popping
+                        && b.Contains(_hoverX, _hoverY)) return true;
+                return false;
+            }
+        }
         private static Func<AmbientBubble, bool>? _chaosCanChannel;
+        private static Action<AmbientBubble>? _chaosTeaseTouched;
+
+        // WPF BubbleService.cs:1640-1664, 1722-1736: expanding player wavefronts.
+        private sealed class PlayerRipple
+        {
+            public Point Center;
+            public double Radius, Life, Age;
+            public readonly HashSet<AmbientBubble> Hit = new();
+        }
+        private static readonly List<PlayerRipple> PlayerRipples = new();
+        internal static int PlayerRippleCount => PlayerRipples.Count;
+
+        internal static void TriggerPlayerRipple(Point centerPx, double radiusPx, double lifeMs)
+        {
+            if (_chaosPopped == null) return;
+            PlayerRipples.Add(new PlayerRipple { Center = centerPx, Radius = radiusPx, Life = Math.Max(100, lifeMs) });
+            if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.Ripple(centerPx, radiusPx, lifeMs, strong: true);
+            else ChaosFieldFxOverlay.SnapRipple(centerPx, radiusPx, lifeMs);
+            RequestFrame();
+        }
+
+        internal static void StepPlayerRipples()
+        {
+            if (Field.HoldChaos) return;
+            for (int i = PlayerRipples.Count - 1; i >= 0; i--)
+            {
+                var wave = PlayerRipples[i];
+                wave.Age += 32;
+                double reach = wave.Radius * Math.Min(1, wave.Age / wave.Life);
+                foreach (var b in Field.Bubbles.ToArray())
+                {
+                    if (b.Popping || b.AmbientTrigger || b.Spec is not { } spec || wave.Hit.Contains(b)) continue;
+                    if (spec.IsFreeze || spec.IsTease || spec.IsBrittle || spec.IsDarter) continue;
+                    var point = CenterPx(b);
+                    double dx = point.X - wave.Center.X, dy = point.Y - wave.Center.Y;
+                    if (dx * dx + dy * dy > reach * reach) continue;
+                    wave.Hit.Add(b);
+                    if (b.IsLiveThreat)
+                    {
+                        if (b.Snap()) Field.ChaosDefused?.Invoke(b);
+                    }
+                    else PopChaos(b);
+                    // A pop callback may end the run and clear the field reentrantly.
+                    if (i >= PlayerRipples.Count || !ReferenceEquals(PlayerRipples[i], wave)) return;
+                }
+                if (wave.Age >= wave.Life) PlayerRipples.RemoveAt(i);
+            }
+        }
 
         /// <summary>WPF Detonate/CompleteDefuse anchor the pop point at the bubble's centre.</summary>
         private static void AnchorPop(AmbientBubble b) { ChaosLastPopX = b.CenterX; ChaosLastPopY = b.CenterY; }
 
         /// <summary>WPF OnPlayerPress: a live chaos bubble starts a hold-to-defuse channel (if the
         /// focus gate allows) at the press point (global DIPs); every other bubble pops.</summary>
+        internal static bool IsShielded(AmbientBubble b) => b.Spec is { IsChaperoneLive: true }
+            && b.Escort is { Popping: false } escort && Field.Bubbles.Contains(escort);
+
+        internal static void BounceShield(AmbientBubble b)
+        {
+            if (b.BounceShield(Field.Clock()))
+            {
+                var cue = File.Exists(ChaosCuePath("shield_thunk")) ? "shield_thunk" : "toy_denied";
+                if (File.Exists(ChaosCuePath(cue))) PlayChaosCue(cue, 0.45f);
+            }
+            RequestFrame();
+        }
+
         internal static void Press(AmbientBubble b, double x, double y)
         {
-            if (!b.IsLiveThreat) { Pop(b); return; }
+            if (b.Spec?.IsTease == true)
+            {
+                if (Field.HoldChaos || b.Popping) return;
+                b.Popping = true;
+                AnchorPop(b);
+                if (ChaosSkiaFxOverlay.Enabled)
+                    ChaosSkiaFxOverlay.Burst(CenterPx(b), Color.FromRgb(0xFF, 0x3D, 0x5A), 1.4);
+                _chaosTeaseTouched?.Invoke(b);
+                RequestFrame();
+                return;
+            }
+            if (!b.IsLiveThreat)
+            {
+                bool wasPopping = b.Popping;
+                Pop(b);
+                if (!wasPopping && b.Popping) EStimClick(b);   // WPF BubbleService.cs:352: a player pop conducts
+                return;
+            }
+            if (Field.HoldChaos) return;
+            if (IsShielded(b)) { BounceShield(b); return; }
             Field.PressLive(b, _chaosCanChannel?.Invoke(b) ?? true, x, y);
             RequestFrame();
         }
@@ -207,26 +648,108 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Live (not popping) chaos bubbles: WPF ActiveBubbles during a run.</summary>
         internal static int ChaosCount
         {
-            get { var n = 0; foreach (var b in Field.Bubbles) if (b.Spec != null && !b.Popping) n++; return n; }
+            get { var n = 0; foreach (var b in Field.Bubbles) if (b.Spec != null && !b.AmbientTrigger && !b.Popping) n++; return n; }
+        }
+
+        // Immutable physical-pixel snapshot for the input hook (WPF BubbleService.cs:560-569).
+        internal static Point[] ChaosCenters()
+        {
+            var centers = new List<Point>();
+            foreach (var b in Field.Bubbles)
+            {
+                if (b.Spec == null || b.AmbientTrigger || b.Popping) continue;
+                centers.Add(CenterPx(b));
+            }
+            return centers.ToArray();
+        }
+
+        // WPF BubbleService.cs:1538, 1800-1894: both halves share a clock and a tether.
+        private static readonly ChaosBoundPairs BoundPairs = new();
+        private static readonly Dictionary<int, (AmbientBubble A, AmbientBubble B)> BoundHalves = new();
+        private static Action<AmbientBubble>? _chaosBoundEnraged;   // WPF _chaosOnBoundEnraged (:1791)
+
+        internal static (AmbientBubble A, AmbientBubble B) SpawnBoundPair(EffectBubbleSpec a, EffectBubbleSpec b,
+            double hitboxScale = 1, bool liveMagnet = false)
+        {
+            // WPF BubbleService.cs:1550-1563: primary screen, an anchor clear of the edges, a random angle in [0, pi)
+            // with the vertical spread flattened to 0.6, each half half the separation from the anchor.
+            int i = Math.Max(0, Targets.FindIndex(t => t.IsPrimary));
+            var wa = i < Targets.Count ? Targets[i].WorkingArea : new PixelRect(0, 0, 1920, 1080);
+            double sepPx = ChaosTuning.BOUND_SEPARATION_DIP * (i < Targets.Count ? Targets[i].Scaling : 1);
+            var r = Field.Random;
+            double mx = sepPx / 2 + 120;
+            double ax = wa.X + mx + r.NextDouble() * Math.Max(1, wa.Width - 2 * mx);
+            double ay = wa.Y + 160 + r.NextDouble() * Math.Max(1, wa.Height - 320);
+            double ang = r.NextDouble() * Math.PI;
+            double ox = Math.Cos(ang) * sepPx / 2, oy = Math.Sin(ang) * sepPx / 2 * 0.6;
+            a.SpawnAtPxX = ax - ox; a.SpawnAtPxY = ay - oy;
+            b.SpawnAtPxX = ax + ox; b.SpawnAtPxY = ay + oy;
+            // WPF CreateChaosBubble (BubbleService.cs:1620-1621) gives both halves the run's hitbox and magnet.
+            var first = SpawnChaos(a, motion: ChaosMotion.RoamBounce, hitboxScale: hitboxScale, liveMagnet: liveMagnet);
+            var second = SpawnChaos(b, motion: ChaosMotion.RoamBounce, hitboxScale: hitboxScale, liveMagnet: liveMagnet);
+            second.MirrorVelocityFrom(first);   // WPF BubbleService.cs:1567
+            BoundPairs.Add(a.PairId, first, second);
+            BoundHalves.Add(a.PairId, (first, second));
+            TickBoundPairs();
+            return (first, second);
+        }
+
+        private static void ResolveBound(AmbientBubble half, bool defused)
+        {
+            if (half.Spec is not { IsBoundHalf: true } spec || !BoundHalves.TryGetValue(spec.PairId, out var pair)) return;
+            if (BoundPairs.Resolve(spec.PairId, half, defused, Field.Clock()) is { } survivor) _chaosBoundEnraged?.Invoke(survivor);
+            ChaosFieldFxOverlay.ClearTether(spec.PairId);
+            if (!defused || (pair.A.Popping && pair.B.Popping)) BoundHalves.Remove(spec.PairId);
+        }
+
+        internal static void TickBoundPairs()
+        {
+            var expired = BoundPairs.Step(Field.Clock(), Field.FreezeChaos || Field.HoldChaos);
+            foreach (var (id, pair) in BoundHalves.ToArray())
+            {
+                if (expired.Contains(pair.A) || expired.Contains(pair.B))
+                {
+                    BoundHalves.Remove(id); ChaosFieldFxOverlay.ClearTether(id);
+                    _chaosBoundEnraged?.Invoke(expired.Contains(pair.A) ? pair.A : pair.B);   // WPF :1873
+                }
+                else if (!pair.A.Popping && !pair.B.Popping && Field.Bubbles.Contains(pair.A) && Field.Bubbles.Contains(pair.B))
+                    ChaosFieldFxOverlay.SetTether(id, CenterPx(pair.A), CenterPx(pair.B));
+                else ChaosFieldFxOverlay.ClearTether(id);
+            }
+        }
+
+        private static void ClearBoundPairs()
+        {
+            foreach (var id in BoundHalves.Keys) ChaosFieldFxOverlay.ClearTether(id);
+            BoundHalves.Clear();
+            BoundPairs.Clear();
         }
 
         /// <summary>WPF BeginChaosMode: chaos pops go to <paramref name="onPop"/>; opens the windows
         /// if the ambient field is not already running.</summary>
         internal static void BeginChaos(Visual host, Action<AmbientBubble> onPop,
             Action<AmbientBubble>? onDefuse = null, Action<AmbientBubble>? onDetonate = null,
-            Func<AmbientBubble, bool>? canChannel = null)
+            Func<AmbientBubble, bool>? canChannel = null,
+            Action<AmbientBubble>? onTeaseTouched = null, Action<AmbientBubble>? onTeaseDenied = null,
+            Action<AmbientBubble>? onTreatExpired = null, Action<AmbientBubble>? onBoundEnraged = null)
         {
             _chaosPopped = onPop;
+            _chaosBoundEnraged = onBoundEnraged;
+            Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
             _chaosCanChannel = canChannel;
+            _chaosTeaseTouched = onTeaseTouched;
+            Field.ChaosTeaseDenied = onTeaseDenied == null ? null : b => { AnchorPop(b); onTeaseDenied(b); };
             Field.Held = false;
             Field.ChaosDefused = onDefuse == null ? null : b =>
             {
+                ResolveBound(b, true);
                 AnchorPop(b);
                 // WPF CreateChaosBubble onDefuse (:1571): a held snap deflates with a hiss, a sweep snaps.
                 PlayChaosCue(b.DefusedViaChannel && File.Exists(ChaosCuePath("defuse_hiss")) ? "defuse_hiss" : "snap", 0.6f);
                 onDefuse(b);
             };
-            Field.ChaosDetonated = onDetonate == null ? null : b => { AnchorPop(b); onDetonate(b); };
+            Field.ChaosDetonated = onDetonate == null ? null : b => { AnchorPop(b); onDetonate(b); ResolveBound(b, false); };   // WPF BubbleService.cs:1611-1612
+            Field.ChaosTreatExpired = onTreatExpired;
             if (_running) return;
             Start(host, null, ambient: false);
             _chaosOpenedWindows = _running;
@@ -237,36 +760,174 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void HoldChaos(bool held)
         {
             Field.HoldChaos = held;
+            ChaosRunHost.RefreshRippleInput();
+            RequestFrame();
+        }
+
+        /// <summary>WPF PopAllBubbles at a wave boundary, retaining the chaos callbacks.</summary>
+        internal static void ClearChaos()
+        {
+            ClearBoundPairs();
+            Field.Held = false;
+            Field.Bubbles.Clear();
+            ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
+            ChaosResidues.Clear();
+            _hoverScreen = -1;
+            foreach (var w in Windows) w.Sync();
             RequestFrame();
         }
 
         /// <summary>WPF EndChaosMode: every chaos bubble goes at once (panic/stop clear the field).</summary>
         internal static void EndChaos()
         {
+            ClearBoundPairs();
             Field.HoldChaos = false;
+            ClearEStim();
+            Field.FreezeChaos = false;
+            Field.ChaosTimeScale = 1.0;   // WPF BubbleService.cs:2037
+            Field.ClearFreezeVisuals();
+            ChaosRipples.Clear();
+            ChaosResidues.Clear();   // WPF EndChaosMode :2069
+            RabbitTrails.Clear();
+            RabbitTrailSteps.Clear();
+            ChaosRunHost.ClearBodyBuzzHops();
+            _hoverScreen = -1;
             _chaosPopped = null;
             _chaosCanChannel = null;
-            Field.ChaosDefused = Field.ChaosDetonated = null;
+            _chaosTeaseTouched = null;
+            _chaosBoundEnraged = null;
+            Field.ChaosTeaseDenied = null;
+            Field.ChaosDefused = Field.ChaosDetonated = Field.ChaosTreatExpired = null;
             Field.Held = false;
-            Field.Bubbles.RemoveAll(b => b.Spec != null);
-            if (_chaosOpenedWindows) { Stop(); return; }
+            PlayerRipples.Clear();
+            Field.Bubbles.RemoveAll(b => b.Spec != null && !b.AmbientTrigger);
+            PruneTeaseFaces();
+            // WPF BubbleService.cs:2031, :1388: ending Chaos also retires an idle one-shot driver.
+            if (_chaosOpenedWindows || (_oneShotWindows && Field.Bubbles.Count == 0)) { Stop(); return; }
             foreach (var w in Windows) w.Sync();
         }
 
-        /// <summary>WPF SpawnChaosBubble, FloatUp only. Without an overlay window (headless, or a
+        // ---- E-Stim charged pops (hand-ported from #4356; WPF BubbleService.cs:352-440) ----
+        // A charge is spent only when a player pop finds a conductor. Each hop is a one-shot
+        // timer kept in EStimHops, so run end, panic and EndChaos cancel every pending hit.
+        private static int _estimCharges;
+        private static bool _estimFork;
+        private static readonly List<IDisposable> EStimHops = new();
+        internal static int EStimCharges => _estimCharges;
+        /// <summary>Called after each conduction with the charges left (the run's event line and banner).</summary>
+        internal static Action<int>? EStimArc;
+
+        internal static void ArmEStim(int charges, bool fork)
+        {
+            if (_chaosPopped == null) return;
+            _estimCharges = Math.Max(1, charges);
+            _estimFork = fork;
+            ChaosEStimOverlay.Arm();
+        }
+
+        private static void ClearEStim()
+        {
+            foreach (var hop in EStimHops) hop.Dispose();
+            EStimHops.Clear();
+            _estimCharges = 0;
+            _estimFork = false;
+            EStimArc = null;
+            ChaosEStimOverlay.Disarm();
+        }
+
+        private static bool EscortShielded(AmbientBubble b) => IsShielded(b);
+
+        private static void EStimClick(AmbientBubble source)
+        {
+            if (_estimCharges <= 0 || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false }) return;
+            static double Dist2(AmbientBubble a, AmbientBubble b) =>
+                (a.CenterX - b.CenterX) * (a.CenterX - b.CenterX) + (a.CenterY - b.CenterY) * (a.CenterY - b.CenterY);
+            const double Reach2 = 600 * 600;
+            const int MaxChain = 40;
+            var pool = Field.Bubbles.Where(b => !ReferenceEquals(b, source) && !b.Popping && !b.AmbientTrigger &&
+                b.Spec is { IsDarter: false, IsFreeze: false, IsTease: false, IsBrittle: false } && !EscortShielded(b)).ToList();
+            var hits = new List<(AmbientBubble From, AmbientBubble To, int DelayMs)>();
+            if (!_estimFork)
+            {
+                foreach (var target in pool.Where(b => Dist2(source, b) <= Reach2).OrderBy(b => Dist2(source, b)).Take(3))
+                    hits.Add((source, target, 70 * (hits.Count + 1)));
+            }
+            else
+            {
+                // The capstone fork chains breadth-first from each struck bubble.
+                var queue = new Queue<(AmbientBubble Bubble, int Depth)>();
+                var taken = new HashSet<AmbientBubble> { source };
+                queue.Enqueue((source, 0));
+                while (queue.Count > 0 && hits.Count < MaxChain)
+                {
+                    var (current, depth) = queue.Dequeue();
+                    foreach (var target in pool)
+                    {
+                        if (taken.Contains(target) || Dist2(current, target) > Reach2) continue;
+                        taken.Add(target);
+                        hits.Add((current, target, 70 * (depth + 1)));
+                        queue.Enqueue((target, depth + 1));
+                        if (hits.Count == MaxChain) break;
+                    }
+                }
+            }
+            if (hits.Count == 0) return;
+            _estimCharges--;
+            if (_estimCharges == 0) { _estimFork = false; ChaosEStimOverlay.Disarm(); }
+            foreach (var hit in hits)
+            {
+                var to = hit.To;
+                IDisposable? hop = null;
+                hop = DispatcherTimer.RunOnce(() =>
+                {
+                    EStimHops.Remove(hop!);
+                    // WPF BubbleService.cs:4661: a held (paused) field swallows the hop.
+                    if (Field.HoldChaos || _chaosPopped == null || !Field.Bubbles.Contains(to) || to.Popping || EscortShielded(to)) return;
+                    if (to.IsLiveThreat) { if (to.Snap()) Field.ChaosDefused?.Invoke(to); }
+                    else PopChaos(to);
+                    RequestFrame();
+                }, TimeSpan.FromMilliseconds(hit.DelayMs));
+                EStimHops.Add(hop);
+            }
+            var bolts = hits.Select(h => (CenterPx(h.From), CenterPx(h.To))).ToList();
+            // Gentle Visuals: the Skia bolt re-jitters every frame (flicker), the overlay path fades.
+            if (ChaosSkiaFxOverlay.Enabled && ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker)
+                ChaosSkiaFxOverlay.Strike(bolts);
+            else
+                ChaosEStimOverlay.Strike(bolts.Select(b => (new PixelPoint((int)b.Item1.X, (int)b.Item1.Y),
+                    new PixelPoint((int)b.Item2.X, (int)b.Item2.Y))).ToList());
+            EStimArc?.Invoke(_estimCharges);
+        }
+
+        /// <summary>WPF SpawnChaosBubble (FloatUp, RainDown, Chaperone roaming). Without an overlay window (headless, or a
         /// platform that refuses click-through) the bubble lives on a 1920x1080 model screen.</summary>
-        internal static AmbientBubble SpawnChaos(Services.Chaos.EffectBubbleSpec spec)
+        internal static AmbientBubble SpawnChaos(Services.Chaos.EffectBubbleSpec spec, Random? random = null,
+            Services.Chaos.ChaosMotion motion = Services.Chaos.ChaosMotion.FloatUp, double hitboxScale = 1, bool liveMagnet = false)
         {
             AmbientBubble b;
             if (Targets.Count == 0)
-                b = AmbientBubble.SpawnChaos(Field.Random, 0, 0, 0, 1920, 1080, 1, spec);
+                b = AmbientBubble.SpawnChaos((random ?? Field.Random), 0, 0, 0, 1920, 1080, 1, spec, motion);
             else
             {
-                var i = Field.Random.Next(Targets.Count);
+                var i = (random ?? Field.Random).Next(Targets.Count);
+                if (spec.SpawnAtPxX is double x && spec.SpawnAtPxY is double y)
+                {
+                    for (var n = 0; n < Targets.Count; n++)
+                    {
+                        var bounds = Targets[n].Bounds;
+                        if (x >= bounds.X && x < bounds.Right && y >= bounds.Y && y < bounds.Bottom)
+                        { i = n; break; }
+                    }
+                }
                 var a = Targets[i].WorkingArea;
-                b = AmbientBubble.SpawnChaos(Field.Random, i, a.X, a.Y, a.Width, a.Height, Windows[i].Scaling, spec);
+                b = AmbientBubble.SpawnChaos((random ?? Field.Random), i, a.X, a.Y, a.Width, a.Height, Windows[i].Scaling, spec, motion);
             }
+            // WPF BubbleService.cs:3060,5085: golden chaos bubbles glow while alive.
+            if (spec.IsGolden) b.LuckyGlowBlur = 20;
+            b.ApplyChaosHitbox(hitboxScale, liveMagnet);
             Field.Bubbles.Add(b);
+            if (spec.IsTease) LoadTeaseFace(b);
+            ChaosRunHost.RefreshRippleInput();
             RequestFrame();
             return b;
         }
@@ -275,12 +936,71 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void PopChaos(AmbientBubble b)
         {
             if (b.Popping || b.Spec == null || Field.HoldChaos) return;   // held: the click is swallowed
+            // WPF BubbleService.cs:4645-4669: instant pops preserve touch-only and escort immunity.
+            if (b.Spec.IsTease || b.Spec.IsBrittle) return;
+            if (IsShielded(b)) { BounceShield(b); return; }
+            if (b.IsLiveThreat)
+            {
+                if (!b.Snap()) return;
+                AnchorPop(b);
+                // WPF BubbleService.cs:4686-4688: a live snap is a bigger release, in SnapColor at 1.3,
+                // burst before the defuse callback can clear the field.
+                SnapBurst(b);
+                Field.ChaosDefused?.Invoke(b);
+                RequestFrame();
+                return;
+            }
             b.Popping = true;
             ChaosLastPopX = b.CenterX;
             ChaosLastPopY = b.CenterY;
-            PlayChaosCue(null, 1f);   // WPF onBenignPop: PlayPopSound(false)
+            // WPF BubbleService.cs:4682-4688: burst before the callback can clear the field.
+            var scaling = b.Screen >= 0 && b.Screen < Windows.Count ? Windows[b.Screen].Scaling : 1;
+            ChaosSkiaFxOverlay.Burst(new Point(b.CenterX * scaling, b.CenterY * scaling),
+                b.Spec.IsLive ? Color.FromRgb(0x7A, 0xE0, 0xFF) : Color.FromUInt32(b.Spec.Tint),
+                b.Spec.IsLive ? 1.3 : 1.0);
+            // WPF BubbleService.cs:1614-1616: the darter and freeze pickups have their own catch cue.
+            PlayChaosCue(b.Spec.IsFreeze ? "freeze_catch" : b.Spec.IsDarter ? "rabbit_catch" : null, b.Spec.IsFreeze || b.Spec.IsDarter ? 0.6f : 1f);
             _chaosPopped?.Invoke(b);
             RequestFrame();
+        }
+
+        /// <summary>WPF BubbleService.cs:325-340: paid DVD sweep, darters/freeze exempt.
+        /// Use the existing pop/snap callbacks so payloads, score and lessons still run.</summary>
+        internal static void PopChaosInRect(Rect rect)
+        {
+            if (Field.HoldChaos) return;
+            for (int i = Field.Bubbles.Count - 1; i >= 0; i--)
+            {
+                if (i >= Field.Bubbles.Count) continue;
+                var b = Field.Bubbles[i];
+                // WPF BubbleService.cs:4652-4660: instant sweeps cannot end Tease or Brittle.
+                if (b.Popping || b.Spec == null || b.Spec.IsDarter || b.Spec.IsFreeze || b.Spec.IsTease || b.Spec.IsBrittle) continue;
+                if (!rect.Intersects(new Rect(b.X, b.Y, b.Size, b.Size))) continue;
+                if (IsShielded(b)) { BounceShield(b); continue; }
+                if (b.IsLiveThreat)
+                {
+                    // WPF ChaosDvdOverlay.cs:390 -> BubbleService.cs:4696: a swept live snap bursts too.
+                    if (b.Snap()) { SnapBurst(b); Field.ChaosDefused?.Invoke(b); RequestFrame(); }
+                }
+                else PopChaos(b);
+            }
+        }
+
+        /// <summary>WPF BubbleService.cs:4686-4696: live snap burst in SnapColor at 1.3.</summary>
+        static void SnapBurst(AmbientBubble b)
+        {
+            var snapScale = b.Screen >= 0 && b.Screen < Windows.Count ? Windows[b.Screen].Scaling : 1;
+            ChaosSkiaFxOverlay.Burst(new Point(b.CenterX * snapScale, b.CenterY * snapScale),
+                Color.FromRgb(0x7A, 0xE0, 0xFF), 1.3);
+        }
+
+        /// <summary>WPF BubbleService.AnyDarterIntersects (:1963): a live rabbit's box touches <paramref name="rect"/>
+        /// (desktop DIPs). A read only, so the Intrusive Thoughts split never pops or pays anything.</summary>
+        internal static bool AnyDarterIntersects(Rect rect)
+        {
+            foreach (var b in Field.Bubbles)
+                if (!b.Popping && b.Spec is { IsDarter: true } && rect.Intersects(new Rect(b.X, b.Y, b.Size, b.Size))) return true;
+            return false;
         }
 
         private static string ChaosCuePath(string name) =>
@@ -301,23 +1021,87 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF AwardAmbientPop, head half: sound, XP, quest credit.</summary>
         internal static void Pop(AmbientBubble b)
         {
-            if (b.Spec != null) { PopChaos(b); return; }
+            if (b.Popping) return;   // WPF BubbleService.cs:4647 rejects an already popping bubble.
+            if (b.Spec != null && !b.AmbientTrigger) { PopChaos(b); return; }
             var s = CoreSettings.Current;
+            bool guardStop = _running && FrothOn;
+            bool Stopped() => guardStop && !_running;
+            var parts = Field.FrothTakeParts(b);
             var paid = Field.Pop(b, s);
+            if (Stopped()) return;
+            // WPF BubbleService.cs:1111, :4456-4472: a paid lucky pop with perk visuals gets a gold glow,
+            // skipped on the Performance tier and capped by it otherwise, sampled once at the pop.
+            var tier = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier;
+            if (b.Lucky && PerkEffectsRules.ShowsVisuals(s.PerkEffects) && global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowGlow(tier))
+                b.LuckyGlowBlur = Math.Min(50, global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.MaxGlowBlurRadius(tier));
             if (paid > 0) CoreProgression.AddXP(paid, "Bubble");
+            if (Stopped()) return;
+            if (b.AmbientTrigger && b.Spec?.Payload is { } payload) BubblePayloadHost.Run(payload);
+            if (Stopped()) return;
             XpBudgetChanged?.Invoke();
+            if (Stopped()) return;
             App.NoteFeatureUsed(ConditioningControlPanel.Services.Companion.Brain.MemorySignalWriter.FeatureBubbles);   // WPF OnBubblePopped
+            if (Stopped()) return;
             var master = s.MasterVolume / 100f;
             var vol = (float)Math.Pow(master * (s.BubblesVolume / 100f), 1.5);
-            var dir = Path.Combine(AppContext.BaseDirectory, "Resources", "sounds");
-            var path = b.Lucky
-                ? Path.Combine(dir, $"chime{Field.Random.Next(1, 4)}.mp3")   // lucky: a chime replaces the pop, at 0.35x
-                : Path.Combine(dir, "bubbles", new[] { "Pop.mp3", "Pop2.mp3", "Pop3.mp3" }[Field.Random.Next(3)]);
-            if (b.Lucky) vol *= 0.35f;
-            CoreAudio.PlayOneShot(path, Math.Min(vol, 1f), "bubble-pop");
+            var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random);
+            if (chime) vol *= 0.35f;
+            if (File.Exists(path)) CoreAudio.PlayOneShot(path, Math.Min(vol, 1f), "bubble-pop");
+            App.Achievements?.TrackBubblePopped();   // WPF BubbleService.cs:1117
+            if (Stopped()) return;
             try { App.Quests?.TrackBubblePopped(); } catch (Exception ex) { Log.Debug("bubble quest credit: {E}", ex.Message); }
+            if (Stopped()) return;
             _ = CoreHaptics.Service?.BubblePopAsync();   // WPF BubbleService.cs:1089
+            if (Stopped()) return;
             try { Popped?.Invoke(); } catch (Exception ex) { Log.Debug("bubble popped handler: {E}", ex.Message); }   // WPF OnBubblePopped
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("pop");
+            if (Stopped()) return;
+            // WPF BubbleService.Froth.cs:185-245 pays the carrier first, then each part.
+            // A pop callback can close the host; never launch another part after that stop.
+            int flashes = b.AmbientTrigger && b.Spec?.Payload != null ? 1 : 0;
+            foreach (var part in parts)
+            {
+                int partPaid = Field.Pop(part, s);
+                if (Stopped()) return;
+                if (partPaid > 0) CoreProgression.AddXP(partPaid, "Bubble");
+                if (Stopped()) return;
+                if (part.AmbientTrigger && part.Spec?.Payload is { } partPayload && flashes++ < FrothRules.MaxPictures)
+                    BubblePayloadHost.Run(partPayload);
+                if (Stopped()) return;
+                XpBudgetChanged?.Invoke();
+                if (Stopped()) return;
+                App.Achievements?.TrackBubblePopped();
+                try { App.Quests?.TrackBubblePopped(); } catch (Exception ex) { Log.Debug("Froth quest credit: {E}", ex.Message); }
+                if (Stopped()) return;
+                try { Popped?.Invoke(); } catch (Exception ex) { Log.Debug("Froth popped handler: {E}", ex.Message); }
+                ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("pop");   // WPF: OnBubblePopped once per part
+                if (Stopped()) return;
+            }
+            if (FrothOn && (b.Spec == null || (b.AmbientTrigger && b.Spec.VariantId == "flash")))
+            {
+                double scale = ScaleFor(b), radius = b.FrothRadius * scale, fresh = FrothFresh * scale;
+                double reach = FrothRules.Chains(radius, fresh) ? FrothRules.Reach(radius) * FrothOptions.ReachFactor(s.FrothPopReach) : 0;
+                try
+                {
+                    lock (SteamOverlay.Gate)
+                        SuperStageHost.Stage.Blast(new Blast(b.CenterX * scale, b.CenterY * scale, reach,
+                            radius * FrothRules.HoleRadii, FrothRules.Ripe(radius, fresh) ? BlastKind.RipePop : BlastKind.BubblePop));
+                }
+                catch (Exception ex) { Log.Debug("Froth blast: {E}", ex.Message); }   // WPF OnFrothPopped
+            }
+        }
+
+        // WPF BubbleService.cs:2191-2236: mod audio, perk opt-out and missing-chime fallback.
+        internal static (string Path, bool Chime) ResolvePopSound(bool lucky, bool suppressed, Random random)
+        {
+            string Resolve(string cue) => CoreModArt.AudioOverridePath(cue)
+                ?? Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", cue);
+            if (lucky && !suppressed)
+            {
+                var chime = Resolve($"chime{random.Next(1, 4)}.mp3");
+                if (File.Exists(chime)) return (chime, true);
+            }
+            return (Resolve("bubbles/" + new[] { "Pop.mp3", "Pop2.mp3", "Pop3.mp3" }[random.Next(3)]), false);
         }
 
         internal static void OnFrame(TimeSpan now)
@@ -328,31 +1112,113 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // time so a late frame drops rather than bursting catch-up steps.
             if (_lastStep is not { } last || (now - last).TotalMilliseconds >= AmbientBubbleField.StepMs)
             {
+                double frothDt = _lastStep is { } previous ? (now - previous).TotalSeconds : AmbientBubbleField.StepMs / 1000;
                 _lastStep = now;
                 var t0 = Stats ? Stopwatch.GetTimestamp() : 0;
-                Field.Step();
+                if (Environment.TickCount64 - _frothAsked >= 1000) RefreshFroth();
+                StepFrothNow(frothDt);
+                StepChaosField();
+                PruneTeaseFaces();
+                TickChaosRipples();
+                StepPlayerRipples();
+                TickChaosResidues();
+                ChaosRunHost.RefreshRippleInput();
                 foreach (var w in Windows) w.Sync();
                 if (Stats) Sample(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
-                if (Field.Bubbles.Count == 0) { _lastStep = null; return; }   // idle until the next spawn
+                if (Field.Bubbles.Count == 0 && ChaosRipples.Count == 0 && PlayerRipples.Count == 0
+                    && ChaosResidues.Count == 0)
+                {
+                    _lastStep = null;
+                    if (_oneShotWindows && _chaosPopped == null) Stop();
+                    return;
+                }   // idle until the next spawn
             }
             RequestFrame();
+        }
+
+        internal static void StepChaosField()
+        {
+            Field.Step();
+            TickBoundPairs();
+            if (Field.HoldChaos) return;
+            StepRabbitTrails();
+            foreach (var b in Field.Bubbles)
+            {
+                if (b.Spec is not { IsEscort: true } || b.Popping || b.OrbitFrames == 0 || b.OrbitFrames % 7 != 0 || b.OrbitTarget is not { Popping: false } live) continue;
+                double t = Field.Random.NextDouble();
+                var a = CenterPx(b);
+                var z = CenterPx(live);
+                var p = new Point(a.X + (z.X - a.X) * t, a.Y + (z.Y - a.Y) * t);
+                if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.TrailDot(p, 0.35);
+                else ChaosFieldFxOverlay.TrailDot(p, 0.35);
+            }
+        }
+
+        /// <summary>Per-rabbit trails (WPF Bubble._trailPts).</summary>
+        internal static readonly Dictionary<AmbientBubble, ChaosRabbitTrails> RabbitTrails = new();
+        /// <summary>Per darter: its age in field steps (WPF _telegraphRemainingMs: no trail while telegraphing).</summary>
+        internal static readonly Dictionary<AmbientBubble, int> RabbitTrailSteps = new();
+
+        /// <summary>WPF BubbleService.cs:4126-4153: every rabbit records a point each ~40 DIPs (22 under Skia)
+        /// while Tail-Plug holds, GG sweepers always (amber, min 0.5 s); each point is mirrored as a trail spark;
+        /// silent while telegraphing or popping, held while the field is frozen.
+        /// WPF :1763-1780: with Tail-Plug on, a treat or live bubble within 46 px of a trail point pops.</summary>
+        internal static void StepRabbitTrails()
+        {
+            if (Field.FreezeChaos) return;
+            double trailSec = ChaosRunHost.State?.RabbitTrailSec ?? 0;
+            var now = Field.Clock();
+            bool skia = ChaosSkiaFxOverlay.Enabled;
+            foreach (var b in Field.Bubbles)
+            {
+                if (b.Spec is not { IsDarter: true } spec) continue;
+                if (!RabbitTrails.TryGetValue(b, out var trail)) RabbitTrails[b] = trail = new ChaosRabbitTrails();
+                int steps = RabbitTrailSteps.TryGetValue(b, out var n) ? n + 1 : 1;
+                RabbitTrailSteps[b] = steps;
+                var p = CenterPx(b);
+                double life = spec.IsSweeper ? Math.Max(0.5, trailSec) : trailSec;
+                bool telegraphing = steps * AmbientBubbleField.StepMs < spec.TelegraphMs;
+                if (trail.Step(p.X, p.Y, ScaleFor(b), trailSec, spec.IsSweeper, telegraphing, b.Popping, skia, now) is not { } d) continue;
+                if (skia) ChaosSkiaFxOverlay.TrailDot(p, life, spec.IsSweeper, d.X, d.Y);
+                else ChaosFieldFxOverlay.TrailDot(p, life, warm: spec.IsSweeper);
+            }
+            foreach (var gone in RabbitTrails.Keys.Where(k => !Field.Bubbles.Contains(k)).ToList()) { RabbitTrails.Remove(gone); RabbitTrailSteps.Remove(gone); }
+            if (trailSec <= 0) return;
+            const double r2 = 46 * 46;
+            var hits = new List<AmbientBubble>();
+            foreach (var (darter, trail) in RabbitTrails)
+            {
+                if (trail.Points.Count == 0) continue;
+                foreach (var b in Field.Bubbles)
+                {
+                    if (b.Popping || b.Spec is not { IsDarter: false, IsFreeze: false } || ReferenceEquals(b, darter) || hits.Contains(b)) continue;
+                    var c = CenterPx(b);
+                    if (trail.Points.Any(t => (t.X - c.X) * (t.X - c.X) + (t.Y - c.Y) * (t.Y - c.Y) <= r2)) hits.Add(b);
+                }
+            }
+            foreach (var b in hits) PopChaos(b);
         }
 
         private static void Sample(double ms)
         {
             _statSum += ms; _statN++; _statBubbles += Field.Bubbles.Count;
+            // Disc input regions send about one native rect per pixel row per bubble.
+            var rects = 0;
+            foreach (var w in Windows) rects += w.InputRectCount;
+            _statRects += rects;
+            if (rects > _statRectMax) _statRectMax = rects;
             if (ms > _statMax) _statMax = ms;
             if (StatClock.Elapsed.TotalSeconds < 10) return;
             Console.WriteLine(FormattableString.Invariant(
-                $"[Bubbles] {_statN} steps, avg {(double)_statBubbles / _statN:F1} bubbles, step+sync mean {_statSum / _statN:F3} ms, max {_statMax:F3} ms, gen0 GCs {GC.CollectionCount(0)}"));
-            _statSum = _statMax = 0; _statN = _statBubbles = 0;
+                $"[Bubbles] {_statN} steps, avg {(double)_statBubbles / _statN:F1} bubbles, step+sync mean {_statSum / _statN:F3} ms, max {_statMax:F3} ms, input rects mean {(double)_statRects / _statN:F0} max {_statRectMax}, gen0 GCs {GC.CollectionCount(0)}"));
+            _statSum = _statMax = 0; _statN = _statBubbles = _statRectMax = 0; _statRects = 0;
             StatClock.Restart();
         }
     }
 
     /// <summary>One screen of the field: draws its bubbles (WPF Bubble visuals: bubble.png, or the
     /// gradient ellipse fallback, scaled and rotated about the centre at the pop fade) and takes
-    /// presses only inside their hit squares.</summary>
+    /// presses only inside their hit discs.</summary>
     internal sealed class BubbleOverlayWindow : Window
     {
         private static readonly IBrush FallbackFill = new RadialGradientBrush
@@ -360,6 +1226,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             GradientStops = { new GradientStop(Color.FromArgb(180, 200, 220, 255), 0), new GradientStop(Color.FromArgb(80, 255, 255, 255), 1) },
         };
         private static readonly IPen FallbackPen = new Pen(Brushes.White, 2);
+        private static readonly IBrush TeaseBack = new SolidColorBrush(Color.FromRgb(0x14, 0x07, 0x0C));
+        private static readonly IBrush TeaseEdge = new RadialGradientBrush
+        {
+            GradientStops = { new GradientStop(Colors.White, .8), new GradientStop(Colors.Transparent, 1) }
+        };
+        private static readonly IBrush TeaseShine = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Color.FromArgb(150, 255, 255, 255), 0), new GradientStop(Colors.Transparent, .7) }
+        };
+        /// <summary>WPF BubbleService.cs:2533-2550, :3551-3565 (hand-ported from #4599): the glassy
+        /// specular highlight on a plain chaos bubble while the Skia FX layer is on. Variant sprites
+        /// bring their own art; ambient bubbles keep their bubble.png highlights.</summary>
+        private static readonly IBrush ChaosShine = new RadialGradientBrush
+        {
+            Center = new RelativePoint(0.34, 0.27, RelativeUnit.Relative),
+            GradientOrigin = new RelativePoint(0.34, 0.27, RelativeUnit.Relative),
+            RadiusX = new RelativeScalar(0.32, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(0.32, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Color.FromArgb(190, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(70, 255, 255, 255), 0.5),
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) },
+        }.ToImmutable();
+        internal static bool HasChaosShine(AmbientBubble b, bool variantSprite) =>
+            b.Spec != null && !variantSprite && ChaosSkiaFxOverlay.Enabled;
+        private static readonly IBrush HintBack = new SolidColorBrush(Color.FromArgb(0xA0, 0x12, 0x0A, 0x18)), HintFore = new SolidColorBrush(Color.FromRgb(0xFF, 0xE2, 0xF2));
+        internal static readonly IPen ShieldPen = new Pen(new SolidColorBrush(Color.FromRgb(0x9C, 0xE8, 0xFF)), 3.5,
+            dashStyle: new DashStyle(new[] { 3.0, 2.0 }, 0));
         private static readonly Dictionary<uint, IPen> FuseCache = new();
         private static readonly Dictionary<uint, (IBrush, IPen)> TintCache = new();
 
@@ -381,8 +1275,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal readonly int Index;
         internal readonly PixelRect Bounds;
         internal readonly double Scaling;
-        internal readonly PixelRect[] Rects = new PixelRect[64];
+        internal PixelRect[] Rects = new PixelRect[64];
+        internal int InputRectCount { get; private set; }
         private int _lastCount = -1;
+        private readonly Layer _layer;
+        private SharedOverlayHost.Lease? _stage;
+        internal Window? StageWindow { get; private set; }
         /// <summary>Cached (no per-frame closure); a closed window's late frame is ignored.</summary>
         internal readonly Action<TimeSpan> FrameCallback;
 
@@ -397,10 +1295,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { X = 300, Y = 250, Size = 200, Angle = 20 });
                 BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { X = 750, Y = 300, Size = 240, Popping = true, Scale = 1.4, Fade = 0.5 });
+                // Super Froth: two that touched became one ripe bubble with its gold rim.
+                BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { X = 950, Y = 330, Size = 180 });
+                BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { X = 1010, Y = 360, Size = 180 });
+                for (var i = 0; i < 40; i++) BubbleOverlay.Field.StepFroth(true, 0.03, 45, FrothOptions.MaxSizeDefault, _ => { });
             }
         }
 
-        public BubbleOverlayWindow(int index, PixelRect bounds, double scaling)
+        public BubbleOverlayWindow(int index, PixelRect bounds, double scaling, bool topmost = true)
         {
             Index = index;
             Bounds = bounds;
@@ -408,14 +1310,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             WindowDecorations = WindowDecorations.None;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             Background = Brushes.Transparent;
-            Topmost = true;
+            Topmost = topmost;
             ShowInTaskbar = false;
             ShowActivated = false;
             CanResize = false;
-            Content = new Layer(this);
+            Content = _layer = new Layer(this);
+            Closed += (_, _) => ReleaseStage(restore: false);
             FrameCallback = now => { if (BubbleOverlay.IsFrameOwner(this)) BubbleOverlay.OnFrame(now); };
             PointerPressed += OnPressed;
-            PointerMoved += (_, e) => OnHold(e, true);
+            PointerEntered += (_, e) => UpdateHover(e);
+            PointerMoved += (_, e) => { UpdateHover(e); OnHold(e, true); };
+            PointerExited += (_, _) => BubbleOverlay.ClearHover(Index);
             PointerReleased += (_, e) => OnHold(e, false);
             // WPF polls the physical button (BubbleService.cs:545): a release the window never saw
             // (alt-tab, compositor grab) still breaks the hold.
@@ -423,6 +1328,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (BubbleOverlay.Field.Held) BubbleOverlay.PointerHold(false, BubbleOverlay.Field.CursorX, BubbleOverlay.Field.CursorY);
             };
+        }
+
+        /// <summary>WPF BubbleService.cs:3544: under the unified host the drawing rides the shared stage at
+        /// <see cref="CompositorLayers.Bubbles"/>; this window keeps its native input region and pointer
+        /// capture. Off, a stage for another rect, a refused stage: the classic drawing stays here.</summary>
+        internal bool TryHost(bool enabled, PixelRect stageBounds)
+        {
+            if (!enabled || stageBounds != Bounds || _stage != null) return false;
+            var lease = SharedOverlayHost.Acquire(stageBounds);
+            if (lease == null) return false;
+            if (TopLevel.GetTopLevel(lease.Canvas) is not Window stage) { lease.Dispose(); return false; }
+            Content = null;
+            _layer.ZIndex = CompositorLayers.Bubbles;
+            lease.Canvas.Children.Add(_layer);
+            (_stage, StageWindow) = (lease, stage);
+            stage.Closed += StageClosed;
+            return true;
+        }
+
+        private void StageClosed(object? sender, EventArgs e) => ReleaseStage(restore: true);
+
+        /// <summary>Stage closed under a live run: draw classically again. Own close: drop only this lease.</summary>
+        private void ReleaseStage(bool restore)
+        {
+            if (_stage is not { } lease) return;
+            StageWindow!.Closed -= StageClosed;
+            (_stage, StageWindow) = (null, null);
+            lease.Canvas.Children.Remove(_layer);
+            if (restore) { Content = _layer; _layer.InvalidateVisual(); }
+            lease.Dispose();
         }
 
         /// <summary>Global bubble DIPs (screen px / scaling) to this window's DIPs.</summary>
@@ -434,8 +1369,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var p = e.GetPosition(this);
             var b = BubbleOverlay.Field.HitTest(Index, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
             if (b == null) return;
+            if (b.Spec != null && e.GetCurrentPoint(this).Properties.IsRightButtonPressed &&
+                ChaosRunHost.OnBubbleRightDown(new Point(Bounds.X + p.X * RenderScaling, Bounds.Y + p.Y * RenderScaling),
+                    Screens.Primary?.Scaling ?? 1))
+            {
+                e.Handled = true;
+                return;
+            }
             BubbleOverlay.Press(b, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
             e.Handled = true;
+        }
+
+        private void UpdateHover(PointerEventArgs e)
+        {
+            var p = e.GetPosition(this);
+            BubbleOverlay.SetHover(Index, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
         }
 
         /// <summary>The press is captured, so the hold's moves and release land here (WPF TickChannel reads them).</summary>
@@ -451,17 +1399,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var n = 0;
             var bubbles = BubbleOverlay.Field.Bubbles;
-            for (var i = 0; i < bubbles.Count && n < Rects.Length; i++)
+            for (var i = 0; i < bubbles.Count; i++)
             {
                 var b = bubbles[i];
-                if (b.Screen != Index || !b.Clickable || b.Popping) continue;
-                Rects[n++] = new PixelRect((int)(b.X * Scaling) - Bounds.X, (int)(b.Y * Scaling) - Bounds.Y,
-                    (int)(b.Size * Scaling), (int)(b.Size * Scaling));
+                if (b.Screen != Index || !b.Clickable || b.Popping || b.Size <= 0) continue;
+                // WPF BubbleService.cs:661/:3023-3027: the shared-host hook tests a physical-pixel disc;
+                // :581 and :3013 exclude non-clickable and popping bubbles.
+                // Both native backends already accept unions of rectangles: rasterise each
+                // physical pixel row, clipped to this screen. Keep the buffer across frames.
+                var cx = b.CenterX * Scaling - Bounds.X;
+                var cy = b.CenterY * Scaling - Bounds.Y;
+                var r = b.HitSize * b.FrothShown * Scaling / 2;   // WPF hit disc, not the sprite (#3500); a merged bubble's grown disc
+                var first = Math.Max(0, (int)Math.Ceiling(cy - r));
+                var last = Math.Min(Bounds.Height - 1, (int)Math.Floor(cy + r));
+                for (var y = first; y <= last; y++)
+                {
+                    var dy = y - cy;
+                    var half = Math.Sqrt(Math.Max(0, r * r - dy * dy));
+                    var left = Math.Max(0, (int)Math.Ceiling(cx - half));
+                    var right = Math.Min(Bounds.Width - 1, (int)Math.Floor(cx + half));
+                    // Round trips through mixed-DPI global DIPs can differ by an ULP at the
+                    // radius. Use the same predicate as the press handler at the endpoints.
+                    bool Hit(int x) => b.Contains((Bounds.X + x) / Scaling, (Bounds.Y + y) / Scaling);
+                    if (left > 0 && Hit(left - 1)) left--;
+                    if (right < Bounds.Width - 1 && Hit(right + 1)) right++;
+                    while (left <= right && !Hit(left)) left++;
+                    while (right >= left && !Hit(right)) right--;
+                    if (left > right) continue;
+                    var rect = new PixelRect(left, y, right - left + 1, 1);
+                    // Coalesce identical adjacent rows (especially useful for small bubbles).
+                    if (n > 0 && Rects[n - 1] is var prev && prev.X == rect.X && prev.Width == rect.Width && prev.Bottom == y)
+                        Rects[n - 1] = new PixelRect(prev.X, prev.Y, prev.Width, prev.Height + 1);
+                    else
+                    {
+                        if (n == Rects.Length) Array.Resize(ref Rects, Rects.Length * 2);
+                        Rects[n++] = rect;
+                    }
+                }
             }
+            InputRectCount = n;
             var drawn = HasBubbles();
             if (!drawn && _lastCount == 0) return;   // stayed empty: region already empty, nothing to repaint
-            X11Overlay.SetInputRects(this, Rects, n);
-            (Content as Control)?.InvalidateVisual();
+            X11Overlay.SetInputRects(this, Rects, InputRectCount);
+            _layer.InvalidateVisual();
             _lastCount = drawn ? 1 : 0;
         }
 
@@ -471,42 +1451,184 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return false;
         }
 
+        private static readonly Dictionary<(double Blur, double Opacity), DropShadowEffect> LuckyShadows = new();
+        private static readonly Dictionary<double, DropShadowEffect> EnragedShadows = new();
+        internal static DropShadowEffect? GlowEffect(AmbientBubble b, double k)
+        {
+            // WPF Bubble.Enrage (BubbleService.cs:2756) replaces any glow with a #FF2D2D flare, blur 30 at 0.95.
+            if (b.Enraged)
+            {
+                var blur = 30 * k;
+                if (!EnragedShadows.TryGetValue(blur, out var flare))
+                    EnragedShadows[blur] = flare = new DropShadowEffect { Color = Color.FromRgb(0xFF, 0x2D, 0x2D), BlurRadius = blur, OffsetX = 0, OffsetY = 0, Opacity = 0.95 };
+                return flare;
+            }
+            if (b.LuckyGlowBlur <= 0) return null;
+            var key = (b.LuckyGlowBlur * k, b.Spec?.IsGolden == true ? 0.55 : 0.8);
+            if (!LuckyShadows.TryGetValue(key, out var effect))
+                LuckyShadows[key] = effect = new DropShadowEffect { Color = Color.FromRgb(0xFF, 0xD7, 0x00), BlurRadius = key.Item1, OffsetX = 0, OffsetY = 0, Opacity = key.Item2 };
+            return effect;
+        }
+
         private sealed class Layer : Control
         {
             private readonly BubbleOverlayWindow _w;
             public Layer(BubbleOverlayWindow w) { _w = w; IsHitTestVisible = false; }
 
+            private static readonly IBrush FreezeAura = new RadialGradientBrush
+            {
+                Center = RelativePoint.Center, GradientOrigin = RelativePoint.Center,
+                GradientStops = { new GradientStop(Color.FromArgb(0, 150, 210, 255), 0.30),
+                    new GradientStop(Color.FromArgb(190, 150, 210, 255), 0.66),
+                    new GradientStop(Color.FromArgb(0, 150, 210, 255), 1.0) }
+            };
+            private static readonly Dictionary<(string, int), (FormattedText Text, FormattedText Shadow)> LabelCache = new();
+            private static readonly Typeface LabelFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
+            private static readonly IBrush LabelShadow = new ImmutableSolidColorBrush(Colors.Black, 0.8);
+
+            /// <summary>WPF variant label (BubbleService.cs:4967): white bold glyph at 30% of the bubble with a
+            /// soft black shadow, centred. Cached per glyph and size so the render pass stays allocation-free
+            /// (hand-ported from #3890).</summary>
+            internal static void DrawLabel(DrawingContext dc, string label, double cx, double cy, double size, double k)
+            {
+                int em = (int)Math.Round(Math.Max(14 * k, size * 0.30));
+                if (!LabelCache.TryGetValue((label, em), out var t))
+                    LabelCache[(label, em)] = t = (
+                        new FormattedText(label, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, LabelFace, em, Brushes.White),
+                        new FormattedText(label, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, LabelFace, em, LabelShadow));
+                double x = cx - t.Text.Width / 2, y = cy - t.Text.Height / 2, d = 1.5 * k;
+                dc.DrawText(t.Shadow, new Point(x - d, y));
+                dc.DrawText(t.Shadow, new Point(x + d, y));
+                dc.DrawText(t.Shadow, new Point(x, y - d));
+                dc.DrawText(t.Shadow, new Point(x, y + d));
+                dc.DrawText(t.Text, new Point(x, y));
+            }
+
             public override void Render(DrawingContext dc)
             {
                 var k = _w.K;
                 double ox = _w.Bounds.X / _w.Scaling, oy = _w.Bounds.Y / _w.Scaling;
-                var img = BubbleOverlay.Image;
                 var bubbles = BubbleOverlay.Field.Bubbles;
                 for (var i = 0; i < bubbles.Count; i++)
                 {
                     var b = bubbles[i];
                     if (b.Screen != _w.Index) continue;
-                    double cx = (b.CenterX - ox) * k, cy = (b.CenterY - oy) * k, size = b.Size * k, s = b.DrawScale * b.ChannelScale;
+                    var variantImage = BubbleOverlay.VariantImage(b.Spec);
+                    var img = variantImage ?? BubbleOverlay.Image;
+                    double cx = (b.CenterX - ox) * k, cy = (b.CenterY - oy) * k, size = b.Size * k, s = b.DrawScale * b.ChannelScale * b.FrothScale;
+                    // WPF SyncFrothItem: the merge wobble draws it q wide and 2 - q tall (1 = round; Gentle shallower).
+                    double q = b.FrothSquash(ConditioningControlPanel.Services.Safety.GentleVisuals.On);
                     var m = Matrix.CreateTranslation(-cx, -cy) * Matrix.CreateRotation(b.Angle * Math.PI / 180)
-                          * Matrix.CreateScale(s, s) * Matrix.CreateTranslation(cx, cy);
-                    using (dc.PushTransform(m))
-                    using (dc.PushOpacity(Math.Clamp(b.Fade, 0, 1)))
+                          * Matrix.CreateScale(s * q, s * (2 - q)) * Matrix.CreateTranslation(cx, cy);
+                    var glow = LuckyGlow(dc, b, cx, cy, size, s, k, ox, oy);
+                    try
                     {
-                        if (b.Spec != null)   // chaos bubble: its variant tint under the sprite
+                        using (dc.PushTransform(m))
+                        using (dc.PushOpacity(Math.Clamp(b.DisplayFade * b.MotionFade, 0, 1)))
                         {
-                            var (fill, pen) = TintPaint(b.Spec.Tint);
-                            dc.DrawEllipse(fill, pen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);
+                            if (b.Spec != null && BubbleOverlay.Field.FreezeChaos)
+                            {
+                                using (dc.PushOpacity(BubbleOverlay.Field.FreezeAuraOpacity))
+                                    dc.DrawEllipse(FreezeAura, null, new Point(cx, cy), (size + 6 * k) / 2, (size + 6 * k) / 2);
+                            }
+                            if (b.Spec != null && variantImage == null)   // WPF skips tint for a variant sprite
+                            {
+                                var (fill, pen) = TintPaint(b.Spec.Tint);
+                                dc.DrawEllipse(fill, pen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);
+                            }
+                            if (img != null) dc.DrawImage(img, new Rect(cx - size / 2, cy - size / 2, size, size));
+                            else dc.DrawEllipse(FallbackFill, FallbackPen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);
+                            if (b.FrothRim > 0)
+                            {
+                                // WPF DrawFrothRim: a soft 7 px band at 35% under a 3 px gold line, eased in over 400 ms.
+                                using (dc.PushOpacity(b.FrothRim * 235 / 255.0))
+                                {
+                                    double rr = size * FrothRules.GlassOfSprite;
+                                    dc.DrawEllipse(null, FrothRimHalo, new Point(cx, cy), rr, rr);
+                                    dc.DrawEllipse(null, FrothRimPen, new Point(cx, cy), rr, rr);
+                                }
+                            }
+                            if (HasChaosShine(b, variantImage != null))
+                                dc.DrawEllipse(ChaosShine, null, new Point(cx, cy), size / 2, size / 2);
+                            if (b.Spec?.IsTease == true && BubbleOverlay.TeaseFaces.TryGetValue(b, out var face)) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
+                            {
+                                var frame = face.Frames[face.Animated
+                                    ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0];
+                                double edge = size * .86, x = cx - edge / 2, y = cy - edge / 2;
+                                var rect = new Rect(x, y, edge, edge);
+                                double side = Math.Min(frame.Size.Width, frame.Size.Height);
+                                var src = new Rect((frame.Size.Width - side) / 2, (frame.Size.Height - side) / 2, side, side);
+                                using (dc.PushGeometryClip(new EllipseGeometry(rect)))
+                                {
+                                    using (dc.PushOpacityMask(TeaseEdge, rect))
+                                    {
+                                        dc.DrawEllipse(TeaseBack, null, new Point(cx, cy), edge / 2, edge / 2);
+                                        using (dc.PushOpacity(.92)) dc.DrawImage(frame, src, rect);
+                                        using (dc.PushOpacity(.16 + .14 * (.5 + .5 * Math.Sin(Environment.TickCount64 / 1000.0 * 5.2))))
+                                            dc.DrawEllipse(TeaseShine, null, new Point(cx, cy), edge / 2, edge / 2);
+                                    }
+                                }
+                            }
+                            // WPF BubbleService.cs:4967-4975: the tease face sits under the label.
+                            if (BubbleOverlay.ShowVariantLabel(b.Spec, variantImage)) DrawLabel(dc, b.Spec!.Label, cx, cy, size, k);
+                            if (!b.Popping && BubbleOverlay.IsShielded(b))
+                            {
+                                using (dc.PushOpacity(b.ShieldOpacity))
+                                    dc.DrawEllipse(null, ShieldPen, new Point(cx, cy), size / 2 + 6 * k, size / 2 + 6 * k);
+                            }
+                            if (b.FuseTotalMs > 0 && !b.Popping)   // WPF fuse ring: shrinks 1 -> 0.45; yellow, flash, red brink
+                            {
+                                double rr = (size / 2 - 2) * (0.45 + 0.55 * b.FuseFraction);
+                                dc.DrawEllipse(null, FusePen(b.FuseRingArgb), new Point(cx, cy), rr, rr);
+                            }
                         }
-                        if (img != null) dc.DrawImage(img, new Rect(cx - size / 2, cy - size / 2, size, size));
-                        else dc.DrawEllipse(FallbackFill, FallbackPen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);
-                        if (b.FuseTotalMs > 0 && !b.Popping)   // WPF fuse ring: shrinks 1 -> 0.45; yellow, flash, red brink
+                        if (BubbleOverlay.ShowsTeaseHint(b))   // WPF BubbleService.cs:5137-5160: pulsing 0.55-1 pill under the bubble
                         {
-                            double rr = (size / 2 - 2) * (0.45 + 0.55 * b.FuseFraction);
-                            dc.DrawEllipse(null, FusePen(b.FuseRingArgb), new Point(cx, cy), rr, rr);
+                            var hint = new FormattedText(global::ConditioningControlPanel.Localization.Loc.Get("chaos_hint_tease"), System.Globalization.CultureInfo.CurrentUICulture,
+                                FlowDirection.LeftToRight, new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 12.5 * k, HintFore);
+                            var box = new Rect(cx - hint.Width / 2 - 8 * k, cy + size / 2 + 8 * k, hint.Width + 16 * k, hint.Height + 5 * k);
+                            using (dc.PushOpacity(Math.Clamp(b.Fade * b.MotionFade, 0, 1) * (.775 + .225 * Math.Cos(Environment.TickCount64 * Math.PI / 800))))
+                            {
+                                dc.DrawRectangle(HintBack, null, box, 9 * k, 9 * k);
+                                dc.DrawText(hint, new Point(box.X + 8 * k, box.Y + 2 * k));
+                            }
+                        }
+                        // WPF BubbleService.cs:3477, :3517, :3791: sparkles are above the sprite,
+                        // outside its breathe/rotate transform, with particle alpha times field fade.
+                        foreach (var sp in b.Sparkles)
+                        {
+                            if (sp.Alpha <= 0) continue;
+                            using (dc.PushOpacity(Math.Clamp(sp.Alpha * b.Fade, 0, 1)))
+                                dc.DrawEllipse(b.Lucky ? GoldSparkle : PinkSparkle, null,
+                                    new Point((b.X + sp.X - ox) * k, (b.Y + sp.Y - oy) * k),
+                                    sp.Size * k / 2, sp.Size * k / 2);
                         }
                     }
+                    finally { glow?.Dispose(); }
                 }
             }
+            /// <summary>WPF Bubble.SetLucky: #FFD700 at 0.8, no offset. The shadow is taken of what is drawn,
+            /// so it fades with the bubble and its sparkles. Bounds cover the turned sprite and every live sparkle.</summary>
+            private static DrawingContext.PushedState? LuckyGlow(DrawingContext dc, AmbientBubble b, double cx, double cy,
+                double size, double scale, double k, double ox, double oy)
+            {
+                var effect = GlowEffect(b, k);
+                if (effect == null) return null;
+                var angle = b.Angle * Math.PI / 180;
+                var half = size * Math.Abs(scale) / 2 * (Math.Abs(Math.Cos(angle)) + Math.Abs(Math.Sin(angle))) + 2 * k;
+                double left = cx - half, top = cy - half, right = cx + half, bottom = cy + half;
+                foreach (var sp in b.Sparkles)
+                {
+                    if (sp.Alpha <= 0) continue;
+                    double x = (b.X + sp.X - ox) * k, y = (b.Y + sp.Y - oy) * k, r = sp.Size * k / 2;
+                    left = Math.Min(left, x - r); top = Math.Min(top, y - r); right = Math.Max(right, x + r); bottom = Math.Max(bottom, y + r);
+                }
+                return dc.PushEffect(effect, new Rect(left, top, right - left, bottom - top));
+            }
+            private static readonly IPen FrothRimPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(255, 215, 0)), 3);
+            private static readonly IPen FrothRimHalo = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(89, 255, 215, 0)), 7);
+            private static readonly IBrush GoldSparkle = new ImmutableSolidColorBrush(Color.FromUInt32(0xFFFFD700));
+            private static readonly IBrush PinkSparkle = new ImmutableSolidColorBrush(Color.FromUInt32(0xFFFF69B4));
         }
     }
 }
