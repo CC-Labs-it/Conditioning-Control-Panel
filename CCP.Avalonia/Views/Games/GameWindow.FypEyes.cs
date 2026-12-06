@@ -115,6 +115,7 @@ internal sealed partial class GameWindow
         {
             if (FypCameraRunning())
             {
+                ExitFypGhost();
                 if (FypCalibration != null) await FypCalibration();
                 else await WebcamCalibrationWindow.ShowDialogWithRecalibrate(this);
             }
