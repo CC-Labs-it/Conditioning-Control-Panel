@@ -82,6 +82,43 @@ public sealed class ChaosOverlayAllocTests
         }
         finally { Directory.Delete(root, true); }
     });
+    // WPF reuses one paint per frame: a halo is scaled by the previous sparkle's core alpha, so a faint first sparkle dims the second halo.
+    private static void VerifyTwoSparkles<T>(T fx, int w, int h, string artRoot, string sheenField) where T : Control
+    {
+        EnsureApp();
+        var enabled = CoreSettings.Current.ChaosSkiaFxEnabled; var oldTime = BeatLoop.Time; BeatLoop.Time = new SteppedTime();
+        fx.Width = w; fx.Height = h; var host = new Window { Width = w, Height = h, Background = Brushes.Black, Content = fx };
+        try
+        {
+            ChaosArt.RootsOverride = () => new[] { artRoot }; CoreSettings.Current.ChaosSkiaFxEnabled = true;
+            host.Show(); Dispatcher.UIThread.RunJobs(); typeof(T).GetField(sheenField, NonPub)!.SetValue(fx, 3.0f);
+            var list = (System.Collections.IList)typeof(T).GetField("_twinkles", NonPub)!.GetValue(fx)!; var tt = typeof(T).GetNestedType("Twinkle", BindingFlags.NonPublic)!;
+            object Tw(float x, float age)
+            {
+                var o = Activator.CreateInstance(tt)!;
+                foreach (var (n, v) in new (string, object)[] { ("X", x), ("Y", .5f), ("Age", age), ("Life", 1f), ("Size", 10f), ("Color", SKColors.White) }) tt.GetField(n)!.SetValue(o, v);
+                return o;
+            }
+            using var rtb = new RenderTargetBitmap(new PixelSize(w, h));
+            long Sum(params object[] tws) { list.Clear(); foreach (var t in tws) list.Add(t); rtb.Render(fx); return RgbSum(rtb); }
+            object faint = Tw(.25f, .016f), bright = Tw(.75f, .5f);
+            long none = Sum(), alone = Sum(bright) - none, afterFaint = Sum(faint, bright) - Sum(faint);
+            Assert.True(alone > 0 && afterFaint < alone / 2, $"{typeof(T).Name} alone={alone}, afterFaint={afterFaint}");
+        }
+        finally { host.Close(); CoreSettings.Current.ChaosSkiaFxEnabled = enabled; BeatLoop.Time = oldTime; ChaosArt.ResetForTest(); }
+    }
+    [Fact]
+    public void Chaos_twinkle_halo_carries_previous_core_alpha_like_WPF() => AvaloniaTestDispatcher.Run(() =>
+    {
+        VerifyTwoSparkles(new ChaosHubLogoFx(), 314, 224, Path.Combine(AppContext.BaseDirectory, "assets", "Chaos"), "_sweep");
+        var root = Path.Combine(Path.GetTempPath(), "ccp-menu-twinkle-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        try
+        {
+            using (var bmp = new SKBitmap(32, 32)) { bmp.Erase(SKColors.Black); using var img = SKImage.FromBitmap(bmp); using var data = img.Encode(SKEncodedImageFormat.Png, 100); var b = data.ToArray(); File.WriteAllBytes(Path.Combine(root, "menu_1.png"), b); File.WriteAllBytes(Path.Combine(root, "menu_1_fx.png"), b); }
+            VerifyTwoSparkles(new ChaosHubMenuFx(), 200, 200, root, "_clock");
+        }
+        finally { Directory.Delete(root, true); }
+    });
     [Fact]
     public void ChaosTweens_and_ShakeOffsetAt_zero_alloc() => AvaloniaTestDispatcher.Run(() =>
     {

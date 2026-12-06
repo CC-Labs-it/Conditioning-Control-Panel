@@ -199,12 +199,12 @@ internal sealed class ChaosHubMenuFx : Control
         var frame = GetFrame(_baseFrame);
         if (frame.Width > 0)
         {
-            var rect = Cover(frame, w, h); var p = sk.Twinkle;
+            var rect = Cover(frame, w, h); var p = sk.Twinkle; p.Color = SKColors.Black;
             foreach (var t in _twinkles)
             {
                 float env = MathF.Sin(MathF.PI * t.Age / t.Life) * _twinkleI; if (env <= .01f) continue;
                 float x = rect.Left + t.X * rect.Width, y = rect.Top + t.Y * rect.Height, r = t.Size * Math.Min(rect.Width, rect.Height) / 760f * (.7f + .3f * env);
-                ChaosHubLogoFx.DrawRadial(canvas, p, ChaosHubLogoFx.TwinkleShader(t.Color), x, y, r * 2.4f, (byte)(Math.Clamp(env, 0, 1) * 150));
+                ChaosHubLogoFx.DrawRadial(canvas, p, ChaosHubLogoFx.TwinkleShader(t.Color), x, y, r * 2.4f, (byte)(Math.Clamp(env, 0, 1) * 150 * p.Color.Alpha / 255));
                 p.Shader = null; p.Color = SKColors.White.WithAlpha((byte)(Math.Clamp(env, 0, 1) * 220)); canvas.DrawCircle(x, y, r * .45f, p);
             }
         }

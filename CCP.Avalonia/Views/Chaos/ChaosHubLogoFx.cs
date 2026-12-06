@@ -216,14 +216,15 @@ internal sealed class ChaosHubLogoFx : Control
             }
         }
         {
-            var p = sk.Twinkle;
+            // WPF reuses one paint per frame, so each halo is scaled by the previous core's alpha.
+            var p = sk.Twinkle; p.Color = SKColors.Black;
             foreach (var t in _twinkles)
             {
                 float env = (float)Math.Sin(Math.PI * t.Age / t.Life) * _twinkleI;
                 if (env <= .01f) continue;
                 float x = rect.Left + t.X * rect.Width, y = rect.Top + t.Y * rect.Height;
                 float r = t.Size * rect.Height / 240f * (.7f + .3f * env);
-                DrawRadial(canvas, p, TwinkleShader(t.Color), x, y, r * 2.4f, (byte)(Math.Clamp(env, 0, 1) * 150));
+                DrawRadial(canvas, p, TwinkleShader(t.Color), x, y, r * 2.4f, (byte)(Math.Clamp(env, 0, 1) * 150 * p.Color.Alpha / 255));
                 p.Shader = null; p.Color = SKColors.White.WithAlpha((byte)(Math.Clamp(env, 0, 1) * 220));
                 canvas.DrawCircle(x, y, r * .45f, p);
             }
