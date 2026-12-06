@@ -51,8 +51,11 @@ export function createSound(ctx) {
   function setRoom(id) {
     room = id;
     const sharedTone={chronology:'hall',forum:'atrium',commons:'hall',aquarium:'habitat'}[id];
-    layer('room', bank.tones?.[id]||bank.tones?.[sharedTone], sharedTone ? .34 : .46);
-    layer('band', id === 'atrium' && bank.effects?.band, .22);
+    /* Owner 2026-12-01 (iPhone): the Expo's ambience was too loud and a buzz cut through it, so every loop here plays at
+     * half its old level, and the hall loop (a steady hiss above 2.5 kHz, shared by chronology and commons) at a third. */
+    const tone=bank.tones?.[id]?id:sharedTone, toneGain=(sharedTone ? .34 : .46)*(tone==='hall' ? .33 : .5);
+    layer('room', bank.tones?.[id]||bank.tones?.[sharedTone], toneGain);
+    layer('band', id === 'atrium' && bank.effects?.band, .11);
     if (id !== 'service') layer('server', null, 0);
     if (id !== 'dome') setDepth(0);
   }
@@ -60,13 +63,13 @@ export function createSound(ctx) {
     if (room !== 'service') return;
     const distance = Math.hypot(feet.x - 25, feet.z - 27.19, feet.y + 1.6 - 1.04);
     const gain = Math.max(0, 1 - distance / 4.1);
-    layer('server', heaterPower && gain > 0 && bank.tones?.server, .47 * gain * gain);
+    layer('server', heaterPower && gain > 0 && bank.tones?.server, .16 * gain * gain);   // the rack's hum, a third of its old level (owner 2026-12-01)
   }
   function setDepth(n) {
     depth = Math.max(0, Math.min(1, n));
     for (const [name, start] of [['note', .1], ['fog', .5], ['dream', .75]]) {
       const gain = Math.max(0, Math.min(1, (depth - start) / .2));
-      layer(name, gain > 0 ? bank.effects?.[name] : null, gain * .28);
+      layer(name, gain > 0 ? bank.effects?.[name] : null, gain * .14);
     }
   }
   function pause(on) {

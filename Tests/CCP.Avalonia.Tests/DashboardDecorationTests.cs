@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.IO;
 using Path = System.IO.Path;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
@@ -135,25 +136,24 @@ public sealed class DashboardDecorationTests
         var oldId = CoreMods.ActiveModIdProvider;
         var oldArt = CoreModArt.OverridePathProvider;
         string key = "takeover", mod = "first";
-        var requests = new List<string>();
+        var requests = new ConcurrentQueue<string>(); // the shell's tabs warm art on pool threads through this provider
         try
         {
             CoreEntitlement.DailyFreeKeyProvider = () => key;
             CoreMods.ActiveModIdProvider = () => mod;
-            // The provider is process-wide; background art loaders call it too, so guard the list.
-            CoreModArt.OverridePathProvider = path => { lock (requests) requests.Add(path); return null; };
+            CoreModArt.OverridePathProvider = path => { requests.Enqueue(path); return null; };
             tab.ApplyDashboardDecoration(false, false);
             var art = tab.FindControl<Border>("MysteryRevealFace")!.GetLogicalDescendants()
                 .OfType<Border>().Select(b => b.Background).OfType<ImageBrush>().First();
             var previousArt = art.Source;
             Assert.NotNull(previousArt);
-            lock (requests) requests.Clear();
+            requests.Clear();
             key = "dtrh"; mod = "second";
             CoreMods.RaiseModChanged(null, new ConditioningControlPanel.Models.ModPackage(
                 ConditioningControlPanel.Models.BuiltInMods.CCPDefault, null, isBuiltIn: true));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Down the Rabbit Hole", tab.FindControl<TextBlock>("MysteryRevealName")!.Text);
-            lock (requests) Assert.Contains("features/dtrh.png", requests);
+            Assert.Contains("features/dtrh.png", requests);
             Assert.NotSame(previousArt, art.Source);
         }
         finally
@@ -209,22 +209,22 @@ public sealed class DashboardDecorationTests
         var scratch = Directory.CreateTempSubdirectory("ccp-mystery-box-");
         var path = Path.Combine(scratch.FullName, "box.png");
         using (var bitmap = new WriteableBitmap(new PixelSize(12, 6), new Vector(96, 96))) bitmap.Save(path);
-        var requests = new List<string>();
+        var requests = new ConcurrentQueue<string>(); // the shell's tabs warm art on pool threads through this provider
         try
         {
             string key = "voice";
             CoreEntitlement.DailyFreeKeyProvider = () => key;
             CoreMods.ActiveModIdProvider = () => ConditioningControlPanel.Models.BuiltInMods.DronificationId;
-            CoreModArt.OverridePathProvider = name => { lock (requests) requests.Add(name); return name == "features/mysterybox.png" ? path : null; };
+            CoreModArt.OverridePathProvider = name => { requests.Enqueue(name); return name == "features/mysterybox.png" ? path : null; };
             var art = tab.FindControl<Border>("MysteryRevealFace")!.GetLogicalDescendants()
                 .OfType<Border>().Select(b => b.Background).OfType<ImageBrush>().First();
             foreach (var current in new[] { "voice", "unknown" })
             {
                 key = current;
-                lock (requests) requests.Clear();
+                requests.Clear();
                 tab.RefreshMysteryFace();
-                lock (requests) Assert.Contains("features/mysterybox.png", requests);
-                lock (requests) Assert.DoesNotContain("features/mysterybox_drone.png", requests);
+                Assert.Contains("features/mysterybox.png", requests);
+                Assert.DoesNotContain("features/mysterybox_drone.png", requests);
                 Assert.Equal(2, Assert.IsType<Bitmap>(art.Source).Size.AspectRatio);
             }
         }
@@ -286,15 +286,15 @@ public sealed class DashboardDecorationTests
             CoreEntitlement.DailyFreeKeyProvider = () => "dtrh";
             CoreEntitlement.IsFreeTodayProvider = key => key is "takeover" or "awareness" or "dtrh";
             CoreEntitlement.HasPremiumProvider = () => false;
-            var artRequests = new List<string>();
-            CoreModArt.OverridePathProvider = path => { lock (artRequests) artRequests.Add(path); return null; };
+            var artRequests = new ConcurrentQueue<string>(); // the shell's tabs warm art on pool threads through this provider
+            CoreModArt.OverridePathProvider = path => { artRequests.Enqueue(path); return null; };
             tab.ApplyDashboardDecoration(false, false);
             Assert.Equal("Down the Rabbit Hole", tab.FindControl<TextBlock>("MysteryRevealName")!.Text);
             var badge = tab.FindControl<TierBadge>("MysteryRevealBadge")!;
             Assert.Equal(1, badge.Tier);
             Assert.True(badge.FreeToday);
-            lock (artRequests) Assert.Contains("features/dtrh.png", artRequests);
-            lock (artRequests) Assert.DoesNotContain("features/takeover.png", artRequests);
+            Assert.Contains("features/dtrh.png", artRequests);
+            Assert.DoesNotContain("features/takeover.png", artRequests);
             var box = tab.FindControl<ConditioningControlPanel.Avalonia.Views.Features.FeatureCard>("CardMystery")!;
             // Declutter wave 2: a DtRH Drop day opens the launcher's Games door (Core PanelDoorLink),
             // where the game's card lives now; the panel stays on Home.
