@@ -164,7 +164,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         const playedRangesMs=()=>{let p=0; if(v.played) for(let i=0;i<v.played.length;i++) p+=v.played.end(i)-v.played.start(i); return Math.round(p*1000);};
         const postTime=()=>{const ms=Math.round((v.currentTime||0)*1000); send({type:'time',ms,playedMs:loopPlayedMs>0?loopPlayedMs+ms:playedRangesMs(),paused:!!(hostPaused||v.paused)});};
         const end=()=>{if(!ended&&!hostPaused){ended=true; postTime(); clearInterval(watchdog); send({type:'ended'});}};
-        const fail=code=>{if(ended||hostPaused) return; if(fillIndex>=0){end(); return;} ended=true; clearInterval(watchdog); try{v.pause();}catch{} send({type:'error',code});};
+        const fail=code=>{if(ended) return; if(fillIndex>=0){end(); return;} ended=true; clearInterval(watchdog); try{v.pause();}catch{} send({type:'error',code});};
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') fail(v.error?.code||0);});};
         window.ccpVideo={

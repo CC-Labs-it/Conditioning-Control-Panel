@@ -192,3 +192,8 @@ test('stop (host pause) during loop or fill suppresses replay, next src, and end
   assert.equal(loopPlays, 1); assert.equal(lp.video.currentTime, 20); assert.deepEqual(lp.messages, []);
 });
 
+test('a load error under a host pause is still reported', () => {
+  const p = page(() => Promise.resolve(), true, true);
+  p.video.error = { code: 4 }; p.video.onerror();
+  assert.deepEqual(p.messages, [{ type: 'error', code: 4, session: 'test' }]);
+});
