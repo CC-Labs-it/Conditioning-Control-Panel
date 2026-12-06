@@ -101,6 +101,10 @@ const VERT = `
     vec3 L = normalize(vec3(-0.55, 0.72, -0.42));
     float lam = 0.5 + 0.5 * dot(normalize(normal), L);
     vec3 body = mix(uBg1 * 1.7, mix(uLineColor, uSpiralColor, 0.3), 0.55);
+    // a brightness floor that keeps the chamber's hue: in the dark chambers the ribs sank to near black and stopped
+    // reading as objects (seen in the emulated headset on the merged wave 9 build)
+    float peak = max(body.r, max(body.g, body.b));
+    body *= max(1.0, 0.5 / max(peak, 0.02));
     vCol = body * (0.32 + 0.95 * lam) + uLineColor * 0.35 * lam * lam * lam * lam;
     vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0);
     vFogDepth = -mv.z;
