@@ -292,7 +292,7 @@
                     <Button x:Name="SpChip" IsVisible="False" Theme="{StaticResource LauncherBarPill}" Padding="11,0,13,0"
                             Margin="0,0,6,0" ToolTip.Tip="{loc:Str shop_title}" AutomationProperties.Name="{loc:Str shop_title}" Click="WalletChip_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#x25C6;" FontSize="10" Foreground="{DynamicResource PanelAccentBrush}" VerticalAlignment="Center"/>
+                            <friends:SparkleStar Height="12" VerticalAlignment="Center"/>   <!-- WPF LauncherWindow.xaml:457 -->
                             <TextBlock x:Name="SpReadout" Text="0" Margin="7,0,0,0" FontSize="13" FontWeight="SemiBold"
                                        FontFamily="Fredoka, Segoe UI" VerticalAlignment="Center"/>
                         </StackPanel>

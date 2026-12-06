@@ -115,11 +115,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal bool Waving => _wave.IsRunning;
         internal string GainLabel => GainText.Text ?? "";
 
+        private int? _held;
+        private StarKick? _kick;
+
+        /// <summary>The Sparkles flight (WPF SparkleWallet.xaml.cs:122): show <paramref name="value"/> until
+        /// <see cref="ReleaseShown"/>, whatever balance updates arrive meanwhile.</summary>
+        internal void HoldShown(int value) { _held = Math.Max(0, value); SetBalance(_balance); }
+
+        internal void ReleaseShown() { _held = null; SetBalance(_balance); }
+
+        /// <summary>The star the flight lands on (WPF :141).</summary>
+        internal SparkleStar? Star => SparkleStar.FindStar(this);
+
+        /// <summary>A star landed: the balance kicks, bigger on the last (WPF :155).</summary>
+        internal void Kick(bool settle)
+        {
+            if (!AnimateInteractions) return;
+            (_kick ??= new StarKick(BalanceRow, BalancePulse)).Kick(settle, 0.06, 0.14);
+        }
+
         /// <summary>Call for every balance update, including login, restore, spending and rewards.</summary>
         public void SetBalance(int balance)
         {
             _balance = Math.Max(0, balance);
-            BalanceText.Text = _balance.ToString("N0", CultureInfo.CurrentCulture);
+            BalanceText.Text = (_held ?? _balance).ToString("N0", CultureInfo.CurrentCulture);
             AutomationProperties.SetName(WalletButton, Loc.GetF("sparkle_wallet_balance", BalanceText.Text));
         }
 
