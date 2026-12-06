@@ -170,7 +170,7 @@ export function shopWords(ctx, rewrite) {
 
 /** A small panel in the dock. */
 export function railPanel(ctx, side, css = '') {
-  const panel = ctx.el('div', `pointer-events:auto;font-size:14px;${css}`, null, ctx.dock({ edge: side }));
+  const panel = ctx.el('div', `pointer-events:auto;font-size:14px;${css}`, null, ctx.dock({ edge: side, phone: { kind: 'passive', aspect: 1.6, minW: 90 } }));   // phone cockpit: a theme's small panel
   panel.dataset.dockSurface = '';
   return panel;
 }

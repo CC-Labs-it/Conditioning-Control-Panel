@@ -72,6 +72,7 @@ public class VlcAudioRangeReaderTests
     public async Task PanicStopsAudioSyncAndCancelsPendingPreparation()
     {
         var surface = Assert.Single(PanicSurfaces.All, entry => entry.Id == "audio-sync");
+        ConditioningControlPanel.Services.Audio.VideoDownloader.TrustLoopbackForTests = true; // FakeServer is loopback http
         AudioSyncHost.Stop();
         var settings = new HapticSettings { Enabled = true };
         settings.EnsureV2Migrated();
