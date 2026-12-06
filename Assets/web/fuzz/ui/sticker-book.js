@@ -109,8 +109,45 @@ export const BOOK_EVENT = 'tc:sticker-book';
 
 const tiltOf = (id) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0; return ((h % 13) - 6) * 0.9; };
 
-/** Mounts the doors once and builds the book the first time it opens. Returns {open(mode), close(), get shown}. */
-export function mountStickerBook({ doc, engine, gentle = () => false }) {
+/** The book is open to the player: the run owns Achievements (the row that unlocks it), or the save already has a
+ *  sticker. The pause card's door and the top row's door both follow this one rule, so they always appear together. */
+export const bookAvailable = (run, life) => !!(run?.owned?.depth || Object.keys(life?.stickers || {}).length);
+/** Stickers in the save the player has not looked at since `seen` (a Set of ids) was taken. */
+export const unseenStickers = (life, seen) => Object.keys(life?.stickers || {}).filter((id) => !seen.has(id));
+
+/* The pause card's door wears the book's own pink and paper edge, so it is the brightest thing on the card in the plain
+   grey, under a theme and in Dark (owner 2026-11-29, "make that button on the pause menu a more vivid color"). The top
+   row's door is a small bevel button like Guide, with the game's red dot for a sticker not yet looked at. */
+const DOOR_CSS = `
+#pause #sticker-door { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 8px; background: #f06ea9; color: #28232b; border: 2px solid #28232b; border-radius: 10px;
+  font-weight: 700; box-shadow: 0 0 0 2px #fffdf7, 3px 4px 0 2px rgba(40, 35, 43, .45); transform: rotate(-1.5deg); }
+#pause #sticker-door[hidden] { display: none; }
+#pause #sticker-door:hover { background: #f585b8; }
+#pause #sticker-door:active { border-style: solid; transform: rotate(-1.5deg) translateY(2px); box-shadow: 0 0 0 2px #fffdf7, 1px 2px 0 2px rgba(40, 35, 43, .45); }
+#pause #sticker-door:focus-visible { outline: 3px solid #28232b; outline-offset: 3px; }
+#pause #sticker-door img { width: 24px; height: 24px; object-fit: contain; pointer-events: none; }
+#sticker-top { position: relative; display: grid; place-items: center; flex: none; width: 38px; height: 36px; padding: 0; color: #171717; background: #d4d0c8; border: 2px outset #fff; touch-action: manipulation; cursor: pointer; }
+#sticker-top[hidden] { display: none; }
+#sticker-top:active { border-style: inset; background: #c1bdb6; }
+#sticker-top:focus-visible { outline: 2px solid #000; outline-offset: -4px; }
+#sticker-top svg { width: 28px; height: 28px; pointer-events: none; }
+#sticker-top .sb-new { position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: #e33d49; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+#sticker-top .sb-new[hidden] { display: none; }
+body[data-tc-ending] #sticker-top { display: none; }
+@media (pointer: coarse) { #sticker-top { min-width: 44px; min-height: 44px; } }
+@media (max-width: 759px) { #sticker-top { grid-area: 2 / 1; } }
+html body.phone-cockpit #sticker-top { min-width: 40px; width: 40px; }
+`;
+
+/** Mounts the doors once and builds the book the first time it opens. Returns {open(mode, page, id), close(), get shown,
+ *  sync()}. `icon(doc)` draws the top row door's picture (ui/icons.js iconFor, passed in so a test needs no icon set). */
+export function mountStickerBook({ doc, engine, gentle = () => false, icon = null }) {
+  if (!doc.getElementById('sticker-door-css')) {
+    const st = doc.createElement('style');
+    st.id = 'sticker-door-css';
+    st.textContent = DOOR_CSS;
+    doc.head.appendChild(st);
+  }
   const pauseCard = doc.querySelector('#pause .card-buttons.small');
   let book = null;
   let door = null;
@@ -118,23 +155,58 @@ export function mountStickerBook({ doc, engine, gentle = () => false }) {
     door = doc.createElement('button');
     door.type = 'button';
     door.id = 'sticker-door';
-    door.textContent = 'Sticker Book';
     door.hidden = true;
+    const pic = doc.createElement('img'); pic.alt = ''; pic.src = 'assets/clipart/book.webp';
+    door.appendChild(pic);
+    door.appendChild(doc.createTextNode('Sticker Book'));
     pauseCard.prepend(door);
     door.addEventListener('click', () => open('pause'));
   }
-  const showDoor = () => {
-    if (!door) return;
-    door.hidden = !(engine.run.owned.depth || Object.keys(engine.life.stickers || {}).length);
+  /* The top row's door: beside Guide and the Control Panel, before the sound button, so Wake Up stays the outer edge. */
+  const controls = doc.getElementById('game-controls');
+  let top = null, dot = null;
+  if (controls) {
+    top = doc.createElement('button');
+    top.type = 'button';
+    top.id = 'sticker-top';
+    top.title = 'Sticker Book';
+    top.setAttribute('aria-label', 'Open the Sticker Book');
+    top.hidden = true;
+    try { if (icon) top.appendChild(icon(doc)); } catch { /* no picture: the button still opens the book */ }
+    dot = doc.createElement('span'); dot.className = 'sb-new'; dot.hidden = true; dot.setAttribute('aria-hidden', 'true');
+    top.appendChild(dot);
+    controls.insertBefore(top, doc.getElementById('audio-controls') || null);
+    top.addEventListener('click', () => {
+      if (engine.suspended || engine.run.ended) return;
+      open(engine.paused ? 'pause' : 'play');
+    });
+  }
+  /* What the player has looked at: every sticker the save had when the page loaded, then whatever was there the last
+     time the book opened. Kept in memory only, so the save format never changes; a reload counts what is there as seen. */
+  let seen = new Set(Object.keys(engine.life.stickers || {}));
+  const sync = () => {
+    const on = bookAvailable(engine.run, engine.life);
+    if (door) door.hidden = !on;
+    if (top) {
+      top.hidden = !on;
+      const fresh = on && unseenStickers(engine.life, seen).length > 0;
+      dot.hidden = !fresh;
+      top.setAttribute('aria-label', fresh ? 'Open the Sticker Book, a new sticker inside' : 'Open the Sticker Book');
+    }
   };
-  engine.subscribe('pause', () => { showDoor(); if (book && book.mode !== 'pause') book.hide(); });
+  engine.subscribe('pause', () => { sync(); if (book && book.mode !== 'pause') book.hide(); });
+  for (const ev of ['buy', 'resume', 'sticker-earned']) engine.subscribe(ev, sync);
   doc.addEventListener(BOOK_EVENT, (e) => { if (!engine.suspended) open('recap', e?.detail?.page); });   // detail.page: the main menu's Endings row
   engine.subscribe('resume', () => { if (book?.mode === 'pause') book.hide(); });
   engine.subscribe('suspend', ({ on }) => { if (on) book?.hide(); });
   engine.subscribe('ending', () => book?.hide());
-  engine.subscribe('sticker-book', () => { if (!engine.paused && !engine.suspended && !engine.run.ended) open('play'); });
+  /* detail.id: the corner card a player tapped opens the book on its own sticker */
+  engine.subscribe('sticker-book', (d) => { if (!engine.paused && !engine.suspended && !engine.run.ended) open('play', null, d?.id); });
+  sync();
 
-  async function open(mode, page = null) {
+  async function open(mode, page = null, id = null) {
+    seen = new Set(Object.keys(engine.life.stickers || {}));
+    sync();
     if (!book) {
       let stars = [];
       try {
@@ -143,9 +215,9 @@ export function mountStickerBook({ doc, engine, gentle = () => false }) {
       } catch { /* a missing star is an empty slot, never an error */ }
       book = buildBook(doc, engine, stars, gentle);
     }
-    book.show(mode, page);
+    book.show(mode, page, id);
   }
-  return { open, close: () => book?.hide(), get shown() { return !!book?.shown; } };
+  return { open, sync, close: () => book?.hide(), get shown() { return !!book?.shown; } };
 }
 
 function buildBook(doc, engine, stars, gentle) {
@@ -301,7 +373,7 @@ function buildBook(doc, engine, stars, gentle) {
 
   /* Shine once on stickers that arrived since the book was last open. */
   let lastSeen = null;
-  function show(m, page = null) {
+  function show(m, page = null, id = null) {
     mode = m;
     const now = thisRun();
     const ids = Object.keys(engine.life.stickers || {});
@@ -312,9 +384,12 @@ function buildBook(doc, engine, stars, gentle) {
       if (first) { pageId = first.page; sel = first.id; }
     }
     if (page && STICKER_PAGES.some((p) => p.id === page)) { pageId = page; sel = null; }
+    /* a sticker asked for by name (the corner card): its page, picked, its card open even on a narrow screen */
+    const want = id && engine.life.stickers?.[id] ? STICKERS.find((s) => s.id === id) : null;
+    if (want) { pageId = want.page; sel = want.id; }
     shown = true;
     back.hidden = false;
-    card.hidden = doc.defaultView?.innerWidth <= 760;
+    card.hidden = !want && doc.defaultView?.innerWidth <= 760;
     draw();
     if (!gentle() && root.animate) root.animate([{ transform: 'translateY(24px) rotate(-1deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
     x.focus?.({ preventScroll: true });

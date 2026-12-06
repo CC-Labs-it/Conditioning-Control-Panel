@@ -34,10 +34,17 @@ public partial class PromoCardWindow : Window, Services.Startup.IPassiveStartupS
     /// fetched the way AnnouncementPopup fetches its image, and one that fails just does not draw.</param>
     public PromoCardWindow(string id, string title, string message, PromoCard promo,
         Func<DateTimeOffset>? now = null, IReadOnlyList<ImageSource?>? stickers = null)
+        : this(id, title, message, promo, now, stickers, null) { }
+
+    /// <param name="holiday">The winter holiday card (PromoCardWindow.Holiday.cs): the same window with EMI
+    /// for a hero, a gift button for a menu and no announcement behind it. Null for a server promo.</param>
+    internal PromoCardWindow(string id, string title, string message, PromoCard promo,
+        Func<DateTimeOffset>? now, IReadOnlyList<ImageSource?>? stickers, Services.Season.HolidayCardModel? holiday)
     {
         InitializeComponent();
         _id = id;
         _promo = promo;
+        _holiday = holiday;
         _now = now ?? (() => ServerClock.UtcNow);
         Title = promo.Hook ?? title;
 
@@ -48,6 +55,7 @@ public partial class PromoCardWindow : Window, Services.Startup.IPassiveStartupS
             DrawCountdown(left);
         }
         BuildArt(stickers);
+        if (_holiday != null) BuildHoliday();
         Sheet.SizeChanged += (_, _) => Sheet.Clip = new RectangleGeometry(new Rect(Sheet.RenderSize), 22, 22);
 
         _countdownTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
@@ -91,6 +99,7 @@ public partial class PromoCardWindow : Window, Services.Startup.IPassiveStartupS
             _countdownTimer.Start();
         }
         StartArt();
+        if (_holiday != null) StartHoliday();
         PlayIn();
     }
 
@@ -100,6 +109,7 @@ public partial class PromoCardWindow : Window, Services.Startup.IPassiveStartupS
         _countdownTimer.Stop();
         _copiedTimer?.Stop();
         StopArt();
+        StopHoliday();
         try { BeginAnimation(OpacityProperty, null); } catch { }
     }
 
@@ -134,10 +144,12 @@ public partial class PromoCardWindow : Window, Services.Startup.IPassiveStartupS
         var d = TimeSpan.FromMilliseconds(460);
         RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.92, 1, d) { EasingFunction = settle });
         RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.92, 1, d) { EasingFunction = settle });
-        RootShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(18, 0, d) { EasingFunction = settle });
+        // the holiday card drops in from above (the promo rises a little from below)
+        RootShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(_holiday != null ? -64 : 18, 0, d) { EasingFunction = settle });
         var i = 0;
         foreach (var row in MenuStack.Children.OfType<FrameworkElement>())
             PopIn(row, 140 + 55 * i++);
+        if (_holiday != null) PlayHolidayIn();
     }
 
     /// <summary>Leaves: answers the announcement when <paramref name="record"/>, then fades and
@@ -148,7 +160,8 @@ public partial class PromoCardWindow : Window, Services.Startup.IPassiveStartupS
         _leaving = true;
         _countdownTimer.Stop();
         StopArt();
-        if (record) AnnouncementDismissal.Record(_id);
+        // the holiday card answers no announcement: its "seen" stamp was written when it was handed over
+        if (record && _holiday == null) AnnouncementDismissal.Record(_id);
         if (quick || !MotionFx.AllowTransitions)
         {
             try { Close(); } catch { }
@@ -199,7 +212,8 @@ public partial class PromoCardWindow : Window, Services.Startup.IPassiveStartupS
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
-        Leave(record: true);
+        // Escape is the panic key: the holiday card goes at once, like every winter piece
+        Leave(record: true, quick: _holiday != null);
     }
 
     private void OnNotNow(object sender, RoutedEventArgs e) => Leave(record: true);
