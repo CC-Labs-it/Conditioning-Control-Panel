@@ -237,7 +237,7 @@ function makeWordTexture(word) {
   return t;
 }
 
-export function createSpawner({ scene, layout, media, renderer, camera, onCardApproach, onVeilPass, xrLink = null }) {
+export function createSpawner({ scene, layout, media, renderer, camera, onCardApproach, onVeilPass, xrLink = null, videoLink = null }) {
   const MAX_LIVE_CARDS = Q.tier === 'mobile' ? 8 : 14;
   const MAX_LIVE_VIDEOS = Q.tier === 'mobile' ? 2 : 4;
 
@@ -269,6 +269,35 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       .catch(() => { /* no headset parts: the flat conveyor */ });
   }
   const xrOn = () => !!(XC && xc && xc.presenting());
+
+  // ---- the headset's video uploads (VR wave 8, lane N), XR ONLY ----
+  // engine/xr/video/videoGate.js decides when a clip's frame may reach its texture (a new presented frame,
+  // never mid-seek, never before data), keeps a card on its poster until a live frame is in, and holds the
+  // page to one decoder budget. Same dynamic-import rule as the cards above; tests hand videoLink = the
+  // module, or false for none. Until it lands (a few ms, long before the first card) the headset deals no
+  // moving picture; with `vtex=direct` the gate only counts and every path below is the old one.
+  let vg = null, vgState = (XC && videoLink !== false) ? 'wait' : 'off';
+  const wireVideo = (m) => {
+    if (vg || !m || typeof m.createVideoGate !== 'function') { if (!vg) vgState = 'off'; return; }
+    vg = m.createVideoGate({ THREE, upload: uploadNow });
+    vgState = 'on';
+  };
+  if (videoLink) { if (XC) wireVideo(videoLink); }
+  else if (videoLink == null && !isHosted && XC) {
+    import('./xr/video/videoGate.js').then(wireVideo).catch(() => { vgState = 'off'; });
+  }
+  const vgOn = () => !!(vg && vg.gated);
+  // a moving picture may be dealt now: the gate is settled, and on its path the decoder budget has room
+  const movingOk = () => vgState === 'off' || (vgState === 'on' && (!vg.gated || vg.canReserve()));
+  // Upload a gated texture right now, in the task that checked its clip, and say whether it is in the GPU.
+  function uploadNow(tex) {
+    tex.needsUpdate = true;
+    if (!renderer) return true;
+    try { renderer.initTexture(tex); } catch (e) { return false; }
+    const p = renderer.properties && renderer.properties.get(tex);
+    return !!p && p.__version === tex.version;
+  }
+
   const cardW = () => (XC && xrOn() ? XC.cardW : CARD_W);
   const cardMaxH = () => (XC && xrOn() ? XC.cardMaxH : CARD_MAX_H);
 
@@ -809,6 +838,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   // play()s it on mount, which is what actually pulls the data on iOS (that was
   // the pre-prefetch pipeline's behavior all along).
   function prefetchVideo(acquired) {
+    if (vgOn()) return prefetchVideoGated(acquired);
     return new Promise((resolve) => {
       const video = document.createElement('video');
       video.crossOrigin = 'anonymous'; // media served from https://ccp.assets (cross-origin): keep WebGL uploads untainted
@@ -870,6 +900,46 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     });
   }
 
+  // The headset's gated twin of prefetchVideo: the clip takes a decoder slot first (none free: no clip), and
+  // once its first frame is decoded the gate copies that frame into the card's poster. No VideoTexture and
+  // no upload of the element here: the live texture is filled by the gate in update(), behind its checks.
+  function prefetchVideoGated(acquired) {
+    const slot = vg.reserve(false);
+    if (!slot) { acquired.release(); return Promise.resolve(null); }
+    return new Promise((resolve) => {
+      const video = document.createElement('video');
+      video.crossOrigin = 'anonymous';
+      video.src = acquired.url;
+      video.loop = true; video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.preload = 'auto';
+      video.muted = true;
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        video.removeEventListener('loadeddata', onOk);
+        video.removeEventListener('error', onErr);
+        const usable = ok && video.readyState >= 2;
+        const gate = usable ? vg.attach(video, slot) : null;   // a refused attach has freed the slot itself
+        if (!gate) { vg.giveBack(usable ? null : slot, video); acquired.release(); resolve(null); return; }
+        if (gate.poster) preUpload(gate.poster);
+        DIAG.vidOk += 1;
+        resolve({
+          kind: 'video', videoEl: video, vtex: null, gate, release: acquired.release,
+          dispose() { gate.retire(); acquired.release(); },
+        });
+      };
+      const onOk = () => finish(true);
+      const onErr = () => finish(false);
+      video.addEventListener('loadeddata', onOk, { once: true });
+      video.addEventListener('error', onErr, { once: true });
+      try { video.load(); } catch (e) { /* ignore */ }
+      const timer = setTimeout(() => finish(video.readyState >= 2), XC.videoWaitMs);
+    });
+  }
+
   const ready = [];      // decoded items waiting for a card
   let prefetching = 0;   // decodes in flight
 
@@ -896,10 +966,11 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     for (const r of ready) { if (r.kind === 'video') vidsAhead++; else if (r.kind === 'loop') loopsAhead++; }
     const hasStills = (media.stats ? media.stats().images : 0) > 0;
     let entry = null, as = null;
-    if (vidsAhead < XC.prefetchVideoMax && liveVideos < MAX_LIVE_VIDEOS && videoOk() && media.drawKind) {
+    const moving = movingOk();   // the video gate is settled and the decoder budget has room (wave 8)
+    if (moving && vidsAhead < XC.prefetchVideoMax && liveVideos < MAX_LIVE_VIDEOS && videoOk() && media.drawKind) {
       entry = media.drawKind('video'); as = entry ? 'video' : null;
     }
-    if (!entry && media.drawLoop && loopsAhead < XC.loopsAhead && liveLoops + loopsAhead < MAX_LIVE_LOOPS
+    if (!entry && moving && media.drawLoop && loopsAhead < XC.loopsAhead && liveLoops + loopsAhead < MAX_LIVE_LOOPS
         && (!hasStills || xrSinceLoop >= XC.loopEvery - 1)) {
       entry = media.drawLoop(); as = entry ? 'loop' : null;
     }
@@ -998,6 +1069,15 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       new THREE.MeshBasicMaterial({ map: tex, alphaMap: roundMask, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
     ];
+    // headset (wave 8): a gated clip's texture is decoded to sRGB in the shader, its own program variant
+    let vtexDummy = null;
+    if (XC) {
+      vtexDummy = new THREE.Texture(tiny);
+      vtexDummy.isVideoTexture = true;
+      vtexDummy.update = () => {};
+      vtexDummy.colorSpace = THREE.SRGBColorSpace;
+      mats.push(new THREE.MeshBasicMaterial({ map: vtexDummy, alphaMap: roundMask, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }));
+    }
     const g = new THREE.Group();
     for (const m of mats) g.add(new THREE.Mesh(unitPlane, m));
     scene.add(g);
@@ -1005,6 +1085,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     scene.remove(g);
     for (const m of mats) m.dispose();
     tex.dispose();
+    if (vtexDummy) vtexDummy.dispose();
   }
 
   // Startup warm-up: give the first decodes a head start while the loader is
@@ -1133,6 +1214,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   function buildLoopCard(depth, item) {
     const shell = makeUserCardShell(depth);
     const video = item.videoEl;
+    if (item.gate) return buildLoopCardGated(shell, depth, item);
     let vtex = item.vtex, ownTex = false;
     if (!vtex) {
       vtex = new THREE.VideoTexture(video);
@@ -1169,6 +1251,52 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     video.muted = true; video.loop = true;
     const p = video.play(); if (p && p.catch) p.catch(() => {});
     return rec;
+  }
+
+  // The headset's moving picture (wave 8): the card wears whatever its gate shows (the poster, then live
+  // frames once one is really in the texture) and is shown the first frame that holds pixels (update()).
+  function buildLoopCardGated(shell, depth, item) {
+    const video = item.videoEl, gate = item.gate;
+    const rec = {
+      group: shell.group, depth, kind: 'image', billboard: true, tex: null,
+      loopEl: video, loopTex: null, vgate: gate, texAcc: 0,
+      dispose() {
+        rec.dead = true;
+        try { item.dispose(); } catch (e) { /* ignore */ }   // retires the gate: unloaded next frame
+        shell.mat.dispose();
+        for (const m of shell.dressed) m.dispose();
+      },
+    };
+    rec.contentMat = shell.mat;
+    rec.dressedMats = shell.dressed;
+    shell.mat.map = gate.shown;
+    shell.mat.needsUpdate = true;
+    rec.vgShow = () => {
+      sizeShell(shell, (video.videoWidth || 4) / (video.videoHeight || 3));
+      shell.group.visible = true;
+      if (mirror) applyMirror(rec);
+    };
+    if (gate.shown) { rec.vgShow(); rec.vgShow = null; }
+    video.muted = true; video.loop = true;
+    const p = video.play(); if (p && p.catch) p.catch(() => {});
+    return rec;
+  }
+
+  // Once a frame per gated card (wave 8): let its gate upload a new frame if one is due and safe, then wear
+  // whatever the gate shows (unless the Mirror Moment has the card), and show the card once it has pixels.
+  function tickGate(rec, camera) {
+    const el = rec.videoEl || rec.loopEl;
+    let iv = B.videoTexInterval * (rec.loopEl ? 1.5 : 1);
+    if (camera && !rec.isSpotlight && !rec.loopEl) {
+      const dv = camera.position.distanceTo(rec.group.position);
+      if (dv > VIDEO_TEX_FAR) iv *= 3;
+      else if (dv > VIDEO_TEX_MID) iv *= 1.75;
+    }
+    rec.vgate.tick(iv, !!el && !el.paused && !paused);
+    const want = rec.vgate.shown;
+    if (!want) return;
+    if (rec.contentMat && !rec.mirrorSaved && rec.contentMat.map !== want) rec.contentMat.map = want;
+    if (rec.vgShow) { const s = rec.vgShow; rec.vgShow = null; s(); }
   }
 
   // Late variants for when the pool ran dry: the shell spawns invisible and the
@@ -1264,9 +1392,12 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     }
     video.muted = !withAudio;
     if (withAudio) video.volume = 0;
+    // headset (wave 8): the gate carries the texture; a clip the game asked for outright (no prefetch) takes
+    // a slot over the budget, it is never refused
+    const gate = vgOn() ? ((opts && opts.gate) || vg.attach(video, vg.reserve(true))) : null;
     const preUploaded = !!(opts && opts.vtex);
     let vtex = opts && opts.vtex; // prefetched: already built + GPU-uploaded
-    if (!vtex) {
+    if (!vtex && !gate) {
       vtex = new THREE.VideoTexture(video);
       vtex.colorSpace = THREE.SRGBColorSpace;
       vtex.minFilter = THREE.LinearFilter;
@@ -1278,7 +1409,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
 
     const group = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({
-      map: vtex, alphaMap: roundMask, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
+      map: gate ? gate.shown : vtex, alphaMap: roundMask, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(unitPlane, mat);
     const cw = cardW();
@@ -1296,7 +1427,8 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     };
     // push the first frame the moment the card shows - unless prefetch already
     // uploaded it (re-flagging would pay that texImage2D again on the mount frame)
-    const onData = () => { group.visible = true; if (!preUploaded) vtex.needsUpdate = true; };
+    // (gated: the card shows once its gate holds pixels, from update())
+    const onData = () => { if (gate) return; group.visible = true; if (!preUploaded) vtex.needsUpdate = true; };
     video.addEventListener('loadedmetadata', onMeta);
     video.addEventListener('loadeddata', onData);
     if (video.readyState >= 1) onMeta(); // prefetched: events already fired
@@ -1304,7 +1436,8 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
 
     const rec = {
       group, depth, kind: 'video', billboard: true,
-      videoEl: video, vtex, texAcc: 0, gainNode: withAudio ? routeVideoGain(video) : null,
+      videoEl: video, vtex: gate ? null : vtex, vgate: gate, vgShow: gate ? () => { group.visible = true; } : null,
+      texAcc: 0, gainNode: withAudio ? routeVideoGain(video) : null,
       vol: 0, kickTries: 0, kickRest: 0,
       spotlightable: withAudio, // user videos take the stage; spice clips stay on the wall
       fadeMats: null, // set lazily at spotlight fade-out
@@ -1314,8 +1447,12 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
         video.removeEventListener('loadeddata', onData);
         try { video.pause(); } catch (e) { /* ignore */ }
         if (rec.gainNode) { try { rec.gainNode.disconnect(); } catch (e) { /* ignore */ } }
-        try { video.removeAttribute('src'); video.load(); } catch (e) { /* ignore */ } // release the decoder
-        vtex.dispose(); mat.dispose();
+        if (gate) gate.retire();   // headset: unloaded on the next frame, after the card left the scene
+        else {
+          try { video.removeAttribute('src'); video.load(); } catch (e) { /* ignore */ } // release the decoder
+          vtex.dispose();
+        }
+        mat.dispose();
         for (const m of dressed) m.dispose();
         if (release) release();
       },
@@ -1447,7 +1584,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       DIAG.poolHits += 1;
       let rec;
       if (item.kind === 'video') {
-        rec = buildVideoCard(depth, null, { withAudio: true, release: item.release, videoEl: item.videoEl, vtex: item.vtex });
+        rec = buildVideoCard(depth, null, { withAudio: true, release: item.release, videoEl: item.videoEl, vtex: item.vtex, gate: item.gate });
       } else if (item.kind === 'gif') {
         rec = buildGifCard(depth, item);
       } else if (item.kind === 'loop') {
@@ -1834,6 +1971,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   // ---- per-frame update -------------------------------------------------------
   function update(camera, camDepth, dt, t, heat = 1, runTime = 999) {
     camDepthNow = camDepth;
+    if (vg) vg.frame();   // headset (wave 8): unload what was retired last frame, publish the video numbers
     // headset: how far a seated card rides down the tube this frame (0 off the headset)
     const xon = xrOn();
     const drift = xon ? xc.step(camDepth, dt) : 0;
@@ -1934,6 +2072,8 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       // to the GPU only a few times/sec instead of every render, and less often
       // still while the card is far/small on screen. Runs before the
       // spotlight/grab branches so it applies to a card in any state.
+      // (headset, wave 8: a gated card uploads only through its gate; vtex=direct counts the old flags)
+      if (rec.vgate) tickGate(rec, camera);
       if (rec.vtex && rec.videoEl && !rec.videoEl.paused && !paused && !document.hidden) {
         rec.texAcc += dt;
         let iv = B.videoTexInterval;
@@ -1942,12 +2082,12 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
           if (dv > VIDEO_TEX_FAR) iv = B.videoTexInterval * 3;
           else if (dv > VIDEO_TEX_MID) iv = B.videoTexInterval * 1.75;
         }
-        if (rec.texAcc >= iv) { rec.texAcc = 0; rec.vtex.needsUpdate = true; }
+        if (rec.texAcc >= iv) { rec.texAcc = 0; rec.vtex.needsUpdate = true; if (vg) vg.noteDirect(rec.videoEl); }
       }
       // a moving picture: same throttled upload, no distance tiers (it is small and near)
       if (rec.loopTex && !rec.loopEl.paused && !paused && !document.hidden) {
         rec.texAcc += dt;
-        if (rec.texAcc >= B.videoTexInterval * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; }
+        if (rec.texAcc >= B.videoTexInterval * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; if (vg) vg.noteDirect(rec.loopEl); }
       }
 
       // the spotlight rides with the POV instead of scrolling past
@@ -2188,9 +2328,11 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     // AND prefetchVideo can time out to null, which left walled-off doors bare.
     // Either way, retry a couple of draws so one bad file doesn't strip the card.
     for (let attempt = 0; attempt < 3; attempt++) {
+      // headset (wave 8): a mouth card is a still while the decoder budget is full, never a clip over it
+      const stillOnly = !!XC && !movingOk();
       // a wall-dress card wears a moving picture when there is one (never a still then)
-      const loopEntry = (prefer === 'still' && media.drawLoop) ? media.drawLoop() : null;
-      const entry = loopEntry || (prefer === 'still'
+      const loopEntry = (prefer === 'still' && media.drawLoop && !stillOnly) ? media.drawLoop() : null;
+      const entry = loopEntry || ((prefer === 'still' || stillOnly)
         ? ((media.drawKind && media.drawKind('image')) || media.draw())
         : ((media.drawKind && media.drawKind('video')) || media.draw()));
       if (!entry) return null;
@@ -2221,7 +2363,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       if (disposed || !item) { if (item && item.dispose) item.dispose(); return; }
       let built = null;
       if (item.kind === 'video') {
-        built = buildVideoCard(camDepthNow, null, { withAudio: false, release: item.release, videoEl: item.videoEl, vtex: item.vtex });
+        built = buildVideoCard(camDepthNow, null, { withAudio: false, release: item.release, videoEl: item.videoEl, vtex: item.vtex, gate: item.gate });
       } else if (item.kind === 'loop') {
         built = buildLoopCard(camDepthNow, item);
       } else if (item.kind === 'gif') {
@@ -2256,13 +2398,14 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   function tickDetached(dt) {
     if (paused || document.hidden) return;
     for (const rec of detached) {
+      if (rec.vgate) tickGate(rec, null);   // headset (wave 8)
       if (rec.vtex && rec.videoEl && !rec.videoEl.paused) {
         rec.texAcc += dt;
-        if (rec.texAcc >= B.videoTexInterval) { rec.texAcc = 0; rec.vtex.needsUpdate = true; }
+        if (rec.texAcc >= B.videoTexInterval) { rec.texAcc = 0; rec.vtex.needsUpdate = true; if (vg) vg.noteDirect(rec.videoEl); }
       }
       if (rec.loopTex && !rec.loopEl.paused) {
         rec.texAcc += dt;
-        if (rec.texAcc >= B.videoTexInterval * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; }
+        if (rec.texAcc >= B.videoTexInterval * 1.5) { rec.texAcc = 0; rec.loopTex.needsUpdate = true; if (vg) vg.noteDirect(rec.loopEl); }
       }
       if (rec.gifAnim && gifDue(rec.gifAnim)) advanceGif(rec);
       if (rec.kb) {
@@ -2336,6 +2479,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
     for (let i = live.length - 1; i >= 0; i--) removeCard(i);
     for (const item of ready) { try { item.dispose(); } catch (e) { /* ignore */ } }
     ready.length = 0;
+    if (vg) vg.flush();   // headset: nothing draws any more, so what was retired lets go now
     unitPlane.dispose();
     roundMask.dispose();
     metalFrameTex.dispose();

@@ -203,6 +203,8 @@ export function createVideoTile({ THREE, createVideo = null, createCanvas = defa
     frame(now) {
       if (!ready || !video || now - lastDraw < VIDEO_FRAME_MS) return false;
       if (video.readyState != null && video.readyState < 2) return false;
+      // mid-seek (a loop's wrap is one) the decoder is being flushed: keep the last copy, never clear for it
+      if (video.seeking) return false;
       lastDraw = now;
       try {
         ctx.clearRect(0, 0, TILE_PX, TILE_PX);

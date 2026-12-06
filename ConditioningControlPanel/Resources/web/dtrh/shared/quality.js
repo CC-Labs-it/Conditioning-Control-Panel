@@ -64,6 +64,18 @@ export const XR_BUDGET = Object.freeze({
     regionMax: Object.freeze([0, 0, 6, 16, 30]), loopFrames: 8,
     loopShare: 0.25,   // a wall poster is a moving picture this often when stills are at hand
   }),
+  // The headset's video uploads (VR wave 8, lane N), read only by engine/xr/video/videoGate.js.
+  video: Object.freeze({
+    // <video> elements holding a decoder at once across the page (wall cards, their decode-ahead pool, the
+    // junction mouths, the wall posters' frame captures). Meta publishes no number for its browser and asks
+    // for one video at a time during high quality playback; two moving cards plus one warming is the budget.
+    maxDecoders: 3,
+    stallMs: 1500,       // a playing clip with no new frame for this long shows its poster again
+    rvfcSilentMs: 700,   // requestVideoFrameCallback silent this long while the clip plays: poll its clock instead
+    endGuardS: 0.12,     // no upload in a looping clip's last moments (its wrap seek flushes the decoder)
+    posterMaxDim: 256,   // the still a card wears until its clip's first frame is in the texture
+    canvasMaxDim: 512,   // vtex=canvas: the 2D canvas a frame is copied through
+  }),
 });
 
 // Headset (WebXR, never inside the app): Q.xr is true and the tier resolves to the
