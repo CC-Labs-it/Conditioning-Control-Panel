@@ -165,7 +165,7 @@ export function createBoxFx(ctx) {
   const mk = (cls, parent) => { const e = doc.createElement(cls === 'fuse-i' ? 'i' : 'span'); if (cls !== 'fuse-i') e.className = cls; parent.appendChild(e); return e; };
 
   /** Builds one box at (x, y) on the over layer. Returns a handle with the moves side.js plays. */
-  function make(x, y, label) {
+  function make(x, y, label, { side: sideAt = null } = {}) {
     const { w } = ctx.bounds();
     const look = art(ctx);
     const b = ctx.el('button', `left:${x}px;top:${y}px;`, null, 'over');
@@ -178,7 +178,7 @@ export function createBoxFx(ctx) {
     body.style.backgroundImage = look.body;
     lid.style.backgroundImage = look.lid;
     /* the paper tag hangs on whichever side has room */
-    const side = x + SIZE / 2 > w / 2 ? 'left' : 'right';
+    const side = sideAt === 'left' || sideAt === 'right' ? sideAt : x + SIZE / 2 > w / 2 ? 'left' : 'right';
     const tag = mk(`tag ${side}`, rig);
     const text = doc.createElement('span'); text.textContent = label; tag.appendChild(text);
     const fuse = mk('fuse', tag), fill = mk('fuse-i', fuse);

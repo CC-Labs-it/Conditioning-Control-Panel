@@ -57,7 +57,11 @@ public static class ProfileFrames
     public const string Lace = "profile.frame.lace", InkStamp = "profile.frame.ink-stamp", Gilt = "profile.frame.gilt",
         Polaroid = "profile.frame.polaroid", RoomHost = "prime.frame.room-host";
 
-    public static readonly IReadOnlyList<string> Ids = new[] { Lace, InkStamp, Gilt, Polaroid, RoomHost };
+    /// <summary>The first-anniversary frame (owner 2026-12-02): never sold, granted to accounts that paid during the
+    /// anniversary window. Drawn like the others; only the grant differs.</summary>
+    public const string YearOne = "profile.frame.year-one";
+
+    public static readonly IReadOnlyList<string> Ids = new[] { Lace, InkStamp, Gilt, Polaroid, RoomHost, YearOne };
 
     /// <summary>Canvas centre and the avatar circle's radius (ShopCosmetics.FrameWindowRatio / 2).</summary>
     public const double C = 0.5, Window = 0.39;
@@ -68,7 +72,7 @@ public static class ProfileFrames
     public const string Ink = "#2B1136";
     public const double K = 0.018;
 
-    public static bool Knows(string? id) => id is Lace or InkStamp or Gilt or Polaroid or RoomHost;
+    public static bool Knows(string? id) => id is Lace or InkStamp or Gilt or Polaroid or RoomHost or YearOne;
 
     /// <summary>Detail by drawn canvas size in pixels: 0 small (list rows), 1 medium (profile card), 2 large (shop stage).</summary>
     public static int DetailFor(double canvasPx) => canvasPx <= 48 ? 0 : canvasPx < 150 ? 1 : 2;
@@ -85,6 +89,7 @@ public static class ProfileFrames
             case Gilt: b.GiltFrame(); break;
             case Polaroid: b.PolaroidFrame(); break;
             case RoomHost: b.HostFrame(); break;
+            case YearOne: b.YearOneFrame(); break;
         }
         return b.Out;
     }
@@ -458,6 +463,127 @@ public static class ProfileFrames
             var tw = amp > 0 ? Math.Pow(Math.Max(0, Math.Sin(Tau * tt / 3.1)), 2) : 0;
             Sparkle(0.655, 0.05, d == 0 ? 0 : 0.03, tw, true);
             Sparkle(0.35, 0.94, d == 0 ? 0 : 0.026, amp > 0 ? Math.Pow(Math.Max(0, Math.Sin(Tau * tt / 3.1 + 2.2)), 2) : 0, true);
+        }
+
+        // ================= Year One (anniversary, never sold): a rainbow swirl band turning one way under white stripes turning the other, comets running round it, ripples and sparks leaving every corner, one candle, a gold "1" medal on turning rays =================
+        public void YearOneFrame()
+        {
+            const string gold = "#FFD75A", gold2 = "#E0931A", pink = "#FF5FA8", pink2 = "#D81E6C", fire = "#FFA62B", core = "#FFF3B0", light = "#FFFBE6";
+            string[] pal = { "#FF5FA8", "#B96BFF", "#4FB4FF", "#35E0B0", "#FFD75A", "#FF8A4F" };
+            static double Frac(double x) => x - Math.Floor(x);
+            static double Diag(int c) => Math.PI / 4 + c * Math.PI / 2;
+            if (d > 0)
+            {
+                // ripples: arcs leaving the band toward each corner, fading as they go
+                int rings = d == 1 ? 2 : 3;
+                for (var c = 0; c < 4; c++)
+                    for (var k = 0; k < rings; k++)
+                    {
+                        var u = Frac(tt / 3.6 + (double)k / rings + c * 0.17);
+                        var r = 0.505 + 0.175 * u;
+                        var half = Math.PI / 4 - Math.Acos(Math.Min(1, 0.492 / r));
+                        var arc = new double[14];
+                        for (var q = 0; q < 7; q++)
+                        {
+                            var a = Diag(c) + half * (q / 3.0 - 1);
+                            arc[2 * q] = Px(r, a); arc[2 * q + 1] = Py(r, a);
+                        }
+                        P(arc, false, true, null, pal[(c + k * 2) % 6], 0.012, 0.85 * Math.Sin(Math.PI * u), true);
+                    }
+                // sparks leaving each corner from under the band: stars, dots and diamonds by turns
+                int per = d == 1 ? 4 : 7;
+                for (var c = 0; c < 4; c++)
+                    for (var j = 0; j < per; j++)
+                    {
+                        var off = (Frac(j * 0.618 + c * 0.29 + 0.2) - 0.5) * 0.7;
+                        var a = Diag(c) + off;
+                        var rmax = 0.47 / Math.Cos(Math.PI / 4 - Math.Abs(off));
+                        var u = Frac(tt / (2.2 + j % 3 * 0.5) + j * 0.37 + c * 0.21);
+                        var r = 0.47 + (rmax - 0.47) * u;
+                        var s = 0.024 * (1 - 0.45 * u);
+                        var al = Math.Sin(Math.PI * u);
+                        double x = Px(r, a), y = Py(r, a);
+                        var colour = pal[(j + c * 2) % 6];
+                        if (j % 3 == 0) Sparkle(x, y, s * 1.25, al, true);
+                        else if (j % 3 == 1) E(x, y, s * 0.55, s * 0.55, 0, colour, null, 0, al, true);
+                        else P(Place(new[] { 0, -1.0, 0.7, 0, 0, 1.0, -0.7, 0 }, x, y, tt * 1.3 + j, s * 0.8), true, false, colour, null, 0, al, true);
+                    }
+            }
+            // the band: twisted rainbow wedges turning slowly (9 s a turn)
+            E(C, C, 0.442, 0.442, 0, null, Ink, 0.07 + 2 * K, 1, false);
+            int n = d == 0 ? 12 : d == 1 ? 18 : 24;
+            const double rIn = 0.407, rOut = 0.477, twist = 0.5;
+            var spin = Tau * tt / 9;
+            for (var i = 0; i < n; i++)
+            {
+                double a0 = spin + i * Tau / n, a1 = a0 + Tau / n, am = (a0 + a1) / 2;
+                P(new[] { Px(rIn, a0), Py(rIn, a0), Px(rIn, am), Py(rIn, am), Px(rIn, a1), Py(rIn, a1), Px(rOut, a1 + twist), Py(rOut, a1 + twist), Px(rOut, am + twist), Py(rOut, am + twist), Px(rOut, a0 + twist), Py(rOut, a0 + twist) }, true, false, pal[i % 6], null, 0, 1, true);
+            }
+            if (d > 0)
+            {
+                // white stripes twisted the other way and turning against the swirl: the two beat against each other
+                int m = d == 1 ? 9 : 12;
+                var back = -Tau * tt / 6;
+                for (var i = 0; i < m; i++)
+                {
+                    double a0 = back + i * Tau / m, a1 = a0 + Tau / m * 0.3;
+                    P(new[] { Px(rIn, a0), Py(rIn, a0), Px(rIn, a1), Py(rIn, a1), Px(rOut, a1 - 0.6), Py(rOut, a1 - 0.6), Px(rOut, a0 - 0.6), Py(rOut, a0 - 0.6) }, true, false, "#FFFFFF", null, 0, 0.42, true);
+                }
+            }
+            E(C, C, 0.4055, 0.4055, 0, null, gold, 0.011, 1, false);
+            E(C, C, 0.4785, 0.4785, 0, null, gold, 0.011, 1, false);
+            // comets running round the band, each a star with a fading tail
+            int comets = d + 1;
+            for (var k = 0; k < comets; k++)
+            {
+                var head = Tau * tt / 4 + k * Tau / comets;
+                for (var q = 5; q >= 1; q--)
+                {
+                    var tr = 0.013 * (1 - q / 7.0);
+                    E(Px(0.442, head - q * 0.085), Py(0.442, head - q * 0.085), tr, tr, 0, light, null, 0, 0.9 * (1 - q / 6.0), true);
+                }
+                Sparkle(Px(0.442, head), Py(0.442, head), d == 0 ? 0.04 : 0.032, 1, true);
+            }
+            // one candle on top: candy stripes, a flame that leans and swells slowly (never a flicker)
+            double cw = d == 0 ? 0.03 : 0.027, top = 0.06, bot = 0.124;
+            P(RoundRect(0.5 - cw, top, 0.5 + cw, bot, 0.008, d == 0 ? 1 : 3), true, false, "#FFFFFF", null, 0, 1, false);
+            if (d > 0)
+                for (var s = 0; s < 3; s++)
+                {
+                    var y = top + 0.003 + s * 0.02;
+                    P(new[] { 0.5 - cw, y + 0.013, 0.5 + cw, y, 0.5 + cw, y + 0.011, 0.5 - cw, y + 0.024 }, true, false, pink, null, 0, 1, false);
+                }
+            P(RoundRect(0.5 - cw, top, 0.5 + cw, bot, 0.008, d == 0 ? 1 : 3), true, false, null, Ink, K * 0.7, 1, false);
+            var swell = Math.Sin(Tau * tt / 1.8);
+            var lean = amp * 0.16 * Math.Sin(Tau * tt / 2.9);
+            var fs = 0.04 * (1 + 0.07 * amp * swell);
+            E(0.5, 0.037, 0.034, 0.034, 0, "#FFE9A0", null, 0, 0.32 + (gentle ? 0.05 : 0.13) * amp * swell, true);
+            double[] drop = { 0, 0, -0.4, -0.2, -0.5, -0.48, -0.28, -0.78, 0, -1.0, 0.28, -0.78, 0.5, -0.48, 0.4, -0.2 };
+            P(Place(drop, 0.5, top - 0.004, lean, fs), true, true, fire, Ink, K * 0.55, 1, true);
+            P(Place(drop, 0.5, top - 0.006, lean, fs * 0.5), true, true, core, null, 0, 1, true);
+            // the gold "1" medal, lower right: ribbon tails that sway, rays turning behind it
+            double bx = Px(0.5, Math.PI / 4), by = Py(0.5, Math.PI / 4), R = d == 0 ? 0.098 : 0.084;
+            if (d > 0)
+            {
+                var sway = amp * 0.05 * Math.Sin(Tau * tt / 2.8);
+                double[] tail = { 0, -0.032, 0.128, -0.032, 0.104, 0, 0.128, 0.032, 0, 0.032 };
+                P(Place(tail, bx, by, Math.PI / 4 - 0.37 + sway, 1), true, false, pink2, Ink, K * 0.6, 1, true);
+                P(Place(tail, bx, by, Math.PI / 4 + 0.37 - sway, 1), true, false, pink, Ink, K * 0.6, 1, true);
+                var turn = Tau * tt / 12;
+                for (var i = 0; i < 10; i++)
+                {
+                    var a = turn + i * Tau / 10;
+                    P(new[] { bx + R * 0.9 * Math.Cos(a - 0.2), by + R * 0.9 * Math.Sin(a - 0.2), bx + R * 1.38 * Math.Cos(a), by + R * 1.38 * Math.Sin(a), bx + R * 0.9 * Math.Cos(a + 0.2), by + R * 0.9 * Math.Sin(a + 0.2) }, true, false, i % 2 == 0 ? gold : pink, Ink, K * 0.4, 1, true);
+                }
+            }
+            E(bx, by, R, R, 0, gold, Ink, K * 0.85, 1, false);
+            if (d > 0) E(bx, by, R * 0.8, R * 0.8, 0, null, gold2, 0.009, 1, false);
+            E(bx - R * 0.42, by - R * 0.5, R * 0.3, R * 0.13, -35, "#FFFFFF", null, 0, 0.85, false);
+            double[] one = { -0.38, -0.38, 0.04, -0.74, 0.26, -0.74, 0.26, 0.44, 0.46, 0.44, 0.46, 0.72, -0.42, 0.72, -0.42, 0.44, -0.06, 0.44, -0.06, -0.36, -0.28, -0.16 };
+            P(Place(one, bx, by + R * 0.02, 0, R * 0.66), true, false, Ink, null, 0, 1, false);
+            // a twinkle on the medal, a slow fade in and out
+            var tw = amp > 0 ? Math.Pow(Math.Max(0, Math.Sin(Tau * tt / 3.4)), 2) : 0;
+            Sparkle(bx + R * 0.62, by - R * 0.7, d == 0 ? 0 : 0.03, tw, true);
         }
     }
 }
