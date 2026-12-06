@@ -59,7 +59,10 @@ public sealed class RainWardrobeHostTests
         try
         {
             tube = new AvatarTubeWindow(); CoreMods.ActiveModIdProvider = () => "builtin-ccp-default"; CoreSettings.Current.AvatarGeneration = "v2"; tube.UpdateQuickMenuState();
-            var door = tube.FindControl<MenuItem>("MenuItemRainWardrobe")!; Assert.True(door.IsVisible); Assert.Equal("section_rain_wardrobe", Assert.IsType<ConditioningControlPanel.Avalonia.Controls.IconLabel>(door.Header).Key);
+            var door = tube.FindControl<MenuItem>("MenuItemRainWardrobe")!;
+            // WPF IsRainLookActive (CirceEmotes.cs:306) and the click (:317) read RainV2Gate, off in this release: no door, no window.
+            Assert.False(door.IsVisible); door.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Assert.Null(RainWardrobeHost.Active);
+            tube.RainGateOn = () => true; tube.UpdateQuickMenuState(); Assert.True(door.IsVisible); Assert.Equal("section_rain_wardrobe", Assert.IsType<ConditioningControlPanel.Avalonia.Controls.IconLabel>(door.Header).Key);
             var menu = tube.FindControl<ContextMenu>("AvatarContextMenu")!;
             var mute = tube.FindControl<MenuItem>("MenuItemMute"); Assert.NotNull(mute);
             Assert.Equal(menu.Items.IndexOf(mute) + 1, menu.Items.IndexOf(door));

@@ -50,7 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void WireQuickMenu()
         {
             Wire("MenuItemTalkToBambi", OpenChatInput);
-            Wire("MenuItemRainWardrobe", () => Platform.RainWardrobeHost.Open(_parentWindow));
+            Wire("MenuItemRainWardrobe", () => { if (RainGateOn()) Platform.RainWardrobeHost.Open(_parentWindow); });   // WPF CirceEmotes.cs:317
             Wire("MenuItemEngine", OnMenuEngine);
             Wire("MenuItemTriggerMode", OnMenuTriggerMode);
             Wire("MenuItemBambiTakeover", OnMenuTakeover);
@@ -219,7 +219,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var s = CoreSettings.Current;
             var mods = CoreMods.Service;
             if (QuickItem("MenuItemRainWardrobe") is { } wardrobe)
-                wardrobe.IsVisible = Services.Companion.AvatarGenerationRule.IsV2(s.AvatarGeneration)
+                // WPF IsRainLookActive (CirceEmotes.cs:306): RainV2Gate is off in this release, so no door and no unbaked Apply.
+                wardrobe.IsVisible = RainGateOn() && Services.Companion.AvatarGenerationRule.IsV2(s.AvatarGeneration)
                     && RegisteredRainMod();
 
             if (QuickItem("MenuItemTalkToBambi") is { } talk)
