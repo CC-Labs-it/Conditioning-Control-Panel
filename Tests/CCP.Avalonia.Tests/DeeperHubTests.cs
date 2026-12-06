@@ -594,7 +594,7 @@ public sealed class DeeperHubTests
 
             // The welcome card's dismiss folds it and remembers it.
             var card = view.FindControl<Border>("DeeperWelcomeCard")!;
-            Assert.True(card.IsVisible);
+            card.IsVisible = true;   // as the tour shows it (WPF MainWindow.DeeperTab.cs:124)
             Click(view.FindControl<Button>("BtnDeeperWelcomeDismiss")!);
             Assert.False(card.IsVisible);
             Assert.True(s.HasSeenDeeperWelcome);

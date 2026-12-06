@@ -427,9 +427,9 @@
 
                 <StackPanel Grid.Column="0" x:Name="DeeperHubColumn">
 
-                    <!-- WPF DeeperTabView.xaml:460: dismiss after Tour, Open Demo, or Got it. -->
-                    <Border x:Name="DeeperWelcomeCard" x:FieldModifier="internal"
-                            IsVisible="{Binding ShowWelcomeCard}"
+                    <!-- WPF DeeperTabView.xaml:580: starts folded; the tour shows it until Tour,
+                         Open Demo, or Got it dismisses it (MainWindow.DeeperTab.cs:54,124). -->
+                    <Border x:Name="DeeperWelcomeCard" x:FieldModifier="internal" IsVisible="False"
                             Theme="{StaticResource SettingCardStyle}">
                         <Grid>
                             <Border Background="{StaticResource DeeperHueWashBrush}" CornerRadius="11"/>

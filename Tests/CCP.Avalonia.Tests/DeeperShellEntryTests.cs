@@ -453,4 +453,27 @@ public sealed partial class DeeperFollowupTests
         finally { shell.Close(); }
         return Task.CompletedTask;
     });
+
+    // WPF DeeperTabView.xaml:580 starts the card Collapsed; only the tour shows it, and only while
+    // HasSeenDeeperWelcome is false (MainWindow.DeeperTab.cs:54,124). A dismissed card stays gone.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WelcomeCardStartsFoldedOnOpen(bool seen) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var oldSeen = CoreSettings.Current.HasSeenDeeperWelcome;
+        CoreSettings.Current.PerformanceMode = true;
+        CoreSettings.Current.HasSeenDeeperWelcome = seen;
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.ShowTab("deeper");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.Named<DeeperTabView>("DeeperTab")!.FindControl<Border>("DeeperWelcomeCard")!.IsVisible);
+        }
+        finally { shell.Close(); CoreSettings.Current.HasSeenDeeperWelcome = oldSeen; }
+        return Task.CompletedTask;
+    });
 }

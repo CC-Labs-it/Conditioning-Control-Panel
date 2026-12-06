@@ -81,13 +81,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// loads with AvaloniaXamlLoader.Load(this), so that field is permanently null and a write
         /// to it would compile, review clean and do nothing forever.
         ///
-        /// The card's IsVisible ALSO carries {Binding ShowWelcomeCard} (DeeperTabView.axaml:444).
-        /// That binding is one-shot today - ShowWelcomeCard is a get-only `=> true` on a placeholder
-        /// view model with no change notification (DeeperTabView.axaml.cs:172), so it evaluates once
-        /// at load and never pushes again, and this local set wins and stays won. When that view
-        /// model becomes real and starts raising PropertyChanged, this write must move INTO it:
-        /// Avalonia keeps a binding alive under a local value, so the next push would silently undo
-        /// the line below (CLAUDE.md, "Porting a WPF view to Avalonia").
+        /// The card starts folded (IsVisible="False", WPF DeeperTabView.xaml:580 Collapsed); this
+        /// method and DismissDeeperWelcomeCard are its only writers, as on WPF.
         /// </summary>
         private void UpdateDeeperWelcomeCardVisibility()
         {
