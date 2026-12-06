@@ -170,6 +170,10 @@ public sealed class WinterLayerTests
         var fl = layer.Ledges.Single(l => ReferenceEquals(l.Key, fade)); var g0 = fl.GroundSrc; Assert.NotNull(g0); Assert.True(fl.Fade < 0.5f);
         fade.Opacity = 1; now += 1.0; layer.Tick(0.033f); Assert.NotSame(g0, fl.GroundSrc); Assert.Equal(1f, fl.Fade);
         WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged(); Assert.True(layer.IdleRunning && !layer.TimerRunning); Assert.Equal(TimeSpan.FromMilliseconds(1000), layer.IdleInterval);
+        // stood down a hidden edge's cap goes at once, never a 1 Hz fade (WPF SnowScene.cs:477-488 Still)
+        var cardLedge = layer.Ledges.Single(l => ReferenceEquals(l.Key, card)); Assert.Equal(1f, cardLedge.Alpha);
+        card.IsVisible = false; now += 0.1; layer.Tick(0.1f); Assert.Equal(0f, cardLedge.Alpha);
+        card.IsVisible = true; Dispatcher.UIThread.RunJobs(); now += 4.1; layer.Tick(0.1f); Assert.Equal(1f, cardLedge.Alpha);
         WinterSeason.AllowAmbientLoopsProvider = () => true; WinterSeason.RaiseChanged(); Assert.Equal(TimeSpan.FromMilliseconds(250), layer.IdleInterval);
         // WPF WinterLayer.cs:128-139: panic hides the caps and stops the clocks; the ledges keep their snow
         Dispatcher.UIThread.Post(() => layer.Wake(show: true)); WinterSeason.RaisePanic(); Assert.False(layer.IsVisible || layer.IdleRunning || layer.TimerRunning);
