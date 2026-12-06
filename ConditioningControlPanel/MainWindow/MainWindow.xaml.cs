@@ -2000,20 +2000,14 @@ namespace ConditioningControlPanel
                 // Track panic press for Relapse achievement (must be before stopping session)
                 App.Achievements?.TrackPanicPressed();
 
-                // Remember if autonomy was running before we stop everything
-                bool autonomyWasRunning = App.Autonomy?.IsEnabled == true;
-
                 StopEngine();
 
                 // Reset interaction queue to clear any pending queued items
                 App.InteractionQueue?.ForceReset();
 
-                // Restart autonomy if it was running — panic should skip the current action, not kill autonomy
-                if (autonomyWasRunning && !sessionWasPaused)
-                {
-                    App.Autonomy?.Start();
-                    App.Logger?.Information("Panic key: Restarted autonomy after skipping current action");
-                }
+                // Panic ends Takeover (owner call 2026-12-02). It used to restart here so panic only
+                // skipped the current action, which made the panic key weaker than Stop.
+                EndTakeoverForPanic();
 
                 // Restore window - always show and bring to front
                 Show();
@@ -2039,6 +2033,9 @@ namespace ConditioningControlPanel
                 // text / pink. Tear those down on every press here (all idempotent no-ops when
                 // nothing is active, so the double-press-to-exit path below is unaffected).
                 StopAdHocEffects();
+
+                // Takeover runs with the engine off too; panic ends it here as well.
+                EndTakeoverForPanic();
             }
 
             if (!_isRunning && _panicPressCount >= 2)
