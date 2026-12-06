@@ -44,7 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("deeper-tutorial", _ => Deeper.DeeperEditorWindow.StopTutorialContinuationForPanic()),
             new("lights-down", _ => Overlays.LightsDownOverlay.CloseAll()), // WPF LightsDownService.cs:89
             // WPF App.xaml.cs KillAllAudio (f4b6705ea6): snow layers clear, radio and winter sounds stop.
-            new("winter", _ => global::ConditioningControlPanel.Services.Season.WinterSeason.RaisePanic()),
+            new("winter", _ => Platform.WinterSounds.StopAllForPanic()),
             new("help-video", _ => HelpVideoWindow.CloseCurrent(forPanic: true)), // Stricter than WPF MainWindow.xaml.cs:2017: include tutorial media in stop-all.
             new("emi-ring", _ => EmiDesk.EmiDeskService.Instance.Window?.CloseRing()), // stricter safety: fold on every panic route
             // Stricter than WPF MainWindow.Patreon.cs:1544: panic discards pending trigger edits.

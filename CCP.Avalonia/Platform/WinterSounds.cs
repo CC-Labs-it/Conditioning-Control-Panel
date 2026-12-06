@@ -143,6 +143,9 @@ internal sealed class WinterSounds : IDisposable
         }
     }
     private void Stop() { lock (_gate) if (!_disposed) ReleaseOutput(); }
+    /// <summary>The 'winter' panic surface: the season panic clears the snow layers and every live player
+    /// stops through its <see cref="WinterSeason.Panic"/> subscription.</summary>
+    internal static void StopAllForPanic() => WinterSeason.RaisePanic();
     // WPF WaveOutTeardown.Release: silence now, stop and free the device off this thread and outside _gate.
     private void ReleaseOutput()
     {
