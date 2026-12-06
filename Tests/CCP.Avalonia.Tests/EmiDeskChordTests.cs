@@ -273,4 +273,21 @@ public sealed class EmiDeskChordTests
         return Task.CompletedTask;
     });
 
+    /// <summary>The default route: a Wayland session sends the chord through the portal, even under the
+    /// X11 backend, since the X grab there only fires while a CCP window has focus.</summary>
+    [Fact]
+    public void WaylandSessionPicksThePortalRoute() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var oldWayland = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY");
+        var desk = new EmiDeskService();
+        try
+        {
+            Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", "wayland-test");
+            Assert.True(desk.UsesPortal());
+            Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", null);
+            Assert.False(desk.UsesPortal());
+        }
+        finally { Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", oldWayland); }
+    });
 }
