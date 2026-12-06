@@ -276,7 +276,7 @@ public sealed class LeashAskCard : Border
     }
     internal static Button ActionChunky(Control content, IBrush bg, IBrush fg, string tag)
     {
-        var b = F.Pill(content, bg, fg, tag, new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)));
+        var b = F.Pill(content, bg, fg, tag, new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)), bg);
         b.HorizontalAlignment = HorizontalAlignment.Stretch;
         b.HorizontalContentAlignment = HorizontalAlignment.Center;
         b.Padding = new Thickness(8, 7);
@@ -285,7 +285,7 @@ public sealed class LeashAskCard : Border
     }
     private static Button Chunky(Control content, IBrush bg, IBrush fg, string tag)
     {
-        var b = F.Pill(content, bg, fg, tag, bg);
+        var b = F.Pill(content, bg, fg, tag, bg, bg == F.Raised || bg == Brushes.Transparent ? null : bg);
         b.HorizontalAlignment = HorizontalAlignment.Stretch;
         b.HorizontalContentAlignment = HorizontalAlignment.Center;
         b.Padding = new Thickness(12, 9);

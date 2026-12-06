@@ -192,7 +192,7 @@ internal sealed class FriendNotices : Window
             words.Children.Add(line);
             if (look.ActionLabel != null && look.Act != null)
             {
-                var act = FriendsDrawer.Pill(look.ActionLabel, FriendsDrawer.Mint, Brushes.Black, "friend-notice-action");
+                var act = FriendsDrawer.Pill(look.ActionLabel, FriendsDrawer.Mint, Brushes.Black, "friend-notice-action", hoverBg: FriendsDrawer.Mint);
                 act.Focusable = false;
                 act.Margin = new Thickness(0, 7, 0, 0);
                 act.Click += (_, e) => { e.Handled = true; Dismiss(n, true); };
@@ -201,7 +201,7 @@ internal sealed class FriendNotices : Window
             Grid.SetColumn(words, 1);
             grid.Children.Add(words);
             var close = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
-                Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close");
+                Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close", hoverBg: Brushes.Transparent);
             close.Focusable = false;
             close.VerticalAlignment = VerticalAlignment.Top;
             ToolTip.SetTip(close, Loc.Get("friends_notice_close"));
