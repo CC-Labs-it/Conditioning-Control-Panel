@@ -137,16 +137,17 @@ public sealed class DareCardTests
     });
 
     [Theory]
-    [InlineData(false, "dares_ld_length_panic", "dares_offer_consent_panic")]
-    [InlineData(true, "dares_ld_length", "dares_offer_consent")]
-    public Task Consent_names_what_the_players_own_panic_setting_will_do(bool panicOff, string debtKey, string offerKey) => Run((_, _, service) =>
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Consent_names_what_the_players_own_panic_setting_will_do(bool panicOff) => Run((_, _, service) =>
     {
+        // The panic key never runs under any Lockdown (VoicePanicReach.PanicKeyRuns), so both settings show the no-panic line.
         CoreSettings.Current.LockdownDisablePanicKey = panicOff;
         var card = OpenDebt(service);
         Press(card, "dares-pay");
-        Assert.Equal("• " + Loc.GetF(debtKey, 10), Tagged<TextBlock>(card, "dares-consent-lockdown").Text);
+        Assert.Equal("• " + Loc.GetF("dares_ld_length", 10), Tagged<TextBlock>(card, "dares-consent-lockdown").Text);
         DareOfferCard.Present(null, "o1");
-        Assert.Equal(Loc.GetF(offerKey, 10), Tagged<TextBlock>(DareOfferCard.Open!, "dares-offer-consent").Text);
+        Assert.Equal(Loc.GetF("dares_offer_consent", 10), Tagged<TextBlock>(DareOfferCard.Open!, "dares-offer-consent").Text);
         return Task.CompletedTask;
     });
 

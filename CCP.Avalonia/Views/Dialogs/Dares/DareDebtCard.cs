@@ -127,10 +127,9 @@ public sealed class DareDebtCard : Window
         if (_consent.Dequeue() == "lockdown")
         {
             Frame(Loc.Get("dares_ld_title"));
-            // WPF 13fe8883df :167-170: the real Lockdown turns the panic key off only when the player's own
-            // Lockdown setting says so (Dares never forces it), so the consent says what will happen.
-            var panicOff = CoreSettings.Current.LockdownDisablePanicKey;
-            _body.Children.Add(DareLook.Words("• " + Loc.GetF(panicOff ? "dares_ld_length" : "dares_ld_length_panic", _bet.MyStake.Amount), 19, null, "dares-consent-lockdown"));
+            // WPF main :160-163: the real Lockdown holds every key, the panic key included, whatever
+            // LockdownDisablePanicKey says (VoicePanicReach.PanicKeyRuns), so the consent says no panic key for everyone.
+            _body.Children.Add(DareLook.Words("• " + Loc.GetF("dares_ld_length", _bet.MyStake.Amount), 19, null, "dares-consent-lockdown"));
             _body.Children.Add(DareLook.Words("• " + Loc.Get("dares_ld_phrase"), 19));
             _body.Children.Add(DareLook.Words("• " + Loc.Get("dares_ld_early"), 19));
         }

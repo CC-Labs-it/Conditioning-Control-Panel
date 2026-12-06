@@ -71,9 +71,9 @@ public sealed class DareOfferCard : Window, IPassiveStartupSurface
         foreach (var line in DareSlipRules.Sentence(bet, Loc.Get)) _body.Children.Add(DareLook.Words(line.Plain, 18));
         if (DareCardRules.OfferNeedsConsent(bet))
         {
-            // WPF 13fe8883df :83-85: panic is off only when the player's own Lockdown setting says so.
-            var panicOff = CoreSettings.Current.LockdownDisablePanicKey;
-            _body.Children.Add(DareLook.Words(Loc.GetF(panicOff ? "dares_offer_consent" : "dares_offer_consent_panic", bet.MyStake.Amount),
+            // WPF main :83-85: one consent line whatever LockdownDisablePanicKey says; every key is held
+            // while any Lockdown runs (VoicePanicReach.PanicKeyRuns), so the panic key never ends one.
+            _body.Children.Add(DareLook.Words(Loc.GetF("dares_offer_consent", bet.MyStake.Amount),
                 17, null, "dares-offer-consent"));
         }
         if (bet.Camera) _body.Children.Add(DareLook.Words(Loc.Get("dares_offer_camera"), 17));
