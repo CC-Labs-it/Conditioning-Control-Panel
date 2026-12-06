@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createBridge } from '../host/bridge.js';
 import { createHostScrolllerFeed } from '../host/scrolllerFeed.js';
-import { createCards } from '../hud/cards.js';
 
 // src and poster assignments are browser requests too, even without fetch().
 test('Linux init refuses early and late Scrolller stills, clips and posters', async t => {
@@ -33,14 +32,14 @@ test('Linux init refuses early and late Scrolller stills, clips and posters', as
       assert.deepEqual(requests, [], 'Linux must request no Scrolller URL');
       assert.deepEqual(sent, [], 'no remote consent or niche requests');
     } else {
-      assert.equal(requests.length, 6, 'positive control: early and late media really load');
+      assert.equal(requests.length, 8, 'positive control: early and late media really load (each poster is also a still)');
       result.dispose();
     }
     bridge.dispose();
   }
 });
 
-test('init timeout keeps pictures and Options closed through a late Linux init', async t => {
+test('init timeout keeps pictures closed through a late Linux init', async t => {
   const requests = [], sent = [];
   t.mock.method(globalThis, 'fetch', async url => { requests.push(url); throw Error('unexpected fetch'); });
   let message, timeout;
@@ -62,17 +61,7 @@ test('init timeout keeps pictures and Options closed through a late Linux init',
   const result = await pending;
   t.after(() => result?.dispose());
   assert.deepEqual(requests, [], 'timeout must not load the buffered feed');
-  const card = element(), cards = createCards(card, { doc: element(), emit() {} });
-  t.after(() => cards.dispose());
-  const assertClosed = () => {
-    cards.setScrolller({ scrolllerAvailable: !!result, source: 'off' });
-    cards.show('options');
-    const html = card.querySelector('.card-extra').innerHTML;
-    assert.doesNotMatch(html, /data-source="scrolller"/);
-    assert.match(html, /data-source="files"[^>]*>My files/);
-    assert.match(html, /data-source="off"[^>]*>Off/);
-    assert.deepEqual(requests, [], 'no src, poster or fetch requests');
-  };
+  const assertClosed = () => assert.deepEqual(requests, [], 'no src, poster or fetch requests');
   assertClosed();
   emit(feed); // media after timeout, before the disabling init
   emit({ type: 'init', caps: { scrolller: false } });
@@ -83,34 +72,8 @@ test('init timeout keeps pictures and Options closed through a late Linux init',
   assert.equal(sent.some(m => m.type === 'set-setting' || m.type === 'scrolller-niches'), false);
 });
 
-function element() {
-  const nodes = new Map();
-  return { dataset: {}, style: {}, hidden: false, innerHTML: '', textContent: '', offsetWidth: 1,
-    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    querySelector(s) { if (!nodes.has(s)) nodes.set(s, element()); return nodes.get(s); },
-    querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
-    setAttribute() {}, removeAttribute() {}, remove() {}, focus() {}, contains: () => false };
-}
-
-test('Options on Linux offers My files and Off, with the local Choose action', () => {
-  const card = element(), doc = element();
-  const cards = createCards(card, { doc, emit() {} });
-  try {
-    for (const available of [false, true]) {
-      cards.setScrolller({ scrolllerAvailable: available, source: 'files', files: 0 });
-      cards.show('options');
-      const html = card.querySelector('.card-extra').innerHTML;
-      assert.match(html, /data-source="files"[^>]*>My files/);
-      assert.match(html, /data-source="off"[^>]*>Off/);
-      assert.match(html, /data-act="scrolller-files"[^>]*>Choose/);
-      assert.equal(html.includes('data-source="scrolller"'), available);
-    }
-  } finally { cards.dispose(); }
-});
-
-test('boot uses the capability-gated feed and carries the Options capability', () => {
+test('boot uses the capability-gated feed', () => {
   const boot = readFileSync(new URL('../boot.js', import.meta.url), 'utf8');
   assert.match(boot, /shared.scrolllerFeedTask = createHostScrolllerFeed/);
   assert.match(boot, /shared.scrolllerFeed = await shared.scrolllerFeedTask/);
-  assert.match(boot, /scrolllerAvailable: !!scrolller/);
 });

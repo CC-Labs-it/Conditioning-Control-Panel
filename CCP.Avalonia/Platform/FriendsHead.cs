@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Net.Http;
 using Avalonia.Threading;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Friends;
@@ -11,6 +12,10 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// with none the service is not built and the drawer reads signed out.</summary>
 internal static class FriendsHead
 {
+    // WPF Services/Session/SessionEngine.cs:396: all session exits restore the activity beneath it.
+    internal static void WatchSessionStop(SessionRunner runner) =>
+        runner.Stopped += (_, _) => Service?.LeaveActivity(PresenceActivity.Session);
+
     internal const string EnvVar = "CCP_FRIENDS_API_URL";
 
     /// <summary>WPF App.Friends. Null until startup built it.</summary>
@@ -41,11 +46,10 @@ internal static class FriendsHead
         Services.Lobby.LobbyWire.DefaultBaseUrl = () => url;
     }
 
-    internal static FriendsService? Create(string? userDataDir, string? overrideUrl)
+    internal static FriendsService? Create(string? userDataDir, string? overrideUrl, HttpClient? http = null)
     {
         if (BaseUrl(userDataDir, overrideUrl) is not { } url) return null;
-        // ponytail: no Contract D hook yet; Core MergedAccountRecovery is unseeded on this head (re-auth/sign-in seams pending).
-        return new FriendsService(new FriendsApi(null, Identity, url), () => Identity()?.UnifiedId, AnyWindowActive);
+        return new FriendsService(new FriendsApi(http, Identity, url, MergedAccountRecovery.TryHandle), () => Identity()?.UnifiedId, AnyWindowActive);
     }
 
     /// <summary>WPF FriendsServiceApp.AnyAppWindowActive.</summary>

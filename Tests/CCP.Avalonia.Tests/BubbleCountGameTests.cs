@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,8 +11,10 @@ using Avalonia.Input;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Audio;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -19,9 +23,25 @@ namespace CCP.Avalonia.Tests;
 /// opens the game after the lead-in and frames reach the window; the clip's end opens the answer
 /// window and a correct answer completes the game with XP; strict falls open to the panic key with
 /// no global listener and swallows it with one; engine Stop (panic) closes it. The clip is committed
-/// (Assets/bubblecount-2s.mp4); only a missing libvlc skips, and never on Linux CI.</summary>
+/// (Assets/voice-video-30s.mp4); only a missing libvlc skips, and never on Linux CI.</summary>
 public sealed class BubbleCountGameTests
 {
+    [Fact]
+    public Task PlaybackWaitsForLoadedLayout() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null) global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+            .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var clip = Path.GetTempFileName();
+        var w = new BubbleCountWindow(clip, BubbleCountScheduler.Difficulty.Medium, false, _ => { });
+        try
+        {
+            w.Opened += (_, _) => { Assert.True(w.IsVisible); Assert.Null(BubbleCountWindow.Sink); };
+            w.Show(); Assert.True(w.IsVisible); Assert.Null(BubbleCountWindow.Sink);
+        }
+        finally { BubbleCountWindow.ForceCloseAll(); File.Delete(clip); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public async Task PlaysAnswersAndHonoursStrictAndPanic()
     {
@@ -29,7 +49,7 @@ public sealed class BubbleCountGameTests
         var clip = Path.Combine(dir, "clip.mp4");
         try
         {
-            File.Copy(Path.Combine(AppContext.BaseDirectory, "Assets", "bubblecount-2s.mp4"), clip);
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Assets", "voice-video-30s.mp4"), clip);
             try { _ = new LibVlcAudio("--aout=dummy"); }
             catch (Exception e)
             {
@@ -44,11 +64,21 @@ public sealed class BubbleCountGameTests
             double xp = 0;
             var prevXp = CoreProgression.AddXPProvider;
             CoreProgression.AddXPProvider = (a, _) => xp += a;
+            // Start from a stale cached duration to keep proving that the real length replaces it.
+            var lengths = typeof(MandatoryVideoOverlay).GetField("_lengths", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var previousLengths = lengths.GetValue(null);
+            var cache = new VideoMetadataCache(null!);
+            cache.StoreDuration(clip, 2);
+            Assert.Equal(2, cache.TryGetDuration(clip));
+            (typeof(VideoMetadataCache).GetField("_saveTimer", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(cache) as Timer)?.Dispose(); // test cache must not write after profile restoration
+            lengths.SetValue(null, cache);
             var host = BubbleCountHost.Instance;
             var b = new BubbleCountScheduler(host, library: () => new[] { clip });
             var real = host.Scheduler;
             var prevEngine = CoreEngine.BubbleCount;
             var listener = BubbleCountWindow.PanicListenerLive;
+            var prevSession = CoreSession.IsSessionRunningProvider;
             host.Scheduler = b;
             CoreEngine.BubbleCount = b;
             try
@@ -56,7 +86,7 @@ public sealed class BubbleCountGameTests
                 await AvaloniaTestDispatcher.RunAsync(async () =>
                 {
                     if (Application.Current is null)
-                        AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                             .UseSkia()
                             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                             .SetupWithoutStarting();
@@ -64,36 +94,69 @@ public sealed class BubbleCountGameTests
                     async Task<BubbleCountWindow> Open(bool strict)
                     {
                         s.BubbleCountStrictLock = strict;
+                        var ready = new TaskCompletionSource<BubbleCountWindow>();
+                        using var opened = Window.WindowOpenedEvent.AddClassHandler<BubbleCountWindow>((w, _) =>
+                        {
+                            // WindowOpened precedes Show/Opened. The game's own Opened handler defers the
+                            // decoder to Loaded (StartWhenLoaded, as WPF OnLoaded), so observe presented
+                            // frames from a Loaded handler subscribed after it.
+                            w.Opened += (_, _) => w.Loaded += (_, _) =>
+                            {
+                                var sink = BubbleCountWindow.Sink!;
+                                void Presented()
+                                {
+                                    if (sink.FrameCount < 3) return;
+                                    sink.FramePresented -= Presented;
+                                    try
+                                    {
+                                        // Hold real playback while checking strict/panic input. The longer clip gives
+                                        // busy CI runners time to present frames before the result screen.
+                                        BubbleCountWindow.Player!.SetPause(true);
+                                        Assert.Same(w, Assert.Single(BubbleCountWindow.OpenWindows));
+                                        Assert.True(sink.FrameCount >= 3, "frames decoded");
+                                        Assert.Same(sink.Bitmap, w.VideoImage.Source);
+                                        Assert.True(w.Topmost && w.IsVisible);
+                                        ready.TrySetResult(w);
+                                    }
+                                    catch (Exception error) { ready.TrySetException(error); }
+                                }
+                                sink.FramePresented += Presented;
+                            };
+                        });
                         b.Trigger(forceTest: true);
                         Assert.True(b.IsBusy);
-                        Assert.Empty(BubbleCountWindow.OpenWindows);        // the 800 ms lead-in
-                        // 20 s, not 5: a cold LibVLC on the windows-latest runner (plugin scan, loaded shard) has
-                        // missed 5 s on unrelated lanes; the loop exits as soon as frames arrive.
-                        for (var i = 0; i < 400 && (BubbleCountWindow.OpenWindows.Count == 0 || (BubbleCountWindow.Sink?.FrameCount ?? 0) < 3); i++) await Task.Delay(50);
-                        var w = Assert.Single(BubbleCountWindow.OpenWindows);
-                        Assert.True(BubbleCountWindow.Sink!.FrameCount >= 3, "frames decoded");
-                        Assert.Same(BubbleCountWindow.Sink.Bitmap, w.VideoImage.Source);
-                        Assert.True(w.Topmost && w.IsVisible);
-                        return w;
+                        Assert.Empty(BubbleCountWindow.OpenWindows); // the 800 ms lead-in
+                        return await ready.Task.WaitAsync(TimeSpan.FromSeconds(20));
                     }
 
-                    // Non-strict: the 2 s clip ends, the answer window asks, the right count wins.
+                    // Non-strict: seek near the end, then the real end opens the answer window.
+                    // A session with the engine stopped (paused) is running, not engine-off (WPF EngineOffAudioLog.cs:29).
+                    Assert.False(CoreEngine.IsRunning);
+                    CoreSession.IsSessionRunningProvider = () => true;
                     await Open(strict: false);
+                    var noted = RecentSounds.Shared.Snapshot().Last(e => e.Player == "bubblecount-video");
+                    Assert.Equal(("clip.mp4", true), (noted.File, noted.EngineRunning));
+                    CoreSession.IsSessionRunningProvider = prevSession;
+                    BubbleCountWindow.Player!.Time = 29_000;
+                    BubbleCountWindow.Player.SetPause(false); // the real EndReached opens the answer window
                     for (var i = 0; i < 400 && BubbleCountResultWindow.OpenWindows.Count == 0; i++) await Task.Delay(50);
                     var r = Assert.Single(BubbleCountResultWindow.OpenWindows);
-                    Assert.Equal(2, BubbleCountWindow.LastVideoDurationSeconds, 0);   // LengthChanged replaced the 30 s fallback
+                    Assert.All(BubbleCountWindow.OpenWindows, w => Assert.False(w.IsVisible));
+                    Assert.Equal(30, BubbleCountWindow.LastVideoDurationSeconds, 0);  // LengthChanged replaced the stale 2 s cache
                     r.FindControl<TextBox>("TxtAnswer")!.Text = r.CorrectAnswer.ToString();
                     r.FindControl<TextBox>("TxtAnswer")!.Focus();
                     r.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
-                    Assert.Equal(25, xp);                                 // 250 scaled by a 2 s clip
+                    Assert.Equal(125, xp);                                // 250 scaled by a 30 s clip
                     for (var i = 0; i < 60 && b.IsBusy; i++) await Task.Delay(50);
                     Assert.False(b.IsBusy);
-                    Assert.Equal(25 + 10, xp);                            // + the service's 100, scaled
+                    Assert.Equal(125 + 50, xp);                           // + the service's 100, scaled
                     Assert.Empty(BubbleCountWindow.OpenWindows);
 
                     // Strict with a live listener: the panic key and Esc are swallowed; engine stop closes it.
                     BubbleCountWindow.PanicListenerLive = () => true;
                     var w = await Open(strict: true);
+                    noted = RecentSounds.Shared.Snapshot().Last(e => e.Player == "bubblecount-video");
+                    Assert.Equal(("clip.mp4", false), (noted.File, noted.EngineRunning));   // no engine, no session
                     w.KeyPress(Key.F12, RawInputModifiers.None, PhysicalKey.F12, "");
                     w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
                     Assert.True(b.IsBusy && w.IsVisible, "strict game survives the panic key and Esc");
@@ -114,9 +177,11 @@ public sealed class BubbleCountGameTests
             finally
             {
                 b.ForceCleanup();
+                lengths.SetValue(null, previousLengths);
                 host.Scheduler = real;
                 CoreEngine.BubbleCount = prevEngine;
                 BubbleCountWindow.PanicListenerLive = listener;
+                CoreSession.IsSessionRunningProvider = prevSession;
                 CoreProgression.AddXPProvider = prevXp;
                 (s.PanicKeyEnabled, s.PanicKey, s.BubbleCountStrictLock, s.DualMonitorEnabled) = saved;
             }

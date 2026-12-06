@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -45,14 +47,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             ChkTriggers.IsCheckedChanged += ChkTriggers_Changed;
             SliderTriggerChance.ValueChanged += SliderTriggerChance_Changed;
             foreach (var box in TriggerTypeBoxes()) box.IsCheckedChanged += TriggerType_Changed;
+            CmbMotion.SelectionChanged += CmbMotion_Changed;
+            ChkBubbleGazePop.IsCheckedChanged += ChkBubbleGazePop_Changed;
 
+            // WPF ApplyFeatureArt: the hero strip and side plate, repainted on a mod switch.
+            Helpers.ModArt.BindFeaturePlates(this, "features/Bubble_pop.png", HeroArt, SideArt);
+            RowGetBubblesV2.RowChanged += (_, _) => RebuildMotionPicker();
+            ChkBrainDrainBubble.IsCheckedChanged += ChkBrainDrainBubble_Changed;
+            // WPF BubblePopFeatureControl.xaml.cs: the purchase is offered (the melt fires via BubblePayloadHost).
+            RowGetBubblesV2.Configure(Services.Prizes.V2PurchaseRule.BubblesPrizeId, "v2_get_bubble_blurb", "label_bubbles_v2_box");
+
+            InitFrothRows();
             LoadFromSettings();
-
-            // ponytail: WPF also repaints the hero and side art plates here (ApplyFeatureArt).
-            // The mod-override half of ResolveImageDecoded is portable now
-            // (CoreModArt.OverridePath), but the plate still needs a named ImageBrush in the
-            // .axaml, which Avalonia rejects (x:Name on a brush is AVLN2000); the port draws a
-            // static wash instead, so there is nothing here to repaint.
         }
 
         /// <summary>The seven effect boxes, each carrying its variant id in <c>Tag</c>.</summary>
@@ -70,6 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         // ---- settings instance tracking (WPF: SettingsHook + ISettingsRebindable) --------------
 
         private AppSettings? _hooked;
+        private bool _ownershipAttached;
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
@@ -77,7 +84,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             CoreMods.ModChanged += OnModChanged;
             Overlays.BubbleOverlay.XpBudgetChanged += UpdateAmbientXpBudgetLine;   // WPF AmbientXpBudgetChanged
+            _ownershipAttached = true;
+            Services.Prizes.PrizeGrants.GrantsChanged += OnGrantsChanged;
+            CoreAccount.UnifiedIdentityChanged += OnIdentityChanged;
+            Platform.WebcamTracker.Instance.StateChanged += OnWebcamStateChanged;
             RebindToCurrentSettings();
+            RefreshFrothRows();
+            RebuildMotionPicker();   // grants may have changed while detached (WPF OnLoaded:30)
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -85,6 +98,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
             CoreMods.ModChanged -= OnModChanged;
             Overlays.BubbleOverlay.XpBudgetChanged -= UpdateAmbientXpBudgetLine;
+            _ownershipAttached = false;
+            Services.Prizes.PrizeGrants.GrantsChanged -= OnGrantsChanged;
+            CoreAccount.UnifiedIdentityChanged -= OnIdentityChanged;
+            Platform.WebcamTracker.Instance.StateChanged -= OnWebcamStateChanged;
             Unhook();
             base.OnDetachedFromVisualTree(e);
         }
@@ -97,6 +114,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _hooked = CoreSettings.Current;
             _hooked.PropertyChanged += OnSettingsPropertyChanged;
             LoadFromSettings();
+            RefreshFrothRows();
         }
 
         private void Unhook()
@@ -129,6 +147,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 SliderSpeed.Value = s.BubbleSpeedBoost;
                 TxtSpeed.Text = $"+{s.BubbleSpeedBoost}%";
                 ChkSolidMode.IsChecked = s.BubbleSharedHost;
+                ChkBubbleGazePop.IsChecked = s.BubbleGazePopEnabled;
+                UpdateGazeHint();
 
                 // Easter-egg hint (companion auto-pops a lingering effect bubble) — name the active persona.
                 var persona = CoreMods.ActiveModId switch
@@ -138,18 +158,94 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                     "builtin-locked" => "Circe",
                     _ => "your companion"
                 };
-                TxtTriggerEggHint.Text = $"careful — {persona} loves these…";
+                TxtTriggerEggHint.Text = Loc.GetF("label_trigger_bubbles_egg_hint", persona);
 
                 ChkTriggers.IsChecked = s.BubbleTriggersEnabled;
-                TriggerOptionsPanel.IsVisible = s.BubbleTriggersEnabled;
+                TriggerOptionsPanel.IsVisible = s.BubbleTriggersEnabled || RenderProof.Rendering;
                 SliderTriggerChance.Value = s.BubbleTriggerChance;
                 TxtTriggerChance.Text = $"{s.BubbleTriggerChance}%";
                 var ids = s.BubbleTriggerVariants ?? new List<string>();
                 foreach (var box in TriggerTypeBoxes())
                     box.IsChecked = box.Tag is string id && ids.Contains(id);
+                // WPF builds the items on GrantsChanged and only calls SelectMotion on a settings tick.
+                if (CmbMotion.Items.Count == 0) RebuildMotionPicker();
+                SelectMotion(s.BubbleMotionStyle);
+                ChkBrainDrainBubble.IsChecked = s.BubbleBrainDrainEnabled;
                 UpdateAmbientXpBudgetLine();
             }
             finally { _isLoading = false; }
+        }
+
+        // ---- Bubbles v2 motion picker (WPF BubblePopFeatureControl.xaml.cs:310-396) -----------
+        // WPF BubblePopFeatureControl.xaml.cs:24-46,299-307: listen only while attached,
+        // marshal grants to the UI thread, and ignore a queued repaint after detach.
+        private void OnIdentityChanged(object? sender, EventArgs e) => OnGrantsChanged();
+
+        private void OnGrantsChanged() => Dispatcher.UIThread.Post(() =>
+        {
+            if (_ownershipAttached) RowGetBubblesV2.Apply();
+        });
+
+        /// <summary>Float up always; Rain / Spiral In only when owned (each with its v2 pill); Mix once
+        /// any v2 style is owned. The purchase row can also keep the box visible.</summary>
+        private void RebuildMotionPicker()
+        {
+            bool rain = Platform.PrizeOwnership.IsGranted(Platform.PrizeOwnership.BubbleRain);
+            bool spiral = Platform.PrizeOwnership.IsGranted(Platform.PrizeOwnership.BubbleSpiralIn);
+            MotionRow.IsVisible = rain || spiral;
+            // WPF BubblePopFeatureControl.xaml.cs:321: the Brain Drain bubble arrives with either v2 prize.
+            ChkBrainDrainBubble.IsVisible = rain || spiral;
+            V2Box.IsVisible = rain || spiral || !RowGetBubblesV2.IsRowHidden;
+            var wasLoading = _isLoading;
+            _isLoading = true;
+            try
+            {
+                CmbMotion.Items.Clear();
+                AddMotionChoice(BubbleMotionStyle.FloatUp, "bubble_motion_float_up", v2: false);
+                if (rain) AddMotionChoice(BubbleMotionStyle.Rain, "bubble_motion_rain", v2: true);
+                if (spiral) AddMotionChoice(BubbleMotionStyle.SpiralIn, "bubble_motion_spiral_in", v2: true);
+                if (rain || spiral) AddMotionChoice(BubbleMotionStyle.Mix, "bubble_motion_mix", v2: false);
+                SelectMotion(CoreSettings.Current.BubbleMotionStyle);
+            }
+            finally { _isLoading = wasLoading; }
+        }
+
+        private void SelectMotion(BubbleMotionStyle current)
+        {
+            // An unowned (absent) style shows as Float up, which is how it plays.
+            CmbMotion.SelectedItem = CmbMotion.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(i => i.Tag is BubbleMotionStyle t && t == current) ?? CmbMotion.Items[0];
+        }
+
+        private void AddMotionChoice(BubbleMotionStyle style, string key, bool v2)
+        {
+            var row = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = Loc.Get(key), VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center });
+            if (v2)
+                row.Children.Add(new Border
+                {
+                    // WPF V2Pill: the FeatureCard tier-badge family in neon purple.
+                    Margin = new Thickness(7, 0, 0, 0), Padding = new Thickness(5, 1, 6, 2), CornerRadius = new CornerRadius(7),
+                    Background = new SolidColorBrush(Color.FromArgb(0xD9, 0x1A, 0x1A, 0x2E)),
+                    BorderBrush = V2Purple, BorderThickness = new Thickness(1), IsHitTestVisible = false,
+                    VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                    Child = new TextBlock { Text = Loc.Get("fx_v2_badge"), Foreground = V2Purple, FontSize = 9, FontWeight = FontWeight.Bold },
+                });
+            CmbMotion.Items.Add(new ComboBoxItem { Content = row, Tag = style });
+        }
+
+        private static IBrush V2Purple =>
+            global::Avalonia.Application.Current?.TryFindResource("NeonPurpleBrush", out var v) == true && v is IBrush b ? b : Brushes.MediumPurple;
+
+        private void CmbMotion_Changed(object? sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoading) return;
+            if (CmbMotion.SelectedItem is not ComboBoxItem { Tag: BubbleMotionStyle style }) return;
+            var s = CoreSettings.Current;
+            if (s.BubbleMotionStyle == style) return;
+            s.BubbleMotionStyle = style;
+            CoreSettings.Save();
+            // No service bounce: every spawn resolves the picker, so the next bubble uses it.
         }
 
         /// <summary>
@@ -172,10 +268,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 e.PropertyName == nameof(AppSettings.BubbleGazePopEnabled) ||
                 e.PropertyName == nameof(AppSettings.BubbleTriggersEnabled) ||
                 e.PropertyName == nameof(AppSettings.BubbleTriggerChance) ||
-                e.PropertyName == nameof(AppSettings.BubbleTriggerVariants))
+                e.PropertyName == nameof(AppSettings.BubbleTriggerVariants) ||
+                e.PropertyName == nameof(AppSettings.BubbleMotionStyle) ||
+                e.PropertyName == nameof(AppSettings.BubbleBrainDrainEnabled))
             {
                 Dispatcher.UIThread.Post(LoadFromSettings);
             }
+        }
+
+        private void ChkBrainDrainBubble_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            CoreSettings.Current.BubbleBrainDrainEnabled = ChkBrainDrainBubble.IsChecked ?? false;
+            CoreSettings.Save();
         }
 
         private void ChkEnable_Changed(object? sender, RoutedEventArgs e)
@@ -278,10 +383,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             CoreSettings.Save();
         }
 
-        // ponytail: WPF also carries the "stare to pop" row here - ChkBubbleGazePop_Changed
-        // (BubbleGazePopEnabled, which is in Core) plus TxtBubbleGazeHint, whose visibility asks
-        // App.Webcam.IsRunning / .Calibration and Services.WebcamTrackingService.IsConsentCurrent()
-        // in the WPF head. Neither control exists in this port's .axaml, so there is nothing to
-        // wire until that card is ported.
+        /// <summary>
+        /// WPF ChkBubbleGazePop_Changed: the bubble twin of the Flash page's gaze pop. GazeFocus
+        /// follows the setting itself, so there is nothing to start or stop here.
+        /// </summary>
+        private void ChkBubbleGazePop_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            var s = CoreSettings.Current;
+            var want = ChkBubbleGazePop.IsChecked ?? false;
+            if (s.BubbleGazePopEnabled == want) return;   // an echo of the seed must not save
+            s.BubbleGazePopEnabled = want;
+            CoreSettings.Save();
+            UpdateGazeHint();
+        }
+
+        /// <summary>The camera reports state off the UI thread; the repaint is marshalled.</summary>
+        private void OnWebcamStateChanged() => Dispatcher.UIThread.Post(UpdateGazeHint);
+
+        /// <summary>
+        /// WPF UpdateGazeHint: "Stare to pop" is a stored preference that does nothing until the
+        /// shared camera runs on a stored calibration with current consent - the conditions
+        /// GazeFocus checks before it starts the dwell engine. Without the line the toggle reads
+        /// as broken, so the row stays live and gains a hint.
+        /// </summary>
+        private void UpdateGazeHint()
+        {
+            try
+            {
+                var cam = Platform.WebcamTracker.Instance;
+                TxtBubbleGazeHint.IsVisible = !(cam.IsRunning && cam.Calibration != null
+                    && Services.Webcam.WebcamConsent.IsCurrent(CoreSettings.Current));
+            }
+            catch (Exception ex) { Serilog.Log.Debug("BubblePop gaze hint: {E}", ex.Message); }
+        }
     }
 }

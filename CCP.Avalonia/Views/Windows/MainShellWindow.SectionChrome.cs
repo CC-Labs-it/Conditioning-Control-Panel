@@ -12,11 +12,8 @@
 // The section edge (PaintSectionEdge, WPF MainWindow.SectionEdge.cs, 8f4bb7814) is here too: the
 // frame line, the 28 px glow band and the lift in the hue.
 //
-// ponytail: not yet here (lane sync6-nav-polish-c): the edge lift's lap round the frame at Full
-// motion (it sits at the top centre, WPF's Reduced), the fog and ember strips the band thins for
-// (EdgeParticles, AmbientFxCanvas.EdgeFog), the depth painters the wash feeds
-// (PaintDepthRail/Hud/Home/Quests), the "Moved" redirects and their note, and the "Cloud sync
-// issue" title suffix (SetSyncIssueTitle: no cloud profile sync on this head).
+// The edge lift laps at Full and rests at Reduced; the edge fog (EdgeParticles, AmbientFxCanvas.EdgeFog)
+// runs at Full and Reduced and thins the band under it. Still missing: the "Moved" redirects and their note.
 
 using System;
 using System.Linq;
@@ -38,6 +35,88 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal SectionTabStrip? PageStrip => Named<SectionTabStrip>("SectionStrip");
 
+        /// <summary>Old keys that land on a new home with a "Moved" note. WPF :39.</summary>
+        internal static readonly string[] MovedRedirectKeys = { "together" };
+
+        /// <summary>How many times the "Moved" note shows across the app's life, then never. WPF :47.</summary>
+        internal const int NavMovedNoteLimit = 3;
+
+        /// <summary>
+        /// An old ShowTab key with a new home: navigate there and, the first three times, say so
+        /// (and glow the new home). True when the key was a redirect and has been handled. WPF :68.
+        /// </summary>
+        private bool TryRedirectMovedTab(string tab)
+        {
+            if (Array.IndexOf(MovedRedirectKeys, tab) < 0) return false;
+            if (!NavSections.Redirects.TryGetValue(tab, out var to)) return false;
+
+            if (to.Section == NavSections.Settings) OpenAppSettingsSection(to.Tab);
+            else ShowTab(to.Tab);
+
+            try
+            {
+                var s = CoreSettings.Current;
+                if (s.NavMovedToastHits < NavMovedNoteLimit)
+                {
+                    s.NavMovedToastHits++;
+                    CoreSettings.Save();
+                    var section = Loc.Get(NavSections.Find(to.Section)?.LabelKey ?? string.Empty);
+                    var page = to.Section == NavSections.Settings
+                        ? Loc.Get(SettingsSectionLabelKey(to.Tab) ?? string.Empty)
+                        : Loc.Get(NavStripTable.PageLabelKey(to.Tab) ?? string.Empty);
+                    PageStrip?.ShowMovedNote(string.Format(Loc.Get("nav_moved_toast"), section, page));
+
+                    // The one-time "moved here" shimmer rides the same three hits as the note.
+                    var glowKey = to.Tab;
+                    global::Avalonia.Threading.Dispatcher.UIThread.Post(() => GlowNavTarget(glowKey));
+                }
+            }
+            catch (Exception ex) { Serilog.Log.Debug("Moved note failed: {E}", ex.Message); }
+            return true;
+        }
+
+        /// <summary>Set by the strip's pill click around its ShowTab: an explicit zone pill scrolls
+        /// (declutter wave 2, WPF MainWindow.TabNavigation.cs _playZoneFromPill).</summary>
+        private bool _playZoneFromPill;
+
+        /// <summary>Set by the Play rail door when the remembered tab was the old Games pill.</summary>
+        private bool _playCameForGames;
+
+        /// <summary>Declutter wave 2: the Games pill left Play for the launcher's Games door. The
+        /// strip's "Moved" note says so ("Moved: CC Labs › Games"), on the redirect note's
+        /// three-hit budget so it never nags. Existing keys only.</summary>
+        internal void ShowGamesMovedNote()
+        {
+            try
+            {
+                var s = CoreSettings.Current;
+                if (s.NavMovedToastHits >= NavMovedNoteLimit) return;
+                s.NavMovedToastHits++;
+                CoreSettings.Save();
+                PageStrip?.ShowMovedNote(string.Format(Loc.Get("nav_moved_toast"),
+                    Loc.Get("launcher_window_title"), Loc.Get("nav_tab_games")));
+            }
+            catch (Exception ex) { Serilog.Log.Debug("Games moved note failed: {E}", ex.Message); }
+        }
+
+        /// <summary>The head's half of Core <see cref="PanelDoorLink"/>: the Lockdown check and the
+        /// fallback, which is exactly the title bar's "Back to CC Labs" button (BtnBackToLauncher:
+        /// same handler, same Lockdown refusal, a disabled button stays a no-op). The launcher's own
+        /// door API is wired into <see cref="PanelDoorLink.OpenLauncherDoor"/> by the merge, not here.</summary>
+        private void WirePanelDoorLink()
+        {
+            PanelDoorLink.IsLockedDown = () => LockdownActive;
+            // Static on purpose: a lambda that captured this shell rooted every closed shell in Core
+            // (ShellMemoryTests). The live shell is the one the button belongs to.
+            PanelDoorLink.Fallback = static () => { if (Current is { } shell) PressBackToCcLabs(shell); };
+        }
+
+        internal static void PressBackToCcLabs(MainShellWindow shell)
+        {
+            if (shell.Named<Button>("BtnBackToLauncher") is not { IsEnabled: true }) return;
+            LauncherWindow.BackToLauncher(shell);
+        }
+
         /// <summary>The tab a section returns to (its remembered tab, else its default). WPF :97.</summary>
         internal static string NavLastTabFor(string section) =>
             NavStripTable.LastTabFor(CoreSettings.Current.NavLastTabBySection, section)
@@ -52,6 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var section = NavSections.SectionForTab(tab);
                 var pageLabel = section == NavSections.Settings ? CurrentSettingsSectionLabel() : null;
                 PageStrip?.Show(section, tab, pageLabel);
+                PageFavorites?.OnNavigated(section);
                 UpdateNavTitle(section, tab, pageLabel);
                 PaintSectionWash(section);
 
@@ -89,6 +169,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _washSection = section;
                 var hue = NavStripRules.Accent(section);
                 PaintSectionInk(section);
+                PaintDepthRail(hue); // WPF MainWindow.SectionChrome.cs:166
+                PaintBannerDepth(hue);
+                PaintDepthHud(hue);
+                Named<Tabs.SettingsTabView>("SettingsTab")?.PaintDepthHome(hue);
                 Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.QuestsTabView>("QuestsTab")?.PaintDepthQuests(hue);
                 var level = CoreSettings.Current.MotionLevel;
                 int ms = level switch { Models.MotionLevel.Off => 0, Models.MotionLevel.Reduced => SectionWashMs / 2, _ => SectionWashMs };
@@ -108,7 +192,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         private void InitializeMotionChrome()
         {
-            Opened += (_, _) => { AmbientFxCanvas.Env.MotionGateChanged -= OnMotionChrome; AmbientFxCanvas.Env.MotionGateChanged += OnMotionChrome; };
+            Activated += (_, _) => UpdateSectionEdgeMotion();
+            Deactivated += (_, _) => UpdateSectionEdgeMotion();
+            PropertyChanged += (_, e) =>
+            {
+                // Avalonia raises Activated before IsActive becomes true. Resume after that change.
+                if (e.Property == IsActiveProperty || e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
+                    UpdateSectionEdgeMotion();
+            };
+            Opened += (_, _) =>
+            {
+                // WPF InitializeSectionEdge (SectionEdge.cs :94): the first paint mounts the fog strips.
+                PaintSectionEdge(NavStripRules.Accent(_washSection ?? NavSections.Home), CoreSettings.Current.MotionLevel, 0);
+                AmbientFxCanvas.Env.MotionGateChanged -= OnMotionChrome;
+                AmbientFxCanvas.Env.MotionGateChanged += OnMotionChrome;
+            };
             Closed += (_, _) =>
             {
                 AmbientFxCanvas.Env.MotionGateChanged -= OnMotionChrome;
@@ -133,11 +231,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Serilog.Log.Debug("Motion chrome refresh failed: {E}", ex.Message); }
         }
 
-        /// <summary>WPF PaintSectionEdge (SectionEdge.cs :105) with no fog running (the full band):
-        /// the 3 px line at 0xE6, each band's edge alpha balanced for brightness
-        /// (SectionEdgeRules.GlowAlpha), the lift the hue toward white, hidden at Motion Off.</summary>
+        /// <summary>WPF PaintSectionEdge (SectionEdge.cs :105): the fog strips (Mount re-checks the gate), the 3 px
+        /// line at 0xE6, each band's edge alpha balanced for brightness (SectionEdgeRules.GlowAlpha), 16 px at 70%
+        /// while the fog runs (FogBand/FogBandShare), the lift the hue toward white, hidden at Motion Off.</summary>
         private void PaintSectionEdge(global::Avalonia.Media.Color hue, Models.MotionLevel level, int ms)
         {
+            var fog = Named<EdgeParticles>("SectionEdgeParticles");
+            fog?.Mount(hue, ms);
+            bool fogLive = fog?.FogLive == true;
+            byte glowAlpha = (byte)Math.Round(NavStripRules.EdgeGlowAlpha(hue) * (fogLive ? SectionEdgeFogBandShare : 1));
             if (Named<Border>("GlassWindowEdge") is { } line)
             {
                 Fade(line, Border.BorderBrushProperty, ms);
@@ -145,13 +247,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             if (Named<Panel>("SectionEdgeGlow") is { } glow)
                 foreach (var band in glow.Children.OfType<Border>())
-                    PaintFill(band, NavStripRules.WithAlpha(hue, NavStripRules.EdgeGlowAlpha(hue) / 255.0), ms);
-            if (Named<Border>("SectionEdgeLiftTop") is { } lift)
+                {
+                    double depth = fogLive ? SectionEdgeFogBand : SectionEdgeGlowBand;
+                    if (band.VerticalAlignment is global::Avalonia.Layout.VerticalAlignment.Top or global::Avalonia.Layout.VerticalAlignment.Bottom) band.Height = depth;
+                    else band.Width = depth;
+                    PaintFill(band, NavStripRules.WithAlpha(hue, glowAlpha / 255.0), ms);
+                }
+            if (Named<SectionEdgeLift>("SectionEdgeLift") is { } lift)
             {
-                lift.IsVisible = level != Models.MotionLevel.Off;
-                PaintFill(lift, NavStripRules.Mix(hue, global::Avalonia.Media.Colors.White, SectionEdgeLiftWhite), ms);
+                lift.Paint(NavStripRules.Mix(hue, global::Avalonia.Media.Colors.White, SectionEdgeLiftWhite), ms);
+                UpdateSectionEdgeMotion();
             }
         }
+
+        // WPF MainWindow.SectionEdge.cs:165: pause the lap while the window cannot show it.
+        private void UpdateSectionEdgeMotion() => Named<SectionEdgeLift>("SectionEdgeLift")?.Apply(
+            AmbientFxCanvas.Env.Level, AmbientFxCanvas.Env.AllowAmbientLoops,
+            IsActive && IsVisible && WindowState != WindowState.Minimized);
 
         /// <summary>A solid background, crossfaded over <paramref name="ms"/> (0 = at once, WPF's
         /// QuadraticEase out).</summary>
@@ -175,22 +287,52 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF SectionEdgeRules: the line's alpha (about 90%) and the lift's pull to white.</summary>
         internal const byte SectionEdgeLineAlpha = 0xE6;
         internal const double SectionEdgeLiftWhite = 0.35;
+        /// <summary>WPF SectionEdgeRules :28/:61/:63: the band's depth, and under the fog its depth and alpha share.</summary>
+        internal const double SectionEdgeGlowBand = 28, SectionEdgeFogBand = 16, SectionEdgeFogBandShare = 0.7;
 
-        /// <summary>WPF PaintSectionInk (:192): the four section Color resources and their brushes
-        /// (the SectionInkBrush family consumers bind with DynamicResource), swapped at once.</summary>
+        /// <summary>WPF PaintSectionInk (:194): publish the four section colors and brushes together.
+        /// Avalonia resource notifications have no key filter: eight individual writes re-resolved
+        /// every DynamicResource in every tab eight times, including hidden pages.</summary>
         internal static void PaintSectionInk(string? section)
         {
             var res = global::Avalonia.Application.Current?.Resources;
             if (res == null) return;
-            Set("SectionInk", NavStripRules.Ink(section));
-            Set("SectionTint", NavStripRules.Tint(section));
-            Set("SectionRule", NavStripRules.Rule(section));
-            Set("SectionOutline", NavStripRules.Outline(section));
-
-            void Set(string key, global::Avalonia.Media.Color c)
+            var ink = res.MergedDictionaries.OfType<SectionInkResources>().FirstOrDefault();
+            if (ink == null)
             {
-                res[key] = c;
-                res[key + "Brush"] = new global::Avalonia.Media.SolidColorBrush(c);
+                ink = new SectionInkResources();
+                res.MergedDictionaries.Add(ink); // empty: no resource notification yet
+            }
+            ink.Show(section);
+        }
+
+        /// <summary>A single resource notification after all eight values are ready. The palette
+        /// is owned by the application's resources, so there is no static application/window root.</summary>
+        internal sealed class SectionInkResources : ResourceProvider
+        {
+            private ResourceDictionary _palette = new();
+            private string? _section;
+            public override bool HasResources => _palette.Count != 0;
+            public override bool TryGetResource(object key, global::Avalonia.Styling.ThemeVariant? theme, out object? value)
+                => _palette.TryGetResource(key, theme, out value);
+
+            public void Show(string? section)
+            {
+                if (HasResources && string.Equals(section, _section, StringComparison.Ordinal)) return;
+                var next = new ResourceDictionary();
+                Set("SectionInk", NavStripRules.Ink(section));
+                Set("SectionTint", NavStripRules.Tint(section));
+                Set("SectionRule", NavStripRules.Rule(section));
+                Set("SectionOutline", NavStripRules.Outline(section));
+                _section = section;
+                _palette = next;
+                RaiseResourcesChanged();
+
+                void Set(string key, global::Avalonia.Media.Color c)
+                {
+                    next[key] = c;
+                    next[key + "Brush"] = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(c);
+                }
             }
         }
 
@@ -223,23 +365,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
         }
 
-        /// <summary>Pills this head can open. A page another lane has not ported yet (Friends,
-        /// Leash, the Companion pages, Folders' scroll...) is not drawn rather than drawn dead.</summary>
+        /// <summary>Pills with a real route on this head, including the existing Just Drop window.
+        /// Unknown page keys remain hidden.</summary>
         private static bool CanOpenNavTab(NavTab tab) => tab.Kind == NavTabKind.Launcher
             ? tab.Key is "mods" or "catalogue" or "phrases" or "medialog"
-            : TabPanels.ContainsKey(tab.Key);
+            : tab.Kind == NavTabKind.Window
+                ? tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable
+                : TabPanels.ContainsKey(tab.Key);
 
         /// <summary>WPF OnSectionPillChosen (:246): launchers through their old handlers, pages and
         /// zones through ShowTab.</summary>
         private void OnSectionPillChosen(NavTab tab)
         {
             if (tab.Kind == NavTabKind.Launcher) { OpenLibraryLauncher(tab.Key); return; }
-            var before = CurrentTab;
-            ShowTab(tab.Key);
-            // WPF :263: the Games pill scrolls to the top from anywhere (the active pill while
-            // scrolled down included); from another zone ShowTab already did.
-            if (tab.Key == "play" && before is not ("playsessions" or "playeyes"))
-                Named<Views.Tabs.PlayTabView>("PlayTab")?.ScrollToZone("games");
+            // Pages, zones and the Just Drop window all go through ShowTab. A zone pill click
+            // scrolls to its zone (Eyes included, though it is Play's landing). WPF :258.
+            _playZoneFromPill = true;
+            try { ShowTab(tab.Key); }
+            finally { _playZoneFromPill = false; }
         }
 
         /// <summary>WPF OpenLibraryLauncher (:274): the handlers the Library's rail rows call.</summary>
@@ -337,19 +480,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private string? _navBaseTitle;
+        private (string? Section, string Tab, string? Page) _navTitleParts = (null, "settings", null);
+        private bool _syncIssueTitle;
+
+        internal void OnSyncHealthChanged(object? sender, int failures)
+        {
+            void Apply()
+            {
+                if (_windowClosed) return;
+                if (failures >= 3) _syncIssueTitle = true;
+                else if (failures == 0) _syncIssueTitle = false;
+                else return;
+                UpdateNavTitle(_navTitleParts.Section, _navTitleParts.Tab, _navTitleParts.Page);
+            }
+            if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
+            else global::Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
+        }
+
 
         /// <summary>WPF UpdateNavTitle (:364): "Conditioning Control Panel - Play › Lobby", the fourth
         /// "you are here" cue. Home's dashboard names only the section.</summary>
         internal void UpdateNavTitle(string? section, string tab, string? pageLabel)
         {
             _navBaseTitle ??= Title;
+            _navTitleParts = (section, tab, pageLabel);
             var sectionLabel = section == null ? null : Loc.Get(NavSections.Find(section)?.LabelKey ?? string.Empty);
             var page = pageLabel ?? (section == NavSections.Home && (string.IsNullOrEmpty(tab) || tab == "settings")
                 ? null : Loc.Get(NavStripTable.PageLabelKey(tab) ?? string.Empty));
-            Title = string.IsNullOrEmpty(sectionLabel) ? _navBaseTitle
+            var title = string.IsNullOrEmpty(sectionLabel) ? _navBaseTitle
                 : string.IsNullOrEmpty(page)
                     ? $"{_navBaseTitle} - {sectionLabel}"
                     : $"{_navBaseTitle} - {sectionLabel} {Loc.Get("nav_crumb_sep")} {page}";
+            Title = _syncIssueTitle ? $"{title} - {Loc.Get("cloud_sync_issue")}" : title;
         }
 
         /// <summary>The label of the Settings section whose pill is checked (null if none). WPF :340.</summary>

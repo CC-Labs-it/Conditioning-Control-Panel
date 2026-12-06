@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -7,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Models;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -16,6 +18,118 @@ namespace CCP.Core.Tests;
 [Collection(SessionStatics.Name)]
 public sealed class RemoteRelayTests
 {
+    [Fact]
+    public async Task Status_advertises_only_available_signal_and_brain_drain_capabilities()
+    {
+        var saved = CoreEngine.StartBrainDrain;
+        try
+        {
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            await r.StartAsync("full");
+            foreach (var available in new[] { false, true })
+            {
+                CoreEngine.StartBrainDrain = available ? () => { } : null;
+                await r.PushStatusNowAsync();
+                var caps = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["caps"]!.ToObject<string[]>()!;
+                Assert.Equal(available ? new[] { "haptic_pattern", "haptic_level", "signal", "screen", "brain_drain" }
+                                       : new[] { "haptic_pattern", "haptic_level", "signal", "screen" }, caps);
+            }
+        }
+        finally { CoreEngine.StartBrainDrain = saved; }
+    }
+
+    // WPF RemoteControlService.cs:1476/:1488 dispatch; :980 panic/session end stop and re-arm on the saved
+    // switch; :1159 a leave only cancels pulses; :1020/:1179 every card closes; :964/:1154 over the wearer's own
+    // run neither touches autonomy nor the cards; :921 the status lists a running autonomy.
+    [Fact]
+    public async Task Remote_autonomy_and_lock_card_route_to_the_head_and_each_teardown_does_what_WPF_does()
+    {
+        var s = CoreSettings.Current;
+        var saved = (RemoteCommands.AutonomyCommand, RemoteCommands.CancelAutonomyPulses, CoreLockCard.ShowHandler,
+            CoreLockCard.CloseAllHandler, s.AutonomyModeEnabled, s.StrictLockEnabled, s.PanicKeyEnabled,
+            RemoteCommands.AutonomyRunning, s.AudioOnlySession, s.TotalSessions, s.FlashEnabled, s.LockCardEnabled);
+        var log = new List<string>();
+        try
+        {
+            (RemoteCommands.AutonomyCommand, CoreLockCard.ShowHandler) = (null, null);
+            foreach (var a in new[] { "start_autonomy", "stop_autonomy", "trigger_lock_card" })
+                Assert.Equal(RemoteCommands.NotOnThisBuild, RemoteCommands.Execute(a, null));
+
+            RemoteCommands.AutonomyCommand = on => { log.Add(on ? "start" : "stop"); return true; };
+            RemoteCommands.CancelAutonomyPulses = () => log.Add("pulses");
+            CoreLockCard.ShowHandler = test => log.Add(test ? "test card" : "card");
+            CoreLockCard.CloseAllHandler = () => log.Add("close");
+            Assert.Null(RemoteCommands.Execute("start_autonomy", null));
+            Assert.Null(RemoteCommands.Execute("stop_autonomy", null));
+            Assert.Null(RemoteCommands.Execute("trigger_lock_card", null));
+            Assert.Equal(new[] { "start", "stop", "card" }, log);
+
+            log.Clear();
+            RemoteCommands.StopEffects(false);   // the controller left: autonomy keeps running
+            Assert.Equal(new[] { "pulses", "close" }, log);
+
+            s.AutonomyModeEnabled = true;
+            log.Clear();
+            Assert.Null(RemoteCommands.Execute("trigger_panic", null));
+            Assert.Equal(new[] { "pulses", "stop", "start", "close" }, log);
+            s.AutonomyModeEnabled = false;
+            log.Clear();
+            Assert.Null(RemoteCommands.Execute("trigger_panic", null));
+            Assert.Equal(new[] { "pulses", "stop", "close" }, log);
+
+            s.AutonomyModeEnabled = true;
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            await r.StartAsync("full");
+            foreach (var on in new[] { true, false })
+            {
+                RemoteCommands.AutonomyRunning = () => on;
+                await r.PushStatusNowAsync();
+                var services = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["active_services"]!.ToObject<string[]>()!;
+                Assert.Equal(on, services.Contains("autonomy"));
+            }
+            log.Clear();
+            f.Answer = _ => Json(HttpStatusCode.NotFound, "{}");
+            await r.PollOnceAsync();   // the session ended
+            Assert.False(r.IsActive);
+            Assert.Equal(new[] { "pulses", "stop", "start" }, log);
+
+            // The wearer's own run (WPF LeavesLocalRun, ReleaseRemoteHoldings :1125): a leave and a session end
+            // leave its services, autonomy and cards alone. Flash off: armed, but never ticks.
+            (s.AudioOnlySession, s.FlashEnabled, s.LockCardEnabled) = (true, false, true);
+            CoreEngine.Start();
+            CoreFlash.Start();
+            LockCardScheduler.Instance.Start();
+            log.Clear();
+            RemoteCommands.StopEffects(false);
+            var f2 = new FakeRelay();
+            using var r2 = Relay(f2);
+            await r2.StartAsync("full");
+            f2.Answer = _ => Json(HttpStatusCode.NotFound, "{}");
+            await r2.PollOnceAsync();
+            Assert.False(r2.IsActive);
+            Assert.Empty(log);
+            Assert.True(CoreFlash.IsRunning);
+            Assert.True(LockCardScheduler.Instance.IsRunning);
+            Assert.Null(RemoteCommands.Execute("trigger_panic", null));   // panic still tears it all down
+            Assert.Equal(new[] { "pulses", "stop", "start", "close" }, log);
+
+            RemoteCommands.AutonomyCommand = _ => false;   // the shell refused: switch, consent or entitlement
+            Assert.Equal(RemoteCommands.AutonomyOff, RemoteCommands.Execute("start_autonomy", null));
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            CoreFlash.Stop();
+            LockCardScheduler.Instance.Stop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (RemoteCommands.AutonomyCommand, RemoteCommands.CancelAutonomyPulses, CoreLockCard.ShowHandler,
+                CoreLockCard.CloseAllHandler, s.AutonomyModeEnabled, s.StrictLockEnabled, s.PanicKeyEnabled,
+                RemoteCommands.AutonomyRunning, s.AudioOnlySession, s.TotalSessions, s.FlashEnabled, s.LockCardEnabled) = saved;
+        }
+    }
+
     private sealed class FakeRelay : HttpMessageHandler
     {
         public readonly List<(string Path, JObject Body)> Seen = new();
@@ -41,11 +155,567 @@ public sealed class RemoteRelayTests
     // hand a stale snapshot to the next one.
     public RemoteRelayTests() => ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
 
+    // WPF RemoteEndRule.cs:26-27, EndSessionNow :344: a leash cut over the wearer's own run still cancels the
+    // pulses, closes every card (:1020) and stops autonomy, re-armed on the saved switch (:980-985).
+    [Fact]
+    public async Task Leash_cut_over_a_local_run_closes_cards_and_resets_autonomy()
+    {
+        var s = CoreSettings.Current;
+        var saved = (RemoteCommands.AutonomyCommand, RemoteCommands.CancelAutonomyPulses, CoreLockCard.CloseAllHandler,
+            s.AutonomyModeEnabled, s.StrictLockEnabled, s.PanicKeyEnabled, s.AudioOnlySession, s.TotalSessions);
+        var log = new List<string>();
+        try
+        {
+            RemoteCommands.AutonomyCommand = on => { log.Add(on ? "start" : "stop"); return true; };
+            RemoteCommands.CancelAutonomyPulses = () => log.Add("pulses");
+            CoreLockCard.CloseAllHandler = () => log.Add("close");
+            (s.AutonomyModeEnabled, s.AudioOnlySession) = (true, true);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            CoreEngine.Start();
+            log.Clear();
+            r.EndSessionNow();
+            Assert.False(r.IsActive);
+            Assert.True(CoreEngine.IsRunning);   // the wearer's engine stays, as WPF
+            Assert.Equal(new[] { "pulses", "close", "pulses", "stop", "start" }, log);
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (RemoteCommands.AutonomyCommand, RemoteCommands.CancelAutonomyPulses, CoreLockCard.CloseAllHandler,
+                s.AutonomyModeEnabled, s.StrictLockEnabled, s.PanicKeyEnabled, s.AudioOnlySession, s.TotalSessions) = saved;
+        }
+    }
+
     private RemoteRelay Relay(FakeRelay f) => new(() => "tok", () => "uid-1", "9.9.9",
         (a, _) => { _ran.Add(a); return null; }, force => _stops.Add(force), f) { AutoPoll = false };
 
     private static void Poll(FakeRelay f, string json) =>
         f.Answer = path => path == "/v2/remote/poll" ? Json(HttpStatusCode.OK, json) : Json(HttpStatusCode.OK, "{}");
+
+    [Fact]
+    public async Task Stop_signal_forces_local_teardown_even_when_post_fails_and_emote_was_recent()
+    {
+        var (old, prevLd) = (CoreSettings.ServiceProvider, LockdownService.Current);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        try
+        {
+            settings.Current.PanicKeyEnabled = true;
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            await r.StartAsync("light");
+            Assert.True((await r.SendEmoteAsync("hi", "", "custom")).ok);
+            f.Answer = _ => throw new HttpRequestException("offline");
+            Assert.False(await r.SendSignalAsync("stop"));
+            Assert.Contains(true, _stops);
+            var body = f.Seen.Last().Body;
+            Assert.Equal("signal", (string?)body["kind"]);
+            Assert.Equal("stop", (string?)body["text"]);
+        }
+        finally { (CoreSettings.ServiceProvider, LockdownService.Current) = (old, prevLd); }
+    }
+
+    // Safety (RemoteHudRules.LocalPanicAllowed, VoicePanicReach.PanicKeyRuns): the wearer's Stop is never more
+    // permissive than the panic key. Under Lockdown or with the key off it stops the remote's effects only:
+    // the session and engine survive and Circe's safety hold stays shut. The signal still goes out.
+    [Theory]
+    [InlineData(true, true)]    // Lockdown on, panic key on
+    [InlineData(false, false)]  // panic key off
+    [InlineData(true, false)]
+    public async Task Stop_signal_under_Lockdown_or_panic_off_stops_only_the_remote_effects(bool lockdown, bool panicKey)
+    {
+        var (old, prevLd, oldStopSession, oldRefresh, oldChaster) = (CoreSettings.ServiceProvider, LockdownService.Current,
+            RemoteCommands.StopSession, RemoteCommands.RefreshOverlays, ConditioningControlPanel.Services.Safety.PanicChasterHold.Service);
+        var (sessionStops, holds) = (0, 0);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        (s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownTripwiresEnabled) = (false, false, false);
+        var ld = LockdownService.Current = new LockdownService();
+        RemoteCommands.StopSession = () => sessionStops++;
+        RemoteCommands.RefreshOverlays = () => { };
+        ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => { holds++; return null; };
+        try
+        {
+            if (lockdown) ld.Activate(TimeSpan.FromMinutes(30));
+            s.PanicKeyEnabled = panicKey;
+            Assert.Equal(lockdown, ld.IsActive);
+            CoreEngine.Start();
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            s.SpiralEnabled = false; await r.StartAsync("light");
+            s.StrictLockEnabled = false; Assert.Null(RemoteCommands.Execute("enable_strict_lock", null)); Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            CoreFlash.Start(); Assert.True(CoreFlash.IsRunning);
+            Assert.True(await r.SendSignalAsync("stop"));
+            Assert.True(CoreFlash.IsRunning);
+            Assert.False(s.StrictLockEnabled); Assert.False(s.SpiralEnabled);
+            Assert.Equal("stop", (string?)f.Seen.Last().Body["text"]);
+            Assert.Equal(0, sessionStops);
+            Assert.True(CoreEngine.IsRunning);
+            Assert.Equal(0, holds);
+            Assert.Equal(lockdown, ld.IsActive);
+        }
+        finally
+        {
+            ld.Deactivate();
+            ld.Dispose();
+            CoreEngine.Stop();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.ReleaseOverlayStop();
+            (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.StopSession, RemoteCommands.RefreshOverlays,
+                ConditioningControlPanel.Services.Safety.PanicChasterHold.Service) = (old, prevLd, oldStopSession, oldRefresh, oldChaster);
+        }
+    }
+
+    // WPF RemoteControlService.V2.cs:87 ApplyEasy: a showing spiral and a controller-set pink halve, the remote
+    // haptic replays at half, a later ask is eased, the floor is 0.25; session end hands the wearer's own back.
+    [Fact]
+    public void Easy_signal_eases_overlays_and_haptics_until_the_session_ends()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        var levels = new List<double>();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = steps => { levels.Add(steps[0].Pulse.Intensity); return null; } };
+        RemoteCommands.ResetEasy();
+        try
+        {
+            var s = settings.Current;
+            (s.SpiralEnabled, s.SpiralOpacity, s.PinkFilterEnabled, s.PinkFilterOpacity) = (true, 60, false, 10);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute,
+                _ => ConditioningControlPanel.Services.Remote.RemoteWearer.HandBackAllButStrict(), f) { AutoPoll = false };
+            r.StartAsync("full").Wait();
+            Poll(f, Cmd("1", "set_pink_opacity", "{\"value\":40}")); r.PollOnceAsync().Wait();
+            Poll(f, Cmd("2", "haptic_level", "{\"level\":80,\"ms\":3000}")); r.PollOnceAsync().Wait();
+            var full = levels.Last();
+            Assert.Equal(40, s.PinkFilterOpacity);
+
+            Assert.True(r.SendSignalAsync("easy").Result);
+            Assert.Equal("easy", (string?)f.Seen.Last().Body["text"]);
+            Assert.Equal(0.5, RemoteCommands.EasyFactor);
+            Assert.Equal((30, 20), (s.SpiralOpacity, s.PinkFilterOpacity));
+            Assert.Equal(full / 2, levels.Last(), 3);
+            r.SendSignalAsync("easy").Wait();
+            r.SendSignalAsync("easy").Wait();
+            Assert.Equal(0.25, RemoteCommands.EasyFactor);
+            Poll(f, Cmd("3", "set_spiral_opacity", "{\"value\":80}")); r.PollOnceAsync().Wait();
+            Assert.Equal(20, s.SpiralOpacity);
+
+            r.StopAsync().Wait();
+            Assert.Equal(1.0, RemoteCommands.EasyFactor);
+            Assert.Equal((60, 10), (s.SpiralOpacity, s.PinkFilterOpacity));
+        }
+        finally
+        {
+            RemoteCommands.RemoteHaptics.Stop();
+            RemoteCommands.ResetEasy();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.StopOverlays(); RemoteCommands.ReleaseOverlayStop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics) = old;
+        }
+    }
+
+    [Fact]
+    public async Task More_signal_posts_without_stopping_and_rejects_unknown_kinds()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        await r.StartAsync("light");
+        Assert.False(await r.SendSignalAsync("unknown"));
+        Assert.True(await r.SendSignalAsync(" MORE "));
+        Assert.Empty(_stops);
+        Assert.Equal("more", (string?)f.Seen.Last().Body["text"]);
+        Assert.Equal("signal", (string?)f.Seen.Last().Body["kind"]);
+    }
+
+    [Fact]
+    public async Task StatusReportsActiveOverlaysAndMindWipe()
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldMindWipe = CoreMindWipe.IsRunningProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var mindWipeRunning = true;
+        CoreMindWipe.IsRunningProvider = () => mindWipeRunning;
+        settings.Current.PinkFilterEnabled = true;
+        settings.Current.SpiralEnabled = true;
+        var fake = new FakeRelay();
+        using var relay = Relay(fake);
+        try
+        {
+            await relay.StartAsync("free");
+            Poll(fake, "{\"controller_connected\":true}");
+            await relay.PollOnceAsync();
+            var active = fake.Seen.Last(x => x.Path == "/v2/remote/status").Body["active_services"]!.Values<string>().ToArray();
+            Assert.Contains("pink_filter", active);
+            Assert.Contains("spiral", active);
+            Assert.Contains("mind_wipe", active);
+            settings.Current.PinkFilterEnabled = false;
+            settings.Current.SpiralEnabled = false;
+            mindWipeRunning = false;
+            var later = DateTime.UtcNow.AddSeconds(16);
+            relay.Now = () => later;
+            await relay.PollOnceAsync();
+            active = fake.Seen.Last(x => x.Path == "/v2/remote/status").Body["active_services"]!.Values<string>().ToArray();
+            Assert.DoesNotContain("pink_filter", active);
+            Assert.DoesNotContain("spiral", active);
+            Assert.DoesNotContain("mind_wipe", active);
+        }
+        finally
+        {
+            await relay.StopAsync();
+            CoreSettings.ServiceProvider = oldSettings;
+            CoreMindWipe.IsRunningProvider = oldMindWipe;
+        }
+    }
+
+    [Theory]
+    [InlineData("show_pink_filter", true, true)]
+    [InlineData("stop_pink_filter", true, false)]
+    [InlineData("show_spiral", false, true)]
+    [InlineData("stop_spiral", false, false)]
+    public void Overlay_commands_set_the_saved_switch(string verb, bool pink, bool enabled)
+    {
+        var old = CoreSettings.ServiceProvider;
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        RemoteCommands.RefreshOverlays = () => { };
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        try
+        {
+            settings.Current.PinkFilterEnabled = settings.Current.SpiralEnabled = !enabled;
+            Assert.Null(RemoteCommands.Execute(verb, null));
+            Assert.Equal(enabled, pink ? settings.Current.PinkFilterEnabled : settings.Current.SpiralEnabled);
+        }
+        finally { RemoteCommands.StopOverlays(); RemoteCommands.ReleaseOverlayStop(); RemoteCommands.RefreshOverlays = oldRefresh; CoreSettings.ServiceProvider = old; }
+    }
+
+    [Theory]
+    [InlineData("set_pink_opacity", -1, 0)]
+    [InlineData("set_pink_opacity", 90, 50)]
+    [InlineData("set_spiral_opacity", 190, 100)]
+    [InlineData("set_spiral_opacity", 42, 42)]
+    public void Overlay_opacity_uses_Wpf_bounds(string verb, int value, int expected)
+    {
+        var old = CoreSettings.ServiceProvider;
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        RemoteCommands.RefreshOverlays = () => { };
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        try
+        {
+            Assert.Null(RemoteCommands.Execute(verb, JObject.FromObject(new { value })));
+            Assert.Equal(expected, verb == "set_pink_opacity" ? settings.Current.PinkFilterOpacity : settings.Current.SpiralOpacity);
+        }
+        finally { RemoteCommands.StopOverlays(); RemoteCommands.ReleaseOverlayStop(); RemoteCommands.RefreshOverlays = oldRefresh; CoreSettings.ServiceProvider = old; }
+    }
+
+    [Fact]
+    public void Remote_mind_wipe_uses_local_clips_and_settings_and_stops_on_disconnect()
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldStart = CoreMindWipe.StartProvider;
+        var oldTrigger = CoreMindWipe.TriggerOnceProvider;
+        var oldStop = CoreMindWipe.StopProvider;
+        var oldCount = CoreMindWipe.ClipCountProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var started = new List<(double, double)>();
+        var triggered = 0; var stopped = 0; var clips = 0;
+        CoreMindWipe.StartProvider = (f, v) => started.Add((f, v));
+        CoreMindWipe.TriggerOnceProvider = () => triggered++;
+        CoreMindWipe.StopProvider = () => stopped++;
+        CoreMindWipe.ClipCountProvider = () => clips;
+        try
+        {
+            settings.Current.MindWipeFrequency = 9; settings.Current.MindWipeVolume = 37;
+            Assert.Null(RemoteCommands.Execute("trigger_mind_wipe", null));
+            Assert.Equal(0, triggered); // WPF: an empty pool is a no-op
+            clips = 1;
+            Assert.Null(RemoteCommands.Execute("trigger_mind_wipe", null));
+            Assert.Equal(1, triggered);
+            Assert.Null(RemoteCommands.Execute("start_mind_wipe", null));
+            Assert.Equal(new[] { (9.0, 0.37) }, started);
+            Assert.Null(RemoteCommands.Execute("stop_mind_wipe", null));
+            Assert.Equal(1, stopped);
+            RemoteCommands.StopEffects(force: false);
+            Assert.Equal(2, stopped);
+        }
+        finally
+        {
+            CoreMindWipe.StartProvider = oldStart; CoreMindWipe.TriggerOnceProvider = oldTrigger;
+            CoreMindWipe.StopProvider = oldStop; CoreMindWipe.ClipCountProvider = oldCount;
+            CoreSettings.ServiceProvider = oldSettings; RemoteCommands.ReleaseOverlayStop();
+        }
+    }
+
+    [Fact]
+    public void Overlay_commands_refresh_without_starting_engine_and_remote_cleanup_restores_switches()
+    {
+        var old = CoreSettings.ServiceProvider;
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var states = new List<bool>();
+        var renderedPink = false;
+        RemoteCommands.RefreshOverlays = () => { states.Add(RemoteCommands.OverlayRunning); renderedPink = settings.Current.PinkFilterEnabled; };
+        try
+        {
+            Assert.False(CoreEngine.IsRunning);
+            settings.Current.PinkFilterEnabled = settings.Current.SpiralEnabled = false;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Take();
+            settings.Current.PinkFilterOpacity = 17;
+            Assert.Null(RemoteCommands.Execute("set_pink_opacity", null));
+            Assert.Empty(states);
+            Assert.Equal(17, settings.Current.PinkFilterOpacity);
+            Assert.Null(RemoteCommands.Execute("set_pink_opacity", new JObject()));
+            Assert.Equal(25, settings.Current.PinkFilterOpacity);
+            Assert.Null(RemoteCommands.Execute("show_pink_filter", null));
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.Stop(); // panic/Stop reaches remote-only overlays too
+            Assert.False(states[^1]);
+            Assert.True(RemoteCommands.OverlaysStopped);
+            Assert.True(settings.Current.PinkFilterEnabled);
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Assert.True(states[^1]);
+            Assert.False(RemoteCommands.OverlaysStopped);
+            RemoteCommands.StopEffects(force: false); // opted-in disconnect, no local run
+            Assert.False(states[^1]);
+            Assert.False(settings.Current.SpiralEnabled || settings.Current.PinkFilterEnabled); // WPF wearer restoration
+            Assert.False(renderedPink);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.StopOverlays(); RemoteCommands.ReleaseOverlayStop();
+            RemoteCommands.RefreshOverlays = oldRefresh; CoreSettings.ServiceProvider = old;
+        }
+    }
+
+    [Fact]
+    public void Remote_cleanup_over_a_local_run_and_panic_keep_wearer_values()
+    {
+        var old = CoreSettings.ServiceProvider;
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        var (oldStopSession, sessionStops) = (RemoteCommands.StopSession, 0);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            CoreEngine.Start();
+            settings.Current.PinkFilterEnabled = true;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Take();
+            Assert.Null(RemoteCommands.Execute("set_pink_opacity", JObject.FromObject(new { value = 30 })));
+            RemoteCommands.StopSession = () => sessionStops++;
+            RemoteCommands.StopEffects(force: false); // user unticks Remote Control mid-run (WPF LeavesLocalRun, #1405)
+            Assert.False(RemoteCommands.OverlaysStopped);
+            Assert.True(settings.Current.PinkFilterEnabled);
+            Assert.Equal(0, sessionStops);   // the subject's own session is not the remote's to end
+            RemoteCommands.StopEffects(force: true); // trigger_panic takes the run and the remote switches down
+            Assert.False(CoreEngine.IsRunning);
+            Assert.Equal(1, sessionStops);   // WPF StopSessionFromRemote
+            Assert.True(settings.Current.PinkFilterEnabled); // base wearer restoration wins
+        }
+        finally
+        {
+            RemoteCommands.StopSession = oldStopSession;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            CoreEngine.Stop(); RemoteCommands.ReleaseOverlayStop();
+            RemoteCommands.RefreshOverlays = oldRefresh; CoreSettings.ServiceProvider = old;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Throwing_overlay_refresh_cannot_prevent_safety_handback(bool force, bool wearerStrict)
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            CoreEngine.Start();
+            var s = settings.Current;
+            s.StrictLockEnabled = wearerStrict;
+            s.PanicKeyEnabled = true;
+            s.PinkFilterEnabled = true;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Take();
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.Null(RemoteCommands.Execute("stop_pink_filter", null));
+            s.PanicKeyEnabled = false; // a stale disabled panic key must also follow the release rule
+            bool? strictAtRefresh = null, panicAtRefresh = null;
+            RemoteCommands.RefreshOverlays = () =>
+            {
+                if (!s.PinkFilterEnabled) return; // the earlier Stop pass has not restored visuals yet
+                strictAtRefresh = s.StrictLockEnabled;
+                panicAtRefresh = s.PanicKeyEnabled;
+                throw new InvalidOperationException("overlay window failed to show");
+            };
+            var error = Record.Exception(() => RemoteCommands.StopEffects(force));
+            Assert.Equal((bool?)wearerStrict, strictAtRefresh); // WPF safety release precedes refresh
+            Assert.Equal((bool?)true, panicAtRefresh);
+            Assert.Null(error);
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop(); // session-end cleanup
+            Assert.Equal(wearerStrict, s.StrictLockEnabled);
+            Assert.True(s.PanicKeyEnabled);
+        }
+        finally
+        {
+            RemoteCommands.RefreshOverlays = () => { };
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            CoreEngine.Stop(); RemoteCommands.ReleaseOverlayStop();
+            RemoteCommands.RefreshOverlays = oldRefresh;
+            CoreSettings.ServiceProvider = oldSettings;
+        }
+    }
+
+    [Fact]
+    public async Task Status_publishes_available_sessions_and_live_progress()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        var custom = new Session { Id = "custom-test", Name = "Custom test", Icon = "C", DurationMinutes = 3, Difficulty = SessionDifficulty.Hard, IsAvailable = true, Source = SessionSource.Custom, Phases = { new SessionPhase { Name = "First" } } };
+        var unavailable = new Session { Id = "unavailable-test", IsAvailable = false };
+        var runner = new SessionRunner(new SessionLogService());
+        r.SessionsProvider = () => Session.GetAllSessions().Concat(new[] { custom, unavailable });
+        r.SessionRunnerProvider = () => runner;
+        await r.StartAsync("light");
+        try
+        {
+            await r.PushStatusNowAsync();
+            var idle = f.Seen.Last(x => x.Path == "/v2/remote/status").Body;
+            var list = (JArray)idle["available_sessions"]!;
+            Assert.Contains(list, x => (string?)x["id"] == custom.Id && (string?)x["name"] == custom.GetModeAwareName() && (string?)x["icon"] == "C" && (int?)x["duration_minutes"] == 3 && (string?)x["difficulty"] == "Hard");
+            Assert.Contains(list, x => Session.GetAllSessions().Any(s => s.IsAvailable && s.Id == (string?)x["id"]));
+            Assert.DoesNotContain(list, x => (string?)x["id"] == unavailable.Id || Session.GetAllSessions().Any(s => !s.IsAvailable && s.Id == (string?)x["id"]));
+            Assert.Equal(JTokenType.Null, idle["session_info"]!.Type);
+            runner.Start(custom);
+            await r.PushStatusNowAsync();
+            var running = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["session_info"]!;
+            Assert.Equal(custom.GetModeAwareName(), (string?)running["name"]);
+            Assert.Equal("C", (string?)running["icon"]);
+            Assert.Equal(180, (int?)running["total_seconds"]);
+            Assert.False((bool)running["is_paused"]!);
+            Assert.Equal(custom.GetModeAwarePhaseName(custom.Phases[0]), (string?)running["current_phase"]);
+            runner.Pause();
+            runner._pausedElapsed = TimeSpan.FromSeconds(17);
+            await r.PushStatusNowAsync();
+            var paused = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["session_info"]!;
+            Assert.True((bool)paused["is_paused"]!);
+            Assert.Equal(17, (int?)paused["elapsed_seconds"]);
+        }
+        finally { runner.Stop(); CoreEngine.Stop(); CoreSession.IsSessionRunningProvider = null; }
+    }
+
+    [Fact]
+    public async Task Status_advertises_only_features_available_on_this_head()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        await r.StartAsync("full");
+        Poll(f, "{\"controller_connected\":true}");
+        await r.PollOnceAsync();
+        var caps = f.Seen.Last(s => s.Path == "/v2/remote/status").Body["caps"];
+        Assert.Equal(CoreEngine.StartBrainDrain != null
+            ? new[] { "haptic_pattern", "haptic_level", "signal", "screen", "brain_drain" }
+            : new[] { "haptic_pattern", "haptic_level", "signal", "screen" }, caps!.Values<string>().ToArray());
+    }
+
+    // WPF RemoteControlService.Screen.cs:71-317 and RemoteControlService.cs:671,728-742: the status carries the
+    // live preview (media counts, Easy, the event feed with the controller's own word) and goes again within a
+    // second when the preview moved, not only on the 5 s heartbeat. A note after the session ended is dropped.
+    [Fact]
+    public async Task Status_carries_the_live_preview_and_pushes_again_when_it_moves()
+    {
+        var assets = Directory.CreateTempSubdirectory("remote-screen-").FullName;
+        var saved = (CorePaths.EffectiveAssetsProvider, CoreSubliminal.CustomShowProvider, CoreSettings.ServiceProvider);
+        var settings = new SettingsService();
+        try
+        {
+            CoreSettings.ServiceProvider = () => settings;
+            Directory.CreateDirectory(Path.Combine(assets, "images", "sub"));
+            Directory.CreateDirectory(Path.Combine(assets, "videos"));
+            foreach (var name in new[] { "images/a.png", "images/sub/b.jpg", "images/notes.txt", "videos/c.mp4" })
+                File.WriteAllText(Path.Combine(assets, name), "x");
+            CorePaths.EffectiveAssetsProvider = () => assets;
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.ResetCounts();
+            CoreSubliminal.CustomShowProvider = _ => ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Word();   // the head draws it
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            var now = DateTime.UtcNow;
+            r.Now = () => now;
+            await r.StartAsync("full");
+            Poll(f, "{\"controller_connected\":true}");
+            await r.PollOnceAsync();   // the join pushes
+            await ConditioningControlPanel.Services.Remote.RemoteScreenFeed.LastCount;
+            int Pushes() => f.Seen.Count(x => x.Path == "/v2/remote/status");
+            var pushes = Pushes();
+
+            Assert.Null(RemoteCommands.Execute("trigger_custom_subliminal", JObject.Parse("{\"text\":\" good girl \"}")));
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Word();   // a pool word later never carries text
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Flash(online: true);
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("pop");
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.CountEnded(right: false);   // BubbleCountScheduler.OnComplete
+            await r.PollOnceAsync();
+            Assert.Equal(pushes, Pushes());   // under the 1 s gap
+            now = now.AddSeconds(1.5);
+            await r.PollOnceAsync();
+            Assert.Equal(pushes + 1, Pushes());   // the preview moved; the 5 s heartbeat is not due
+            var screen = (JObject)f.Seen.Last(x => x.Path == "/v2/remote/status").Body["screen"]!;
+            Assert.Equal(2, (int)screen["media"]!["pictures"]!);
+            Assert.Equal(1, (int)screen["media"]!["videos"]!);
+            Assert.Equal(1.0, (double)screen["easy"]!);
+            var ev = screen["ev"]!.Select(e => e["k"] + ":" + (e["text"] ?? e["src"])).ToArray();
+            Assert.Equal(new[] { "word:good girl", "word:", "flash:online", "pop:", "count:" }, ev);
+            Assert.False((bool)screen["count"]!["right"]!);
+
+            now = now.AddSeconds(1.5);
+            await r.PollOnceAsync();
+            Assert.Equal(pushes + 1, Pushes());   // nothing moved
+
+            await r.StopAsync();
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("pop");
+            Assert.DoesNotContain(ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Read().Events, e => e.Kind == "pop");
+        }
+        finally
+        {
+            (CorePaths.EffectiveAssetsProvider, CoreSubliminal.CustomShowProvider, CoreSettings.ServiceProvider) = saved;
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.ResetCounts();
+            Directory.Delete(assets, true);
+        }
+    }
+
+    // WPF RemoteControlService.cs:928-929: a running bouncing text shows as the bounce_text indicator.
+    [Fact]
+    public async Task Status_lists_bounce_text_while_it_runs()
+    {
+        var saved = CoreBouncingText.IsRunningProvider;
+        try
+        {
+            CoreBouncingText.IsRunningProvider = () => true;
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            await r.StartAsync("full");
+            await r.PushStatusNowAsync();
+            var active = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["active_services"]!.Values<string>().ToArray();
+            Assert.Contains("bounce_text", active);
+        }
+        finally { CoreBouncingText.IsRunningProvider = saved; }
+    }
 
     [Fact]
     public void A_sandbox_never_reaches_the_real_relay()
@@ -90,6 +760,80 @@ public sealed class RemoteRelayTests
         Assert.Equal("the panic key stays on", (string?)status["reason"]);   // WPF 719ed9ca5
     }
 
+    // WPF RemoteControlService.cs:1235: a refusal is also sent to the controller as a custom emote.
+    [Theory]
+    [InlineData("disable_panic", "ignored", "Not allowed: the panic key stays on")]
+    [InlineData("resume_session", "panic", "Not allowed: panic")]
+    [InlineData("trigger_haptic", "no_device", "Can't open that: no_device")]
+    [InlineData("play_hypnotube", "browser unavailable", "Can't open that: browser unavailable")]
+    public async Task Refused_commands_send_an_emote(string action, string reason, string expected)
+    {
+        var f = new FakeRelay();
+        using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => reason, _ => { }, f) { AutoPoll = false };
+        r.ResumeSession = _ => reason;
+        await r.StartAsync("full");
+        Poll(f, Cmd("1", action, "{\"url\":\"https://hypnotube.com/video/video-123.html\"}"));
+        await r.PollOnceAsync();
+        var emote = Assert.Single(f.Seen.Where(x => x.Path == "/v2/remote/emote")).Body;
+        Assert.Equal(expected, (string?)emote["text"]);
+        Assert.Equal("🚫", (string?)emote["icon"]);
+        Assert.Equal("custom", (string?)emote["kind"]);
+        Assert.Equal("uid-1", (string?)emote["unified_id"]);
+    }
+
+    [Fact]
+    public async Task Refusal_emote_is_limited_to_60_characters()
+    {
+        var f = new FakeRelay();
+        using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => new string('x', 100), _ => { }, f) { AutoPoll = false };
+        await r.StartAsync("full");
+        Poll(f, Cmd("1", "play_hypnotube", "{\"url\":\"https://hypnotube.com/video/video-123.html\"}"));
+        await r.PollOnceAsync();
+        var emote = Assert.Single(f.Seen.Where(x => x.Path == "/v2/remote/emote")).Body;
+        Assert.Equal(("Can't open that: " + new string('x', 100)).Substring(0, 60), (string?)emote["text"]);
+    }
+
+    [Fact]
+    public async Task Panic_during_dispatch_drops_the_refusal_emote()
+    {
+        var previous = CoreDispatch.InvokeProvider;
+        try
+        {
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            await r.StartAsync("full");
+            CoreDispatch.InvokeProvider = (fn, _) => { RemoteCommands.StopHaptics(); return (true, "panic"); };
+            Poll(f, Cmd("1", "resume_session"));
+            await r.PollOnceAsync();
+            Assert.DoesNotContain(f.Seen, x => x.Path == "/v2/remote/emote");
+        }
+        finally { CoreDispatch.InvokeProvider = previous; }
+    }
+
+    [Fact]
+    public async Task Resume_routes_to_head_and_reports_panic()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        string? refusal = "panic";
+        var calls = 0;
+        r.ResumeSession = _ => { calls++; return refusal; };
+        await r.StartAsync("full");
+        Poll(f, "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"resume_session\"}]}");
+        await r.PollOnceAsync();
+        var status = f.Seen.Last(s => s.Path == "/v2/remote/status").Body["last_executed"]!;
+        Assert.Equal("fail", (string?)status["status"]);
+        Assert.Equal("panic", (string?)status["reason"]);
+        Assert.Equal(1, calls);
+        Assert.Empty(_ran);
+        refusal = null;
+        Poll(f, "{\"controller_connected\":true,\"commands\":[{\"id\":\"2\",\"action\":\"resume_session\"}]}");
+        await r.PollOnceAsync();
+        status = f.Seen.Last(s => s.Path == "/v2/remote/status").Body["last_executed"]!;
+        Assert.Equal("ok", (string?)status["status"]);
+        Assert.Equal(2, calls);
+    }
+
     [Fact]
     public void Lockdown_refuses_only_enable_strict_lock()
     {
@@ -129,6 +873,7 @@ public sealed class RemoteRelayTests
             Poll(f, "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"enable_strict_lock\"},{\"id\":\"2\",\"action\":\"start_flash\"}]}");
             await r.PollOnceAsync();
             Assert.Equal(new[] { "start_flash" }, _ran);
+            Assert.Equal("Can't open that: not while on a leash", (string?)f.Seen.Single(x => x.Path == "/v2/remote/emote").Body["text"]);
             var status = f.Seen.Last(s => s.Path == "/v2/remote/status").Body["last_executed"]!;
             Assert.Equal("start_flash", (string?)status["action"]);
         }
@@ -178,11 +923,14 @@ public sealed class RemoteRelayTests
     {
         var f = new FakeRelay();
         using var r = Relay(f);
+        var now = new DateTime(2026, 10, 30, 12, 0, 0, DateTimeKind.Utc);
+        r.Now = () => now;
         await r.StartAsync("light");
         f.Answer = _ => Json((HttpStatusCode)429, "{}");
         await r.PollOnceAsync();
         await r.PollOnceAsync();
         Assert.Equal(20, r.PollInterval);
+        Assert.Null(r.LastEndedUtc);
 
         var ended = 0;
         r.SessionEnded += (_, _) => ended++;
@@ -191,6 +939,10 @@ public sealed class RemoteRelayTests
         Assert.False(r.IsActive);
         Assert.Null(r.SessionCode);
         Assert.Equal(1, ended);
+        Assert.Equal(now, r.LastEndedUtc);   // WPF LastEndedUtc: Circe's remote grace starts here
+        now = now.AddMinutes(1);
+        await r.StopAsync();
+        Assert.Equal(now.AddMinutes(-1), r.LastEndedUtc); // idle cleanup does not restart grace
         Assert.Equal(new[] { false }, _stops);   // the subject's own run survives (#878)
     }
 
@@ -231,7 +983,7 @@ public sealed class RemoteRelayTests
             Assert.Null(RemoteCommands.Execute("trigger_panic", null));
             Assert.True(s.StrictLockEnabled);
             Assert.True(s.PanicKeyEnabled);
-            Assert.Equal(RemoteCommands.NotOnThisBuild, RemoteCommands.Execute("play_hypnotube", null));
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("remote_invalid_hypnotube_url"), RemoteCommands.Execute("play_hypnotube", null));   // WPF :1422
 
             s.StrictLockEnabled = false;
             ConditioningControlPanel.Services.Remote.RemoteWearer.Take();
@@ -289,6 +1041,79 @@ public sealed class RemoteRelayTests
             LockdownService.Current = prev;
             ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
             (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.StopEffectsOnRemoteDisconnect) = saved;
+        }
+    }
+
+    // WPF ReleaseHoldingsForExit (RemoteControlService.V2.cs:261, main bafe52cfc): exit hands back the controller's
+    // strict lock before the final save, keeps the wearer's own, and refuses a command fetched before exit.
+    [Fact]
+    public async Task Exit_releases_the_controllers_strict_lock_keeps_the_wearers_and_refuses_late_commands()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.StrictLockEnabled, s.PanicKeyEnabled);
+        var savedInvoke = CoreDispatch.InvokeProvider;
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled) = (false, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, _ => { }, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            r.ReleaseHoldingsForExit();
+            r.ReleaseHoldingsForExit();   // idempotent
+            Assert.False(s.StrictLockEnabled);
+            Assert.True(s.PanicKeyEnabled);
+
+            s.StrictLockEnabled = true;   // the wearer's own
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Take();
+            r.ReleaseHoldingsForExit();
+            Assert.True(s.StrictLockEnabled);
+
+            // A command fetched before exit whose UI dispatch lands after it is refused.
+            s.StrictLockEnabled = false;
+            Func<object?>? parked = null;
+            CoreDispatch.InvokeProvider = (fn, _) => { parked ??= fn; return (false, null); };
+            Poll(f, "{\"controller_connected\":true,\"commands\":[{\"id\":\"3\",\"action\":\"enable_strict_lock\"}]}");
+            await r.PollOnceAsync();
+            r.ReleaseHoldingsForExit();
+            Assert.Equal("the controller left", parked!());
+            Assert.False(s.StrictLockEnabled);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (s.StrictLockEnabled, s.PanicKeyEnabled) = saved;
+            CoreDispatch.InvokeProvider = savedInvoke;
+        }
+    }
+
+    // The exit release keeps the Lockdown rule: its forced strict lock stays on, its disabled panic key stays off.
+    [Fact]
+    public async Task Exit_mid_lockdown_keeps_the_forced_strict_lock_and_the_panic_key_off()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey);
+        var prev = LockdownService.Current;
+        var ld = LockdownService.Current = new LockdownService();
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey) = (false, true, true, true);
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, _ => { }, new FakeRelay()) { AutoPoll = false };
+            await r.StartAsync("full");
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            ld.Activate(TimeSpan.FromMinutes(30));
+            r.ReleaseHoldingsForExit();
+            Assert.True(s.StrictLockEnabled);       // the Lockdown forced it
+            Assert.False(s.PanicKeyEnabled);       // the Lockdown holds it off
+            Assert.False(ld.RecordedStrictLock);   // ...and will put the wearer's own back
+        }
+        finally
+        {
+            ld.Deactivate();
+            ld.Dispose();
+            LockdownService.Current = prev;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey) = saved;
         }
     }
 
@@ -566,6 +1391,25 @@ public sealed class RemoteRelayTests
     }
 
     [Fact]
+    public async Task More_signal_bypasses_emote_debounce_and_reports_failure()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        Assert.False(await r.SendMoreSignalAsync());
+        await r.StartAsync("light");
+        Assert.True((await r.SendEmoteAsync("hello", "", "custom")).ok);
+        Assert.True(await r.SendMoreSignalAsync());
+        var body = f.Seen.Last(s => s.Path == "/v2/remote/emote").Body;
+        Assert.Equal("uid-1", (string?)body["unified_id"]);
+        Assert.Equal("more", (string?)body["text"]);
+        Assert.Equal("", (string?)body["icon"]);
+        Assert.Equal("signal", (string?)body["kind"]);
+        f.Answer = _ => Json(HttpStatusCode.ServiceUnavailable, "{}");
+        Assert.False(await r.SendMoreSignalAsync());
+        await r.StopAsync();
+    }
+
+    [Fact]
     public async Task Emotes_post_trimmed_debounce_double_clicks_and_report_the_rate_limit()
     {
         var f = new FakeRelay();
@@ -590,4 +1434,160 @@ public sealed class RemoteRelayTests
         f.Answer = _ => Json((HttpStatusCode)429, "{\"retry_after_seconds\":7}");
         Assert.Equal((false, "rate_limited", (int?)7), await r.SendEmoteAsync("again", "", "custom"));
     }
+    [Fact]
+    public void Custom_subliminal_uses_the_silent_custom_surface_and_blank_input_is_a_noop()
+    {
+        var old = (CoreSubliminal.ShowProvider, CoreSubliminal.CustomShowProvider);
+        var spoken = new List<string>();
+        var custom = new List<string>();
+        CoreSubliminal.ShowProvider = spoken.Add;
+        CoreSubliminal.CustomShowProvider = custom.Add;
+        try
+        {
+            Assert.Null(RemoteCommands.Execute("trigger_custom_subliminal", new JObject { ["text"] = "<b>Relax</b>" }));
+            Assert.Equal(new[] { "<b>Relax</b>" }, custom);   // the head sanitizes before haptic/card
+            Assert.Empty(spoken);                          // never a linked whisper or 20 XP
+            Assert.Null(RemoteCommands.Execute("trigger_custom_subliminal", new JObject { ["text"] = "  " }));
+            Assert.Single(custom);
+            CoreSubliminal.CustomShowProvider = null;
+            Assert.Equal(RemoteCommands.NotOnThisBuild,
+                RemoteCommands.Execute("trigger_custom_subliminal", new JObject { ["text"] = "Relax" }));
+            Assert.Empty(spoken);                          // never fall back to an audible phrase
+        }
+        finally { (CoreSubliminal.ShowProvider, CoreSubliminal.CustomShowProvider) = old; }
+    }
+
+    [Theory]
+    [InlineData("end", false)]
+    [InlineData("panic", false)]
+    [InlineData("disconnect", false)]
+    [InlineData("end", true)]
+    public async Task Melt_verbs_restore_the_wearers_setting_and_player(string end, bool own)
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, s.StopEffectsOnRemoteDisconnect, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain);
+        var starts = 0; var stops = 0;
+        try
+        {
+            s.BrainDrainEnabled = own; s.StopEffectsOnRemoteDisconnect = true;
+            CoreEngine.StartBrainDrain = () => starts++;
+            CoreEngine.StopBrainDrain = () => stops++;
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "start_brain_drain")); await r.PollOnceAsync();
+            Assert.True(s.BrainDrainEnabled); Assert.Equal(1, starts);
+            if (end == "end") await r.StopAsync();
+            else if (end == "panic") RemoteCommands.StopEffects(true);
+            else { Poll(f, "{\"controller_connected\":false}"); await r.PollOnceAsync(); }
+            Assert.Equal(own, s.BrainDrainEnabled);
+            if (!own) Assert.True(stops > 0);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (s.BrainDrainEnabled, s.StopEffectsOnRemoteDisconnect, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = saved;
+        }
+    }
+
+    [Fact]
+    public void Melt_stop_verb_turns_the_setting_and_player_off()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, CoreEngine.StopBrainDrain);
+        var stops = 0;
+        try
+        {
+            s.BrainDrainEnabled = true; CoreEngine.StopBrainDrain = () => stops++;
+            Assert.Null(RemoteCommands.Execute("stop_brain_drain", null));
+            Assert.False(s.BrainDrainEnabled); Assert.Equal(1, stops);
+        }
+        finally { (s.BrainDrainEnabled, CoreEngine.StopBrainDrain) = saved; }
+    }
+
+    [Fact]
+    public async Task Melt_stop_hands_the_wearers_on_value_and_player_back_at_end()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, s.AudioOnlySession, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain);
+        var starts = 0; var stops = 0;
+        try
+        {
+            s.BrainDrainEnabled = true; s.AudioOnlySession = false;
+            CoreEngine.StartBrainDrain = () => starts++; CoreEngine.StopBrainDrain = () => stops++;
+            CoreEngine.Start(); starts = 0;
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "stop_brain_drain")); await r.PollOnceAsync();
+            Assert.False(s.BrainDrainEnabled); Assert.Equal(1, stops);
+            await r.StopAsync();
+            Assert.True(s.BrainDrainEnabled); Assert.Equal(1, starts);
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (s.BrainDrainEnabled, s.AudioOnlySession, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = saved;
+        }
+    }
+
+    [Fact]
+    public async Task Melt_panic_restores_enabled_setting_without_restarting_player()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain);
+        var playing = false; var starts = 0;
+        try
+        {
+            s.BrainDrainEnabled = true;
+            CoreEngine.StartBrainDrain = () => { starts++; playing = true; };
+            CoreEngine.StopBrainDrain = () => playing = false;
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "stop_brain_drain")); await r.PollOnceAsync();
+            RemoteCommands.StopEffects(true);
+            Assert.True(s.BrainDrainEnabled);
+            Assert.False(playing); Assert.Equal(0, starts);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (s.BrainDrainEnabled, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = saved;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Melt_session_end_stops_idle_player_but_preserves_wearers_running_engine(bool running)
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, s.AudioOnlySession, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain);
+        var playing = false;
+        try
+        {
+            s.BrainDrainEnabled = true; s.AudioOnlySession = false;
+            CoreEngine.StartBrainDrain = () => playing = true;
+            CoreEngine.StopBrainDrain = () => playing = false;
+            if (running) CoreEngine.Start();
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "start_brain_drain")); await r.PollOnceAsync();
+            Assert.True(playing);
+            await r.StopAsync();
+            Assert.True(s.BrainDrainEnabled);
+            Assert.Equal(running, playing);
+            Assert.Equal(running, CoreEngine.IsRunning);
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (s.BrainDrainEnabled, s.AudioOnlySession, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = saved;
+        }
+    }
+
 }

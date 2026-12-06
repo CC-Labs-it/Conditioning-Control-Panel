@@ -18,6 +18,20 @@ namespace ConditioningControlPanel.Avalonia.Controls
     /// </summary>
     public static class IconMap
     {
+        public const string Chaperone = "💞";
+        public const string Bound = "⛓";   // WPF ChaosModeService.cs:1290 Bound feed lines, rendered as Link.
+        public const string FriendRequest = "💌"; // WPF Services/Friends/FriendsLanding.cs:320,365: Inbox row data, rendered as Mail.
+        // Stable keys for the shared InboxItem string hint, resolved by IconGlyph in the flyout.
+        public const string DailyGiftRelockKey = "daily-gift.relock";
+        public const string InviteClaimedKey = "invite.claimed";
+        public const string InviteSubscribedKey = "invite.subscribed";
+        public const string PatronGalleryKey = "conv.patron-gallery"; // WPF MainWindow.Inbox.cs:511 "🏅" row, rendered as Trophy.
+        public const string CompanionCapKey = "conv.companion-cap";   // WPF MainWindow.Inbox.cs:476 "💬" row, rendered as Chat.
+        public const string LapseKey = "conv.lapse";                  // WPF MainWindow.Inbox.cs lapse "⏳" rows, rendered as HourglassHalf.
+        public const string LapseReconnectKey = "conv.lapse-reconnect"; // WPF MainWindow.Inbox.cs reconnect "🔑" row, rendered as Key.
+
+        public const string StartHere = "🧭"; // WPF MainWindow.StartHere.cs:34: the first-run offer Inbox row, rendered as CompassNorthwest.
+        public const string PossessionRules = "🕶"; // WPF MainWindow.Lab.cs:1122: the warden's rules Inbox row, rendered as Glasses.
         private const IconVariant R = IconVariant.Regular, F = IconVariant.Filled;
         private static readonly Dictionary<string, IconEntry> ByGlyph = new();
         private static readonly Dictionary<char, IconKind> ByMdl2 = new();
@@ -51,16 +65,17 @@ namespace ConditioningControlPanel.Avalonia.Controls
             M(IconKind.QuestionCircle, R, null, "❓"); M(IconKind.Info, R, null, "ℹ");
             M(IconKind.Prohibited, R, Danger, "🚫");
             M(IconKind.Prohibited, F, Danger, "⛔");
-            M(IconKind.HourglassHalf, R, null, "⏳", "⌛"); M(IconKind.Timer, R, null, "⏱"); M(IconKind.Clock, R, null, "🕰");
+            M(IconKind.HourglassHalf, R, null, "⏳", "⌛", LapseKey); M(IconKind.Timer, R, null, "⏱"); M(IconKind.Clock, R, null, "🕰");
             M(IconKind.ArrowSync, R, null, "🔄"); M(IconKind.ArrowClockwise, R, null, "↻"); M(IconKind.ArrowRepeatAll, R, null, "🔁");
             M(IconKind.Lightbulb, R, null, "💡"); M(IconKind.Search, R, null, "🔍", "🔎"); M(IconKind.Alert, R, null, "🔔");
             M(IconKind.Megaphone, R, null, "📣"); M(IconKind.Settings, R, null, "⚙"); M(IconKind.WrenchScrewdriver, R, null, "🛠");
             M(IconKind.Wrench, R, null, "🔧"); M(IconKind.Bug, R, null, "🐛", "🐞"); M(IconKind.SignOut, R, null, "⏻");
-            M(IconKind.CloudOff, R, null, "📴"); M(IconKind.PlugDisconnected, R, null, "🔌"); M(IconKind.DoorArrowLeft, R, null, "🚪");
+            M(IconKind.CloudOff, R, null, "📴"); M(IconKind.PlugDisconnected, R, null, "🔌"); M(IconKind.DoorArrowLeft, R, null, "🚪", DailyGiftRelockKey);
             M(IconKind.Rocket, R, null, "🚀"); M(IconKind.LocalLanguage, R, null, "🌍"); M(IconKind.Desktop, R, null, "🖥");
             M(IconKind.Keyboard, R, null, "⌨", "📐"); M(IconKind.Window, R, null, "🪟"); M(IconKind.ArrowCircleUp, R, null, "⬆");
             M(IconKind.ArrowDown, R, null, "⬇", "↓");
 
+            M(IconKind.Bookmark, R, null, "🔖");
             // D2 media, files, data
             M(IconKind.Play, F, null, "▶");
             M(IconKind.Pause, F, null, "⏸");
@@ -81,7 +96,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             M(IconKind.Library, R, null, "📚"); M(IconKind.BookOpen, R, null, "📖"); M(IconKind.History, R, null, "📜");
             M(IconKind.Calendar, R, null, "📅");          // CalendarLtr is not in 2.1.343
             M(IconKind.DataBarVertical, R, null, "📊"); M(IconKind.ArrowTrending, R, null, "📈"); M(IconKind.NumberSymbol, R, null, "🔢");
-            M(IconKind.TextFont, R, null, "🔤"); M(IconKind.Open, R, null, "↗"); M(IconKind.ArrowUpLeft, R, null, "↖");
+            M(IconKind.TextFont, R, null, "🔤"); M(IconKind.Open, R, null, "↗", "⧉"); M(IconKind.ArrowUpLeft, R, null, "↖");
             M(IconKind.ArrowDownRight, R, null, "↘"); M(IconKind.ArrowDownLeft, R, null, "↙"); M(IconKind.ArrowUp, R, null, "↑");
             M(IconKind.ArrowLeft, R, null, "←"); M(IconKind.ArrowRight, R, null, "→"); M(IconKind.Add, R, null, "➕", "＋");
             M(IconKind.Subtract, R, null, "−", "➖", "─"); M(IconKind.FullScreenMaximize, R, null, "⛶");
@@ -90,7 +105,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             M(IconKind.LockClosed, F, Tier1, "🔒");
             M(IconKind.LockOpen, R, null, "🔓");
             M(IconKind.LockClosedKey, F, null, "🔐");
-            M(IconKind.Key, R, null, "🔑");
+            M(IconKind.Key, R, null, "🔑", LapseReconnectKey);
             M(IconKind.Beaker, F, Tier2, "🧪", "⚗");
             M(IconKind.Shield, F, null, "🛡", "🛟");       // Lifebuoy missing -> listed fallback
             M(IconKind.Diamond, F, Gem, "💎");
@@ -98,16 +113,18 @@ namespace ConditioningControlPanel.Avalonia.Controls
             M(IconKind.Money, R, null, "💰");
             M(IconKind.Star, F, Gold, "⭐", "★");
             M(IconKind.Star, R, Gold, "☆");
-            M(IconKind.Trophy, F, Gold, "🏆");
+            M(IconKind.Trophy, F, Gold, "🏆", PatronGalleryKey);
             M(IconKind.Crown, F, Gold, "👑");
-            M(IconKind.Gift, R, null, "🎁"); M(IconKind.TicketDiagonal, R, null, "🎟");
+            M(IconKind.Gift, R, null, "🎁"); M(IconKind.TicketDiagonal, R, null, "🎟", InviteClaimedKey);
             M(IconKind.Sparkle, F, null, "✨", "✦", "🎉", "🔮"); // Confetti missing -> listed fallback
             M(IconKind.Sparkle, R, null, "✧", "💫");
-            M(IconKind.Heart, F, Heart, "💗", "💖", "💕", "💞", "🩷", "💜", "♥", "❤");
+            M(IconKind.Heart, F, Heart, "💗", "💖", "💕", Chaperone, "🩷", "💜", "♥", "❤", InviteSubscribedKey);
             M(IconKind.HatGraduation, R, null, "🎓");
 
+            M(IconKind.Mail, R, null, FriendRequest);
+            M(IconKind.Glasses, R, null, PossessionRules);
             // D4 feature brands, objects, nature, people (🎀 ☠ 💀 are per-site calls: unmapped)
-            M(IconKind.Flash, R, null, "⚡"); M(IconKind.BubbleMultiple, R, null, "🫧"); M(IconKind.Chat, R, null, "💬");
+            M(IconKind.Flash, R, null, "⚡"); M(IconKind.BubbleMultiple, R, null, "🫧"); M(IconKind.Chat, R, null, "💬", CompanionCapKey);
             M(IconKind.Comment, R, null, "💭"); M(IconKind.BrainCircuit, R, null, "🧠"); M(IconKind.Drop, R, null, "💧");
             M(IconKind.EmojiMeh, R, null, "🫠", "😵"); M(IconKind.Water, R, null, "🌊"); M(IconKind.Eye, R, null, "👁", "👀", "😉");
             M(IconKind.EyeOff, R, null, "🙈", "😎"); M(IconKind.EmojiSurprise, R, null, "😮"); M(IconKind.Target, R, null, "🎯");
