@@ -94,8 +94,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             this.FindControl<TextBlock>("TxtGlyph")!.Text =
                 string.IsNullOrEmpty(content.Icon) ? "?" : content.Icon;
-            this.FindControl<TextBlock>("TxtTitle")!.Text = content.Title;
-            Title = content.Title; // also set Window.Title for accessibility
+            if (!string.IsNullOrWhiteSpace(content.Title))
+            {
+                this.FindControl<TextBlock>("TxtTitle")!.Text = content.Title;
+                Title = content.Title; // also set Window.Title for accessibility
+            }
 
             // Caption: reproduce {loc:Str CaptionKey} as a live OneWay binding to the
             // LocalizationManager indexer, so it hot-swaps on language change exactly like

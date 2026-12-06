@@ -15,8 +15,9 @@
      The show itself (Controls/DescentFuseStageVisual) is added to StageHost from the code-behind. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.DescentFuseWindow"
-        Title="The Descent"
+        Title="{loc:Str title_the_descent}"
         SystemDecorations="None"
         WindowState="Maximized"
         Width="1280" Height="720"

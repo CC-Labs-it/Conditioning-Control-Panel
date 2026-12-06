@@ -28,7 +28,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.AnnouncementPopup"
-        Title="Announcement"
+        Title="{loc:Str title_announcement}"
         Width="440" SizeToContent="Height" MaxHeight="600"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
@@ -206,7 +206,7 @@
                             Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                             <fx:IconGlyph Kind="Play" Variant="Filled" Size="14" VerticalAlignment="Center"/>
-                            <TextBlock Text="Download Mod" VerticalAlignment="Center"/>
+                            <TextBlock Text="{loc:Str btn_download_mod}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 

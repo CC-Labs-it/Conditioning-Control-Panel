@@ -60,7 +60,7 @@
             <!-- Loading status -->
             <TextBlock x:Name="TxtStatus"
                        Grid.Row="1"
-                       Text="Starting up..."
+                       Text="{loc:Str splash_starting_up}"
                        FontSize="12"
                        Foreground="#AAAAAA"
                        HorizontalAlignment="Center"
@@ -97,7 +97,7 @@
             <!-- Patience hint (escalates to reassurance text on long loads) -->
             <TextBlock x:Name="TxtHint"
                        Grid.Row="3"
-                       Text="Please wait, this can take a moment..."
+                       Text="{loc:Str splash_please_wait}"
                        FontSize="10"
                        Foreground="#8888A0"
                        HorizontalAlignment="Center"

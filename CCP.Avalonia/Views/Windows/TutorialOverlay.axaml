@@ -243,11 +243,12 @@
 
                 <Button x:Name="BtnSupport"
                         Grid.Row="3"
-                        Content="Visit linktr.ee/CodeBambi"
                         Theme="{StaticResource TutorialPrimaryButton}"
                         IsVisible="False"
                         HorizontalAlignment="Center"
-                        Margin="0,5,0,15"/>
+                        Margin="0,5,0,15">
+                    <TextBlock Text="{loc:Str tutorial_visit_support}"/>
+                </Button>
 
                 <!-- Follow-up card action buttons (3 max) shown only when step.IsFollowUpCard. -->
                 <StackPanel x:Name="FollowUpPanel" Grid.Row="4" Orientation="Vertical" IsVisible="False" Margin="0,4,0,12">
@@ -275,16 +276,18 @@
 
                     <Button x:Name="BtnSkip"
                             Grid.Column="0"
-                            Content="Skip Tutorial"
                             Theme="{StaticResource TutorialSkipButton}"
-                            VerticalAlignment="Center"/>
+                            VerticalAlignment="Center">
+                        <TextBlock Text="{loc:Str tutorial_skip}"/>
+                    </Button>
 
                     <Button x:Name="BtnSkipStep"
                             Grid.Column="2"
-                            Content="Skip step"
                             Theme="{StaticResource TutorialSkipStepButton}"
                             Margin="0,0,10,0"
-                            IsVisible="False"/>
+                            IsVisible="False">
+                        <TextBlock Text="{loc:Str tutorial_skip_step}"/>
+                    </Button>
 
                     <Button x:Name="BtnPrevious"
                             Grid.Column="3"
