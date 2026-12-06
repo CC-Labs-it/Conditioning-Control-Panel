@@ -14,7 +14,7 @@ namespace ConditioningControlPanel.Services
     /// from the user's chosen wallpapers folder (settings.WallpaperSourceFolder, or the
     /// default assets/wallpapers folder). Restores the original on deactivate/dispose.
     /// </summary>
-    public class WallpaperService : IDisposable
+    public partial class WallpaperService : IDisposable
     {
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern int SystemParametersInfo(int uAction, int uParam, string? lpvParam, int fuWinIni);
@@ -129,6 +129,18 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public bool Activate()
         {
+            if (IsActive) return true;
+
+            // The desktop check talks to IDesktopWallpaper, so it runs before the lock: an Autonomy pulse
+            // must not hold _lock across COM calls (Shuffle calls in here with the lock released).
+            // Same refusal as Studio > Wallpaper: a slideshow, Spotlight or per-monitor pictures cannot
+            // be put back with one write (ccp-bugs #1584).
+            if (WriteWouldLoseDesktop(out var lost))
+            {
+                App.Logger?.Warning("[Wallpaper] Takeover wallpaper skipped: {Why} on the desktop", lost);
+                return false;
+            }
+
             lock (_lock)
             {
                 if (_isActive) return true;
@@ -146,12 +158,18 @@ namespace ConditioningControlPanel.Services
                     // Save current wallpaper path. If Windows can't hand back a usable one we do
                     // NOT touch the desktop at all — a skipped effect is far cheaper than a
                     // wallpaper the user can never get back (#692).
-                    var original = ReadCurrentWallpaper();
-                    if (original == null)
+                    var reported = ReadCurrentWallpaper();
+                    if (reported == null)
                     {
                         App.Logger?.Warning("[Wallpaper] Current desktop wallpaper is unreadable (solid colour, slideshow, theme or Spotlight?) — skipping so the desktop stays restorable");
                         return false;
                     }
+
+                    // Windows can name its own transcoded cache, which our first write overwrites: the
+                    // restore then set that file from itself and left a white desktop (#1584). A frozen
+                    // copy is the original instead, as Studio > Wallpaper does.
+                    var original = OriginalFromReported(reported);
+                    if (original == null) return false;
 
                     // Scan wallpapers folder — user-chosen folder if set, else the default
                     // assets/wallpapers folder under the effective assets path.
@@ -229,34 +247,47 @@ namespace ConditioningControlPanel.Services
         {
             lock (_lock)
             {
+                // While the collage owns the desktop, external teardown callers (Autonomy pulse revert,
+                // KillAllAudio panic, remote-control) must NOT restore + clear the #692 breadcrumb out
+                // from under it. StopCollage clears _collageRunning BEFORE it calls Deactivate, so its
+                // own restore still runs.
+                if (_collageRunning) return;
+
                 if (!_isActive) return;
 
                 try
                 {
                     var original = _originalWallpaperPath;
+                    // The user's own fit rides the restore, so it lands with their picture (#1544).
+                    var style = _originalStyle;
+                    _originalStyle = null;
                     if (MustCoverRemote(original, _currentImagePath))
                     {
                         // The user's own is gone and an online picture is up: it must not stay
                         // set in Windows (licence 3.4). A neutral picture goes up instead.
                         var neutral = NeutralWallpaperPath(WindowsDefaultWallpaper(), App.UserDataPath);
-                        if (neutral != null) SetWallpaper(neutral, "neutral");
+                        if (neutral != null) SetWallpaper(neutral, "neutral", style);
+                        else RestoreStyleOnly(style);
                         App.Logger?.Warning("[Wallpaper] No usable original to restore: an online picture was up, a neutral one replaces it");
                     }
-                    else if (string.IsNullOrWhiteSpace(original) || !File.Exists(original))
+                    else if (!IsRestorable(original))
                     {
                         // Never hand SPI_SETDESKWALLPAPER an empty/missing path: Windows clears the
                         // desktop to a flat colour and writes that to the registry (#692).
                         App.Logger?.Warning("[Wallpaper] No usable original to restore ({Path}) — leaving the desktop as-is", original ?? "<null>");
+                        RestoreStyleOnly(style);
                     }
                     else
                     {
                         // Queued, never waited on (#1453). The breadcrumb is dropped only once
                         // Windows took the restore, and only if nothing re-activated meanwhile; a
                         // refusal keeps it so the next launch gets another go at it.
-                        _setQueue.Enqueue(original).ContinueWith(t =>
+                        var target = RestoreTarget(original!);
+                        _setQueue.Enqueue(() => ApplyWallpaperNow(target, style)).ContinueWith(t =>
                         {
                             if (t.Result)
                             {
+                                DropFrozenOriginal(target);
                                 App.Logger?.Information("[Wallpaper] Restored original wallpaper");
                                 OnUi(() =>
                                 {
@@ -296,9 +327,21 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public bool Shuffle()
         {
+            bool activate;
             lock (_lock)
             {
-                if (!_isActive) return Activate();
+                // The collage owns the desktop while it runs; don't let the Takeover/Autonomy shuffle
+                // swap a raw pool image in over a composed collage.
+                if (_collageRunning) return false;
+                activate = !_isActive;
+            }
+            // Outside the lock: Activate's desktop check makes COM calls (#1584).
+            if (activate) return Activate();
+
+            lock (_lock)
+            {
+                if (_collageRunning) return false;
+                if (!_isActive) return false;   // deactivated in between: the next pulse starts it again
 
                 // Never stack writes behind a slow one: a shuffle is cosmetic, skip it.
                 if (_setQueue.IsBusy) return false;
@@ -704,10 +747,11 @@ namespace ConditioningControlPanel.Services
 
         #endregion
 
-        /// <summary>Queue a wallpaper write and return at once (#1453); a refusal is only logged.</summary>
-        private void SetWallpaper(string path, string why)
+        /// <summary>Queue a wallpaper write and return at once (#1453); a refusal is only logged.
+        /// <paramref name="style"/> is a packed fit written just before the set; null leaves the user's.</summary>
+        private void SetWallpaper(string path, string why, string? style = null)
         {
-            _setQueue.Enqueue(path).ContinueWith(t =>
+            _setQueue.Enqueue(() => ApplyWallpaperNow(path, style)).ContinueWith(t =>
             {
                 if (!t.Result)
                     App.Logger?.Warning("[Wallpaper] Windows refused the {Why} wallpaper {File}", why, Path.GetFileName(path));
@@ -716,8 +760,12 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The write itself, on the queue's worker. SPIF_UPDATEINIFILE only: the
         /// desktop repaints without SENDCHANGE, and the notify broadcast below never waits.</summary>
-        private static bool ApplyWallpaperNow(string path)
+        private static bool ApplyWallpaperNow(string path) => ApplyWallpaperNow(path, null);
+
+        /// <summary>The set, with a fit first: Windows reads WallpaperStyle at SPI_SETDESKWALLPAPER time.</summary>
+        private static bool ApplyWallpaperNow(string path, string? style)
         {
+            if (style != null) WriteWallpaperStyle(style);
             if (SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, path, SPIF_UPDATEINIFILE) == 0)
             {
                 App.Logger?.Warning("[Wallpaper] SPI_SETDESKWALLPAPER failed (win32 {Err})", Marshal.GetLastWin32Error());
@@ -768,6 +816,32 @@ namespace ConditioningControlPanel.Services
             return path;
         }
 
+        /// <summary>No picture to put back, but the user's fit still goes back into the registry: Windows
+        /// uses it at their next wallpaper change. Queued behind any write still running.</summary>
+        private void RestoreStyleOnly(string? style)
+        {
+            if (style == null) return;
+            _setQueue.Enqueue(() => { WriteWallpaperStyle(style); return true; });
+        }
+
+        /// <summary>Remember (or forget) the user's own fit beside the original, for the crash restore.</summary>
+        private static void PersistOriginalStyle(string? packed)
+        {
+            try
+            {
+                var s = App.Settings?.Current;
+                if (s == null) return;
+                var value = packed ?? "";
+                if (s.WallpaperOriginalStyle == value) return;
+                s.WallpaperOriginalStyle = value;
+                App.Settings?.SaveImmediate();   // same reason as PersistOriginal: a kill must find it
+            }
+            catch (Exception ex)
+            {
+                App.Logger?.Warning(ex, "[Wallpaper] Could not persist the original desktop fit");
+            }
+        }
+
         /// <summary>
         /// Remember (or forget) the captured original in settings so a session that dies without
         /// reaching Deactivate() can put the user's wallpaper back on the next launch.
@@ -781,9 +855,12 @@ namespace ConditioningControlPanel.Services
                 if (s == null) return;
 
                 var value = string.IsNullOrWhiteSpace(path) ? "" : path!;
-                if (s.WallpaperOriginalPath == value) return;
+                // Forgetting the original forgets its fit too: both went back together.
+                bool styleGoes = value.Length == 0 && s.WallpaperOriginalStyle.Length > 0;
+                if (s.WallpaperOriginalPath == value && !styleGoes) return;
 
                 s.WallpaperOriginalPath = value;
+                if (styleGoes) s.WallpaperOriginalStyle = "";
                 // SaveImmediate, NOT Save(): the debounced path waits 500ms for quiet, and a kill
                 // inside that window leaves no breadcrumb at all — the next launch then captures
                 // OUR wallpaper as "the original" and the user's is stranded for good. That is #692
@@ -804,13 +881,24 @@ namespace ConditioningControlPanel.Services
         private void RestoreStaleOriginal()
         {
             var s = App.Settings?.Current;
-            var stale = s?.WallpaperOriginalPath;
-            if (s == null || string.IsNullOrWhiteSpace(stale)) return;
+            if (s == null) return;
+            var stale = s.WallpaperOriginalPath;
+            var staleStyle = string.IsNullOrWhiteSpace(s.WallpaperOriginalStyle) ? null : s.WallpaperOriginalStyle;
+            if (string.IsNullOrWhiteSpace(stale))
+            {
+                if (staleStyle == null) return;
+                RestoreStyleOnly(staleStyle);
+                s.WallpaperOriginalStyle = "";
+                App.Settings?.Save();
+                return;
+            }
 
-            if (!File.Exists(stale))
+            if (!IsRestorable(stale))
             {
                 App.Logger?.Warning("[Wallpaper] Stale original {Path} could not be restored (gone)", stale);
+                RestoreStyleOnly(staleStyle);
                 s.WallpaperOriginalPath = "";
+                s.WallpaperOriginalStyle = "";
                 App.Settings?.Save();
                 return;
             }
@@ -818,8 +906,10 @@ namespace ConditioningControlPanel.Services
             // Queued: this runs at startup on the UI thread, and the old synchronous SENDCHANGE
             // write is what froze the first seconds of a launch (#1453). Activate refuses while
             // it is in flight, so the restore can never be captured as "the original".
-            _setQueue.Enqueue(stale).ContinueWith(t =>
+            var staleTarget = RestoreTarget(stale);
+            _setQueue.Enqueue(() => ApplyWallpaperNow(staleTarget, staleStyle)).ContinueWith(t =>
             {
+                if (t.Result) DropFrozenOriginal(staleTarget);
                 if (t.Result)
                     App.Logger?.Information("[Wallpaper] Previous session never restored - put {File} back", Path.GetFileName(stale));
                 else
@@ -830,6 +920,7 @@ namespace ConditioningControlPanel.Services
                     if (cur == null || cur.WallpaperOriginalPath != stale) return;
                     lock (_lock) { if (_isActive) return; }
                     cur.WallpaperOriginalPath = "";
+                    cur.WallpaperOriginalStyle = "";
                     App.Settings?.Save();
                 });
             }, TaskScheduler.Default);
@@ -841,6 +932,7 @@ namespace ConditioningControlPanel.Services
             _disposed = true;
             // Order matters: Deactivate puts the user's own wallpaper back on the desktop, and
             // only then is it safe to delete the temp file the desktop was pointing at.
+            StopCollage();        // clears _collageRunning so Deactivate's guard doesn't skip the restore
             Deactivate();
             // The restore is queued; give it a bounded moment before the temp files go. A timeout
             // keeps the breadcrumb, so the next launch puts the wallpaper back.

@@ -6,7 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Localization;
-using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Companion.Rain;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 namespace ConditioningControlPanel.Avalonia.Platform;

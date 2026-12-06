@@ -8,18 +8,34 @@ using ConditioningControlPanel.Services.GoonGame;
 namespace ConditioningControlPanel.Services.Lobby;
 
 /// <summary>When the next poll runs. Pure: a good answer polls at <see cref="Base"/>, a failed
-/// one doubles the wait up to <see cref="Max"/>.</summary>
+/// one doubles the wait up to <see cref="Max"/>. With only the rail badge watching (nobody
+/// looking at the Lobby itself) every round waits <see cref="Badge"/>.</summary>
 public static class LobbyPollPlan
 {
     public static readonly TimeSpan Base = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan Max = TimeSpan.FromSeconds(60);
 
-    public static TimeSpan Next(TimeSpan current, bool ok)
+    /// <summary>The badge-only pace. The rail badge ("3 open") was holding the 10 s poll for
+    /// as long as the panel sat on screen, four server calls a round: about 60% of every
+    /// request the proxy served (Nov 2026 bill). A count on a badge can be two minutes old.</summary>
+    public static readonly TimeSpan Badge = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long a tier refusal on the race list stands before it is asked again.
+    /// Opening the Lobby page or the launcher drop asks again at once.</summary>
+    public static readonly TimeSpan TierLockHold = TimeSpan.FromMinutes(30);
+
+    public static TimeSpan Next(TimeSpan current, bool ok, bool badgeOnly = false)
     {
+        if (badgeOnly) return Badge;
         if (ok) return Base;
         var doubled = TimeSpan.FromTicks(Math.Max(Base.Ticks, current.Ticks) * 2);
         return doubled > Max ? Max : doubled;
     }
+
+    /// <summary>A badge lease taken (the panel came back on screen) asks for a round at once
+    /// only when the last one is older than the badge pace.</summary>
+    public static bool BadgeWantsRoundNow(long nowMs, long lastRoundMs) =>
+        lastRoundMs <= 0 || nowMs - lastRoundMs >= (long)Badge.TotalMilliseconds;
 }
 
 /// <summary>The games the Lobby lists. One row shape for all of them; Race is Racing Thoughts 3D
@@ -46,6 +62,9 @@ public sealed record LobbyRow
     /// <summary>Playing chess: the other seat's name ("white vs black").</summary>
     public string? OpponentName { get; init; }
     public string? Avatar { get; init; }
+    /// <summary>The host's profile frame/avatar (contract 4): the wire's own <c>cosmetics</c> when the server
+    /// sends it, else a friend's look off the friends state; <see cref="PlayerLook.None"/> otherwise.</summary>
+    public PlayerLook Look { get; init; } = PlayerLook.None;
     public int Level { get; init; }
     public bool Friend { get; init; }
     /// <summary>Seconds the table has waited (Open) or run (Playing); 0 when unknown.</summary>
@@ -81,7 +100,10 @@ public sealed record LobbyRow
 }
 
 /// <summary>A chess lobby answer from <c>GET /v2/pbp/lobby</c>, reduced to what the Lobby shows.</summary>
-public sealed record PbpOpenSeat(string Id, string Name, int InitialMs, int IncrementMs, long SinceMs);
+public sealed record PbpOpenSeat(string Id, string Name, int InitialMs, int IncrementMs, long SinceMs)
+{
+    public PlayerLook Look { get; init; } = PlayerLook.None;
+}
 /// <summary>A chess match under way. <paramref name="MatchId"/> is set only when the server says
 /// it is <paramref name="Watchable"/> (public, and neither seat switched watching off).</summary>
 public sealed record PbpPlayingGame(string White, string Black, int InitialMs, int IncrementMs, long StartedMs, int Moves,
@@ -134,6 +156,24 @@ public static class LobbyMerge
         var friendList = friends ?? Array.Empty<Friend>();
         var friendIds = new HashSet<string>(friendList.Select(f => f.Id), StringComparer.Ordinal);
         var friendNames = new HashSet<string>(friendList.Where(f => !string.IsNullOrEmpty(f.Name)).Select(f => f.Name), StringComparer.Ordinal);
+        // A friend's look off the friends state, for rows whose wire carries none. Names only where the row
+        // matched a friend by name (the same rule as the Friend flag); duplicate names never pick one.
+        var lookById = new Dictionary<string, PlayerLook>(StringComparer.Ordinal);
+        var lookByName = new Dictionary<string, PlayerLook?>(StringComparer.Ordinal);
+        foreach (var f in friendList)
+        {
+            if (!string.IsNullOrEmpty(f.Id)) lookById[f.Id] = f.Look;
+            if (string.IsNullOrEmpty(f.Name)) continue;
+            lookByName[f.Name] = lookByName.ContainsKey(f.Name) ? null : f.Look;
+        }
+        PlayerLook Pick(PlayerLook? wire, bool friend, string? id, string? name)
+        {
+            if (wire is { IsEmpty: false }) return wire;
+            if (!friend) return PlayerLook.None;
+            if (id != null && lookById.TryGetValue(id, out var byId)) return byId;
+            if (name != null && lookByName.TryGetValue(name, out var byName) && byName != null) return byName;
+            return PlayerLook.None;
+        }
 
         var rows = new List<LobbyRow>();
 
@@ -148,6 +188,7 @@ public static class LobbyMerge
                     // The chess wire hands opaque p_ ids, never a unified id: a friend is only
                     // recognisable by an exact, unique display name. Server follow-up: a friend flag.
                     Friend = friendNames.Contains(s.Name),
+                    Look = Pick(s.Look, friendNames.Contains(s.Name), null, s.Name),
                 });
             foreach (var p in chess.Playing)
             {
@@ -159,6 +200,7 @@ public static class LobbyMerge
                     InitialMs = p.InitialMs, IncrementMs = p.IncrementMs, Moves = p.Moves,
                     AgeSec = AgeSec(nowMs, p.StartedMs),
                     Friend = friendNames.Contains(p.White) || friendNames.Contains(p.Black),
+                    Look = Pick(null, friendNames.Contains(p.White), null, p.White),
                 });
             }
         }
@@ -170,6 +212,7 @@ public static class LobbyMerge
                     Game = LobbyGame.Goon, State = LobbyRowState.Open, Key = t.Code, HostName = t.Name,
                     Avatar = t.Avatar, Level = t.Level, Friend = t.Friend, AgeSec = t.WaitingSec,
                     Song = t.Song, CardSec = t.CardSec, Pictures = t.Pictures,
+                    Look = Pick(t.Look, t.Friend, t.FriendId, t.Name),
                 });
 
         if (remote != null)
@@ -181,6 +224,7 @@ public static class LobbyMerge
                     Key = r.Claimed ? null : r.UnifiedId,
                     HostName = r.Name, Level = r.Level, RemoteTier = r.Tier, Tags = r.Tags,
                     Friend = friendIds.Contains(r.UnifiedId),
+                    Look = Pick(null, friendIds.Contains(r.UnifiedId), r.UnifiedId, null),
                 });
 
         // A tier refusal carries no rows: a non-Prime account simply sees no races.
@@ -191,6 +235,7 @@ public static class LobbyMerge
                     Game = LobbyGame.Race, State = LobbyRowState.Open, Key = r.RoomId, HostName = r.HostName,
                     Friend = r.Friend, Track = r.Track, Seats = r.Seats, Filled = r.Filled, Laps = r.Laps,
                     Staked = r.Staked, StartsInSec = r.StartsInSec,
+                    Look = Pick(r.Look, r.Friend, null, r.HostName),
                 });
 
         // Friends in a game the lists above do not show (a chess match off the open list, a
@@ -210,6 +255,7 @@ public static class LobbyMerge
             rows.Add(new LobbyRow
             {
                 Game = game.Value, State = LobbyRowState.Playing, HostName = f.Name, Avatar = f.AvatarUrl, Friend = true,
+                Look = f.Look,
             });
         }
 
@@ -271,7 +317,7 @@ public static class LobbySummary
                 break;
             case LobbyGame.Remote:
                 if (!string.IsNullOrEmpty(row.RemoteTier)) parts.Add(loc("lobby_remote_tier_" + row.RemoteTier));
-                if (row.Tags.Count > 0) parts.Add(string.Join(", ", row.Tags.Take(3)));
+                if (row.Tags.Count > 0) parts.Add(string.Join(", ", row.Tags));
                 break;
             case LobbyGame.Race:
                 var track = RaceOpenApi.TrackName(row.Track);

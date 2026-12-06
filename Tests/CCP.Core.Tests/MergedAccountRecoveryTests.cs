@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using ConditioningControlPanel.Services.Packs;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel;
@@ -239,6 +242,32 @@ public sealed class MergedSwapRunTests : IDisposable
         MergedAccountRecovery.Finished = null;
     }
 
+    private sealed class MergedWire : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict)
+            { Content = new StringContent("{\"error\":\"merged\",\"canonical_unified_id\":\"u_canon123\"}") });
+    }
+
+    [Fact]
+    public async Task PackDownloadMergedReplyReachesRecovery()
+    {
+        bool stopped = false;
+        string? stamped = null, notice = null;
+        MergedAccountRecovery.StopSync = () => stopped = true;
+        MergedAccountRecovery.StampQuests = id => stamped = id;
+        var store = new ContentPackStore(() => System.IO.Path.GetTempPath(), () => _settings, () => { });
+        var service = new ContentPackService(store, new HttpClient(new MergedWire()), () => "http://127.0.0.1:9",
+            () => _settings, () => { }, () => null, () => ("u_tombstone1", "tok"));
+        service.AuthenticationRequired += (_, message) => notice = message;
+        Assert.Null(await service.GetExternalPackDownloadUrlAsync("pack"));
+        await MergedAccountRecovery.LastSwap;
+        Assert.Equal("u_canon123", _settings.UnifiedId);
+        Assert.True(stopped);
+        Assert.Equal("u_canon123", stamped);
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("account_merged_retry_hint"), notice);
+    }
+
     [Fact]
     public async Task AMergedReplyAdoptsTheCanonicalOnceAndReSignsIn()
     {
@@ -301,4 +330,39 @@ public sealed class MergedSwapRunTests : IDisposable
         Assert.Null(_settings.AuthToken);
         Assert.False(reauthed);
     }
+    private sealed class MergedRelayHandler : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Conflict)
+            { Content = new System.Net.Http.StringContent("{\"error\":\"merged\",\"canonical_unified_id\":\"u_canon123\"}") });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Relay_response_can_drive_the_existing_account_swap(bool reauth)
+    {
+        var oldHook = RemoteRelay.MergedRecovery;
+        var finished = 0;
+        RemoteRelay.MergedRecovery = response => MergedAccountRecovery.TryHandleAsync(response);
+        MergedAccountRecovery.Reauthenticate = () =>
+        {
+            if (reauth) _settings.AuthToken = "canonical-token";
+            return Task.FromResult(reauth);
+        };
+        MergedAccountRecovery.Finished = (_, ok) => { Assert.Equal(reauth, ok); finished++; };
+        try
+        {
+            using var relay = new RemoteRelay(() => _settings.AuthToken, () => _settings.UnifiedId,
+                "1", (_, _) => null, _ => { }, new MergedRelayHandler()) { AutoPoll = false };
+            Assert.Null(await relay.StartAsync("light"));
+            await MergedAccountRecovery.LastSwap;
+            Assert.Equal(1, finished);
+            Assert.Equal("u_canon123", CoreAccount.UnifiedUserId);
+            Assert.Equal("u_canon123", _settings.UnifiedId);
+            Assert.Equal(reauth ? "canonical-token" : null, _settings.AuthToken);
+        }
+        finally { RemoteRelay.MergedRecovery = oldHook; }
+    }
+
 }

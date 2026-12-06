@@ -14,6 +14,10 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Haptics.Core;
+using ConditioningControlPanel.Avalonia.Platform;
+using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
@@ -77,21 +81,41 @@ public sealed class RealProfileMigrationTests
     }
 
     [Fact]
+    public async Task InPlaceWpf72ProfileSurvivesAvaloniaStartupAndShutdown()
+    {
+        if (Environment.GetEnvironmentVariable("CCP_MIGRATION_COPIED") == "1")
+            Assert.Skip("Copied-profile test owns this process.");
+        await SyntheticProfileAsync(inPlace: true);
+    }
+
+    [Fact]
     public async Task SyntheticWpfProfileSurvivesAvaloniaStartupAndShutdown()
+    {
+        if (Environment.GetEnvironmentVariable("CCP_MIGRATION_COPIED") != "1")
+            Assert.Skip("Run with CCP_MIGRATION_COPIED=1 in a separate testhost (one Avalonia startup).");
+        await SyntheticProfileAsync(inPlace: false);
+    }
+
+    private static async Task SyntheticProfileAsync(bool inPlace)
     {
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ProfileVariable)))
             Assert.Skip("One desktop startup per process: the real profile run owns this testhost.");
 
-        var fixture = Path.Combine(MigrationTestProfile.Root, "synthetic");
+        var fixture = inPlace ? MigrationTestProfile.UserData : Path.Combine(MigrationTestProfile.Root, "synthetic");
         Directory.CreateDirectory(Path.Combine(fixture, "mods", "premove"));
         Directory.CreateDirectory(Path.Combine(fixture, "session_logs"));
-        // The settings WPF saved after its own startup migrations (ModServiceCoreTests golden).
-        // Its two fence stamps are normalized to a placeholder there; give them a real instant.
-        var settings = JObject.Parse(File.ReadAllText(Fixture("mod_activation_golden.json")));
+        // Serialized by main's WPF model; see wpf72_settings.provenance.txt.
+        // Fixed migration stamps keep the generated profile reproducible.
+        var settings = JObject.Parse(File.ReadAllText(Fixture("wpf72_settings.json")));
         settings["PersonaVoiceFenceUtc"] = "2026-10-01T12:00:00Z";
         settings["PersonaIdentityFenceUtc"] = "2026-10-01T12:00:00Z";
         // Open drawers on a tab the run never shows (the exit write used to reset them).
         settings["CompanionSectionOpen"] = new JObject { ["EngineRoom"] = true, ["Workshop"] = true };
+        if (inPlace) settings["PatreonTier"] = 2;
+        // From #3615: a non-default volume must not reset, and user-owned files outside the manifest
+        // must survive startup and exit unchanged.
+        settings["VideoVolume"] = 63;
+        File.WriteAllBytes(Path.Combine(fixture, "mods", "premove", "custom.bin"), new byte[] { 0, 255, 13, 10, 42 });
         File.WriteAllText(Path.Combine(fixture, "settings.json"), settings.ToString());
         File.Copy(Fixture("mod_manifest_premove.json"), Path.Combine(fixture, "mods", "premove", "manifest.json"));
         File.Copy(Fixture("session_log_premove.json"), Path.Combine(fixture, "session_logs", "premove.json"));
@@ -100,8 +124,113 @@ public sealed class RealProfileMigrationTests
         File.WriteAllText(Path.Combine(fixture, "auth_token.dat"), "never copied");
         var roaming = Directory.CreateDirectory(Path.Combine(MigrationTestProfile.Root, "synthetic-roaming")).FullName;
         File.Copy(Fixture("achievements_golden.json"), Path.Combine(roaming, "achievements.json"));
-        await RunMigrationAsync(fixture, roaming);
-        Assert.False(File.Exists(Path.Combine(MigrationTestProfile.UserData, "auth_token.dat")));
+        if (!inPlace)
+        {
+            await RunMigrationAsync(fixture, roaming);
+            Assert.False(File.Exists(Path.Combine(MigrationTestProfile.UserData, "auth_token.dat")));
+            return;
+        }
+
+        const string token = "{\"access_token\":\"migration-test-only\",\"refresh_token\":\"test-refresh\",\"expires_at\":\"2099-01-01T00:00:00Z\"}";
+        var tokenPath = Path.Combine(fixture, "patreon_auth.dat");
+        var secrets = new Dictionary<string, string> { ["patreon_auth"] = token,
+            ["authtoken"] = "synthetic-auth", ["apikey"] = "synthetic-key" };
+        if (OperatingSystem.IsWindows())
+        {
+            // WPF's writer format, independent of Avalonia's Dpapi.Write.
+            File.WriteAllBytes(tokenPath, ProtectedData.Protect(Encoding.UTF8.GetBytes(token),
+                Encoding.UTF8.GetBytes("ConditioningControlPanel_Patreon_v1"), DataProtectionScope.CurrentUser));
+            foreach (var (name, value) in secrets.Where(kv => kv.Key != "patreon_auth"))
+            {
+                var file = name == "authtoken" ? "auth_token.dat" : "api_key.dat";
+                var label = name == "authtoken" ? "AuthToken" : "ApiKey";
+                File.WriteAllBytes(Path.Combine(fixture, file), ProtectedData.Protect(Encoding.UTF8.GetBytes(value),
+                    Encoding.UTF8.GetBytes($"ConditioningControlPanel_{label}_v1"), DataProtectionScope.CurrentUser));
+            }
+            SecretStore.Sandboxed = false; // DPAPI touches only our temporary userdata folder
+        }
+        else
+        {
+            File.WriteAllBytes(tokenPath, new byte[] { 9, 8, 7, 6 }); // opaque WPF file, never interpreted on Linux
+            SecretStore.OsReadOverride = name => (true, secrets.GetValueOrDefault(name));
+            SecretStore.OsWriteOverride = (_, _) => true;
+        }
+        var secretHashes = Directory.GetFiles(fixture, "*.dat").ToDictionary(p => p, Sha256);
+        try
+        {
+            await RunMigrationAsync(fixture, roaming, inPlace: true);
+            foreach (var (name, value) in secrets) Assert.Equal(value, CoreSecrets.Retrieve(name));
+            Assert.Equal(2, (int)ReadJson(Path.Combine(fixture, "settings.json"))["PatreonTier"]!);
+            foreach (var (path, hash) in secretHashes) Assert.Equal(hash, Sha256(path));
+        }
+        finally
+        {
+            SecretStore.OsReadOverride = null;
+            SecretStore.OsWriteOverride = null;
+            SecretStore.Sandboxed = true;
+        }
+    }
+
+    // WPF Services/Progression/AchievementService.cs:17 uses AchievementStore.DefaultPath too.
+    [Fact]
+    public void RoamingRootRemainsWithTheProcessProfileWhenEnvironmentChanges()
+    {
+        var before = CorePaths.RoamingData;
+        var original = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", Path.Combine(MigrationTestProfile.Root, "other"));
+            Assert.Equal(before, CorePaths.RoamingData);
+        }
+        finally { Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", original); }
+    }
+
+    [Fact]
+    public void EstablishedWpfKeysArePresentAndTheirLossFailsComparison()
+    {
+        var sample = ReadJson(Fixture("wpf72_settings.json"));
+        foreach (var key in new[] { "HasSeenProgramsTab", "HasSeenProgramsIntro", "HasSeenDeeperTab",
+            "HasSeededDeeperDemos", "HasSeenDeeperWelcome", "HasSeenDeeperEditorIntro",
+            "HasSeenDeeperHTInteractiveTutorial", "InstallDate" })
+        {
+            Assert.True(sample.ContainsKey(key), "fixture missing: " + key);
+            var saved = (JObject)sample.DeepClone();
+            saved.Remove(key);
+            Assert.Contains("key dropped with a non-default value: " + key,
+                CompareSettings(sample, saved, _ => { }));
+        }
+    }
+
+    [Fact]
+    public void ComparisonRejectsLostKeysAndTokenBackedTierReset()
+    {
+        var before = new JObject { ["UnknownWpfKey"] = 42, ["PatreonTier"] = 2 };
+        var failures = CompareSettings(before, new JObject { ["PatreonTier"] = 0 }, _ => { }, false).ToArray();
+        Assert.Contains("unknown key (dropped on load): UnknownWpfKey", failures);
+        Assert.Contains("value changed: PatreonTier", failures);
+    }
+
+    [Fact]
+    public void EvidenceRejectsVideoVolumeResetAndChangedOpaqueFiles()
+    {
+        var before = new JObject { ["VideoVolume"] = 63 };
+        var reset = new JObject { ["VideoVolume"] = 50 };
+        Assert.Contains("value changed: VideoVolume", CompareSettings(before, reset, _ => { }));
+        Assert.Empty(CompareSettings(before, before, _ => { }));
+        var fixture = Path.Combine(MigrationTestProfile.Root, "comparison");
+        var relative = Path.Combine("mods", "premove", "custom.bin");
+        var file = Path.Combine(fixture, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, new byte[] { 0, 255, 13, 10, 42 });
+        Assert.Contains(relative, Files(fixture));
+        var hashes = new Dictionary<string, string> { [relative] = Sha256(file) };
+        var inputs = new Dictionary<string, string> { [relative] = file };
+        var none = new Dictionary<string, string>();
+        Assert.Empty(CompareFiles(fixture, hashes, inputs, none, false, _ => { }));
+        File.WriteAllBytes(file, new byte[] { 0, 255, 13, 10, 43 });
+        Assert.Equal(new[] { "file changed: " + relative }, CompareFiles(fixture, hashes, inputs, none, false, _ => { }));
+        File.Delete(file);
+        Assert.Equal(new[] { "file removed: " + relative }, CompareFiles(fixture, hashes, inputs, none, false, _ => { }));
     }
 
     private static string Fixture(string name, [CallerFilePath] string here = "") =>
@@ -147,7 +276,7 @@ public sealed class RealProfileMigrationTests
         return JToken.Load(reader);
     }
 
-    private static async Task RunMigrationAsync(string source, string? roaming)
+    private static async Task RunMigrationAsync(string source, string? roaming, bool inPlace = false)
     {
         var profile = MigrationTestProfile.UserData;
         Assert.Equal(profile, CorePaths.UserData);
@@ -160,30 +289,50 @@ public sealed class RealProfileMigrationTests
             Assert.False(inputs.ContainsKey("achievements.json"), "achievements.json in both inputs");
             inputs["achievements.json"] = Path.Combine(roaming, "achievements.json");   // ProfileApp.AchievementsPath
         }
+        var original = ReadJson(Path.Combine(source, "settings.json"));
+        var comparisons = new Dictionary<string, string>();
+        if (inPlace)
+            foreach (var (relative, from) in inputs.Where(kv => ExitFlushedJson.Contains(kv.Key)))
+            {
+                var snapshot = Path.Combine(MigrationTestProfile.Root, "before-" + relative);
+                File.Copy(from, snapshot);
+                comparisons[relative] = snapshot;
+            }
         var sourceHashes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (relative, from) in inputs)
         {
-            var to = Path.Combine(profile, relative);
+            var to = inPlace && relative == "achievements.json" ? AchievementStore.DefaultPath : Path.Combine(profile, relative);
+            if (inPlace && relative == "achievements.json")
+                Assert.Equal(Path.Combine(CorePaths.RoamingData, "achievements.json"), to);
+            if (from == to) { sourceHashes[relative] = Sha256(from); continue; }
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             using (var input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             using (var output = new FileStream(to, FileMode.CreateNew, FileAccess.Write))
                 input.CopyTo(output);
             sourceHashes[relative] = Sha256(from);
         }
-        var original = ReadJson(Path.Combine(source, "settings.json"));
         var settingsWrittenBefore = File.GetLastWriteTimeUtc(Path.Combine(profile, "settings.json"));
 
-        await AvaloniaTestDispatcher.RunAsync(() =>
+        await AvaloniaTestDispatcher.RunAsync(async () =>
         {
             var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             try
             {
-                AppBuilder.Configure<ProfileApp>()
+                (inPlace ? AppBuilder.Configure<App>() : AppBuilder.Configure<ProfileApp>())
                     .UseSkia()
+                    .WithInterFont()
+                    .With(AppFonts.Options(systemEmoji: false))
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                     .SetupWithLifetime(lifetime);
-                Assert.IsType<ProfileApp>(Application.Current);
+                if (inPlace)
+                {
+                    Assert.IsType<App>(Application.Current);
+                    Assert.Contains("first_bloom", App.Achievements!.Progress.UnlockedAchievements);
+                    Assert.Equal(777, App.Achievements.Progress.TotalFlashImages);
+                }
+                else Assert.IsType<ProfileApp>(Application.Current);
                 Dispatcher.UIThread.RunJobs();
+                await AccountSeed.InitializeAsync();
                 lifetime.MainWindow?.Show();
                 Dispatcher.UIThread.RunJobs();
             }
@@ -192,7 +341,6 @@ public sealed class RealProfileMigrationTests
                 try { lifetime.Shutdown(); }
                 finally { Dispatcher.UIThread.RunJobs(); }
             }
-            return Task.CompletedTask;
         });
 
         var failures = new List<string>();
@@ -201,20 +349,26 @@ public sealed class RealProfileMigrationTests
         var savedPath = Path.Combine(profile, "settings.json");
         if (File.GetLastWriteTimeUtc(savedPath) == settingsWrittenBefore)
             failures.Add("settings.json was not saved on shutdown (the round trip did not run)");
-        failures.AddRange(CompareSettings(original, ReadJson(savedPath), Expect));
+        failures.AddRange(CompareSettings(original, ReadJson(savedPath), Expect, allowMissingTokens: !inPlace));
 
-        foreach (var (relative, hash) in sourceHashes.Where(kv => !IsSettingsFile(kv.Key)))
-        {
-            var copy = Path.Combine(profile, relative);
-            if (!File.Exists(copy)) failures.Add("file removed: " + relative);
-            else if (Sha256(copy) == hash) continue;
-            else if (ExpectedChange(relative, inputs[relative], copy) is { } transform) Expect(transform);
-            else failures.Add("file changed: " + relative);
-        }
+        failures.AddRange(CompareFiles(profile, sourceHashes, inputs, comparisons, inPlace, Expect));
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"migration: {original.Count} settings keys, {sourceHashes.Count} files copied, "
+        TestContext.Current.TestOutputHelper?.WriteLine($"migration: {original.Count} settings keys, {sourceHashes.Count} files checked, "
             + $"expected transforms [{string.Join(", ", expected.Select(kv => kv.Key + " " + kv.Value))}], {failures.Count} failure(s)");
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    internal static IEnumerable<string> CompareFiles(string profile, IReadOnlyDictionary<string, string> sourceHashes,
+        IReadOnlyDictionary<string, string> inputs, IReadOnlyDictionary<string, string> comparisons, bool inPlace, Action<string> expect)
+    {
+        foreach (var (relative, hash) in sourceHashes.Where(kv => !IsSettingsFile(kv.Key)))
+        {
+            var copy = inPlace && relative == "achievements.json" ? AchievementStore.DefaultPath : Path.Combine(profile, relative);
+            if (!File.Exists(copy)) yield return "file removed: " + relative;
+            else if (Sha256(copy) == hash) continue;
+            else if (ExpectedChange(relative, comparisons.GetValueOrDefault(relative, inputs[relative]), copy) is { } transform) expect(transform);
+            else yield return "file changed: " + relative;
+        }
     }
 
     private static readonly string[] DailyRollKeys =
@@ -261,6 +415,18 @@ public sealed class RealProfileMigrationTests
         // runner is UTC, the fixture +01:00) re-serializes as different text for the same instant.
         var (beforeToken, afterToken) = (AsUtc(ReadToken(sourcePath)), AsUtc(ReadToken(copyPath)));
         if (JToken.DeepEquals(beforeToken, afterToken)) return "exit-flush-same-content";
+        // The login streak banked at launch (see LoginStreakBankedToday): only the streak fields move.
+        if (relative == "achievements.json" && beforeToken is JObject wasAch && afterToken is JObject nowAch
+            && ReadToken(copyPath)["LastLaunchDate"] is { } launch && launch.ToObject<DateTime>().Date == DateTime.Today)
+        {
+            foreach (var key in new[] { "LastLaunchDate", "ConsecutiveDays", "PendingStreakBreak", "PendingStreakBonus" })
+            { wasAch.Remove(key); nowAch.Remove(key); }
+            if (JToken.DeepEquals(wasAch, nowAch)) return "login-streak-banked-at-launch";
+            // WPF GamificationBridge.cs:336-347: the same launch can also set the chat backfill latch.
+            return IsUnchangedChatBackfill(wasAch, nowAch) ? "login-streak-banked-at-launch+companion-chat-backfill" : null;
+        }
+        if (relative == "achievements.json" && IsUnchangedChatBackfill(beforeToken, afterToken))
+            return "companion-chat-backfill";
         if (relative != "quests.json" || beforeToken is not JObject before || afterToken is not JObject after) return null;
         // A day (week) passed since WPF last ran: the quests roll exactly as WPF rolls them.
         var progress = new QuestProgress
@@ -273,6 +439,43 @@ public sealed class RealProfileMigrationTests
         if (rolled.Length == 0) return null;
         foreach (var key in rolled) { before.Remove(key); after.Remove(key); }
         return JToken.DeepEquals(before, after) ? "quest-roll" : null;
+    }
+
+    // WPF GamificationBridge.cs:336-347 sets the one-time latch even when it finds no
+    // new chat credit. Accept that transition only if every other achievement value is equal.
+    private static bool IsUnchangedChatBackfill(JToken source, JToken saved)
+    {
+        if (source is not JObject before || saved is not JObject after) return false;
+        var oldLatch = before["CompanionChatBackfilled"];
+        if (oldLatch is not null && (oldLatch.Type != JTokenType.Boolean || (bool)oldLatch)) return false;
+        if (after["CompanionChatBackfilled"]?.Type != JTokenType.Boolean || (bool)after["CompanionChatBackfilled"]! != true) return false;
+        var normalized = (JObject)after.DeepClone();
+        if (oldLatch is null) normalized.Remove("CompanionChatBackfilled");
+        else normalized["CompanionChatBackfilled"] = false;
+        return JToken.DeepEquals(before, normalized);
+    }
+
+    [Theory]
+    [InlineData("{\"CompanionMessages\":0,\"CompanionChatBackfilled\":true,\"TotalXPEarned\":42}", true)]
+    [InlineData("{\"CompanionMessages\":0,\"CompanionChatBackfilled\":true,\"TotalXPEarned\":0}", false)]
+    [InlineData("{\"CompanionMessages\":1,\"CompanionChatBackfilled\":true,\"TotalXPEarned\":42}", false)]
+    [InlineData("{\"CompanionMessages\":0,\"CompanionChatBackfilled\":false,\"TotalXPEarned\":42}", false)]
+    [InlineData("{\"CompanionMessages\":0,\"CompanionChatBackfilled\":true}", false)]
+    public void Only_an_unchanged_chat_backfill_is_an_expected_transform(string saved, bool expected)
+    {
+        var source = JObject.Parse("{\"CompanionMessages\":0,\"CompanionChatBackfilled\":false,\"TotalXPEarned\":42}");
+        Assert.Equal(expected, IsUnchangedChatBackfill(source, JObject.Parse(saved)));
+        Assert.False(IsUnchangedChatBackfill(JObject.Parse(saved), JObject.Parse(saved)));
+    }
+
+    [Fact]
+    public void A_missing_backfill_latch_may_only_be_added_as_true()
+    {
+        var source = JObject.Parse("{\"CompanionMessages\":0,\"TotalXPEarned\":42}");
+        Assert.True(IsUnchangedChatBackfill(source,
+            JObject.Parse("{\"CompanionMessages\":0,\"TotalXPEarned\":42,\"CompanionChatBackfilled\":true}")));
+        Assert.False(IsUnchangedChatBackfill(source,
+            JObject.Parse("{\"CompanionMessages\":0,\"TotalXPEarned\":43,\"CompanionChatBackfilled\":true}")));
     }
 
     private static readonly System.Text.RegularExpressions.Regex OffsetDate =
@@ -292,7 +495,7 @@ public sealed class RealProfileMigrationTests
     /// <summary>Every original key keeps its value, or is absent and held the default (properties
     /// marked DefaultValueHandling.Ignore). A key AppSettings does not know fails by name: there is
     /// no JsonExtensionData, so the load drops it. Messages carry key names, never values.</summary>
-    internal static IEnumerable<string> CompareSettings(JObject original, JObject saved, Action<string> expect)
+    internal static IEnumerable<string> CompareSettings(JObject original, JObject saved, Action<string> expect, bool allowMissingTokens = true)
     {
         var contract = (JsonObjectContract)JsonSerializer.CreateDefault().ContractResolver.ResolveContract(typeof(AppSettings));
         var defaults = new AppSettings();
@@ -310,14 +513,126 @@ public sealed class RealProfileMigrationTests
                 // Expected: Patreon tokens are secrets and never copied (Windows DPAPI files are not
                 // portable either), and WPF's own rule clears the cached tier without tokens. The
                 // user signs in again on Linux. Precisely: the tier, and only to 0.
-                if (key == "PatreonTier" && now.Type == JTokenType.Integer && (int)now == 0)
+                if (allowMissingTokens && key == "PatreonTier" && now.Type == JTokenType.Integer && (int)now == 0)
                     expect("patreon-tier-cleared-without-tokens");
+                // Expected: the haptics schema seeds a row for every layer and event it knows on load, so
+                // a profile from an older release gains the newer rows on its first save. WPF 7.2.2 does the
+                // same (HapticSettingsV2.EnsureRows; the Race row dates from 2026-10-31, after this fixture).
+                else if (key == "Haptics" && OnlyNewHapticRows(value, now))
+                    expect("haptics-new-schema-rows");
+                // Expected: the first effective-tier reading is recorded at launch, exactly as WPF 7.2.2
+                // does (MainWindow.Patreon.cs TierOnNoticePass records the first reading and saves).
+                else if (key == "last_known_effective_tier" && value.Type == JTokenType.Null && now.Type == JTokenType.Integer)
+                    expect("first-tier-reading-recorded");
+                // Expected: a day passed since WPF last ran, so launch banks the login streak exactly as WPF
+                // 7.2 does (AchievementProgressStreak.UpdateStreak at startup): today's date, the new count
+                // mirrored into settings, and the highest streak lifted to it.
+                else if (LoginStreakBankedToday(key, value, now, saved))
+                    expect("login-streak-banked-at-launch");
+                // Expected (restack b57, #4696): launch records today's UTC date in the season bucket and
+                // lifts the season peak to the banked streak, as WPF SeasonRecapService.cs:146/:159 does.
+                else if (SeasonActivityRecordedToday(key, value, now, saved))
+                    expect("season-activity-recorded-at-launch");
+                // Expected (restack b231, #4762): an upgrader's launch seeds the recommended deny groups and
+                // runs the one-time intensity migration, as WPF App.xaml.cs:3125 does at every launch.
+                else if (AwarenessPrivacySeededAtLaunch(key, value, now, original))
+                    expect("awareness-privacy-seeded-at-launch");
+                // Expected: an unlaunched profile gets the one-shot Flash decoupling and the legacy companion
+                // start (OG Bambi Sprite), as WPF App.xaml.cs:2612-2624 and 2787 do at launch.
+                else if (LaunchMigrationsRan(key, value, now, original))
+                    expect("launch-migrations-ran");
                 else yield return "value changed: " + key;
                 continue;
             }
             var fallback = property.ValueProvider!.GetValue(defaults);
             var defaultToken = fallback is null ? JValue.CreateNull() : JToken.FromObject(fallback);
             if (!JToken.DeepEquals(value, defaultToken)) yield return "key dropped with a non-default value: " + key;
+        }
+    }
+
+    private static bool LaunchMigrationsRan(string key, JToken original, JToken now, JObject before)
+    {
+        bool unmigrated = before["MigratedFlashClickableDecoupling"] is not { Type: JTokenType.Boolean } m || !(bool)m;
+        bool wasClickable = before["FlashClickable"] is not { Type: JTokenType.Boolean } c || (bool)c;
+        bool noProgress = before["CompanionProgressData"] is not JObject { Count: > 0 };
+        string og = ((int)CompanionId.OGBambiSprite).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return key switch
+        {
+            "MigratedFlashClickableDecoupling" => unmigrated && now.Type == JTokenType.Boolean && (bool)now,
+            "FlashGazePopEnabled" or "FlashGazeLingerEnabled" => unmigrated && !wasClickable && now.Type == JTokenType.Boolean && !(bool)now,
+            "FlashGazeDisabledByDecoupling" => unmigrated && !wasClickable && now.Type == JTokenType.Boolean && (bool)now,
+            "CompanionProgressData" => noProgress && now is JObject map && map.Count == 1 && map[og] != null,
+            "ActiveCompanionId" => noProgress && now.Type == JTokenType.Integer && (int)now == (int)CompanionId.OGBambiSprite,
+            _ => false,
+        };
+    }
+
+    private static bool AwarenessPrivacySeededAtLaunch(string key, JToken original, JToken now, JObject before)
+    {
+        static bool WasFalse(JToken? t) => t == null || t.Type == JTokenType.Null || (t.Type == JTokenType.Boolean && !(bool)t);
+        return key switch
+        {
+            "AwarenessDenySeeded" or "AwarenessIntensityMigrated" => WasFalse(original) && now.Type == JTokenType.Boolean && (bool)now,
+            "AwarenessDenyList" => WasFalse(before["AwarenessDenySeeded"]) && now is JArray list
+                && (original is not JArray was || was.All(o => list.Any(n => string.Equals((string?)n, (string?)o, StringComparison.OrdinalIgnoreCase))))
+                && ConditioningControlPanel.Services.Awareness.AwarenessPrivacyRules.SeededDenyList.All(s =>
+                    list.Any(n => string.Equals((string?)n, s, StringComparison.OrdinalIgnoreCase))),
+            "AwarenessIntensity" => WasFalse(before["AwarenessIntensityMigrated"]),
+            _ => false,
+        };
+    }
+
+    private static bool SeasonActivityRecordedToday(string key, JToken original, JToken now, JObject saved)
+    {
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var current = saved["CurrentStreak"]?.Type == JTokenType.Integer ? (int)saved["CurrentStreak"]! : -1;
+        return key switch
+        {
+            "SeasonActiveDays" => original is JArray was && now is JArray days
+                && days.Count == was.Count + 1 && was.All(d => days.Any(n => JToken.DeepEquals(d, n)))
+                && days.Any(n => (string?)n == today),
+            "SeasonStatsSeason" => string.IsNullOrEmpty((string?)original) && now.Type == JTokenType.String
+                && System.Text.RegularExpressions.Regex.IsMatch((string)now!, @"^\d{4}-\d{2}$"),
+            "SeasonPeakStreak" => original.Type == JTokenType.Integer && now.Type == JTokenType.Integer
+                && (int)now == Math.Max((int)original, current),
+            _ => false,
+        };
+    }
+
+    private static bool LoginStreakBankedToday(string key, JToken original, JToken now, JObject saved)
+    {
+        static bool IsToday(JToken? t) => t is { Type: JTokenType.Date or JTokenType.String }
+            && t.ToObject<DateTime>().Date == DateTime.Today;
+        var current = saved["CurrentStreak"]?.Type == JTokenType.Integer ? (int)saved["CurrentStreak"]! : -1;
+        return key switch
+        {
+            "LastStreakDate" => IsToday(now),
+            "CurrentStreak" => IsToday(saved["LastStreakDate"]) && current >= 1,
+            "HighestStreak" => IsToday(saved["LastStreakDate"]) && now.Type == JTokenType.Integer && original.Type == JTokenType.Integer
+                && (int)now == Math.Max((int)original, current),
+            _ => false,
+        };
+    }
+
+    /// <summary>True when the saved haptics block differs from the original only by v2 layer or event
+    /// rows the schema seeds for a key the original did not have, each holding exactly the seeded row.
+    /// Anything else (a changed value, a dropped row, a row with other numbers) is a failure.</summary>
+    private static bool OnlyNewHapticRows(JToken original, JToken saved)
+    {
+        if (original is not JObject was || saved.DeepClone() is not JObject now) return false;
+        if (was["v2"] is not JObject wasV2 || now["v2"] is not JObject nowV2) return false;
+        var fresh = new HapticSettingsV2();
+        StripSeededRows(wasV2["layers"], nowV2["layers"],
+            key => Enum.TryParse<HapticLayer>(key, out var layer) ? JToken.FromObject(fresh.Rule(layer)) : null);
+        StripSeededRows(wasV2["events"], nowV2["events"],
+            key => Enum.TryParse<HapticEventKind>(key, out var kind) ? JToken.FromObject(fresh.Rule(kind)) : null);
+        return JToken.DeepEquals(was, now);
+
+        static void StripSeededRows(JToken? wasRows, JToken? nowRows, Func<string, JToken?> seeded)
+        {
+            if (wasRows is not JObject before || nowRows is not JObject after) return;
+            foreach (var row in after.Properties().ToList())
+                if (before[row.Name] is null && seeded(row.Name) is { } seed && JToken.DeepEquals(seed, row.Value)) row.Remove();
         }
     }
 }

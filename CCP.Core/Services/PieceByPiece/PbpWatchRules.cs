@@ -10,7 +10,7 @@ namespace ConditioningControlPanel.Services.PieceByPiece;
 /// <list type="bullet">
 /// <item>host -&gt; page <c>pbp:settings</c> carries <c>letPeopleWatch</c> (bool, every boot),
 /// the stands' effects choice <c>watchEffects</c> (bool) + <c>watchAmount</c>
-/// (<see cref="Amounts"/>), <c>mediaAvailable</c> (bool, see <see cref="PbpMediaRules.MediaAvailable"/>)
+/// (<see cref="Amounts"/>), <c>mediaAvailable</c> (bool, see <see cref="PieceByPieceMedia.PbpMediaRules.MediaAvailable"/>)
 /// and, on a board opened straight into a spectate, <c>spectateMatchId</c> (once).</item>
 /// <item>page -&gt; host <c>{ type: 'pbp:setting', key, value }</c> when one of the page's
 /// host-kept toggles changes: <c>letPeopleWatch</c> (bool), <c>watchEffects</c> (bool),
@@ -35,6 +35,11 @@ internal static class PbpWatchRules
     /// <summary>An amount the page knows, else the default.</summary>
     public static string CleanAmount(string? amount) =>
         amount != null && Amounts.Contains(amount, StringComparer.Ordinal) ? amount : DefaultAmount;
+
+    /// <summary>WPF PieceByPieceHostService.Friends.cs:110-112: an opaque chess table id.</summary>
+    public static bool IsTableId(string? id) =>
+        id is { Length: > 2 and <= 64 } && id.StartsWith("p_", StringComparison.Ordinal)
+        && id.Skip(2).All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-');
 
     /// <summary>The server's match id: <c>m_</c> then hex (16 today; 8 to 32 accepted).</summary>
     public static bool IsMatchId(string? id) =>

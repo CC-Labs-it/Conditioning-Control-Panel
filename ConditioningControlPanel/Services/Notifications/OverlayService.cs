@@ -50,6 +50,17 @@ public class OverlayService : IDisposable
     internal static bool ShouldStopHeldOverlay(bool featureWantsIt, int timedHolds, bool sustainedHeld)
         => !featureWantsIt && timedHolds == 0 && !sustainedHeld;
 
+    /// <summary>
+    /// ccp-bugs #1555: a spiral decode that finishes after the engine stopped must not put the
+    /// spiral back up. The session end refreshed the overlays (spiral still on), the refresh began
+    /// an off-thread decode, Stop took the spiral down, and the decode then showed it on the
+    /// compositor layer with nothing left to clear it. The base feature counts only while the
+    /// service runs; a timed or sustained hold (bubble payload, Deeper band) still shows.
+    /// </summary>
+    internal static bool SpiralDecodeStillWanted(bool samePath, bool running, bool spiralEnabled,
+        int timedHolds, bool sustainedHeld)
+        => samePath && !ShouldStopHeldOverlay(running && spiralEnabled, timedHolds, sustainedHeld);
+
     // Deeper enhancement overlay bands are the ONE case where an overlay must sit ABOVE a playing
     // mandatory video: the pink/spiral tint IS the enhanced video's effect (pre-compositor it was a
     // fresh topmost window created per band, so it naturally drew over the just-created video window).
@@ -168,6 +179,9 @@ public class OverlayService : IDisposable
         // BrainDrainEnabled/BlurStrength hook below) - silently, with not one line in the log.
         // ModService and every rack panel already follow this event; this service never did.
         if (App.Settings != null) App.Settings.CurrentReplaced += OnSettingsCurrentReplaced;
+
+        // Super Vortex rides the spiral: a switch flip or a tier change starts or tears it down.
+        Super.SuperAccess.Changed += OnSuperChanged;
     }
 
     private void HookSettings(Models.AppSettings? settings)
@@ -235,10 +249,20 @@ public class OverlayService : IDisposable
     {
         if (_pinkLayer == null)
         {
-            _pinkLayer = new Compositor.PinkTintLayer(App.Compositor!.Wake);
+            _pinkLayer = new Compositor.PinkTintLayer(App.Compositor!.Wake, App.Compositor!.ResortLayers) { WearsLooks = true };
             App.Compositor!.RegisterLayer(_pinkLayer);
+            PushStepAside();   // a first show under Super only starts hidden, no flash of tint
         }
         return _pinkLayer;
+    }
+
+    /// <summary>The "Pink under spirals and text" switch moved (#1546): re-sort a live tint at once.
+    /// Compositor only. The legacy per-effect windows have no fixed order to move: each topmost
+    /// re-raise puts whichever window it touches last on top.</summary>
+    public void RefreshPinkFilterOrder()
+    {
+        try { _pinkLayer?.SyncOrder(); }
+        catch (Exception ex) { App.Logger?.Warning(ex, "PinkFilter order: re-sort failed"); }
     }
     private Compositor.SpiralLayer GetSpiralLayer()
     {
@@ -246,8 +270,61 @@ public class OverlayService : IDisposable
         {
             _spiralLayer = new Compositor.SpiralLayer(App.Compositor!);
             App.Compositor!.RegisterLayer(_spiralLayer);
+            PushStepAside();
         }
         return _spiralLayer;
+    }
+    // Super Vortex: an add-on layer over the spiral. Runs while a spiral is showing (either render
+    // path) and the Super switch is on; StopSpiral stops it, so panic and the emergency exit do too.
+    private Compositor.VortexLayer? _vortexLayer;
+    private void OnSuperChanged(Super.SuperEffect e)
+    {
+        if (e == Super.SuperEffect.Vortex) DispatcherHelper.RunOnUI(SyncVortex);
+        if (e is Super.SuperEffect.Vortex or Super.SuperEffect.Creep) DispatcherHelper.RunOnUI(PushStepAside);
+    }
+
+    /// <summary>
+    /// "Super only" (owner, 2026-10-01): the pink tint steps aside for Creep and the spiral for
+    /// Vortex while <see cref="Super.SuperAccess.ReplacesBase"/> says so. Only the compositor layers
+    /// can (Creep and Vortex need the compositor to exist at all, so on the legacy window path there
+    /// is no Super to stand in and the base keeps drawing). The base feature keeps running, so its
+    /// toggle stays the master and the add-on riding it stays up. Anything else holding the overlay
+    /// (a timed pop, a voice or remote command, a Deeper band) keeps it visible. Live: Changed, the
+    /// 500 ms reconciler and every direct opacity push call this. UI thread, cheap, idempotent.
+    /// </summary>
+    private void PushStepAside()
+    {
+        try
+        {
+            if (_pinkLayer != null)
+                _pinkLayer.SetStepAside(Super.SuperStepAside.Hides(
+                    Super.SuperAccess.ReplacesBase(Super.SuperEffect.Creep),
+                    _timedPinkHolds > 0 || _sustainedPinkHeld || _rampPinkOpacity.HasValue));
+            if (_spiralLayer != null)
+                _spiralLayer.SetStepAside(Super.SuperStepAside.Hides(
+                    Super.SuperAccess.ReplacesBase(Super.SuperEffect.Vortex),
+                    _timedSpiralHolds > 0 || _sustainedSpiralHeld || _rampSpiralOpacity.HasValue));
+        }
+        catch (Exception ex) { App.Logger?.Debug("OverlayService.PushStepAside: {E}", ex.Message); }
+    }
+    private void SyncVortex()
+    {
+        if (_isDisposed) { _vortexLayer?.Stop(); return; }
+        // Take two (2026-11-15): the Whirlpool on the shared stage replaces the Vortex add-on.
+        bool want = false;
+        if (want)
+        {
+            if (_vortexLayer == null)
+            {
+                _vortexLayer = new Compositor.VortexLayer(App.Compositor!);
+                App.Compositor!.RegisterLayer(_vortexLayer);
+            }
+            _vortexLayer.Start();
+        }
+        // Super switched off (or the tier lapsed) under a running spiral: let it be sucked in.
+        // Every other way out, panic and StopSpiral included, stops it at once.
+        else if (SpiralShowing && !_isDisposed) _vortexLayer?.BeginExit();
+        else _vortexLayer?.Stop();
     }
     private Compositor.BrainDrainLayer? _brainDrainLayer;
     private Compositor.BrainDrainLayer GetBrainDrainLayer()
@@ -269,6 +346,10 @@ public class OverlayService : IDisposable
     /// <summary>True while at least one TIMED brain-drain overlay is still in flight. Melt and
     /// plain blur are one overlay, so a second timed drain must never start over the first.</summary>
     public bool TimedBrainDrainActive => _timedBrainDrainHolds > 0;
+
+    /// <summary>A drain lent by a bubble's timer or a Deeper band, i.e. running without the player's
+    /// own Brain Drain: V2 rides the player's pick for it (ccp-bugs #1718).</summary>
+    public bool LentBrainDrainActive => _timedBrainDrainHolds > 0 || _sustainedBrainDrainHeld;
     private bool SpiralShowing => _spiralWindows.Count > 0 || _spiralLayer?.IsShowing == true
         || _spiralLayerDecodePending != null;
     // Off-thread spiral decode state for the layer route: the path being decoded right now
@@ -465,6 +546,8 @@ public class OverlayService : IDisposable
             _updateTimer.Start();
         });
 
+        Super.SuperStageHost.Sync();   // Steam and the Whirlpool ride the engine; they ask their own stars
+
         App.Logger?.Information("OverlayService started");
     }
 
@@ -480,6 +563,7 @@ public class OverlayService : IDisposable
             StopPinkFilter();
             StopSpiral();
             StopBrainDrainBlur();
+            DispatcherHelper.RunOnUISync(Super.SuperStageHost.Stop);
         }
         catch (Exception ex)
         {
@@ -527,6 +611,8 @@ public class OverlayService : IDisposable
             RefreshBrainDrainState();
         });
 
+        Super.SuperStageHost.Sync();
+
         App.Logger?.Debug("Overlays refreshed - Pink: {Pink}, Spiral: {Spiral}, BrainDrain: {BrainDrain}",
             PinkShowing, SpiralShowing, BrainDrainShowing);
     }
@@ -558,7 +644,7 @@ public class OverlayService : IDisposable
             if (hasPink)
             {
                 var boosted = Math.Min(settings.PinkFilterOpacity * 2, 100);
-                var alpha = (byte)(boosted / 100.0 * 255);
+                var alpha = PinkAlpha(boosted / 100.0);
                 var (fr, fg, fb) = GetFilterRgb();
                 if (_pinkLayer?.IsActive == true)
                 {
@@ -807,7 +893,14 @@ public class OverlayService : IDisposable
         else if (SpiralShowing)
         {
             UpdateSpiralOpacity();
+            // Self-heal the Super add-on too: a tier lapse, a cloud restore of the switches or a
+            // compositor flag flip may not raise SuperAccess.Changed. Idempotent and cheap.
+            SyncVortex();
         }
+
+        // Super only: re-ask every tick so a hold that ended, a tier lapse or a restored pick
+        // brings the base look back (or sends it away) without waiting on an event.
+        PushStepAside();
 
         // #975: Brain Drain was the ONE overlay this 500ms reconciler never touched. Pink and
         // spiral have always self-healed here - if their windows are gone and the feature is on,
@@ -1296,10 +1389,15 @@ public class OverlayService : IDisposable
         return Math.Max(current, requested);
     }
 
+    /// <summary>The alpha a legacy tint window paints for an asked opacity (0..1): the Accessibility
+    /// limit applied (Services/Safety/PinkComfortLimit). The compositor layer clips in its own Render.</summary>
+    private static byte PinkAlpha(double opacity)
+        => (byte)Math.Clamp(Safety.PinkComfortLimit.Apply(opacity) * 255, 0, 255);
+
     private void ApplyPinkOpacityDirect(double opacity)
     {
         var (fr, fg, fb) = GetFilterRgb();
-        byte a = (byte)Math.Clamp(opacity * 255, 0, 255);
+        byte a = PinkAlpha(opacity);
         if (_pinkLayer?.IsActive == true)
             _pinkLayer.Set(fr, fg, fb, opacity);
         foreach (var window in _pinkFilterWindows)
@@ -1308,6 +1406,7 @@ public class OverlayService : IDisposable
                 brush.Color = System.Windows.Media.Color.FromArgb(a, fr, fg, fb);
         // Force the next post-ramp settings-sync to re-apply from settings.
         _lastAppliedPinkOpacity = -1;
+        PushStepAside();   // a hold just took or changed the tint: it shows even under Super only
     }
 
     /// <summary>
@@ -1339,6 +1438,7 @@ public class OverlayService : IDisposable
         foreach (var image in _spiralGifImages) image.Opacity = scaled;
         foreach (var media in _spiralMediaElements) media.Opacity = scaled;
         _lastAppliedSpiralOpacity = -1;
+        PushStepAside();
     }
 
     private void ShowPinkFilterAdHoc(int opacityPercent)
@@ -1444,7 +1544,7 @@ public class OverlayService : IDisposable
             var pinkOverlay = new Border
             {
                 Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
-                                    (byte)(actualOpacity * 255), fr, fg, fb)),
+                                    PinkAlpha(actualOpacity), fr, fg, fb)),
                 Opacity = 1.0
             };
 
@@ -1539,7 +1639,7 @@ public class OverlayService : IDisposable
             {
                 if (border.Background is System.Windows.Media.SolidColorBrush brush)
                 {
-                    brush.Color = System.Windows.Media.Color.FromArgb((byte)(actualOpacity * 255), fr, fg, fb);
+                    brush.Color = System.Windows.Media.Color.FromArgb(PinkAlpha(actualOpacity), fr, fg, fb);
                 }
             }
         }
@@ -1550,6 +1650,12 @@ public class OverlayService : IDisposable
     #region Spiral
 
     private void StartSpiral()
+    {
+        StartSpiralCore();
+        SyncVortex();
+    }
+
+    private void StartSpiralCore()
     {
         if (SpiralShowing) return;
 
@@ -1598,8 +1704,8 @@ public class OverlayService : IDisposable
                     _spiralFramesCacheDelay = delay;
                     // The user may have turned the spiral off (or swapped assets) mid-decode.
                     var s = App.Settings.Current;
-                    bool stillWanted = _spiralPath == path
-                        && (s.SpiralEnabled || _timedSpiralHolds > 0 || _sustainedSpiralHeld);
+                    bool stillWanted = SpiralDecodeStillWanted(_spiralPath == path, _isRunning,
+                        s.SpiralEnabled, _timedSpiralHolds, _sustainedSpiralHeld);
                     if (stillWanted && UseCompositor)
                     {
                         // #1051: a Deeper band/effect that parked the ramp hold owns this overlay's
@@ -2093,6 +2199,7 @@ public class OverlayService : IDisposable
 
     internal void StopSpiral()
     {
+        _vortexLayer?.Stop();   // Super Vortex goes with the spiral it rides (panic included)
         _spiralLayer?.Hide(); // both paths cleared unconditionally - the flag may have flipped mid-run
         _gifFrameTimer?.Stop();
         _gifFrameTimer = null;
@@ -3909,6 +4016,9 @@ public class OverlayService : IDisposable
         _brainDrainImages.Clear();
         CleanupCaptureResources();
         try { _brainDrainLayer?.Stop(); } catch { /* shutdown path - GDI freed by OS anyway */ }
+        // Super Vortex holds a global mouse hook; release it with the service.
+        Super.SuperAccess.Changed -= OnSuperChanged;
+        try { _vortexLayer?.Stop(); } catch { }
 
         // Unsubscribe from settings changes. Detach from the instance we actually hooked, not from
         // whatever App.Settings.Current happens to be now - a restore may have swapped it.

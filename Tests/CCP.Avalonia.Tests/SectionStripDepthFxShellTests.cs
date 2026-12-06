@@ -30,16 +30,19 @@ public sealed class SectionStripDepthFxShellTests
 
     private static (MainShellWindow W, SectionTabStrip Strip) Open(string tab)
     {
+        if (!System.OperatingSystem.IsWindows()) AmbientBeatLoopsTests.Setup();
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var w = new MainShellWindow();
+        var strip = w.Named<SectionTabStrip>("SectionStrip")!;
+        // Park the automatic nine-second sweep before attachment. Each test opts in below.
+        strip.AmbientTierOverride = false;
         w.Show();
         w.ShowTab(tab);
         Dispatcher.UIThread.RunJobs();
-        w.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
+        HeadlessFrame.Publish(w);
         return (w, w.Named<SectionTabStrip>("SectionStrip")!);
     }
 
@@ -76,9 +79,14 @@ public sealed class SectionStripDepthFxShellTests
                 Assert.Equal(DepthLaw.WellPx, top.EndPoint.Point.Y);
                 Assert.Equal(Color.Parse("#A6000000"), top.GradientStops[0].Color);
 
-                // A rest pill stands RaisedPx off the sheet on a hue-tinted drop (0x9E = ShadowAlpha).
+                // Declutter wave 1: a rest pill has no face, so no drop band either; the pointer
+                // raises it on a hue-tinted drop (0x9E = ShadowAlpha).
                 Assert.Equal(0, strip.PillFaceTravel("studio"));
-                Assert.Equal(DepthLaw.RaisedPx, strip.PillDropLength("studio"));
+                Assert.Equal(0, strip.PillDropLength("studio"));
+                strip.FxHoverForTests("studio", true);
+                Assert.Equal(DepthLaw.RaisedPx + DepthLaw.HoverLiftPx, strip.PillDropLength("studio"));
+                strip.FxHoverForTests("studio", false);
+                Assert.Equal(0, strip.PillDropLength("studio"));
                 var drop = Assert.IsType<LinearGradientBrush>(strip.PillDropBrush("studio"));
                 Assert.Equal(0x9E, drop.GradientStops[0].Color.A);
                 Assert.Equal(NavStripPaint.Mix(DepthLaw.NeutralShadowInk, hue.ToUInt32(), DepthLaw.ShadowHuePull) & 0xFFFFFF,
@@ -102,7 +110,7 @@ public sealed class SectionStripDepthFxShellTests
                 Assert.Equal(NavStripRules.ActiveGlyphOn(hue, studio.Tint), Solid(studio.Glyph!.Foreground));
                 Assert.Equal(NavStripRules.RestGlyphOn(hue, presets.Tint), Solid(presets.Glyph!.Foreground));
                 Assert.Equal(DepthLaw.ActiveSinkPx, strip.PillFaceTravel("studio"));
-                Assert.Equal(DepthLaw.RaisedPx, strip.PillDropLength("presets"));
+                Assert.Equal(0, strip.PillDropLength("presets"));   // dark again: no face, no drop
             }
             finally { w?.Close(); }
             return Task.CompletedTask;
@@ -114,14 +122,20 @@ public sealed class SectionStripDepthFxShellTests
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
+            var sheenTime = new ConditioningControlPanel.Avalonia.Platform.StartupLadder.TestClock();
+            SectionTabStrip.SheenTime = sheenTime;
             CoreSettings.Current.MotionLevel = MotionLevel.Full;   // restored by the isolation hook
             MainShellWindow? w = null;
             try
             {
                 (w, var strip) = Open("presets");
+                // Keep the real nine-second timer parked until its lifecycle is tested below.
+                strip.AmbientTierOverride = false;
+                strip.UpdateSheenClock();
 
                 // The real pointer path (P04): moving onto a rest pill lifts it, pressing drops
                 // its face, releasing springs it back and chooses it.
+                HeadlessInput.RenderLiveTree(w);
                 var ramp0 = strip.Part("ramp")!.Pill;
                 var at = ramp0.TranslatePoint(new Point(ramp0.Bounds.Width / 2, ramp0.Bounds.Height / 2), w)!.Value;
                 w.MouseMove(at);
@@ -173,13 +187,19 @@ public sealed class SectionStripDepthFxShellTests
                 // Sheen (wave 7): one sweep across the lit pill; the clock runs only on Full with
                 // an ambient tier while shown and attached (P01/P65).
                 w.UpdateLayout();
+                Assert.False(strip.SheenClockRunning);
+                Assert.Equal(0, strip.SheensRun);
                 Assert.True(strip.SweepSheen());
                 Assert.Equal(1, strip.SheensRun);
                 strip.AmbientTierOverride = true;
                 strip.UpdateSheenClock();
                 Assert.True(strip.SheenClockRunning);
+                sheenTime.Advance(System.TimeSpan.FromMilliseconds(NavStripMotion.SheenEveryMs));
+                Assert.Equal(2, strip.SheensRun);
                 strip.IsVisible = false;
                 Assert.False(strip.SheenClockRunning);
+                sheenTime.Advance(System.TimeSpan.FromMilliseconds(NavStripMotion.SheenEveryMs));
+                Assert.Equal(2, strip.SheensRun);
                 strip.IsVisible = true;
                 Assert.True(strip.SheenClockRunning);
                 strip.AmbientTierOverride = false;

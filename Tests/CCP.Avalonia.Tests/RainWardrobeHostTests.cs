@@ -27,7 +27,7 @@ public sealed class RainWardrobeHostTests
     public Task DraftStaysOnPageUntilApplyAndOwnershipKeepsIt() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         Setup(); CoreSettings.Current.PlayerLevel = 1; CoreSettings.Current.HighestLevelEver = 12; CoreSettings.Current.RainLook = "";
-        CoreSettings.Current.OfflineMode = false; CoreSettings.Current.UnifiedId = "rain-test"; CoreSecrets.RetrieveProvider = _ => "test";
+        CoreSettings.Current.OfflineMode = false; CoreSettings.Current.UnifiedId = "rain-test"; CoreAccount.UnifiedUserId = "rain-test"; CoreSecrets.RetrieveProvider = _ => "test";
         var web = Path.Combine(AppContext.BaseDirectory, "Resources", "web"); using var host = new RainWardrobeHost(web, Path.GetTempPath());
         var posts = new List<string>(); host.Web.ScriptInvoker = script => { posts.Add(script); return Task.FromResult<string?>(null); };
         host.Web.OnWebMessage("{\"type\":\"rain-ready\"}"); Assert.Contains(posts, p => p.Contains("\"level\":12") && p.Contains("\"applyMode\":true"));

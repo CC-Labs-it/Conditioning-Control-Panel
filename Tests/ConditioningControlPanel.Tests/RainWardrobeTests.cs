@@ -26,6 +26,15 @@ public class RainWardrobeTests
         "\"accessories\":[\"hoops-original\",\"silver-drops\"]},\"colors\":{\"fabric\":\"#AA3366\"}}";
 
     [Fact]
+    public void ProcessFailed_BusyRendererKeepsTheWindow_ARealFailureCloses()
+    {
+        // Desk 2026-10-30: input during the ~30 s asset boot raised RenderProcessUnresponsive and the room closed.
+        Assert.False(RainWardrobeHostService.ClosesOn(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.RenderProcessUnresponsive));
+        Assert.True(RainWardrobeHostService.ClosesOn(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.RenderProcessExited));
+        Assert.True(RainWardrobeHostService.ClosesOn(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.BrowserProcessExited));
+    }
+
+    [Fact]
     public void Codec_IsCanonical_AndDropsJunk()
     {
         var n = RainLookCodec.Normalize(Look);
@@ -44,7 +53,7 @@ public class RainWardrobeTests
     [Fact]
     public void Catalog_LocksEverySellableItem_UntilItsGrant()
     {
-        var none = RainWardrobeCatalog.LockedKeys(null, new AppRainProgressSource());
+        var none = RainWardrobeCatalog.LockedKeys(null);
         Assert.Equal(RainWardrobeCatalog.Items.Count + 4, none.Count);      // + the four level / achievement unlocks (items.json)
         Assert.Contains("dress:rose-flare", none);
         Assert.Contains("dress:hazmat-yellow", none);           // rain.suit.* sits in the dress slot
@@ -54,12 +63,12 @@ public class RainWardrobeTests
         foreach (var free in new[] { "dress:satin-original", "hair:original-blonde", "accessories:hoops-original", "shoes:original-boots", "skin:original" })
             Assert.DoesNotContain(free, none);
 
-        var some = RainWardrobeCatalog.LockedKeys(new[] { "cos.rain.dress.rose-flare", "cos.rain.acc.silver-drops", "backroom.x" }, new AppRainProgressSource());
+        var some = RainWardrobeCatalog.LockedKeys(new[] { "cos.rain.dress.rose-flare", "cos.rain.acc.silver-drops", "backroom.x" });
         Assert.DoesNotContain("dress:rose-flare", some);
         Assert.DoesNotContain("accessories:silver-drops", some);
         Assert.Contains("dress:midnight-cocktail", some);
-        Assert.True(RainWardrobeCatalog.IsLocked("hair", "ink-sleek", null, new AppRainProgressSource()));
-        Assert.False(RainWardrobeCatalog.IsLocked("hair", "ink-sleek", new[] { "cos.rain.hair.ink-sleek" }, new AppRainProgressSource()));
+        Assert.True(RainWardrobeCatalog.IsLocked("hair", "ink-sleek", null));
+        Assert.False(RainWardrobeCatalog.IsLocked("hair", "ink-sleek", new[] { "cos.rain.hair.ink-sleek" }));
     }
 
     [Fact]
@@ -77,13 +86,13 @@ public class RainWardrobeTests
     [Fact]
     public void Clamp_TakesOffWhatIsNotOwned_KeepsTheRest()
     {
-        var clamped = JObject.Parse(RainWardrobeCatalog.Clamp(Look, grants: null, new AppRainProgressSource()));
+        var clamped = JObject.Parse(RainWardrobeCatalog.Clamp(Look, grants: null));
         Assert.Null(clamped["items"]!["dress"]);                         // rose-flare not owned: back to default
         Assert.Equal("original-blonde", (string)clamped["items"]!["hair"]!);
         Assert.Equal(new[] { "hoops-original" }, clamped["items"]!["accessories"]!.Select(t => (string)t!));
         Assert.Equal("#aa3366", (string)clamped["colors"]!["fabric"]!);  // colours are free
 
-        var owned = JObject.Parse(RainWardrobeCatalog.Clamp(Look, new[] { "cos.rain.dress.rose-flare", "cos.rain.acc.silver-drops" }, new AppRainProgressSource()));
+        var owned = JObject.Parse(RainWardrobeCatalog.Clamp(Look, new[] { "cos.rain.dress.rose-flare", "cos.rain.acc.silver-drops" }));
         Assert.Equal("rose-flare", (string)owned["items"]!["dress"]!);
         Assert.Equal(2, owned["items"]!["accessories"]!.Count());
     }
@@ -104,6 +113,36 @@ public class RainWardrobeTests
 
         var withLook = System.Web.HttpUtility.ParseQueryString(new Uri(RainWardrobeHostService.PageUrl(Look, null, "x")).Query);
         Assert.DoesNotContain("rose-flare", withLook["look"]!);    // clamped before it goes in
+        Assert.Null(q["companion"]);
+        Assert.Null(q["calm"]);
+    }
+
+    [Fact]
+    public void PageUrl_CarriesTheBootCoverFacts_BeforeInit()
+    {
+        var strings = new System.Collections.Generic.Dictionary<string, string> { ["loadTitle"] = "Bambi si sta vestendo" };
+        var sizes = new System.Collections.Generic.Dictionary<string, long> { ["avatar.glb"] = 240069668, ["pelvis-data.js"] = 59827244 };
+        var q = System.Web.HttpUtility.ParseQueryString(new Uri(RainWardrobeHostService.PageUrl(null, null, "x", "Bambi", strings, true, sizes)).Query);
+        Assert.Equal("Bambi", q["companion"]);
+        Assert.Equal("Bambi si sta vestendo", (string)JObject.Parse(q["strings"]!)["loadTitle"]!);
+        Assert.Equal("1", q["calm"]);
+        Assert.Equal("avatar.glb:240069668,pelvis-data.js:59827244", q["sizes"]);
+    }
+
+    [Fact]
+    public void AssetSizes_ReadsTheBigFilesOnDisk_SkipsMissingOnes()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-rain-sizes-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "avatar.glb"), new byte[1234]);
+            var sizes = RainWardrobeHostService.AssetSizes(dir);
+            Assert.Equal(1234, sizes["avatar.glb"]);
+            Assert.False(sizes.ContainsKey("pelvis-data.js"));
+            Assert.Empty(RainWardrobeHostService.AssetSizes(null));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

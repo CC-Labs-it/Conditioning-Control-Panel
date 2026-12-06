@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Tours;
 
 // The step model now comes from the tutorial seam. Aliased to the names the WPF original uses so
 // this file still reads against ConditioningControlPanel/Windows/TutorialOverlay.xaml.cs line for
@@ -26,7 +27,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///
     /// Adapted from WPF's TutorialOverlay: card, spotlight and automatic advance subscriptions.
     /// Live cards use the host overlay layer, including a real spotlight input hole. Narration,
-    /// guide navigation, keyword demo and fade timing remain in wire-win-tutorial-overlay-c. The parameterless constructor renders a
+    /// guide navigation and keyword demo remain in wire-win-tutorial-overlay-c; the 300 ms fade in and 200 ms fade out (WPF :108, :1305) are in the Stage partial. The parameterless constructor renders a
     /// sample and never subscribes to the live tour.
     /// </summary>
     public partial class TutorialOverlay : Window
@@ -120,7 +121,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
         }
 
-        private TutorialOverlay(Window? targetWindow, bool live)
+        internal TutorialOverlay(Window targetWindow, Window mainWindow) : this(targetWindow, live: true, mainWindow) { }
+
+        private TutorialOverlay(Window? targetWindow, bool live, Window? mainWindow = null)
         {
             AvaloniaXamlLoader.Load(this);
 
@@ -154,6 +157,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             _live = live;
             _targetWindow = targetWindow;
+            _tutorialMainWindow = live ? mainWindow ?? TutorialHeadHooks.Shell : null;
 
             if (_live)
             {
@@ -182,12 +186,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>The tour ended, by any route. The overlay goes with it — WPF fades out over
-        /// 200ms and closes; the fade is dropped here for the reason in the header.</summary>
+        /// 200 ms and closes (WPF TutorialOverlay.xaml.cs:1305).</summary>
         private void OnSeamFinished(object? sender, bool completed)
         {
             _ = completed;
-            if (Dispatcher.UIThread.CheckAccess()) Close();
-            else Dispatcher.UIThread.Post(Close);
+            if (Dispatcher.UIThread.CheckAccess()) FadeOutAndTeardown();
+            else Dispatcher.UIThread.Post(FadeOutAndTeardown);
         }
 
         protected override void OnClosed(EventArgs e)
@@ -209,7 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // every "not while a tutorial is up" gate in the app for the rest of the session.
                 // Skip never latches the tour as completed, and the head guards re-entry, so the
                 // ordinary close-after-Finished path lands on a no-op.
-                if (CoreTutorial.IsActive) CoreTutorial.Skip();
+                if (!_fadingOut && CoreTutorial.IsActive) CoreTutorial.Skip();
             }
 
             base.OnClosed(e);
@@ -487,23 +491,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// settles).</summary>
         private bool PrepareDoorForStep(TutorialStep step)
         {
-            // ponytail: needs MainShellWindow.ExpandDoorForTab, which does not exist on this head
-            // (MainShellWindow.TabNavigation.cs has ShowTab, which also NAVIGATES — and a step can
-            // spotlight a nav entry filed under a door other than the tab it requires, so ShowTab
-            // would jump the user off the page the card is talking about). The door key itself is
-            // deliberately not on CoreTutorial.Step either: TutorialService.DoorTabKeyFor is a pure
-            // function of the step, but with no way to act on the answer a field carrying it would
-            // just be seam surface nothing reads.
-            //
-            // Until that method exists, no door is opened, so a step whose target sits behind a
-            // collapsed door falls through to the full-overlay path below — the same degraded card
-            // WPF draws when an element cannot be found.
-            _ = step;
-            return false;
+            // WPF TutorialOverlay.xaml.cs:689-706 -> MainWindow.ExpandDoorForTab, which is only
+            // RefreshSectionRail (MainWindow.TabNavigation.cs:881): light the owning row, never navigate.
+            if (_targetWindow is not MainShellWindow shell) return false;
+            var head = HeadStepFor(step);
+            var tabKey = head == null ? null : ConditioningControlPanel.Avalonia.Tours.TutorialService.DoorTabKeyFor(head);
+            if (string.IsNullOrEmpty(tabKey)) return false;
+            try
+            {
+                shell.RefreshSectionRail(tabKey);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug("TutorialOverlay ExpandDoorForTab({Tab}) failed: {Err}", tabKey, ex.Message);
+                return false;
+            }
         }
 
         private void DrawFullOverlay(bool blockClicks = true)
         {
+            UpdateMainWindowDim(blockClicks);
             // When blockClicks=false the user needs to interact with something ON TOP of our
             // overlay (e.g. an OS save dialog), so drop the dim entirely and hand the whole
             // window's input away; the card alone signals the wait state.
@@ -524,6 +532,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void DrawSpotlightOverlay(Rect highlightBounds, bool clickThroughHole)
         {
+            // WPF TutorialOverlay.xaml.cs:610-613, 738: a spotlight always dims outside its hole.
+            UpdateMainWindowDim(true);
             var padding = 8.0;
             var glowBounds = new Rect(
                 highlightBounds.X - padding,
@@ -758,7 +768,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_advanceFiredThisStep) return;
             _advanceFiredThisStep = true;
-            UnsubscribeAdvanceTrigger();
+            UnsubscribeAdvanceTrigger(keepDialog: true);
             var step = _step;
             Dispatcher.UIThread.Post(() =>
             {

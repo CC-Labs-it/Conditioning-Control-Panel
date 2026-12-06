@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Fyp.Online;
 using Xunit;
 using FakeClock = CCP.Core.Tests.PopQuizSchedulerTests.FakeClock;
 
@@ -17,13 +18,30 @@ public sealed class BubbleCountSchedulerTests
         public readonly List<(string Path, int Difficulty, bool Strict, Action<bool> Done)> Shown = new();
         public readonly List<(string Text, Action Then)> Messages = new();
         public int Closes, NoVideoNotices;
+        public Action? Closing;
         public readonly List<bool> EffectsHolds = new();
         public void ShowNoVideos() => NoVideoNotices++;
         public void SetEffectsHold(bool hold) => EffectsHolds.Add(hold);
         public double LastVideoDurationSeconds { get; set; } = 60;
         public void Show(string path, int difficulty, bool strict, Action<bool> onComplete) => Shown.Add((path, difficulty, strict, onComplete));
+        public bool CanPlay { get; set; } = true;
+        public bool ThrowOnShow, SkipInShow;
+        public Action? Skipped;
+        public Action<double>? Duration;
+        public void Show(string path, int difficulty, bool strict, Action<bool> onComplete, Action onSkipped)
+        {
+            Skipped = onSkipped;
+            if (SkipInShow) onSkipped();
+            if (ThrowOnShow) throw new InvalidOperationException("start failed");
+            if (!SkipInShow) Show(path, difficulty, strict, onComplete);
+        }
+        public void Show(string path, int difficulty, bool strict, Action<bool> onComplete, Action onSkipped, Action<double> onDuration)
+        {
+            Duration = onDuration;
+            Show(path, difficulty, strict, onComplete, onSkipped);
+        }
         public void ShowMessage(string text, int ms, Action then) => Messages.Add((text, then));
-        public void CloseAll() => Closes++;
+        public void CloseAll() { Closes++; Closing?.Invoke(); }
         public bool Feed;
         public Func<bool>? FeedState;
         public bool FeedOwnsTheScreen => FeedState?.Invoke() ?? Feed;
@@ -48,6 +66,390 @@ public sealed class BubbleCountSchedulerTests
     }
 
     private static readonly string[] Clips = { "/v/a.mp4", "/v/b.mkv" };
+
+    private sealed class VideoHost : IMandatoryVideoHost
+    {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
+        public readonly List<(string Path, bool Strict)> Shown = new();
+        public void Show(string path, bool strict) => Shown.Add((path, strict));
+        public bool BubbleCountActive => CoreEngine.BubbleCount?.IsBusy == true; // as MandatoryVideoOverlay
+        public double CloseAll() => 0;
+        public bool HoldMessage;
+        public Action? MessageThen;
+        public void ShowMessage(AttentionVerdict verdict, int ms, Action then)
+        {
+            if (HoldMessage) MessageThen = then; else then();
+        }
+    }
+
+    [Fact]
+    public void Scheduled_video_waits_without_consuming_library_then_rearms() => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { LastVideoDurationSeconds = 7200 };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        var videoHost = new VideoHost(); var reads = 0;
+        var v = new MandatoryVideoScheduler(videoHost, clock, () => { reads++; return Clips; });
+        var previous = CoreEngine.BubbleCount;
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideosEnabled, s.VideosPerHour);
+        (s.MandatoryVideosEnabled, s.VideosPerHour) = (true, 60);
+        CoreEngine.BubbleCount = b;
+        try
+        {
+            b.Trigger(forceTest: true);
+            v.Start();
+            clock.Advance(TimeSpan.FromHours(1));
+            Assert.False(v.IsPlaying);
+            Assert.Equal(0, reads);
+            host.Shown[0].Done(true);
+            clock.Advance(BubbleCountScheduler.QueuePoll + MandatoryVideoScheduler.PreRoll);
+            Assert.Single(videoHost.Shown);
+            Assert.Equal(1, reads);
+            v.End();
+            clock.Advance(TimeSpan.FromHours(1));
+            Assert.Equal(2, videoHost.Shown.Count);
+        }
+        finally
+        {
+            v.Stop(); b.ForceCleanup(); CoreEngine.BubbleCount = previous;
+            (s.MandatoryVideosEnabled, s.VideosPerHour) = saved;
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Deferred_video_selection_failure_recovers_without_latching(bool running) => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { LastVideoDurationSeconds = 7200 };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        var videoHost = new VideoHost(); var reads = 0; var inaccessible = true;
+        var v = new MandatoryVideoScheduler(videoHost, clock, () =>
+        {
+            reads++;
+            if (inaccessible) throw new System.IO.IOException("Video folder unavailable");
+            return Clips;
+        });
+        var previous = CoreEngine.BubbleCount;
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideosEnabled, s.VideosPerHour);
+        (s.MandatoryVideosEnabled, s.VideosPerHour) = (true, 60);
+        CoreEngine.BubbleCount = b;
+        try
+        {
+            b.Trigger(forceTest: true);
+            if (running) v.Start();
+            else Assert.True(v.Trigger());
+            clock.Advance(TimeSpan.FromHours(1));
+            Assert.Equal(0, reads);
+            host.Shown[0].Done(true);
+            Assert.Null(Record.Exception(() => clock.Advance(BubbleCountScheduler.QueuePoll)));
+            Assert.Equal(1, reads);
+            Assert.False(v.IsPlaying);
+            Assert.Empty(videoHost.Shown);
+            inaccessible = false;
+            clock.Advance(TimeSpan.FromHours(1));
+            if (!running)
+            {
+                Assert.Empty(videoHost.Shown); // failed Test Now must not arm a stopped schedule
+                Assert.Equal(1, reads);
+                Assert.True(v.Trigger()); // the pending latch was released
+                clock.Advance(MandatoryVideoScheduler.PreRoll);
+            }
+            Assert.Single(videoHost.Shown); // running schedule recovered without another trigger
+            Assert.Equal(2, reads);
+        }
+        finally
+        {
+            v.Stop(); b.ForceCleanup(); CoreEngine.BubbleCount = previous;
+            (s.MandatoryVideosEnabled, s.VideosPerHour) = saved;
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Video_wait_is_cancelled_by_stop_or_panic(bool stop) => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var b = new BubbleCountScheduler(new Host(), clock, () => Clips);
+        var host = new VideoHost(); var v = new MandatoryVideoScheduler(host, clock, () => Clips);
+        var previous = CoreEngine.BubbleCount;
+        CoreEngine.BubbleCount = b;
+        try
+        {
+            b.Trigger(forceTest: true);
+            Assert.True(v.Trigger());
+            if (stop) v.Stop(); else v.ForceCleanup();
+            b.ForceCleanup();
+            clock.Advance(TimeSpan.FromHours(1));
+            Assert.Empty(host.Shown);
+            Assert.False(v.IsPlaying);
+            Assert.True(v.Trigger()); // cancelled latch must allow a later explicit request
+        }
+        finally { v.Stop(); b.ForceCleanup(); CoreEngine.BubbleCount = previous; }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Failed_deferred_attention_retry_finishes_the_run(bool throws, bool flash) => With(true, true, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        var videoHost = new VideoHost { HoldMessage = true }; var unavailable = false;
+        const string url = "https://cdn.scrolller.com/only.mp4";
+        var v = new MandatoryVideoScheduler(videoHost, clock, () =>
+        {
+            if (unavailable && throws) throw new System.IO.IOException("Video folder unavailable");
+            return unavailable ? Array.Empty<string>() : new[] { url };
+        }) { CachedScrolllerPath = _ => unavailable ? null : "/cache/only.mp4" };
+        var scrolller = (ScrolllerPolicy.Enabled, ScrolllerPolicy.MaxClipShortSide);
+        ScrolllerPolicy.Apply(true, null);
+        var previous = CoreEngine.BubbleCount;
+        var oldRpc = CoreDiscord.ServiceProvider;
+        using var rpc = new DiscordRichPresenceService();
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideosEnabled, s.AttentionChecksEnabled, s.FlashEnabled,
+            s.BubbleCountPauseEffects, s.DiscordRichPresenceEnabled, s.MercyAfterFails);
+        (s.MandatoryVideosEnabled, s.AttentionChecksEnabled, s.FlashEnabled,
+            s.BubbleCountPauseEffects, s.DiscordRichPresenceEnabled, s.MercyAfterFails) = (true, true, flash, false, false, 3);
+        CoreEngine.BubbleCount = b;
+        CoreDiscord.ServiceProvider = () => rpc;
+        try
+        {
+            v.Start();
+            if (flash) CoreFlash.Start();
+            Assert.True(v.Trigger(true));
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            v.NoteSpawn(); v.Ended(); // missed target, verdict message still up
+            Assert.Equal(1, v.Penalties);
+            Assert.False(CoreFlash.IsRunning);
+            b.Trigger(forceTest: true); // the game takes the screen inside the verdict gap
+            clock.Advance(BubbleCountScheduler.LeadIn);
+            videoHost.MessageThen!();
+            unavailable = true;
+            clock.Advance(BubbleCountScheduler.QueuePoll * 2); // marker must survive repeated polls
+            Assert.Equal(1, v.Penalties);
+            host.Shown[0].Done(true);
+            Assert.Null(Record.Exception(() => clock.Advance(BubbleCountScheduler.QueuePoll)));
+            Assert.Equal(0, v.Penalties);
+            Assert.Equal(flash, CoreFlash.IsRunning);
+            if (flash) Assert.Equal("Flash training", rpc.CurrentDetails);
+            else Assert.Equal("Browsing", rpc.CurrentState);
+            Assert.Single(videoHost.Shown);
+            unavailable = false;
+            clock.Advance(TimeSpan.FromHours(1));
+            Assert.Equal(2, videoHost.Shown.Count); // AfterEnd also rearmed the schedule
+            Assert.Equal(0, v.Penalties);
+        }
+        finally
+        {
+            v.Stop(); b.ForceCleanup(); CoreFlash.Stop();
+            CoreEngine.BubbleCount = previous; CoreDiscord.ServiceProvider = oldRpc;
+            ScrolllerPolicy.Apply(scrolller.Enabled, scrolller.MaxClipShortSide);
+            (s.MandatoryVideosEnabled, s.AttentionChecksEnabled, s.FlashEnabled,
+                s.BubbleCountPauseEffects, s.DiscordRichPresenceEnabled, s.MercyAfterFails) = saved;
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TerminalResultRaisesOnlyItsEvent(bool success) => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        using var game = new BubbleCountScheduler(host, clock, () => Clips);
+        int wins = 0, losses = 0;
+        game.GameCompleted += () => wins++; game.GameFailed += () => losses++;
+        game.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        host.Shown[0].Done(success); host.Shown[0].Done(success);
+        Assert.Equal(success ? 1 : 0, wins);
+        Assert.Equal(success ? 0 : 1, losses);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StrictLossAnnouncesOnlyAtMercyOrMissingRetry(bool missingRetry) => With(true, true, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host(); int picks = 0;
+        using var game = new BubbleCountScheduler(host, clock, () => missingRetry && picks++ > 0 ? Array.Empty<string>() : new[] { Clips[0] });
+        var old = CoreSettings.Current.MercyAfterFails; CoreSettings.Current.MercyAfterFails = 2;
+        int losses = 0; game.GameFailed += () => losses++;
+        try
+        {
+            game.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+            host.Shown[0].Done(false); Assert.Equal(0, losses);
+            host.Messages[0].Then();
+            if (!missingRetry)
+            {
+                host.Shown[1].Done(false); Assert.Equal(0, losses);
+                host.Messages[1].Then();
+            }
+            Assert.Equal(1, losses);
+            host.Messages[^1].Then();
+            Assert.Equal(1, losses);
+        }
+        finally { CoreSettings.Current.MercyAfterFails = old; }
+    });
+
+    [Theory]
+    [InlineData("blocked")]
+    [InlineData("skipped")]
+    [InlineData("throw")]
+    [InlineData("skip-then-throw")]
+    [InlineData("library-throw")]
+    public void RetryStartupFailureRaisesOneFinalLoss(string failure) => With(true, true, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host(); var picks = 0;
+        using var game = new BubbleCountScheduler(host, clock, () =>
+            failure == "library-throw" && picks++ > 0 ? throw new InvalidOperationException("library failed") : new[] { Clips[0] });
+        int losses = 0; game.GameFailed += () => losses++;
+        game.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        var first = host.Shown[0].Done; first(false);
+        Assert.Equal(0, losses);
+        host.CanPlay = failure != "blocked";
+        host.ThrowOnShow = failure is "throw" or "skip-then-throw";
+        host.SkipInShow = failure == "skip-then-throw";
+        host.Messages[0].Then();
+        if (failure == "skipped") host.Skipped!();
+        Assert.False(game.IsBusy); Assert.Equal(1, losses);
+        host.Messages[0].Then(); host.Skipped?.Invoke(); first(false);
+        Assert.Equal(1, losses);
+    });
+
+    [Theory]
+    [InlineData("blocked")]
+    [InlineData("skipped")]
+    [InlineData("throw")]
+    [InlineData("skip-then-throw")]
+    [InlineData("library-throw")]
+    public void InitialStartupFailureIsSilent(string failure) => With(true, true, false, () =>
+    {
+        var clock = new FakeClock();
+        var host = new Host { CanPlay = failure != "blocked", ThrowOnShow = failure is "throw" or "skip-then-throw", SkipInShow = failure == "skip-then-throw" };
+        using var game = new BubbleCountScheduler(host, clock, () =>
+            failure == "library-throw" ? throw new InvalidOperationException("library failed") : Clips);
+        int losses = 0; game.GameFailed += () => losses++;
+        game.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        if (failure == "skipped") host.Skipped!();
+        Assert.False(game.IsBusy); Assert.Equal(0, losses);
+        host.Skipped?.Invoke(); Assert.Equal(0, losses);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PanicDuringRetrySelectionStopsTheRound(bool empty) => With(true, true, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host(); int picks = 0;
+        BubbleCountScheduler? game = null;
+        game = new BubbleCountScheduler(host, clock, () =>
+        {
+            if (picks++ == 0) return new[] { Clips[0] };
+            game!.ForceCleanup();
+            return empty ? Array.Empty<string>() : new[] { Clips[0] };
+        });
+        using (game)
+        {
+            int losses = 0; game.GameFailed += () => losses++;
+            game.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+            host.Shown[0].Done(false); host.Messages[0].Then();
+            Assert.False(game.IsBusy); Assert.Equal(0, losses); Assert.Single(host.Shown);
+        }
+    });
+
+    [Fact]
+    public void PanicSuppressesLateRetrySkip() => With(true, true, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        using var game = new BubbleCountScheduler(host, clock, () => Clips);
+        int losses = 0; game.GameFailed += () => losses++;
+        game.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        host.Shown[0].Done(false); host.Messages[0].Then();
+        var skipped = host.Skipped!;
+        game.ForceCleanup(); skipped();
+        Assert.False(game.IsBusy); Assert.Equal(0, losses);
+    });
+
+    [Fact]
+    public void PanicIgnoresCompletionRaisedWhileClosingAStrictRound() => With(true, true, true, () =>
+    {
+        var clock = new FakeClock();
+        var host = new Host();
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        b.Trigger(forceTest: true);
+        clock.Advance(BubbleCountScheduler.LeadIn);
+        var game = Assert.Single(host.Shown);
+        bool? busyDuringClose = null;
+        host.Closing = () => { busyDuringClose = b.IsBusy; game.Done(false); };
+        b.ForceCleanup();
+        Assert.False(busyDuringClose);
+        Assert.False(b.IsBusy);
+        Assert.Empty(host.Messages);
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.Single(host.Shown);
+    });
+
+    [Fact]
+    public void Stuck_game_expires_after_duration_and_buffer_without_xp() => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { LastVideoDurationSeconds = 300 };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        var xp = new List<double>(); CoreProgression.AddXPProvider = (amount, _) => xp.Add(amount);
+        b.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        clock.Advance(TimeSpan.FromSeconds(449));
+        Assert.True(b.IsBusy); Assert.Equal(0, host.Closes);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.False(b.IsBusy); Assert.Equal(1, host.Closes); Assert.Empty(xp);
+        host.Shown[0].Done(true); Assert.Empty(xp);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Late_duration_extends_only_its_active_game(bool strict) => With(true, strict, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { LastVideoDurationSeconds = 30 };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        b.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        var oldDuration = host.Duration!;
+        clock.Advance(TimeSpan.FromSeconds(100)); oldDuration(600);
+        clock.Advance(TimeSpan.FromSeconds(749)); Assert.True(b.IsBusy); Assert.Equal(0, host.Closes);
+        clock.Advance(TimeSpan.FromSeconds(1)); Assert.False(b.IsBusy); Assert.Equal(1, host.Closes);
+        b.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        oldDuration(600); // the previous game's late event cannot extend this round
+        clock.Advance(TimeSpan.FromSeconds(300)); Assert.False(b.IsBusy); Assert.Equal(2, host.Closes);
+    });
+
+    [Fact]
+    public void Strict_retry_rearms_ceiling() => With(true, true, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        b.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        clock.Advance(TimeSpan.FromSeconds(290)); host.Shown[0].Done(false);
+        host.Messages[0].Then();
+        clock.Advance(TimeSpan.FromSeconds(299)); Assert.True(b.IsBusy);
+        clock.Advance(TimeSpan.FromSeconds(1)); Assert.False(b.IsBusy); Assert.Equal(1, host.Closes);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ended_round_cannot_expire_its_replacement(bool panic) => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        b.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        clock.Advance(TimeSpan.FromSeconds(290));
+        if (panic) b.ForceCleanup(); else host.Shown[0].Done(true);
+        b.Trigger(true); clock.Advance(BubbleCountScheduler.LeadIn);
+        clock.Advance(TimeSpan.FromSeconds(11)); Assert.True(b.IsBusy);
+        b.ForceCleanup();
+    });
 
     [Fact]
     public void Rules_match_wpf()
@@ -121,6 +523,45 @@ public sealed class BubbleCountSchedulerTests
         Assert.Equal(3, host.Shown.Count);
     });
 
+    [Theory]
+    [InlineData("clip")]
+    [InlineData("retry")]
+    [InlineData("mercy")]
+    public void Old_callbacks_cannot_change_a_new_round_after_cleanup(string phase) => With(true, true, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        var oldThreshold = CoreSettings.Current.MercyAfterFails;
+        CoreSettings.Current.MercyAfterFails = 2;
+        try
+        {
+            b.Trigger(forceTest: true);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Action stale;
+            if (phase == "clip") stale = () => host.Shown[0].Done(false);
+            else
+            {
+                host.Shown[0].Done(false);
+                if (phase == "mercy")
+                {
+                    host.Messages[0].Then();
+                    host.Shown[1].Done(false);
+                }
+                stale = host.Messages[^1].Then;
+            }
+            b.ForceCleanup();
+            b.Trigger(forceTest: true);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            var shown = host.Shown.Count;
+            var messages = host.Messages.Count;
+            stale();
+            Assert.True(b.IsBusy);
+            Assert.Equal(shown, host.Shown.Count);
+            Assert.Equal(messages, host.Messages.Count);
+        }
+        finally { b.ForceCleanup(); CoreSettings.Current.MercyAfterFails = oldThreshold; }
+    });
+
     /// <summary>#1145: the Mercy picker moves the threshold (here 2 wrong tries).</summary>
     [Fact]
     public void Mercy_comes_after_the_picked_number_of_fails() => With(true, true, true, () =>
@@ -142,6 +583,21 @@ public sealed class BubbleCountSchedulerTests
             Assert.Equal(2, host.Shown.Count);
         }
         finally { s.MercyAfterFails = saved; }
+    });
+
+    [Fact]
+    public void Native_start_skip_releases_strict_game_without_retry() => With(true, true, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var scheduler = new BubbleCountScheduler(host, clock, () => Clips);
+        scheduler.Trigger(forceTest: true);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(scheduler.IsBusy);
+        host.Skipped!();
+        Assert.False(scheduler.IsBusy);
+        Assert.Empty(host.Messages);
+        host.Shown[0].Done(false);
+        Assert.Empty(host.Messages);
     });
 
     [Fact]
@@ -379,6 +835,76 @@ public sealed class BubbleCountSchedulerTests
             Assert.Single(host.Shown);
         }
         finally { b.Stop(); b.ForceCleanup(); CoreSubliminal.BambiFreezeProvider = oldFreeze; }
+    });
+
+    [Fact]
+    public void Test_now_deferred_by_feed_survives_service_stop() => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { Feed = true };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        try
+        {
+            b.Start();
+            b.Trigger(forceTest: true);
+            b.Stop();
+            host.Feed = false;
+            clock.Advance(TimeSpan.FromMilliseconds(500) + BubbleCountScheduler.LeadIn);
+            Assert.Single(host.Shown);
+        }
+        finally { b.ForceCleanup(); }
+    });
+
+    [Fact]
+    public void Stop_releases_feed_latch_for_test_now_while_old_poll_survives() => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { Feed = true };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        try
+        {
+            b.Start(); b.Trigger(); // scheduled game parks first
+            b.Stop();
+            CoreSettings.Current.BubbleCountEnabled = false;
+            b.Trigger(forceTest: true);
+            clock.Advance(TimeSpan.FromMilliseconds(500)); // both polls remain while feed is visible
+            host.Feed = false;
+            clock.Advance(TimeSpan.FromMilliseconds(500) + BubbleCountScheduler.LeadIn);
+            Assert.Single(host.Shown); // the old scheduled replay drops; Test Now plays
+        }
+        finally { b.ForceCleanup(); }
+    });
+
+    [Fact]
+    public void Old_feed_poll_expiry_does_not_cancel_a_new_test_poll() => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { Feed = true };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        try
+        {
+            b.Start(); b.Trigger();
+            clock.Advance(TimeSpan.FromSeconds(89));
+            b.Stop(); b.Trigger(forceTest: true);
+            clock.Advance(TimeSpan.FromSeconds(1)); // old poll expires, new poll still has time
+            host.Feed = false;
+            clock.Advance(TimeSpan.FromMilliseconds(500) + BubbleCountScheduler.LeadIn);
+            Assert.Single(host.Shown);
+        }
+        finally { b.ForceCleanup(); }
+    });
+
+    [Fact]
+    public void Force_cleanup_cancels_all_feed_polls_after_stop() => With(true, false, true, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { Feed = true };
+        var b = new BubbleCountScheduler(host, clock, () => Clips);
+        try
+        {
+            b.Trigger(forceTest: true); b.Stop(); b.Trigger(forceTest: true);
+            b.ForceCleanup(); host.Feed = false;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            Assert.Empty(host.Shown);
+            Assert.False(b.IsBusy);
+        }
+        finally { b.ForceCleanup(); }
     });
 
     [Theory]

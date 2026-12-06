@@ -5,10 +5,10 @@
 //
 // sync6-nav-rail-c added the edge spur, the art tint (navtint), the label glow, the 160 ms halo
 // fade, NavBadges pills, the rich row tooltip and ChromeFx's hover nudge (NudgeNavIcon).
-// ponytail: not yet here: the coin depth (BuildNavCoin, press travel, tilt, specular), the
-// rail shadow (PaintDepthRail) - lane
-// wire-shell-nav-rail-b; the possession reroute seam (WPF PossessionReroute, written only by
-// Services/Possession/Effects/MisrouteEffect.cs - that effect has no writer on this head). Mod door art (ApplyDoorArt) landed in sync6-nav-rail-d. No Lobby producer feeds NavBadges here yet, so the
+// wire-shell-nav-rail-b added the coin depth (BuildNavCoin, press travel + spring, tilt, specular)
+// in MainShellWindow.NavCoin.cs. Rail shadow is covered separately by PR #3337.
+// The guarded possession reroute press seam is here (#4419); it has no effect writer on this head yet
+// (WPF Services/Possession/Effects/MisrouteEffect.cs). Mod door art (ApplyDoorArt) landed in sync6-nav-rail-d. No Lobby producer feeds NavBadges here yet, so the
 // Social pill stays down until the Lobby service lands.
 
 using System;
@@ -19,6 +19,7 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
@@ -43,7 +44,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             internal Border? Tile, Ring, Shade, Art, Tint, Badge, Spur;
             internal TextBlock? Label, BadgeText;
             internal Color Hue;
-            internal bool Active, Painted;
+            internal bool Active, Painted, Hovered, Pressed;
+            /// <summary>The coin's own parts (WPF polish wave 10/11), built once by BuildNavCoin.</summary>
+            internal NavCoinParts? Coin;
+            /// <summary>The row's content Grid: the one element that travels and leans.</summary>
+            internal Panel? Face;
+            internal readonly TranslateTransform Lift = new();
+            internal readonly RotateTransform Tilt = new();
         }
 
         // WPF NavRailRules: row tint 0x33, tile tint 0x40, ring idle/hover/active alpha, lit halo.
@@ -70,6 +77,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly List<NavSectionRow> _navSectionRows = new();
         private bool _navRailReady;
 
+        // WPF MainWindow.NavRail.cs:517: the effect owns this one-shot hook.
+        internal static Func<string, string?>? PossessionReroute;
+
         internal IReadOnlyList<NavSectionRow> NavSectionRowsForTests => _navSectionRows;
 
         /// <summary>Every rail button, top to bottom, gear last (WPF NavSectionButtons).</summary>
@@ -86,6 +96,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (_navRailReady) return;
                 CacheNavSectionRows();
+                if (Named<Rectangle>("NavRailShadow") is { } shadow) shadow.Width = DepthLaw.RailShadowPx;
                 RegisterSectionShortcuts();
                 // WPF :122. Per-window subscriber, so it leaves with the window (P41/P68).
                 NavBadges.Changed += OnNavBadgeChanged;
@@ -116,8 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF ApplyDoorArt (:825): points the medallions at the active mod's art. The paths
         /// (nav/door_*.png) are the mod compatibility surface. A null resolve leaves the authored
         /// Source alone. Social's XAML placeholder (the Lobby picture under a shade) gives way to the
-        /// shipped or modded nav/door_social.png, and the shade goes with it. ponytail: WPF's
-        /// per-mod embedded twins (nav/mods/&lt;mod-id&gt;/, polish wave 11) are lane wire-shell-nav-rail-b.</summary>
+        /// shipped or modded nav/door_social.png, and the shade goes with it.</summary>
         internal void ApplyDoorArt()
         {
             try
@@ -128,6 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (img == null) continue;
                     var art = Helpers.ModArt.TryLoad($"nav/door_{key}.png", NavDoorArtDecodeWidth);
                     if (art != null) img.Source = art;
+                    else if (key == "social") img.Source = Helpers.ModArt.TryLoadBuiltIn("skills/hive_mind.png", NavDoorArtDecodeWidth);
                     if (key == "social" && Named<Border>("ShadeDoorSocial") is { } shade) shade.IsVisible = art == null;
                 }
                 var glow = AmbientFxCanvas.Env.GlowColor;
@@ -153,6 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Button = btn,
                     Hue = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb),
                 };
+                btn.AddHandler(PointerPressedEvent, NavDoorPossessionReroute, RoutingStrategies.Tunnel);
                 btn.Background = new SolidColorBrush(WithAlpha(row.Hue, NavFillAlpha));
                 btn.BorderBrush = new SolidColorBrush(row.Hue);
                 if (btn.Content is Panel grid)
@@ -170,7 +182,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     }
                 }
                 row.Shade = Named<Border>("Shade" + name);
-                if (btn.Content is Panel face) AddNavRowParts(row, face);
+                if (btn.Content is Panel face)
+                {
+                    AddNavRowParts(row, face);
+                    if (row.Tile != null)
+                    {
+                        // WPF :188: the coin around the tile; the face travels (Lift) and leans (Tilt).
+                        row.Face = face;
+                        row.Coin = BuildNavCoin(face, row.Tile, row.Tint, row.Ring, row.Art, row.Hue);
+                        face.RenderTransformOrigin = new RelativePoint(0.5, 0.4, RelativeUnit.Relative);
+                        face.RenderTransform = new TransformGroup { Children = { row.Tilt, row.Lift } };
+                    }
+                }
                 if (row.Glow != null)
                     row.Glow.Fill = new RadialGradientBrush
                     {
@@ -185,15 +208,77 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         Color = AmbientFxCanvas.Env.GlowColor, BlurRadius = 6, OffsetX = 0, OffsetY = 0, Opacity = 0.45,
                     };
                 var captured = row;
-                btn.PointerEntered += (_, _) => { PaintNavRing(captured, hover: true); NudgeNavIcon(captured, true); };
-                btn.PointerExited += (_, _) => { PaintNavRing(captured, hover: false); NudgeNavIcon(captured, false); };
+                HookNavPress(captured);
+                btn.PointerEntered += (_, _) =>
+                {
+                    captured.Hovered = true;
+                    PaintNavRing(captured, hover: true);
+                    NudgeNavIcon(captured, true);
+                    PaintNavCoin(captured);
+                };
+                btn.PointerExited += (_, _) =>
+                {
+                    captured.Hovered = false;
+                    captured.Pressed = false;
+                    PaintNavRing(captured, hover: false);
+                    NudgeNavIcon(captured, false);
+                    SettleNavTilt(captured);
+                    PaintNavCoin(captured);
+                };
+                btn.PointerMoved += (_, e) => TiltNavCoin(captured, e);
                 ToolTip.AddToolTipOpeningHandler(btn, (_, _) => ToolTip.SetTip(btn, BuildNavRowToolTip(captured)));
                 PaintNavRowActive(row);
                 _navSectionRows.Add(row);
             }
         }
 
+        // WPF MainWindow.NavRail.cs:486-494 and Controls/NavRail/NavRailRules.cs:262-266.
+        // The wash owns the hue; like WPF this static shadow changes at once, even with motion Off.
+        private void PaintDepthRail(Color hue)
+        {
+            if (Named<Rectangle>("NavRailShadow") is not { } shadow) return;
+            shadow.Fill = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromUInt32(DepthLaw.ShadowColor(hue.ToUInt32(), 0xBF / 255.0)), 0),
+                    new GradientStop(Color.FromUInt32(DepthLaw.ShadowColor(hue.ToUInt32(), 0)), 1),
+                },
+            };
+        }
+
         private static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+        // WPF hooks every rail door's press (:532); a stand-in seat over a covered door routes it here too.
+        internal void RouteDoorPress(Control door, PointerPressedEventArgs e)
+        {
+            if (_navSectionRows.Exists(r => r.Button == door)) NavDoorPossessionReroute(door, e);
+        }
+
+        // WPF NavDoor_PossessionReroute: the press stands if the hook fails or its door is not live.
+        private void NavDoorPossessionReroute(object? sender, PointerPressedEventArgs e)
+        {
+            if (sender is not Button { Tag: string from } button ||
+                e.GetCurrentPoint(button).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            if (string.Equals(from, "lockdown", StringComparison.OrdinalIgnoreCase)) return;
+            var hook = PossessionReroute;
+            if (hook == null) return;
+            string? to;
+            try { to = hook(from); }
+            catch (Exception ex) { Log.Warning(ex, "Possession rail hook failed; press stands"); return; }
+            if (string.IsNullOrWhiteSpace(to) || string.Equals(to, "webapp", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(to, "lockdown", StringComparison.OrdinalIgnoreCase)) return;
+            foreach (var row in _navSectionRows)
+            {
+                if (row.Button.Tag is not string tag || !string.Equals(tag, to, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!row.Button.IsEffectivelyVisible || !row.Button.IsEffectivelyEnabled || !row.Button.IsHitTestVisible) return;
+                e.Handled = true;
+                OpenNavSection(row.Section);
+                return;
+            }
+        }
 
         /// <summary>A row press: the section's last tab, else its default (WPF NavDoor_Click :568).</summary>
         private void NavDoor_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
@@ -211,8 +296,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Warning("OpenNavSection: no section {Section}", section);
                 return;
             }
-            ShowTab(section == NavSections.Settings ? "appsettings" : NavLastTabFor(section));
+            // Declutter wave 2 (WPF :584): Play's remembered tab still naming the old Games pill =
+            // this user came for the games, and the landing says where they went.
+            _playCameForGames = section == NavSections.Play
+                && NavSections.CameForGames(RememberedTab(CoreSettings.Current.NavLastTabBySection, section));
+            // WPF NavRailRules.TargetTab: Home is the way back from the hidden Premium page.
+            var tab = section == NavSections.Home ? NavSections.DefaultTab(section)!
+                : section == NavSections.Settings ? "appsettings" : NavLastTabFor(section);
+            try { ShowTab(tab); }
+            finally { _playCameForGames = false; }
         }
+
+        /// <summary>The raw remembered tab of a section (NavLastTabFor drops old keys; this does not).</summary>
+        private static string? RememberedTab(string? json, string section) =>
+            NavStripTable.ParseLastTabs(json).TryGetValue(section, out var tab) ? tab : null;
 
         /// <summary>WPF RegisterSectionShortcuts (:589): Ctrl+1..7 jump to the rail's sections.
         /// Window KeyBindings, so they fire only while this window has focus.</summary>
@@ -279,6 +376,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 row.Tint.Background = new SolidColorBrush(WithAlpha(row.Hue, row.Active ? NavArtTintActiveAlpha : (byte)0));
             PaintNavSpur(row);
             PaintNavRing(row, hover: row.Button.IsPointerOver);
+            // WPF :669: the lit coin sits down in its socket; a press in flight wins.
+            if (row.Active) SettleNavTilt(row);
+            PaintNavCoin(row);
         }
 
         /// <summary>The opacity fade the halo and spur share, or none at Motion Off.</summary>

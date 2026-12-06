@@ -15,7 +15,47 @@ namespace CCP.Core.Tests;
 [Collection(SessionStatics.Name)]
 public sealed class FypRulesTests
 {
+    [Fact]
+    public void Gaze_TransformsMixedDpiAndMonitorOrigins_ClampsOutside()
+    {
+        var p = FypRules.GazePoint(300, 200, 2, -1920, 100, true, -1520, 300, 1.25, 800, 400);
+        Assert.Equal(0.2, p.X, 8);
+        Assert.Equal(0.4, p.Y, 8);
+        Assert.True(p.Inside);
+        p = FypRules.GazePoint(-10, 500, 99, 9999, 9999, false, 0, 0, 1, 100, 100);
+        Assert.Equal(0, p.X);
+        Assert.Equal(1, p.Y);
+        Assert.False(p.Inside);
+    }
+
     private static AppSettings Fresh() => new();
+
+    // WPF FypHostService.cs:73,349-354: the host composes these shared rules per page.
+    [Fact]
+    public void CachedBatchFreshnessPreservesBackoffAndStartsOverForANewPage()
+    {
+        var sent = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        var ids = new[] { "scrolller/a/1", "scrolller/a/1" };
+        JObject[] Frames() => FypRules.BatchFrames(new FypOnlineCoordinator.FeedBatch(
+            ids.Select(id => new FypAssetManifest.Entry { Id = id, Url = "https://cdn.invalid/clip.mp4" }).ToList(),
+            null, false, 3), ScrolllerReuse.CountNewToPage(sent, ids)).ToArray();
+        var frames = Frames();
+        Assert.Equal(1, (int)frames[1]["fresh"]!); // one post, even if repeated inside a batch
+        frames = Frames();
+        Assert.Equal(new[] { "assets-append", "online-status" }, frames.Select(f => (string?)f["type"]));
+        Assert.Equal(2, frames[0]["assets"]!.Count()); // cached assets are still delivered
+        Assert.Equal(0, (int)frames[1]["fresh"]!);
+        Assert.Equal(0, (int)frames[1]["added"]!);
+        Assert.True((bool)frames[1]["ok"]!);
+        ids = new[] { "scrolller/a/1", "scrolller/a/2" };
+        Assert.Equal(1, (int)Frames()[1]["fresh"]!);
+        ids = Array.Empty<string>();
+        Assert.Equal("online-status", (string?)Assert.Single(Frames())["type"]);
+        sent = new(StringComparer.Ordinal); // WPF Launch clears ids; Avalonia uses a new window
+        ids = new[] { "scrolller/a/1" };
+        Assert.Equal(1, (int)Frames()[1]["fresh"]!);
+    }
+
 
     [Fact]
     public void RemoteNeedsConsentAndANonLibrarySource()

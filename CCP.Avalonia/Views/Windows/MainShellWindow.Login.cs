@@ -28,15 +28,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         ///
         /// </summary>
         /// <param name="accountChanged">A real sign-in/out: the lapse pass saves, as WPF's does.</param>
-        internal void UpdateQuickLoginUI(bool accountChanged = false)
+        /// <param name="keepAnnouncement">The language-change repaint: the banner slot is re-localised
+        /// (RelocaliseBannerSlot) instead of handed back to the welcome line, so a live announcement
+        /// survives. WPF has no language hook, so only that caller passes it.</param>
+        internal void UpdateQuickLoginUI(bool accountChanged = false, bool keepAnnouncement = false)
         {
             try
             {
                 var s = CoreSettings.Current;
                 // Not WPF's `s.UnifiedId ||`: a stored id with nothing to prove it is not restored (AccountSeed.RestoreSession).
                 var isLoggedIn = CoreAccount.IsLoggedIn;
-                var displayName = s.UserDisplayName ?? AccountSeed.Patreon?.DisplayName ?? AccountSeed.Discord?.DisplayName
-                                  ?? AccountSeed.SubscribeStar?.DisplayName ?? "User";
+                var displayName = NeedsDisplayNameRule.FirstName(s.UserDisplayName, AccountSeed.Patreon?.DisplayName,
+                    AccountSeed.Discord?.DisplayName, AccountSeed.SubscribeStar?.DisplayName)
+                    ?? Loc.Get("account_name_not_set");   // WPF Login.cs:379
 
                 var settings = SettingsPage;
                 SetVisible(settings?.FindControl<Button>("BtnUnifiedLogin"), !isLoggedIn);
@@ -50,9 +54,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Sign-in, startup restore and logout all land here; WPF repaints the header on
                 // each (Login.cs:198 UpdateLevelDisplay, OnProfileLoaded).
                 UpdateLevelDisplay();
+                if (keepAnnouncement) RelocaliseBannerSlot();
+                else UpdateBannerWelcomeMessage(); // WPF Login.cs:123/328: sign-in/out must replace the previous account's line.
+                Named<Tabs.DiscordTabView>("DiscordTab")?.RefreshPrivacyActions();
                 RefreshProfileBubble();   // WPF UpdateXPBarLoginState: the bubble paints the same identity
                 // WPF UpdatePatreonUI -> RefreshEntitlementVeils: an account change moves every veil.
                 RefreshEntitlementVeils(persist: accountChanged);
+                Named<Tabs.BlinkTrainerTabView>("BlinkTrainerTab")?.RepaintEntitlement();
+                Named<Tabs.AchievementsTabView>("AchievementsTab")?.RefreshAll();
+                Named<Tabs.CompanionTabView>("CompanionTab")?.FindControl<Controls.Companion.CompanionRoomView>("Room")?.SyncBrain();
+                // WPF Login.cs:322-330: an account change repaints the effective companion effect switch even with
+                // no TierChanged (a cached Lab grant ends at logout). The saved choice is never written (#3920).
+                if (accountChanged && RoomView()?.FindControl<Controls.Companion.AiPermissionsGrid>("PermissionsZone") is { } permissions)
+                {
+                    permissions.SyncFromSettings();
+                    permissions.ApplyTierGate();
+                }
+                AppSettingsPage?.SectionAccount.RefreshTierBadge();
                 // WPF Patreon.cs:294: the pass is per-account, so sign-in/out moves the intake door.
                 App.IntakePass.RaiseChanged();
             }
@@ -60,6 +78,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Serilog.Log.Warning(ex, "UpdateQuickLoginUI failed");
             }
+        }
+
+        /// <summary>WPF MainWindow.Login.cs:67: explain the merge before asking for sign-in.</summary>
+        internal async Task OpenLoginAfterMergedSwap()
+        {
+            if (await MessageDialog.ConfirmAsync(this, Loc.Get("account_merged_signin_title"),
+                    Loc.Get("account_merged_signin_body")))
+                await OpenUnifiedLoginDialog();
         }
 
         private static bool _notRememberedShown;
@@ -72,6 +98,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (await dialog.ShowDialogSafe<bool>(owner ?? this) && dialog.Result is not null)
             {
                 UpdateQuickLoginUI(accountChanged: true);
+                var profileRefresh = RefreshAfterLoginAsync(dialog.ProfileLoad);
+                // WPF MainWindow.Login.cs:207-209: the required name comes before every other post-login prompt.
+                await AskDisplayNameAfterSignIn(owner ?? this, dialog.Result.DisplayName, dialog.Result.ServerNeedsDisplayName);
                 if (SecretStore.NotRemembered && !_notRememberedShown)
                 {
                     _notRememberedShown = true;
@@ -79,15 +108,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 // WPF MainWindow.Login.cs:209 (#749): a first sign-in through Discord attaches it too, so
                 // offer sharing here as the link flow does. The offer self-guards on consent.
-                // WPF Login.cs:214: the sharing question does not wait for the background profile load,
-                // and the profile load does not wait for the answer.
+                // The name ask finishes before the sharing question.
                 var offer = AccountSeed.Discord?.IsAuthenticated == true
                     ? OfferAchievementSharingAfterDiscordLink() : Task.CompletedTask;
-                // The cloud profile may adopt a different level (WPF OnProfileLoaded -> UpdateLevelDisplay).
-                try { await dialog.ProfileLoad; } catch (Exception ex) { Serilog.Log.Debug("ProfileLoad: {E}", ex.Message); }
-                UpdateLevelDisplay();
+                await profileRefresh;
                 await offer;
             }
+        }
+
+        internal async Task RefreshAfterLoginAsync(Task profileLoad)
+        {
+            try { await profileLoad; } catch (Exception ex) { Serilog.Log.Debug("ProfileLoad: {E}", ex.Message); }
+            RepaintLoadedProfile();
+        }
+
+        private void RepaintLoadedProfile()
+        {
+            UpdateQuickLoginUI();
+            Named<Tabs.QuestsTabView>("QuestsTab")?.RefreshQuestUI();
+            Named<Tabs.EnhancementsTabView>("EnhancementsTab")?.Repaint();
         }
 
         /// <summary>WPF BtnQuickLogout_Click (AccountSeed.Logout carries the pre-logout sync and progression clear).</summary>
@@ -97,17 +136,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             await AccountSeed.Logout();
             UpdateQuickLoginUI(accountChanged: true);
+            ClearProfileViewer();
             if (SecretStore.ClearFailed)
                 await MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.Get("logout_not_complete_body"));
         }
 
         private bool _achievementShareOfferUp;
+        private MessageDialog? _achievementSharingPrompt;
+
+        internal void CloseAchievementSharingForPanic() => _achievementSharingPrompt?.Close(false);
 
         /// <summary>WPF Patreon.cs:836, called after sign-in (Login.cs:214). A provider link is not
         /// consent to sharing: ask separately, with the panel as owner. A game or a hidden panel
         /// parks a keyed Inbox row; only its explicit Open bypasses that deferral.</summary>
         internal async Task OfferAchievementSharingAfterDiscordLink(bool userAsked = false)
         {
+            // Switched off by the owner (2026-11-07, WPF Patreon.cs:945): no unasked prompt. The Discord
+            // checkbox stays, and a row the user opens (userAsked) still asks.
+            if (!userAsked && !Platform.PopupSwitches.DiscordSharePrompt) return;
             if (AccountSeed.Discord?.IsAuthenticated != true || _achievementShareOfferUp) return;
             var s = CoreSettings.Current;
             var routing = AchievementSharePromptDecision.Decide(s.DiscordShareAchievements,
@@ -130,16 +176,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _achievementShareOfferUp = true;
             try
             {
-                if (!await MessageDialog.ConfirmAsync(this, Loc.Get("title_discord_linked"),
-                    Loc.Get("msg_discord_share_achievements_prompt"),
-                    okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"))) return;
+                _achievementSharingPrompt = new MessageDialog(Loc.Get("title_discord_linked"),
+                    Loc.Get("msg_discord_share_achievements_prompt"), showCancel: true,
+                    okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+                if (await _achievementSharingPrompt.ShowDialogSafe<bool?>(this) != true) return;
                 s.DiscordShareAchievements = true;
                 CoreSettings.Save();
                 if (ProfilePage?.PrivacyPanel.FindControl<CheckBox>("ChkDiscordTabShareAchievements") is { } checkbox)
                     checkbox.IsChecked = true;
                 UpdateProfileSharingSummary();
             }
-            finally { _achievementShareOfferUp = false; }
+            finally { _achievementSharingPrompt = null; _achievementShareOfferUp = false; }
         }
 
         private static void SetVisible(Control? control, bool visible)
