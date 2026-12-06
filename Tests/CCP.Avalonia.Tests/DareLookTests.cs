@@ -250,6 +250,47 @@ public class DareLookTests
         finally { (s.MotionLevel, s.GentleVisuals) = saved; w.Close(); }
     });
 
+    // WPF DareLook.cs:530-538,560: the scallops are holes clipped out of the paper, so the desk shows through
+    // them and nothing pokes above the slip. The desk here is green so a drawn #1A1030 disc cannot pass for it.
+    [Fact]
+    public void SlipScallopsAreHolesShowingTheDesk() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var desk = Color.FromRgb(0x00, 0xC0, 0x00);
+        var slip = DareLook.Slip(new TextBlock { Text = "HEAD" }, new TextBlock { Text = "body" }, out var paper);
+        var host = new Border { Width = 300, Height = 200, Background = new SolidColorBrush(desk), Padding = new Thickness(20), Child = slip };
+        var w = new Window { Width = 300, Height = 200, Content = host };
+        try
+        {
+            w.Show();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(300, 200));
+            bmp.Render(host);
+            var px = new byte[300 * 200 * 4];
+            var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(px.Length);
+            try
+            {
+                bmp.CopyPixels(new PixelRect(0, 0, 300, 200), buffer, px.Length, 300 * 4);
+                System.Runtime.InteropServices.Marshal.Copy(buffer, px, 0, px.Length);
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+            Color At(double x, double y)
+            {
+                var q = paper.TranslatePoint(new Point(x, y), host)!.Value;
+                var i = ((int)q.Y * 300 + (int)q.X) * 4;
+                return Color.FromRgb(px[i + 2], px[i + 1], px[i]);
+            }
+            static bool Near(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) < 24;
+            foreach (var x in new[] { 9.0, 27.0, 45.0 })
+            {
+                Assert.True(Near(desk, At(x, -3.5)), $"desk above the slip at x={x}, was {At(x, -3.5)}");
+                Assert.True(Near(desk, At(x, 1.5)), $"desk through the scallop at x={x}, was {At(x, 1.5)}");
+            }
+            Assert.True(Near(DareLook.SlipPaper, At(18, 6)), $"paper between scallops, was {At(18, 6)}");
+        }
+        finally { w.Close(); }
+    });
+
     private static double BackOut(double a, double t) { var p = 1 - t; return 1 - (p * p * p - a * p * Math.Sin(Math.PI * p)); }
 
     private sealed class StepClock
