@@ -6,8 +6,8 @@
 // Native engine mute and construction retry are live (WebHost). Media reporting: BrowserMedia.cs. Missing: asynchronous
 // init retry and general document-created scripts. Page fullscreen, its zoom and mirroring live in
 // MainShellWindow.BrowserFullscreen.cs.
-// The remote controller's HypnoTube video (play_hypnotube) plays here with the same autoplay request. Watch links request video autoplay after navigation completes (#3961); WPF also has an
-// earlier DOM-ready signal that WebHost does not expose.
+// The remote controller's HypnoTube video (play_hypnotube) plays here with the same autoplay request. Watch links request video autoplay once the page is parsed,
+// with navigation completion as the fallback (ArmVideoAutoPlay).
 // Profile account/art work belongs to its separate ledger rows. Site-radio mod sync lives on the card.
 
 using System;
@@ -130,14 +130,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _browserMediaClaimGeneration;
         private Action<Uri, bool>? _pendingVideoAutoPlay;
         private WebHost? _pendingVideoHost;
+        private Action? _pendingVideoNavigation;
         private WebHost? _cutHost;
         private Action<string>? _cutMessage;
         private Action? _cutNavigation;
 
 
         // WPF MainWindow.Browser.cs:793-815 arms once before navigation, and :835-837
-        // waits 1.5 seconds before injection. WebHost has completion but no DOM-ready event.
+        // waits 1.5 seconds before injection.
         internal Func<Task> BrowserAutoPlayDelay = () => Task.Delay(1500);
+
+        // WebHost has no DOMContentLoaded event (WPF MainWindow.Browser.cs:786-821), so the document is polled.
+        // timeOrigin tells the requested document from the page it replaces.
+        internal const string BrowserDocumentStateScript =
+            "JSON.stringify({url:location.href,state:document.readyState,started:performance.timeOrigin})";
+        internal Func<Task> BrowserDomPollDelay = () => Task.Delay(100);
 
         /// <summary>Any new navigation, panic or takeover stop drops a pending or delayed autoplay.</summary>
         private void CancelVideoAutoPlay()
@@ -154,8 +161,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _cutNavigation = null;
             if (_pendingVideoHost != null && _pendingVideoAutoPlay != null)
                 _pendingVideoHost.NavigationFinished -= _pendingVideoAutoPlay;
+            if (_pendingVideoHost != null && _pendingVideoNavigation != null)
+                _pendingVideoHost.NavigationBeginning -= _pendingVideoNavigation;
             _pendingVideoHost = null;
             _pendingVideoAutoPlay = null;
+            _pendingVideoNavigation = null;
         }
 
         private static bool WantsVideoAutoPlay(string url, WebHost host) => host.HasEngine;
@@ -163,20 +173,78 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static bool IsBambiPlaylist(string url) =>
             url.Contains("bambicloud.com/playlist/", StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>Runs the autoplay script once, after the next successful navigation completes.</summary>
-        private void ArmVideoAutoPlay(WebHost host, string url, bool appDriven = false)
+        /// <summary>Runs the autoplay script once, when the requested document is parsed or, as the
+        /// fallback, after the next successful navigation completes (WPF MainWindow.Browser.cs:786-821).
+        /// Playlists wait for completion (:736-757). Starts before the document commits are redirects;
+        /// a start after it is the user leaving, and disarms.</summary>
+        /// <param name="since">When the navigation was issued; a document with an older time origin is the old page.</param>
+        private void ArmVideoAutoPlay(WebHost host, string url, bool appDriven = false, long? since = null)
         {
             var request = _browserRequestGeneration;
-            void OnFinished(Uri completedUrl, bool success)
+            var issued = since ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var chain = new System.Collections.Generic.HashSet<Uri> { new(url) };
+            var playlist = IsBambiPlaylist(url);
+            bool fired = false, committed = false;
+            void Fire(bool success)
             {
+                if (fired || request != _browserRequestGeneration) return;
+                fired = committed = true;
                 host.NavigationFinished -= OnFinished;
-                _pendingVideoHost = null;
                 _pendingVideoAutoPlay = null;
-                if (success) _ = PlayVideoAfterLoadAsync(host, request, appDriven, IsBambiPlaylist(url));
+                if (success) _ = PlayThenDisarmAsync(); else Disarm();
+            }
+            async Task PlayThenDisarmAsync()
+            {
+                try { await PlayVideoAfterLoadAsync(host, request, appDriven, playlist); }
+                finally { if (request == _browserRequestGeneration) Disarm(); }
+            }
+            void Disarm()
+            {
+                host.NavigationBeginning -= OnNavigation;
+                if (_pendingVideoNavigation == OnNavigation) { _pendingVideoNavigation = null; _pendingVideoHost = null; }
+            }
+            void OnFinished(Uri completedUrl, bool success) => Fire(success);
+            void OnNavigation()
+            {
+                if (request != _browserRequestGeneration) return;
+                if (committed) { CancelVideoAutoPlay(); return; }
+                if (host.ActiveNavigation is { } next) chain.Add(next);
+            }
+            async Task PollDocumentAsync()
+            {
+                for (var i = 0; i < 600; i++)   // a minute; completion stays the fallback
+                {
+                    await BrowserDomPollDelay();
+                    if (fired || request != _browserRequestGeneration) return;
+                    var doc = ReadBrowserDocument(await host.InvokeScriptAsync(BrowserDocumentStateScript));
+                    if (fired || request != _browserRequestGeneration) return;
+                    if (doc is not { } d || d.Started <= issued || !chain.Contains(d.Url)) continue;
+                    committed = true;
+                    if (d.State != "loading") { Fire(true); return; }
+                }
             }
             _pendingVideoHost = host;
             _pendingVideoAutoPlay = OnFinished;
+            _pendingVideoNavigation = OnNavigation;
             host.NavigationFinished += OnFinished;
+            host.NavigationBeginning += OnNavigation;
+            if (!playlist) _ = PollDocumentAsync();
+        }
+
+        // WebView2 returns the JSON quoted, WebKitGTK raw.
+        private static (Uri Url, string? State, double Started)? ReadBrowserDocument(string? result)
+        {
+            if (result == null) return null;
+            try
+            {
+                using var outer = JsonDocument.Parse(result);
+                var json = outer.RootElement.ValueKind == JsonValueKind.String ? outer.RootElement.GetString()! : result;
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                return Uri.TryCreate(root.GetProperty("url").GetString(), UriKind.Absolute, out var url)
+                    ? (url, root.GetProperty("state").GetString(), root.GetProperty("started").GetDouble()) : null;
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or System.Collections.Generic.KeyNotFoundException or FormatException) { return null; }
         }
 
         // A random offset is only useful when the app can stop the capped slice.
@@ -380,13 +448,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     media.OnMediaStopped("embedded-browser-unavailable");
             }
             bool? result;
+            var issued = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             try { result = await host.NavigateWhenReadyAsync(new Uri(url)); }
             catch { ReleaseClaim(); throw; }
             if (result != true) ReleaseClaim();
             // Armed only once this request was the one that loaded: panic or a newer navigation
             // during the gate wait bumps the generation, and a refused or cancelled wait plays nothing.
             if (result == true && request == _browserRequestGeneration && WantsVideoAutoPlay(url, host))
-                ArmVideoAutoPlay(host, url);
+                ArmVideoAutoPlay(host, url, since: issued);
             return result;
         }
 
