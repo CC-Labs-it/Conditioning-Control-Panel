@@ -162,6 +162,8 @@ public sealed partial class DeeperFollowupTests
                 Assert.True(CoreTutorial.IsActive);
                 Assert.Equal("deeper", shell.CurrentTab);
                 Assert.Equal(TutorialHead.Service.StepsFor(TutorialType.Deeper)[0].Id, CoreTutorial.CurrentStep!.Id);
+                // The tour is what unfolds an unseen card (WPF MainWindow.DeeperTab.cs:124).
+                if (name == "BtnDeeperTutorial") Assert.True(view.FindControl<Border>("DeeperWelcomeCard")!.IsVisible);
                 if (name == "BtnDeeperWelcomeTour")
                 {
                     Assert.True(CoreSettings.Current.HasSeenDeeperWelcome);
