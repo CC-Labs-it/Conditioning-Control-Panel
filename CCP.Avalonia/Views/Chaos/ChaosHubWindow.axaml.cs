@@ -1007,7 +1007,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (!string.IsNullOrEmpty(b.CapstoneDesc) && !rankLocked)
                 mid.Children.Add(new TextBlock
                 {
-                    Text = "max: " + b.CapstoneDesc,
+                    Text = Loc.GetF("chaos_capstone_prefix", b.CapstoneDesc),
                     Foreground = maxed ? GoldBrush : new SolidColorBrush(Color.FromArgb(0x90, 0x8A, 0x86, 0xB8)),
                     FontSize = 11,
                     FontStyle = maxed ? FontStyle.Normal : FontStyle.Italic,

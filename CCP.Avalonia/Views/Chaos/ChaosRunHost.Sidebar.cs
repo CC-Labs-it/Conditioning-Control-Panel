@@ -81,7 +81,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     int level = ChaosMeta.BoonLevel(b.Id);
                     group.Add(new ChaosSidebarBoon { Id = b.Id, Icon = ChaosBoonArt.Resolve("boons", b.Id), Glyph = b.Glyph,
                         Name = cat == ChaosBoonCategory.Utility ? $"{b.Name} · L{level}" : b.Name, Level = level,
-                        Desc = b.Desc, Flavor = b.Flavor, Extra = level >= b.MaxLevel && !string.IsNullOrEmpty(b.CapstoneDesc) ? "max: " + b.CapstoneDesc : "", IsModifier = cat == ChaosBoonCategory.Utility });
+                        Desc = b.Desc, Flavor = b.Flavor, Extra = level >= b.MaxLevel && !string.IsNullOrEmpty(b.CapstoneDesc) ? Loc.GetF("chaos_capstone_prefix", b.CapstoneDesc) : "", IsModifier = cat == ChaosBoonCategory.Utility });
                 }
                 if (_preHud != null && cat != ChaosBoonCategory.Utility)
                     for (int i = group.Count; i < ChaosMeta.SlotsFor(cat); i++)

@@ -3,9 +3,11 @@ using System.Linq;
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -110,6 +112,8 @@ public sealed class ChaosLocTests
         var prevToyPockets = state.ToyPockets;
         var prevAccPockets = state.AccessoryPockets;
         var prevEquipped = new HashSet<string>(state.ActiveLifetimeBoons);
+        var prevLevels = new Dictionary<string, int>(state.LifetimeBoonLevels);
+        var vibe = ChaosLifetimeBoons.ById("vibe_popping")!;
         ChaosHubWindow? hub = null;
         try
         {
@@ -117,11 +121,14 @@ public sealed class ChaosLocTests
             state.ToyPockets = 1;
             state.AccessoryPockets = 1;
             state.ActiveLifetimeBoons.Clear();
+            state.LifetimeBoonLevels[vibe.Id] = 1;
             loc.SetLanguage("de");
             hub = new ChaosHubWindow();
             hub.Show();
             Dispatcher.UIThread.RunJobs();
 
+            Assert.Contains(Loc.Get("chaos_intro_title"), Texts(hub.FindControl<Grid>("TitleBar")!));
+            Assert.Contains(Loc.GetF("chaos_capstone_prefix", vibe.CapstoneDesc), Texts(hub.FindControl<StackPanel>("BoonHostSkills")!));
             Assert.Contains(Loc.Get("label_rank"), Texts(hub.FindControl<Grid>("DollhouseView")!));
             Assert.Contains(Loc.Get("label_rank"), Texts(hub.FindControl<Grid>("MenuView")!));
             Assert.Equal(Loc.Get("tab_settings"), hub.FindControl<ToggleButton>("TabRun")!.Content);
@@ -169,6 +176,98 @@ public sealed class ChaosLocTests
             state.AccessoryPockets = prevAccPockets;
             state.ActiveLifetimeBoons.Clear();
             foreach (var id in prevEquipped) state.ActiveLifetimeBoons.Add(id);
+            state.LifetimeBoonLevels.Clear();
+            foreach (var kv in prevLevels) state.LifetimeBoonLevels[kv.Key] = kv.Value;
+            RenderProof.Rendering = prevRendering;
+            loc.SetLanguage(previous);
+        }
+    });
+
+    [Fact]
+    public void Intro_UsesLocalizedCopy() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var loc = LocalizationManager.Instance;
+        var previous = loc.CurrentLanguage;
+        ChaosIntroWindow? intro = null;
+        try
+        {
+            loc.SetLanguage("de");
+            intro = new ChaosIntroWindow();
+            intro.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Loc.Get("chaos_intro_title"), intro.Title);
+            var all = intro.GetVisualDescendants().OfType<TextBlock>()
+                .Select(t => t.Text ?? string.Concat(t.Inlines!.OfType<Run>().Select(r => r.Text))).ToList();
+            Assert.Contains(Loc.Get("chaos_intro_title"), all);
+            Assert.Contains(Loc.Get("chaos_intro_subtitle"), all);
+            Assert.Contains(Loc.Get("chaos_intro_verb_left_click"), all);
+            Assert.Contains(Loc.Get("chaos_intro_rule1_head") + Loc.Get("chaos_intro_rule1_body"), all);
+            Assert.Contains(Loc.Get("chaos_intro_verb_hold"), all);
+            Assert.Contains(Loc.Get("chaos_intro_rule2_head") + Loc.Get("chaos_intro_rule2_body"), all);
+            Assert.Contains(Loc.Get("chaos_intro_verb_right_click"), all);
+            Assert.Contains(Loc.Get("chaos_intro_rule3_head") + Loc.Get("chaos_intro_rule3_body"), all);
+            Assert.Contains(Loc.Get("chaos_intro_rule4_head") + Loc.Get("chaos_intro_rule4_body"), all);
+            Assert.Contains(Loc.Get("chaos_intro_btn_enter"), all);
+        }
+        finally { intro?.Close(); loc.SetLanguage(previous); }
+    });
+
+    [Fact]
+    public void UnlockCard_UsesLocalizedContinueHint() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var loc = LocalizationManager.Instance;
+        var previous = loc.CurrentLanguage;
+        ChaosUnlockCardOverlay? card = null;
+        try
+        {
+            loc.SetLanguage("de");
+            card = new ChaosUnlockCardOverlay();
+            Assert.Contains(Loc.Get("chaos_unlock_click_continue"), Texts(card));
+        }
+        finally { card?.Close(); loc.SetLanguage(previous); }
+    });
+
+    [Fact]
+    public void ToyButton_And_Sidebar_UseLocalizedCapstonePrefix() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var loc = LocalizationManager.Instance;
+        var previous = loc.CurrentLanguage;
+        var prevRendering = RenderProof.Rendering;
+        var state = ChaosMeta.State;
+        var prevEquipped = new HashSet<string>(state.ActiveLifetimeBoons);
+        var prevLevels = new Dictionary<string, int>(state.LifetimeBoonLevels);
+        var boon = ChaosLifetimeBoons.InCategory(ChaosBoonCategory.Skill).First(b => !string.IsNullOrEmpty(b.CapstoneDesc));
+        ChaosToyButtonWindow? toyWin = null;
+        ChaosHubWindow? hub = null;
+        try
+        {
+            RenderProof.Rendering = true;
+            loc.SetLanguage("de");
+            var expected = Loc.GetF("chaos_capstone_prefix", boon.CapstoneDesc);
+
+            toyWin = new ChaosToyButtonWindow(new ChaosToyState
+            {
+                Id = boon.Id, Name = boon.Name, Glyph = boon.Glyph, Desc = boon.Desc,
+                CapstoneDesc = boon.CapstoneDesc, KeyLabel = "Q",
+            }, 0);
+            var tip = toyWin.GetLogicalDescendants().OfType<Control>().Select(ToolTip.GetTip).OfType<ToolTip>().Single();
+            Assert.Contains(expected, Texts((Control)tip.Content!));
+
+            state.LifetimeBoonLevels[boon.Id] = boon.MaxLevel;
+            state.ActiveLifetimeBoons.Add(boon.Id);
+            hub = new ChaosHubWindow();
+            ChaosRunHost.ShowLoadoutSidebar(hub);
+            Assert.Equal(expected, ChaosRunHost.PreState!.ActiveSidebarToys.Single(b => b.Id == boon.Id).Extra);
+        }
+        finally
+        {
+            ChaosRunHost.CloseLoadoutSidebar();
+            hub?.Close();
+            toyWin?.Close();
+            state.ActiveLifetimeBoons.Clear();
+            foreach (var id in prevEquipped) state.ActiveLifetimeBoons.Add(id);
+            state.LifetimeBoonLevels.Clear();
+            foreach (var kv in prevLevels) state.LifetimeBoonLevels[kv.Key] = kv.Value;
             RenderProof.Rendering = prevRendering;
             loc.SetLanguage(previous);
         }
