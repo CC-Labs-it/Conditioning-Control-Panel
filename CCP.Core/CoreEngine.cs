@@ -23,6 +23,8 @@ namespace ConditioningControlPanel
 
         public static bool IsRunning => _running;
 
+        public static volatile Func<bool>? IsChaosRunningProvider;
+
         // WPF StartStop.cs:331-335 starts the overlay only for a visual engine run.
         public static bool IsVisualRun => _running && _visualRun;
 
@@ -129,7 +131,7 @@ namespace ConditioningControlPanel
             if (!s.SubliminalEnabled) ApplyLive("subliminal", false);
             if (!s.LockCardEnabled) ApplyLive("lockcard", false);
             if (!s.BouncingTextEnabled) ApplyLive("bouncingtext", false);
-            if (!s.BubblesEnabled) ApplyLive("bubbles", false);
+            if (!s.BubblesEnabled && IsChaosRunningProvider?.Invoke() != true) ApplyLive("bubbles", false);
             if (!s.MandatoryVideosEnabled) ApplyLive("video", false);
             if (!s.BubbleCountEnabled) ApplyLive("bubblecount", false);   // WPF Presets.cs:2261
             if (!s.BrainDrainEnabled) StopBrainDrain?.Invoke();
