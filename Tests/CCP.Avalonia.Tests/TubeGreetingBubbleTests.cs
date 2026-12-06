@@ -223,26 +223,4 @@ public sealed class TubeGreetingBubbleTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public void CategoryAudioPrefersOverrideThenCustomAndSkipsMissingFiles()
-    {
-        var s = CoreSettings.Current;
-        var phrase = new CustomCompanionPhrase { Id = Guid.NewGuid().ToString(), Category = "ReviewAudio", Text = "review audio" };
-        var dir = CompanionPhrase.DefaultAudioFolder;
-        System.IO.Directory.CreateDirectory(dir);
-        var a = System.IO.Path.GetRandomFileName(); var b = System.IO.Path.GetRandomFileName();
-        var pa = System.IO.Path.Combine(dir, a); var pb = System.IO.Path.Combine(dir, b);
-        try
-        {
-            System.IO.File.WriteAllText(pa, "a"); System.IO.File.WriteAllText(pb, "b");
-            phrase.AudioFileName = b; s.CustomCompanionPhrases.Add(phrase); s.PhraseAudioOverrides[phrase.Id] = a;
-            Assert.Equal(pa, AvatarTubeWindow.CategoryAudio(phrase.Category, phrase.Text));
-            System.IO.File.Delete(pa);
-            Assert.Equal(pb, AvatarTubeWindow.CategoryAudio(phrase.Category, phrase.Text));
-            System.IO.File.Delete(pb);
-            Assert.Null(AvatarTubeWindow.CategoryAudio(phrase.Category, phrase.Text));
-        }
-        finally { s.PhraseAudioOverrides.Remove(phrase.Id); s.CustomCompanionPhrases.Remove(phrase); System.IO.File.Delete(pa); System.IO.File.Delete(pb); }
-    }
-
 }

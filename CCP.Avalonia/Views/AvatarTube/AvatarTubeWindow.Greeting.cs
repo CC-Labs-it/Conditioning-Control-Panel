@@ -1,12 +1,9 @@
 // PORTED from ConditioningControlPanel/AvatarTube/AvatarTubeWindow.Speech.cs:2558-2665 (ShowGreeting,
 // CheckStreakMilestoneGreeting) and its 2 s timer (AvatarTubeWindow.xaml.cs:343-353); the pure half is Core
-// AbsenceGreeting. Category phrases use their selected audio override before mod event audio.
+// AbsenceGreeting. Category phrases go through the shared GiggleFromCategory (Reactions.cs).
 
 using System;
-using System.IO;
-using System.Linq;
 using Avalonia.Threading;
-using ConditioningControlPanel.Services.Awareness;
 using ConditioningControlPanel.Services.Companion;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Startup.Conversion;
@@ -82,27 +79,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 return AbsenceGreeting.FormatName(line, CoreAccount.DisplayName);
             }
             catch (Exception ex) { Log.Debug(ex, "Lapse greeting skipped"); return null; }
-        }
-
-        internal static string? CategoryAudio(string category, string text)
-        {
-            var settings = CoreSettings.Current;
-            int index = Array.IndexOf(CoreMods.GetPhrases(category) ?? Array.Empty<string>(), text);
-            var id = index >= 0 ? $"{category}:{index}" : settings.CustomCompanionPhrases?.FirstOrDefault(p => p.Category == category && p.Text == text)?.Id;
-            if (id == null) return null;
-            string? Existing(string? file) => !string.IsNullOrEmpty(file) && File.Exists(Path.Combine(Models.CompanionPhrase.DefaultAudioFolder, file))
-                ? Path.Combine(Models.CompanionPhrase.DefaultAudioFolder, file) : null;
-            return (settings.PhraseAudioOverrides.TryGetValue(id, out var audio) ? Existing(audio) : null)
-                ?? Existing(settings.CustomCompanionPhrases?.FirstOrDefault(p => p.Id == id)?.AudioFileName);
-        }
-
-        /// <summary>WPF GiggleFromCategory (Speech.cs:2279): an enabled phrase with user or mod audio.</summary>
-        internal void GiggleFromCategory(string category)
-        {
-            var enabled = AwarenessReactionPhrases.Enabled(category);
-            if (enabled.Length == 0) return;
-            var text = enabled[_random.Next(enabled.Length)];
-            Giggle(text, phraseAudioPath: CategoryAudio(category, text) ?? CompanionEventAudio.Resolve(text));
         }
     }
 }
