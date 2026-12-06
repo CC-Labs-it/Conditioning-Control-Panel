@@ -184,11 +184,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 }
                 else window.Load(Server(), room);
                 if (spec.Id == JustDropId) window.CenterJustDrop(panel ?? Windows.MainShellWindow.Current ?? (global::Avalonia.Visual)window);
-                else window.CenterDefaultFrame();
+                else window.CenterDefaultFrame(onMain: spec.Id == BackRoomId);
                 window.Show();
                 // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
+                // The room too (WPF BackRoomHostService.cs:367-370), so a minimized panel never takes it down.
                 if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
-                    window.AttachEligibleGameOwner(shell);
+                {
+                    if (spec.Id == BackRoomId) window.AttachJustDropOwner(shell);
+                    else window.AttachEligibleGameOwner(shell);
+                }
                 return window;
             }
             catch
@@ -373,6 +377,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 };
                 Opened += (_, _) => StartGoonWatch();
                 Closed += (_, _) => { StopGoonWatch(); CloseGoonInbox(); };
+            }
+            if (spec.Id == BackRoomId)
+            {
+                OpenBackRoom(); // the bridge must exist before an early page ready
+                Closed += (_, _) => DisposeBackRoom();
+                Activated += (_, _) => ResumeBackRoomAfterPanic();
+                PropertyChanged += (_, e) =>
+                {
+                    bool min = WindowState == WindowState.Minimized; // WPF BackRoomHostService.cs:572-576.
+                    if (e.Property == WindowStateProperty && min != _roomMinimised) { _roomMinimised = min; _room?.Suspend(min, "minimise"); }
+                };
             }
             if (spec.Id == PbpId) Opened += (_, _) => OpenPbp();
             if (spec.Id == FypId)
