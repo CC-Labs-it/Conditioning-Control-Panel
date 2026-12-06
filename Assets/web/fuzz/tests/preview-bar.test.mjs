@@ -216,7 +216,10 @@ test('main.js arms the console behind the host cap, and nothing of the bar is fe
   assert.match(main, /if \(!devConsoleAllowed\(init\.caps, \{ hosted: bridge\.isHosted \}\)\) return;/);
   const arm = main.slice(main.indexOf('const armDevConsole'), main.indexOf('armDevConsole();'));
   assert.ok(arm.indexOf('devConsoleAllowed') < arm.indexOf('addEventListener'), 'the gate comes before the key listener');
-  assert.ok(arm.indexOf('devChord(ev)') < arm.indexOf("import('./ui/preview-bar.js')"), 'the import waits for the chord');
+  /* A phone (coarse pointer) has no chord: its chip shows from boot, still behind the same host cap. */
+  assert.ok(arm.indexOf('devConsoleAllowed') < arm.indexOf("matchMedia('(pointer: coarse)')"), 'the touch chip sits behind the gate too');
+  const keys = arm.slice(arm.indexOf("addEventListener('keydown'"));
+  assert.ok(keys.indexOf('devChord(ev)') < keys.indexOf("import('./ui/preview-bar.js')"), 'on a keyboard the import waits for the chord');
   assert.match(arm, /secret: true/);
   const bar = read('../ui/preview-bar.js');
   assert.match(bar, /if \(secret\) \{ root\.hidden = true;/, 'nothing shows until the chord');

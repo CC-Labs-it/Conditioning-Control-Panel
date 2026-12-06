@@ -45,6 +45,9 @@
         </Style>
     </Window.Resources>
 
+    <!-- Frame is the whole window: the holiday card lays the winter snow layer over it, so the cap
+         on the card's top edge has room above the card (PromoCardWindow.Holiday.cs). -->
+    <Grid x:Name="Frame">
     <!-- Room around the card for its hard shadow and the IN settle. -->
     <Grid x:Name="Root" Margin="14,10,24,26" RenderTransformOrigin="0.5,0.4">
         <Grid.RenderTransform>
@@ -148,5 +151,6 @@
                 </Button>
             </Grid>
         </Border>
+    </Grid>
     </Grid>
 </Window>

@@ -5,8 +5,10 @@ import * as E from '../sim/economy.js';
 import { MOODS, MOOD_IDS, rollMood } from '../sim/moods.js';
 import { CONFIG } from '../data/config.js';
 
-/** What a catalog cost sells for: every price follows CONFIG.PRICE_SCALE. */
-const P = (cost) => Math.round(cost * CONFIG.PRICE_SCALE);
+/** What a catalog cost sells for: every price follows CONFIG.PRICE_SCALE, times the Bouncing Button rally's own retune
+ *  of the plain shop (data/config.js BOUNCE_TUNES rally.price 1.07, owner pick 2026-11-29). */
+const RETUNE = CONFIG.BOUNCE_TUNES[CONFIG.BOUNCE_TUNE].price;
+const P = (cost) => Math.round(cost * CONFIG.PRICE_SCALE * RETUNE);
 
 const rich = (s, n = 1e9) => { E.lump(s, n, 'test'); return s; };
 
@@ -37,7 +39,10 @@ test('stacking rows get dearer and stop at their max', () => {
   const s = rich(E.createRun());
   const prices = [];
   for (let i = 0; i < 12; i++) { prices.push(E.price(s, 'stray')); assert.ok(E.buy(s, 'stray').ok); }
-  assert.deepEqual(prices.slice(0, 4), [0, 1, 2, 3].map((n) => P(3 * 1.5 ** n)));
+  // round twelve (copy worth): the plain shop prices a further copy at the row's copyRatio, 2.6 (was the row's own 1.5)
+  const ratio = CONFIG.BOUNCE_TUNES[CONFIG.BOUNCE_TUNE].copyRatio || 1.5;
+  assert.equal(ratio, 2.6);
+  assert.deepEqual(prices.slice(0, 4), [0, 1, 2, 3].map((n) => P(3 * ratio ** n)));
   assert.equal(E.count(s, 'stray'), 12);
   assert.equal(E.buy(s, 'stray').reason, 'closed');
   assert.equal(E.rates(s).wall, 2, 'a stack pays through bounces, not through its row number');
@@ -62,7 +67,7 @@ test('bounces and manual Round Corners taps add a share of base passive income',
 });
 
 test('a fork costs nothing, needs its price reached, and locks the other lanes', () => {
-  const s = rich(E.createRun(), 200);
+  const s = rich(E.createRun(), 210);   // was 200 before the rally's x1.07 (Bouncing Button, Per Second and the fork reach 206)
   E.buy(s, 'stray'); E.buy(s, 'fpsv');
   const before = s.fuzz;
   assert.equal(E.buy(s, 'f1').reason, 'fork');
@@ -81,15 +86,16 @@ test('a fork below its price is refused', () => {
   assert.equal(E.choose(s, 'f1', 'eyes').reason, 'short');
 });
 
-test('Pick a Theme opens at 3000 without spending it or changing the saved Bambi id', () => {
+/* 2504 since the owner's phone beta price smoothing (2026-11-30, f5 cost 1560). Was 3210, and 3000 before the Bouncing Button rally's x1.07 retune of the plain shop (owner pick 2026-11-29). */
+test('Pick a Theme opens at 2504 without spending it or changing the saved Bambi id', () => {
   const s = E.createRun();
   E.grant(s, 'ticker');
-  assert.equal(E.price(s, 'f5'), 3000);
-  s.fuzz = 2999;
+  assert.equal(E.price(s, 'f5'), 2504);
+  s.fuzz = 2503;
   assert.equal(E.choose(s, 'f5', 'bimbo').reason, 'short');
-  s.fuzz = 3000;
+  s.fuzz = 2504;
   assert.equal(E.choose(s, 'f5', 'bimbo').ok, true);
-  assert.equal(s.fuzz, 3000);
+  assert.equal(s.fuzz, 2504);
   assert.equal(s.picks.f5, 'bimbo');
 });
 
@@ -216,24 +222,25 @@ test('a row far out of reach stays out of the window; the goal never does', () =
 test('moods change prices and pay without touching the base rows', () => {
   const pink = E.createRun({ mood: 'm_pink' });
   assert.equal(E.price(pink, 'colour'), 0);
-  assert.equal(E.price(pink, 'rounded'), Math.round(BY_ID.rounded.cost * CONFIG.PRICE_SCALE * 0.5));
-  assert.equal(E.price(pink, 'f1'), Math.round(BY_ID.f1.cost * CONFIG.PRICE_SCALE * 1.1));
+  assert.equal(E.price(pink, 'rounded'), Math.round(BY_ID.rounded.cost * CONFIG.PRICE_SCALE * RETUNE * 0.5));
+  assert.equal(E.price(pink, 'f1'), Math.round(BY_ID.f1.cost * CONFIG.PRICE_SCALE * RETUNE));   // owner 2026-12-01: nothing else costs more
   const rush = E.createRun({ mood: 'm_rush' });
-  assert.equal(E.price(rush, 'drop'), Math.round(BY_ID.drop.cost * CONFIG.PRICE_SCALE * 0.75));
+  assert.equal(E.price(rush, 'drop'), Math.round(BY_ID.drop.cost * CONFIG.PRICE_SCALE * RETUNE * 0.85));
   E.lump(rush, 1e7);
   E.grant(rush, 'f5');
-  assert.equal(E.shopWindow(rush, null, 6).rows.length, 3);
+  const plain = E.createRun(); E.lump(plain, 1e7); E.grant(plain, 'f5');
+  assert.equal(E.shopWindow(rush, null, 6).rows.length, E.shopWindow(plain, null, 6).rows.length);   // no mood shrinks the shop
   const broke = E.createRun({ mood: 'm_broke' });
   E.grant(broke, 'banner');
   assert.equal(broke.owned.banner, 1);
   assert.ok(E.rates(broke).fps > E.rates((() => { const n = E.createRun(); E.grant(n, 'banner'); return n; })()).fps);
-  assert.equal(E.rates(E.createRun({ mood: 'm_static' })).walls, 0.7);
+  assert.ok(Math.abs(E.rates(E.createRun({ mood: 'm_static' })).walls - 0.35 * 1.25) < 1e-12);
 });
 
-test('every mood row in the design has its numbers; the first run has none', () => {
+test('every mood row in the design has its numbers; no mood is ever rolled onto a run (Mood Ring, owner 2026-12-01)', () => {
   const designed = ITEMS.filter((i) => i.lane === 'meta' && i.id !== 'm_mood').map((i) => i.id).sort();
   assert.deepEqual([...MOOD_IDS].sort(), designed);
   assert.equal(rollMood(0, () => 0), null);
-  assert.equal(rollMood(1, () => 0), MOOD_IDS[0]);
+  assert.equal(rollMood(5, () => 0), null);
   for (const id of MOOD_IDS) assert.ok(MOODS[id]);
 });
