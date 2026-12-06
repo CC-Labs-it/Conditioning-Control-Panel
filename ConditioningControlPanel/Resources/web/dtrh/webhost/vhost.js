@@ -19,15 +19,21 @@
  * bundled sprite, banner and pack sound fails to load.
  * ==========================================================================*/
 
-const SCOPE = new URL('../', import.meta.url).pathname;            // /dtrh/
+const SCOPE = new URL('../', import.meta.url).pathname;            // /dtrh/ (on the website /dtrh-vr/)
 const SW_URL = new URL('./sw.js', import.meta.url).pathname;       // /dtrh/webhost/sw.js
 
+/** The worker's url: the kit's plain one, or with `?mounts=<base>` when a production host moved the mounts
+ *  (webhost/config.js mountBase; sw.js reads it back from its own url). */
+export function workerUrl(mountBase = '') {
+  return mountBase ? SW_URL + '?mounts=' + encodeURIComponent(mountBase) : SW_URL;
+}
+
 /** Resolve to { ok, reason } once the worker controls the page (or it is clear it never will). */
-export async function ensureVirtualHosts({ timeoutMs = 8000 } = {}) {
+export async function ensureVirtualHosts({ timeoutMs = 8000, mountBase = '' } = {}) {
   const sw = (typeof navigator !== 'undefined') ? navigator.serviceWorker : null;
   if (!sw) return { ok: false, reason: (typeof isSecureContext !== 'undefined' && !isSecureContext) ? 'insecure origin: no service worker' : 'no service worker support' };
   try {
-    await sw.register(SW_URL, { scope: SCOPE });
+    await sw.register(workerUrl(mountBase), { scope: SCOPE });
   } catch (e) {
     return { ok: false, reason: 'register failed: ' + String(e && e.message || e) };
   }

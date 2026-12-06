@@ -19,6 +19,11 @@
  *   stinger through webhost/sfxRouter.js (barks stay silent), and nothing is
  *   buzzed or shown for the rest.
  *
+ * Where all of that is served comes from webhost/config.js: the kit server's
+ * root paths by default, or what a production host (the website's /dtrh-vr/
+ * copy) set in window.__dtrhWebHostConfig - its mounts, its manifest and info
+ * record handed over instead of fetched, and its own pass-through.
+ *
  * Messages are deep-copied and delivered on a later task in both directions,
  * as WebView2's postMessage is, so no handler ever runs inside another.
  *
@@ -33,6 +38,7 @@ import { createMetaStore } from './meta.js';
 import { dealRun, computePayout, buildRunSetup, normalizeSettings } from './runConfig.js';
 import { ensureVirtualHosts } from './vhost.js';
 import { routeRemote } from './remoteMedia.js';
+import { webhostConfig } from './config.js';
 import { sourceCredit } from '../shared/sourceCredit.js';
 import { createSfxRouter } from './sfxRouter.js';
 
@@ -95,11 +101,16 @@ export function createWebHost({ deliver }) {
     setTimeout(() => { try { deliver(copy); } catch (e) { record('deliver-failed', { type: copy.type, error: String(e && e.message || e) }); } }, 0);
   }
 
+  // Where the mounts and sources are: the kit server's root paths, unless a production host (the website's
+  // /dtrh-vr/ copy) set window.__dtrhWebHostConfig before the game's modules ran (webhost/config.js).
+  const cfg = webhostConfig({ fetchJson });
+  dbg.config = { mode: cfg.mode, mountBase: cfg.mountBase, sfxBase: cfg.sfxBase };
+
   let storage = null;
   try { storage = window.localStorage; } catch (e) { storage = null; record('no-localstorage', {}); }
   const meta = createMetaStore({ storage, broadcast: post, log: (kind, data) => record(kind, data) });
   // The recorded stingers (ChaosSfx) at the app's master volume; barks stay silent (webhost/sfxRouter.js).
-  const sfxRouter = createSfxRouter({ masterVolume: () => normalizeSettings(meta.settings).masterVolume });
+  const sfxRouter = createSfxRouter({ masterVolume: () => normalizeSettings(meta.settings).masterVolume, mount: cfg.sfxBase });
 
   // ---- run-brain state, read from the game's own phase events (chaosRun.js setState) ----
   let autorunDone = false;
@@ -173,12 +184,41 @@ export function createWebHost({ deliver }) {
 
   // ---- the headset's "via Scrolller" line (engine/xr/credit.js), loaded only when Scrolller pictures came ----
   let creditHandle = null;
+  let creditAsked = false;
   Object.defineProperty(dbg, 'xrCredit', { enumerable: true, get: () => (creditHandle ? creditHandle.state() : null) });
   function loadHeadsetCredit() {
+    if (creditAsked) return;
+    creditAsked = true;
     import('../engine/xr/credit.js')
       .then((m) => m.autoInstall())
       .then((h) => { creditHandle = h; record('xr-credit', { installed: !!h }); })
       .catch((e) => record('xr-credit-failed', { error: String(e && e.message || e) }));
+  }
+
+  // ---- the manifest: Scrolller entries onto the pass-through, then the counts and the credit ----
+  // Scrolller entries go out on a same-origin pass-through (the kit server's, or the one the production host
+  // names), the web-mode twin of the app's copies on disk, so the tube's WebGL cards can draw them
+  // (webhost/remoteMedia.js has the why).
+  function routeManifest(raw) {
+    const manifest = raw && typeof raw === 'object' ? raw : { images: [], videos: [], skipped: 0, truncated: false };
+    const routed = routeRemote(manifest, cfg.remote);
+    dbg.media = {
+      images: routed.images.length, videos: routed.videos.length,
+      local: routed.images.length + routed.videos.length - routed.routed, scrolller: routed.routed,
+      scrolllerState: (manifest.web && manifest.web.scrolllerState) || null,
+    };
+    if (routed.dropped) dbg.media.dropped = routed.dropped;
+    tubeAllScrolller = routed.routed > 0 && dbg.media.local === 0;
+    dbg.media.tubeAllScrolller = tubeAllScrolller;
+    if (routed.routed > 0) loadHeadsetCredit();
+    syncTubeCredit();
+    return {
+      type: 'manifest',
+      images: routed.images,
+      videos: routed.videos,
+      skipped: manifest.skipped | 0,
+      truncated: !!manifest.truncated,
+    };
   }
 
   // ---- boot: OnPageReady ----
@@ -186,26 +226,15 @@ export function createWebHost({ deliver }) {
   async function onReady() {
     if (booted) { record('ready-again', {}); return; }
     booted = true;
-    dbg.vhost = await ensureVirtualHosts();
+    dbg.vhost = await ensureVirtualHosts({ mountBase: cfg.mountBase });
     record('vhost', dbg.vhost);
-    const info = dbg.vhost.ok ? await fetchJson('/__kit/dtrh-info.json') : null;
+    const info = dbg.vhost.ok ? await cfg.info() : null;
     dbg.content = !!(info && info.content);
     // The C# host injects CCP_CONTENT_READY before any page script; here it is set before init,
     // which is still before any engine code builds an audio URL (shared/audioSrc.js reads it per call).
     try { window.CCP_CONTENT_READY = dbg.content; } catch (e) { /* ignore */ }
-    let manifest = dbg.vhost.ok ? await fetchJson('/__media/manifest.json') : null;
-    if (!manifest || typeof manifest !== 'object') manifest = { images: [], videos: [], skipped: 0, truncated: false };
-    // Scrolller entries go out on the kit server's same-origin pass-through, the web-mode twin of the app's
-    // copies on disk, so the tube's WebGL cards can draw them (webhost/remoteMedia.js has the why).
-    const routed = routeRemote(manifest);
-    dbg.media = {
-      images: routed.images.length, videos: routed.videos.length,
-      local: routed.images.length + routed.videos.length - routed.routed, scrolller: routed.routed,
-      scrolllerState: (manifest.web && manifest.web.scrolllerState) || null,
-    };
-    tubeAllScrolller = routed.routed > 0 && dbg.media.local === 0;
-    dbg.media.tubeAllScrolller = tubeAllScrolller;
-    if (routed.routed > 0) loadHeadsetCredit();
+    const manifest = dbg.vhost.ok ? await cfg.manifest() : null;
+    const manifestMsg = routeManifest(manifest);
     const s = normalizeSettings(meta.settings);
     post({
       type: 'init',
@@ -219,15 +248,15 @@ export function createWebHost({ deliver }) {
       // `plans` (Vault.PlanCatalog, the end card's price) is left out: the page shows a price only when present.
     });
     post(meta.snapshotMessage());
-    post({
-      type: 'manifest',
-      images: routed.images,
-      videos: routed.videos,
-      skipped: manifest.skipped | 0,
-      truncated: !!manifest.truncated,
-    });
+    post(manifestMsg);
     post({ type: 'loom-list', spirals: [] });   // no Spirals library in the browser yet
     // `favorites` is only sent when DtrhAssetStatsStore has a ranking; the browser keeps none.
+    // A production host may hand over a later manifest (its online feed answered after a thin first moment);
+    // the page takes a second `manifest` as the new pool (boot.js), so it goes out the same road. The kit never does.
+    cfg.onManifest((m) => {
+      try { post(routeManifest(m)); record('manifest-again', { scrolller: dbg.media.scrolller }); }
+      catch (e) { record('manifest-again-failed', { error: String(e && e.message || e) }); }
+    });
   }
 
   // ---- page messages: OnPageMessage ----
