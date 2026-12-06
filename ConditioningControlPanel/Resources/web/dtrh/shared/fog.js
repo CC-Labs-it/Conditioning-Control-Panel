@@ -68,6 +68,7 @@ attribute float aSize;
 attribute float aKind;   // 0 = ambient, 1 = around a card
 uniform float uTime;
 uniform float uSizeScale;
+uniform float uMaxPx;    // 420 everywhere but the headset (setSizeScale)
 varying float vA;
 varying float vSeed;
 void main() {
@@ -88,7 +89,7 @@ void main() {
   vA = mix(0.45, 1.0, tw) * mix(0.7, 1.0, aKind);
   vSeed = aSeed;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_PointSize = min(aSize * uSizeScale / -mv.z * (0.7 + 0.6 * tw), 420.0);
+  gl_PointSize = min(aSize * uSizeScale / -mv.z * (0.7 + 0.6 * tw), uMaxPx);
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -107,6 +108,9 @@ void main() {
 }`;
 
 const rand = (a, b) => a + Math.random() * (b - a);
+
+const SIZE_SCALE = 110;   // sprite size factor (gl_PointSize = aSize * uSizeScale / depth)
+const MAX_PX = 420;       // and no sprite wider than this many pixels
 
 export function createFog({ layout, cardCenters, titleCenters, colorA, colorB }) {
   const pos = [], seed = [], size = [], kind = [];
@@ -162,7 +166,8 @@ export function createFog({ layout, cardCenters, titleCenters, colorA, colorB })
     defines: { FOG_OCTAVES: Q.fogOctaves },
     uniforms: {
       uTime: { value: 0 },
-      uSizeScale: { value: 110 },
+      uSizeScale: { value: SIZE_SCALE },
+      uMaxPx: { value: MAX_PX },
       uOpacity: { value: 0.05 },
       uColorA: { value: new THREE.Color(colorA != null ? colorA : 0xff5fb0) }, // per-mod (hot pink default)
       uColorB: { value: new THREE.Color(colorB != null ? colorB : 0x9b59b6) }, // per-mod (purple default)
@@ -180,6 +185,13 @@ export function createFog({ layout, cardCenters, titleCenters, colorA, colorB })
   return {
     mesh: points,
     update(t) { mat.uniforms.uTime.value = t; },
+    // Headset seam (engine/xr/world/index.js): draw the sprites `mult` times their size and no wider than
+    // maxPx while a session presents; setSizeScale(1) is exactly the shipped look. Nobody else calls it.
+    setSizeScale(mult = 1, maxPx = MAX_PX) {
+      const m = Number(mult);
+      mat.uniforms.uSizeScale.value = SIZE_SCALE * (m > 0 ? m : 1);
+      mat.uniforms.uMaxPx.value = Number(maxPx) > 0 ? Number(maxPx) : MAX_PX;
+    },
     // Rebase (junction dive): re-scatter the ambient particles along the fresh
     // spine (`nl` = the rebased layout) so the new tube is fogged near the camera
     // instead of leaving the cloud behind on the old loop. Particle identity is

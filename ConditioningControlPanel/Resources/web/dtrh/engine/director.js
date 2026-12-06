@@ -42,6 +42,9 @@ export function createDirector({ challenge, intensitySource = null }) {
   let over = false;
   let holding = false; // true while the player is grabbing a card
   let timeFactor = 1;  // game-driven time dilation on the target speed
+  // Headset only (engine/xr/world/index.js, option `boost`): the boost is shown as dust streaks instead of
+  // as speed, because in a headset a speed change is an acceleration cue. Off unless the headset sets it.
+  let boostAside = false;
 
   const intensity = () => intensitySource
     ? smooth(clamp01(intensitySource()))
@@ -68,8 +71,13 @@ export function createDirector({ challenge, intensitySource = null }) {
       // the first ~30s, so the top of the fall stays slow no matter how hard you
       // scroll; the throttle eases to full by EARLY_SLOW_SECONDS.
       const boostGate = EARLY_BOOST_FLOOR + (1 - EARLY_BOOST_FLOOR) * clamp01(runTime / EARLY_SLOW_SECONDS);
-      return (base + boost * boostGate) * (holding ? HOLD_FACTOR : 1) * timeFactor;
+      return (base + (boostAside ? 0 : boost * boostGate)) * (holding ? HOLD_FACTOR : 1) * timeFactor;
     },
+
+    // Headset seam: keep the boost out of the rig's speed (the boost itself is earned and decays as ever),
+    // and read the boost the speed would carry now, so the headset can show it another way.
+    setBoostAside(v) { boostAside = !!v; },
+    getBoost() { return boost * (EARLY_BOOST_FLOOR + (1 - EARLY_BOOST_FLOOR) * clamp01(runTime / EARLY_SLOW_SECONDS)); },
 
     // Game-driven time dilation (freeze / recap idle) + the detonation stumble.
     setTimeFactor(f) { timeFactor = Math.max(0.02, f); },
