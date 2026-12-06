@@ -107,13 +107,25 @@ public partial class EmiDeskWindow
     internal bool GlassHasLanded => _glassLanded;
     internal string? GlassChannel => _glassChannel;
 
-    internal void PollGlass(DateTime now)
+    // WPF EmiDeskWindow.Glass.cs:229-230, 237-250, 256-290.
+    internal bool GlassRestedFor(int ms, DateTime? now = null) => ((now ?? DateTime.UtcNow) - _glassActivity).TotalMilliseconds >= ms;
+    internal bool TryFlipGlassNow(DateTime? now = null)
+    { try { return !_glassLive && GlassMayFlip() && BeginGlassFlip(now ?? DateTime.UtcNow); } catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] glass beat failed"); return false; } }
+    private bool GlassMayFlip()
     {
-        if (_glassLive || _rainGlass || RainAskLive || _closingForGood || !IsVisible || PresentationActive || InputLocked ||
-            Transiting || ChainLive || RingOpen || !CoreSettings.Current.EmiDeskGlass ||
-            EmiLineEngine.BedtimeSet || EmiLineEngine.Instance.HoldActive || CoreEngine.Video?.IsPlaying == true)
-            return;
-        if (now - _glassActivity < _glassIdle) return;
+        try
+        {
+            return !_rainGlass && !_closingForGood && IsVisible && !PresentationActive && !InputLocked &&
+                !Transiting && !ChainLive && !AskLive && !RainAskLive && _bubble is not { IsVisible: true } &&
+                !RingOpen && CoreSettings.Current.EmiDeskGlass && !EmiLineEngine.BedtimeSet &&
+                EmiLineEngine.Instance?.HoldActive != true && CoreEngine.Video?.IsPlaying != true;
+        }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] glass gate probe failed"); return false; }
+    }
+    internal void PollGlass(DateTime now) { if (!_glassLive && GlassMayFlip() && now - _glassActivity >= _glassIdle) BeginGlassFlip(now); }
+
+    private bool BeginGlassFlip(DateTime now)
+    {
         var pool = new List<string>(GlassChannels.Length);
         foreach (var id in GlassChannels) if (GlassFeasible(id)) pool.Add(id);
         var pick = ChooseGlassChannel(pool);
@@ -123,17 +135,18 @@ public partial class EmiDeskWindow
             {
                 _glassActivity = now;
                 _glassIdle = NextGlassIdle();
-                return;
+                return true;
             }
             // No usable picture: draw again without rain, so the pick stays uniform over what can show.
             pool.Remove("rain");
             pick = ChooseGlassChannel(pool);
         }
 
-        if (!OpenGlassLayer(pick, now)) return;
+        if (!OpenGlassLayer(pick, now)) return false;
         _glassLanded = false;
         PaintGlassGlitch();
         _nextGlassGlitchMs = 55;
+        return true;
     }
 
     // One layer and ONE BeatLoop per live channel; every channel, the wrong one included, opens through here.
