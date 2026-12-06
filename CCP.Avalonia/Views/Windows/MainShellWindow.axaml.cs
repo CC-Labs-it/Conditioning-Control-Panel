@@ -89,6 +89,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public MainShellWindow()
         {
             AvaloniaXamlLoader.Load(this);
+            Title = $"Conditioning Control Panel v{CoreReleaseContent.AppVersion}";
+            this.FindControl<TextBlock>("TxtTitleBarVersion")!.Text = Title;
             if (Platform.AccountSeed.Sync is { } sync)
             {
                 sync.SyncHealthChanged += OnSyncHealthChanged;
@@ -110,6 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF put these on the Window element itself; Avalonia routes them as attached events.
             HookResizeEdges();
             HookLauncherPanelFade();
+            WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
             // handledEventsToo: a drop the Sessions tab already imported must still clear the overlay.
             AddHandler(DragDrop.DropEvent, Window_Drop, RoutingStrategies.Bubble, handledEventsToo: true);

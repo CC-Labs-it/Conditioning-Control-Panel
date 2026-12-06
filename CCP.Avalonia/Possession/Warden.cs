@@ -1,4 +1,4 @@
-// WPF Services/Possession/Warden.cs:55-396: the companion's possession verbs.
+// WPF Services/Possession/Warden.cs:25,139,188,229,298: the companion's four possession verbs.
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -6,6 +6,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.AvatarTube;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
@@ -13,185 +15,215 @@ using ConditioningControlPanel.Services.Possession;
 
 namespace ConditioningControlPanel.Avalonia.Possession;
 
-internal sealed class Warden : IPossessionWarden
+internal sealed class Warden : IPossessionWarden, IDisposable
 {
-    // The delegates also let the tests drive the same coordination with a deterministic tube.
-    internal Func<bool> Available = () => Dispatcher.UIThread.CheckAccess() ? AvailableOnUi() : Dispatcher.UIThread.Invoke(AvailableOnUi);
-    private static bool AvailableOnUi() => CoreSettings.Current.LockdownWardenEnabled &&
-        CoreEngine.Video?.IsPlaying != true && AvatarTubeWindow.Live?.CanPerformPossessionMove == true;
-    internal Func<PixelRect?> TubeRect = () => AvatarTubeWindow.Live is { } tube
-        ? new PixelRect(tube.Position, PixelSize.FromSize(new Size(tube.Width, tube.Height), tube.DesktopScaling)) : null;
-    internal Func<object, PixelRect?> TargetRect = visual => visual is Control c ? ScreenRect(c) : null;
-    internal Func<PixelRect?> WindowRect = () => ScreenRect((Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow);
-    internal Func<PixelRect, CancellationToken, Task> GlideRect = (rect, ct) => AvatarTubeWindow.Live?.GlideToScreenRectAsync(rect, ct) ?? Task.CompletedTask;
-    internal Func<PixelPoint, CancellationToken, bool, Task> GlidePoint = (point, ct, clamp) => AvatarTubeWindow.Live?.GlideToScreenPointAsync(point, ct, clamp) ?? Task.CompletedTask;
-    internal Func<CancellationToken, Task> Home = ct => AvatarTubeWindow.Live?.ReturnHomeAsync(ct) ?? Task.CompletedTask;
-    internal Func<PixelPoint, int?> ScreenBottom = point => (AvatarTubeWindow.Live?.Screens.ScreenFromPoint(point) ?? AvatarTubeWindow.Live?.Screens.Primary)?.Bounds.Bottom;
-    internal Action<string?> Note = text => { if (text == null) AvatarTubeWindow.Live?.HidePossessionNote(); else AvatarTubeWindow.Live?.ShowPossessionNote(text); };
-    internal Action<string, string?> Bark = (verb, reason) =>
-    {
-        var engine = Platform.BarkHead.Engine;
-        if (engine != null) engine.Raise(PossessionBarkTriggers.Warden, c => c.Set("verb", verb));
-        else if (verb == WardenRules.Stare) AvatarTubeWindow.Live?.GigglePriority(WardenRules.FallbackStareLine(reason), playSound: false, aiGenerated: false, mood: "possessive");
-    };
-    internal Func<int, CancellationToken, Task> Delay = (ms, ct) => Task.Delay(ms, ct);
-    internal Func<DateTime> Now = () => DateTime.UtcNow;
-    private DateTime _lastAppearance = DateTime.MinValue, _lastStare = DateTime.MinValue;
-    private int _busy, _returnEpoch;
-    private bool _hasLeft;
+    private readonly LockdownService _lockdown;
+    private CancellationTokenSource? _active, _leaving;
     private readonly object _leaveGate = new();
-    private Task? _leaveTask;
-    private CancellationTokenSource? _leaveCts;
+    private DateTime _lastAppearance = DateTime.MinValue, _lastStare = DateTime.MinValue;
+    private bool _busy, _hasLeft, _stopped, _returning;
+    private int _epoch;
+    private AvatarTubeWindow? _ownedTube;
 
-    internal Warden(LockdownService? lockdown = null)
+    internal Warden(LockdownService lockdown)
     {
-        if (lockdown != null) lockdown.LockdownActivated += Reset;
+        _lockdown = lockdown;
+        lockdown.LockdownActivated += Reset;
     }
 
-    public bool IsBusy => Volatile.Read(ref _busy) != 0;
-    public bool TryTakeTube() => Interlocked.CompareExchange(ref _busy, 1, 0) == 0;
-    public void ReleaseTube() => Interlocked.Exchange(ref _busy, 0);
-    public bool IsAvailable
+    public bool IsAvailable => !_stopped && !_busy && CoreSettings.Current.LockdownWardenEnabled
+        && AvatarTubeWindow.Live is { CanPerformPossessionMove: true }
+        && CoreEngine.Video?.IsPlaying != true && WardenRules.CanAppear(DateTime.UtcNow, _lastAppearance);
+
+    private CancellationTokenSource? Begin(CancellationToken ct)
     {
-        get { try { return !IsBusy && Available() && WardenRules.CanAppear(Now(), _lastAppearance); } catch { return false; } }
+        if (_stopped || _busy || AvatarTubeWindow.Live is not { CanPerformPossessionMove: true } tube) return null;
+        _busy = true;
+        _ownedTube = tube;
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(WardenRules.VerbTimeout);
+        _active = cts;
+        return cts;
     }
 
-    private void Reset()
+    private void End(CancellationTokenSource cts)
     {
-        Interlocked.Increment(ref _returnEpoch);
-        lock (_leaveGate) { try { _leaveCts?.Cancel(); } catch (ObjectDisposedException) { } }
-        _lastAppearance = _lastStare = DateTime.MinValue;
-        _hasLeft = false;
-        Note(null);
+        if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; }
+        cts.Dispose();
     }
 
     public async Task KnockAsync(PossessionTarget target, CancellationToken ct)
     {
-        if (!Dispatcher.UIThread.CheckAccess()) { await Dispatcher.UIThread.InvokeAsync(() => KnockAsync(target, ct)); return; }
-        if (!TryTakeTube()) return;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(WardenRules.VerbTimeout);
+        if (target.Visual is not Control c || !c.IsEffectivelyVisible || !c.IsAttachedToVisualTree() || c.Bounds.Width <= 0 || c.Bounds.Height <= 0) return;
+        var cts = Begin(ct); if (cts == null) return;
+        var tube = _ownedTube!;
         try
         {
-            if (TubeRect() == null || TargetRect(target.Visual) is not { } rect || rect.Width <= 0 || rect.Height <= 0) return;
-            _lastAppearance = Now();
-            await GlideRect(rect, timeout.Token);
-            await Delay(WardenRules.KnockBeatMs, timeout.Token);
-            if (TubeRect() is { } here)
+            var a = c.PointToScreen(default); var b = c.PointToScreen(new Point(c.Bounds.Width, c.Bounds.Height));
+            var rect = new PixelRect(a, new PixelSize(b.X - a.X, b.Y - a.Y));
+            _lastAppearance = DateTime.UtcNow;
+            await tube.GlideToScreenRectAsync(rect, cts.Token);
+            await Task.Delay(WardenRules.KnockBeatMs, cts.Token);
+            var here = tube.Position;
+            var dx = (int)WardenRules.KnockShove(rect.X + rect.Width / 2.0, here.X + PixelSize.FromSize(tube.Bounds.Size, tube.DesktopScaling).Width / 2.0);
+            for (int i = 0; i < 2; i++)
             {
-                int dx = (int)WardenRules.KnockShove(rect.X + rect.Width / 2.0, here.X + here.Width / 2.0);
-                for (int i = 0; i < 2; i++)
-                {
-                    await GlidePoint(new PixelPoint(here.X + dx, here.Y), timeout.Token, true);
-                    await GlidePoint(here.Position, timeout.Token, true);
-                }
+                await tube.GlideToScreenPointAsync(new PixelPoint(here.X + dx, here.Y), cts.Token);
+                await tube.GlideToScreenPointAsync(here, cts.Token);
             }
-            timeout.Token.ThrowIfCancellationRequested();
-            Bark(WardenRules.Knock, null);
+            cts.Token.ThrowIfCancellationRequested();
+            Bark(WardenRules.Knock);
+            _ = GoHomeLater(cts.Token, _epoch);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Serilog.Log.Warning("Possession warden knock failed: {Error}", ex.Message); }
-        finally { ReleaseTube(); ScheduleHome(ct); }
+        catch (Exception ex) { Serilog.Log.Warning("Warden knock failed: {Error}", ex.Message); }
+        finally { End(cts); }
+    }
+
+    private async Task GoHomeLater(CancellationToken ct, int epoch)
+    {
+        try { await Task.Delay(WardenRules.GoHomeDelayMs, ct); if (!_stopped && epoch == _epoch) await ReturnAsync(ct); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Serilog.Log.Debug("Warden delayed return failed: {Error}", ex.Message); }
     }
 
     public async Task StareAsync(string reason, CancellationToken ct)
     {
-        if (!Dispatcher.UIThread.CheckAccess()) { await Dispatcher.UIThread.InvokeAsync(() => StareAsync(reason, ct)); return; }
-        if (!WardenRules.CanStare(Now(), _lastStare) || !TryTakeTube()) return;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(WardenRules.VerbTimeout);
+        if (!WardenRules.CanStare(DateTime.UtcNow, _lastStare)) return;
+        var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+        if (window == null || !window.IsVisible) return;
+        var cts = Begin(ct); if (cts == null) return;
+        var tube = _ownedTube!;
         try
         {
-            if (WindowRect() is not { } window || TubeRect() is not { } tube || window.Width <= 0) return;
-            _lastAppearance = _lastStare = Now();
-            var (x, y) = WardenRules.StareSpot(window.X, window.Y, window.Width, window.Height, tube.Width, tube.Height);
-            await GlidePoint(new PixelPoint((int)x, (int)y), timeout.Token, true);
-            timeout.Token.ThrowIfCancellationRequested();
-            Bark(WardenRules.Stare, reason);
-            await Delay(WardenRules.StareLingerMs, timeout.Token);
+            var a = window.PointToScreen(default); var b = window.PointToScreen(new Point(window.Bounds.Width, window.Bounds.Height));
+            var size = PixelSize.FromSize(tube.Bounds.Size, tube.DesktopScaling);
+            var (x, y) = WardenRules.StareSpot(a.X, a.Y, b.X - a.X, b.Y - a.Y, size.Width, size.Height);
+            _lastAppearance = _lastStare = DateTime.UtcNow;
+            await tube.GlideToScreenPointAsync(new PixelPoint((int)x, (int)y), cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            if (BarkHead.Engine == null) tube.GigglePriority(WardenRules.FallbackStareLine(reason), playSound: false, aiGenerated: false, mood: "possessive");
+            else Bark(WardenRules.Stare);
+            await Task.Delay(WardenRules.StareLingerMs, cts.Token);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Serilog.Log.Warning("Possession warden stare failed: {Error}", ex.Message); }
-        finally { ReleaseTube(); await ReturnAsync(CancellationToken.None); }
+        catch (Exception ex) { Serilog.Log.Warning("Warden stare failed: {Error}", ex.Message); }
+        finally { End(cts); }
+        if (!_stopped) await ReturnAsync(ct);
     }
 
-    public Task LeaveAsync(CancellationToken ct)
+    public async Task LeaveAsync(CancellationToken ct)
     {
-        if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.InvokeAsync(() => LeaveAsync(ct));
+        CancellationTokenSource? cts;
         lock (_leaveGate)
         {
-            if (_hasLeft || _leaveTask is { IsCompleted: false }) return Task.CompletedTask;
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(WardenRules.VerbTimeout);
-            _leaveCts = cts;
-            return _leaveTask = LeaveCoreAsync(cts, Volatile.Read(ref _returnEpoch));
+            if (_hasLeft) return;
+            cts = Begin(ct); if (cts == null) return;
+            _leaving = cts;
         }
-    }
-
-    private async Task LeaveCoreAsync(CancellationTokenSource cts, int epoch)
-    {
+        var tube = _ownedTube!;
         try
         {
-            if (!TryTakeTube()) return;
-            try
+            var screen = tube.Screens.ScreenFromPoint(tube.Position) ?? tube.Screens.Primary;
+            if (screen == null) return;
+            _lastAppearance = DateTime.UtcNow;
+            await tube.GlideToScreenPointAsync(new PixelPoint(tube.Position.X, screen.Bounds.Bottom), cts.Token, false);
+            lock (_leaveGate)
             {
-                if (TubeRect() is not { } tube || ScreenBottom(tube.Position) is not { } bottom) return;
-                _lastAppearance = Now();
-                await GlidePoint(new PixelPoint(tube.X, bottom), cts.Token, false);
-                if (cts.IsCancellationRequested || Volatile.Read(ref _returnEpoch) != epoch) return;
+                cts.Token.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(_leaving, cts)) return;
                 _hasLeft = true;
                 int i = Random.Shared.Next(WardenRules.NoteKeys.Length);
-                Note(WardenRules.NoteText(i, Loc.Get(WardenRules.NoteKeys[i])));
-                Bark(WardenRules.Leave, null);
+                tube.ShowPossessionNote(WardenRules.NoteText(i, Loc.Get(WardenRules.NoteKeys[i])));
             }
-            finally { ReleaseTube(); }
+            cts.Token.ThrowIfCancellationRequested();
+            Bark(WardenRules.Leave);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Serilog.Log.Warning("Possession warden leave failed: {Error}", ex.Message); }
-        finally { cts.Dispose(); }
+        catch (Exception ex) { Serilog.Log.Warning("Warden leave failed: {Error}", ex.Message); }
+        finally
+        {
+            lock (_leaveGate) { if (ReferenceEquals(_leaving, cts)) _leaving = null; End(cts); }
+        }
     }
 
     public async Task ReturnAsync(CancellationToken ct)
     {
-        if (!Dispatcher.UIThread.CheckAccess()) { await Dispatcher.UIThread.InvokeAsync(() => ReturnAsync(ct)); return; }
-        Task? leave;
-        Interlocked.Increment(ref _returnEpoch);
+        if (_returning || _stopped) return;
+        _active?.Cancel();
+        var tube = _ownedTube;
+        if (tube == null) return;
+        tube.HidePossessionNote();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(WardenRules.VerbTimeout);
+        _active = cts;
+        _busy = _returning = true;
+        var epoch = _epoch;
+        try
+        {
+            await tube.ReturnHomeAsync(cts.Token);
+            if (!cts.IsCancellationRequested && _hasLeft) Bark(WardenRules.Return);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Serilog.Log.Debug("Warden return failed: {Error}", ex.Message); }
+        finally { if (ReferenceEquals(_active, cts)) { _active = null; _busy = false; } if (epoch == _epoch) { _hasLeft = false; _returning = false; } }
+    }
+
+    private static void Bark(string verb)
+    {
+        try { BarkHead.Engine?.Raise(PossessionBarkTriggers.Warden, c => c.Set("verb", verb)); }
+        catch (Exception ex) { Serilog.Log.Debug("Warden bark failed: {Error}", ex.Message); }
+    }
+
+    // WPF Warden.cs:81-95: cancel a leave and clear per-lockdown state without undoing the room
+    // or interrupting a return that already belongs to the previous reassembly.
+    private void Reset()
+    {
         lock (_leaveGate)
         {
-            leave = _leaveTask;
-            try { _leaveCts?.Cancel(); } catch (ObjectDisposedException) { }
+            try { _leaving?.Cancel(); } catch (ObjectDisposedException) { }
+            _leaving = null; _hasLeft = false;
         }
-        if (leave != null) { try { await leave; } catch { } }
-        lock (_leaveGate) { if (ReferenceEquals(_leaveTask, leave)) { _leaveTask = null; _leaveCts = null; } }
-        try
-        {
-            Note(null);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(WardenRules.VerbTimeout);
-            await Home(timeout.Token);
-            if (_hasLeft) Bark(WardenRules.Return, null);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { Serilog.Log.Warning("Possession warden return failed: {Error}", ex.Message); }
-        finally { _hasLeft = false; }
+        _stopped = false;
+        _lastAppearance = _lastStare = DateTime.MinValue;
+        try { AvatarTubeWindow.Live?.HidePossessionNote(); }
+        catch (Exception ex) { Serilog.Log.Debug("Warden reset note failed: {Error}", ex.Message); }
     }
 
-    private async void ScheduleHome(CancellationToken ct)
+    // An engine restart after a panic rearms the warden in the same Lockdown without
+    // resetting cooldowns. A plain engine stop leaves her alone, as WPF StopEngineCore never touches her
+    // (WPF MainWindow.StartStop.cs:452): the Dose keeper stops the engine at every Lockdown end.
+    internal void ResumeForEngineStart() { if (_lockdown.IsActive) _stopped = false; }
+
+    // Panic and exit restore immediately; Lockdown end and engine stop reassemble through the director. A remote
+    // stop leaves her alone: WPF StopSessionFromRemote and StopAllRemoteEffects never touch the warden
+    // (MainWindow.RemoteControl.cs:1407, RemoteControlService.cs:953).
+    internal void Stop()
     {
-        try { await Delay(WardenRules.GoHomeDelayMs, ct); await Dispatcher.UIThread.InvokeAsync(() => ReturnAsync(CancellationToken.None)); }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { Serilog.Log.Debug("Possession warden home failed: {Error}", ex.Message); }
+        _stopped = true;
+        ++_epoch;
+        try { _active?.Cancel(); } catch (ObjectDisposedException) { }
+        lock (_leaveGate)
+        {
+            _active = null; _leaving = null;
+            _busy = false; _hasLeft = false; _returning = false;
+        }
+        var tube = _ownedTube;
+        _ownedTube = null;
+        void Restore()
+        {
+            // The director books the fall before awaiting a knock. Cancel that booking too.
+            if (tube != null) App.Possession?.UndoAll();
+            tube?.HidePossessionNote();
+            tube?.PanicSilence();
+            tube?.StopPossessionMove();
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Restore(); else Dispatcher.UIThread.Post(Restore);
     }
 
-    private static PixelRect? ScreenRect(Control? control)
+    public void Dispose()
     {
-        try
-        {
-            if (control == null || !control.IsEffectivelyVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0 || TopLevel.GetTopLevel(control) == null) return null;
-            var tl = control.PointToScreen(new Point(0, 0));
-            var br = control.PointToScreen(new Point(control.Bounds.Width, control.Bounds.Height));
-            return new PixelRect(tl.X, tl.Y, br.X - tl.X, br.Y - tl.Y);
-        }
-        catch { return null; }
+        _lockdown.LockdownActivated -= Reset;
+        Stop();
     }
 }
