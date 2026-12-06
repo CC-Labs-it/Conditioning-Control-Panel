@@ -86,7 +86,7 @@ public partial class LauncherWindow
     {
         if (_wordmarkSheenStopped || _wordmarkSheenTimer is not { IsEnabled: true }) return;
         ArmWordmarkSheenGap();
-        if (!FxLive || !_fxActive || !Env.AllowAmbientLoops || !Wordmark.IsVisible) return;
+        if (!FxLive || !_fxActive || !Env.AmbientAllowedByLevel || !Wordmark.IsVisible) return;
         _wordmarkSheenElapsed = 0;
         EnsureFxClock();
     }
@@ -107,7 +107,7 @@ public partial class LauncherWindow
     /// <summary>One frame of the pass. Busy only while a pass runs: the gap never holds the clock.</summary>
     internal bool StepWordmarkSheen(double dt)
     {
-        if (_wordmarkSheenStopped || !_fxActive || !Env.AllowAmbientLoops || !Wordmark.IsVisible)
+        if (_wordmarkSheenStopped || !_fxActive || !Env.AmbientAllowedByLevel || !Wordmark.IsVisible)
         {
             ParkWordmarkSheen();
             return false;
@@ -203,7 +203,7 @@ public partial class LauncherWindow
             if (d.X.On) { d.Shift.X = d.X.Step(dt); busy = true; }
             if (d.Y.On) { d.Shift.Y = d.Y.Step(dt); busy = true; }
         }
-        if (!_fxActive || !Env.AllowAmbientLoops) return busy;
+        if (!_fxActive || !Env.AmbientAllowedByLevel) return busy;
         _wordmarkTime += dt;
         if ((_wordmarkApplyIn -= dt) <= 0)
         {

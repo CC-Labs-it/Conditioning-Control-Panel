@@ -112,7 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private bool FxLive => IsVisible && WindowState != WindowState.Minimized;
         private static bool PerfLow => Env.CurrentTier == ConditioningControlPanel.Models.PerformanceTier.Performance;
         private static bool TiltAllowed => Env.AllowTransitions && !PerfLow;   // Tiles.cs:52
-        private bool SpiralsOn => _fxActive && Env.AllowAmbientLoops && !PerfLow;          // Backdrop.cs:183
+        private bool SpiralsOn => _fxActive && Env.AmbientAllowedByLevel && !PerfLow;          // Backdrop.cs:183
 
         /// <summary>Called once from the constructor, after the first BuildTiles.</summary>
         private void HookFx()
@@ -189,11 +189,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 bool first = _fxFirstShow;
                 _fxFirstShow = false;
                 BuildSpirals();
-                if (Env.AllowAmbientLoops)
+                if (Env.AmbientAllowedByLevel)
                     Ambient.StartLayers(new AmbientFxConfig
                     {
                         Layers = AmbientFxLayers.FogDrift | AmbientFxLayers.DustField | AmbientFxLayers.AuroraWash | AmbientFxLayers.Embers,
                         Intensity = 0.95, FogPuffs = 4, DustDensity = 1.4,
+                        RunDuringShow = true,   // WPF LauncherWindow.Fx.cs:268: never on screen with the panel
                     });
                 else Ambient.Stop();
                 _glowRest ??= GlowLayer.Background;

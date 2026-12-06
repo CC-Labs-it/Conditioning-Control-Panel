@@ -17,7 +17,7 @@ public partial class LauncherWindow
     private const double PanelRimBreathSeconds = 2.6;   // WPF Choreo.cs:47
 
     // WPF LauncherWindow.Fx :134 and Choreo :395: ambient-only, never on the Performance tier.
-    private bool CometsAllowed => FxLive && _fxActive && !PerfLow && AmbientFxCanvas.Env.AllowAmbientLoops;
+    private bool CometsAllowed => FxLive && _fxActive && !PerfLow && AmbientFxCanvas.Env.AmbientAllowedByLevel;
 
     private void HoverComet(Border tile, bool on)
     {
