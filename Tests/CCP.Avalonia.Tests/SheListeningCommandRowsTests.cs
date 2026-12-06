@@ -61,7 +61,7 @@ public sealed class SheListeningCommandRowsTests
             Directory.CreateDirectory(root);
             foreach (var name in new[] { "encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "keywords.txt" })
                 File.WriteAllText(Path.Combine(root, name), "");
-            using var configured = new SherpaWakeSpotter(root);
+            using var configured = new SherpaWakeSpotter(root, (_, _, _) => throw new InvalidOperationException("fake model"));   // empty files would abort the real native engine
             using var missing = new SherpaWakeSpotter(Path.Combine(root, "missing"));
             var shell = new MainShellWindow { WakeSpotterOverride = configured };
             shell.Show();
