@@ -37,7 +37,7 @@ namespace ConditioningControlPanel.Services.Awareness
     /// </summary>
     public interface IInputProbe : IDisposable
     {
-        /// <summary>Seconds since the last keyboard or mouse input, machine-wide.</summary>
+        /// <summary>Seconds since the last keyboard or mouse input, machine-wide; negative when unknown.</summary>
         int IdleSeconds { get; }
 
         /// <summary>
