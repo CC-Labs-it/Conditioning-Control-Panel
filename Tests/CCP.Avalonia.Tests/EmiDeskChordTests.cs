@@ -78,12 +78,14 @@ public sealed class EmiDeskChordTests
         try
         {
             svc.IsWayland = () => true;
-            svc.RegisterPortalChord = (mods, key, press) =>
+            svc.RegisterPortalChord = (mods, key, press, bound) =>
             {
                 calls.Add(new Grab(mods, key, press));
+                bound(true);
                 return new Release(() => releases++);
             };
             svc.ApplyHotkey();
+            Dispatcher.UIThread.RunJobs();
             Assert.Empty(grabs);
             Assert.Equal((ChordMods.Ctrl | ChordMods.Alt, "E"), (calls[0].Mods, calls[0].Key));
             Assert.True(svc.HotkeyArmed);
@@ -109,6 +111,48 @@ public sealed class EmiDeskChordTests
             Assert.Equal(3, releases);
             Assert.False(svc.HotkeyArmed);
             Assert.Empty(grabs);
+        }
+        finally { svc.RegisterPortalChord = oldPortal; }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>A missing or refusing portal (wlroots, older GNOME) must not leave the chord reported
+    /// as armed with nothing bound: it falls back to the X grab (WPF EmiDeskService.cs:1704).</summary>
+    [Fact]
+    public Task WaylandPortalRefusalFallsBackToTheXGrab() => Run((svc, grabs, _, accept) =>
+    {
+        var oldPortal = svc.RegisterPortalChord;
+        Action<bool>? report = null;
+        int releases = 0;
+        try
+        {
+            svc.IsWayland = () => true;
+            svc.RegisterPortalChord = (_, _, _, bound) => { report = bound; return new Release(() => releases++); };
+            svc.ApplyHotkey();
+            Assert.Empty(grabs);
+            report!(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, releases);
+            Assert.Single(grabs);
+            Assert.True(svc.HotkeyArmed);
+            grabs[0].OnPress();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(svc.IsOut);
+            svc.Dismiss();
+
+            accept(false);
+            svc.ApplyHotkey();
+            report!(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(svc.HotkeyArmed);
+
+            // A late answer for a session already replaced is ignored.
+            var stale = report;
+            svc.ApplyHotkey();
+            stale!(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, grabs.Count);
+            Assert.True(svc.HotkeyArmed);
         }
         finally { svc.RegisterPortalChord = oldPortal; }
         return Task.CompletedTask;
