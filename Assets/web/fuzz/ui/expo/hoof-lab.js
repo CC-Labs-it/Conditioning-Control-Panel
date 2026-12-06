@@ -166,6 +166,16 @@ export function createWornHooves(api,state,lighting){
   let room,probe=null,lastStep;
   function copyTexture(source){
     if(textures.has(source))return textures.get(source);
+    if(source.isCompressedTexture){
+      // The phone pack's maps are GPU blocks (KTX2), which no canvas can draw: drawImage threw and "Put on the hooves"
+      // did nothing (owner, iPhone, 2026-12-01). Keep the levels from 512 down, copied, so the gloves still own them.
+      const levels=source.mipmaps||[],first=Math.max(0,levels.findIndex(l=>Math.max(l.width,l.height)<=512));
+      const kept=(first>=0?levels.slice(first):levels).map(l=>({...l,data:l.data.slice()}));
+      const copy=source.clone();
+      copy.mipmaps=kept;copy.source=new T.Source({width:kept[0]?.width??1,height:kept[0]?.height??1});
+      copy.minFilter=kept.length>1?T.LinearMipmapLinearFilter:T.LinearFilter;copy.needsUpdate=true;
+      resources.add(copy);textures.set(source,copy);return copy;
+    }
     const bitmap=source.image;
     const canvas=document.createElement('canvas');
     const ratio=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
