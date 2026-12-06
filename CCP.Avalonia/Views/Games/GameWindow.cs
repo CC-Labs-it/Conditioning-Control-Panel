@@ -636,6 +636,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 breakout = BreakoutEntitlementFor(Spec.Id),
                 breakoutStandalone = Spec.Id.StartsWith("breakout", StringComparison.OrdinalIgnoreCase),
             };
+            if (Spec.Id == "goon") return WithGoonInit(init);
             if (!IsBreakout) return init;
             // WPF BackRoomHostService.cs:589-607: the page must know Off before it starts.
             var frame = JObject.FromObject(init);
