@@ -8,7 +8,7 @@
   </Style>
   <!-- Inputs.xaml:476: context-menu rows. Keep Fluent's popup and part names so local
        view styles and submenu behavior continue to work. -->
-  <Style Selector="ContextMenu MenuItem, MenuItem MenuItem">
+  <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, MenuItem MenuItem">
     <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Padding" Value="10,6"/>
@@ -16,18 +16,18 @@
     <Setter Property="CornerRadius" Value="6"/>
     <Setter Property="Cursor" Value="Hand"/>
   </Style>
-  <Style Selector="ContextMenu MenuItem:selected /template/ Border#PART_LayoutRoot, MenuItem MenuItem:selected /template/ Border#PART_LayoutRoot">
+  <Style Selector="ContextMenu MenuItem:selected /template/ Border#PART_LayoutRoot, MenuFlyoutPresenter MenuItem:selected /template/ Border#PART_LayoutRoot, MenuItem MenuItem:selected /template/ Border#PART_LayoutRoot">
     <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
   </Style>
-  <Style Selector="ContextMenu MenuItem:disabled, MenuItem MenuItem:disabled">
+  <Style Selector="ContextMenu MenuItem:disabled, MenuFlyoutPresenter MenuItem:disabled, MenuItem MenuItem:disabled">
     <Setter Property="Opacity" Value="0.45"/>
     <Setter Property="Cursor" Value="Arrow"/>
   </Style>
   <!-- Inputs.xaml:501: a checked row replaces its icon with a pink check. -->
-  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_IconPresenter">
+  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_IconPresenter, MenuFlyoutPresenter MenuItem:checked /template/ ContentControl#PART_IconPresenter">
     <Setter Property="IsVisible" Value="False"/>
   </Style>
-  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter">
+  <Style Selector="ContextMenu MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter, MenuFlyoutPresenter MenuItem:checked /template/ ContentControl#PART_ToggleIconPresenter">
     <Setter Property="Width" Value="10"/>
     <Setter Property="Height" Value="10"/>
     <Setter Property="Margin" Value="0,0,8,0"/>
