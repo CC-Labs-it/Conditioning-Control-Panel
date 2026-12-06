@@ -216,6 +216,68 @@ public class PossessionRoomWarpTests
         finally { await effect.UndoAsync(TimeSpan.Zero); window.Close(); }
     });
 
+    // WPF RoomWarpEffect.cs:244-251 (RungChanged -> ApplyWashOpacity over 1200 ms) and :114/:257 (unhooked on undo).
+    [Fact]
+    public void WashDeepensWhenTheRungReachesItKnowsAndUndoUnhooks() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var canvas = new Grid { Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { Width = 800, Height = 600, Content = new Viewbox { Child = canvas } };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.FullDoki, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0.7, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var settings = new ConditioningControlPanel.Models.AppSettings { LockdownPossessionEnabled = true, LockdownPossessionIntensity = 2, LockdownPhotosafe = false };
+        var clock = DateTime.UtcNow;
+        using var lockdown = new LockdownService { UtcNow = () => clock };
+        using var director = new PossessionDirector(lockdown, Array.Empty<IPossessionEffect>(), new PossessionDirectorHead { Settings = () => settings });
+        var previous = ConditioningControlPanel.Avalonia.App.Possession;
+        ConditioningControlPanel.Avalonia.App.Possession = director;
+        var tick = typeof(LockdownService).GetMethod("OnCountdownTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var effect = new RoomWarpEffect();
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(10));
+            clock += TimeSpan.FromMinutes(7);
+            tick.Invoke(lockdown, new object?[] { null, EventArgs.Empty });
+            Assert.Equal(PossessionRung.Collapse, director.CurrentRung);
+            effect.ApplyAsync(context, null, CancellationToken.None).GetAwaiter().GetResult();
+            host.Frames.Frame(TimeSpan.Zero);
+            host.Frames.Frame(TimeSpan.FromMilliseconds(900));
+            var wash = Assert.IsType<Border>(Assert.Single(layer.Children));
+            Assert.Equal(0.04, wash.Opacity, 6);
+            Assert.Equal(0, host.Frames.Count);
+
+            clock += TimeSpan.FromMinutes(2);
+            tick.Invoke(lockdown, new object?[] { null, EventArgs.Empty });
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(PossessionRung.ItKnows, director.CurrentRung);
+            Assert.Equal(1, host.Frames.Count);
+            host.Frames.Frame(TimeSpan.FromMilliseconds(1000));
+            host.Frames.Frame(TimeSpan.FromMilliseconds(1600));
+            Assert.Equal(0.06, wash.Opacity, 6);
+            host.Frames.Frame(TimeSpan.FromMilliseconds(2200));
+            Assert.Equal(0.08, wash.Opacity, 6);
+            Assert.Equal(0, host.Frames.Count);
+
+            effect.UndoAsync(TimeSpan.Zero).GetAwaiter().GetResult();
+            var handlers = typeof(PossessionDirector).GetField("RungChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(director) as Delegate;
+            Assert.Null(handlers);
+            Assert.Empty(layer.Children);
+        }
+        finally
+        {
+            effect.UndoAsync(TimeSpan.Zero).GetAwaiter().GetResult();
+            lockdown.Deactivate();
+            ConditioningControlPanel.Avalonia.App.Possession = previous;
+            window.Close();
+        }
+    });
+
     [Fact]
     public void CatalogOffersRoomWarp() => Assert.Contains(PossessionAvaloniaHead.CreateEffects(), e => e.Id == "roomwarp");
 }
