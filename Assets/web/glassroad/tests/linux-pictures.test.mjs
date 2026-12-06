@@ -72,6 +72,10 @@ test('init timeout keeps pictures closed through a late Linux init', async t => 
   assert.equal(sent.some(m => m.type === 'set-setting' || m.type === 'scrolller-niches'), false);
 });
 
+test('a host init without caps grants no feed', async () => {
+  assert.equal(await createHostScrolllerFeed({ bridge: { init: Promise.resolve({ type: 'init' }) } }), null);
+});
+
 test('boot uses the capability-gated feed', () => {
   const boot = readFileSync(new URL('../boot.js', import.meta.url), 'utf8');
   assert.match(boot, /shared.scrolllerFeedTask = createHostScrolllerFeed/);

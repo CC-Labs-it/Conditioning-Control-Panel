@@ -89,7 +89,7 @@ export function feedCatalog(msg) {
 /** Require an explicit host capability. Browser defaults after init timeout grant no remote pictures. */
 export async function createHostScrolllerFeed(options = {}) {
   const init = await options.bridge.init;
-  return init.caps.scrolller ? createScrolllerFeed(options) : null;
+  return init?.caps?.scrolller ? createScrolllerFeed(options) : null;
 }
 
 export function createScrolllerFeed({ bridge, makeImage = () => new Image(), makeVideo = () => displayVideo(), now = () => Date.now() } = {}) {
