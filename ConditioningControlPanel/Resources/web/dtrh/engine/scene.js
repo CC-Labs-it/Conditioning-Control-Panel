@@ -1040,6 +1040,14 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       renderer.xr.enabled = false;
     }
   }
+  // The headset world (VR wave 9): ribs, dust and the lure in the bore, mounted on the session's own events.
+  // Web page, headset tier and an installed session only; a dynamic import the desktop app never reaches.
+  let worldXR = null, worldGone = false;
+  if (xrCore && Q.xr && !bridge.isHosted && bridge.hostMode === 'web') {
+    import('./xr/world/index.js')
+      .then((m) => { if (!worldGone) worldXR = m.mountWorld({ xr: xrMod.xr, scene, layout, tunnel, fog, fx, nav, director, junctions, renderer, camera }); })
+      .catch((err) => xrMod.noteError(xrDbg, err));
+  }
 
   if (useAnimLoop) { step(); renderer.setAnimationLoop(loopFrame); }
   else frame();
@@ -1084,6 +1092,8 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     running = false;
     cancelAnimationFrame(raf);
     if (useAnimLoop) renderer.setAnimationLoop(null);
+    worldGone = true;
+    if (worldXR) { try { worldXR.dispose(); } catch (e) { /* ignore */ } worldXR = null; }
     if (xrCore) { try { xrCore.dispose(); } catch (e) { /* ignore */ } xrCore = null; }
     clearTimeout(resizeTimer);
     window.removeEventListener('resize', onResize);

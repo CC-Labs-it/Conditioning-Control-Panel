@@ -642,6 +642,10 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
   // Both 0 releases it; the internal ease walks the knobs back down.
   function setSurfacing(melt = 0, drain = 0) { surfMelt = clamp01(melt); surfDrain = clamp01(drain); }
 
+  // Headset seam (engine/xr/world/index.js): the world's dust replaces the sparkles while a session
+  // presents. Nobody else calls it, so on the flat page and in the app the sparkles never change.
+  function setSparklesShown(on) { sparks.visible = !!on; }
+
   function dispose() {
     offSettings();
     worldFeel.dispose();
@@ -690,5 +694,6 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
     // Four Chambers region grade
     applyRegionGrade, setRegionProgress,
     rebase,
+    setSparklesShown,
   };
 }
