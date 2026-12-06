@@ -20,8 +20,10 @@
 
 import { mountVolumeSlider } from './volume-slider.js';
 import { THEME_PALETTES, mixHex } from '../palette.js';
+import { readMedia, remoteFile } from '../media-base.js';  // CCP 7.4.3: the second season the host keeps off disk
 import { canCatchEverywhere, catchEverywhere, wordsForEverywhere } from './prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
 import { nextGapMs } from '../../sim/prestige-words.js';
+import { phoneToyCss } from './phone-toy.js';  // phone cockpit
 
 const DUCK = 0.36;            // an episode under a clip, as a share of the bus
 const CLIP_EVERY_MS = 210000; // an ad between stretches
@@ -47,7 +49,55 @@ export function stationOrder(theme) {
   return at < 0 ? [theme, ...RING] : [...RING.slice(at), ...RING.slice(0, at)];
 }
 
-const pick = (ctx, list) => list[Math.floor(ctx.rng() * list.length) % list.length];
+/** A slot's stable name in the save: show and file, so a show that grows keeps every saved place (T&C 1.0, 2026-12-01). */
+export const slotKey = slot => `${slot.theme}/${slot.e.file}`;
+
+/** Before 1.0 every show had three episodes and the save held only an index into the station's flat list. */
+export const OLD_PER_SHOW = 3;
+
+/** Where a station resumes in `playlist` (its flat list, `order` its shows): the saved show and file when the save has
+ * them; a save from before 1.0 (an index, no key) maps through the old three-a-show layout to the same show and
+ * episode it played then; anything else keeps the plain index. */
+export function resumeIndex(playlist, order, { key, ep } = {}) {
+  const index = Number.isInteger(ep) && ep >= 0 ? ep : 0;
+  if (typeof key === 'string' && key) {
+    const k = playlist.findIndex(s => slotKey(s) === key);
+    return k >= 0 ? k : index;
+  }
+  if (key != null || !index || !order.length) return index;
+  const t = order[Math.floor(index / OLD_PER_SHOW) % order.length], n = index % OLD_PER_SHOW;
+  const first = playlist.findIndex(s => s.theme === t);
+  return first >= 0 && playlist[first + n]?.theme === t ? first + n : index;
+}
+
+/** Who speaks at second t of `file` in a show's waves.json: the speaker of the turn holding t, -1 in a gap or with no
+ * turns. Turns run in start order but can sit inside a longer one (a quick reaction under the speaker), which a plain
+ * binary search can step past; then the nearest turn that holds t answers (the latest to start). */
+export function speakerAt(w, file, t) {
+  const turns = w?.files?.[file]?.turns;
+  if (!turns) return -1;
+  let lo = 0, hi = turns.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1, s = turns[m];
+    if (t < s[0]) hi = m - 1; else if (t >= s[1]) lo = m + 1; else return s[2];
+  }
+  for (let j = Math.min(hi, turns.length - 1); j >= 0; j--) {
+    if (t >= turns[j][0] && t < turns[j][1]) return turns[j][2];
+  }
+  return -1;
+}
+
+const pick =(ctx, list) => list[Math.floor(ctx.rng() * list.length) % list.length];
+
+const fetchJson = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+
+/** Every file a manifest names (episodes and clips): what sits on disk beside a shipped manifest. */
+export function manifestFiles(m) {
+  const out = new Set();
+  for (const e of m?.episodes || []) if (e?.file) out.add(e.file);
+  for (const list of Object.values(m?.clips || {})) for (const c of Array.isArray(list) ? list : []) if (c?.file) out.add(c.file);
+  return out;
+}
 
 export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${theme}/` }) {
   const ui = drawPlayer(ctx, { show, hue: hueOf(theme) });
@@ -55,10 +105,22 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
   const dirOf = t => (t === theme || !rotates ? base : base.slice(0, -theme.length - 1) + t + '/');
   const order = rotates ? stationOrder(theme) : [theme];
   const shows = new Map(), waves = new Map();
+  /* CCP 7.4.3: with caps.media.podcast (desktop host) a show reads its manifest and waves from <podcast><show>/ first,
+   * falling back to the shipped ones; a file the shipped manifest names plays from disk, any other from the remote
+   * folder. No caps.media.podcast (web, standalone, Offline Mode) = every file from its relative path, as before. */
+  const media = readMedia(ctx.caps);
+  const remoteDir = t => (media.podcast && base === `assets/audio/podcast/${theme}/` ? `${media.podcast}${t}/` : null);
+  const shipped = new Map(), fromRemote = new Set();
+  const fileUrl = (t, file) => (fromRemote.has(t) && !shipped.get(t)?.has(file) && remoteFile(remoteDir(t), file)) || dirOf(t) + file;
   let playlist = [], cur = 0, ep, clip, pendingNext = null, gone = false, misses = 0;
   let wanted = ctx.store.get('paused') !== true;
   let lastAd = ctx.state.clock, lastReact = ctx.state.clock, lastTap = lastReact, saveAt = 0;
   const showOf = () => playlist[cur]?.theme ?? theme;
+  /** The save keeps the index and, beside it, the slot's stable key (resumeIndex prefers the key). */
+  const remember = k => {
+    ctx.store.set('ep', k);
+    if (playlist[k]) ctx.store.set('epKey', slotKey(playlist[k]));
+  };
 
   function update() {
     ui.onAir(!!(ep || clip));
@@ -72,7 +134,8 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
   function wavesFor(t) {
     if (waves.has(t)) return;
     waves.set(t, null);
-    fetch(dirOf(t) + 'waves.json').then(r => r.ok ? r.json() : null).then(w => {
+    const far = fromRemote.has(t) ? fetchJson(remoteDir(t) + 'waves.json') : Promise.resolve(null);
+    far.then(w => (w?.files ? w : fetchJson(dirOf(t) + 'waves.json'))).then(w => {
       if (!gone && w?.files) waves.set(t, w);
     }).catch(() => {});
   }
@@ -81,10 +144,10 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     if (!playlist.length) { update(); return; }
     const k = ((index % playlist.length) + playlist.length) % playlist.length, slot = playlist[k];
     cur = k;
-    ctx.store.set('ep', k);
+    remember(k);
     ui.now(shows.get(slot.theme)?.show || SHOWS[slot.theme] || show, slot.e.title || '', hueOf(slot.theme));
     wavesFor(slot.theme);
-    const stream = ctx.audio.stream(dirOf(slot.theme) + slot.e.file, { bus: 'podcast', autoplay: wanted });
+    const stream = ctx.audio.stream(fileUrl(slot.theme, slot.e.file), { bus: 'podcast', autoplay: wanted });
     if (!stream.el) return;
     stream.file = slot.e.file;
     stream.show = slot.theme;
@@ -102,7 +165,7 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
       ep = null;
       stream.stop();
       pendingNext = (k + 1) % playlist.length;
-      ctx.store.set('ep', pendingNext);
+      remember(pendingNext);
       ctx.store.set('at', 0);
       if (!clip) closeEpisode();
     });
@@ -123,7 +186,7 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     const pool = kinds.flatMap(k => m.clips[k] || []);
     if (!pool.length) return false;
     const c = pick(ctx, pool);
-    const stream = ctx.audio.stream(dirOf(from) + c.file, { bus: 'podcast' });
+    const stream = ctx.audio.stream(fileUrl(from, c.file), { bus: 'podcast' });
     if (!stream.el) return false;
     stream.file = c.file;
     stream.show = from;
@@ -177,7 +240,16 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     }
   });
 
-  const load = t => fetch(dirOf(t) + 'manifest.json').then(r => r.ok ? r.json() : null).catch(() => null);
+  const load = t => {
+    const mine = fetchJson(dirOf(t) + 'manifest.json'), r = remoteDir(t);
+    if (!r) return mine;
+    return Promise.all([mine, fetchJson(r + 'manifest.json')]).then(([local, far]) => {
+      shipped.set(t, manifestFiles(local));
+      if (!far) return local;
+      fromRemote.add(t);
+      return far;
+    });
+  };
   Promise.all(order.map(load)).then(found => {
     if (gone) return;
     found.forEach((m, i) => { if (m) shows.set(order[i], m); });
@@ -185,7 +257,8 @@ export function mountPodcast(ctx, { theme, show, base = `assets/audio/podcast/${
     playlist = order.flatMap(t => (shows.get(t)?.episodes || []).map(e => ({ theme: t, e })));
     const own = shows.get(theme);
     if (own?.show) ui.now(own.show, '', hueOf(theme));
-    const start = () => loadEpisode(ctx.store.get('ep') || 0, ctx.store.get('at') || 0);
+    const saved = { key: ctx.store.get('epKey'), ep: ctx.store.get('ep') };
+    const start = () => loadEpisode(resumeIndex(playlist, order, saved), ctx.store.get('at') || 0);
     if (ctx.store.get('heard') || !playClip(['opener'], start, theme)) start();
     ctx.store.set('heard', 1);
   });
@@ -253,6 +326,20 @@ const ENV_CODES = (() => {
   return t;
 })();
 
+/* Phone cockpit (handoff-1129/tc-phone-cockpit, owner: "the podcast (maybe a smaller version without the image mockup of the
+ * ppl talking)"): a compact pill, the show and episode on two still lines and the play control; no studio picture, no
+ * volume line (the mixer has it), no back or next. The audio is the same player. */
+const PHONE_CSS = `
+body.phone-cockpit .dk[data-phone-state] .pc-stage,body.phone-cockpit .dk[data-phone-state] .pc-card .vs-row,body.phone-cockpit .dk[data-phone-state] .pc-step{display:none}
+body.phone-cockpit .dk[data-phone-state] .pc-pill{width:100%;margin:0;padding:.35em .35em .35em .6em;border-radius:1.2em;font-size:clamp(11px,12cqw,17px)}
+body.phone-cockpit .dk[data-phone-state] .pc-tape{display:block;width:auto;transform:none!important}
+body.phone-cockpit .dk[data-phone-state] .pc-tape span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;padding:0;white-space:normal;overflow:hidden;line-height:1.2}
+body.phone-cockpit .dk[data-phone-state] .pc-tape span+span{display:none}
+body.phone-cockpit .dk[data-phone-state] .pc-tape i{display:block}
+body.phone-cockpit .dk[data-phone-state] .pc-pill .pc-play{position:relative;width:2.3em;height:2.3em}
+body.phone-cockpit .dk[data-phone-state=big] .pc-pill{font-size:clamp(17px,6.5cqw,24px)}
+`;
+
 const PLAYER_CSS = `
 .pc-card{position:relative;container-type:inline-size;display:flex;flex-direction:column;align-items:center;width:100%;
   user-select:none;color:#302a32;--pc-hue:#ff4fa8;--pc-play:color-mix(in srgb,var(--pc-hue) 30%,#302a32);}
@@ -294,9 +381,9 @@ const PLAYER_CSS = `
 
 /** Pill (on-air dot, show and episode, back, play, next, volume) over the studio picture and its wave. */
 function drawPlayer(ctx, { show, hue }) {
-  ctx.css(PLAYER_CSS);
-  /* The audio keeps its existing playback behavior when its compact player is hidden. */
-  const host = ctx.dock({ edge: 'right', title: 'Podcast', width: 280, reserveHeight: 260, order: -500 + ctx.state.order.indexOf(ctx.item.id) });
+  ctx.css(PLAYER_CSS); ctx.css(PHONE_CSS); phoneToyCss(ctx);
+  /* The audio keeps its existing playback behavior when its compact player is hidden. Phone cockpit: a passive pill. */
+  const host = ctx.dock({ edge: 'right', title: 'Podcast', width: 280, reserveHeight: 260, order: -500 + ctx.state.order.indexOf(ctx.item.id), phone: { kind: 'passive', role: 'podcast', fits: true, aspect: 100 / 52, minW: 96 } });
   const card = ctx.el('div', '', null, host);
   card.className = 'pc-card';
   card.dataset.dockSurface = '';
@@ -321,7 +408,7 @@ function drawPlayer(ctx, { show, hue }) {
     return b;
   };
   const prev = button('pc-step pc-back', 'Previous episode');
-  const toggle = button('pc-play', `Play ${show}`);
+  const toggle = button('pc-play ph-hit', `Play ${show}`);
   const next = button('pc-step', 'Next episode');
   /* Owner 2026-11-08: a quiet volume line under the controls, the same level as the HUD mixer row for this show. */
   mountVolumeSlider(ctx, pill, { label: 'Podcast volume', ink: 'var(--pc-play)', ring: '#fffaf0' });
@@ -334,6 +421,14 @@ function drawPlayer(ctx, { show, hue }) {
   ctx.el('div', '', null, stage).className = 'pc-tint';
   const cv = ctx.el('canvas', '', null, stage);
   const g = cv.getContext?.('2d');
+  /* Hectic-run round (2026-11-30): the sizes tick() draws with come from a ResizeObserver, and from a fresh look after the
+   * tape's text changes (label() observes the tape again, which reports it once), so a frame reads no layout. Without a
+   * ResizeObserver tick() reads them itself, as before. */
+  const box = { w: 0, h: 0, half: 0, room: 0 };
+  const measureBox = () => { box.w = cv.clientWidth; box.h = cv.clientHeight; box.half = tape.scrollWidth / 2; box.room = display.clientWidth; };
+  const RO = cv.ownerDocument?.defaultView?.ResizeObserver;
+  const ro = typeof RO === 'function' ? new RO(measureBox) : null;
+  if (ro) { ro.observe(cv); ro.observe(display); ro.observe(tape); ctx.cleanup?.(() => ro.disconnect()); }
 
   let name = show, title = '', onAir = false, level = 0, tapeX = 0, lastNow = 0, capWord = null, onCatch = null;
   const lit = [0, 0];
@@ -346,6 +441,7 @@ function drawPlayer(ctx, { show, hue }) {
       if (capWord) capLabel(span);
     }
     tapeX = 0;
+    if (ro) { ro.unobserve(tape); ro.observe(tape); }   // new text: the tape is measured again after the next layout
   }
   /* The player's word on the tape (Everywhere): a small paper chip, a button when it can be caught. */
   function capLabel(span) {
@@ -373,28 +469,20 @@ function drawPlayer(ctx, { show, hue }) {
     const i = Math.floor(t * w.fps);
     return i < 0 || i >= env.length ? 0 : ENV_CODES[env.charCodeAt(i)] / 63;
   }
-  function speaker(w, file, t) {
-    const turns = w?.files?.[file]?.turns;
-    if (!turns) return -1;
-    let lo = 0, hi = turns.length - 1;
-    while (lo <= hi) {
-      const m = (lo + hi) >> 1, s = turns[m];
-      if (t < s[0]) hi = m - 1; else if (t >= s[1]) lo = m + 1; else return s[2];
-    }
-    return -1;
-  }
+  const speaker = speakerAt;
 
   function tick(now, src, want, waves) {
     if (!g || host.dock?.visible === false) return;
-    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!ro) measureBox();
+    const w = box.w, h = box.h;
     if (!w || !h) return;
     const dt = Math.min(.1, (now - (lastNow || now)) / 1000);
     lastNow = now;
     const still = !!(ctx.gentle || ctx.reduced);
     card.classList.toggle('pc-still', still);
     if (!still) {
-      const half = tape.scrollWidth / 2;
-      if (half > display.clientWidth) { tapeX = (tapeX + dt * 24) % half; tape.style.transform = `translateX(${-tapeX}px)`; }
+      const half = box.half;
+      if (half > box.room) { tapeX = (tapeX + dt * 24) % half; tape.style.transform = `translateX(${-tapeX}px)`; }
       else tape.style.transform = '';
     }
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
