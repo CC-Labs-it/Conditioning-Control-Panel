@@ -86,11 +86,14 @@ public sealed class AwarenessObserverHostTests
                 Assert.Contains("Testeditor", vm.WireLine);
                 Assert.True(vm.HasWireJson);
 
-                // Panic stops the v2 poll; IsLegacyPipeline follows AwarenessObserver.IsEnabled (WPF AwarenessPrivacyRuntimeVm.cs:323).
+                // Panic stops the v2 poll (Avalonia only); the settings still say v2, the card must not.
                 PanicSurfaces.All.Single(x => x.Id == "awareness-observer").Stop(null);
                 Assert.False(observer.IsRunning);
+                Assert.True(AwarenessObserver.IsEnabled);
                 vm.Sync();
-                Assert.False(vm.IsLegacyPipeline);
+                Assert.True(vm.IsLegacyPipeline);
+                Assert.False(vm.IsWireLive);
+                Assert.False(vm.HasWireJson);
                 s.UseAwarenessV2 = false;
                 vm.Sync();
                 Assert.True(vm.IsLegacyPipeline);

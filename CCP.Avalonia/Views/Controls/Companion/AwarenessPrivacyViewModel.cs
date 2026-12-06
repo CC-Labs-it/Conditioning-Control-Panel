@@ -269,7 +269,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 var s = CoreSettings.Current;
                 bool on = s.AwarenessModeEnabled && s.AwarenessConsentGiven;
                 _isPaused = AwarenessPause.IsPaused();
-                _isLegacyPipeline = on && !AwarenessObserver.IsEnabled;
+                // WPF RuntimeVm.cs:323, plus the Avalonia-only panic stop: an installed observer that is not running is not live.
+                _isLegacyPipeline = on && (!AwarenessObserver.IsEnabled
+                    || (AvApp.AwarenessObserverHost != null && !AwarenessLive.ObserverEnabled));
                 _retentionDays = s.AwarenessRetentionDays;
                 _intensity = !on ? AwarenessIntensity.Off
                     : (s.AwarenessTitleAllowList?.Count ?? 0) > 0 ? AwarenessIntensity.Everything
