@@ -323,7 +323,7 @@
                      root grid); the guide button sits left of it so they don't overlap. -->
                 <Button x:Name="BtnGuide" Content="?" Click="BtnGuide_Click"
                         ToolTip.Tip="How to play — the rules card"
-                        AutomationProperties.Name="How to play &#x2014; the rules card"
+                        AutomationProperties.Name="{Binding $self.(ToolTip.Tip)}"
                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,120,0"
                         Width="28" Height="28" Padding="0" Background="#22FFFFFF" Foreground="White"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -911,7 +911,7 @@
         <!-- shared window controls (top-right, above both views) -->
         <StackPanel x:Name="WinChrome" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="0,10,12,0" ZIndex="50">
-            <Button x:Name="BtnMin" Theme="{StaticResource WinBtn}" Content="&#x2014;" Click="BtnMin_Click" ToolTip.Tip="Minimize" AutomationProperties.Name="Minimize"/>
+            <Button x:Name="BtnMin" Theme="{StaticResource WinBtn}" Content="—" Click="BtnMin_Click" ToolTip.Tip="Minimize" AutomationProperties.Name="Minimize"/>
             <Button AutomationProperties.Name="Fullscreen (maximize)" x:Name="BtnFull" Theme="{StaticResource WinBtn}" Click="BtnFull_Click" ToolTip.Tip="Fullscreen (maximize)">
                 <fx:IconGlyph Kind="FullScreenMaximize" Size="14"/>
             </Button>

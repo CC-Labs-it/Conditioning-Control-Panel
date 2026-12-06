@@ -41,7 +41,11 @@ public sealed class IconButtonNameTests2
         var hub = new ChaosHubWindow();
         try
         {
-            AssertNamed(hub, "BtnGuide", "How to play \u2014 the rules card");
+            var guide = hub.FindControl<Button>("BtnGuide");
+            Assert.NotNull(guide);
+            var tip = Assert.IsType<string>(ToolTip.GetTip(guide));
+            Assert.StartsWith("How to play", tip);
+            Assert.Equal(tip, AutomationProperties.GetName(guide));
             AssertNamed(hub, "BtnMin", "Minimize");
         }
         finally
