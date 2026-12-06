@@ -352,16 +352,32 @@ internal static class DareLook
         content.Children.Add(body);
         var p = new Grid { Tag = "dares-slip-paper" };
         p.Children.Add(new SlipPaperFace());
+        // WPF :558: a faint white line along the top edge.
+        p.Children.Add(new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 255, 255, 255)), BorderThickness = new Thickness(0, 1, 0, 0), IsHitTestVisible = false });
         p.Children.Add(content);
+        // WPF :560: the scallops are holes cut out of the paper, so the desk shows through them.
+        p.SizeChanged += (_, e) => p.Clip = Scallops(e.NewSize);
         paper = p;
         return new Border
         {
             Child = p, Margin = new Thickness(2, 4, 2, 8), RenderTransform = new RotateTransform(-0.6), Tag = "dares-slip",
-            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 26, Color = Color.FromArgb(0x99, 0, 0, 0) }),
+            BoxShadow = UnderShadow,
         };
     }
 
-    /// <summary>WPF :516-538: the paper, its rules every 44 px from 70 px down, the scalloped top.</summary>
+    // WPF :539,570 ShadowUnder(margin 10,16,10,0; depth 12; blur 26; 0.6): the shadow sits inside the paper's
+    // sides, so Spread -10 and the offset moved down to keep its top 28 px below the paper's.
+    private static readonly BoxShadows UnderShadow = new(new BoxShadow { OffsetY = 18, Spread = -10, Blur = 26, Color = Color.FromArgb(0x99, 0, 0, 0) });
+
+    /// <summary>WPF :530: the paper's rectangle minus a row of 5.3 px circles centred 1 px above its top edge.</summary>
+    internal static Geometry Scallops(Size s)
+    {
+        var holes = new GeometryGroup();
+        for (var x = 9.0; x < s.Width + 9; x += 18) holes.Children.Add(new EllipseGeometry(new Rect(x - 5.3, -6.3, 10.6, 10.6)));
+        return new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(s)), holes);
+    }
+
+    /// <summary>WPF :516-528: the paper and its rules every 44 px from 70 px down.</summary>
     private sealed class SlipPaperFace : Control
     {
         private static readonly IPen Rule = new Pen(new SolidColorBrush(SlipLine), 1);
@@ -370,7 +386,6 @@ internal static class DareLook
             var w = Bounds.Width;
             ctx.FillRectangle(new SolidColorBrush(SlipPaper), new Rect(Bounds.Size));
             for (var y = 69.5; y < Bounds.Height; y += 44) ctx.DrawLine(Rule, new Point(0, y), new Point(w, y));
-            for (var x = 9.0; x < w + 9; x += 18) ctx.DrawEllipse(new SolidColorBrush(Color.FromRgb(0x1A, 0x10, 0x30)), null, new Point(x, -1), 5.3, 5.3);
         }
     }
 
@@ -379,8 +394,7 @@ internal static class DareLook
     {
         inner = new StackPanel { Margin = new Thickness(18) };
         var g = new Grid { Tag = "dares-lockcard" };
-        g.Children.Add(new Border { Background = new SolidColorBrush(TileFace), CornerRadius = new CornerRadius(10), Child = inner,
-            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 26, Color = Color.FromArgb(0x99, 0, 0, 0) }) });
+        g.Children.Add(new Border { Background = new SolidColorBrush(TileFace), CornerRadius = new CornerRadius(10), Child = inner, BoxShadow = UnderShadow });
         TextElement.SetForeground(g, CardInkBrush);
         return g;
     }
@@ -525,7 +539,8 @@ internal static class DareLook
             Background = desk, BorderBrush = new SolidColorBrush(Color.FromRgb(0x3D, 0x29, 0x6B)),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Margin = new Thickness(14),
             Padding = new Thickness(22, 20), Tag = tag, Child = body, RenderTransform = new TranslateTransform(),
-            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 6, Blur = 24, Color = Color.FromArgb(0x8C, 0, 0, 0) }),
+            // WPF :1225: ShadowUnder margin 18 under a card at margin 14, so the shadow sits 4 px inside the card.
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 6, Spread = -4, Blur = 24, Color = Color.FromArgb(0x8C, 0, 0, 0) }),
         };
         TextElement.SetFontFamily(card, PrintFont);
         TextElement.SetForeground(card, ChalkBrush);
