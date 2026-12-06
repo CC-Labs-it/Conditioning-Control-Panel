@@ -40,6 +40,9 @@ public sealed class MandatoryVideoBrowserMetaTests
         SendMeta(page, -500);
         Assert.Equal(0, browser.Length);
         Assert.Null(MandatoryVideoOverlay.LengthOf(rig.Clip));
+        // A non-finite length never reaches the cache.
+        MandatoryVideoOverlay.MetadataCache().StoreDuration(rig.Clip, double.PositiveInfinity);
+        Assert.Null(MandatoryVideoOverlay.LengthOf(rig.Clip));
 
         // Real duration arrives: playback length updates and VideoMetadataCache is warmed without LibVLC.
         SendMeta(page, 42500);
@@ -136,13 +139,14 @@ public sealed class MandatoryVideoBrowserMetaTests
         private readonly (Action<int>?, Action<long>?, MandatoryVideoScheduler, Func<bool>, MandatoryVideoScheduler?) _host =
             (CoreAudio.DuckProvider, CoreAudio.UnduckProvider, MandatoryVideoOverlay.Instance.Scheduler, MandatoryVideoOverlay.PanicListenerLive, CoreEngine.Video);
         private readonly (object?, object?) _cache = (LengthsField.GetValue(null), OwnerField.GetValue(null));
+        private readonly LibVLC? _prevShared = LibVlcAudio.Shared;
         private readonly byte[]? _prevMetaFile = File.Exists(MetaFile) ? File.ReadAllBytes(MetaFile) : null;
         private object? _lifetime;
         private Func<Visual, IReadOnlyList<Screen>>? _query;
         private bool _twoScreens;
 
         internal readonly string Dir = Directory.CreateTempSubdirectory("ccp-mvideo-meta-").FullName;
-        internal readonly SettingsService Settings = new();
+        internal readonly SettingsService Settings;
         internal MandatoryVideoScheduler Video = null!;
         internal string Clip { get; private set; } = "";
 
@@ -151,6 +155,9 @@ public sealed class MandatoryVideoBrowserMetaTests
             if (Application.Current is null)
                 AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont()
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            Settings = new SettingsService(Path.Combine(Dir, "settings.json"));
+            // No LibVLC: a background parse of the real clip could otherwise race the meta assertions.
+            LibVlcAudio.Shared = null;
             var path = Path.Combine(Dir, relativeClip.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Assets", "bubblecount-2s.mp4"), path);
@@ -207,6 +214,7 @@ public sealed class MandatoryVideoBrowserMetaTests
         public void Dispose()
         {
             Video.Stop();
+            LibVlcAudio.Shared = _prevShared;
             if (LengthsField.GetValue(null) is VideoMetadataCache created && !ReferenceEquals(created, _cache.Item1))
                 SaveTimerOf(created)?.Dispose();
             LengthsField.SetValue(null, _cache.Item1);
