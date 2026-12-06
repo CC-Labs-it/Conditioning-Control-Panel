@@ -35,7 +35,7 @@ public partial class AvailableSubjectsTabView : UserControl
     // Prime gate and the Linux race card live behind GameWindow.LaunchFriendRace (owner B2).
     internal Action<string> OpenRace = room => GameWindow.LaunchFriendRace(room);
     private LobbyPoll? _lobby;
-    private bool _ownsLobby;
+    private bool _ownsLobby, _reloadFromFeed;
     private IDisposable? _lease;
     private LobbySnapshot _snapshot = LobbySnapshot.Empty;
     // Stable sources: a show, an entitlement refresh or a poll with unchanged data rebuilds nothing,
@@ -61,12 +61,13 @@ public partial class AvailableSubjectsTabView : UserControl
         {
             if (_lobby == null)
             {
-                // One feed with the launcher chip, as WPF App.Lobby; a test's own poll is disposed with the page.
+                // One feed with the rail badge, as WPF App.Lobby; a test's own poll is disposed with the page.
                 _ownsLobby = CreateLobby != null;
                 _lobby = CreateLobby?.Invoke() ?? SharedLobby ?? Platform.LobbyHead.Service;
                 _lobby.Changed += OnLobbyChanged;
                 // WPF EnterLobbyTab paints App.Lobby.Snapshot (MainWindow.Lobby.cs:87); rows painted before the first load stay.
-                if (_snapshot.IsEmpty) _snapshot = _lobby.Snapshot;
+                if (_snapshot.IsEmpty || _reloadFromFeed) OnLobbyChanged(_lobby.Snapshot);
+                _reloadFromFeed = false;
             }
             Repaint();
             SyncWatch();
@@ -77,7 +78,7 @@ public partial class AvailableSubjectsTabView : UserControl
         {
             _lease?.Dispose(); _lease = null;
             if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; if (_ownsLobby) _lobby.Dispose(); _lobby = null; }
-            _snapshot = LobbySnapshot.Empty; // unheard rounds may belong to another account: reload reads the feed
+            _reloadFromFeed = true; // unheard rounds may belong to another account: reload reads the feed
             SubjectsAmbientFx.Stop();
         };
     }
