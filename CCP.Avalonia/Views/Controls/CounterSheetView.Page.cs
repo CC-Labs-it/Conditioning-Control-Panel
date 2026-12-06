@@ -1,0 +1,265 @@
+using System;
+using System.Collections.Generic;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Services.PrizeCounter;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Controls
+{
+    /// <summary>The sheet's page bridge (WPF CounterSheetView.cs:238-560): one page per door kept between opens,
+    /// handed to an open on <c>ready</c> with its queued frames, reset after a close (CONTRACT.md "Reuse"), frames
+    /// taken only from the completed page document, and the wallet star's place in the page's CSS pixels.</summary>
+    internal sealed partial class CounterSheetView
+    {
+        /// <summary>The page in the slot; tests and the render shot swap in a plain control (no web engine).</summary>
+        internal static Func<CounterSheetView, Control> PageFactory { get; set; } = DefaultPage;
+
+        /// <summary>Every host -&gt; page frame, as sent (tests read the bridge here).</summary>
+        internal event Action<string>? Posted;
+
+        private readonly DispatcherTimer _resetWatch = new() { Interval = TimeSpan.FromMilliseconds(CounterSheetRules.ResetTimeoutMs) };
+        private Control? _page;
+        private Uri? _pageUrl;
+        private bool _pageReady, _fresh, _live, _used, _resetting;
+        private int _loadedFor;
+        private Action? _onReady;
+        private Action<JObject>? _onMessage;
+        private readonly List<string> _pending = new();
+
+        partial void WirePage() => _resetWatch.Tick += (_, _) => OnResetTimeout();
+
+        partial void DropOpen()
+        {
+            _live = false;
+            (_onReady, _onMessage) = (null, null);
+            _pending.Clear();
+        }
+
+        /// <summary>The sheet is down (or the door was resized while down): a live page shows, the wallet moves.</summary>
+        partial void OnLanded()
+        {
+            if (_live) ShowPage(true);
+            PostWalletAt();
+        }
+
+        private (int X, int Y)? _walletSent;
+
+        /// <summary>WPF WalletAt: the host's wallet star in the page's CSS pixels, measured against where the page sits
+        /// once the sheet is down. Null: this door has no wallet chip on screen.</summary>
+        public (int X, int Y)? WalletAt()
+        {
+            if (_walletChip?.Invoke() is not { IsEffectivelyVisible: true } c || c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), _slot) is not { } p) return null;
+            double inset = CounterSheetRules.BorderDip + CounterSheetRules.PaddingDip;
+            return SheetHostRules.WalletAt(p.X, p.Y, inset, CounterSheetRules.GapUnderBarDip + inset);
+        }
+
+        /// <summary>The door draws Sparkles flights itself (a wallet chip there): the page hands it its stars.</summary>
+        public bool HostFlies => _walletChip != null;
+
+        private void PostWalletAt()
+        {
+            if (!_live || _session == 0 || WalletAt() is not { } at || at == _walletSent) return;
+            _walletSent = at;
+            Post(_session, new { type = "wallet-at", x = at.X, y = at.Y });
+        }
+
+
+        private static Control DefaultPage(CounterSheetView sheet)
+        {
+            var web = new WebHost { HostedPageMotion = true, HostedPageSink = true, ConfigureNative = ConfigureNative };
+            web.EnvironmentRequested += GameWindow.ConfigureHostedPageMotion;
+            web.AllowNavigation = url => sheet._pageUrl != null && GameWindow.SameOrigin(url, sheet._pageUrl);
+            web.WebMessage += sheet.OnWebMessage;
+            web.NavigationFinished += (_, ok) => sheet.OnNavigationFinished(ok);
+            web.BrowserProcessFailed += () => Dispatcher.UIThread.Post(() => sheet.OnPageFailed());
+            return web;
+        }
+
+        /// <summary>WPF InitCoreAsync's settings (SpiralWebView2Policy), plus the WEBVIEW2 2 s LOAD TRAP fix: the page is
+        /// our own files behind a locked navigation, so the SmartScreen reputation check is off (WPF CounterSheetView.cs:288).</summary>
+        private static void ConfigureNative(IPlatformHandle? handle)
+        {
+            Platform.SpiralWebView2Policy.Attach(handle);
+            if (OperatingSystem.IsWindows() && handle is IWindowsWebView2PlatformHandle win && win.CoreWebView2 != IntPtr.Zero)
+                NoReputationCheck(win.CoreWebView2);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        private static void NoReputationCheck(IntPtr core)
+        {
+            try { Microsoft.Web.WebView2.Core.CoreWebView2.CreateFromComICoreWebView2(core).Settings.IsReputationCheckingRequired = false; }
+            catch (Exception ex) { Log.Debug("PrizeSheet: reputation switch: {E}", ex.Message); }
+        }
+
+        partial void EnsurePage()
+        {
+            if (_page != null || _disposed) return;
+            _page = PageFactory(this);
+            _pageSlot.Children.Add(_page);
+        }
+
+        private void Navigate(Uri url)
+        {
+            _pageUrl = url;
+            (_pageReady, _live, _used, _resetting, _earlyReady) = (false, false, false, false, false);
+            _resetWatch.Stop();
+            _fresh = _session == 0;
+            if (_page is WebHost web) web.Navigate(url);
+        }
+
+        /// <summary>Hand the page to this open: a kept page that has not met an open yet is taken as it stands (its
+        /// <c>ready</c> hands it over); anything else loads <paramref name="url"/> again.</summary>
+        public void Load(int session, Uri url, Action ready, Action<JObject> message)
+        {
+            if (session == 0 || session != _session || _disposed) return;
+            (_onReady, _onMessage) = (ready, message);
+            _pending.Clear();
+            _live = false;
+            bool first = _loadedFor != session;   // a second Load in one open (a new tab, a sign-in) always loads again
+            _loadedFor = session;
+            if (first && _pageUrl != null && ConditioningControlPanel.Services.Quiz.IntakeRun.SameDocument(_pageUrl, url))
+            {
+                if (_fresh)
+                {
+                    _fresh = false;
+                    if (_pageReady) Dispatcher.UIThread.Post(() => HandOver(session));
+                    return;
+                }
+                if (_resetting) return;   // its ready hands it over
+            }
+            Navigate(url);
+        }
+
+        private void HandOver(int session)
+        {
+            if (session == 0 || session != _session || !_pageReady || _live) return;
+            _live = true;
+            _used = true;
+            _walletSent = WalletAt();   // init carries it
+            var held = _pending.ToArray();
+            _pending.Clear();
+            try { _onReady?.Invoke(); } catch (Exception ex) { Log.Debug("PrizeSheet: ready hook: {E}", ex.Message); }
+            foreach (var json in held) Send(json);
+            if (_p >= 1 && !_clock.IsEnabled) ShowPage(true);
+        }
+
+        public void Post(int session, object msg)
+        {
+            if (session == 0 || session != _session) return;
+            var json = JsonConvert.SerializeObject(msg);
+            if (_live) Send(json); else _pending.Add(json);
+        }
+
+        private void Send(string json)
+        {
+            Posted?.Invoke(json);
+            if (_page is WebHost web) _ = web.PostJsonAsync(json);
+        }
+
+        public bool IsPageReady(int session) => session != 0 && session == _session && _live;
+
+        /// <summary>The player is looking at this open sheet: its door is the active window.</summary>
+        public bool IsForeground(int session) => session != 0 && session == _session && DoorWindow.IsVisible && DoorWindow.IsActive;
+
+        public void FocusPage(int session)
+        {
+            if (session == 0 || session != _session) return;
+            try { if (!DoorWindow.IsActive) DoorWindow.Activate(); (_page as WebHost)?.FocusPage(); }
+            catch (Exception ex) { Log.Debug("PrizeSheet: focus: {E}", ex.Message); }
+        }
+
+        private bool _earlyReady;
+
+        /// <summary>NativeWebView gives no message source: take frames only from the completed page document, and hold
+        /// a <c>ready</c> that arrives during its own navigation until that navigation lands (GameWindow.OnPageMessage).</summary>
+        private void OnWebMessage(string json)
+        {
+            if (_pageUrl == null || _page is not WebHost web) return;
+            if (web.CurrentUrl == null || web.ActiveNavigation != null)
+            {
+                try
+                {
+                    if (json.Length <= 1024 && web.ActiveNavigation is { } active
+                        && ConditioningControlPanel.Services.Quiz.IntakeRun.SameDocument(active, _pageUrl)
+                        && (string?)JObject.Parse(GameWindow.Unwrap(json))["type"] == "ready") _earlyReady = true;
+                }
+                catch (Exception ex) { Log.Debug("PrizeSheet: early frame: {E}", ex.Message); }
+                return;
+            }
+            if (!ConditioningControlPanel.Services.Quiz.IntakeRun.SameDocument(web.CurrentUrl, _pageUrl)) return;
+            HandleMessage(json);
+        }
+
+        private void OnNavigationFinished(bool ok)
+        {
+            if (!ok) { _earlyReady = false; return; }
+            if (_earlyReady) { _earlyReady = false; HandleMessage("{\"type\":\"ready\",\"protocol\":1}"); }
+        }
+
+        /// <summary>The page's frames once their source is proven (tests call it straight).</summary>
+        internal void HandleMessage(string json)
+        {
+            JObject o;
+            try { o = JObject.Parse(GameWindow.Unwrap(json)); }
+            catch (Exception ex) { Log.Debug("PrizeSheet: unreadable page message: {E}", ex.Message); return; }
+            if (WebHost.HandlePageLog(o, "prizesheet")) return;
+            if ((string?)o["type"] == "ready")
+            {
+                _pageReady = true;
+                if (_resetting) { _resetting = false; _resetWatch.Stop(); }
+                if (!_fresh) HandOver(_session);
+                return;
+            }
+            if (_live) _onMessage?.Invoke(o);
+        }
+
+        /// <summary>After a close (CONTRACT "Reuse"): a page that served the open is told to start over; one still
+        /// loading, or ready and never handed over, is kept as is. Either way the next open takes it as it stands.</summary>
+        partial void KeepPage()
+        {
+            if (_page == null || _session != 0) return;
+            _fresh = true;
+            if (!CounterSheetRules.NeedsReset(_pageReady, _used)) return;
+            (_pageReady, _used, _resetting) = (false, false, true);
+            Send("{\"type\":\"reset\"}");
+            _resetWatch.Stop();
+            _resetWatch.Start();
+        }
+
+        /// <summary>The page never answered its reset: load it again.</summary>
+        internal void OnResetTimeout()
+        {
+            _resetWatch.Stop();
+            if (!_resetting || _pageUrl == null) return;
+            Log.Information("PrizeSheet: the {From} page did not answer its reset, loading it again", _from);
+            Navigate(_pageUrl);
+        }
+
+        private void OnPageFailed()
+        {
+            Log.Warning("PrizeSheet: the {From} page's browser failed", _from);
+            var ask = _wantsClose;
+            DropPage();
+            ask?.Invoke(CounterSheetRules.WhyFailed);
+        }
+
+        partial void DropPage()
+        {
+            var page = _page;
+            _page = null;
+            _pageUrl = null;
+            (_pageReady, _fresh, _live, _used, _resetting, _earlyReady) = (false, false, false, false, false, false);
+            _resetWatch.Stop();
+            if (page == null) return;
+            _pageSlot.Children.Remove(page);
+            (page as IDisposable)?.Dispose();
+        }
+    }
+}
