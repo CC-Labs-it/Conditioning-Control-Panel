@@ -389,8 +389,7 @@ public sealed partial class FriendsDrawer : Border
         var table = TableFor(f);
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("38,*,Auto"), Background = Brushes.Transparent, Tag = "friends-row-head" };
         // WPF e0065f6b76 FriendsDrawer.cs:535: the header (never the open card) says what a right-click holds.
-        // shortcut: always the no-dare words; friends_row_tip_dare comes with the menu's Dare door (s19-dares-slip-window).
-        ToolTip.SetTip(top, Loc.Get("friends_row_tip"));
+        ToolTip.SetTip(top, Loc.Get(DaresSnap().Available ? "friends_row_tip_dare" : "friends_row_tip"));
         var avatar = Avatar(f.Name, 38, f.Online || table != null, f.Look, f.AvatarUrl);   // WPF FriendsDrawer.cs:538
         if (!f.Online && table == null) avatar.Opacity = 0.55;
         var mid = new StackPanel { Margin = new Thickness(10, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -519,10 +518,11 @@ public sealed partial class FriendsDrawer : Border
     private ContextMenu Menu(Friend f)
     {
         var items = new List<Control>();
-        foreach (var id in FriendsDrawerRules.MenuItems(f.Squelched))
+        foreach (var id in FriendsDrawerRules.MenuItems(f.Squelched, DaresSnap().Available))
         {
             if (id == null) { items.Add(new Separator()); continue; }
             var mi = MenuItem(id);
+            if (id == "dare") DressDareItem(mi);
             if (id == "report")
             {
                 var subs = new List<MenuItem>();
@@ -541,12 +541,13 @@ public sealed partial class FriendsDrawer : Border
     }
     private static MenuItem MenuItem(string id) => new()
     {
-        Header = new TextBlock { Text = Loc.Get("friends_menu_" + id) }, Tag = "friends-menu-item:" + id,
+        Header = new TextBlock { Text = Loc.Get(id == "dare" ? "dares_menu_dare" : "friends_menu_" + id) }, Tag = "friends-menu-item:" + id,
         Foreground = id is "block" or "report" ? Red : null,
     };
 
     internal async Task RunMenuAsync(Friend f, string what)
     {
+        if (what == "dare") { OpenDareSlip(f); return; }   // WPF FriendsDrawer.Pickers.cs:408
         if (_svc == null) return;
         // WPF AskConfirm (FriendsDrawer.Blocked.cs:66-75): the question opens with a click and forgets the send picker.
         if (what is "remove" or "block") { FriendsSfx.Click(); _confirm = (f.Id, what); _openId = f.Id; _picker = null; Render(); return; }
