@@ -24,6 +24,7 @@ internal sealed partial class EmiDeskService
     {
         EmiLineEngine.AskSituationProbe = static () => Instance.AskSituationOk();
         EmiLineEngine.EffectFeasibleProbe = EmiOffers.EffectFeasible;
+        EmiNudgeWorld.QuietProbe = static () => Instance.NudgeQuiet();
     }
     private bool AskSituationOk()
     {
@@ -169,11 +170,12 @@ internal sealed partial class EmiDeskService
     {
         CancelQueuedHotkey();
         _window?.CloseGlassForPanic();
-        ++_summonGen;
+        System.Threading.Interlocked.Increment(ref _summonGen);
         _pendingMuteMoment = null;
         EmiMutePromptWindow.Cancel();
         if (IsOut && _window?.IsVisible != true) { IsOut = false; RaiseOutChanged(); }
         CancelGreeting();
+        StopNudges();
         _window?.CancelAsk();
         _window?.CancelChain();
         Fire("panicPressed");
