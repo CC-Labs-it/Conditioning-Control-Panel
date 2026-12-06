@@ -106,4 +106,37 @@ public sealed class BrowserVideoGateTests : IDisposable
         BrowserVideoGate.EngineAccepts = (_, _) => throw new InvalidOperationException("webview2 gone");
         Assert.False(BrowserVideoGate.ShouldUseBrowser("clip.mp4"));
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void StopDuringShortClipLoop_WinsOverLoopAndRejectsLateEnd(bool loop, bool fill)
+    {
+        var s = _service.Current;
+        (s.VideoMinDurationSeconds, s.MandatoryVideoLoopShortClips, s.MandatoryVideoFillShortWithOthers) = (60, loop, fill);
+        var host = new LoopHost();
+        var clock = new PopQuizSchedulerTests.FakeClock();
+        var video = new MandatoryVideoScheduler(host, clock, () => new[] { "a.mp4", "b.mp4" }) { DurationOf = _ => 20 };
+        Assert.True(video.Trigger(false));
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        var shown = Assert.Single(host.Shown);
+        Assert.True(video.IsPlaying && BrowserVideoGate.ShouldUseBrowser(shown));
+        Assert.Equal(60_000, ConditioningControlPanel.Services.Video.VideoMinLoop.PageLoopUntilMs(true, s.VideoMinDurationSeconds));
+        // Safety path: stop during a short-clip loop/fill closes immediately and wins over late end.
+        video.Stop();
+        Assert.True(!video.IsPlaying && host.Closes == 1);
+        video.Ended(renderedFrame: true);
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.False(video.IsPlaying);
+        Assert.Single(host.Shown);
+    }
+
+    private sealed class LoopHost : IMandatoryVideoHost
+    {
+        public int FloatingLimit => 1; public int FloatingUp => 0; public int Closes;
+        public readonly List<string> Shown = new();
+        public void Show(string path, bool strict) => Shown.Add(path);
+        public double CloseAll() { Closes++; return 0; }
+        public void ShowMessage(AttentionVerdict verdict, int ms, Action then) => then();
+    }
 }

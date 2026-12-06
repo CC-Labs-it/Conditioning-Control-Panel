@@ -180,6 +180,54 @@ public sealed class MandatoryVideoBrowserTests
         Assert.False(page.StartupArmed);
     });
 
+    [Fact]
+    public Task ShortClipLoopAndFillConfigurePageExtendDeadlineAndStopCleanly() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var other = Path.Combine(Path.GetDirectoryName(rig.Clip)!, "other.mp4");
+        File.Copy(rig.Clip, other);
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        var o = MandatoryVideoOverlay.Instance;
+        rig.Video.DurationOf = _ => 20;
+        (rig.Settings.Current.VideoMinDurationSeconds, rig.Settings.Current.MandatoryVideoLoopShortClips, rig.Settings.Current.MandatoryVideoFillShortWithOthers) = (60, true, false);
+
+        await rig.Open(strict: false);
+        var page = o.Browser!.Views[0];
+        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        Assert.Contains("\"loopUntilMs\":60000", scripts.Single(s => s.StartsWith("(function(c)")));
+        Send(page, new { type = "playing" });
+        Send(page, new { type = "meta", durationMs = 20000 });
+        Assert.False(o.SafetyDeadline.Expired(o.Time.GetUtcNow().UtcDateTime.AddSeconds(55)));
+        Assert.True(o.SafetyDeadline.Expired(o.Time.GetUtcNow().UtcDateTime.AddSeconds(66)));
+
+        // Stop during loop: closes immediately and rejects a late ended message.
+        rig.Video.Stop();
+        Send(page, new { type = "ended" });
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(o.Browser == null && o.Windows.Count == 0 && !BrowserVideoSurface.SessionActive && !rig.Video.IsPlaying);
+
+        scripts.Clear();
+        (rig.Settings.Current.MandatoryVideoLoopShortClips, rig.Settings.Current.MandatoryVideoFillShortWithOthers) = (false, true);
+        var fillVideo = new MandatoryVideoScheduler(o, library: () => new[] { rig.Clip, other }) { DurationOf = _ => 20 };
+        (o.Scheduler, CoreEngine.Video) = (fillVideo, fillVideo);
+        try
+        {
+            Assert.True(fillVideo.Trigger(false));
+            for (var i = 0; i < 100 && o.Windows.Count == 0; i++) await Task.Delay(50);
+            var fillPage = o.Browser!.Views[0];
+            fillPage.View.OnNavigationCompleted(new Uri("about:blank"));
+            await Task.Delay(10);
+            var fillInit = scripts.Single(s => s.StartsWith("(function(c)"));
+            Assert.Contains("\"loopUntilMs\":60000", fillInit);
+            Assert.Contains("\"fillUrls\":[\"http://", fillInit);
+            Send(fillPage, new { type = "meta", durationMs = 20000 });
+            Assert.False(o.SafetyDeadline.Expired(o.Time.GetUtcNow().UtcDateTime.AddSeconds(55)));
+        }
+        finally { fillVideo.Stop(); }
+    });
+
     private sealed class SourceRecorder : IActionDispatcher
     {
         internal IPlaybackTimeSource? Source;

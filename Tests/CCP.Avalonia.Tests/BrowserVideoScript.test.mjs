@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const source = readFileSync(process.env.CCP_BROWSER_SCRIPT_SOURCE || new URL('../../CCP.Avalonia/Platform/BrowserVideoSurface.cs', import.meta.url), 'utf8');
 const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""'));
-function page(play = () => Promise.resolve(), primary = true, paused = false) {
+function page(play = () => Promise.resolve(), primary = true, paused = false, extra = {}) {
   let now = 0, nextId = 0;
   const timers = new Map(), messages = [], listeners = new Map();
-  const video = { paused: false, ended: false, currentTime: 0, play, pause() { this.paused = true; } };
+  const video = { paused: false, ended: false, currentTime: 0, duration: 20, play, pause() { this.paused = true; } };
   const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener) => listeners.set(type, listener) };
   const schedule = (f, ms, repeat) => {
     const id = ++nextId;
@@ -14,7 +14,7 @@ function page(play = () => Promise.resolve(), primary = true, paused = false) {
     return id;
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
-    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused },
+    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, ...extra },
     { body: { replaceChildren() {} }, createElement: () => video },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
@@ -148,3 +148,46 @@ test('a page loaded under a host pause stays paused until resumed', () => {
   p.controls.resume();
   assert.equal(plays, 1);
 });
+
+test('loopUntilMs replays a short clip until the minimum and accumulates playedMs', () => {
+  let plays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false, { loopUntilMs: 60000 });
+  p.video.played = { length: 1, start: () => 0, end: () => 20 };
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(plays, 2); assert.equal(p.video.currentTime, 0); assert.deepEqual(p.messages, []);
+  p.video.currentTime = 5; p.video.ontimeupdate();
+  assert.equal(p.messages.at(-1).playedMs, 25000);
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(plays, 3); assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(plays, 3); assert.equal(p.messages.at(-1).type, 'ended');
+});
+
+test('fillUrls steps through planned clips, suppresses fill meta, and ends cleanly on fill error', () => {
+  let plays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false,
+    { loopUntilMs: 60000, fillUrls: ['http://localhost/b.mp4', 'http://localhost/c.mp4'] });
+  p.video.played = { length: 1, start: () => 0, end: () => 25 };
+  p.video.currentTime = 25; p.video.onended();
+  assert.equal(p.video.src, 'http://localhost/b.mp4'); assert.equal(plays, 2);
+  p.video.duration = 15; p.video.onloadedmetadata();
+  assert.equal(p.messages.filter(m => m.type === 'meta').length, 0);
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(p.video.src, 'http://localhost/c.mp4'); assert.equal(plays, 3);
+  p.video.error = { code: 4 }; p.video.onerror();
+  assert.deepEqual(p.messages.map(m => m.type), ['ended']);
+});
+
+test('stop (host pause) during loop or fill suppresses replay, next src, and ended', () => {
+  let plays = 0, loopPlays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false,
+    { loopUntilMs: 60000, fillUrls: ['http://localhost/b.mp4'] });
+  p.video.played = { length: 1, start: () => 0, end: () => 20 }; p.video.currentTime = 20;
+  p.controls.pause(); p.video.onended();
+  assert.equal(plays, 1); assert.equal(p.video.src, 'http://localhost/video.mp4'); assert.deepEqual(p.messages, []);
+  const lp = page(() => { loopPlays++; return Promise.resolve(); }, true, false, { loopUntilMs: 60000 });
+  lp.video.played = { length: 1, start: () => 0, end: () => 20 }; lp.video.currentTime = 20;
+  lp.controls.pause(); lp.video.onended();
+  assert.equal(loopPlays, 1); assert.equal(lp.video.currentTime, 20); assert.deepEqual(lp.messages, []);
+});
+
