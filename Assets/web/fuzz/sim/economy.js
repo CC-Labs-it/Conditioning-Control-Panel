@@ -49,12 +49,13 @@ export const needsOf = (s, it) => (s[RULES] ? reqFor(it, s[RULES]) : it);
 /** prestige: a Renewal Sky run stamp (sim/prestige.js runStamp). Its pay multiplier rides on pace, which every income path
  *  already carries; its price scale and minutes are read by the Journey plan. null = a run that plays as Depth 0.
  *  ed: an edition reading (see above). A small run never takes a stamp: Renewal is full only. */
-export function createRun({ pace = 1, mood = null, seed = 1, perk = null, prestige = null, herd = 0, ed = null } = {}) {
+export function createRun({ pace = 1, mood = null, seed = 1, perk = null, prestige = null, herd = 0, ed = null, later = false } = {}) {
   if (ed?.edition === 'small') prestige = null;
   const s = {
     pace: Math.max(1, Math.min(CONFIG.MAX_PACE, pace)) * (prestige?.pay > 0 ? prestige.pay : 1),
     seed,
     mood,
+    later: !!later,    // not the player's first run (a mood no longer says so: moods are optional since 2026-12-01)
     clock: 0,          // ms played: stops on pause, suspend and end
     fuzz: 0,
     total: 0,          // ever earned this run
@@ -105,6 +106,20 @@ export function recalc(s) {
   return s.base;
 }
 
+/** Each owned row's own per-second pay, exactly as recalc adds it into s.base.fps ({ id: fps }; a sleeping row and a row
+ *  with no fps are absent). Its share of base.fps is that row's honest share of the live per-second rate (the passive
+ *  pops, ui/passive-pops.js). Pure. */
+export function fpsByItem(s) {
+  const out = {};
+  const pay = moodOf(s)?.pay;
+  for (const id of s.order) {
+    const it = BY_ID[id];
+    if (!it || !it.fps || (s[RULES] && sleepsHere(id, s[RULES]))) continue;
+    out[id] = (out[id] || 0) + (pay ? pay(it.fps, it) : it.fps);
+  }
+  return out;
+}
+
 function fold(field, value, s, mods, now, item) {
   if (!mods) return value;
   for (const m of mods) {
@@ -123,7 +138,80 @@ const soft = (value, base, knee) => {
   return value <= top ? value : top + (value - top) * CONFIG.MOD_SLOPE;
 };
 
-/** Everything that decides income right now. walls = hits per second per bouncing button. */
+/* BOUNCING BUTTON RALLY (owner pick 2026-11-29, handoff-1129/tc-phone-cockpit/bounce/NOTES.md): CONFIG.BOUNCE_TUNE picks
+ * a row of CONFIG.BOUNCE_TUNES ('rally' is the game; 'off' is the game before it to the last digit). setBounceTune is a
+ * door for the measure scripts and tests only (bounce/tools/measure-bounce.mjs): the page never calls it. */
+let tune = CONFIG.BOUNCE_TUNES[CONFIG.BOUNCE_TUNE] || CONFIG.BOUNCE_TUNES.off;
+/** Switch the candidate by name (or a {growth, rally, rallyStep} row); an unknown name is today's game. */
+export function setBounceTune(t) {
+  tune = typeof t === 'string' ? CONFIG.BOUNCE_TUNES[t] || CONFIG.BOUNCE_TUNES.off : Object.freeze({ ...CONFIG.BOUNCE_TUNES.off, ...t });
+  return tune;
+}
+export const bounceTune = () => tune;
+/** What the passive share of every copy's wall hit is multiplied by when n copies are owned: (1 + growth) ** (n - 1).
+ *  1 with growth off. */
+export const copyGrowth = (n, t = tune, journey = false) => { const g = journey && Number.isFinite(t.journeyGrowth) ? t.journeyGrowth : t.growth; return g > 0 && n > 1 ? (1 + g) ** (n - 1) : 1; };
+/** The rally strength a run plays: journeyRally in a Journey run (its prices follow its income), rally otherwise. */
+export const rallyPer = (journey = false, t = tune) => (journey && Number.isFinite(t.journeyRally) ? t.journeyRally : t.rally) || 0;
+/** The highest rally multi a copy can carry with n copies owned: 1 + strength * n. 1 with the rally off. */
+export const rallyCap = (n, t = tune, journey = false) => { const k = rallyPer(journey, t); return k > 0 && n > 0 ? 1 + k * n : 1; };
+/** One copy's rally after one wall hit: present (the player pressed in the last RALLY_PRESENT_S) climbs rallyStep, a
+ *  corner jumps to the cap, an absent player falls rallyStep. Always within [1, cap]; cap is rates().rally (or give n
+ *  and journey). Pure: the page keeps m per copy. */
+export function rallyStep(m, { cap = null, n = 0, journey = false, present = false, corner = false } = {}, t = tune) {
+  if (!(cap > 0)) cap = rallyCap(n, t, journey);
+  const cur = Number.isFinite(m) ? Math.min(cap, Math.max(1, m)) : 1;
+  if (cap <= 1) return 1;
+  if (!present) return Math.max(1, cur - t.rallyStep);
+  return corner ? cap : Math.min(cap, cur + t.rallyStep);
+}
+
+/* COPY PRICE (round ten, owner on his iPhone: "The bouncing buttons cost too little (im at 8 and yet they only cost a few
+ * hundreds)"). The catalog's copy price is 3 x 1.5^n, so by the twelfth it is 416 at a point where everything else costs a
+ * minute of income, and a copy pays itself back in seconds. A copy's pay grows with per-second income (its passive share)
+ * while that price does not, so no fixed ratio keeps it a decision for the whole run. With copyPayback on the tune row, a
+ * copy from the second on costs at least copyPayback seconds of the income-paced part of what it adds for a player who
+ * stays at the full rally, read from the base numbers (no timed buffs, so the price moves only when a purchase moves income). The first copy and
+ * the Journey keep their prices; 'off' has no copyPayback and is the game before, to the last digit. */
+/** What the (n+1)th copy adds per second for a present player at the full rally, from base numbers. */
+export function copyGain(s, n, t = tune) {
+  const k = rallyPer(false, t), cap = (m) => (k > 0 && m > 0 ? 1 + k * m : 1);
+  const share = s.base.fps * CONFIG.BOUNCE_PASSIVE_SHARE;
+  return CONFIG.WALLS_PER_STRAY * (s.base.wall + share * ((n + 1) * cap(n + 1) * copyGrowth(n + 1, t) - n * cap(n) * copyGrowth(n, t)));
+}
+/** The floor a further copy's price stands on: copyPayback seconds of the part of copyGain that keeps pace with income
+ *  (the passive share and its rally; the flat wall pay is left to the old 1.5^n curve, so the opening is the game before
+ *  round ten). 0 with no copyPayback, for the first copy and in a Journey. */
+export const copyFloor = (s, n, t = tune) => (t.copyPayback > 0 && n >= 1 && !s.store?.journey ? t.copyPayback * (copyGain(s, n, t) - CONFIG.WALLS_PER_STRAY * s.base.wall) : 0);
+
+/* COPY WORTH (round twelve, owner pick "Earn more, cost more"): copyRatio replaces the row's 1.5 per copy in the plain
+ * shop, so copy n is priced like the tiles on offer when the run reaches it, and the row's growth makes each further copy
+ * lift the income-linked share of every copy (journeyGrowth keeps the Journey as it was). */
+/** The curve price of the (n+1)th copy before the floor and the moods: 3 x PRICE_SCALE x tune.price x ratio^n. */
+export function copyCurve(s, n, t = tune) {
+  const it = BY_ID.stray, journey = !!s.store?.journey;
+  const ratio = !journey && t.copyRatio > 0 ? t.copyRatio : it.grow.ratio;
+  return it.cost * CONFIG.PRICE_SCALE * (journey ? 1 : t.price || 1) * Math.pow(ratio, n);
+}
+/** Is the next copy priced by the floor rather than by the curve? */
+export function copyOnFloor(s, t = tune) {
+  const n = count(s, 'stray');
+  return copyFloor(s, n, t) >= copyCurve(s, n, t);
+}
+/** The reference player's copy rule (sim/route.js). The rule before round ten: one copy's hit pay is back within
+ *  CONFIG.STRAY_PAYBACK_S. With copyPayback it also takes a copy priced by the floor, as it takes any other buy it can
+ *  afford (that copy pays back in copyPayback seconds, the range of the shop's other buys), so the opening, where the
+ *  1.5^n curve still prices the copies, is played as before. */
+export function takesCopy(s, c, rate, t = tune) {
+  /* Round twelve: with copyTake the reference player treats a copy like any other buy, taking it when what it adds pays
+   * it back within copyTake seconds (the range of the shop's other buys, 220 to 360 s). */
+  if (t.copyTake > 0 && !s.store?.journey) return c / Math.max(1e-9, copyGain(s, count(s, 'stray'), t)) <= t.copyTake;
+  if (c / Math.max(0.01, rate.walls * rate.bounce) < CONFIG.STRAY_PAYBACK_S) return true;
+  return t.copyPayback > 0 && !s.store?.journey && copyOnFloor(s, t);
+}
+
+/** Everything that decides income right now. walls = hits per second per bouncing button. bounce is what one copy's
+ *  wall hit pays a present player: with a rally candidate on, at its full rally (rallyCap); `rally` is that cap. */
 export function rates(s, mods = null, now = s.clock) {
   const mood = moodOf(s);
   let bounceShare = CONFIG.BOUNCE_PASSIVE_SHARE, tapShare = CONFIG.ROUND_TAP_PASSIVE_SHARE, passiveBonus = 0;
@@ -153,11 +241,16 @@ export function rates(s, mods = null, now = s.clock) {
   const wallBuff = timed ? fold('wall', 1, s, timed, now) : 1;
   /* The late trunk shows multiply every income path after everything else (sim/journey-effects.js trunkBoost). */
   const boost = trunkBoost(s);
+  const copies = count(s, 'stray'), rally = rallyCap(copies, tune, !!journey);
   return {
     fps: (fps + passiveBonus * fpsBuff) * boost, click: click * boost, wall: wall * boost,
     manualClick: (click + (click > 0 && has(s, 'rounded') ? s.base.fps * tapShare * clickBuff : 0)) * boost,
-    bounce: (wall + (wall > 0 && has(s, 'stray') ? s.base.fps * bounceShare * wallBuff : 0)) * boost,
+    /* The candidates scale only the share of per-second pay a hit carries, the part that keeps pace with income: the
+     * flat wall pay is what matters early and stays as it is (measured: scaling the whole hit made early copies 38% of
+     * income and the greedy route bought all twelve by minute 7). */
+    bounce: (wall + (wall > 0 && has(s, 'stray') ? s.base.fps * bounceShare * wallBuff * copyGrowth(copies, tune, !!journey) * rally : 0)) * boost,
     walls: Math.max(0, fold('walls', CONFIG.WALLS_PER_STRAY * (mood?.walls || 1), s, mods, now)),
+    rally,
   };
 }
 
@@ -175,8 +268,11 @@ export const ridersFor = (s, id) => (s[RULES] ? keptIds(ridersOf(id), s[RULES]) 
 
 /** The scale comes first, so a mood or an unlock that sets a price has the last word. */
 function unitPrice(s, it, mods, now) {
-  let v = it.cost * CONFIG.PRICE_SCALE;
-  if (it.grow) v *= Math.pow(it.grow.ratio, count(s, it.id));
+  /* The rally's own retune of the plain shop's prices (the Journey plans its prices from its income instead). */
+  let v = it.cost * CONFIG.PRICE_SCALE * (s.store?.journey ? 1 : tune.price || 1);
+  if (it.id === 'stray') v = copyCurve(s, count(s, it.id));
+  else if (it.grow) v *= Math.pow(it.grow.ratio, count(s, it.id));
+  if (it.id === 'stray') v = Math.max(v, copyFloor(s, count(s, it.id)));   // round ten: a copy costs what it pays back
   return adjustPrice(s, it, v, mods, now);
 }
 
@@ -250,8 +346,8 @@ export function isOpen(s, it) {
   return !OFF_SHELF.has(it.id) && mainPathDone(s) && heldEnding(s) === it.id;
 }
 
-/** Shuffled Shop: from the second run on (a mood means not the first), open side rows sort by a price scaled per run. */
-const sideKey = (s, x) => (s.mood && x.it.lane === 'side' ? x.c * (0.3 + ((Math.imul(s.seed ^ x.it.cost, 2654435761) >>> 0) / 2 ** 32) * 1.6) : x.c);
+/** Shuffled Shop: from the second run on (s.later; an old save's mood also means not the first), open side rows sort by a price scaled per run. */
+const sideKey = (s, x) => ((s.later || s.mood) && x.it.lane === 'side' ? x.c * (0.3 + ((Math.imul(s.seed ^ x.it.cost, 2654435761) >>> 0) / 2 ** 32) * 1.6) : x.c);
 
 export const openItems = (s, mods = null) => ITEMS.filter((it) => isOpen(s, it))
   .map((it) => ({ it, c: price(s, it.id, mods) }))
@@ -274,12 +370,50 @@ export function goal(s) {
 /** A row shows once the player has earned most of its price: strangers read what they can nearly have. */
 export const revealed = (s, cost) => cost <= Math.max(8, s.total * 1.5);
 
+/** BENCH TALLY (the speedrun's counter): rows owned against rows this run can own, as { owned, can }. Rows are the
+ *  run's plain items (endings, forks and Start left out; a stacking row counts once). `can` is what is owned plus what is
+ *  still reachable for the picks and fate so far, where an unpicked fork counts its biggest lane and an unpicked fate its
+ *  biggest set, so the number never promises two lanes of one fork. Pure. */
+export function ownableTally(s) {
+  const runRow = (it) => it.kind === 'item' && it.group === 'run' && it.id !== 'start' && !OFF_SHELF.has(it.id);
+  const owned = ITEMS.filter((it) => runRow(it) && has(s, it.id)).length;
+  const fate = fateOf(s);
+  const laneOk = (it) => { const f = FORK_OF_LANE[it.lane]; return !f || !s.picks[f] || s.picks[f] === it.lane; };
+  const fateOk = (it) => !it.fate || (fate ? it.fate === fate : fateAllows({ ...s, order: [] }, { ...it, step: 1 }));
+  const cand = ITEMS.filter((it) => runRow(it) && !sleeps(s, it.id) && laneOk(it) && fateOk(it));
+  const can = new Set(cand.filter((it) => has(s, it.id)).map((it) => it.id));
+  const ok = (id) => has(s, id) || can.has(id) || (BY_ID[id]?.kind === 'fork' && !sleeps(s, id));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const it of cand) {
+      if (can.has(it.id)) continue;
+      const n = needsOf(s, it);
+      if (n.req.every(ok) && (!n.any || n.any.some(ok))) { can.add(it.id); grew = true; }
+    }
+  }
+  /* an unpicked fork: only its biggest lane; an unpicked fate: only its biggest set (owned rows always stay) */
+  const drop = new Set();
+  for (const [f, fork] of Object.entries(FORKS)) {
+    if (s.picks[f]) continue;
+    const sizes = Object.keys(fork.opts).map((lane) => [lane, cand.filter((it) => it.lane === lane && can.has(it.id) && !has(s, it.id))]);
+    sizes.sort((a, b) => b[1].length - a[1].length);
+    for (const [, rows] of sizes.slice(1)) for (const it of rows) drop.add(it.id);
+  }
+  if (!fate) {
+    const sets = new Map();
+    for (const it of cand) if (it.fate && can.has(it.id) && !has(s, it.id)) (sets.get(it.fate) || sets.set(it.fate, []).get(it.fate)).push(it.id);
+    const bySize = [...sets.values()].sort((a, b) => b.length - a.length);
+    for (const ids of bySize.slice(1)) for (const id of ids) drop.add(id);
+  }
+  return { owned, can: owned + [...can].filter((id) => !has(s, id) && !drop.has(id)).length };
+}
+
 /** The rolling window: the goal plus the next few by price. */
 export function shopWindow(s, mods = null, size = 6, featured = []) {
   const g = goal(s);
   const rest = openItems(s, mods).filter((it) => it !== g && revealed(s, price(s, it.id, mods)));
   if (featured.length) rest.sort((a, b) => Number(featured.includes(b.id)) - Number(featured.includes(a.id)));
-  const cap = Math.min(size, moodOf(s)?.window ?? size);
+  const cap = size;   // no mood shrinks the shop (owner 2026-12-01)
   return { goal: g, rows: rest.slice(0, cap), more: Math.max(0, rest.length - cap) };
 }
 
@@ -291,8 +425,19 @@ function credit(s, amount, source) {
 
 export const lump = (s, amount, source = 'lump') => credit(s, Math.max(0, amount), source);
 
+/* BENCH SPEED (2026-11-30, the phone bench's speedrun, handoff-1129/tc-phone-cockpit/fix9/NOTES.md "Speedrun on the
+ * bench"): a multiplier on every planned income (taps, walls, per-second pay, and through them the side money and toy
+ * budgets), so a tester can reach late screens fast. It lives in this module only, never in a run or a save, and is 1
+ * until set. Only window.fuzz.speed sets it, and main.js hands that door out only on a tune host (ui/dev-speed.js). */
+export const DEV_SPEEDS = Object.freeze([1, 10, 100]);
+let devSpeed = 1;
+/** Set the bench speed: 1, 10 or 100 (anything else is 1). Answers what is now in force. */
+export function setDevSpeed(n) { devSpeed = DEV_SPEEDS.includes(n) ? n : 1; return devSpeed; }
+export const devSpeedNow = () => devSpeed;
+
 /** Planned income: taps, walls, per-second pay. Each bit also fills the side money budget and the toy budgets. */
 export function earn(s, amount, source = 'earn') {
+  if (devSpeed !== 1) amount *= devSpeed;
   s.side.budget += amount * CONFIG.SIDE_SHARE;
   accrueToys(s, amount);
   return credit(s, amount, source);
@@ -397,11 +542,29 @@ export function tap(s, mods = null, now = s.clock, auto = false, mult = 1) {
   return earn(s, (auto ? rate.click : rate.manualClick) * s.pace * bell, 'tap');
 }
 
-export function wallHit(s, mods = null, now = s.clock, owner = 'stray', corner = false) {
+/** What one copy's wall hit pays at rally multi m (held within [1, rate.rally]): the flat wall pay plus the share part
+ *  at m of its full rally. rate.bounce is the same at m = rally. With the rally off it is rate.bounce. */
+export function hitAt(rate, m = 1) {
+  if (!(rate.rally > 1)) return rate.bounce;
+  const k = Math.min(rate.rally, Math.max(1, Number.isFinite(m) ? m : 1));
+  return rate.wall + (rate.bounce - rate.wall) * k / rate.rally;
+}
+
+/** The honest multi of a copy at rally m: what its hit pays against what it would pay with no rally (1 when nothing). */
+export function rallyRatio(rate, m = 1) {
+  const plain = hitAt(rate, 1);
+  return plain > 0 ? hitAt(rate, m) / plain : 1;
+}
+
+/** multi: the hitting copy's rally (rallyStep); with the rally off it changes nothing. out (optional) receives
+ *  { ratio }: this hit's pay against the same hit at x1, corner jackpot included, the number the tag may show. */
+export function wallHit(s, mods = null, now = s.clock, owner = 'stray', corner = false, multi = 1, out = null) {
   s.walls += 1;
   const rate = rates(s, mods, now);
   const jackpot = corner && owner === 'stray' && rate.wall > 0 && s.store.journey?.specs?.spec_rebounds === 'corner' ? s.base.fps * .2 : 0;
-  return earn(s, ((owner === 'stray' ? rate.bounce : rate.wall) + jackpot) * s.pace, 'wall');
+  const hit = owner === 'stray' ? hitAt(rate, multi) : rate.wall;
+  if (out) { const plain = (owner === 'stray' ? hitAt(rate, 1) : rate.wall) + jackpot; out.ratio = plain > 0 ? (hit + jackpot) / plain : 1; }
+  return earn(s, (hit + jackpot) * s.pace, 'wall');
 }
 
 /** Advance the game clock and pay the per-second income. */
