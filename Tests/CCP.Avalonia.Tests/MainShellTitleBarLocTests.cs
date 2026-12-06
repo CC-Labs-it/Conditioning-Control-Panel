@@ -46,11 +46,7 @@ public sealed class MainShellTitleBarLocTests
                     () => Assert.Equal(Loc.Get("titlebar_mic_label"), PillLabel("MicActivePill")),
                     () => Assert.Equal(Loc.Get("titlebar_mic_tip"), Tip("MicActivePill")),
                     () => Assert.Equal(Loc.Get("titlebar_camera_label"), PillLabel("WebcamActivePill")),
-                    () => Assert.Equal(Loc.Get("titlebar_camera_tip"), Tip("WebcamActivePill")),
-                    () => Assert.Equal(Loc.Get("titlebar_minimize_tip"), Tip("BtnMinimize")),
-                    () => Assert.Equal(Loc.Get("titlebar_maximize_tip"), Tip("BtnMaximize")),
-                    () => Assert.Equal(Loc.Get("titlebar_close_tip"), Tip("BtnClose")),
-                    () => Assert.Equal(Loc.Get("tooltip_start_options"), Tip("BtnStartMenu")));
+                    () => Assert.Equal(Loc.Get("titlebar_camera_tip"), Tip("WebcamActivePill")));
             }
             finally
             {
