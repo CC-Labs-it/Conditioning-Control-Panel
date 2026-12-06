@@ -14,7 +14,9 @@ import { bindButtonFace, wardrobeSkins } from './button-faces.js';
 import { createCards } from './cards.js';
 import { openRunRecap } from './recap/recap.js';
 import { bindCursorShop } from './cursor-shop.js';
-import { createShop } from './shop.js';
+import { createShop, shopDoor } from './shop.js';
+import { upCount } from './phone-ups.js';
+import { startShopGrid, PEEK_KEY } from './phone-shop.js';
 import { bindAudioControls } from './audio-controls.js';
 import { iconFor, stopIconMotion } from './icons.js';
 import { openFork } from './fork.js';
@@ -30,13 +32,29 @@ import { openClause, clauseLines, skipsCard } from './clause.js';
 import { tally } from './adcard/model.js';
 import { noteAcceptedTerms } from './unlocks/fate/museum/terms.js';
 import { ridersOf } from '../data/folds.js';
-import { has as owns, asleep } from '../sim/economy.js';
+import { has as owns, asleep, fateOf } from '../sim/economy.js';
+import { FATE_AGAIN, asksAgain } from './fate-look.js';
 import { renewalAllowed } from './edition.js';
 import { handFor, copyHandFor } from './hands.js';
 import { createTapWindow, emiBell } from '../sim/tap-rate.js';
 import { createAwayClock } from './away.js';
 import { runThemes, themed } from './theme-text.js';
-import { nextFrame, frameRect } from './perf.js';
+import { nextFrame, frameRect, viewSize, HEAT, PHONE_SHELL, BUDGET, SAFARI_PINCH } from './perf.js';
+import { TAP_POOL, poolTake, poolGive } from './unlocks/basics/fx.js';
+import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phone-shell.js';
+import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
+import { startPile } from './pile.js';
+import { createCockpit } from './cockpit.js';
+import { FLOAT_EDGE } from './cockpit-rules.js';
+import { STRIP_ORDER_KEY } from './cockpit-strip.js';   // lane T
+import { QUIZ_SPOT_KEY } from './cockpit-rules.js';   // feedback round 1, item 10
+import { TOY_FLY, toyFlies, toyFlyFrames } from './cockpit-rules.js';   // feedback round 2, item A
+import { autoGate } from './auto-gate.js';   // feedback round 2, item D
+import { pressUpDelay, PRESS_TIMER_MS } from './press-feel.js';
+import { createPress, createRings, wireSmallPresses, PRESS_CSS } from './juice.js';
+import { createArrivalGuard, arrivalGuarded, holdFor } from './arrival-guard.js';
+import { startLoopSweep } from './loop-sweep.js';
+import { glideSpirals } from '../fx/spiral.js';
 import { mountStickerBook } from './sticker-book.js';
 import { mountRenewalMenu } from './renewal-menu.js';
 import { createStage } from './stage.js';
@@ -47,7 +65,20 @@ import { expoAllowed, editionState } from './edition.js';
 export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   const $ = (id) => doc.getElementById(id);
   const win = doc.defaultView;
-  const layouts = windowPreferences(extras);
+  /* The phone shell (ui/phone-shell.js, ui/perf.js PHONE_SHELL): its layouts live in extras.phoneLayouts, so a desktop
+     run's window layout is never overwritten by a visit on the phone. Off the shell nothing here changes. */
+  let cockpit = null;
+  const shell = PHONE_SHELL ? createPhoneShell({ doc, cockpit: () => cockpit }) : null;
+  const layouts = windowPreferences(extras, shell ? 'phoneLayouts' : 'windowLayouts');
+  /* The phone cockpit (ui/cockpit.js, handoff-1129/tc-phone-cockpit): the game's objects stand on the page in slots, a
+     strip of pills holds the rest, timed toys fold to tags. Heads Up and its mode are kept with the phone layouts. */
+  cockpit = PHONE_SHELL ? createCockpit({ doc, win, shell, blur: BUDGET.glassBlur,
+    glass: !!BUDGET.ckGlass, autoOpen: !!BUDGET.ckAutoOpen, fitOnce: !!BUDGET.ckFitOnce, tweens: !!BUDGET.ckTweens, safariPinch: SAFARI_PINCH, btnScale: BUDGET.btnScale,
+    prefs: { read: () => layouts.get('cockpit:prefs'), write(v) { layouts.set('cockpit:prefs', v); engine?.save(); } },
+    /* lane T (2026-12-01, handoff-1130/tc-playtest/FIX-BRIEF.md call 6): the strip's order, kept with the run */
+    stripStore: { read: () => layouts.get(STRIP_ORDER_KEY), write(v) { layouts.set(STRIP_ORDER_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null },
+    /* feedback round 1, item 10: where the player left the quiz card, kept with the run beside the strip's order */
+    quizStore: { read: () => layouts.get(QUIZ_SPOT_KEY), write(v) { layouts.set(QUIZ_SPOT_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null } }) : null;
   const el = {
     world: $('world'), page: $('page'), stage: $('stage'), counter: $('counter'), count: $('count'), cur: $('cur'), btn: $('btn'),
     wrap: $('btn-wrap'), lock: $('btn-lock'), pause: $('pause'), wake: $('wake'), resume: $('resume'), gentle: $('gentle'),
@@ -56,7 +87,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   const sideRails = $('l-side').children;
   // The layout lock sits in the HUD row and keeps its state with the dock layouts (ui/dock.js LOCK_COPY).
   const dock = createDock({ doc, rails: { left: sideRails[0], right: sideRails[1] }, strip: $('dock-strip'), onStrip: () => shop?.fit(),
-    lock: { host: $('game-controls'), read: () => layouts.get('dock:lock').on === true, write(on) { layouts.set('dock:lock', { on }); engine?.save(); } } });
+    lock: { host: $('game-controls'), read: () => layouts.get('dock:lock').on === true, write(on) { layouts.set('dock:lock', { on }); engine?.save(); } }, cockpit });
   const LAYERS = { back: 'l-back', wash: 'l-wash', screens: 'l-screens', floaters: 'l-floaters', ticker: 'l-ticker', meters: 'l-meters', banner: 'l-banner', side: 'l-side', over: 'l-over', fx: 'l-fx', toast: 'l-toast', ending: 'l-ending' };
   const cards = createCards(doc, el.cards);
   const motionQuery = win.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -64,7 +95,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   let engine = null, shop = null, purchaseFeel = null, stage = null;
   let particles = 0, dims = { w: win.innerWidth, h: win.innerHeight };
   let lockUntil = 0, swapUntil = 0, toastEl = null, tickerBusy = 0, tickerAnim = null, tickerHeld = false;
-  let downTimer = 0;
+  let downTimer = 0, downAt = -Infinity, mainPress = null, rings = null;
+  /* The pressed look (#btn.down) and the spring that moves the button (ui/juice.js) come and go together. */
+  const release = () => { el.btn.classList.remove('down'); mainPress?.up(); };
   const skins = [];
   /* Double Wielding (ui/hands.js): one entry per mounted scope, each with its right-hand juice. Empty = left button only. */
   const hands = [];
@@ -99,29 +132,48 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     el.counter.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
   }
 
-  function float(x, y, text, css = '') {
+  /* Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf lane A): a float is a pooled .fl in #l-fx (fx.js poolTake),
+     hidden when idle and taken back with a fresh animation, not a new element per tap; the cap is MAX_PARTICLES as before.
+     The lever heat-tapPool=0 on a tune host gives a new one each time. */
+  function floatNode(css) {
+    const make = () => { const f = doc.createElement('div'); f.className = 'fl'; el.fx.appendChild(f); return f; };
+    const f = TAP_POOL ? poolTake(el.fx, make) : make();
+    f.style.cssText = css || '';
+    return f;
+  }
+  const floatDone = (f) => { if (TAP_POOL) poolGive(f); else f.remove(); };
+
+  /* look: the passive pops' faint variant (ui/passive-pops.js) { opacity, rise, ms }; a tap pop passes none. */
+  function float(x, y, text, css = '', look = null) {
     if (particles >= CONFIG.MAX_PARTICLES) return;
     particles += 1;
-    const f = doc.createElement('div');
-    f.className = 'fl';
-    if (css) f.style.cssText = css;
+    /* lane FULL (2026-11-30): on the phone a pop is centred on its x, and the bouncing copies hit the screen's edges, so a
+       wall hit's "+6.2 ×1.2" stood half off the screen at x -10; there it keeps FLOAT_EDGE px from each side
+       (the viewport read once, ui/perf.js viewSize: innerWidth is a layout read) */
+    if (PHONE_SHELL) x = Math.max(FLOAT_EDGE, Math.min(viewSize().w - FLOAT_EDGE, x));
+    const f = floatNode(css);
     setRich(f, text);
-    el.fx.appendChild(f);
-    const a = f.animate([{ transform: `translate(${x}px,${y}px) translate(-50%,0)`, opacity: 1 }, { transform: `translate(${x}px,${y - 30}px) translate(-50%,0)`, opacity: 0 }], { duration: 750, easing: 'ease-out' });
-    a.onfinish = a.oncancel = () => { f.remove(); particles -= 1; };
+    const o = look?.opacity ?? 1, rise = look?.rise ?? 30;
+    const a = f.animate([{ transform: `translate(${x}px,${y}px) translate(-50%,0)`, opacity: o }, { transform: `translate(${x}px,${y - rise}px) translate(-50%,0)`, opacity: 0 }], { duration: look?.ms ?? 750, easing: 'ease-out' });
+    let done = false;   // finish then cancel would hand a pooled float back twice
+    a.onfinish = a.oncancel = () => { if (done) return; done = true; floatDone(f); particles -= 1; };
   }
 
-  /** A lump flies to the counter from where it was earned. */
-  function paid(amount, at) {
-    if (!at || particles >= CONFIG.MAX_PARTICLES || gentle()) { bumpCounter(); return; }
+  /** A lump flies to the counter from where it was earned. owner: who paid (feedback round 2, item A: on the phone cockpit
+   *  a timed toy's win flies bigger, on an arc, and is never dropped for the float cap; gentle and reduced still skip it). */
+  function paid(amount, at, owner = '') {
+    const toy = toyFlies(owner, PHONE_SHELL) && !!at;
+    if (!at || (particles >= CONFIG.MAX_PARTICLES && !toy) || gentle()) { bumpCounter(); return; }
     particles += 1;
-    const r = el.counter.getBoundingClientRect();
-    const f = doc.createElement('div');
-    f.className = 'fl';
+    const r = frameRect(el.counter);   // this frame's rect (ui/perf.js), no forced layout
+    const f = floatNode(toy ? `font-size:${TOY_FLY.px}px;font-weight:700;text-shadow:0 0 3px #000,0 2px 6px #000;` : '');
     f.textContent = `+${whole(amount)}`;
-    el.fx.appendChild(f);
-    const a = f.animate([{ transform: `translate(${at.x}px,${at.y}px)`, opacity: 1 }, { transform: `translate(${r.left + r.width / 2}px,${r.top + r.height / 2}px)`, opacity: 0.4 }], { duration: 520, easing: 'cubic-bezier(.5,0,.8,.4)' });
-    a.onfinish = a.oncancel = () => { f.remove(); particles -= 1; bumpCounter(); };
+    const to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const a = toy
+      ? f.animate(toyFlyFrames(at, to), { duration: TOY_FLY.ms, easing: 'cubic-bezier(.4,0,.6,1)' })
+      : f.animate([{ transform: `translate(${at.x}px,${at.y}px)`, opacity: 1 }, { transform: `translate(${to.x}px,${to.y}px)`, opacity: 0.4 }], { duration: 520, easing: 'cubic-bezier(.5,0,.8,.4)' });
+    let done = false;
+    a.onfinish = a.oncancel = () => { if (done) return; done = true; floatDone(f); particles -= 1; bumpCounter(); };
   }
 
   function toast(text) {
@@ -262,12 +314,27 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         if (el.btn.dataset.skin === 'emi') mult = emiBell(manualTaps.rate(t));
       }
       const gain = engine.tap({ x: ev.clientX, y: ev.clientY, via, mult, t });
+      if (gain > 0 && ev.isTrusted && !gentle()) rings?.at(ev.clientX, ev.clientY);   // a soft ring from the finger (ui/juice.js)
       if (hand === 'right') rightHand(ev, gain);
     };
     el.btn.addEventListener('pointerdown', down);
+    // round ten: the pressed look follows the finger (ui/press-feel.js), so each press of a fast burst shows on its own
+    const lift = () => { if (!el.btn.classList.contains('down')) return; clearTimeout(downTimer); downTimer = setTimeout(release, pressUpDelay(downAt, win.performance.now())); };
+    el.btn.addEventListener('pointerup', lift);
+    el.btn.addEventListener('pointercancel', lift);
     el.btn.addEventListener('pointermove', (ev) => { if (ev.button >= 0 && hands.length) down(ev); });  // a chord: the other button joins
     el.btn.addEventListener('click', (ev) => { if (ev.detail === 0) engine.tap({ via: 'key' }); });  // keyboard
     el.btn.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  }
+
+  /* The spring press (ui/juice.js): the main button squashes on the way down and wobbles back, every other button
+   * gets the same spring scaled down, and a soft ring leaves the finger. Gentle Visuals: a dim, no movement. */
+  function wireJuice() {
+    if (!doc.getElementById('juice-css')) { const st = doc.createElement('style'); st.id = 'juice-css'; st.textContent = PRESS_CSS; doc.head.appendChild(st); }
+    doc.documentElement.setAttribute('data-press-spring', '');
+    mainPress = createPress(el.btn, { gentle, now: () => win.performance.now() });
+    rings = createRings(doc);
+    wireSmallPresses(doc, { gentle });
   }
 
   /** ctx.openLink only works inside a real press. Set while one trusted event is being handled, cleared right after it,
@@ -290,7 +357,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   /** Pause and suspend freeze every animation in the world, CSS ones included, and thaw only those they froze, or that were born frozen. */
   let frozen = [];
   const holdLate = (a) => { frozen.push(a); };
-  let worldWasInert = false, forkCard = null, clauseCard = null;
+  let worldWasInert = false, forkCard = null, clauseCard = null, fateAsk = null;
   function holdWorld(on) {
     if (on) {
       frozen = [el.world, el.cards].flatMap((h) => h.getAnimations?.({ subtree: true }) || []).filter((a) => a.playState === 'running');
@@ -310,7 +377,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   }
 
   /* ---- shop presses ---- */
-  function press(id, row) {
+  function press(id, row, again = false) {
     const it = engine.item(id);
     if (!it || engine.paused) return;
     const waiting = engine.purchaseHint(id);
@@ -329,6 +396,29 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       cards.open({ title: it.name, body: `${it.what} ${it.line}`, front: true, buttons: [{ label: 'Yes', onPress: () => engine.buy(id) }, { label: 'Not yet' }] });
       return;
     }
+    /* T&C 1.0.1 (owner 2026-12-02): buying into a set whose ending the player already has asks first whether they want it
+     * again (ui/fate-look.js asksAgain). Back ("Pick another"), a tap outside and Escape cancel; Escape is still the pause,
+     * which takes the card down with it, so the card never holds panic, pause or the host's Escape. A first run has seen
+     * no ending and is never asked. */
+    if (!again && asksAgain(engine.life, it, fateOf(engine.run))) {
+      if (fateAsk && !fateAsk.closed) return;
+      const offs = [
+        engine.subscribe('pause', () => fateAsk?.close()),
+        engine.subscribe('ending', () => fateAsk?.close()),
+        engine.subscribe('suspend', ({ on }) => { if (on) fateAsk?.close(); }),
+      ];
+      const settle = () => { for (const off of offs) off(); fateAsk = null; };
+      fateAsk = cards.open({
+        title: FATE_AGAIN.title, body: FATE_AGAIN.body, front: true, dismiss: true, className: 'fate-ask',
+        buttons: [
+          { label: FATE_AGAIN.yes, onPress: () => { if (!engine.paused && !engine.suspended) press(id, row, true); } },
+          { label: FATE_AGAIN.back },
+        ],
+        onOpen: (dom) => dom.querySelector('.card-buttons button:last-child')?.focus({ preventScroll: true }),
+        onClose: settle,
+      });
+      return;
+    }
     /* The terms card (ui/clause.js): accept first, then the purchase lands exactly as before. */
     const riders = ridersOf(id).filter((r) => !owns(engine.run, r) && !asleep(engine.run, r));
     /* Owner 2026-11-07: the terms come once per icon. A repeat buy (another Bouncing Button, a rank of something owned)
@@ -344,7 +434,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       ];
       const settle = () => { for (const off of offs) off(); clauseCard = null; };
       const run = engine.run;
-      const purchase = run.buys - Object.keys(run.picks).length + 1, laterRun = !!run.mood;
+      const purchase = run.buys - Object.keys(run.picks).length + 1, laterRun = !!(run.later || run.mood);
       clauseCard = openClause({
         doc, item: it, riders, gentle, purchase, laterRun,
         icon: (() => { try { return iconFor(doc, it); } catch { return null; } })(),
@@ -422,7 +512,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     audioControls = bindAudioControls(doc, audio, extras, () => engine.save());
     options = mountOptions({ doc, win, caps: init?.caps || {}, hosted: !!engine.host?.isHosted, send: (t, f) => engine.host?.send?.(t, f),
       on: (t, fn) => engine.host?.on?.(t, fn), pictures: engine.pictures, expo: expoAllowed(), identity: init?.identity || null, onChange: () => { if (!el.pause.hidden) drawPictureRow(); } });
-    if (audio?.mixer) bindDockVolume({ doc, strip: $('dock-strip'), mixer: audio.mixer, avoid: () => $('game-controls')?.getBoundingClientRect?.() || null });
+    if (audio?.mixer) bindDockVolume({ doc, strip: $('dock-strip'), mixer: audio.mixer, avoid: () => $('game-controls')?.getBoundingClientRect?.() || null, pills: () => $('ck-pills') });
     el.gentle.checked = gentleOn;
     el.gentle.addEventListener('change', () => { gentleOn = el.gentle.checked; extras.gentle = gentleOn; applyGentle(); engine.save(); });
     doc.addEventListener('keydown', (e) => {
@@ -476,6 +566,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     engine.subscribe('pictures', ringRefresh);
     engine.subscribe('picture-meter', ringRefresh);
     ringRefresh();
+    cockpit?.seatAccount?.();   // the phone cockpit: the chip and the meter go to the pause card (lane FULL, 2026-11-30)
     /* The Depth badge: the Renewal bonuses on hover (ui/depth-badge.js, reads sim/ascension.js). */
     if (renewalAllowed()) mountDepthBadge({ doc, win, life: () => engine.life });   // no Renewal in the small edition
   }
@@ -538,7 +629,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   let shown = -1, lastDraw = 0, lastSave = 0, last = 0;
   function drawCounter() {
     const n = Math.floor(engine.run.fuzz);
-    if (n !== shown) { shown = n; writeScore(el.count, whole(n), el.counter.hasAttribute('data-et-score')); }
+    if (n !== shown) { shown = n; writeScore(el.count, whole(n), el.counter.hasAttribute('data-et-score')); shell?.fitCounter(); }
   }
   let refreshCursorShop = null;
   function draw(force) {
@@ -560,8 +651,23 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     awayClock = createAwayClock({ now: () => win.performance.now(), credit: (ms) => engine.away(ms), onBack: backFromAway, capMs: () => engine.awayCap?.() ?? CONFIG.AWAY_CAP_MS });
     win.setInterval(() => { if (awayClock.beat() > 0) engine.save(); }, CONFIG.AWAY_BEAT_MS);
   }
+  /* Phone heat (ui/perf.js HEAT, 0 on a desktop): on a phone or tablet the engine, the stage and the page step at most
+     loopFps a second, each step taking the whole time since the last one. The frames in between only turn the Loom
+     spirals (fx/spiral.js glideSpirals), so the turn still moves on every frame (owner 2026-11-08, judder). With
+     hiddenStop the loop stops on a hidden page and starts again when it shows; the away clock pays the gap as before. */
+  const loopMs = HEAT.loopFps > 0 ? 1000 / HEAT.loopFps : 0;
+  let rafId = 0, glideAt = 0;
   function frame(t) {
-    win.requestAnimationFrame(frame);
+    rafId = win.requestAnimationFrame(frame);
+    /* A toy open in the phone sheet is never watered down: the page steps at full rate while it is the star. */
+    const stepMs = shell?.toyOpen ? 0 : loopMs;
+    if (stepMs && last && t - last < stepMs - 2) {
+      const gdt = Math.min(100, t - (glideAt || last));
+      glideAt = t;
+      if (!engine.paused && !engine.suspended && !engine.stopped) glideSpirals(gdt / 1000 * (engine.speedFactor?.() ?? 1));
+      return;
+    }
+    glideAt = 0;
     // Read the shared FX targets while the page is still clean: one layout pass here, not one per effect (ui/perf.js).
     nextFrame(); frameRect(el.btn); frameRect(el.counter);
     const dt = last ? t - last : 16;
@@ -576,11 +682,11 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   }
 
   const ui = {
-    doc, win, world: el.world, layer, gentle, reduced, cards, dock,
+    doc, win, world: el.world, layer, gentle, reduced, cards, dock, phoneShell: shell, cockpit,
     parts: Object.freeze({ shop: $('shop'), buttonWrap: el.wrap, counter: el.counter, stage: el.stage }),
     bounds: () => dims,
     buttonFor, buttonLocked: () => lockUntil > 0, inPress,
-    pressed() { el.btn.classList.add('down'); clearTimeout(downTimer); downTimer = setTimeout(() => el.btn.classList.remove('down'), 90); },
+    pressed() { el.btn.classList.add('down'); mainPress?.down(); downAt = win.performance.now(); clearTimeout(downTimer); downTimer = setTimeout(release, PRESS_TIMER_MS); },
     holdWorld, holdLate,
     paid, float, toast, say, holdSayRate, draw,
     modal: (spec) => cards.open(spec),
@@ -621,6 +727,13 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       purchaseFeel = createPurchaseFeel({ doc, engine, gentle, reduced, dock });
       ui.stage = stage = createStage({ doc, engine, gentle, reduced });
       shop = createShop({ doc, engine, onPress: press, onReady: (row) => purchaseFeel.ready(row) });
+      /* the phone cockpit's power-up strip under the counter: copies of the shop's own tiles, a tap through its door */
+      /* lane S (2026-12-01, call 2): on the phone cockpit the Shop button opens the shop's tiles in its sheet, with their
+       * names (ui/phone-shop.js); the power-up strip under the counter (ui/phone-ups.js startUps) is not started, so the
+       * band it held is the deck (ads, passive cards, two toy tags) */
+      if (cockpit) ui.ups = startShopGrid({ doc, win, door: () => shopDoor, host: () => shell?.upsHost, open: () => shell?.open === 'shop', count: (key) => upCount(BY_ID[key], engine.run), layout: () => cockpit?.layout, calm: reduced,
+        /* feedback round 1, item 6: the peek's told keys, kept with the run beside the strip's order */
+        peekStore: { read: () => layouts.get(PEEK_KEY), write(v) { layouts.set(PEEK_KEY, v); engine?.save(); }, seed: () => engine?.run?.seed ?? null } });
       /* EMI Takeover (owner 2026-11-09): HIVE MIND is the one row EMI may buy herself when the player waited too long
        * (ui/unlocks/themes-b/emi-swarm.js). Free for the player, no terms card; nothing else can be bought this way. */
       doc.addEventListener('fuzz:emi-buys-hive', () => {
@@ -634,8 +747,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       el.cur.textContent = BRAND.currencyPlural;
       wireButton();
       wirePresses();
+      wireJuice();
       wirePause(hooks);
-      mountStickerBook({ doc, engine, gentle });   // the Sticker Book: pause card door + the meter's 'sticker-book' event
+      mountStickerBook({ doc, engine, gentle, icon: (d) => iconFor(d, { id: 'sticker-book', iconId: 'b_story' }) });   // the Sticker Book: pause card door, top row door (the icon set's book) + the 'sticker-book' event
       if (renewalAllowed()) mountRenewalMenu({ doc, engine, audio, gentle });   // the Renewal menu: pause card door, bonuses, the Sky mid-run (browse)
       applyGentle();
       motionQuery?.addEventListener?.('change', applyGentle);
@@ -647,7 +761,35 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       shop.draw();
       shop.fit();
     },
-    start() { startAway(); win.requestAnimationFrame(frame); },
+    start() {
+      startAway();
+      rafId = win.requestAnimationFrame(frame);
+      if (HEAT.hiddenStop) doc.addEventListener('visibilitychange', () => {
+        if (doc.hidden) { win.cancelAnimationFrame(rafId); rafId = 0; }
+        else if (!rafId) rafId = win.requestAnimationFrame(frame);
+      });
+      if (HEAT.sweepMs) startLoopSweep({ doc, win, every: HEAT.sweepMs, held: () => engine.paused || engine.suspended });
+      /* Rounds eleven and twelve (ui/arrival-guard.js): a card in #cards that arrives inside a burst on the main button takes
+         no tap for a moment, on the phone cockpit and on the desktop (owner: "Yes, cards in a burst"). On the cockpit the
+         pile also guards the notices it opens (below); the desktop has no pile and its sticker card keeps its corner. */
+      if (cockpit || !shell) ui.arrivalGuard = createArrivalGuard({ doc, win });
+      if (shell) {
+        /* The live budget (ui/live-budget.js): seats for canvases, loops and videos, the sheet's object first. */
+        const st = doc.createElement('style'); st.id = 'live-budget-css'; st.textContent = LIVE_BUDGET_CSS; doc.head.appendChild(st);
+        ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
+        /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
+        ui.pile = cockpit
+          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h, el) => cockpit.popupPlace(w, h, el), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(), gate: autoGate,
+            arrive: (el, src) => { if (arrivalGuarded(src)) ui.arrivalGuard?.guard(el, { hold: holdFor(src) }); } })
+          : startPile({ doc, win, slot: () => shell.slotRect() });
+        ui.cockpit = cockpit;
+        cockpit?.mountOptions();
+        /* Once per device, a little after the run starts: one card in the queue, one button. Options can show it again. */
+        const storage = (() => { try { return win.localStorage; } catch { return null; } })();
+        shell.mountNoticeRow({ cards, storage });
+        win.setTimeout(() => showPhoneNotice({ cards, storage }), PHONE_NOTICE_DELAY_MS);
+      }
+    },
     items: ITEMS,
   };
   return ui;

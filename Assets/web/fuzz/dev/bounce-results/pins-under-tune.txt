@@ -1,0 +1,39 @@
+== gentle
+  AssertionError [ERR_ASSERTION]: full 90.06 min
+  AssertionError [ERR_ASSERTION]: smallest lift 1.3673984466830325
+✖ every non-game rank lifts a staying player about 3-6% when bought (0.6304ms)
+✖ the full Journey stays at 90 minutes, to the tenth (0.3521ms)
+ℹ fail 2
+ℹ pass 55
+== rally
+  AssertionError [ERR_ASSERTION]: full 90.34 min
+  AssertionError [ERR_ASSERTION]: smallest lift 1.1042766976018914
+✖ a fork costs nothing, needs its price reached, and locks the other lanes (0.207ms)
+✖ every non-game rank lifts a staying player about 3-6% when bought (0.7379ms)
+✖ Journey shows the 3000 theme gate, honors prerequisites, and keeps renewed-run scaling (2.8485ms)
+✖ moods change prices and pay without touching the base rows (0.2033ms)
+✖ parents gate a row, and a buy spends the price (0.9716ms)
+✖ Pick a Theme opens at 3000 without spending it or changing the saved Bambi id (0.1687ms)
+✖ stacking rows get dearer and stop at their max (0.8119ms)
+✖ the full Journey stays at 90 minutes, to the tenth (0.3369ms)
+ℹ fail 8
+ℹ pass 49
+== bold
+  AssertionError [ERR_ASSERTION]: eyes/sweet/slides/sell/trance pictures at 5.8 min
+  AssertionError [ERR_ASSERTION]: full 90.18 min
+  AssertionError [ERR_ASSERTION]: m_pink eyes/strict/slides/sell/trance took 92.9 min
+  AssertionError [ERR_ASSERTION]: smallest lift 0.4723965800421004
+✖ a fork costs nothing, needs its price reached, and locks the other lanes (0.2145ms)
+✖ every mood still finishes every sampled route (147.0624ms)
+✖ every non-game rank lifts a staying player about 3-6% when bought (0.6669ms)
+✖ Journey shows the 3000 theme gate, honors prerequisites, and keeps renewed-run scaling (1.7942ms)
+✖ moods change prices and pay without touching the base rows (0.3351ms)
+✖ parents gate a row, and a buy spends the price (0.6775ms)
+✖ Pick a Theme opens at 3000 without spending it or changing the saved Bambi id (0.136ms)
+✖ stacking rows get dearer and stop at their max (1.1642ms)
+✖ the full Journey stays at 90 minutes, to the tenth (0.3666ms)
+✖ the new-player shelf keeps original first prices and blocks late purchases through the buy API (3.0911ms)
+✖ with side money and modifiers every route takes 50 to 62 planned minutes at 4 taps/s, under 80 at 2, with no long wall (13.5709ms)
+ℹ fail 11
+ℹ pass 46
+46:  BOUNCE_TUNE: 'off',
