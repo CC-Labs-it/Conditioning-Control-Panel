@@ -154,6 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void OnEngineStarted()
         {
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Sync();
+            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
             Possession.PossessionAvaloniaHead.Warden?.ResumeForEngineStart();
             var settings = CoreSettings.Current;
             Services.EngineCrashSentinel.Mark(
@@ -178,6 +179,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void OnEngineStopped()
         {
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
+            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
             StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
             // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.

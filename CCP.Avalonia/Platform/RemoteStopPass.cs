@@ -9,7 +9,7 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 internal static class RemoteStopPass
 {
     internal static readonly HashSet<string> RemoteStopIds = new()
-        { "quiz", "mantra-chant", "audio-playlist", "companion-audio", "mantra", "tube-speech" };
+        { "winter", "quiz", "mantra-chant", "audio-playlist", "companion-audio", "mantra", "tube-speech" };
 
     internal static void Post() => Dispatcher.UIThread.Post(() =>
     {

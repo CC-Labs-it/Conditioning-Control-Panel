@@ -9,15 +9,17 @@ namespace ConditioningControlPanel.Services.Season
     /// </summary>
     public static class WinterAudio
     {
+        internal static Action SaveAction = () => CoreSettings.Save();
+
         public static bool Muted
         {
-            get => App.Settings?.Current?.WinterSoundsMuted ?? false;
+            get => CoreSettings.Current.WinterSoundsMuted;
             set
             {
-                var s = App.Settings?.Current;
-                if (s == null || s.WinterSoundsMuted == value) return;
+                var s = CoreSettings.Current;
+                if (s.WinterSoundsMuted == value) return;
                 s.WinterSoundsMuted = value;
-                App.Settings?.Save();
+                SaveAction();
                 MutedChanged?.Invoke();
             }
         }
