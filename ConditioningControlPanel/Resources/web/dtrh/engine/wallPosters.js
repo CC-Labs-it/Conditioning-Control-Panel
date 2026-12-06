@@ -27,7 +27,7 @@
  * ==========================================================================*/
 
 import * as THREE from 'three';
-import { Q } from '../shared/quality.js';
+import { Q, XR_BUDGET } from '../shared/quality.js';
 import { loadTexture } from '../shared/assets.js';
 import { RADIUS } from './tunnel.js';
 
@@ -73,6 +73,14 @@ const LOOP_DIM = 256;
 const LOOP_SPAN_SEC = 4;      // at most this much of the clip is sampled
 
 export function createWallPosters({ scene, layout, media, renderer, camera }) {
+  // The budgets above are fixed at import, before scene.start() runs setQuality, so on the headset they
+  // stayed at the desktop values. The headset's are read here, at create time (VR wave 7, lane K); off the
+  // headset XP is null and P is exactly the module values.
+  const XP = Q.xr ? XR_BUDGET.posters : null;
+  const P = XP || {
+    poolSize: POOL_SIZE, texMaxDim: TEX_MAX_DIM, animMax: ANIM_MAX, animMaxFrames: ANIM_MAX_FRAMES,
+    animUploadsPerTick: ANIM_UPLOADS_PER_TICK, regionMax: REGION_MAX, loopFrames: LOOP_FRAMES,
+  };
   const group = new THREE.Group();
   scene.add(group);
 
@@ -110,7 +118,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     return tex;
   };
   const mkCanvas = (w, h) => {
-    const shrink = Math.min(1, TEX_MAX_DIM / Math.max(w, h));
+    const shrink = Math.min(1, P.texMaxDim / Math.max(w, h));
     const c = document.createElement('canvas');
     c.width = Math.max(2, Math.round(w * shrink));
     c.height = Math.max(2, Math.round(h * shrink));
@@ -191,7 +199,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
         fail() { clearTimeout(watchdog); if (!item) resolve(null); },
       };
       gifJobs.set(id, job);
-      try { w.postMessage({ id, buf, maxDim: TEX_MAX_DIM, maxFrames: ANIM_MAX_FRAMES }); }
+      try { w.postMessage({ id, buf, maxDim: P.texMaxDim, maxFrames: P.animMaxFrames }); }
       catch (e) { clearTimeout(watchdog); gifJobs.delete(id); resolve(null); }
     });
   }
@@ -224,11 +232,11 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     if (!(span > 0.2)) { letGo(); return null; }
     const shrink = Math.min(1, LOOP_DIM / Math.max(v.videoWidth, v.videoHeight));
     const w = Math.max(2, Math.round(v.videoWidth * shrink)), h = Math.max(2, Math.round(v.videoHeight * shrink));
-    const durMs = (span * 1000) / LOOP_FRAMES;
+    const durMs = (span * 1000) / P.loopFrames;
     const grab = async (i) => {
       if (i > 0) {
         const seeked = waitFor(v, 'seeked', 1500);
-        try { v.currentTime = (i * span) / LOOP_FRAMES; } catch (e) { return null; }
+        try { v.currentTime = (i * span) / P.loopFrames; } catch (e) { return null; }
         if (!(await seeked)) return null;
       }
       try { return await createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }); }
@@ -245,7 +253,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       anim: { frames: [{ bitmap: first, durMs }], i: 0, nextAt: performance.now() + durMs, dead: false },
     };
     (async () => {
-      for (let i = 1; i < LOOP_FRAMES; i++) {
+      for (let i = 1; i < P.loopFrames; i++) {
         if (item.anim.dead || disposed) break;
         const bmp = await grab(i);
         if (!bmp) break;
@@ -262,7 +270,10 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // else is a single first-frame snapshot (near-zero ongoing cost, as before).
   async function decodeOne() {
     // moving pictures first, and with any at hand the wall takes no still at all
-    const loopEntry = media.drawLoop ? media.drawLoop() : null;
+    // headset: stills first, a moving picture XP.loopShare of the time (a capture of one takes a dozen seeks
+    // over the network; the flat rule below would take loops only)
+    const loopTurn = !XP || !(media.stats && media.stats().images > 0) || Math.random() < XP.loopShare;
+    const loopEntry = (media.drawLoop && loopTurn) ? media.drawLoop() : null;
     if (loopEntry) {
       const got = await loopEntry.acquire();
       const moving = got ? await decodeLoopFrames(got.url, loopEntry.name || null) : null;
@@ -277,7 +288,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       const blob = await (await fetch(acquired.url)).blob();
       const animated = blob.type === 'image/gif'
         || /\.gif(\?|$)/i.test(name || '') || /\.gif(\?|$)/i.test(acquired.url || '');
-      if (animated && animCount() < ANIM_MAX) {
+      if (animated && animCount() < P.animMax) {
         const item = await decodeGifFrames(await blob.arrayBuffer(), name);
         if (item) return item; // worker failed: fall through to a still
       }
@@ -312,7 +323,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       if (a && !a.dead && a.frames.length > 1 && t >= a.nextAt) _due.push(item);
     }
     if (!_due.length) return;
-    const n = Math.min(ANIM_UPLOADS_PER_TICK, _due.length);
+    const n = Math.min(P.animUploadsPerTick, _due.length);
     for (let k = 0; k < n; k++) {
       const item = _due[(animRotate + k) % _due.length];
       const a = item.anim;
@@ -335,7 +346,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     if (poolFilling || !media.hasUserMedia()) return;
     poolFilling = true;
     const pump = () => {
-      while (pool.length + poolInflight < POOL_SIZE && poolInflight < POOL_INFLIGHT) {
+      while (pool.length + poolInflight < P.poolSize && poolInflight < POOL_INFLIGHT) {
         poolInflight += 1;
         decodeOne().then((item) => {
           poolInflight -= 1;
@@ -351,7 +362,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
           else pump();
         }).catch(() => { poolInflight -= 1; pump(); });
       }
-      if (pool.length >= POOL_SIZE) poolFilling = false;
+      if (pool.length >= P.poolSize) poolFilling = false;
     };
     pump();
   }
@@ -508,8 +519,8 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // ---- public API ------------------------------------------------------------
   // Region 0 = bare wall (Region I / non-region runs). 1..4 set the ceiling.
   function setRegion(regionIndex) {
-    const i = Math.max(0, Math.min(REGION_MAX.length - 1, regionIndex | 0));
-    targetCount = REGION_MAX[i];
+    const i = Math.max(0, Math.min(P.regionMax.length - 1, regionIndex | 0));
+    targetCount = P.regionMax[i];
     if (targetCount > 0) fillPool();
   }
 
