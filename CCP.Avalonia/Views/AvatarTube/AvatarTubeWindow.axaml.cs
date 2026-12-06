@@ -271,6 +271,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _currentAvatarSet = ResolveStartAvatarSet();
             ApplyAvatarSet();
             WatchRainSettings();
+            WatchLegacyGifVisibility();
             UpdateNavigationArrows();
             CoreMods.ModChanged += OnTubeModChanged;
             // The caption is Loc-driven and set from code (a persona name has no static key), so it
@@ -344,6 +345,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             LockReactionGeneration++;
             if (_rainSettings != null) _rainSettings.PropertyChanged -= RainSettingsChanged;
             StopRainPlayback();
+            ReleaseLegacyGif();
             _imgAvatar.Source = null;
             ClearPortraitImage();
             CoreMods.ModChanged -= OnTubeModChanged;
@@ -543,7 +545,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         //  Pose animation
         // =========================================================================================
 
-        public void StartPoseAnimation() => RunOnAvatar(() => { if (!IsPortraitMode) _poseTimer.Start(); });
+        public void StartPoseAnimation() => RunOnAvatar(() => { if (!IsPortraitMode && !_useAnimatedAvatar && _rainClip == null) _poseTimer.Start(); });
         public void StopPoseAnimation() => RunOnAvatar(() => _poseTimer.Stop());
         public void SetPoseInterval(TimeSpan interval) => _poseTimer.Interval = interval;
 
@@ -1043,6 +1045,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void ApplyAvatarSet()
         {
             _poseTimer.Stop();
+            StopLegacyGif();
             if (PaintPortrait()) return;
             ClearPortraitImage();
             _avatarPoses = LoadAvatarPoses(_currentAvatarSet);

@@ -17,11 +17,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private DateTime _avatarLastClick = DateTime.MinValue;
         private Action _cancelMutedIndicator = static () => { };
         private readonly List<DateTime> _rapidClickTimestamps = new();
+        private int _animationRefreshClickCount;
 
         internal void HandleAvatarClick()
         {
             PulseAvatarGlow();
             var now = SpeechNow;
+            // WPF ChatInput.cs:51-57: refresh the legacy animated GIF every 4 clicks.
+            if (++_animationRefreshClickCount >= 4)
+            {
+                _animationRefreshClickCount = 0;
+                RefreshAvatarAnimation();
+            }
             // WPF ChatInput.cs:59-69: 50 clicks inside a minute fire the collapse trigger once.
             _rapidClickTimestamps.Add(now);
             _rapidClickTimestamps.RemoveAll(t => (now - t).TotalSeconds > 60);

@@ -45,6 +45,7 @@ public partial class AvatarTubeWindow
     }
     internal async Task RefreshRainPlayback() {
         StopRainPlayback();
+        StopLegacyGif();
         if (_avatarSetsClosed) return;
         try {
             using var registry = AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/avatar_emotes_registry.json"));
@@ -54,7 +55,7 @@ public partial class AvatarTubeWindow
             // WPF CirceEmotes.cs:169: RainV2Gate off, a saved "v2" plays V1 and stays saved.
             _rainFolder = RainPackPlayback.ResolveTubeFolder(AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, RainGateOn()), v2, CoreSettings.Current.RainPackHash,
                 hash => (_rainPack = RainPackReader.TryRead(RainPackRoot, hash))?.Folder, ResolveV1EmoteFolder);
-            if (_rainFolder == null) return;
+            if (_rainFolder == null) { if (!IsPortraitMode) await LoadLegacyGifAsync(_currentAvatarSet); return; }
             using var stream = OpenRainFile("emotes.json");
             using var map = new StreamReader(stream);
             _rainMap = JObject.Parse(map.ReadToEnd());
@@ -163,6 +164,6 @@ public partial class AvatarTubeWindow
         foreach (var name in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB" }) this.FindControl<Image>(name)!.IsVisible = false;
         _imgAvatar.IsVisible = true; _rainPack = null; _rainMap = null; _rainFolder = _rainClip = null;
         ApplyTubeLayoutOffsets();
-        if (!_avatarSetsClosed && !IsPortraitMode && _avatarPoses.Count(p => p != null) > 1) _poseTimer.Start();
+        if (!_avatarSetsClosed && !IsPortraitMode && !_useAnimatedAvatar && _avatarPoses.Count(p => p != null) > 1) _poseTimer.Start();
     }
 }
